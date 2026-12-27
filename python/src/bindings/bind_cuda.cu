@@ -638,8 +638,10 @@ struct CudaMinimizeHandle {
 
 void bind_cuda(nb::module_& m) {
     namespace cuda = ATV::cuda;
-    m.attr("_cuda_double_forces") =
-        cuda::kPrecisionMode == cuda::PrecisionMode::Double;
+    m.attr("_cuda_precision") =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double  ? "double"
+        : cuda::kPrecisionMode == cuda::PrecisionMode::Mixed ? "mixed"
+                                                             : "single";
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP

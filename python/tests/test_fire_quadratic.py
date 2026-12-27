@@ -33,7 +33,14 @@ exact = [
 ]
 cases = {"cpu": fp64 + exact}
 if hasattr(_cpp, "_CudaMinimize"):
-    cases["cuda"] = fp64 + exact if _cpp._cuda_double_forces else exact
+    cases["cuda"] = fp64 + exact if _cpp._cuda_precision == "double" else exact
+
+
+def _stored_force(force):
+    # force_codec.h uses OpenMM ticks per kJ/mol/nm. For these forces
+    # the FP32 product is already integral. Retrieval uses the FP64 scale.
+    scale = 2**32 * 964.8533212331002
+    return (np.float32(force) * np.float32(scale)).astype(np.float64) / scale
 
 
 @pytest.mark.parametrize(
@@ -74,17 +81,35 @@ def test_run_fire_quadratic(device, cap, budget, steps, dt_max, initial, offsets
     assert result.iterations == steps
     assert result.converged == early
     assert result.stop_reason == ("force_converged" if early else "")
+    precision = "double" if device == "cpu" else _cpp._cuda_precision
+    # Only mixed integration retains the tick conversion error in x.
+    # All force evaluations see the binary offsets in FP32 coordinates.
+    position = offsets
+    if precision == "mixed":
+        if early or steps == 4:
+            # Sum the first two kicks. A reset discards velocity after
+            # the third drift and halves the timestep for the fourth.
+            f0, f1, f2, f3 = _stored_force([-4, -3, -5 / 4, 13 / 16])
+            q2 = 1 + (2 * f0 + f1) / 16
+            position = [q2] if early else [q2 + (f0 + f1 + f2) / 16 + f3 / 64]
+        elif steps == 2:
+            # u and F are reversed pairs up to a power of two, so the
+            # norm ratio remains exactly two after tick conversion.
+            u = _stored_force([-4, -24]) / 4
+            force = _stored_force([-3, -1 / 2])
+            position = [1 + u[0] / 4, 1 / 32] + (u / 2 + 5 * force / 4) / 4
     x = np.asarray(frame["atoms"]["x"])
-    np.testing.assert_allclose(x[1::2] - 18, offsets, rtol=1e-9, atol=0)
-    np.testing.assert_allclose(14 - x[::2], offsets, rtol=1e-9, atol=0)
+    np.testing.assert_allclose(x[1::2] - 18, position, rtol=1e-9, atol=0)
+    np.testing.assert_allclose(14 - x[::2], position, rtol=1e-9, atol=0)
 
     right = -4 * np.array([1, 4][: len(offsets)]) * offsets
+    stored = right if precision == "double" else _stored_force(right)
     np.testing.assert_allclose(
         frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0
     )
     np.testing.assert_allclose(
         frame["atoms"]["fx"],
-        np.column_stack((-right, right)).ravel(),
+        np.column_stack((-stored, stored)).ravel(),
         rtol=1e-9,
         atol=0,
     )
