@@ -942,9 +942,11 @@ def ElectrodeChargeObserver(electrode_types, *, capture_every: int = 0, device: 
     Zero (default) keeps only the latest totals.
     """
     cls = backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
-    if capture_every:
-        return cls(electrode_types, capture_every=capture_every)
-    return cls(electrode_types)
+    if device == "cuda":
+        if capture_every:
+            raise NotImplementedError("Electrode history requires device='cpu'")
+        return cls(electrode_types)
+    return cls(electrode_types, capture_every=capture_every)
 
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):

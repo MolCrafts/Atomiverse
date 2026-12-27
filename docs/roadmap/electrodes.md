@@ -53,7 +53,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ✓ | [evidence](../../regressions/md/electrode-observables) |
+| Electrode Q(t) | ✓ | ◐ | [evidence](../../regressions/md/electrode-observables) Latest totals on both backends. CPU capture_every retains ordered step histories for molpy covariance and fluctuation capacitance. |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form [evidence](../../regressions/md/electrode-observables) |
 | Potential profile Ψ(z) | ✓ | ✓ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
 | Species density profile ρ_s(z) | ✓ | ○ | Python `md.SpeciesDensityProfile` via local `MD.set_observer`, exact layer populations at two volumes [evidence](../../regressions/md/electrode-observables) |

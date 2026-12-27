@@ -608,3 +608,37 @@ Reusing the first volume on step two incorrectly gives 0.005 instead of
 {"python": "3.12.16", "sample": 1, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [10, 10, 12], "layers": [[2, 0, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]], "mean": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]]}
 {"python": "3.12.16", "sample": 2, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [20, 10, 12], "layers": [[1, 1, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.0025, 0.0025, 0.0025, 0.0], [0.0, 0.0025, 0.0, 0.0]], "mean": [[0.00625, 0.00125, 0.00375, 0.0], [0.0, 0.00375, 0.0, 0.0]]}
 ```
+
+## Ordered charge history and fluctuation analysis
+
+From this directory run
+
+```bash
+python3 -B pin_electrode_capture.py | python3 -B check_electrode_capture.py --device cpu
+```
+
+The independent oracle uses exact fractions and the Limmer relation above.
+The closed form has no reference runtime (`perf_exempt`). CPython 3.12.3
+and molpy 0.20.1 reproduce these pins. For types 1 through 4 prescribe
+`[q, -q, 2q, 1/8]` e with q = 2/5, 3/5, 2/5, 3/5 e. Request type 9
+(absent) as well and repeat in reverse order. Check a fifth 3/5 sample
+separately. For the four primary samples the mean is 0.5 e and the
+centered lag products are [0.01, -0.01, 0.01, -0.01] e². The fluctuation
+term at 300 K is 0.3868172707183361 e/V. This excludes integral capacitance
+and the additional constant-potential response of Scalfi et al.
+
+For each lag k subtract the retained mean from both factors and divide
+the sum by M−k valid origins. The replay uses molpy per-item products,
+including the last three stride-two samples of the moving-ion sequence
+from `pin_electrode_response.records`. Only the prescribed charges enter MD.
+The constant nine-step case checks labels [0, 2, 4, 6, 8] across different
+run partitions. Reversed columns, a dropped sample and shifted labels
+must each fail. Charge and capacitance absolute bounds are 1e-12, tightened
+to 1e-14 for the four-sample conversion. Covariances use 1e-9 relative
+except for analytic zeros (1e-12 absolute). Absent totals are exactly zero.
+
+The observer copies G reduced totals per retained step after global
+summation. Type lookup scans small lists and binary searches a sorted
+(type, original column) index for large lists, preserving the summation
+order per group. Capture adds O(MG) time and storage without a second
+atom pass.
