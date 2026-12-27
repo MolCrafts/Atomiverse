@@ -22,6 +22,9 @@ def test_path_exports():
         from atomiverse._binding import MissingDomainError
 
         assert "HarmonicBias" not in av.__all__
+        assert "RmsdCV" not in av.__all__
+        with pytest.raises(AttributeError, match="ATV_BUILD_PATH"):
+            av.RmsdCV
         with pytest.raises(AttributeError, match="ATV_BUILD_PATH"):
             av.HarmonicBias
         with pytest.raises(MissingDomainError, match="ATV_BUILD_PATH"):
@@ -169,3 +172,69 @@ def test_collinear_angle_after_bond_subtraction(image):
     assert bias.last_cv() == pi
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], 0)
+
+
+def _rmsd_frame(tags, xyz):
+    frame = molpy.Frame()
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("mass", np.ones(len(tags)))
+    for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T):
+        atoms.insert(axis, values.copy())
+    frame["atoms"] = atoms
+    return frame
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_reference_errors(argon_frame):
+    with pytest.raises(RuntimeError, match="expected a molpy.Frame"):
+        av.RmsdCV([1, 2])
+    with pytest.raises(ValueError, match="atoms.tag"):
+        av.RmsdCV(argon_frame)
+    with pytest.raises(RuntimeError, match="missing or empty"):
+        av.RmsdCV(_rmsd_frame([], []))
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        av.RmsdCV(_rmsd_frame([1, 1], np.zeros((2, 3))))
+    with pytest.raises(ValueError, match="finite reference positions"):
+        av.RmsdCV(_rmsd_frame([1], [[0, np.nan, 0]]))
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_window_copies_reference_and_fits_proper_rotations():
+    xyz = np.array([[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]])
+    reference = _rmsd_frame([7, 2, 8, 4], xyz)
+    cv = av.RmsdCV(reference=reference)
+    reference["atoms"] = _rmsd_frame([9], [[0, 0, 0]])["atoms"]
+    del reference
+    gc.collect()
+    first = av.HarmonicBias(cv=cv, k=2, center=0.5)
+    second = av.HarmonicBias(cv, 4, 1)
+    del cv
+    gc.collect()
+    driver = av.Evaluate(units="metal").set_evaluator(first).set_evaluator(second)
+    rotated = xyz[:, [1, 0, 2]] * [-1, 1, 1] + 5
+    current = _rmsd_frame([4, 8, 2, 7, 99], np.vstack([rotated[::-1], [11, 8, 9]]))
+    driver.run(current)
+    assert first.last_cv() == second.last_cv() == 0
+    assert first.last_bias_energy() == pytest.approx(0.25)
+    assert second.last_bias_energy() == pytest.approx(2)
+    assert current.meta["energy"] == pytest.approx(2.25)
+    for axis in "xyz":
+        np.testing.assert_array_equal(current["atoms"]["f" + axis], 0)
+    driver.run(_rmsd_frame([7, 2, 8, 4], xyz * [-1, 1, 1]))
+    assert first.last_cv() > 0
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_driver_retains_window_and_checks_current_tags():
+    xyz = [[0, 0, 0], [2, 0, 0]]
+    driver = av.Evaluate(units="metal")
+    driver.set_evaluator(av.HarmonicBias(av.RmsdCV(_rmsd_frame([3, 5], xyz)), 2, 1))
+    gc.collect()
+    current = _rmsd_frame([3, 5], xyz)
+    driver.run(current)
+    assert current.meta["energy"] == pytest.approx(1)
+    with pytest.raises(ValueError, match="all reference tags"):
+        driver.run(_rmsd_frame([3, 6], xyz))
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        driver.run(_rmsd_frame([3, 3], xyz))
