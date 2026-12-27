@@ -95,6 +95,7 @@ void restore_positions(cpu::Frame& frame, const WrappedPositions& saved) {
 } // namespace
 
 struct NddoMethod::Workspace {
+    ConvergenceMetrics* metrics = nullptr;
     NDDOSolver* active_solver = nullptr;
     int budget = -1;
     double density_residual = std::numeric_limits<double>::infinity();
@@ -114,6 +115,9 @@ struct NddoMethod::Workspace {
                        solver().scf_check();
                        density_residual = solver().density_residual();
                        energy_residual = solver().energy_residual();
+                       metrics->energy = solver().result().total_energy_ev;
+                       metrics->residual = density_residual;
+                       metrics->energy_change = energy_residual;
                    }}}},
           criterion(density_residual, energy_residual, 1.0, 1.0) {
         for (int i = 0; i < 4; ++i)
@@ -241,10 +245,14 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver,
     this->mutable_outer_status().reset();
     this->metrics_ = ConvergenceMetrics{};
     solver.result().converged = false;
+    work.metrics = &this->metrics_;
     work.active_solver = &solver;
     struct ReleaseSolver {
         Workspace& work;
-        ~ReleaseSolver() { work.active_solver = nullptr; }
+        ~ReleaseSolver() {
+            work.metrics = nullptr;
+            work.active_solver = nullptr;
+        }
     } release_solver{work};
     iterations_ = 0;
     work.density_residual = std::numeric_limits<double>::infinity();

@@ -476,3 +476,30 @@ TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     EXPECT_TRUE(engine.sites.empty());
     EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
 }
+
+TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag) {
+    auto f = make_probe_frame();
+    f.block("atoms").insert("qm_intermediate",
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    auto mask = f.span(cpu::kAtomQmIntermediate);
+    mask[0] = 1;
+    mask[1] = 0;
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub(cpu::kAtomQmIntermediate, true);
+    sub.set_engine_ref(probe);
+    EXPECT_THROW(sub.build({ctx, f}, 1, true), std::invalid_argument);
+    sub.build({ctx, f}, 1, false);
+    std::swap(mask[0], mask[1]);
+    std::swap(f.span(kAtom_atomic_number)[0], f.span(kAtom_atomic_number)[1]);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 2);
+    double raw = 0;
+    sub.launch({ctx, f, 0, 0, true}, raw);
+    EXPECT_DOUBLE_EQ(raw, 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyElectronic), -2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -3);
+    std::swap(mask[0], mask[1]);
+    EXPECT_THROW(sub.launch({ctx, f, 0, 1, true}, raw), std::runtime_error);
+}

@@ -621,6 +621,49 @@ included in `frame.meta["energy"]` without a spring virial. This example
 covers constant stiffness and single-rank Verlet runs. Restart files,
 variable stiffness, minimization and rRESPA are outside this interface.
 
+## Project forces onto a line or a plane
+
+Use `FixLineForce(dx, dy, dz)` to keep only the force along a direction.
+Use `FixPlaneForce(dx, dy, dz)` to remove that component, leaving force in
+the plane perpendicular to the direction. The vector is dimensionless,
+finite and nonzero. Reversing or rescaling it has no effect.
+
+The example splits a force of (2, 0, 0) into two perpendicular components
+using separate evaluations of the same initial state.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixGravity, FixLineForce, FixPlaneForce
+
+for fix, expected_y in [(FixLineForce, 1), (FixPlaneForce, -1)]:
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("x", np.array([3.0, 6.0]))
+    for key in ("y", "z", "vx", "vy", "vz"):
+        atoms.insert(key, np.zeros(2))
+    frame["atoms"] = atoms
+    sim = MD(device="cpu", units="lj", dt=0.002)
+    sim.set_evaluator(FixGravity(2, 1, 0, 0))
+    sim.set_evaluator(fix(1, 1, 0, type_id=1))
+    sim.run(frame, 0)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [1, 2])
+    np.testing.assert_allclose(frame["atoms"]["fy"], [expected_y, 0])
+```
+
+Omit `type_id` to project every owned atom. A positive selector reads the
+current `atoms.type_id` values at each application. Supply positive types
+for all owned atoms when using a selector. The projection acts after loads
+such as gravity and drag, before virtual-site redistribution and constraint
+corrections, including before the first Verlet half-kick. It leaves energy
+and virial unchanged. Existing velocity perpendicular to a line or normal
+to a plane still moves the atom. This interface covers single-rank Verlet
+and excludes rRESPA and minimization.
+
 ## Apply linear viscous drag
 
 `FixViscous` adds a force opposite to the velocity for positive drag

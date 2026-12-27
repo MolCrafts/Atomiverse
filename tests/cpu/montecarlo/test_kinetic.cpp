@@ -8,7 +8,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <random>
+#include <stdexcept>
 
 #include "atomiverse/cpu/montecarlo/kinetic.h"
 
@@ -38,4 +40,26 @@ TEST(LinearKineticSolver,
     EXPECT_EQ(event->index, other->index);
     EXPECT_GT(event->waiting_time, 0.0);
     EXPECT_DOUBLE_EQ(event->waiting_time, 2 * other->waiting_time);
+}
+
+TEST(LinearKineticSolver, DrawEventSkipsPlateauAtExactBoundary) {
+    std::mt19937_64 rng{17};
+    auto probe = rng;
+    // Place the first cumulative boundary exactly at the next target.
+    const double u = std::uniform_real_distribution<double>{}(probe);
+    const std::array rates{u, 0.0, 1.0 - u};
+    cpu::mc::LinearKineticSolver solver;
+    const auto event = solver.draw(rates, rng);
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->index, 2u);
+}
+
+TEST(KineticSolver, DrawRejectsOverflowBeforeConsumingRng) {
+    constexpr auto max_rate = std::numeric_limits<double>::max();
+    const std::array rates{max_rate, max_rate};
+    std::mt19937_64 rng{7};
+    const auto initial = rng;
+    cpu::mc::LinearKineticSolver solver;
+    EXPECT_THROW(solver.draw(rates, rng), std::overflow_error);
+    EXPECT_EQ(rng, initial);
 }

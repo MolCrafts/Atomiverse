@@ -1,6 +1,7 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "xc_names.h"
 
 #include <nanobind/stl/array.h>
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <stdexcept>
 
@@ -16,6 +18,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
 namespace {
 using namespace ATV::cpu::gpw;
@@ -25,6 +28,7 @@ struct Summary {
     double e_total;
     bool converged;
     int iters;
+    std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
     decltype(GpwResult::k_weights) k_weights;
@@ -36,8 +40,9 @@ struct Summary {
 
     explicit Summary(const GpwResult& r)
         : e_total(r.e_total), converged(r.converged), iters(r.iters),
-          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
-          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta),
+          f_k(r.f_k), f_k_beta(r.f_k_beta),
           fixed_rks_columns(r.fixed_rks_columns()) {}
 };
 
@@ -76,6 +81,10 @@ struct PeriodicGpw {
                 "Require positive mesh dimensions, one weight per point, "
                 "nonnegative occupations, smearing and extra bands, and 0 < "
                 "mix <= 1");
+        if (static_cast<long long>(alpha) + beta
+            > std::numeric_limits<int>::max())
+            throw std::invalid_argument(
+                "n_alpha + n_beta exceeds the supported electron count");
         std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
         if (!std::isfinite(residual) || residual <= 0)
             throw std::invalid_argument("Require positive finite residual_tol");
@@ -109,7 +118,7 @@ struct PeriodicGpw {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
                 throw std::logic_error(
-                    "Call build(frame) before run or forces");
+                    "Call build(frame) before run, forces or stress");
             if (!std::equal(species.begin(), species.end(), z,
                             z + work.nlocal()))
                 throw std::invalid_argument(
@@ -151,6 +160,9 @@ void bind_gpw(nb::module_& m) {
         "and f_k_beta are empty for fixed occupations.")
         .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
         .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+        .def_ro("mulliken_spin", &Summary::mulliken_spin,
+                "Alpha minus beta Mulliken populations in electrons, in atom "
+                "order. Empty for RKS.")
         .def_ro("k_frac", &Summary::k_frac)
         .def_ro("k_weights", &Summary::k_weights)
         .def_ro("eps_k", &Summary::eps_k)
@@ -169,7 +181,11 @@ void bind_gpw(nb::module_& m) {
         "Gamma on even mesh axes and k_time_reversal=False to retain the full "
         "mesh instead of combining inversion pairs. Explicit k_points and "
         "k_point_weights override k_mesh without folding and require "
-        "k_gamma_centered=False. Set n_alpha and n_beta for UKS and "
+        "k_gamma_centered=False. Set n_alpha and n_beta to the spin electron "
+        "counts for UKS. "
+        "At fixed Gamma occupations their sum must equal the neutral valence "
+        "count. "
+        "Two zeros infer restricted occupations. Set "
         "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds the SCF "
         "commutator residual. Set local_pp_on_grid=False for analytic "
         "short-range GTH integration. With k-points this selects screened "
@@ -209,6 +225,21 @@ void bind_gpw(nb::module_& m) {
                 const int* z = work.span(ATV::kAtom_atomic_number);
                 self.solver.n_occ = 0;
                 nb::gil_scoped_release release;
+                const auto& m = self.solver;
+                if (m.is_uks() && m.smearing == ATV::electronic::Smearing::none
+                    && m.k_points.empty() && m.k_mesh[0] == 1
+                    && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
+                    long long electrons = 0;
+                    for (const auto& atom :
+                         internal::GpwDftAccess::atoms_from_frame(m, work))
+                        electrons += static_cast<long long>(atom.z_val);
+                    if (static_cast<long long>(m.n_alpha) + m.n_beta
+                        != electrons)
+                        throw std::invalid_argument(
+                            "Set n_alpha + n_beta to the neutral valence "
+                            "electron count ("
+                            + std::to_string(electrons) + ")");
+                }
                 self.solver.build(work);
                 self.species.assign(z, z + work.nlocal());
             },
@@ -253,7 +284,35 @@ void bind_gpw(nb::module_& m) {
             nb::arg("frame"),
             "Run one SCF, publish energy and forces in Frame units and return "
             "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
-            "nonconvergence.");
+            "nonconvergence.")
+        .def(
+            "stress",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = self.import_frame(*ref);
+                auto& solver = self.solver;
+                if (solver.is_uks() || !solver.k_points.empty()
+                    || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
+                    || solver.k_mesh[2] != 1
+                    || solver.smearing != ATV::electronic::Smearing::none)
+                    throw std::invalid_argument(
+                        "GPW stress requires fixed-occupation Gamma RKS "
+                        "with the default k mesh and no explicit k points");
+                std::array<double, 6> sigma;
+                {
+                    nb::gil_scoped_release release;
+                    sigma = solver.stress(work);
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return to_vector_array(sigma);
+            },
+            nb::arg("frame"),
+            "Run fixed-occupation Gamma RKS and return compression-positive "
+            "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
+            "Shear entries are zero placeholders. Publish energy and the "
+            "extensive virial (stress times volume) in the Frame's energy "
+            "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
+            "on nonconvergence.");
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
                             "then band. The beta channel is empty for RKS.")

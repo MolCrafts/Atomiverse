@@ -52,7 +52,7 @@ Columns
 validate_columns(const molrs::FrameRef& src, const char* block,
                  std::initializer_list<std::string_view> allowed,
                  internal::FixedAtoms fixed = internal::FixedAtoms::reject,
-                 bool qm_mask = false) {
+                 bool qm_mask = false, bool intermediate = false) {
     if (!molrs::frame_has_block(src, block))
         return {};
     auto columns = molrs::frame_block_columns(src, block);
@@ -60,7 +60,8 @@ validate_columns(const molrs::FrameRef& src, const char* block,
         const std::string column = as_string(raw);
         if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
             continue;
-        if (!(qm_mask && column == "qm") && !contains(column, allowed))
+        if (!(intermediate && column == "qm_intermediate")
+            && !(qm_mask && column == "qm") && !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
                                      + std::string(block) + "." + column + "'");
     }
@@ -69,7 +70,8 @@ validate_columns(const molrs::FrameRef& src, const char* block,
 
 Columns validate_exchange_schema(const molrs::FrameRef& src,
                                  std::span<const std::string_view> elsewhere,
-                                 internal::FixedAtoms fixed, bool qm_mask) {
+                                 internal::FixedAtoms fixed, bool qm_mask,
+                                 bool intermediate) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -97,7 +99,7 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
                        "type_id", "type",        "element",   "formal_charge",
                        "h_count", "is_aromatic", "tag",       "ix",
                        "iy",      "iz",          "group_mask"},
-        fixed, qm_mask);
+        fixed, qm_mask, intermediate);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -326,7 +328,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
 void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
                                 std::span<StorageReal> staging) try {
     const auto columns =
-        validate_exchange_schema(src, {}, FixedAtoms::reject, false);
+        validate_exchange_schema(src, {}, FixedAtoms::reject, false, false);
     if (molrs::frame_block_n_rows(src, "atoms")
         != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("cpu::from_molpy: atom count changed");
@@ -348,8 +350,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             const AtomViews& views,
                             std::span<const TagInt> indexed_tags,
                             std::array<bool, 3> reflecting) try {
-    const auto columns =
-        validate_exchange_schema(src, elsewhere, fixed, qm_mask);
+    const auto columns = validate_exchange_schema(
+        src, elsewhere, fixed, qm_mask, views.qm_intermediate);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
@@ -385,6 +387,13 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                       frame.span(kAtomGroupMask), n);
     }
 
+    if (views.qm_intermediate && has_column(columns, "qm_intermediate")) {
+        frame.block("atoms").insert(kAtomQmIntermediate.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, columns, "qm_intermediate", 1,
+                      frame.span(kAtomQmIntermediate), n);
+    }
     if (qm_mask && has_column(columns, "qm")) {
         frame.block("atoms").insert(kAtomQm.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,
