@@ -124,8 +124,8 @@ struct Widom::Workspace {
     thrust::device_vector<double3> trials;
     thrust::device_vector<WidomWeights> weights;
     thrust::device_vector<unsigned char> scratch;
-    cudaStream_t compute{}, upload{};
-    cudaEvent_t ready[2]{}, consumed[2]{};
+    cudaStream_t compute{}, generate{}, upload{};
+    cudaEvent_t filled{}, ready[2]{}, consumed[2]{};
     double3* sites{};
     std::mt19937_64 rng;
     int remaining{};
@@ -136,13 +136,17 @@ struct Widom::Workspace {
             cudaStreamCreateWithFlags(&compute, cudaStreamNonBlocking));
         ATV_CUDA_CHECK(
             cudaStreamCreateWithFlags(&upload, cudaStreamNonBlocking));
+        ATV_CUDA_CHECK(
+            cudaStreamCreateWithFlags(&generate, cudaStreamNonBlocking));
+        ATV_CUDA_CHECK(
+            cudaEventCreateWithFlags(&filled, cudaEventDisableTiming));
         for (int i = 0; i < 2; ++i) {
             ATV_CUDA_CHECK(
                 cudaEventCreateWithFlags(&ready[i], cudaEventDisableTiming));
             ATV_CUDA_CHECK(
                 cudaEventCreateWithFlags(&consumed[i], cudaEventDisableTiming));
         }
-        ATV_CUDA_CHECK(cudaMallocHost(&sites, capacity * sizeof(double3)));
+        ATV_CUDA_CHECK(cudaMallocHost(&sites, 2 * capacity * sizeof(double3)));
         trials.resize(2 * capacity);
     }
     ~Workspace() {
@@ -150,6 +154,12 @@ struct Widom::Workspace {
             cudaStreamSynchronize(upload);
         if (compute)
             cudaStreamSynchronize(compute);
+        if (generate) {
+            cudaStreamSynchronize(generate);
+            cudaStreamDestroy(generate);
+        }
+        if (filled)
+            cudaEventDestroy(filled);
         if (sites)
             cudaFreeHost(sites);
         for (int i = 0; i < 2; ++i) {
@@ -164,16 +174,16 @@ struct Widom::Workspace {
             cudaStreamDestroy(compute);
     }
 
-    // Only the upload stream writes the pinned staging area. Its previous
-    // copy has completed when the callback starts, even on the final tail.
+    // One stream orders all draws. Slot one is used only after a full batch.
+    template <int slot>
     static void fill(void* ptr) {
         auto& a = *static_cast<Workspace*>(ptr);
         std::uniform_real_distribution<double> uniform;
         const int count = std::min(batch_size, a.remaining);
         for (int i = 0; i < count; ++i)
-            a.sites[i] = {uniform(a.rng) * a.grid.x.length,
-                          uniform(a.rng) * a.grid.y.length,
-                          uniform(a.rng) * a.grid.z.length};
+            a.sites[slot * batch_size + i] = {uniform(a.rng) * a.grid.x.length,
+                                              uniform(a.rng) * a.grid.y.length,
+                                              uniform(a.rng) * a.grid.z.length};
         a.remaining -= count;
     }
 };
@@ -201,6 +211,8 @@ void Widom::sample(const cpu::Frame& frame) try {
     a.grid = grid;
     a.rng = w.rng_;
     a.remaining = w.n_trials;
+    // Start the first fill while the host prepares the cell grid.
+    ATV_CUDA_CHECK(cudaLaunchHostFunc(a.generate, Workspace::fill<0>, &a));
     const auto stream = a.compute;
     const int cells = grid.x.cells * grid.y.cells * grid.z.cells;
     const bool hard = w.potential == cpu::WidomPotential::hard_sphere;
@@ -264,14 +276,19 @@ void Widom::sample(const cpu::Frame& frame) try {
     for (int left = w.n_trials; left > 0; left -= capacity) {
         const int count = std::min(capacity, left);
         auto* sites = a.trials.data().get() + slot * capacity;
-        // Generate the first batch while the grid builds. Subsequent fills
-        // overlap evaluation without reading any device result on the host.
-        if (left == w.n_trials)
-            Workspace::fill(&a);
-        else
-            ATV_CUDA_CHECK(cudaLaunchHostFunc(a.upload, Workspace::fill, &a));
+        // Reuse a pinned slot as soon as its own copy finishes. The other
+        // slot may still be uploading while we draw the next batch.
+        if (left != w.n_trials) {
+            ATV_CUDA_CHECK(cudaStreamWaitEvent(a.generate, a.ready[slot]));
+            ATV_CUDA_CHECK(cudaLaunchHostFunc(
+                a.generate, slot ? Workspace::fill<1> : Workspace::fill<0>,
+                &a));
+        }
+        ATV_CUDA_CHECK(cudaEventRecord(a.filled, a.generate));
+        ATV_CUDA_CHECK(cudaStreamWaitEvent(a.upload, a.filled));
         ATV_CUDA_CHECK(cudaStreamWaitEvent(a.upload, a.consumed[slot]));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(sites, a.sites, count * sizeof(double3),
+        ATV_CUDA_CHECK(cudaMemcpyAsync(sites, a.sites + slot * capacity,
+                                       count * sizeof(double3),
                                        cudaMemcpyHostToDevice, a.upload));
         ATV_CUDA_CHECK(cudaEventRecord(a.ready[slot], a.upload));
         ATV_CUDA_CHECK(cudaStreamWaitEvent(stream, a.ready[slot]));
