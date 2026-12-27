@@ -26,7 +26,7 @@ DT = 0.002
 PARAMS = [[1.0, 1.0, 13.5, 5.25], [0.8, 0.95, 10.2, 6.3]]
 
 
-def cpu_run(side, kind, xyz, velocity, steps):
+def cpu_run(side, kind, xyz, velocity, steps, pair):
     count = len(kind)
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -43,28 +43,20 @@ def cpu_run(side, kind, xyz, velocity, steps):
     md.enable_profiling("off")
     md.set_integrator(VelocityVerlet(DT))
     md.set_neighbor(NeighborList(CUTOFF, SKIN))
-    md.set_evaluator(
-        MieCut({(i, i): row for i, row in enumerate(PARAMS)}, CUTOFF, shift=True)
-    )
+    md.set_evaluator(pair)
     md.set_thermo(steps)
     start = perf_counter()
     md.run(frame, steps)
     return perf_counter() - start, frame.meta["energy"]
 
 
-def oracle_run(sim, path, steps):
-    coeffs = "\n".join(
-        f"pair_coeff {i} {i} {eps} {sigma} {n} {m}"
-        for i, (eps, sigma, n, m) in enumerate(PARAMS, 1)
-    )
+def oracle_run(sim, path, steps, interaction):
     sim.commands_string(f"""clear
 units lj
 atom_style atomic
 boundary p p p
 read_data "{path}"
-pair_style mie/cut {CUTOFF}
-pair_modify mix geometric shift yes tail no
-{coeffs}
+{interaction}
 neighbor {SKIN} bin
 neigh_modify every 1 delay 0 check yes
 fix stepper all nve
@@ -78,10 +70,10 @@ thermo_modify norm no
     return perf_counter() - start, sim.get_thermo("pe")
 
 
-if __name__ == "__main__":
+def compare(pair, interaction, description, *, warmup=True):
     if os.environ.get("OMP_NUM_THREADS") != "1":
         raise RuntimeError("Set OMP_NUM_THREADS=1 for both engines")
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--atoms", type=int, default=46656, help="perfect cube")
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--repeats", type=int, default=5)
@@ -135,11 +127,11 @@ if __name__ == "__main__":
             "load_before": os.getloadavg(),
         }
         times = []
-        for trial in range(-1, args.repeats):
-            cpu = cpu_run(side, kind, xyz, velocity, steps)
-            ref = oracle_run(sim, path, steps)
+        for trial in range(-int(warmup), args.repeats):
+            cpu = cpu_run(side, kind, xyz, velocity, steps, pair)
+            ref = oracle_run(sim, path, steps, interaction)
             np.testing.assert_allclose(cpu[1:], ref[1:], rtol=1e-8, atol=0)
-            if trial < 0:  # Untimed warm-up for both engines.
+            if trial < 0:
                 continue
             print(
                 json.dumps(
@@ -162,3 +154,15 @@ if __name__ == "__main__":
                 dict(**info, t_s=best, t_oracle_s=oracle, load_after=os.getloadavg())
             )
         )
+
+
+if __name__ == "__main__":
+    coeffs = "\n".join(
+        f"pair_coeff {i} {i} {eps} {sigma} {n} {m}"
+        for i, (eps, sigma, n, m) in enumerate(PARAMS, 1)
+    )
+    compare(
+        MieCut({(i, i): row for i, row in enumerate(PARAMS)}, CUTOFF, shift=True),
+        f"pair_style mie/cut {CUTOFF}\npair_modify mix geometric shift yes tail no\n{coeffs}",
+        __doc__,
+    )
