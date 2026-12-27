@@ -1533,6 +1533,13 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         res.e_kinetic = e_kin;
         res.e_nonlocal = 0.0;
         res.e_loc_sr = e_nl + e_locgrid;
+        std::fprintf(
+            stderr,
+            "grid %d kin %.10f nl %.10f loc %.10f hartree %.10f self %.10f xc "
+            "%.10f rho %.10f ion %.10f\n",
+            grid.n[0], e_kin, e_nl, e_locgrid, ks.e_hartree, e_self, ks.e_xc,
+            std::accumulate(rho.begin(), rho.end(), 0.) * grid.weight(),
+            std::accumulate(n_ion.begin(), n_ion.end(), 0.) * grid.weight());
         res.e_es = ks.e_hartree - e_self + e_core_overlap;
         res.e_xc = ks.e_xc;
         const double e_ks =

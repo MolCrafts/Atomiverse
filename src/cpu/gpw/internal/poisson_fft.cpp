@@ -52,7 +52,7 @@ PoissonResult solve_poisson(const UniformGrid& grid,
                 const double gz = m2 * gz_unit;
                 const long idx = (static_cast<long>(i0) * n1 + i1) * n2c + i2;
                 const double g2 = gx * gx + gy * gy + gz * gz;
-                if (g2 == 0.0 || 2 * m0 == n0 || 2 * m1 == n1 || 2 * m2 == n2) {
+                if (g2 == 0.0) {
                     cbuf[idx][0] = 0.0;
                     cbuf[idx][1] = 0.0;
                 } else {
