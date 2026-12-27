@@ -961,3 +961,31 @@ TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint) {
                              static_cast<PbeEndpoint>(99)),
                  std::invalid_argument);
 }
+
+TEST(XcFunctional,
+     EvaluateXcSlaterPw92AddsExchangeAndDifferentiatesSpinDensity) {
+    constexpr auto type = XCType::SlaterPW92;
+    EXPECT_FALSE(is_gga(type));
+    EXPECT_EQ(hybrid_exchange_fraction(type), 0);
+    EXPECT_EQ(hybrid_pt2_fraction(type), 0);
+    EXPECT_EQ(evaluate_xc(type, 0, 0).energy_density, 0);
+    constexpr double a = .4, h = 1e-6;
+    for (double b : {0., .1, a}) {
+        const auto p = evaluate_xc(type, a, b);
+        const auto q = evaluate_xc(type, b, a);
+        const auto c = evaluate_xc(XCType::PW92, a, b);
+        const double x = -.75 * std::cbrt(6 / std::acos(-1.));
+        EXPECT_NEAR(p.energy_density,
+                    c.energy_density
+                        + x * (a * std::cbrt(a) + b * std::cbrt(b)),
+                    1e-14);
+        EXPECT_EQ(p.energy_density, q.energy_density);
+        EXPECT_EQ(p.vrho_alpha, q.vrho_beta);
+        EXPECT_EQ(p.vrho_beta, q.vrho_alpha);
+        EXPECT_NEAR(p.vrho_alpha,
+                    (evaluate_xc(type, a + h, b).energy_density
+                     - evaluate_xc(type, a - h, b).energy_density)
+                        / (2 * h),
+                    1e-9);
+    }
+}

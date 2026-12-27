@@ -11,7 +11,7 @@ from benchmarks.framework.specification import Check, Method, Participant, Row, 
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ROOT = Path(__file__).resolve().parents[2]
-QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC","SLATERPW92": "SLA+PW+NOGX+NOGC"}
+QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC", "SLATERPW92": "SLA+PW+NOGX+NOGC"}
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
 ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 
@@ -241,7 +241,7 @@ def method_spec(method: str) -> Method:
             ("h2o-rks-skew", 0, ("PBE",)),
             ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
             ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
-            ("h2-empty", 2, ("PZ81","SLATERPW92")),
+            ("h2-empty", 2, ("PZ81", "SLATERPW92")),
             ("nc-upf-kb-force", 0, ("PBE",)),
         ]
         if pw
@@ -306,7 +306,7 @@ def method_spec(method: str) -> Method:
                 if xc == "BLYP":
                     path = ROOT / "regressions/pw/blyp/qe-inputs" / folder / "input.in"
                 if local_pw:
-                    suffix = {"PZ81":"pz","LSDA":"vwn","SLATERPW92":"pw92"}[xc]
+                    suffix = {"PZ81": "pz", "LSDA": "vwn", "SLATERPW92": "pw92"}[xc]
                     family = "pw92" if xc == "SLATERPW92" else "pz81"
                     case = f"{fixture_id.removesuffix('-local')}-{suffix}"
                     path = ROOT / f"regressions/pw/{family}/qe-inputs" / case / "input.in"
@@ -463,7 +463,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only or xc in ("BLYP","SLATERPW92")
+                            if cpu_only or xc in ("BLYP", "SLATERPW92")
                             else [
                                 Participant(
                                     id="atv.cuda",

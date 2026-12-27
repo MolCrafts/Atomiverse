@@ -300,6 +300,10 @@ void bind_method(nb::module_& m, const char* name) {
         "xc='PZ81' "
         "for Perdew-Zunger correlation or xc='LSDA' for VWN5.";
     if constexpr (cpu) {
+        const std::string cpu_init_doc =
+            std::string(init_doc)
+            + " Select xc='SLATERPW92' for Slater exchange with original PW92 "
+              "correlation. Leave qe_pw92=False.";
         method
             .def(
                 "__init__",
@@ -314,7 +318,7 @@ void bind_method(nb::module_& m, const char* name) {
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
                 nb::arg("k_mesh"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
-                init_doc)
+                cpu_init_doc.c_str())
             .def_ro(
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "

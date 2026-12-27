@@ -939,10 +939,11 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
 
     XCOutput out{};
     if (type == XCType::PW92 || type == XCType::SlaterPW92) {
-        if (rho_a + rho_b >= kSpinDensMin)
-            pw92_correlation<true, true>(rho_a, rho_b, out.energy_density,
-                                         out.vrho_alpha, out.vrho_beta);
-        if (type == XCType::SlaterPW92 && rho_a + rho_b >= kSpinDensMin) {
+        if (rho_a + rho_b < kSpinDensMin)
+            return out;
+        pw92_correlation<true, true>(rho_a, rho_b, out.energy_density,
+                                     out.vrho_alpha, out.vrho_beta);
+        if (type == XCType::SlaterPW92) {
             double ex, va, vb;
             slater_exchange(rho_a, rho_b, ex, va, vb);
             out.energy_density += ex;

@@ -316,6 +316,8 @@ void run(bool spin, bool mp = false, bool empty = false,
                 "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
                 "spin_band_solves=%d\n",
                 blyp ? (spin ? "UKS_FD_BLYP" : "RKS_FD_BLYP")
+                : functional == cpu::xc::XCType::SlaterPW92
+                    ? "RKS_fixed_SlaterPW92"
                 : functional == cpu::xc::XCType::PZ81 ? "RKS_fixed_PZ81"
                 : empty                               ? "EmptyBeta_PBEsol"
                 : mp                                  ? "UKS_MP1_PBEsol"
@@ -342,9 +344,11 @@ TEST(FrozenFunctionalVirial,
     EXPECT_NO_THROW(run(true, true));
 }
 
-TEST(FrozenFunctionalVirial,
-     AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedPz81) {
+TEST(
+    FrozenFunctionalVirial,
+    AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedLocalCorrelation) {
     EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::PZ81));
+    EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::SlaterPW92));
 }
 
 TEST(FrozenFunctionalVirial,

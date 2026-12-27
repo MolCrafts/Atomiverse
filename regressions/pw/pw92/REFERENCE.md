@@ -1,0 +1,36 @@
+# Slater exchange with original Perdew–Wang correlation
+
+Quantum ESPRESSO 7.6 PWSCF prints `SLA+PW+NOGX+NOGC (1 4 0 0 0 0 0)`.
+Reproduce the records from the repository root with the benchmark dependencies
+and QE on PATH.
+
+```sh
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 python -m tools.qe_oracle.pin_pz81 run \
+  --pw "$(command -v pw.x)" --inputs regressions/pw/pw92/qe-inputs \
+  --output regressions/pw/pw92/qe_pins.jsonl al2-rks-pw92 h3-uks-pw92 h2-empty-pw92
+```
+
+The decks change only the functional from the [PZ81 controls](../pz81/REFERENCE.md).
+They use skew Γ cells with 72³ grids and a QE SCF threshold of 10⁻¹² Ry.
+Al₂ uses 16 Ry and eight bands, H₃ and H₂ use 6 Ry and five and two bands
+respectively. Al₂ and magnetic H₃ use 0.02 Ry Fermi–Dirac smearing.
+H₂ has fixed occupations with an empty minority channel.
+
+In QE tag `qe-7.6`, `PW/src/v_of_rho.f90` calls the local XC drivers in
+`XClib/qe_drivers_lda_lsda.f90`. Their Slater exchange and `pw` or
+`pw_spin` correlation correspond to the local energy density
+−¾(6/π)⅓ Σσ nσ^(4/3) + n εc(rs, ζ). Here rs = (3/(4πn))⅓ and
+ζ = (n↑ − n↓)/n. The original PW92 channels use A = 0.031091,
+0.015545 and 0.016887 and spin curvature 1.709921. Each grid point
+adds the analytic correlation potential εc − rs ∂rs εc/3 + (±1 − ζ) ∂ζ εc
+to the Slater potential. The local work scales linearly with grid size.
+No gradient transforms are needed. The total forces and stress include
+the remaining Hamiltonian terms as in QE `forces.f90` and `stress.f90`.
+
+Compare the final total energy including entropy within 10⁻⁵ Ha, each
+ordered force within 10⁻⁴ Ha/Bohr and compression-positive stress
+(xx, yy, zz, xy, xz, yz) within 0.002 eV/Å³. Check electron count within
+10⁻⁸, spin moment within 0.005 and smeared −TS within 10⁻⁵ Ry.
+The JSON lines contain the converted observables and SHA-256 provenance.
+Replacing PW92 with PZ81 on Al₂ changes the QE energy from −3.933245585
+to −3.93508309 Ha, well outside the energy gate.

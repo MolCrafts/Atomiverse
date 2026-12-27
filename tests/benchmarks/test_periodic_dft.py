@@ -407,6 +407,10 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
             assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
             assert row.model["fft_grid"] == ([72] * 3 if row.systems[0].spin else [40] * 3)
             continue
+        if row.capability == "dft.pw.slater-pw92":
+            assert row.model["fft_grid"] == [72] * 3
+            assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
+            continue
         if row.capability == "dft.pw.pz81":
             assert row.model["fft_grid"] == [72, 72, 72]
             assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "qe.cpu"]
@@ -419,7 +423,8 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
 def test_qe_local_functionals_require_matching_names_and_ids(suffix):
     pz = f"Exchange-correlation= PZ (1 1 0 0 0 0{suffix})"
     vwn = f"Exchange-correlation= SLA+VWN+NOGX+NOGC (1 2 0 0 0 0{suffix})"
-    for name, valid, swapped in [("PZ81", pz, vwn), ("LSDA", vwn, pz)]:
+    pw = f"Exchange-correlation= SLA+PW+NOGX+NOGC (1 4 0 0 0 0{suffix})"
+    for name, valid, swapped in [("PZ81", pz, vwn), ("LSDA", vwn, pz), ("SLATERPW92", pw, pz)]:
         assert adapters.check_qe_xc(valid, name)
         for invalid in (swapped, valid.split("(")[0], valid.replace("(1 ", "(2 "),
                         valid.split("(")[0] + "(" + swapped.split("(")[1]):

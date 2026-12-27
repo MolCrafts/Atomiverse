@@ -3390,6 +3390,19 @@ harmonically trapped modes only and excludes custom bead programs.
 
 ## Plane-wave DFT (`pw` module)
 
+For Slater exchange with the original Perdew–Wang correlation, pass
+`xc="SLATERPW92"` to `PW`. Use fixed or Fermi–Dirac occupations for forces
+and stress. Molecular `PW92` supplies correlation alone. Leave `qe_pw92`
+false here because that switch changes rounding within the PBE family.
+
+```python
+from atomiverse.pw import PW, GthPseudopotential
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=6.0, k_mesh=1, xc="SLATERPW92")
+assert pw.xc == "SLATERPW92"
+```
+
 ```python
 pw = av.PW(potentials=[av.GthPseudopotential(14, "GTH-PBE-q4")],   # analytic GTH for Si; no external file
            ecut_ry=30.0, k_mesh=4)
