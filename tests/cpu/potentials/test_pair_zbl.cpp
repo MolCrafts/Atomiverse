@@ -4,22 +4,11 @@
 #include <gtest/gtest.h>
 namespace {
 using namespace ATV;
-using cpu::PairZBL;
-TEST(PairZBL, ConstructorRejectsInvalidRadii) {
-    EXPECT_THROW(PairZBL(0, 3), std::invalid_argument);
-    EXPECT_THROW(PairZBL(3, 3), std::invalid_argument);
-    EXPECT_THROW(PairZBL(1, INFINITY), std::invalid_argument);
-}
-TEST(PairZBL, BuildRequiresPhysicalScale) {
-    cpu::Frame f(2);
-    cpu::Context ctx;
-    PairZBL pair(1, 3);
-    EXPECT_THROW(pair.build({ctx, f}), std::invalid_argument);
-}
-struct PairZBLTest : testing::Test {
+
+struct PairZBL : testing::Test {
     cpu::Context ctx;
     cpu::Frame f{2};
-    PairZBL pair{1, 3};
+    cpu::PairZBL pair{1, 3};
     cpu::md::PairList list = atv_test::potentials::all_pairs_half(2);
     void SetUp() override {
         ctx.units = units::from_style("metal");
@@ -37,13 +26,35 @@ struct PairZBLTest : testing::Test {
         return {f.meta.get(kEnergy), f.span(kAtom_fx)[0]};
     }
 };
-TEST_F(PairZBLTest, LaunchRejectsInvalidNuclei) {
+TEST_F(PairZBL, ConstructorRejectsInvalidRadii) {
+    EXPECT_THROW(cpu::PairZBL(0, 3), std::invalid_argument);
+    EXPECT_THROW(cpu::PairZBL(3, 3), std::invalid_argument);
+    EXPECT_THROW(cpu::PairZBL(1, INFINITY), std::invalid_argument);
+}
+TEST_F(PairZBL, BuildRequiresPhysicalScale) {
+    ctx.units = units::UnitSystem::lj();
+    EXPECT_THROW(pair.build({ctx, f}), std::invalid_argument);
+}
+TEST_F(PairZBL, LaunchRejectsInvalidNuclei) {
     EXPECT_THROW(sample(1, 0), std::invalid_argument);
     EXPECT_THROW(sample(1, 119), std::invalid_argument);
     EXPECT_THROW(sample(0), std::runtime_error);
+    f.block("atoms").erase(kAtom_atomic_number.key);
+    EXPECT_THROW(pair.launch({ctx, f, 0, 0}), cpu::column_error);
 }
-TEST_F(PairZBLTest, LaunchMatchesEnergyDerivativeAcrossSwitch) {
+TEST_F(PairZBL, LaunchMatchesEnergyDerivativeAcrossSwitch) {
     constexpr double h = 1e-5;
+    // Below the switch the slope is the bare screened derivative.
+    const double inv = (std::pow(8., 0.23) + std::pow(14., 0.23)) / 0.46850;
+    auto derivative = [inv](double d) {
+        return (1 + d * inv) * std::exp(-d * inv);
+    };
+    EXPECT_NEAR(
+        sample(1).second,
+        -112 * units::coulomb
+            * (0.02817 * derivative(0.20162) + 0.28022 * derivative(0.40290)
+               + 0.50986 * derivative(0.94229) + 0.18175 * derivative(3.19980)),
+        1e-11);
     for (double r : {0.9, 1., 1.5, 2.5, 3.}) {
         auto [energy, force] = sample(r);
         EXPECT_EQ(sample(r, 14, 8), std::make_pair(energy, force));

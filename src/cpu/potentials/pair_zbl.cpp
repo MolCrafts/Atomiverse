@@ -7,6 +7,46 @@ namespace ATV::cpu {
 namespace {
 constexpr double weights[] = {0.02817, 0.28022, 0.50986, 0.18175};
 constexpr double decay[] = {0.20162, 0.40290, 0.94229, 3.19980};
+// Universal screening phi(x), x = r/a. Centering each interval bounds
+// |decay * dx| by 0.05. Even the derivative remainder is below 6e-18
+// relative before rounding. Use direct exponentials beyond the table.
+struct Screening {
+    static constexpr int bins = 32;
+    std::array<std::array<double, 10>, 64 * bins> coefficients{};
+    Screening() {
+        for (size_t i = 0; i < coefficients.size(); ++i) {
+            const double center = (i + 0.5) / bins;
+            for (int m = 0; m < 4; ++m) {
+                double term = weights[m] * std::exp(-decay[m] * center);
+                for (int n = 0; n < 10; ++n) {
+                    coefficients[i][n] += term;
+                    term *= -decay[m] / (n + 1);
+                }
+            }
+        }
+    }
+    std::pair<double, double> value_and_slope(double x) const {
+        if (x < 64) {
+            const int i = static_cast<int>(x * bins);
+            const double dx = x - (i + 0.5) / bins;
+            const auto& c = coefficients[i];
+            double value = c[9], slope = 0;
+            for (int n = 8; n >= 0; --n) {
+                slope = slope * dx + value;
+                value = value * dx + c[n];
+            }
+            return {value, slope};
+        }
+        double value = 0, slope = 0;
+        for (int m = 0; m < 4; ++m) {
+            const double term = weights[m] * std::exp(-decay[m] * x);
+            value += term;
+            slope -= decay[m] * term;
+        }
+        return {value, slope};
+    }
+};
+const Screening screening;
 } // namespace
 PairZBL::PairZBL(double inner, double outer)
     : PairPotential(outer), inner_(inner) {
@@ -28,12 +68,12 @@ void PairZBL::build(const BuildContext& ctx) {
     const double r = cutoff_, h = r - inner_;
     // Include every possible incoming species after domain migration.
     table_.resize(stride * stride);
-    double screening[stride];
+    double radii[stride];
     for (int i = 1; i < stride; ++i)
-        screening[i] = std::pow(i, 0.23) / (0.46850 * angstrom);
+        radii[i] = std::pow(i, 0.23) / (0.46850 * angstrom);
     for (int i = 1; i < stride; ++i)
         for (int j = 1; j <= i; ++j) {
-            const double k = bare * i * j, inv = screening[i] + screening[j];
+            const double k = bare * i * j, inv = radii[i] + radii[j];
             double s0 = 0, s1 = 0, s2 = 0;
             for (int m = 0; m < 4; ++m) {
                 double lambda = decay[m] * inv;
@@ -71,17 +111,12 @@ void PairZBL::compute(const LaunchContext& ctx) {
         md::PairTerm operator()(const Entry* row, const md::PairSite& p,
                                 const md::PairChunk&) const {
             const auto& e = row[z[p.j]];
-            const double r = std::sqrt(p.r2), q = 1 / r,
-                         x = -r * e.inverse_length;
-            double s0 = 0, s1 = 0;
-            for (int m = 0; m < 4; ++m) {
-                double term = weights[m] * std::exp(decay[m] * x);
-                s0 += term;
-                s1 += decay[m] * term;
-            }
+            const double r = std::sqrt(p.r2), q = 1 / r;
+            const auto [s0, slope] =
+                screening.value_and_slope(r * e.inverse_length);
             const double t = std::max(0., r - inner);
             return {q
-                        * (e.scale * q * (s1 * e.inverse_length + s0 * q)
+                        * (e.scale * q * (-slope * e.inverse_length + s0 * q)
                            - t * t * (e.a + t * e.b)),
                     e.scale * q * s0 + e.c
                         + t * t * t * (e.a / 3 + t * e.b / 4)};
