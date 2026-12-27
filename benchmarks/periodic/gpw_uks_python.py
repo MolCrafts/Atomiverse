@@ -19,7 +19,7 @@ from benchmarks.periodic.cases import ROOT
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 
-def solve(row, repeats, forces):
+def solve(row, repeats, forces, *, residual_tol=1e-5):
     model, system = row.model, row.systems[0]
     cell = np.diag(model["cell_vectors_angstrom"])
     copies = repeats**3
@@ -41,7 +41,12 @@ def solve(row, repeats, forces):
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
     settings = {k: model[k] for k in ("tol", "max_iter", "diis_depth", "eps_default")}
-    settings.update(n_alpha=2 * copies, n_beta=copies, local_pp_on_grid=True)
+    settings.update(
+        n_alpha=2 * copies,
+        n_beta=copies,
+        local_pp_on_grid=True,
+        residual_tol=residual_tol,
+    )
     start = time.perf_counter()
     method = gpw.GpwDft(
         [gpw.Kind(1, model["basis"], model["pseudopotential"])],
@@ -91,7 +96,8 @@ def timing(row, repeats, cp2k, runs):
         "&END SUBSYS", f"&TOPOLOGY\n   {keyword}\n  &END TOPOLOGY\n &END SUBSYS"
     )
     for _ in range(runs):
-        cpu = solve(row, repeats, True)
+        load_before = os.getloadavg()
+        cpu = solve(row, repeats, True, residual_tol=row.model["tol"])
         with TemporaryDirectory() as cwd:
             Path(cwd, "input.inp").write_text(deck)
             start = time.perf_counter()
@@ -102,11 +108,15 @@ def timing(row, repeats, cp2k, runs):
         steps = re.findall(r"SCF run converged in\s+(\d+)", output)
         if len(steps) != 1 or "PROGRAM ENDED AT" not in output:
             raise RuntimeError(output[-2000:])
+        counts = re.findall(r"Number of electrons:\s+(\d+)", output)
+        if list(map(int, counts)) != [2 * copies, copies]:
+            raise ValueError(f"Unexpected CP2K populations {counts}")
         print(
             json.dumps(
                 {
                     "atoms": 3 * copies,
                     "threads": os.environ["OMP_NUM_THREADS"],
+                    "load_before": load_before,
                     "load": os.getloadavg(),
                     "cpu": cpu,
                     "cp2k_seconds": elapsed,
@@ -140,6 +150,8 @@ def main():
     parser.add_argument("--repeat-cell", type=int, default=2)
     parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
+    if args.runs < 1 or args.repeat_cell < 1:
+        parser.error("runs and repeat-cell must be positive")
     rows = {row.id: row for row in SPEC.rows if row.id.startswith("gpw.h3-uks.")}
     if args.cp2k:
         timing(rows["gpw.h3-uks.pbe"], args.repeat_cell, args.cp2k, args.runs)
