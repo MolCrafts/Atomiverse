@@ -77,6 +77,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "FIRE": ("atomiverse.minimizer", "FIRE"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "FixGravity": ("atomiverse.md", "FixGravity"),
+    "FixViscous": ("atomiverse.md", "FixViscous"),
     "ForceConverged": ("atomiverse.minimizer", "ForceConverged"),
     "G0W0": ("atomiverse.scf", "G0W0"),
     "G0W0Result": ("atomiverse.scf", "G0W0Result"),
