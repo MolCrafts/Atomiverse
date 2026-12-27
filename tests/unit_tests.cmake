@@ -681,6 +681,7 @@ atv_unit_test(cuda/potentials/class2/test_pair_lj_class2_coul_long.cu REQUIRES C
 atv_unit_test(cuda/potentials/test_angle_cosine.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_angle_harmonic.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_bond_fene.cu REQUIRES MD NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/potentials/test_bond_fene_expand.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_bond_harmonic.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_coul_long.cu REQUIRES EVALUATE MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_dihedral_multi_harmonic.cu REQUIRES MD NEIGHBOR POTENTIALS)

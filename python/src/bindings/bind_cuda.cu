@@ -86,8 +86,10 @@
 #include "atomiverse/cuda/potentials/class2/improper_class2.cuh"
 #include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
 #endif
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
+#include "atomiverse/cuda/potentials/bond_fene_expand.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
@@ -128,6 +130,17 @@
 
 #ifdef ATV_HAS_MD
 namespace ATV::python {
+struct FeneExpandBinding {
+    template <class Handle>
+    static void install(Handle& self, const cpu::BondFeneExpand& p) {
+        self.require_configurable();
+        cuda::BondFeneExpand bond{p.coeffs_};
+        if constexpr (requires { self.driver.set_bond(std::move(bond)); })
+            self.driver.set_bond(std::move(bond));
+        else
+            self.driver.set_evaluator(std::move(bond));
+    }
+};
 // Python CUDA MD mounts only classical fixed-charge terms. Native drivers
 // with assigning evaluators use the device column or their FP64 result.
 struct ElectrodeBoundary {
@@ -218,6 +231,8 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
+    cls.def("set_evaluator", &python::FeneExpandBinding::install<Handle>,
+            nb::arg("evaluator"));
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));

@@ -558,6 +558,12 @@ void throw_if_force_fault(const Frame& d) {
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "
                   "an isolated padded box";
+    if (fault.kinds & ForceFault::kFeneExpandInvalid)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: invalid bond type or singular geometry";
+    if (fault.kinds & ForceFault::kFeneExpandStretch)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: overstretched bond (q <= -3)";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";

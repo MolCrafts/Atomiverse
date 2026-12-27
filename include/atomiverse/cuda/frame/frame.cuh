@@ -100,6 +100,10 @@ struct ForceFault {
     static constexpr unsigned kMolecule = 128u;
     /// Interacting sites coincide without softening.
     static constexpr unsigned kSoftOverlap = 256u;
+    static constexpr unsigned kFeneExpandInvalid =
+        512u; ///< Invalid type or geometry.
+    static constexpr unsigned kFeneExpandStretch =
+        1024u;           ///< |r - delta| >= 2 R0.
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.
