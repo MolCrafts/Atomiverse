@@ -50,7 +50,7 @@ class ExactJK {
         double tile_worker_s = 0, flush_worker_s = 0;
         double integral_worker_s = 0, digest_worker_s = 0;
         double worker_s = 0, reduction_s = 0, output_s = 0;
-        std::size_t candidates = 0, accepted = 0;
+        std::size_t candidates = 0, accepted = 0, reused = 0;
         std::size_t block_candidates = 0, block_accepted = 0, flushes = 0;
         int threads = 1;
     };
@@ -111,7 +111,15 @@ class ExactJK {
         double schwarz = 0;
         std::vector<int> pairs;
     };
-    void prepare_direct();
+    // Triangular prefix of Schwarz-ranked pairs. A row stores Cartesian
+    // blocks in the orientation of their unique direct task.
+    struct QuartetRow {
+        std::size_t prefix, width;
+        std::vector<double> values;
+    };
+    mutable std::vector<QuartetRow> quartet_rows_;
+    mutable std::vector<unsigned char> quartet_ready_;
+    void prepare_direct(double available_bytes);
     void compute_direct(std::span<const JKRequest> requests,
                         const std::vector<const double*>& pj,
                         const std::vector<const double*>& pk,

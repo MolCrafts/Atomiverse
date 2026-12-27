@@ -209,6 +209,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     block_dj_.clear();
     block_dk_.clear();
     direct_tasks_.clear();
+    std::vector<QuartetRow>().swap(quartet_rows_);
+    std::vector<unsigned char>().swap(quartet_ready_);
     // Release the previous geometry before deciding/allocating the next cache.
     std::vector<double>().swap(eri_);
     pairs_ = {};
@@ -297,7 +299,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        prepare_direct();
+        prepare_direct((.95 * memory_mb - resident_mb()) * 1e6);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}",
              cache_bytes(), elapsed_ms(start), ranks_, omega_);
