@@ -52,7 +52,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ○ | |
+| Electrode Q(t) | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
 | Potential profile Ψ(z) | ✓ | ○ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
 | Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) |

@@ -9,6 +9,7 @@ ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ChargingWork = _cpp.ChargingWork  # electrode work in eV from fixed potentials [V] and current charges [e]
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
+ElectrodeChargeObserver = _cpp.ElectrodeChargeObserver
 FixLincs = _cpp.FixLincs
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle

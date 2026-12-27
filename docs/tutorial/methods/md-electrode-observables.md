@@ -708,3 +708,50 @@ PY
 - **Left-edge gauge.** \(\Psi(z_{\min})=0\) and \(E_z(z_{\min})=0\) assume a
   vacuum / neutralized reference at the left window edge; asymmetric or charged
   systems need a gauge choice consistent with that assumption.
+
+## Sum fixed charges by electrode type
+
+Use `ElectrodeChargeObserver` to measure the charges already on the Frame.
+Supply a nonempty list of distinct `type_id` values. Each completed step
+replaces the totals in request order. An absent type contributes zero.
+Only the constant-potential solver requires each of its groups to be populated.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ElectrodeChargeObserver, units
+from atomiverse.md import MD, FixEfield
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(4, 20.0))
+atoms.insert("z", np.array([16., 18., 22., 24.]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.array([2, 2, 5, 7], dtype=np.uint32))
+atoms.insert("charge", np.array([0.25, 0.25, -0.75, 0.25]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+obs = ElectrodeChargeObserver([5, 9, 7, 2])
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.1))
+sim.set_evaluator(FixEfield(0, 0, 0))
+sim.set_observer(obs)
+sim.run(frame, 1)
+print(obs.total_charges)  # [-0.75, 0.0, 0.25, 0.5] in e
+print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
+```
+
+`total_charges` returns a snapshot of all `n_electrodes` totals. Indices
+start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
+the first three totals, padded with zeros for shorter lists.
+
+Both getters use the driver's run units. Frame metadata uses the Frame's
+source units. Here both use `metal`, so all charges are in elementary
+charges (e). With the same Frame and an `si` driver, the getters return
+coulombs and the metadata stays in e.
+
+Use a local driver because this observer cannot be serialized into an MPI task.

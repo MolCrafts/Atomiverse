@@ -56,6 +56,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic", "cpu::DihedralMultiHarmonic"),
     "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove", "cpu::mc::DimerFlipMove"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver", "cpu::ElastanceObserver"),
+    "ElectrodeChargeObserver": ("atomiverse.md", "ElectrodeChargeObserver", "cpu::ElectrodeChargeObserver"),
     "Elasticity": ("atomiverse.finite_element", "Elasticity", "cpu::fem::Elasticity"),
     "EndMerRotationMove": ("atomiverse.montecarlo", "EndMerRotationMove", "cpu::mc::EndMerRotationMove"),
     "Evaluate": ("atomiverse.driver", "Evaluate", "cpu::Evaluate"),
