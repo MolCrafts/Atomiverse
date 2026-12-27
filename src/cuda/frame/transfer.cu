@@ -108,36 +108,29 @@ void copy_d2h(H* h_dst, const D* d_src, int n) {
 template <typename H>
 void upload_position(pos_t* d_primary, pos_t* d_correction, const H* h_src,
                      int n) {
-    if constexpr (!cuda::kPositionCorrection) {
-        copy_h2d(d_primary, h_src, n);
-    } else {
-        std::vector<pos_t> hi(n), lo(n, pos_t(0));
-        for (int i = 0; i < n; ++i)
-            cuda::split_position(static_cast<cuda::mixed_t>(h_src[i]), hi[i],
-                                 lo[i]);
-        ATV_CUDA_CHECK(cudaMemcpy(d_primary, hi.data(), n * sizeof(pos_t),
-                                  cudaMemcpyHostToDevice));
+    std::vector<pos_t> hi(n), lo(n, pos_t(0));
+    for (int i = 0; i < n; ++i)
+        cuda::split_position(static_cast<cuda::mixed_t>(h_src[i]), hi[i],
+                             lo[i]);
+    ATV_CUDA_CHECK(cudaMemcpy(d_primary, hi.data(), n * sizeof(pos_t),
+                              cudaMemcpyHostToDevice));
+    if constexpr (cuda::kPositionCorrection)
         ATV_CUDA_CHECK(cudaMemcpy(d_correction, lo.data(), n * sizeof(pos_t),
                                   cudaMemcpyHostToDevice));
-    }
 }
 
 /// @brief Reconstruct a device coordinate column on the host.
 template <typename H>
 void download_position(H* h_dst, const pos_t* d_primary,
                        const pos_t* d_correction, int n) {
-    if constexpr (!cuda::kPositionCorrection) {
-        copy_d2h(h_dst, d_primary, n);
-    } else {
-        std::vector<pos_t> hi(n), lo(n, pos_t(0));
-        ATV_CUDA_CHECK(cudaMemcpy(hi.data(), d_primary, n * sizeof(pos_t),
-                                  cudaMemcpyDeviceToHost));
+    std::vector<pos_t> hi(n), lo(n, pos_t(0));
+    ATV_CUDA_CHECK(cudaMemcpy(hi.data(), d_primary, n * sizeof(pos_t),
+                              cudaMemcpyDeviceToHost));
+    if constexpr (cuda::kPositionCorrection)
         ATV_CUDA_CHECK(cudaMemcpy(lo.data(), d_correction, n * sizeof(pos_t),
                                   cudaMemcpyDeviceToHost));
-        for (int i = 0; i < n; ++i)
-            h_dst[i] =
-                static_cast<H>(cuda::load_position(hi.data(), lo.data(), i));
-    }
+    for (int i = 0; i < n; ++i)
+        h_dst[i] = static_cast<H>(cuda::load_position(hi.data(), lo.data(), i));
 }
 
 /// @brief Decode a device fixed-point force column on the host.
