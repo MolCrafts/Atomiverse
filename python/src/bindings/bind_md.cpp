@@ -58,6 +58,7 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
@@ -761,6 +762,15 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    using Gravity = cpu::md::FixGravity;
+    nb::class_<Gravity>(m, "FixGravity",
+                        "Uniform gravity on all atoms. Supply signed force per "
+                        "mass and a nonzero direction, normalized internally.")
+        .def(nb::init<double, double, double, double>(), nb::arg("magnitude"),
+             nb::arg("dx"), nb::arg("dy"), nb::arg("dz"))
+        .def_prop_ro("last_energy", &Gravity::last_energy,
+                     "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(
@@ -1612,6 +1622,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Gravity& gravity) {
+            self.set_local_evaluator(gravity, "FixGravity", false);
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

@@ -65,6 +65,8 @@ attach the component at `pre_force` to refresh charges as atoms move.
 
 ::: ATV::cuda::md::FixEfield
 
+::: ATV::cpu::md::FixGravity
+
 ::: ATV::cpu::md::FixOscillatingEfield
 
 ::: ATV::cuda::md::FixOscillatingEfield

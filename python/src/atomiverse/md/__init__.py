@@ -578,6 +578,8 @@ class MD:
           refuses a second thermostat beside it; the result is simply
           double-thermostatted.
         """
+        if isinstance(component, FixGravity) and self.device != "cpu":
+            raise ValueError("FixGravity requires local CPU MD")
         if isinstance(component, FixOscillatingEfield) and self.device != "cpu":
             raise ValueError("FixOscillatingEfield requires local CPU MD")
         method_device = getattr(component, "device", None)
@@ -813,6 +815,7 @@ ZeroMomentum = _cpp.ZeroMomentum
 #: 23.06055 kcal/mol/Å per e·V/Å, metal: 1 eV/Å); the energy is
 #: −Σ q E·r^u on unwrapped coordinates and no virial is added.
 FixEfield = _cpp.FixEfield
+FixGravity = _cpp.FixGravity
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 
 #: Electrode work in eV from fixed potentials [V] and current charges [e].
@@ -825,7 +828,7 @@ QEq = _cpp.QEq
 
 _MD_EVALUATORS = (
     _cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
-    ChargingWork, FixOscillatingEfield, _cpp.Ewald2D,
+    ChargingWork, FixGravity, FixOscillatingEfield, _cpp.Ewald2D,
 )
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
@@ -848,6 +851,7 @@ __all__ = [
     "InitVelocity",
     "FixEfield",
     "ChargingWork",
+    "FixGravity",
     "FixOscillatingEfield",
     "FixWallLJ1043",
     "FixWallLJ126",
