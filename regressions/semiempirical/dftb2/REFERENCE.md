@@ -10,7 +10,20 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_dftb2_bomd.p
 python -m regressions.semiempirical.dftb2.bomd
 ```
 
-The first line identifies the ordered parameter files and both inputs under
+The comparison client reuses the public water setup with first-order
+ASPC and mixing 0.8. The charge predictor seeds the iterative solve and
+leaves the residual test unchanged. With DFTB+ on PATH, run
+
+```sh
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=. python benchmarks/compare/dftb2-bomd-dftbplus/time_md.py --sk-dir "$SK" --waters 128
+```
+
+Each pair times nine full states including the initial force evaluation
+on a finite cluster of waters spaced 3.2 Å apart. The CPU clock covers
+MD calls and Frame reads. The DFTB+ clock covers process startup, solver
+and trajectory output. Input generation and postprocessing are excluded.
+
+The first line of the pin identifies the ordered parameter files and both inputs under
 `tools/tb_oracle/inputs/dftbplus` (h2o_mio_bomd/dftb_in.hsd and
 h2o_mio_scc/geo.gen). The processed deck retains the masses, velocities,
 KeepStationary=No and no thermostat. Zero kelvin prints as a Fermi floor

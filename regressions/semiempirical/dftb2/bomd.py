@@ -66,7 +66,32 @@ def reference():
         != [hashlib.sha256(p.read_bytes()).hexdigest() for p in (DECK, GEO)]
     ):
         raise ValueError("unexpected oracle or inputs")
-    return [r for r in rows if r["run"] == "nominal"]
+    expected = [
+        (run, 0.8 / steps, i)
+        for steps in (8, 16, 32)
+        for run in ("nominal", "tight", "repeat")
+        for i in range(steps + 1)
+    ]
+    if [(r["run"], r["dt_fs"], r["step"]) for r in rows] != expected:
+        raise ValueError("missing or unordered oracle records")
+    nominal = {}
+    for row in rows:
+        index = (row["dt_fs"], row["step"])
+        if row["run"] == "nominal":
+            nominal[index] = row
+            continue
+        if not (
+            1 <= row["iterations"] <= 200
+            and 0 <= row["residual"] <= (1e-12 if row["run"] == "tight" else 1e-10)
+        ):
+            raise ValueError(f"unconverged control at {index}")
+        for key in BOUNDS:
+            # A single last-place difference can straddle a decimal rounding boundary.
+            allowance = 1.000001e-8 if key in ("force", "velocity") else 0
+            np.testing.assert_allclose(
+                row[key], nominal[index][key], rtol=0, atol=allowance, equal_nan=False
+            )
+    return list(nominal.values())
 
 
 def check_static():

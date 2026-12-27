@@ -49,7 +49,7 @@ def trajectory(args, steps, tol):
         deck = (
             args.deck.read_text()
             .replace("Steps = 8", f"Steps = {steps}")
-            .replace("0.1\n", f"{0.8 / steps}\n")
+            .replace("TimeStep [fs] = 0.1", f"TimeStep [fs] = {0.8 / steps}")
             .replace("1e-10", str(tol))
         )
         (folder / "dftb_in.hsd").write_text(deck)
@@ -64,6 +64,8 @@ def trajectory(args, steps, tol):
             atoms = [line.split() for line in block[2:]]
             if (
                 len(xyz) != 5 * (steps + 1)
+                or int(block[0]) != 3
+                or any(len(a) != 11 for a in atoms)
                 or block[1] != f"MD iter: {i}"
                 or int(energy.split()[0]) != i
                 or [a[0] for a in atoms] != ["O", "H", "H"]

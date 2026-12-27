@@ -124,7 +124,7 @@ cluster hardware.
 | GPW BOMD | ✓ | ○ | Γ pinned; multi-k / UKS / smear reachable, not separately pinned |
 | PW BOMD | ✓ | ○ | Foothold |
 | AM1 BOMD | ◐ | ○ | AM1 forces pinned; no external-pinned MD case (self-pinned case removed) |
-| DFTB / xTB MD | ◐ | ○ | Via forces → MD; forces pinned, no external-pinned MD case (self-pinned DFTB2 MD cases removed) |
+| DFTB / xTB MD | ◐ | ○ | Isolated mio-1-1 SCC-DFTB2 NVE trajectories pinned to DFTB+ 26.1. xTB dynamics still lack an external trajectory. [evidence](../../regressions/semiempirical/dftb2) |
 | CPMD (GPW) | ✓ | ○ | eNH; multi-k / UKS |
 | Second-gen CPMD | ✓ | ○ | ASPC + partial SCF; OT variants |
 | XL-BOMD | ✓ | ○ | Incl. linearized F/σ |
