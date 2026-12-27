@@ -1,4 +1,4 @@
-# Molecular dispersion corrections (D3BJ, D4, TS)
+# Molecular dispersion corrections (D3 zero, D3BJ, D4, TS)
 
 > The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
 
@@ -16,6 +16,35 @@ into the parent's energy and requested forces. There is no molecular SCF
 `energy(frame)` [Hartree], and mean-field `d4` flag. With that flag,
 the method's `energy()` includes \(E_{\mathrm{disp}}\) and `energy_disp()`
 returns it.
+
+## Evaluating isolated PBE-D3(0) in Python
+
+With HF and Evaluate enabled, use `D3Zero()` to compute the two-body
+dispersion correction alone. No basis or SCF calculation is needed.
+This example uses a C–O pair with coordinates in Å.
+
+```python
+import atomiverse as av
+import molpy
+from molpy.io import read_xyz
+
+frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
+molpy.Element.fill_atomic_numbers(frame)
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(100)
+driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
+driver.run(frame)
+print(frame.meta["energy"])  # eV
+for key in ("fx", "fy", "fz"):
+    print(frame["atoms"][key])  # eV/Å
+```
+
+Forces are the negative Cartesian energy gradient. Supply elemental
+`atomic_number` values from 1 through 103 and use physical run units.
+`av.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
+Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
+for coordination and 60 Bohr for dispersion. It ignores periodic images
+and excludes three-body ATM terms and stress.
 
 ## Composing molecular D3(BJ)
 
