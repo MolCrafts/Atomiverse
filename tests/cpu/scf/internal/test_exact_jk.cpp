@@ -428,6 +428,29 @@ TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset) {
     }
 }
 
+TEST(ExactJK, StepRetainsSmallCoreDensityIncrement) {
+    auto f = water();
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G, 0, true);
+    const int n = ints.n_basis;
+    RealMatrix delta = xt::zeros<double>({n, n});
+    delta(0, 0) = 1e-14;
+    RealMatrix Jref, Kref;
+    literal_jk(ints.ERI, delta, Jref, Kref);
+    // The oxygen core contribution lies below the whole trace budget
+    // but above its per-row share.
+    ASSERT_GT(Jref(0, 0), 1e-13 / n);
+    ASSERT_LT(Jref(0, 0), 1e-13);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.0);
+    RealMatrix P = xt::zeros<double>({n, n});
+    RealMatrix J, K;
+    engine.step(P, J, K);
+    engine.step(delta, J, K);
+    EXPECT_NEAR(J(0, 0), Jref(0, 0), 1e-26);
+    EXPECT_NEAR(K(0, 0), Kref(0, 0), 1e-26);
+}
+
 // Incremental multi-request steps track each channel; a changed exchange
 // scale on a channel restarts its history instead of mixing scales.
 TEST(ExactJK, StepRestartsChannelHistoryOnScaleChange) {
