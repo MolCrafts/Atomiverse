@@ -137,8 +137,8 @@ struct backend_traits<cuda::device_tag> {
                                 static_cast<std::uint64_t>(iterations));
             }
             void on_retrieve(const cuda::BuildContext& ctx) override {
-                if constexpr (requires { node->retrieve_nested(ctx.runtime); })
-                    node->retrieve_nested(ctx.runtime);
+                static_cast<cuda::DriverNode&>(*node).retrieve_nested(
+                    ctx.runtime);
             }
             void destroy(const cuda::DestroyContext& ctx) override {
                 cuda::unit_boundary::ElectronicFrame::Scope units(

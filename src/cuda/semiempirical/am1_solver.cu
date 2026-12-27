@@ -359,28 +359,11 @@ void AM1::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA AM1 is already attached");
     release_backend_();
-    workspace_->ensure(frame, static_cast<cudaStream_t>(ctx.stream),
-                       ctx.exec.trial_evaluation);
-    this->build_borrowed_(ctx, frame);
-#ifndef ATV_GPU_HIP
-    try {
-        workspace_->setup(frame, static_cast<cudaStream_t>(ctx.stream),
-                          this->plan(), max_iter, this->criteria_);
-    } catch (...) {
-        this->destroy_borrowed_(ctx, frame);
-        throw;
-    }
-#endif
-    attached_ = &ctx;
+    workspace_->attach(*this, ctx, frame);
 }
 #ifndef ATV_GPU_HIP
 void AM1::retrieve_nested(cuda::Context& ctx) {
-    if (!workspace_->awaiting_retrieval)
-        return;
-    ctx.exec.evaluation_transaction->enlist(*this);
-    workspace_->retrieve_metrics(ctx);
-    workspace_->finish(*this);
-    workspace_->result.converged = this->converged();
+    workspace_->retrieve(*this, ctx, true);
 }
 #endif
 void AM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -403,13 +386,7 @@ void AM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
         ATV_CUDA_CHECK(
             cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
 #ifndef ATV_GPU_HIP
-        // A sticky fault bypasses on_retrieve. Preserve only diagnostics.
-        if (workspace_->awaiting_retrieval) {
-            workspace_->retrieve_metrics(ctx);
-            workspace_->discard();
-            if (workspace_->host_metrics->verdict == Verdict::Stop)
-                workspace_->finish(*this);
-        }
+        workspace_->retrieve(*this, ctx, false);
 #endif
     } catch (...) {
         failure = std::current_exception();

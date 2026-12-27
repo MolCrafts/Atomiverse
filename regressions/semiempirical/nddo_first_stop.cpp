@@ -4,6 +4,7 @@
 #include <stdexcept>
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
 #include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
@@ -75,6 +76,20 @@ class IterationPolicy final : public backend::Criterion {
     }
 };
 
+__global__ void inject_fault(backend::ForceFault* fault) {
+    backend::raise_force_fault(fault, backend::ForceFault::kNddoForce, -1);
+}
+
+class RejectForce final : public backend::Component {
+  public:
+    std::string name() const override { return "reject_force"; }
+    void launch(const backend::LaunchContext& ctx) override {
+        inject_fault<<<1, 1, 0,
+                       static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            ctx.frame.force_fault);
+    }
+};
+
 class StopCheck final : public backend::Component {
   public:
     int count = 0;
@@ -88,6 +103,27 @@ class StopCheck final : public backend::Component {
 
 template <class Method>
 void check_policies(const char* name) {
+    {
+        auto frame =
+            atv_reg_nddo_mopac::make_frame(atv_reg_nddo_mopac::kMndoPins[2]);
+        Method method;
+        method.forces(frame);
+        RejectForce fault;
+        backend::Evaluate parent;
+        parent.set_units("metal");
+        parent.on(ATV::evaluate::Phase::evaluate).add_ref(method);
+        parent.on(ATV::evaluate::Phase::evaluate).add_ref(fault, 100);
+        parent.build();
+        try {
+            parent.run(frame);
+            throw std::logic_error("accepted a failed force");
+        } catch (const std::runtime_error&) {
+            const auto& result = method.last_result();
+            if (method.converged() || result.converged || !method.has_density()
+                || !result.forces_ev_a.empty())
+                throw;
+        }
+    }
     for (bool nested : {false, true}) {
         auto frame =
             atv_reg_nddo_mopac::make_frame(atv_reg_nddo_mopac::kMndoPins[2]);

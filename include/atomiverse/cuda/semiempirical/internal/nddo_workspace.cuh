@@ -131,13 +131,29 @@ struct NddoWorkspace {
     void launch(cuda::Context& ctx, cuda::Frame& frame, int cap, void* owner,
                 void (*observe)(void*, cuda::Context&, cuda::Frame&, int));
     template <class Method>
-    void finish(Method& method) {
+    void finish(Method& method, cuda::Context& ctx, bool publish_energy) {
+        retrieve_metrics(ctx);
         awaiting_retrieval = false;
         result.iterations = host_metrics->iterations;
         host_metrics->publish(method.metrics_);
-        if (host_metrics->valid)
+        if (publish_energy && host_metrics->valid)
             record_energy(host_metrics->energy);
         method.publish_verdict_(host_metrics->decision);
+    }
+    template <class Method>
+    void retrieve(Method& method, cuda::Context& ctx, bool accepted_by_parent) {
+        if (!awaiting_retrieval)
+            return;
+        if (accepted_by_parent)
+            ctx.exec.evaluation_transaction->enlist(method);
+        else
+            discard();
+        finish(method, ctx, accepted_by_parent);
+        // A trailing component or the force assembly can fail after a
+        // successful SCF. Keep only diagnostics from a rejected evaluation.
+        if (!accepted_by_parent)
+            method.status_.converged = false;
+        result.converged = method.converged();
     }
     template <class Method>
     int solve(Method& method, cuda::Context& ctx, cuda::Frame& frame, int cap,
@@ -150,8 +166,7 @@ struct NddoWorkspace {
                                                                step);
                });
         if (!nested) {
-            retrieve_metrics(ctx);
-            finish(method);
+            finish(method, ctx, true);
             if (!method.converged())
                 throw std::runtime_error(
                     "CUDA NDDO SCF failed or exhausted its iteration budget");
@@ -188,6 +203,22 @@ struct NddoWorkspace {
     const void *x = nullptr, *y = nullptr, *z = nullptr;
 
 #endif
+    template <class Method>
+    void attach(Method& method, cuda::Context& ctx, cuda::Frame& frame) {
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        ensure(frame, stream, ctx.exec.trial_evaluation);
+        method.build_borrowed_(ctx, frame);
+#ifndef ATV_GPU_HIP
+        try {
+            setup(frame, stream, method.plan(), method.max_iter,
+                  method.criteria_);
+        } catch (...) {
+            method.destroy_borrowed_(ctx, frame);
+            throw;
+        }
+#endif
+        method.attached_ = &ctx;
+    }
     void commit() noexcept;
     void discard() noexcept {
         pending = forces_valid = result.converged = false;

@@ -53,8 +53,13 @@ __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required,
     if (index)
         m->decision.add(index, m->vote, required);
     m->verdict = m->decision.result();
-    if (last)
+    if (last) {
+        if (m->iterations == m->cap && m->verdict == Verdict::Continue) {
+            m->decision.add(0, Verdict::Stop, true);
+            m->verdict = Verdict::Stop;
+        }
         m->enabled = m->verdict == Verdict::Continue;
+    }
 }
 
 // CUDA 13.0 XsyevBatched synchronizes its stream above this order,
@@ -503,13 +508,14 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
         // Sequence numbers keep callbacks from a previous nested solve
         // outside this solve's window, even when it exhausted its budget.
         const auto begin = submitted;
+        if (checks)
+            checks[0].iterations = 0;
         for (int step = 0; step < cap; ++step) {
             {
                 std::unique_lock lock(mutex);
                 completed.wait(lock, [&] { return submitted - retired < 2; });
                 if (terminal > begin)
                     break;
-                ++submitted;
             }
             ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
             for (std::size_t i = 0; i < policies.size(); ++i) {
@@ -538,6 +544,7 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
                     w.completed.notify_one();
                 },
                 this));
+            ++submitted;
             if (checks) {
                 // A component can request Stop. Retire exactly one check
                 // before dispatch, so no later physical iteration can slip by.
@@ -545,6 +552,9 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
                     std::unique_lock lock(mutex);
                     completed.wait(lock, [&] { return retired == submitted; });
                 }
+                // Invalid core data can prevent even the first check.
+                if (!step && !checks[0].iterations)
+                    break;
                 observe(owner, ctx, frame, step);
                 if (ctx.loop.status->stop_requested) {
                     component_stop<<<1, 1, 0, stream>>>(metrics);
