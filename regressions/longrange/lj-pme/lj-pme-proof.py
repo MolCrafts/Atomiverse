@@ -1,6 +1,7 @@
 """Replay LAMMPS dispersion PPPM through the public Python drivers."""
 
 import json
+import sys
 from pathlib import Path
 
 import atomiverse as av
@@ -51,7 +52,7 @@ def configure(driver, case, part):
     )
 
 
-def check(frame, case, mode, energy):
+def check(frame, case, mode, energy, device):
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + k] for k in "xyz"])
     actual = np.r_[
@@ -69,6 +70,7 @@ def check(frame, case, mode, energy):
         json.dumps(
             dict(
                 case=case["name"],
+                device=device,
                 mode=mode,
                 lammps=case["version"],
                 energy=actual[0],
@@ -79,10 +81,8 @@ def check(frame, case, mode, energy):
     return actual
 
 
-if __name__ == "__main__":
-    path = Path(__file__).with_name("lammps-20250722.jsonl")
-    cases = {c["name"]: c for c in map(json.loads, path.read_text().splitlines())}
-    assert len(cases) == 15
+def replay(cases, device):
+    records = {}
     for case in cases.values():
         results = []
         for part, mode, energy in (
@@ -91,19 +91,47 @@ if __name__ == "__main__":
             (av.LJPart.reciprocal, "reciprocal", "elong"),
         ):
             frame = frame_for(case)
-            driver = av.Evaluate(units="lj")
+            driver = av.Evaluate(device=device, units="lj")
             configure(driver, case, part)
             driver.run(frame)
-            results.append(check(frame, case, mode, energy))
+            actual = check(frame, case, mode, energy, device)
+            records[case["name"], mode] = actual
+            results.append(actual)
         np.testing.assert_allclose(
             results[0], results[1] + results[2], rtol=0, atol=1e-12
         )
 
     case = cases["geometric-1"]
     frame = frame_for(case)
-    md = av.MD(units="lj", dt=0.001)
+    md = av.MD(device=device, units="lj", dt=0.001)
     configure(md, case, av.LJPart.full)
     md.set_thermo(1).set_deform("erate", 1.0, 0.001)
     for step, name in enumerate(("geometric-1", "live-1", "live-2")):
         md.run(frame, int(step > 0))
-        check(frame, cases[name], "total", "pe")
+        expected = cases[name]
+        records[name, "md"] = check(frame, expected, "total", "pe", device)
+        atoms = frame["atoms"]
+        xyz = np.column_stack([atoms[k] for k in "xyz"])[np.argsort(atoms["tag"])]
+        np.testing.assert_allclose(
+            frame.box.lengths, expected["box"], atol=1e-12, rtol=0
+        )
+        np.testing.assert_allclose(
+            xyz, np.asarray(expected["atoms"])[:, 1:], atol=1e-12, rtol=0
+        )
+    return records
+
+
+if __name__ == "__main__":
+    path = Path(__file__).with_name("lammps-20250722.jsonl")
+    cases = {c["name"]: c for c in map(json.loads, path.read_text().splitlines())}
+    assert len(cases) == 15
+    cpu = replay(cases, "cpu")
+    if sys.argv[1:] == ["cuda"]:
+        cuda = replay(cases, "cuda")
+        for key, ref in cpu.items():
+            limit = np.where(ref == 0, 1e-12, 1e-9 * np.abs(ref))
+            error = np.abs(cuda[key] - ref)
+            if not np.all(error <= limit):
+                raise AssertionError((key, error, limit))
+    elif sys.argv[1:]:
+        raise SystemExit("usage: lj-pme-proof.py [cuda]")

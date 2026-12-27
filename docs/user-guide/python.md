@@ -751,16 +751,23 @@ frame.box = molpy.Box.cube(12)
 atoms = molpy.Block()
 for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
     atoms.insert(axis, np.array([2.0, end]))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("mass", np.ones(2))
 atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
 
 rows = [av.LJTypeCoeff(0, 0, 0.7, 1.1), av.LJTypeCoeff(1, 1, 1.3, 0.95)]
 pair = av.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
                     mix=av.LJMix.arithmetic)
-driver = av.Evaluate(units="lj")
+device = "cuda"  # Set to "cpu" for a host run.
+driver = av.Evaluate(device=device, units="lj")
 driver.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
 driver.run(frame)
 print(frame.meta["energy"], frame.meta["stress"])
+
+md = av.MD(device=device, units="lj", dt=1e-5)
+md.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
+md.set_thermo(1).run(frame, 1)
 ```
 
 Supply one diagonal row per zero-based type, with epsilon in energy units
