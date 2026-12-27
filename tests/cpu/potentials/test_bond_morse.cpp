@@ -102,6 +102,19 @@ TEST_F(BondMorse, LaunchRefreshesMixedTopologyWithSharedEndpoint) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 12 * std::log(2.));
 }
 
+TEST_F(BondMorse, LaunchRejectsGrowthBeyondReservedTuples) {
+    auto chain = atv_test::potentials::jittered_chain(4, 1., 16.);
+    cpu::BondMorse term{{2}, {std::log(2.)}, {2}};
+    term.build({ctx, chain});
+    chain.add_bond(3, 0, 0);
+    term.launch({ctx, chain, 0, 0});
+    const double energy = chain.meta.get(kEnergy);
+    chain.add_bond(0, 2, 0);
+    EXPECT_THROW(term.launch({ctx, chain, 0, 1}), std::runtime_error);
+    EXPECT_EQ(chain.meta.get(kEnergy), energy);
+    term.destroy({ctx, chain});
+}
+
 TEST_F(BondMorse, LaunchMasksOverlapWithinBatchesAndIncludesRemainder) {
     cpu::Frame pairs{18};
     pairs.box = cpu::Box::cubic(16);
