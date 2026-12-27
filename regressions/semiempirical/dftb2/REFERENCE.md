@@ -1370,9 +1370,11 @@ DFTB+ 26.1 source under `src/dftbp` uses `readKPoints` in
 `dftbplus/parser.F90`, `unpackHS_cmplx_kpts` in `dftb/sparse2dense.F90`,
 `getDensityMatrix_cmplx` and `getEDensityMatrix_cmplx` in
 `dftb/densitymatrix.F90`, and `addStress` in `dftb/coulomb.F90`.
-For each k, Atomiverse caches X = U diag(s⁻¹ᐟ²) from the overlap
-eigenpairs. Since X†SX = I, diagonalizing X†HX and back-transforming
-gives the same generalized orbitals. The restricted occupied columns
+For each k, Atomiverse tests that S − 1e-12 I is positive definite and
+caches the Cholesky factor of the unshifted overlap S = LL†. LAPACK
+ZHEGST reduces H to L⁻¹ H L⁻†. For its eigenvectors Y, solving L†C = Y
+gives HC = SC diag(ε) and C†SC = I without forming an inverse or
+diagonalizing S. The restricted occupied columns
 give P = 2CC† and W = 2C diag(ε) C†. BLAS forms these products.
 Only diag(PS) enters the Mulliken populations, so contracting rows with
 conjugated overlap rows takes quadratic work. Diagonalization remains
