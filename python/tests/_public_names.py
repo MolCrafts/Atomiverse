@@ -54,6 +54,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
+    "D4": ("atomiverse.scf", "D4"),
     "D3Zero": ("atomiverse.scf", "D3Zero"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),

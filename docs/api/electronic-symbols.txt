@@ -24,6 +24,7 @@
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::FCI

@@ -12,6 +12,7 @@ CASCIResult = _cpp.CASCIResult
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
 CPCM = _cpp.CPCM
+D4 = _cpp.D4
 DirectRPA = _cpp.DirectRPA
 DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult
