@@ -86,8 +86,10 @@ struct DFTB3::Molecular {
 
     Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n),
-          y(n), bz(n), dist(static_cast<size_t>(n) * n), q(n), next(n), v(n),
-          kernel(n), mixer(beta, 6), host(parent) {
+          y(n), bz(n),
+          dist(boundary == DftbBoundary::cluster ? static_cast<size_t>(n) * n
+                                                 : 0),
+          q(n), next(n), v(n), kernel(n), mixer(beta, 6), host(parent) {
         occ = bind_atoms(f);
         if (boundary == DftbBoundary::lattice)
             lattice.emplace(n);
@@ -96,7 +98,7 @@ struct DFTB3::Molecular {
         force.emplace(m, occ);
         for (auto& axis : forces)
             axis.resize(n);
-        // Convert just the molecular inputs and outputs. A converted Frame
+        // Convert just the 3ob inputs and outputs. A converted Frame
         // would allocate and copy unrelated columns on every driver step.
         if (units::needs_conversion(f, "electronic")) {
             const auto native = units::PhysicalUnits::from_style("electronic");

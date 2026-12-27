@@ -49,7 +49,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [evidence](../../regressions/semiempirical/dftb3) |
-| DFTB3 Ewald γ | ○ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald |
+| DFTB3 Ewald γ | ✓ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald Neutral closed-shell 3ob-3-1 at Γ with DampXH and periodic SK images. DFTB+ 26.1 pins cover energy, gross charges and signed forces. [evidence](../../regressions/semiempirical/dftb3) |
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
 | Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB+U | ✓ | ○ | Equal-filling energy; analytic F and per-shell \(U_\ell\) still ○ |

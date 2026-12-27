@@ -7,7 +7,7 @@ namespace ATV::cpu::semiempirical::internal {
 class Dftb3Lattice {
   public:
     struct Bond {
-        int a, b;
+        int b;
         double x, y, z, r;
     };
     explicit Dftb3Lattice(int atoms, double real_cutoff = 24.);

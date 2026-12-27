@@ -25,6 +25,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species,
         throw std::invalid_argument(
             "DFTB3: lattice requires a fully periodic 3D cell");
     double cut[9][9]{};
+    double max_bond = 0;
     for (int a = 0; a < n; ++a) {
         if (!std::isfinite(x[a]) || !std::isfinite(y[a]) || !std::isfinite(z[a])
             || !std::isfinite(du[a]) || du[a] == 0)
@@ -33,17 +34,30 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species,
         box.wrap_into(x[a], y[a], z[a], nullptr);
         for (int b = 0; b <= a; ++b) {
             auto& limit = cut[species[a]][species[b]];
-            if (!limit)
+            if (!limit) {
+                max_bond =
+                    std::max({max_bond, sk_cutoff_3ob(species[a], species[b]),
+                              pair_3ob(species[a], species[b]).rep_cutoff});
                 limit = cut[species[b]][species[a]] =
                     Dftb3Scc::screening_cutoff(u[a], u[b]);
+            }
         }
     }
+    // Each fractional interval contains at most floor(width)+1 integers.
+    // Reserve before the parallel walk so atom motion and permutation need
+    // no new storage within the cell.
+    std::size_t images = 1;
+    for (int d = 0; d < 3; ++d)
+        images *=
+            1 + static_cast<std::size_t>(2 * max_bond / box.face_height(d));
+    for (int a = 0; a < n; ++a)
+        rows[a].reserve(images * (n - a - 1));
     points.refresh_points(x.data(), y.data(), z.data(), box);
     const auto& cell = box.cell();
     double rep = 0;
     int invalid = 0;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) reduction(+ : rep)                   \
+#pragma omp parallel for schedule(static, 1) reduction(+ : rep)                \
     reduction(| : invalid)
 #endif
     for (int a = 0; a < n; ++a) {
@@ -113,7 +127,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species,
                             }
                         }
                         if (a != b && r <= std::max(sk, pair.rep_cutoff))
-                            rows[a].push_back({a, b, vx, vy, vz, r});
+                            rows[a].push_back({b, vx, vy, vz, r});
                         if (r < pair.rep_cutoff)
                             rep += (a == b ? .5 : 1.) * rep_3ob(pair, r);
                         if (r > sk)

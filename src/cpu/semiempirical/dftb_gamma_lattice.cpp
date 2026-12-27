@@ -91,18 +91,19 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
         throw std::invalid_argument("GammaLattice: accuracy must be in (0, 1)");
 
     const std::size_t n = static_cast<std::size_t>(n_at);
-    x_.assign(x, x + n);
-    y_.assign(y, y + n);
-    z_.assign(z, z + n);
     u_.assign(u_eV, u_eV + n);
     real_cutoff_ = real_cutoff;
-    g_.assign(n * n, 0.0);
-    auto at = [&](std::size_t a, std::size_t b) -> double& {
-        return g_[a * n + b];
-    };
 
     // ── Cluster: no images, γ is the bare pair function. ─────────────────
     if (!periodic_) {
+        x_.assign(x, x + n);
+        y_.assign(y, y + n);
+        z_.assign(z, z + n);
+        g_.assign(n * n, 0.0);
+        auto at = [&](std::size_t a, std::size_t b) -> double& {
+            return g_[a * n + b];
+        };
+
         for (std::size_t a = 0; a < n; ++a) {
             at(a, a) = u_eV[a];
             for (std::size_t b = a + 1; b < n; ++b) {
@@ -133,15 +134,15 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
 }
 
 GammaLattice::GammaLattice(int atoms, double cutoff_bohr, double accuracy)
-    : n_(atoms), periodic_(true), real_cutoff_(cutoff_bohr),
-      ewald_(longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy),
-             accuracy) {
-    alpha_ = longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy);
+    : n_(atoms), periodic_(true),
+      alpha_(longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy)),
+      real_cutoff_(cutoff_bohr), ewald_(alpha_, accuracy) {
+    if (atoms < 1)
+        throw std::invalid_argument("GammaLattice: atoms must be positive");
 }
 
 void GammaLattice::refresh_points(const double* x, const double* y,
                                   const double* z, const Box& box) {
-    const int n_at = n_;
     const auto n = static_cast<std::size_t>(n_);
     const double real_cutoff = real_cutoff_;
     const double* u_eV = u_.data();
@@ -157,9 +158,15 @@ void GammaLattice::refresh_points(const double* x, const double* y,
         throw std::runtime_error(
             "GammaLattice: periodic γ needs a cell of positive volume");
 
-    volume_ = volume;
-    cell_ = box.cell();
-    ewald_.rebuild(box.inv_cell());
+    bool changed = volume_ != volume;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            changed |= cell_(i, j) != box.cell()(i, j);
+    if (changed) {
+        volume_ = volume;
+        cell_ = box.cell();
+        ewald_.rebuild(box.inv_cell());
+    }
     const longrange::EwaldSum& ewald = ewald_;
 
     const double C = u_.empty() ? 1. : units::coulomb;
@@ -175,7 +182,7 @@ void GammaLattice::refresh_points(const double* x, const double* y,
     const double short_cut2 = short_cutoff_ * short_cutoff_;
     const double real_cut2 = real_cutoff * real_cutoff;
     const double walk_cut2 = std::max(short_cut2, real_cut2);
-    const int nat = n_at;
+    const int nat = n_;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif

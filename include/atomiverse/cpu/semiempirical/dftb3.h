@@ -48,6 +48,11 @@ namespace semiempirical {
 /// `regressions/semiempirical/dftb3/`. This is **not** a
 /// finite-difference path: one SCC solve per force evaluation, not \f$6N+1\f$.
 ///
+/// **ThreeOb:** The default cluster ignores the Frame cell. Select
+/// DftbBoundary::lattice for full 3D Γ sampling, Ewald electrostatics,
+/// image-summed orbitals and repulsion, and exponent-4 DampXH. Both use
+/// neutral closed shells and publish gross Mulliken charges.
+///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
 /// no cell stress, no dispersion.
@@ -81,7 +86,7 @@ class DFTB3 : public cpu::Semiempirical {
     ///        one. `launch()` throws `std::invalid_argument` if left `Unset`.
     ///        Declare `DftbSkSet::MioSketch` (mixed-set warning: 3ob
     ///        \(U^{\mathrm d}\) on mio SK must not be labelled `oracle: dftb+`)
-    ///        or `ThreeOb` (molecular, DampXH exponent 4).
+    ///        or `ThreeOb` (cluster or lattice, DampXH exponent 4).
     const DftbSkSet sk_set;
 
     /// @brief Per-Z DFTB3 Hubbard derivatives \(U^{\mathrm d}=dU/dq\)
@@ -129,11 +134,11 @@ class DFTB3 : public cpu::Semiempirical {
     /// @return Results on frame in its unit style.
     void forces(Frame& frame);
 
-    /// @brief Prepare molecular matrices, force scratch and the nested SCC plan.
+    /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.
     void build(const BuildContext& ctx) override;
 
-    /// @brief Release the molecular plan and its storage.
+    /// @brief Release the 3ob plan and its storage.
     /// @param ctx Driver teardown context.
     void destroy(const DestroyContext& ctx) override;
 
