@@ -2,11 +2,15 @@
 
 Construct a physical provider once and share it between independent methods::
 
-    from atomiverse.pw import PW, GthPseudopotential
+    from atomiverse.pw import D2, PW, GthPseudopotential
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2)
+    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
     result = pw.run(frame)
     forces = pw.forces(frame)
+
+Omit ``dispersion`` for no correction. ``D2(scale=0.75, cutoff_bohr=200)``
+uses PBE's s6 and the inclusive image cutoff in Bohr. Optional ``elements``
+maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
 valence and physical channels. Both providers use the same CPU PW operators.
@@ -27,6 +31,7 @@ Python subclass callbacks are outside this implementation slice.
 from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
+D2 = _cpp.D2
 DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
@@ -37,7 +42,7 @@ NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
 __all__ = [
-    "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "D2", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
 ]

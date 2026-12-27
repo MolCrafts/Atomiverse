@@ -53,11 +53,13 @@ void validate_columns(const molrs::FrameRef& src, const char* block,
     }
 }
 
-void validate_exchange_schema(const molrs::FrameRef& src) {
+void validate_exchange_schema(const molrs::FrameRef& src,
+                              std::span<const std::string_view> elsewhere) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
-                      {"atoms", "bonds", "angles", "dihedrals", "impropers"}))
+                      {"atoms", "bonds", "angles", "dihedrals", "impropers"})
+            && std::ranges::find(elsewhere, block) == elsewhere.end())
             throw std::runtime_error("cpu::from_molpy: unsupported block '"
                                      + block + "'");
     }
@@ -218,8 +220,9 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
                             std::optional<std::string_view> run_profile,
+                            std::span<const std::string_view> elsewhere,
                             std::array<bool, 3> reflecting) try {
-    validate_exchange_schema(src);
+    validate_exchange_schema(src, elsewhere);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
     auto z = require_f64(src, "atoms", "z", empty_host);
@@ -408,8 +411,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
 }
 
-Frame from_molpy(const molrs::FrameRef& src) {
-    return internal::materialize(src, internal::EmptyHost::reject);
+Frame from_molpy(const molrs::FrameRef& src,
+                 std::span<const std::string_view> elsewhere) {
+    return internal::materialize(src, internal::EmptyHost::reject, {},
+                                 std::nullopt, elsewhere);
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
@@ -417,9 +422,10 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
-                         std::string_view target_profile) {
+                         std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere) {
     return internal::materialize(src, internal::EmptyHost::reject, {},
-                                 target_profile);
+                                 target_profile, elsewhere);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,

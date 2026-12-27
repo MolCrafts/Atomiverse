@@ -30,3 +30,4 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "atomiverse/cpu/potentials/sw.h"
