@@ -17,6 +17,10 @@ inline constexpr ColKey<AccReal> kNpaCharge{"atoms", "npa_charge",
 inline constexpr ColKey<AccReal> kNpaSpin{"atoms", "npa_spin", kDynamicFieldId,
                                           ColDType::Acc};
 
+namespace internal {
+inline constexpr std::array npa_columns{kNpaPopulation, kNpaCharge, kNpaSpin};
+}
+
 class RHF;
 class UHF;
 

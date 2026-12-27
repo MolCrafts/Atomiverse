@@ -21,7 +21,7 @@ void bind_npa(nb::class_<Handle, Bases...>& cls) {
             using namespace ATV::cpu::scf;
             if (molrs::frame_has_block(*ref, "atoms")) {
                 nb::object atoms = frame["atoms"];
-                for (auto key : {kNpaPopulation, kNpaCharge, kNpaSpin}) {
+                for (auto key : internal::npa_columns) {
                     if (!nb::cast<bool>(atoms.attr("__contains__")(key.key)))
                         continue;
                     if (!input.is_valid())
@@ -43,5 +43,7 @@ void bind_npa(nb::class_<Handle, Bases...>& cls) {
         "Run molecular all-electron HF and write npa_population and npa_spin "
         "(alpha minus beta) in electrons and npa_charge in Frame charge units "
         "to frame['atoms']. Alpha and beta are half the sum and difference "
-        "of population and spin. CUDA UHF releases the response reference.");
+        "of population and spin. Use shells through f without ghost centers. "
+        "CUDA UHF requires STO-3G with only s and p shells on every atom "
+        "and releases the response reference.");
 }

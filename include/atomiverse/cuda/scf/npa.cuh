@@ -6,8 +6,8 @@ class RHF;
 class UHF;
 
 /// @brief Natural atomic populations from a molecular device HF reference.
-/// Requires an all-electron basis through f without ghost centers.
-/// HF references with g or higher shells are unsupported.
+/// Use an all-electron basis without ghost centers. RHF permits shells
+/// through f. UHF requires STO-3G with only s and p shells on every atom.
 template <class Method>
 class NPA {
     static_assert(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);

@@ -21,7 +21,6 @@ namespace internal {
 namespace {
 using Spin = SlaterDeterminant::Spin;
 using xt::linalg::dot;
-constexpr std::array output_columns{kNpaPopulation, kNpaCharge, kNpaSpin};
 
 // All-electron shell counts (s,p,d,f) by inclusive upper Z, grouped
 // from PySCF 2.15.1 data/elements.py N_CORE[_VALENCE]_SHELLS
@@ -298,7 +297,7 @@ void NPA<Method>::run(Frame& frame) {
                                 method_.charge, polarization);
 }
 void internal::NpaBasis::validate_columns(Frame& frame) {
-    for (auto key : output_columns)
+    for (auto key : npa_columns)
         if (frame.has(key.block, key.key) && frame.span(key).cols() != 1)
             throw std::invalid_argument("NPA: output columns must be scalar");
 }
@@ -326,7 +325,7 @@ void internal::NpaBasis::publish(
                                                units::reduced_reference(frame))
             : native;
     const units::Conversion convert(native.charge(), target.charge());
-    for (auto key : output_columns)
+    for (auto key : npa_columns)
         if (!frame.has(key.block, key.key))
             frame.block(key.block).insert(key.key,
                                           {key.dtype, 1, ColGroup::Core, 0,

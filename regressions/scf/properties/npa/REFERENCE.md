@@ -30,7 +30,9 @@ python "$case_dir/check.py" pins.jsonl cpu.jsonl cuda.jsonl
 ```
 
 The Python client reconstructs both spin populations from the total and
-spin difference. The checker reads the JSON records among the SCF logs.
+spin difference. The checker reads the JSON records among the SCF logs,
+requires finite energies and compares each CUDA energy with the CPU
+energy to 1e-9 relative tolerance with no absolute allowance.
 
 For a standalone comparison configure with HF enabled and
 `-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/properties/npa/client.cmake"`.

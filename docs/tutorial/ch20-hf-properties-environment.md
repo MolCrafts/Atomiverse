@@ -365,8 +365,9 @@ assert abs(m.sum() - 1) < 1e-10
 
 For CUDA, replace the import above with `from atomiverse.scf import CudaUHF as UHF`.
 For closed shells use `CudaRHF` with the molecular charge instead of the two
-spin counts. Both CUDA methods require a molecular all-electron basis
-through f without ghost centers. The [NPA roadmap entry](../roadmap/multiscale.md#1-atomic-charges)
+spin counts. `CudaUHF` requires STO-3G with only s and p shells on every
+atom. `CudaRHF` can use shells through f. Both require all-electron bases
+without ghost centers. The [NPA roadmap entry](../roadmap/multiscale.md#1-atomic-charges)
 lists the basis sets and molecules checked against PySCF.
 
 Population and spin count electrons. Charge uses the Frame charge unit

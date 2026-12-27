@@ -53,6 +53,7 @@ Natural population analysis runs the borrowed molecular RHF or UHF
 reference and writes one row per atom. Use an all-electron basis
 without ghost centers. NPA accepts only s, p, d and f shells. A basis
 containing g or higher shells is excluded even when HF supports it.
+CUDA UHF further requires STO-3G with only s and p shells on every atom.
 CUDA restricted NPA starts from a projected MINAO density for uniform
 s/p shells with tabulated elements. Other restricted cases start from
 the core Hamiltonian.

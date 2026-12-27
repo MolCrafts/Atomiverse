@@ -7,13 +7,16 @@ from pathlib import Path
 import numpy as np
 
 
+cases = json.loads(Path("tools/pyscf_oracle/inputs/npa.json").read_text())
+
+
 def records(path):
     rows = [
         json.loads(line)
         for line in Path(path).read_text().splitlines()
         if line.startswith('{"')
     ]
-    assert len(rows) == 7
+    assert len(rows) == len(cases)
     return {r["case"]: r for r in rows}
 
 
@@ -21,12 +24,21 @@ pins = records(sys.argv[1])
 cpu = records(sys.argv[2])
 fields = ("alpha", "beta", "population", "charge", "spin")
 for path in sys.argv[2:]:
-    results = records(path)
-    for case in json.loads(Path("tools/pyscf_oracle/inputs/npa.json").read_text()):
+    results = cpu if path == sys.argv[2] else records(path)
+    for case in cases:
         name = case["id"]
         r, pin = results[name], pins[name]
         assert r["converged"] and pin["converged"] and pin["restored"]
         assert r["atoms"] == pin["atoms"]
+        assert np.isfinite(pin["energy_Ha"]) and np.isfinite(r["energy_Ha"]), name
+        if results is not cpu:
+            np.testing.assert_allclose(
+                r["energy_Ha"],
+                cpu[name]["energy_Ha"],
+                atol=0,
+                rtol=1e-9,
+                err_msg=f"{name} energy_Ha",
+            )
         electrons = sum({"O": 8, "H": 1}[a] for a in r["atoms"]) - case["charge"]
         np.testing.assert_allclose(
             [sum(r[k]) for k in fields[2:]],
@@ -44,7 +56,7 @@ for path in sys.argv[2:]:
                 np.testing.assert_allclose(
                     values, np.roll(results["asymmetric"][key], 1), atol=1e-10, rtol=0
                 )
-            if path != sys.argv[2]:
+            if results is not cpu:
                 zero = key == "spin" and not case["spin"]
                 np.testing.assert_allclose(
                     values,
