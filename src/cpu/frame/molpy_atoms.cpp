@@ -100,7 +100,7 @@ void copy_atoms(const molrs::FrameRef& src, Frame& frame,
                                               0, kColNone, kDynamicFieldId});
         auto mask = frame.span(ATV::minimizer::kAtomFixed);
         for (int i = 0; i < n; ++i) {
-            ATV::minimizer::require_fixed_value(values[i]);
+            ATV::minimizer::internal::require_fixed_value(values[i]);
             mask[i] = values[i];
         }
     }
