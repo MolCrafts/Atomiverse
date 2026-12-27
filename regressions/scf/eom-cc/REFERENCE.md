@@ -107,9 +107,8 @@ H₂/STO-3G is startup-dominated; ATV is faster than PySCF on this foothold
 ## H2O EOM-IP-CCSD/STO-3G — lowest ionization potential pin
 
 Closed-shell **EOM-IP-CCSD** on H₂O / STO-3G. Product API:
-`CCSD<RHF>::eom_ip_ccsd(frame, n_states)` (drives RHF + spin-orbital CCSD + EOM-IP;
-unique ionization roots from the spin-orbital Jacobian, spin degeneracy
-de-duplicated).
+`CCSD<RHF>::eom_ip_ccsd(frame, n_states)` uses restricted spatial CCSD and retains multiplicities.
+See the [charged replay](#charged-replay) for the current solver and checks.
 
 Literature / theory:
 
@@ -121,7 +120,7 @@ Literature / theory:
 - Z. Tu, F. Wang & X. Li, *Equation-of-motion coupled-cluster method for
   ionized states…*, J. Chem. Phys. **136**, 174102 (2012).
   DOI [10.1063/1.4704893](https://doi.org/10.1063/1.4704893)
-- Spin-orbital σ equations as coded in PySCF `eom_gccsd.ipccsd_matvec`
+- Restricted σ equations as coded in PySCF `eom_rccsd.ipccsd_matvec`
   (Tu–Wang–Li Eqs. (8)–(9)).
 
 Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
@@ -218,9 +217,8 @@ this foothold (ratio < 1). No performance optimization pass required.
 ## H2 EOM-EA-CCSD/STO-3G — lowest electron-attachment energy pin
 
 Closed-shell **EOM-EA-CCSD** on H₂ / STO-3G. Product API:
-`CCSD<RHF>::eom_ea_ccsd(frame, n_states)` (drives RHF + spin-orbital CCSD + EOM-EA;
-unique attachment roots from the spin-orbital Jacobian, spin degeneracy
-de-duplicated).
+`CCSD<RHF>::eom_ea_ccsd(frame, n_states)` uses restricted spatial CCSD and retains multiplicities.
+See the [charged replay](#charged-replay) for the current solver and checks.
 
 Literature / theory:
 
@@ -230,7 +228,7 @@ Literature / theory:
 - J. F. Stanton & R. J. Bartlett, *The equation of motion coupled-cluster
   method…*, J. Chem. Phys. **98**, 7029 (1993).
   DOI [10.1063/1.464746](https://doi.org/10.1063/1.464746)
-- Spin-orbital σ equations as coded in PySCF `eom_gccsd.eaccsd_matvec`
+- Restricted σ equations as coded in PySCF `eom_rccsd.eaccsd_matvec`
   (Nooijen–Bartlett Eqs. (30)–(31)).
 
 Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
@@ -541,3 +539,44 @@ export OMP_NUM_THREADS=1
 
 H₂/STO-3G is startup-dominated; ATV is faster than PySCF on this foothold
 (ratio ≪ 1). No performance optimization pass required.
+
+## Charged replay
+
+The separate [PySCF 2.15.1 records](charged/pyscf.jsonl) retain every
+spatial root, including methane's three equal first ionizations. From
+the repository root, run the following with PySCF installed.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for spec in ip-water-3 ea-h2-1 ip-water-4 ea-h2-2 ea-water-2 ip-ch4-3
+do
+    IFS=- read -r channel geom n <<< "$spec"
+    python tools/pyscf_oracle/pin_scf.py "eom-$channel-ccsd" --geom "$geom" \
+        --basis sto-3g --cart --nstates "$n" --conv-tol 1e-12 | jq -c .
+done
+```
+
+With Atomiverse and molpy installed, run
+`python regressions/scf/eom-cc/charged/check.py` and
+`python regressions/scf/eom-cc/cvs-ip/check.py`. RHF uses a gradient
+threshold of 1e-10 and the PySCF CCSD amplitude norm threshold is 1e-11.
+The iterative PySCF residuals are diagnostic. For these small spaces
+SciPy diagonalizes columns of PySCF's unpartitioned right action to
+select the lowest real roots independently of the initial guesses.
+Each program checks ‖Jr − ωr‖₂ ≤ 1e-9 Ha for unit vectors. Require
+convergence, exact counts, errors below 1e-4 eV per signed root and
+1e-8 Ha for neutral correlation and total energies. Full-space water
+IP also agrees with the CVS record within 1e-8 Ha. The original
+2.14.0 first-root and 1e-6 Ha total gates remain in the replay.
+
+The equations follow PySCF `cc/eom_rccsd.py` (`ipccsd_matvec`,
+`eaccsd_matvec`) and `cc/rintermediates.py`. Taking every occupied
+orbital as core makes the CVS projector the identity because every
+1h and 2h–1p row has an occupied hole. EA exchanges particle and hole
+counts in the same ordered layout. Its 2p–1h rows are (j,a,b).
+The virtual block multiplies W(ab,cd) by r(j,cd) for all j in one
+matrix product, costing O(ov⁴) work and O(v⁴) storage for W. The
+factorized contribution is −Σₖ T(k,j,a,b) u(k), where
+u(k) = Σₗ𝚌𝚍 [2(kc|ld) − (kd|lc)] r(l,c,d). This costs O(o²v²)
+without forming a full doubles Jacobian. Davidson caches trial vectors
+and their images, updating both borders of the nonsymmetric projection.
