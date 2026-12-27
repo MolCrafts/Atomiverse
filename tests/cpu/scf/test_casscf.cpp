@@ -22,8 +22,8 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
     const auto storage = [&] {
         return std::array{cycle.first.data(), cycle.second.data(),
                           cycle.third.data(), cycle.ijkp.data(),
-                          cycle.g_mo.data(),  cycle.h_mo.data(),
-                          cycle.h_eff.data(), cycle.g_act.data()};
+                          cycle.h_mo.data(),  cycle.h_eff.data(),
+                          cycle.g_act.data()};
     };
     const auto initial = storage();
     cycle.casci();
@@ -39,13 +39,13 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
                     packed.push_back(ints.ERI(a, b, r, s));
     CasscfCycle compact(ints.view(), det, 0, 1, 2, packed);
     compact.casci();
-    EXPECT_LT(xt::amax(xt::abs(cycle.g_mo - compact.g_mo))(), 1e-14);
+    EXPECT_LT(xt::amax(xt::abs(cycle.ijkp - compact.ijkp))(), 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
     for (int p = 0; p < 3; ++p)
         for (int q = 0; q < 2; ++q)
             for (int r = 0; r < 2; ++r)
                 for (int s = 0; s < 2; ++s)
-                    EXPECT_NEAR(cycle.g_mo(p, q, r, s), full(p, q, r, s),
+                    EXPECT_NEAR(cycle.ijkp(r, s, q, p), full(p, q, r, s),
                                 1e-14);
 }
 
@@ -97,7 +97,8 @@ TEST(CasscfCycle, GradientReusesDensityStorage) {
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
     cycle.h_mo = input.ints.Hcore;
-    cycle.g_mo.fill(0.);
+    cycle.ijkp.fill(0.);
+    cycle.ijkp(0, 0, 0, 1) = 0.125;
     cycle.ci.ground.c.fill(0.);
     cycle.ci.ground.c(0) = 1.;
     cycle.e_cas = -4.;
@@ -115,6 +116,7 @@ TEST(CasscfCycle, GradientReusesDensityStorage) {
         EXPECT_EQ(storage(), initial);
         EXPECT_NEAR(cycle.density(0, 0), 2., 1e-14);
         EXPECT_NEAR(cycle.pair_density(0, 0, 0, 0), 2., 1e-14);
+        EXPECT_NEAR(cycle.fock(1, 0), 2 * cycle.h_mo(1, 0) + 0.25, 1e-14);
         EXPECT_NEAR(cycle.K(2, 0), -1. / 30., 1e-14);
     }
 }

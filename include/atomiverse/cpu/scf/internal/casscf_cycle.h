@@ -67,15 +67,13 @@ struct CasscfCycle {
     xt::xtensor<double, 2> C;
     xt::xtensor<double, 2> K;
     xt::xtensor<double, 2> h_mo;
-    xt::xtensor<double, 4>
-        g_mo; ///< (pk|ij), k,i,j in core or active during CASCI.
     // Sized once for the four AO-to-MO contractions.
     std::span<const double> packed_eri;
     std::vector<double> first, second, third;
     // Restore the symmetric AO pair in each contiguous triangular row.
     void unpack_pairs(const double* source, double* dest,
                       std::size_t rows) const;
-    xt::xtensor<double, 4> ijkp;
+    xt::xtensor<double, 4> ijkp; ///< (pk|ij), with p contiguous.
     xt::xtensor<double, 2> h_eff;
     xt::xtensor<double, 4> g_act;
     std::optional<internal::CasscfBfgs> bfgs;

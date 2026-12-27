@@ -84,7 +84,7 @@ void embed_rdms(int ncore, int ncas, const xt::xtensor<double, 2>& act1,
 }
 
 void generalized_fock(const xt::xtensor<double, 2>& h,
-                      const xt::xtensor<double, 4>& g,
+                      const xt::xtensor<double, 4>& ijkp,
                       const xt::xtensor<double, 2>& rdm1,
                       const xt::xtensor<double, 4>& rdm2,
                       xt::xtensor<double, 2>& F) {
@@ -96,13 +96,21 @@ void generalized_fock(const xt::xtensor<double, 2>& h,
             double f = 0.0;
             for (int r = 0; r < m; ++r)
                 f += h(p, r) * rdm1(r, q);
-            for (int r = 0; r < m; ++r)
-                for (int s = 0; s < m; ++s)
-                    for (int t = 0; t < m; ++t)
-                        f += g(p, r, s, t) * rdm2(r, q, s, t);
             F(p, q) = f;
         }
     }
+    // (pr|st) is contiguous in p. Each nonzero density element
+    // contributes a whole column without transposing the ERI tensor.
+    for (int r = 0; r < m; ++r)
+        for (int q = 0; q < m; ++q)
+            for (int s = 0; s < m; ++s)
+                for (int t = 0; t < m; ++t) {
+                    const double weight = rdm2(r, q, s, t);
+                    if (weight == 0.0)
+                        continue;
+                    for (int p = 0; p < n; ++p)
+                        F(p, q) += ijkp(s, t, r, p) * weight;
+                }
 }
 
 /// @brief Approximate diagonal orbital Hessian for pair (p<q).
@@ -209,7 +217,6 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     second.resize(m * ao * ao + (packed.empty() ? 0 : m * width));
     third.resize(m * m * m * ao);
     ijkp.resize({m, m, m, n});
-    g_mo.resize({n, m, m, m});
     h_eff.resize({na, na});
     g_act.resize({na, na, na, na});
     if (!pairs.empty()) {
@@ -307,7 +314,7 @@ void CasscfCycle::casci() {
     }
     gemm('N', 'N', n_mo, m * m * m, n, 1, C.data(), n_mo, third.data(), n, 0,
          ijkp.data(), n_mo);
-    g_mo.assign(xt::transpose(ijkp, {3, 2, 0, 1}));
+    const auto g_mo = xt::transpose(ijkp, {3, 2, 0, 1});
 
     // Frozen-core energy (closed-shell).
     double e_core = ints.V_nuc;
@@ -353,7 +360,7 @@ void CasscfCycle::gradient() {
     make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     embed_rdms(ncore, ncas, active_density, active_pair_density, density,
                pair_density);
-    generalized_fock(h_mo, g_mo, density, pair_density, fock);
+    generalized_fock(h_mo, ijkp, density, pair_density, fock);
 
     gmax = 0.0;
     for (std::size_t k = 0; k < pairs.size(); ++k) {

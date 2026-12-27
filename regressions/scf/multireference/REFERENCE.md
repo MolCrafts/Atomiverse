@@ -652,6 +652,13 @@ the symmetric pair for the next contraction and expand the quarter
 transform only once for PT2. A screened spherical cache still
 requires the full working-basis transform.
 
+The generalized Fock contraction reads the last transform directly as
+\(I_{strp}=(pr|st)\). Each nonzero \(\Gamma_{rqst}\) adds
+\(I_{strp}\Gamma_{rqst}\) to \(F_{pq}\) for every p. This preserves the
+sum over r, s and t and needs no transposed copy. For m core plus active
+orbitals, n molecular orbitals and z nonzero pair density entries, the
+two-electron term takes \(O(m^4 + nz)\) work. Only exact zeros are skipped.
+
 After convergence, diagonalize the inactive and external Fock blocks
 separately using the spin-summed CAS density. A complete active space is
 invariant under rotations within it, so keep its orbitals and CI vector
