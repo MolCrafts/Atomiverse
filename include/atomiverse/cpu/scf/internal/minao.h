@@ -10,18 +10,10 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/minao_data.h"
 
 namespace ATV {
 namespace cpu {
 namespace scf {
-
-namespace internal {
-/// @brief Look up occupied ANO-RCC shells for the CPU projector.
-/// @param Z Atomic number.
-/// @return Static contractions or nullptr for a missing element.
-const minao::ElementBasis* occupied_minao_basis(int Z);
-} // namespace internal
 
 /// @brief Check for a Cartesian, all-electron pack with data for each real atom.
 /// @param integrals Target basis and atomic centers.
