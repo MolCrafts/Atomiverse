@@ -10,6 +10,8 @@ namespace ATV::md::internal {
 template <class Equation, class Apply, class SharedMass>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
+#elif defined(__GNUC__)
+[[gnu::always_inline]]
 #endif
     inline double rattle_sweep(int begin, int end, bool coupled, double tol,
                                Equation equation, Apply apply,

@@ -599,9 +599,10 @@ struct ProjectionRow {
 #endif
 
 template <class Equation, class Apply>
-double DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
-                                             int& iter, Equation equation,
-                                             Apply apply) const {
+ATV_RATTLE_INLINE inline double
+DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
+                                      int& iter, Equation equation,
+                                      Apply apply) const {
     const auto shared_mass = [&](int p, int q) ATV_RATTLE_INLINE {
         // Signed inverse mass of the shared endpoint, zero for disjoint rows.
         return local_imi_[p]
@@ -613,7 +614,7 @@ double DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
     };
     // The topology stays fixed through all Newton corrections and the
     // residual check. Select the coupled block once per cluster.
-    const auto solve = [&]<int Rows>() {
+    const auto solve = [&]<int Rows>() ATV_RATTLE_INLINE {
         const int stop = Rows ? begin + Rows : end;
         double worst = 0;
         for (iter = 0; iter < max_iter_; ++iter) {
