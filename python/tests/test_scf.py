@@ -329,6 +329,20 @@ class TestUHF:
         assert method.iterations() == 1
         assert method.energy() == pytest.approx(energy, abs=1e-9, rel=0)
 
+    @pytest.mark.parametrize("guess", ["minao", "hcore"])
+    def test_initial_density_respects_frame_units(self, guess):
+        method = UHF("STO-3G", 1, 1)
+        method.init_guess = guess
+        seeds = []
+        for style, distance in [("electronic", 0.74), ("nano", 0.074)]:
+            frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (distance, 0, 0)])
+            frame.meta["units_style"] = style
+            frame.box = molpy.Box.cube(40 * distance)
+            seeds.append(method.initial_density(frame, with_overlap=True))
+            assert frame.meta["units_style"] == style
+            np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0, distance])
+        np.testing.assert_allclose(seeds[0], seeds[1], atol=1e-12, rtol=0)
+
     def test_initial_density_owned_cold_start(self):
         frame = _make_frame([11], [22.99], [(0.0, 0.0, 0.0)])
         method = UHF("6-31G", 6, 5, max_iter=1)

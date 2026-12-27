@@ -140,8 +140,9 @@ print(method.energy())  # about -161.78346344 Ha for neutral Na
 
 By default, `alpha, beta = method.initial_density(frame)` returns two
 independent arrays in native AO order. Add `with_overlap=True` to get
-the metric for electron counts. This cold start ignores previous densities
-and leaves the Frame and any previous SCF result unchanged.
+the metric for electron counts. Like `run`, `initial_density` reads the
+geometry in the Frame’s declared units. It ignores previous densities and
+leaves the Frame and any previous SCF result unchanged.
 
 MINAO projects occupied ANO-RCC orbitals onto a full-rank Cartesian
 all-electron basis. Each populated UHF spin channel starts with half the

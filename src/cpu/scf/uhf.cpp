@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/units/frame.h"
 
 namespace ATV {
 namespace cpu {
@@ -37,6 +38,9 @@ void UHF::resolve_occupation(int) {
 
 SCFInitialGuess UHF::initial_density(const Frame& frame,
                                      RealMatrix* overlap) const {
+    if (units::needs_conversion(frame, "electronic"))
+        return initial_density(units::convert(frame, "electronic"), overlap);
+
     // Isolate the cold start from determinant, predictor and driver state.
     UHF start{basis, n_alpha, n_beta, charge};
     start.init_guess = init_guess;
