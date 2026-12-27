@@ -113,12 +113,13 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void PotentialProfile::on_retrieve(const BuildContext&) {
+void PotentialProfile::on_retrieve(const BuildContext& ctx) {
     ATV_CUDA_CHECK(cudaMemcpy(snapshot_.data(), rows_.data().get(),
                               snapshot_.size() * sizeof(double),
                               cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(
-        cudaMemset(rows_.data().get() + rows_.size() - 1, 0, sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(
+        rows_.data().get() + rows_.size() - 1, 0, sizeof(double),
+        static_cast<cudaStream_t>(ctx.runtime.stream)));
     if (snapshot_.back() < 0)
         throw std::invalid_argument("PotentialProfile: frame.box must retain a "
                                     "finite, positive xy area");
