@@ -1479,3 +1479,78 @@ one must fail the absolute 1e−5 eV/Å³ bound. Apply that bound to all nine
 entries, 1e−5 eV/Å to each force component and 1e−6 eV to each energy
 from `forces`, `stress` and simultaneous `Evaluate` as applicable. Require
 SCC residual ≤ 1e−11 e and maximum absolute charge transfer above 0.1 e.
+
+## Displaced diamond multi-k SCC-DFTB2
+
+The [DFTB+ 26.1 pin](dftb2-carbon-energy.json) uses mio-1-1 C-C,
+the 4×4×4 conventional diamond cell (512 atoms, 3.567 Å lattice constant)
+and a +0.01 Å x displacement of the second fcc sublattice. The four
+representatives (−¼, ±¼, ±¼) have equal weights. Each has 1024 doubly
+occupied bands out of 2048 at zero temperature, with a common gap.
+The SCC and Ewald tolerances are 1e-11.
+
+DFTB+ 26.1 reads Cartesian GEN lengths with 0.529177249 Å/bohr
+(`common/constants.F90`, `type/typegeometryhsd.F90`). Multiply positions
+and cell vectors by 0.529177249 / 0.529177210903 when writing GEN so
+both solvers see the same Bohr coordinates. The public Frame stays in Å.
+The tagged Mermin energy is −888.66746067778 Ha (−24181.873516744425 eV
+at 27.211386245988 eV/Ha). Without scaling, DFTB+ gives
+−24181.873532405283 eV. The increase agrees with the first-order
+prediction −V tr(σ) ΔL/L of +1.5661e-5 eV from the tagged stress.
+
+From the repository root with mio-1-1 in `$MIO` and writable `$TMPDIR`,
+regenerate the pin and replay the public client with
+
+```sh
+I=tools/tb_oracle/inputs/dftbplus/dftb2-kpoints
+R=regressions/semiempirical/dftb2
+python tools/tb_oracle/pin_dftb2_k.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input "$I/diamond.hsd" --geometry "$I/diamond.gen" \
+  --scratch "$TMPDIR" --output "$R/dftb2-carbon-energy.json"
+python "$R/dftb2_carbon.py"
+```
+
+The client checks total energy within 1e-6 eV, each force within
+1e-5 eV/Å and all nine mechanical stress entries within 1e-5 eV/Å³.
+It checks the neutral populations and SCC residual within 1e-11 e and
+requires the unscaled control to miss the energy bound.
+
+## Restricted molecular Fermi filling
+
+Reproduce `fermi.jsonl` with DFTB+ 26.1 and the original licensed mio-1-1
+and 3ob-3-1 directories. The pin records SHA-256 digests for each ordered
+pair and the HSD template. Positions in the record are Å. The deck supplies
+Bohr directly using 0.529177210903 Å per Bohr to avoid the independent
+GenFormat conversion. The width is kBT in Ha, with SCC tolerance 1e-12 e
+and a 200 iteration limit.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/tb_oracle/pin_dftb2_fermi.py --executable "$(command -v dftb+)" \
+  --mio-dir "$SK_MIO" --threeob-dir "$SK_3OB" --scratch "$TMPDIR" \
+  --output regressions/semiempirical/dftb2/fermi.jsonl
+python regressions/semiempirical/dftb2/fermi.py
+PYTHONPATH=. python benchmarks/compare/dftb2-fermi/time_forces.py --mio-dir "$SK_MIO"
+```
+
+DFTB+ `dftb/etemp.F90` (`Efilling`, `electronCount`, `electronFill`) and
+`dftbplus/main.F90` (`getFillingsAndBandEnergies`, `getMullikenPopulation`)
+define the spin factors. Each SCC diagonalization uses the same factored
+overlap. A bracketed Newton solve enforces Σn = N with n = 2f, summing
+deviations from integer filling. P = C diag(n) Cᵀ supplies diag(PS) in
+quadratic time. As in `dftb/densitymatrix.F90`, the gradient also uses
+W = C diag(nε) Cᵀ. The density products cost O(M²a) for M basis functions
+and a active columns. W uses signed weights and is formed once after SCC.
+At fixed N, the occupation term in dU cancels T dS. The Frame publishes
+F = Tr(PH⁰) + ΔqᵀγΔq/2 + Erep − TS, plus optional molecular dispersion.
+
+The stretched H₂ and asymmetric water pins exercise fractional occupations.
+Ethylene checks the carbon p shell used in the timing deck. That deck
+builds a planar all-trans C₂₅₆H₂₅₈ chain with alternating 1.34 and 1.46 Å
+bonds, 1.09 Å C–H distances and 120° angles. Adjust its length with
+`--double-bonds`. Both programs use the same coordinates and kBT = 0.01 Ha.
+The short H₂ bond controls zero temperature. Compare `results.tag` Mermin
+energy and `detailed.out` total energy and TS to 1e-8 Ha each, S/kB to
+1e-8 divided by the positive width (exact zero at 0 K), every tagged
+occupation, gross charge and electron count to 1e-8 e and every signed
+force component to 1e-7 Ha/Bohr. Substituting U for F must fail on stretched H₂.

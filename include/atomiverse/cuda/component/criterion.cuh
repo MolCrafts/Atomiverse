@@ -29,7 +29,7 @@ class Criterion : public Component {
                                             const int*, Verdict*, void*)>;
 
     /// @brief Bind a policy once at setup for bounded device submission.
-    /// @return An empty callback selects synchronous host polling for the run.
+    /// @return An empty callback denotes a host-only policy, rejected by CUDA GPW.
     virtual DevicePolicy device_policy() const { return {}; }
 
     /// @brief Whether this policy is required for successful convergence.

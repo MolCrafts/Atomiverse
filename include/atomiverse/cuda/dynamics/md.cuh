@@ -175,6 +175,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         }
         try {
             if (!live_) {
+                setup_only_ = n_steps == 0;
                 setup_pass(frame);
                 frame_ptr_ = &frame;
                 step_counter_ = 0;
@@ -364,6 +365,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
 
   protected:
     void publish_schedule_(cuda::Context& context) override {
+        context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
@@ -531,6 +533,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// @brief True between first `run()` and driver destruction —
     /// components are live on the device, must not be rebuilt.
     bool live_ = false;
+    bool setup_only_ = false;
     /// @brief Frame bound by the live run; a different frame restarts.
     cpu::Frame* frame_ptr_ = nullptr;
     /// @brief Cumulative MD step index across all `run()` calls.

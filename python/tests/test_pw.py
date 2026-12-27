@@ -260,8 +260,11 @@ class TestPwKnobDefaults:
         assert pw.qe_pw92
         with pytest.raises(AttributeError):
             pw.qe_pw92 = False
-        with pytest.raises(ValueError, match="qe_pw92"):
-            PW(**args, xc="LSDA", qe_pw92=True)
+        blyp = PW(**args, xc="BLYP")
+        assert blyp.xc == "BLYP" and not blyp.qe_pw92
+        for name in ("LSDA", "BLYP"):
+            with pytest.raises(ValueError, match="qe_pw92"):
+                PW(**args, xc=name, qe_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
         """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""
@@ -993,17 +996,34 @@ class TestDfptPhonon:
         with pytest.raises(AttributeError):
             calc.q_frac = [0.5, 0., 0.]
 
-    @pytest.mark.parametrize("kind, message", [
-        ("methfessel_paxton", "signed Methfessel-Paxton.*smearing='none'"),
-        ("fermi_dirac", "fixed occupations"), ("gaussian", "fixed occupations"),
+    @pytest.mark.parametrize("kind, spin, order, message", [
+        ("methfessel_paxton", False, 2, "mp_order=1"),
+        ("methfessel_paxton", True, 1, "restricted"),
+        ("fermi_dirac", False, 1, "fixed occupations"),
+        ("gaussian", True, 1, "restricted"),
     ])
-    def test_compute_rejects_smearing(self, kind, message):
+    def test_compute_rejects_unsupported_smearing(self, kind, spin, order, message):
         from atomiverse.pw import DfptPhonon
 
         pw = _si2_method()
         pw.smearing = kind
+        pw.spin_polarized = spin
+        pw.mp_order = order
         with pytest.raises(ValueError, match=message):
             DfptPhonon().compute(pw, _si2_frame(0.0))
+
+    @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton"])
+    def test_compute_restricted_smearing(self, kind):
+        from atomiverse.pw import DfptPhonon
+
+        pw = _si2_method("LSDA")
+        pw.smearing = kind
+        pw.degauss = 0.15
+        pw.extra_bands = 12
+        result = DfptPhonon().compute(pw, _si2_frame(0.0))
+        assert result.scf_converged and result.response_converged
+        assert np.isfinite(result.frequencies).all()
+        np.testing.assert_array_equal(result.force_constants, result.force_constants.T)
 
     def test_compute_requires_box(self):
         from atomiverse.pw import DfptPhonon

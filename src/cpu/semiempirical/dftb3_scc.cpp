@@ -52,6 +52,25 @@ Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms) {
     pairs_.resize(static_cast<std::size_t>(atoms) * atoms);
 }
 
+double Dftb3Scc::screening_cutoff(double ua, double ub) {
+    auto short_range = [&](double r) {
+        return dftb_gamma::exp_gamma_au(r, ua, ub);
+    };
+    double hi = 1;
+    while (short_range(hi) > 1e-10)
+        hi *= 2;
+    double lo = hi * 0.5;
+    hi += 0.1;
+    while (short_range(lo) - short_range(hi) > 1e-10) {
+        const double mid = (lo + hi) * 0.5;
+        if (short_range(mid) > 1e-10)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return hi;
+}
+
 void Dftb3Scc::refresh(const std::vector<double>& u,
                        const std::vector<double>& du,
                        const std::vector<double>& distance,
@@ -84,22 +103,8 @@ void Dftb3Scc::refresh(const std::vector<double>& u,
                     "DFTB3: invalid interatomic distance");
             auto& limit = cut[species[a]][species[b]];
             if (limit == 0) {
-                auto short_range = [&](double r) {
-                    return dftb_gamma::exp_gamma_au(r, u[a], u[b]);
-                };
-                double hi = 1;
-                while (short_range(hi) > 1e-10)
-                    hi *= 2;
-                double lo = hi * 0.5;
-                hi += 0.1;
-                while (short_range(lo) - short_range(hi) > 1e-10) {
-                    const double mid = (lo + hi) * 0.5;
-                    if (short_range(mid) > 1e-10)
-                        lo = mid;
-                    else
-                        hi = mid;
-                }
-                limit = cut[species[b]][species[a]] = hi;
+                limit = cut[species[b]][species[a]] =
+                    screening_cutoff(u[a], u[b]);
             }
             if (distance[i] > limit) {
                 const double inv = 1 / distance[i];

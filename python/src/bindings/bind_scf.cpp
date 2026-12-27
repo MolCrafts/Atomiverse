@@ -743,6 +743,18 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
         .def(
+            "set_middle_engines",
+            [](QmmmOniom& self, MethodHandle<RHF>& intermediate,
+               MethodHandle<RHF>& model) -> QmmmOniom& {
+                return self.set_middle_engines_ref(intermediate.method,
+                                                   model.method);
+            },
+            nb::arg("intermediate"), nb::arg("model"),
+            nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
+            nb::keep_alive<1, 3>(),
+            "Borrow two distinct RHF engines for atoms.qm_intermediate and its "
+            "subset atoms.qm. Use the same basis. Charges may differ.")
+        .def(
             "set_engine",
             [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
                 return self.set_engine_ref(engine.method);
@@ -1096,7 +1108,7 @@ void bind_scf(nb::module_& m) {
              "RHF.");
 
     nb::class_<MP2Result>(m, "MP2Result",
-                          "Canonical or fitted RMP2 energies in Hartree.")
+                          "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
@@ -1321,6 +1333,16 @@ void bind_scf(nb::module_& m) {
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
                              "Hartree, active space and macroiteration count.")
+        .def_prop_ro(
+            "density",
+            [](const CASSCFResult& r) {
+                const auto& d = r.density;
+                return to_matrix_array({d.data(), d.size()}, d.shape(0),
+                                       d.shape(1));
+            },
+            nb::rv_policy::move,
+            "Spin-summed AO one-particle density (copy). Tr(P S) counts "
+            "electrons.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1556,6 +1578,7 @@ void bind_scf(nb::module_& m) {
         },
         nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
         "Return owned (alpha, beta) cold-start densities in native AO order. "
+        "MINAO also projects onto full-rank spherical all-electron targets. "
         "With with_overlap=True append the AO overlap S. No SCF iterations, "
         "history reuse or changes to the frame or last result.");
     uhf.def(
@@ -1594,6 +1617,14 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::EOMIPCCSDResult;
+    nb::class_<EOMIPCCSDResult>(m, "EOMIPCCSDResult")
+        .def_ro("energy_ev", &EOMIPCCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMIPCCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMIPCCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMIPCCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMIPCCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMIPCCSDResult::converged);
     using RestrictedCCSD =
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
@@ -1616,6 +1647,16 @@ void bind_scf(nb::module_& m) {
             [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged",
              [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "cvs_eom_ip_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int core, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.cvs_eom_ip_ccsd(work, core, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
+            "Ionize from the lowest n_core occupied orbitals. Return spatial "
+            "roots in eV and projected right residuals in Hartree.")
         .def("run", &RestrictedCCSD::run<>, nb::arg("frame"),
              "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
              "the total in Frame units.");
@@ -1629,12 +1670,15 @@ void bind_scf(nb::module_& m) {
     nb::class_<DeltaScfResult>(
         m, "DeltaScfResult", nb::dynamic_attr(),
         "Ground and excited energies [Ha], gap [eV], excited convergence and "
-        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
-        "None.")
+        "iteration counts. UKS reports particle and hole projections. UHF "
+        "adds lowdin_charge and lowdin_spin arrays or None.")
         .def_ro("e_ground", &DeltaScfResult::e_ground)
         .def_ro("e_excited", &DeltaScfResult::e_excited)
         .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
         .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("ground_iterations", &DeltaScfResult::ground_iterations)
+        .def_ro("particle_character", &DeltaScfResult::particle_character)
+        .def_ro("hole_character", &DeltaScfResult::hole_character)
         .def_ro("iterations", &DeltaScfResult::iterations);
     uhf.def(
         "delta_scf",
@@ -1722,6 +1766,11 @@ void bind_scf(nb::module_& m) {
             return self.method.n_beta;
         });
     bind_single_point(rohf);
+
+    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
+        m, "UMP2", "All-electron MP2 on a UHF reference.", "uhf");
+    bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
+        m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(
@@ -1823,6 +1872,7 @@ void bind_scf(nb::module_& m) {
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
+        "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
@@ -1958,8 +2008,44 @@ void bind_scf(nb::module_& m) {
         "(radicals, triplet ground states such as O2). With B2PLYP, this "
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
+        "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
+    uks.def(
+        "delta_scf",
+        [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
+            self.completed = false;
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to);
+            }
+            self.mark_completed();
+            ATV::cpu::to_molpy(work, *fref);
+            return result;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
+        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+    using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
+    for (auto [name, spin] :
+         {std::pair{"occupations_alpha", SpinChannel::alpha},
+          std::pair{"occupations_beta", SpinChannel::beta}}) {
+        uks.def_prop_ro(
+            name,
+            [spin](const MethodHandle<UKS>& self) {
+                if (!self.completed || !self.method.has_result()
+                    || !self.method.converged())
+                    throw std::runtime_error(
+                        "UKS occupations require a converged result");
+                const auto& f = self.method.determinant().occupations(spin);
+                return to_vector_array({f.data(), f.size()});
+            },
+            nb::rv_policy::move,
+            "Snapshot of the converged spin occupations in MO order.");
+    }
 
     using ROKS = ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
@@ -2014,6 +2100,16 @@ void bind_scf(nb::module_& m) {
 
     struct Response {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
+
+        const RKS& restricted() const {
+            auto rks = std::get_if<MethodHandle<RKS>*>(&reference);
+            if (!rks)
+                throw std::invalid_argument("Selected TDDFT requires RKS");
+            if (!(*rks)->completed)
+                throw std::runtime_error(
+                    "Selected TDDFT requires a completed RKS solve");
+            return (*rks)->method;
+        }
     };
     nb::class_<Response>(
         m, "TDDFT",
@@ -2032,6 +2128,30 @@ void bind_scf(nb::module_& m) {
                 new (self) Response{&mf};
             },
             nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "cvs",
+            [](const Response& self, int n_states, int n_core,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .cvs(n_states, n_core, channel);
+            },
+            nb::arg("n_states"), nb::arg("n_core"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response from the lowest n_core occupied spatial "
+            "orbitals to all virtuals.")
+        .def(
+            "rew",
+            [](const Response& self, int n_states, double min_ev, double max_ev,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .rew(n_states, min_ev, max_ev, channel);
+            },
+            nb::arg("n_states"), nb::arg("min_ev"), nb::arg("max_ev"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response retaining orbital gaps in the inclusive "
+            "interval [min_ev, max_ev] in eV.")
         .def(
             "run",
             [](const Response& self, int n_states, ExcitationChannel channel) {

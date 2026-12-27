@@ -30,12 +30,14 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -157,7 +159,7 @@ struct GpwResult {
     double e_es = 0.0; ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
     double e_xc = 0.0; ///< XC energy.
     double e_disp =
-        0.0; ///< DFT-D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
+        0.0; ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
     /// @brief Fermi level \(\mu\) [Hartree] when metallic smearing is on (0 if fixed occ).
     double e_fermi = 0.0;
     /// @brief Entropy contribution \(-\sigma S\) [Hartree] folded into free energy (0 if fixed).
@@ -356,6 +358,10 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// screens primitive pairs at sqrt(eps_default) and uses shared Gaussian
     /// product windows for density, potential and frozen bands.
     bool local_pp_on_grid = true;
+    /// @brief Periodic D2, exclusive with other dispersion terms. The effective
+    /// cutoff [Bohr] is twice CP2K R_CUTOFF. Override C6 in Ry Bohr⁶ (twice
+    /// CP2K ATOMPARM) and R0 in Bohr to match Quickstep.
+    std::optional<ATV::pw::D2> d2;
     bool d3 =
         false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
     /// @brief Grimme DFT-D3 Becke–Johnson damping (PBE params, CP2K CN form).
@@ -498,15 +504,19 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief GPW method with CP2K MGRID defaults (280 Ry and four levels).
     /// @param kinds One basis and GTH potential per element.
     /// @param xc Exchange–correlation functional.
-    GpwDft(std::vector<Kind> kinds, xc::XCType xc);
+    /// @param dispersion Optional periodic D2 correction (disabled by default).
+    GpwDft(std::vector<Kind> kinds, xc::XCType xc,
+           std::optional<ATV::pw::D2> dispersion = {});
 
     /// @brief GPW Kohn–Sham method.
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc Exchange–correlation functional.
     /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
+    /// @param dispersion Optional periodic D2 correction (disabled by default).
     GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
-           std::vector<double> subgrid_cutoffs_ry = {});
+           std::vector<double> subgrid_cutoffs_ry = {},
+           std::optional<ATV::pw::D2> dispersion = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
@@ -740,6 +750,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
 
     /// @brief Atom-level SCF behind `run(frame)`.
     ///
+    /// @param source_frame Original coordinates in Å for D2, null for atom-only probes.
     /// @param atoms Atom set at the current geometry [Bohr].
     /// @param guess_C Optional warm-start MO coefficients from an earlier run.
     /// @param guess_P Optional initial-density override (n_ao × n_ao) —
@@ -757,7 +768,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @throws std::invalid_argument for partial / wrong-spin / wrong-path
     ///         guesses or shape / count mismatch.
     GpwResult&
-    run_atoms_(std::vector<internal::GpwAtom> atoms,
+    run_atoms_(const Frame* source_frame, std::vector<internal::GpwAtom> atoms,
                const linalg::RealMatrix* guess_C = nullptr,
                const linalg::RealMatrix* guess_P = nullptr,
                const linalg::RealMatrix* guess_P_beta = nullptr,

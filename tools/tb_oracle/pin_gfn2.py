@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
-def pin(case, accuracy=0.01):
+def pin(case, accuracy=0.01, etemp=None):
     xyz = (case / "mol.xyz").read_text()
     command = [
         "xtb",
@@ -27,6 +27,8 @@ def pin(case, accuracy=0.01):
         "--norestart",
         "--json",
     ]
+    if etemp is not None:
+        command.extend(["--etemp", str(etemp), "--iterations", "250"])
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "mol.xyz").write_text(xyz)
@@ -75,7 +77,31 @@ def pin(case, accuracy=0.01):
             )
         ):
             raise ValueError(f"{case}: gradient geometry mismatch")
+    settings = {}
+    if etemp is not None:
+        settings = {
+            "etemp_K": etemp,
+            "max_iterations": 250,
+            "electrons": data["number of electrons"],
+            "orbitals": len(occ),
+            "doubly_occupied": occ.count(2),
+            "empty": occ.count(0),
+        }
+        for label, expected in (
+            ("accuracy", accuracy),
+            ("electronic temp.", etemp),
+            ("max. iterations", settings["max_iterations"]),
+        ):
+            match = re.search(r":\s+" + re.escape(label) + r"\s+(\S+)", out)
+            if not match or float(match[1]) != expected:
+                raise ValueError(f"{case}: xtb did not use {label} {expected}")
+        for key, label in (("scf_tol_Eh", "SCF"), ("wf_tol_e", "wf.")):
+            match = re.search(re.escape(label) + r" convergence\s+(\S+)", out)
+            if not match:
+                raise ValueError(f"{case}: missing {label} threshold")
+            settings[key] = float(match[1])
     return {
+        **settings,
         "case": case.name,
         "xtb": version[1],
         "accuracy": accuracy,

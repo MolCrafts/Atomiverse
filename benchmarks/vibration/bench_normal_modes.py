@@ -47,7 +47,7 @@ def analytic(row, system, participant, threads):
 
 
 def evaluate(row, system, participant, threads):
-    import molpy
+    from regressions.response.vibrations.check_cartesian import molecular_frame
     from atomiverse._binding import require_cpp
     from atomiverse.vibration import Hessian
 
@@ -57,19 +57,8 @@ def evaluate(row, system, participant, threads):
     pins = spring_pins()[system.id]
 
     def run():
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "electronic"
-        atoms = molpy.Block()
-        for key, values in zip(
-            "xyz", np.asarray(system.positions_angstrom).T, strict=True
-        ):
-            atoms.insert(key, values.copy())
-        atoms.insert(
-            "atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32)
-        )
-        frame["atoms"] = atoms
-        frame.box = molpy.Box.cube(50)
-        result = Hessian().run_from_cartesian(frame, exact)
+        frame = molecular_frame(system.atomic_numbers, system.positions_angstrom)
+        result = Hessian(device=participant.backend).run_from_cartesian(frame, exact)
         freq, modes = result.frequencies, result.normal_modes
         _, error = check_modes(
             case, pins, result.hessian, freq, modes, exact, bound, precomputed=True
@@ -119,6 +108,14 @@ SPEC = Method(
                     backend="cpu",
                     role="atv",
                     required=True,
+                    entrypoint="benchmarks.vibration.bench_normal_modes:evaluate",
+                ),
+                Participant(
+                    id="atv.cuda",
+                    engine="atomiverse",
+                    backend="cuda",
+                    cpu_reference="atv.cpu",
+                    role="atv",
                     entrypoint="benchmarks.vibration.bench_normal_modes:evaluate",
                 ),
                 Participant(

@@ -31,6 +31,7 @@
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -246,6 +247,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
     struct EvaluateHandle {
         bool qm_mask = false;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+        const ATV::cpu::QmmmOniom* oniom = nullptr;
+#endif
         bool requires_charge = false;
 #ifdef ATV_HAS_POTENTIALS
         using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
@@ -318,6 +322,12 @@ NB_MODULE(_atomiverse, m) {
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::Tersoff& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
@@ -374,6 +384,7 @@ NB_MODULE(_atomiverse, m) {
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
                 if (auto* term = dynamic_cast<ATV::cpu::QmmmOniom*>(&method)) {
                     self.qm_mask = true;
+                    self.oniom = term;
                     self.requires_charge |= term->with_coulomb();
                 }
 #endif
@@ -415,6 +426,10 @@ NB_MODULE(_atomiverse, m) {
                                 nb::c_contig, nb::device::cpu>>
                     topology;
                 ATV::cpu::internal::AtomViews views;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                views.qm_intermediate =
+                    self.oniom && self.oniom->has_middle_engines();
+#endif
                 if (self.qm_mask) {
                     for (const char* field : {"type_id", "atomic_number"})
                         if (!has_molpy_column(*frame, "atoms", field))
@@ -463,6 +478,7 @@ NB_MODULE(_atomiverse, m) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
+                                   || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
                                    || dynamic_cast<const ZeroForces*>(c)
                                    || dynamic_cast<const ZeroEnergy*>(c)
@@ -534,6 +550,18 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairMieCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairZBL& pair) {
+            self.driver.set_evaluator_ref(pair);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) {
             self.driver.set_evaluator_ref(pair);
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
@@ -669,6 +697,7 @@ NB_MODULE(_atomiverse, m) {
     };
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
+    bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
     bind_remd(m);

@@ -13,6 +13,9 @@ potential (or charge) while the electrolyte and solvent move. That means the
 electrode atom charges are unknowns solved each step (or every few steps),
 not fixed inputs.
 
+For a globally neutral cell periodic in x and y, follow the
+[open-z Ewald example](methods/md-constant-potential.md#open-z-ewald-cell).
+
 ## Registering electrodes
 
 For `ConstPotBO`, choose one control per owned Frame `kAtom_type`. Build

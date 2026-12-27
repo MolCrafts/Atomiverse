@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -115,13 +116,7 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
     if (cache) {
         ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
-        // (ij|ab) = (ab|ij). Transform the smaller pair first to keep
-        // only min(no², nv²) rows in the half transform.
-        if (nv_ < no_)
-            oovv_ = xt::transpose(ao2mo_cached_ov(*cache, Cv, Cv, Co, Co),
-                                  {2, 3, 0, 1});
-        else
-            oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
         return;
     }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
@@ -161,28 +156,39 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     return cur;
 }
 
-RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
-                                   double alpha_hf) const {
-    if (static_cast<int>(v.size()) != n_ov())
+void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first,
+                             int end, Channel ch, double alpha_hf) const {
+    const int n = n_ov();
+    if (&V == &W || V.shape() != W.shape() || int(V.shape(0)) != n || first < 0
+        || first >= end || end > int(V.shape(1)))
         throw std::invalid_argument(
-            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
-    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
-    const double coul = 0.5 * coulomb_weight(ch);
-    RealVector y = xt::empty<double>({v.size()});
-#pragma omp parallel for collapse(2) schedule(static)
-    for (int a = 0; a < nv_; ++a) {
-        for (int i = 0; i < no_; ++i) {
-            const int p = a * no_ + i;
-            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
-            for (int b = 0; b < nv_; ++b)
+            "OrbitalHessian::sigma_A: invalid trial panels");
+
+    // (aj|bi) cancels in [(A+B)+(A-B)]/2. Pack a strip of A transposed
+    // so each integral is read once per block, independent of root count.
+    constexpr int rows = 32;
+#pragma omp parallel if (n > rows)
+    {
+        RealMatrix strip = xt::empty<double>({n, std::min(n, rows)});
+#pragma omp for schedule(static)
+        for (int start = 0; start < n; start += rows) {
+            const int count = std::min(rows, n - start);
+            for (int r = 0; r < count; ++r) {
+                const int p = start + r, a = p / no_, i = p % no_;
                 for (int j = 0; j < no_; ++j)
-                    acc += (coul * ovov_(a, i, b, j)
-                            - alpha_hf * oovv_(i, j, a, b))
-                           * v(b * no_ + j);
-            y(p) = acc;
+                    for (int b = 0; b < nv_; ++b)
+                        strip(b * no_ + j, r) = -alpha_hf * oovv_(i, j, a, b);
+                if (ch == Channel::singlet)
+                    for (int q = 0; q < n; ++q)
+                        strip(q, r) +=
+                            2.0 * ovov_.data()[std::size_t(p) * n + q];
+                strip(p, r) += eps_virt_(a) - eps_occ_(i);
+            }
+            linalg::internal::gemm('T', 'N', count, end - first, n, 1.,
+                                   strip.data(), n, &V(0, first), n, 0.,
+                                   &W(start, first), n);
         }
     }
-    return y;
 }
 
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
@@ -237,42 +243,47 @@ RealVector OrbitalHessian::sigma_minus(const RealVector& v, Channel ch,
     return y;
 }
 
-RealMatrix OrbitalHessian::dense_plus(Channel ch, double alpha_hf) const {
+RealMatrix OrbitalHessian::dense_plus(Channel ch, double alpha_hf,
+                                      std::span<const Transition> pairs) const {
     const double cw = coulomb_weight(ch);
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const std::size_t nov =
+        pairs.empty() ? static_cast<std::size_t>(n_ov()) : pairs.size();
     RealMatrix M = xt::zeros<double>({nov, nov});
-    for (int a = 0; a < nv_; ++a)
-        for (int i = 0; i < no_; ++i)
-            for (int b = 0; b < nv_; ++b)
-                for (int j = 0; j < no_; ++j) {
-                    const int p = a * no_ + i;
-                    const int q = b * no_ + j;
-                    double val =
-                        cw * ovov_(a, i, b, j)
-                        - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i));
-                    if (a == b && i == j)
-                        val += eps_virt_(a) - eps_occ_(i);
-                    M(p, q) = val;
-                }
+    for (std::size_t q = 0; q < nov; ++q) {
+        const int b = pairs.empty() ? q / no_ : pairs[q].a;
+        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        for (std::size_t p = 0; p < nov; ++p) {
+            const int a = pairs.empty() ? p / no_ : pairs[p].a;
+            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            double val = cw * ovov_(a, i, b, j)
+                         - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i));
+            if (a == b && i == j)
+                val += eps_virt_(a) - eps_occ_(i);
+            M(p, q) = val;
+        }
+    }
     return M;
 }
 
-RealMatrix OrbitalHessian::dense_minus(Channel ch, double alpha_hf) const {
+RealMatrix
+OrbitalHessian::dense_minus(Channel ch, double alpha_hf,
+                            std::span<const Transition> pairs) const {
     (void)ch; // (A − B) is channel-independent for real closed-shell orbitals
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const std::size_t nov =
+        pairs.empty() ? static_cast<std::size_t>(n_ov()) : pairs.size();
     RealMatrix M = xt::zeros<double>({nov, nov});
-    for (int a = 0; a < nv_; ++a)
-        for (int i = 0; i < no_; ++i)
-            for (int b = 0; b < nv_; ++b)
-                for (int j = 0; j < no_; ++j) {
-                    const int p = a * no_ + i;
-                    const int q = b * no_ + j;
-                    double val =
-                        alpha_hf * (ovov_(a, j, b, i) - oovv_(i, j, a, b));
-                    if (a == b && i == j)
-                        val += eps_virt_(a) - eps_occ_(i);
-                    M(p, q) = val;
-                }
+    for (std::size_t q = 0; q < nov; ++q) {
+        const int b = pairs.empty() ? q / no_ : pairs[q].a;
+        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        for (std::size_t p = 0; p < nov; ++p) {
+            const int a = pairs.empty() ? p / no_ : pairs[p].a;
+            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            double val = alpha_hf * (ovov_(a, j, b, i) - oovv_(i, j, a, b));
+            if (a == b && i == j)
+                val += eps_virt_(a) - eps_occ_(i);
+            M(p, q) = val;
+        }
+    }
     return M;
 }
 

@@ -174,6 +174,19 @@ measure different residuals, so these are timings at matched observable
 accuracy, not identical stopping tests. See the
 [deck settings and convergence protocol](../../regressions/pw/pbe-family/REFERENCE.md#public-python-pw).
 
+For the separate [BLYP comparison](../../regressions/pw/blyp/REFERENCE.md)
+use the same environment and run
+
+```bash
+python -m benchmarks.periodic.pw_python --blyp
+python -m benchmarks.periodic.pw_python --blyp --bulk 32
+```
+
+The first command alternates Si₂ and magnetic H₃ BLYP cases with their
+PBE controls. Only the controls use `qe_pw92=True`. The second command
+uses displaced Si₃₂ with 80 bands. Both compare every component with the
+archived and live QE results.
+
 ## Isolated GPW water
 
 With the GPW Python extension and molpy installed, set `ATV_BENCH_CP2K` to

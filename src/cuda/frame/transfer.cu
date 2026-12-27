@@ -569,6 +569,9 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kFourierAngle)
+        what += std::string(what.empty() ? "" : "; ")
+                + "AngleFourier requires two finite nonzero legs";
     if (fault.kinds & ForceFault::kSoftOverlap)
         what += std::string(what.empty() ? "" : "; ")
                 + "coincident interacting sites require positive softening";
@@ -576,6 +579,15 @@ void throw_if_force_fault(const Frame& d) {
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "
                   "an isolated padded box";
+    if (fault.kinds & ForceFault::kFeneExpandInvalid)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: invalid bond type or singular geometry";
+    if (fault.kinds & ForceFault::kFeneExpandStretch)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: overstretched bond (q <= -3)";
+    if (fault.kinds & ForceFault::kNddoForce)
+        what += std::string(what.empty() ? "" : "; ")
+                + "CUDA NDDO analytic force assembly failed";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";

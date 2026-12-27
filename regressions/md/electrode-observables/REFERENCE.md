@@ -224,26 +224,53 @@ The unlisted case keeps only type 3 with +3 e and the same mapping.
 At fixed charge this term has no position derivative. Adding it to a
 uniform field must leave every force unchanged.
 
-Offline literature pin from equation (6), using electrode totals in e
+Use the same `device` on the driver and evaluator. Repeat with reversed
+plate potentials and with 2 V added to each original potential. For the
+shifted mixed case, set the type 3 spectator to +0.25 e so that the frame is
+neutral. The selected total remains −0.25 e. Equation (6) groups the owned
+charges by type, \(W=-\sum_g\Psi_g Q_g\), so the shift adds +0.5 eV.
+
+The unsorted mapping has types (7, 2, 11), totals (+0.25, −0.5, +0.125) e
+and potentials (+0.75, −0.25, +2) V. A fourth atom of type 99 carries +0.125 e.
+Use tags (1, 2, 3, 4) at x = (0, 1, 2, 3) Å and y = z = 0, then permute the
+records to tags (4, 3, 1, 2). Start at rest with masses 12.011 u. Run two
+0.001 ps steps with a field (0.2, −0.1, 0.05) V/Å. Adding the work changes
+the energy by −0.5625 eV within 1e-12 eV. Forces by tag and all six virial
+entries must be unchanged. Compare FP64 results across devices within 1e-9
+relative, requiring exact zero for zero forces and virials.
+
+For a partial final block, repeat the quartet 256 times and append one
+type 7 atom with charge +0.25 e. The 1025-atom work is exactly
+256 × (−0.5625) − 0.1875 = −144.1875 eV. All terms and partial sums are
+exact binary fractions, so check all three energy outputs for equality.
+
+The literature deck evaluates equation (6) with exact rational inputs.
+From the repository root, pipe its records into the pin parser.
 
 ```sh
-python -c 'for case, terms in [("plate, 8 atoms", [(0.4, 0.5), (-0.4, -0.5)]), ("mixed, 3 atoms", [(0.25, 0.75), (-0.5, -0.25)]), ("unlisted, 1 atom", [])]: print(f"MetalWalls JOSS 5, 2373 (2020), eq. 6 | {case} | eV", -sum(q*v for q,v in terms))'
+python tools/metalwalls_oracle/inputs/literature/charging_work.py |
+  python tools/metalwalls_oracle/pin_charging_work.py
 ```
 
 ```text
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | plate, 8 atoms | eV -0.4
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | mixed, 3 atoms | eV -0.3125
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | unlisted, 1 atom | eV 0
+MetalWalls JOSS 5, 2373 (2020), eq. 6 plate eV -0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 reversed eV 0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 neutral_shift_2V eV -0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 mixed eV -0.3125
+MetalWalls JOSS 5, 2373 (2020), eq. 6 mixed_shift_2V eV 0.1875
+MetalWalls JOSS 5, 2373 (2020), eq. 6 unlisted eV 0.0
+MetalWalls JOSS 5, 2373 (2020), eq. 6 three_groups_types_7_2_11 eV -0.5625
 ```
 
 ### Perf
 
 perf_exempt: true
 
-reason: No MetalWalls/LAMMPS twin binary for this named energy term in the
-agent environment; the Component is pure \(O(N_{\mathrm{electrode}})\) arithmetic
-with no force evaluation. Fair wall vs an oracle binary is not applicable
-until a MetalWalls install is wired under `tools/metalwalls_oracle/`.
+reason: The oracle is a closed form. Compare CUDA against CPU separately.
+Both distribute each group potential over its atoms and scan all owned rows,
+including spectators. With \(N\) rows and \(G\) groups the CPU hash lookup
+costs expected \(O(N)\) per evaluation. CUDA uses \(O(N\log(G+1))\) work
+with a sorted sparse table, parallel binary searches and block reductions.
 
 ratio_atv_over_oracle: n/a
 within_10x: exempt
@@ -581,3 +608,45 @@ Reusing the first volume on step two incorrectly gives 0.005 instead of
 {"python": "3.12.16", "sample": 1, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [10, 10, 12], "layers": [[2, 0, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]], "mean": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]]}
 {"python": "3.12.16", "sample": 2, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [20, 10, 12], "layers": [[1, 1, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.0025, 0.0025, 0.0025, 0.0], [0.0, 0.0025, 0.0, 0.0]], "mean": [[0.00625, 0.00125, 0.00375, 0.0], [0.0, 0.00375, 0.0, 0.0]]}
 ```
+
+## Ordered charge history and fluctuation analysis
+
+From this directory run
+
+```bash
+python3 -B pin_electrode_capture.py | python3 -B check_electrode_capture.py --device both
+```
+
+The independent oracle uses exact fractions and the Limmer relation above.
+The closed form has no reference runtime (`perf_exempt`). CPython 3.12.3
+and molpy 0.20.1 reproduce these pins. For types 1 through 4 prescribe
+`[q, -q, 2q, 1/8]` e with q = 2/5, 3/5, 2/5, 3/5 e. Request type 9
+(absent) as well and repeat in reverse order. Check a fifth 3/5 sample
+separately. For the four primary samples the mean is 0.5 e and the
+centered lag products are [0.01, -0.01, 0.01, -0.01] e². The fluctuation
+term at 300 K is 0.3868172707183361 e/V. This excludes integral capacitance
+and the additional constant-potential response of Scalfi et al.
+
+For each lag k subtract the retained mean from both factors and divide
+the sum by M−k valid origins. The replay uses molpy per-item products,
+including the last three stride-two samples of the moving-ion sequence
+from `pin_electrode_response.records`. Only the prescribed charges enter MD.
+The constant nine-step case checks labels [0, 2, 4, 6, 8] across different
+run partitions. Reversed columns, a dropped sample and shifted labels
+must each fail. Charge and capacitance absolute bounds are 1e-12, tightened
+to 1e-14 for the four-sample conversion. Covariances use 1e-9 relative
+except for analytic zeros (1e-12 absolute). Absent totals are exactly zero.
+
+The observer copies G reduced totals per retained step after global
+summation. Type lookup scans small lists and binary searches a sorted
+(type, original column) index for large lists, preserving the summation
+order per group. Capture adds O(MG) time and storage without a second
+atom pass.
+
+On CUDA, the reduction uses a sorted type index and combines matching
+lanes before accumulating into double-precision totals. At device step s
+divisible by stride d, threads copy disjoint columns into row
+`s / d - ceil(start / d)`, where start is the first step of this run.
+This counts the accepted steps preceding s even after an off-cadence
+restart. The graph reads a stable descriptor containing the current
+buffers. Retrieval appends only completed rows.

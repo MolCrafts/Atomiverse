@@ -128,6 +128,52 @@ python <pyscf fair-bench> --method <twin> --geom <h2|o2> --basis sto-3g \
 The regression binary includes pin checks and guards while the PySCF side is
 the twin kernel only; these micro-systems do not stress dense RPA scaling.
 
+### Select core excitations or an orbital energy window
+
+After a closed-shell RKS solve, use `cvs` for core-valence separation or
+`rew` for a restricted energy window. This water example selects both
+excitations out of the oxygen 1s orbital in two ways.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ExcitationChannel, RKS, TDDFT
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+mf = RKS("STO-3G", "PBE", tol=1e-12)
+mf.run(frame)
+td = TDDFT(mf)
+core = td.cvs(n_states=2, n_core=1)
+window = td.rew(n_states=2, min_ev=200.0, max_ev=800.0)
+np.testing.assert_allclose(core.energy_ev, window.energy_ev)
+print(core.energy_ev, core.oscillator_strength)
+print(td.cvs(2, 1, ExcitationChannel.triplet).energy_ev)
+```
+
+`TDDFT<RKS>` in C++ takes the same arguments. CVS keeps all virtual
+partners of the lowest `n_core` occupied spatial orbitals, breaking energy
+ties by orbital index. REW includes both endpoints of the canonical gap
+εₐ − εᵢ in eV. The window selects pairs before solving, so a resulting
+excitation energy can fall outside it. Both calls leave the ground-state
+density intact. Singlet is the default and triplets have zero dipoles and
+strengths.
+
+Use finite ordered bounds, a core count from one through the occupied
+count, and at least one root up to the number of retained pairs. Empty
+windows raise an error. A strict subset of s pairs uses dense matrices with
+quadratic storage per thread and cubic diagonalization cost. The orbital
+integral transform still uses the full reference. Selecting every pair
+uses the ordinary `run` solver.
+
 ### Shared limitations
 
 - Closed-shell RKS response (`TDA<RKS>` / `TDDFT<RKS>`) solves densely up to
@@ -138,11 +184,9 @@ the twin kernel only; these micro-systems do not stress dense RPA scaling.
   the same 300 iterations and keep the per-root residual limit of 1e-9 Ha.
   Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
   spin-flip response remain dense-only.
-- No restricted excitation windows, CVS or real-time TDDFT.
 - Analytic CIS/TDA forces and NACs live on `RHF`; no analytic gradients/NACs
   for the hybrid, UKS or spin-flip response paths here.
-- CPU only; roadmap in
-  [`docs/roadmap/excited-states.md`](../../roadmap/excited-states.md).
+- See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
 ### References
 

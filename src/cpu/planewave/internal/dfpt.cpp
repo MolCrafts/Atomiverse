@@ -35,6 +35,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/metallic_response.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
@@ -52,6 +53,7 @@
 #include <complex>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -836,7 +838,7 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ,
             ATV_WARN("[pw][dfpt] sternheimer CG lost positive-definiteness "
                      "(pAp={}); returning current iterate",
                      pAp);
-            return it;
+            return max_iter + 1;
         }
         const AccReal a = rz / pAp;
         for (int ig = 0; ig < ng; ++ig) {
@@ -1796,7 +1798,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     }
     ws.bind({prob.gv0});
 
-    // Per-(k, band) occupations in [0, 2]: fixed f=2 or metallic smear fill.
+    // Per-(k, band) occupations (signed for MP): fixed f=2 or metallic smear fill.
     std::vector<std::vector<AccReal>> occ_kb(
         static_cast<std::size_t>(n_kpts),
         std::vector<AccReal>(static_cast<std::size_t>(n_bands), AccReal(2)));
@@ -1826,6 +1828,17 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                                        mu_ha, degauss_ha, smear_kind, mp_order);
         }
     }
+
+    const bool spectral =
+        method.smearing == electronic::Smearing::gaussian
+        || method.smearing == electronic::Smearing::methfessel_paxton;
+    std::vector<MetallicResponse> response;
+    if (spectral)
+        for (int ik = 0; ik < n_kpts; ++ik)
+            response.emplace_back(
+                kstates[ik].eps, occ_kb[ik], mu_ha, degauss_ha,
+                method.smearing == electronic::Smearing::gaussian ? 0
+                                                                  : mp_order);
 
     // ── Per-atom radial form factor v(G) on the density sphere ──
     const auto vg = nc_vloc_to_gspace(prob.ions.species, gv0, omega);
@@ -1910,7 +1923,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
             for (int b = 0; b < n_bands; ++b) {
                 const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
                                           [static_cast<std::size_t>(b)];
-                if (f_b < kOccThr)
+                if (spectral ? f_b == 0 : f_b < kOccThr)
                     continue;
                 const Cx* psi =
                     ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ks.ng;
@@ -1963,6 +1976,17 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
         std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
         std::vector<Cx> rhs;
 
+        // Each column owns its VU and half of the density-matrix derivative.
+        std::vector<std::vector<Cx>> vu, weighted, overlaps;
+        if (spectral) {
+            for (const auto& ks : kstates) {
+                vu.emplace_back(ks.wfc.size());
+                weighted.emplace_back(ks.wfc.size());
+                overlaps.emplace_back(static_cast<std::size_t>(n_bands)
+                                      * n_bands);
+            }
+        }
+
         ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta,
                                      method.pulay_depth);
 
@@ -1986,59 +2010,55 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
 
                 std::fill(dn_new.begin(), dn_new.end(), AccReal(0));
 
+                auto perturb = [&](const Cx* psi, Cx* out) {
+                    apply_mult_potential(ws, dv_scr_r.data(), psi, out,
+                                         work_buf.data());
+                    add_dnl_psi(ws.projectors(),
+                                static_cast<std::size_t>(atom_mu), axis_mu, psi,
+                                out);
+                };
+                ChargeConstraint charge;
+                if (spectral) {
+                    for (int ik = 0; ik < n_kpts; ++ik) {
+                        ws.bind(prob.mesh.point(ik));
+                        const auto& ks = kstates[ik];
+                        for (int b = 0; b < n_bands; ++b)
+                            perturb(ks.wfc.data() + b * ks.ng,
+                                    vu[ik].data() + b * ks.ng);
+                        response[ik].project(ks.ng, ks.wfc.data(),
+                                             vu[ik].data(), overlaps[ik].data(),
+                                             prob.mesh.kg.weights[ik], charge);
+                    }
+                }
+                const auto shift = charge.shift();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     ws.bind(prob.mesh.point(ik));
-                    const auto& ks = kstates[static_cast<std::size_t>(ik)];
+                    const auto& ks = kstates[ik];
                     const int ngk = ks.ng;
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    rhs.resize(static_cast<std::size_t>(ngk));
+                    const AccReal w = prob.mesh.kg.weights[ik];
+                    rhs.resize(ngk);
 
-                    // Projector: bands with f ≥ thr (valence for insulators;
-                    // partially occupied near E_F for metals). Empty extra
-                    // bands remain in the conduction space for CG.
-                    int n_proj = 0;
-                    for (int b = 0; b < n_bands; ++b)
-                        if (occ_kb[static_cast<std::size_t>(ik)]
-                                  [static_cast<std::size_t>(b)]
-                            >= kOccThr)
-                            ++n_proj;
-                    if (n_proj < 1)
-                        n_proj = 1;
-                    std::vector<Cx> proj_wfc(static_cast<std::size_t>(n_proj)
-                                             * static_cast<std::size_t>(ngk));
-                    {
-                        int ip = 0;
-                        for (int b = 0; b < n_bands && ip < n_proj; ++b) {
-                            if (occ_kb[static_cast<std::size_t>(ik)]
-                                      [static_cast<std::size_t>(b)]
-                                < kOccThr)
-                                continue;
-                            const Cx* psi =
-                                ks.wfc.data()
-                                + static_cast<std::ptrdiff_t>(b) * ngk;
-                            std::copy(psi, psi + ngk,
-                                      proj_wfc.begin()
-                                          + static_cast<std::ptrdiff_t>(ip)
-                                                * ngk);
-                            ++ip;
-                        }
-                        n_proj = std::max(ip, 1);
-                    }
+                    // Fixed and FD occupations have an occupied prefix.
+                    // Signed fillings need the whole computed subspace, including empty bands.
+                    int n_proj = n_bands;
+                    if (spectral)
+                        response[ik].apply(ngk, ks.wfc.data(),
+                                           overlaps[ik].data(), shift,
+                                           weighted[ik].data());
+                    else
+                        while (n_proj > 1 && occ_kb[ik][n_proj - 1] < kOccThr)
+                            --n_proj;
 
                     for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                                  [static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
+                        const AccReal f_b = occ_kb[ik][b];
+                        if (!spectral && f_b < kOccThr)
                             continue;
-                        const Cx* psi = ks.wfc.data()
-                                        + static_cast<std::ptrdiff_t>(b) * ngk;
-                        // rhs = −(ΔV_scr ψ + ΔV_nl^{μ} ψ)
-                        apply_mult_potential(ws, dv_scr_r.data(), psi,
-                                             rhs.data(), work_buf.data());
-                        add_dnl_psi(ws.projectors(),
-                                    static_cast<std::size_t>(atom_mu), axis_mu,
-                                    psi, rhs.data());
+                        const Cx* psi = ks.wfc.data() + b * ngk;
+                        if (spectral)
+                            std::copy_n(vu[ik].data() + b * ngk, ngk,
+                                        rhs.data());
+                        else
+                            perturb(psi, rhs.data());
                         for (int ig = 0; ig < ngk; ++ig)
                             rhs[static_cast<std::size_t>(ig)] =
                                 -rhs[static_cast<std::size_t>(ig)];
@@ -2047,22 +2067,42 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                                        + static_cast<std::size_t>(b)];
                         if (static_cast<int>(x.size()) != ngk)
                             x.assign(static_cast<std::size_t>(ngk), Cx(0, 0));
-                        const int its = sternheimer_cg(
-                            ws, proj_wfc.data(), n_proj, ks.eps[b], rhs.data(),
-                            x.data(), cg_tol, cg_max_iter, work_buf2.data());
-                        if (its > cg_max_iter)
-                            ATV_WARN("[pw][dfpt] CG not converged (mu={} ik={} "
-                                     "band={})",
-                                     mu, ik, b);
+                        // Tail below roundoff has no measurable complement term.
+                        // Its transitions within U still enter the divided differences.
+                        if (!spectral
+                            || std::abs(f_b)
+                                   > std::numeric_limits<AccReal>::epsilon()) {
+                            const int its = sternheimer_cg(
+                                ws, ks.wfc.data(), n_proj, ks.eps[b],
+                                rhs.data(), x.data(), cg_tol, cg_max_iter,
+                                work_buf2.data());
+                            if (its > cg_max_iter) {
+                                if (spectral)
+                                    success = false;
+                                ATV_WARN("[pw][dfpt] CG not converged (mu={} "
+                                         "ik={} band={})",
+                                         mu, ik, b);
+                            }
+                        }
+
+                        // Both density and nonlocal Hessian use y_i=f_i x_i+(U δf)_i/2.
+                        const Cx* y = x.data();
+                        if (spectral) {
+                            Cx* column = weighted[ik].data() + b * ngk;
+                            for (int ig = 0; ig < ngk; ++ig)
+                                column[ig] += f_b * x[ig];
+                            y = column;
+                        }
 
                         // Δn(r) += w f 2 Re[ψ*(r) Δψ(r)] / Ω  (FFT-grid ψ).
                         pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
                                            work_buf.data());
                         ws.fft->c2c_bwd(work_buf.data());
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, x.data(),
+                        pad_sphere_to_grid(ws, *ws.gvec, ngk, y,
                                            work_buf2.data());
                         ws.fft->c2c_bwd(work_buf2.data());
-                        const AccReal pref = w * f_b * AccReal(2) / omega;
+                        const AccReal pref =
+                            w * (spectral ? 1 : f_b) * AccReal(2) / omega;
                         for (int i = 0; i < nr; ++i) {
                             const AccReal re =
                                 static_cast<AccReal>(work_buf.data()[i][0])
@@ -2080,7 +2120,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                 // Metallic Γ: restore charge neutrality with a Fermi-level shift
                 // δμ so ∫(Δn_Sternheimer + Δn_δμ) = 0 (de Gironcoli). For a
                 // gapped fill dN/dμ ≈ 0 and the correction is skipped.
-                if (use_smear && degauss_ha > AccReal(0)) {
+                if (method.smearing == electronic::Smearing::fermi_dirac) {
                     AccReal q_dn = AccReal(0);
                     for (int i = 0; i < nr; ++i)
                         q_dn += dn_new[static_cast<std::size_t>(i)] * dV;
@@ -2099,28 +2139,11 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                             const AccReal f_b =
                                 occ_kb[static_cast<std::size_t>(ik)]
                                       [static_cast<std::size_t>(b)];
-                            // df_band/dμ: FD → 2 f_s(1−f_s)/σ;
-                            // Gaussian/MP → (2/σ√π) exp(−x²).
-                            AccReal df_dmu = AccReal(0);
-                            const AccReal x =
-                                (ks.eps[static_cast<std::size_t>(b)] - mu_ha)
-                                / degauss_ha;
-                            if (smear_kind
-                                == ATV::electronic::Smearing::fermi_dirac) {
-                                const AccReal f_s = f_b * AccReal(0.5);
-                                if (f_s > AccReal(1e-14)
-                                    && f_s < AccReal(1) - AccReal(1e-14))
-                                    df_dmu = AccReal(2) * f_s
-                                             * (AccReal(1) - f_s) / degauss_ha;
-                            } else {
-                                constexpr AccReal kSqrtPi =
-                                    AccReal(1.77245385090551602729);
-                                AccReal xx = x * x;
-                                if (xx > AccReal(200))
-                                    xx = AccReal(200);
-                                df_dmu = AccReal(2) * std::exp(-xx)
-                                         / (degauss_ha * kSqrtPi);
-                            }
+                            const AccReal f_s = f_b * AccReal(0.5);
+                            if (f_s <= 1e-14 || f_s >= 1 - 1e-14)
+                                continue;
+                            const AccReal df_dmu =
+                                2 * f_s * (1 - f_s) / degauss_ha;
                             if (std::abs(df_dmu) < AccReal(1e-20))
                                 continue;
                             dN_dmu += w * df_dmu;
@@ -2218,7 +2241,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                     for (int b = 0; b < n_bands; ++b) {
                         const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
                                                   [static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
+                        if (!spectral && f_b < kOccThr)
                             continue;
                         const Cx* psi =
                             ks.wfc.data()
@@ -2236,7 +2259,10 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                                     continue;
                                 kb_moments(ws.projectors(), ja, ip, psi, false,
                                            mo_psi);
-                                kb_moments(ws.projectors(), ja, ip, x.data(),
+                                kb_moments(ws.projectors(), ja, ip,
+                                           spectral
+                                               ? weighted[ik].data() + b * ks.ng
+                                               : x.data(),
                                            false, mo_dpsi);
                                 for (std::size_t m = 0; m < mo_psi.size();
                                      ++m) {
@@ -2250,8 +2276,8 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                                                - std::conj(mo_dpsi[m].s[bb])
                                                      * cP);
                                         Cat(3 * static_cast<int>(ja) + bb,
-                                            mu) +=
-                                            w * f_b * AccReal(2) * el.real();
+                                            mu) += w * (spectral ? 1 : f_b)
+                                                   * AccReal(2) * el.real();
                                     }
                                 }
                             }

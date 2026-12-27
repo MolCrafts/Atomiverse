@@ -23,6 +23,14 @@ ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 #   controls      overrides of the shared PW controls
 #   deck_fft_grid run Atomiverse on the deck's nr1/nr2/nr3 (PW.fft_grid)
 PW_FIXTURE_DATA = {
+    "si2-rks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/si2-rks-pbe",
+        "deck_fft_grid": True,
+    },
+    "h3-uks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
+        "deck_fft_grid": True,
+    },
     "al2-rks-local": {
         "asset_dir": "tests/data/pw",
         "controls": {"cutoff_ry": 16.0, "tol": 1e-12, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
@@ -66,7 +74,7 @@ def _fixture(
     grid_controls = {}
     scale = 1.0 if method == "pw" or isolated else BOHR_IN_ANGSTROM
     if method == "pw":
-        data = PW_FIXTURE_DATA.get(fixture_id, {})
+        data = PW_FIXTURE_DATA.get(path.parent.name, PW_FIXTURE_DATA.get(fixture_id, {}))
         grid_controls["fft_grid"] = (
             _deck_fft_grid(deck, path) if data.get("deck_fft_grid") else [0, 0, 0]
         )
@@ -237,8 +245,8 @@ def method_spec(method: str) -> Method:
     rows = []
     fixtures = (
         [
-            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
-            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
+            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
+            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
             ("h2o-rks-skew", 0, ("PBE",)),
             ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
             ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
@@ -316,6 +324,8 @@ def method_spec(method: str) -> Method:
                     "mix_beta": 0.35 if spin else (0.3 if mixed else 0.2),
                 }
                 data = PW_FIXTURE_DATA.get(fixture_id, {})
+                if xc == "BLYP":
+                    path = ROOT / "regressions/pw/blyp/qe-inputs" / folder / "input.in"
                 if local_pw:
                     suffix = "pz" if xc == "PZ81" else "vwn"
                     case = f"{fixture_id.removesuffix('-local')}-{suffix}"
@@ -466,6 +476,8 @@ def method_spec(method: str) -> Method:
                 capability = "dft.gpw.mt"
             elif plus_u:
                 capability = "dft.gpw.plus-u"
+            elif xc == "BLYP":
+                capability = "dft.pw.blyp"
             elif local_pw:
                 capability = "dft.pw.pz81"
             rows.append(
@@ -499,7 +511,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only
+                            if cpu_only or xc == "BLYP"
                             else [
                                 Participant(
                                     id="atv.cuda",
