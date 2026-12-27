@@ -236,13 +236,38 @@ struct SpinHistory {
     bool restart;
     double gram[depth][depth], row[depth], weights[depth];
 };
-__global__ void spin_metrics(NddoMetrics* m, double* storage) {
+// The spectrum is dead after density construction. Store a partial per
+// block there, then finish both spin sums in the metrics warp.
+constexpr int spin_width = NddoWorkspace::kMaxUhfOrbitals;
+static_assert(
+    2 * ((spin_width * spin_width + kDefaultBlock - 1) / kDefaultBlock)
+    <= spin_width);
+__global__ void spin_energy(int nn, const double* p, const double* h,
+                            const double* f, double* partial) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int base = blockIdx.y * nn;
+    const NddoEnergyTerm term{p + base, h, f + base};
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ Reduce::TempStorage tmp;
+    const double sum = Reduce(tmp).Sum(i < nn ? term(i) : 0.);
+    if (!threadIdx.x)
+        partial[blockIdx.y * gridDim.x + blockIdx.x] = sum;
+}
+
+__global__ void spin_metrics(NddoMetrics* m, double* storage,
+                             const double* partial, int count) {
+    const int lane = threadIdx.x;
+    using Reduce = cub::WarpReduce<double, spin_width>;
+    __shared__ Reduce::TempStorage tmp;
+    const double energy = Reduce(tmp).Sum(lane < count ? partial[lane] : 0.);
+    if (lane)
+        return;
     if (m->failed || m->converged)
         return;
     if (!m->iterations)
         *reinterpret_cast<SpinHistory*>(storage) = {};
     ++m->iterations;
-    m->energy = m->spin_energy[0] + m->spin_energy[1] + m->nuclear_energy;
+    m->energy = energy + m->nuclear_energy;
     m->energy_delta = fabs(m->energy - m->previous_energy);
     m->previous_energy = m->energy;
     m->density_delta = m->trial_delta;
@@ -256,7 +281,6 @@ __global__ void spin_verdict(NddoMetrics* m, double dtol, double etol) {
 
 // One block per independent residual entry, including its transposed
 // history slot. The standalone UHF orbital limit fits the reduction.
-constexpr int spin_width = NddoWorkspace::kMaxUhfOrbitals;
 __global__ void save_spins(int n, const double* f, const double* p,
                            SpinHistory* state, const NddoMetrics* m) {
     const int row = blockIdx.x, col = blockIdx.y;
@@ -319,10 +343,14 @@ __global__ void solve_weights(SpinHistory* storage, const NddoMetrics* m) {
     }
     __syncthreads();
     bool restart = false;
-    for (int k = 0; k <= count; ++k) {
+#pragma unroll
+    for (int k = 0; k <= depth; ++k) {
+        if (k > count)
+            break;
         int pivot = k;
-        for (int i = k + 1; i <= count; ++i)
-            if (fabs(a[i][k]) > fabs(a[pivot][k]))
+#pragma unroll
+        for (int i = k + 1; i <= depth; ++i)
+            if (i <= count && fabs(a[i][k]) > fabs(a[pivot][k]))
                 pivot = i;
         const double d = a[pivot][k];
         if (d == 0 || !isfinite(d)) {
@@ -335,8 +363,9 @@ __global__ void solve_weights(SpinHistory* storage, const NddoMetrics* m) {
             const double v = a[pivot][j];
             a[pivot][j] = a[k][j];
             a[k][j] = v / d;
-            for (int i = 0; i <= count; ++i)
-                if (i != k)
+#pragma unroll
+            for (int i = 0; i <= depth; ++i)
+                if (i <= count && i != k)
                     a[i][j] -= a[i == pivot ? k : i][k] * a[k][j];
         }
         __syncthreads();
@@ -924,15 +953,13 @@ void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
 }
 void NddoWorkspace::check(cudaStream_t stream) {
     if (unpaired) {
-        for (int spin = 0; spin < 2; ++spin)
-            electronic_energy(n, p + (spin + 1) * n * n, h, f + spin * n * n,
-                              metrics->spin_energy + spin, scratch,
-                              scratch_bytes, stream);
-        spin_metrics<<<1, 1, 0, stream>>>(metrics, spin_history);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        // A nonfinite Fock also makes the physical energy nonfinite.
-        // spin_metrics masks the history update on that failure.
         const int nn = n * n;
+        const int tiles = grid_size(nn);
+        spin_energy<<<dim3(tiles, 2), kDefaultBlock, 0, stream>>>(
+            nn, p + nn, h, f, eigenvalues);
+        spin_metrics<<<1, spin_width, 0, stream>>>(metrics, spin_history,
+                                                   eigenvalues, 2 * tiles);
+        // A nonfinite physical energy masks the history update.
         auto* state = reinterpret_cast<SpinHistory*>(spin_history);
         const int blocks = grid_size(2 * nn);
         save_spins<<<dim3(n, n, 2), spin_width, 0, stream>>>(n, f, p + nn,

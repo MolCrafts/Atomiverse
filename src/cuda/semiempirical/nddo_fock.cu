@@ -90,17 +90,8 @@ __global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms,
     charges[i] = q;
 }
 
-struct EnergyTerm {
-    const double* density;
-    const double* hcore;
-    const double* fock;
-    __host__ __device__ double operator()(int i) const {
-        return 0.5 * density[i] * (hcore[i] + fock[i]);
-    }
-};
-
 using EnergyIterator =
-    thrust::transform_iterator<EnergyTerm, thrust::counting_iterator<int>>;
+    thrust::transform_iterator<NddoEnergyTerm, thrust::counting_iterator<int>>;
 
 // CUB's integer item count bounds the matrix extent, before any multiplication.
 int matrix_elements(int n) {
@@ -158,7 +149,7 @@ void atomic_charges(int n_atoms, int n, const NDDOAtom* atoms,
 std::size_t electronic_energy_workspace_bytes(int n) {
     const int nn = matrix_elements(n);
     EnergyIterator input(thrust::counting_iterator<int>(0),
-                         EnergyTerm{nullptr, nullptr, nullptr});
+                         NddoEnergyTerm{nullptr, nullptr, nullptr});
     std::size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, input,
                                           static_cast<double*>(nullptr), nn));
@@ -173,7 +164,7 @@ void electronic_energy(int n, const double* density, const double* hcore,
         throw std::invalid_argument(
             "NDDO energy requires device storage and reusable CUB scratch");
     EnergyIterator input(thrust::counting_iterator<int>(0),
-                         EnergyTerm{density, hcore, fock});
+                         NddoEnergyTerm{density, hcore, fock});
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, scratch_bytes, input, energy,
                                           nn, stream));
 }

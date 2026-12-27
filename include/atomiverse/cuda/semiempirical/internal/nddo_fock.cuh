@@ -7,6 +7,16 @@
 
 namespace ATV::cuda::semiempirical::internal {
 
+/// Per-entry contribution to the physical electronic energy.
+struct NddoEnergyTerm {
+    const double* density;
+    const double* hcore;
+    const double* fock;
+    __host__ __device__ double operator()(int i) const {
+        return 0.5 * density[i] * (hcore[i] + fock[i]);
+    }
+};
+
 // The owner validates descriptors before upload. Except for the documented
 // Hcore/Fock alias, input/output storage must not overlap. Operations enqueue
 // on the supplied stream; the owner checks asynchronous completion before

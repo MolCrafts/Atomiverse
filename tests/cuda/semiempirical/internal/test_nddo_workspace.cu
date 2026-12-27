@@ -311,6 +311,37 @@ TEST_F(NddoWorkspace, CheckPublishesResidualsBeforeCriterionVotes) {
     EXPECT_EQ(work.host_metrics->converged, 1);
 }
 
+TEST_F(NddoWorkspace, CheckSumsBothPhysicalSpinEnergiesBeforeMixing) {
+    prepare_trimer();
+    sei::NddoMetrics initial{};
+    initial.nuclear_energy = 7;
+    double p[27]{}, h[9]{}, f[18]{};
+    p[9] = p[17] = p[22] = 1;
+    h[0] = h[4] = h[8] = -2;
+    f[0] = -3;
+    f[8] = -5;
+    f[13] = -6;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.p, p, sizeof(p), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.h, h, sizeof(h), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    work.check(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    // Alpha contributes -6, beta -4, plus the single nuclear term.
+    EXPECT_DOUBLE_EQ(work.host_metrics->energy, -3);
+}
+
 TEST_F(NddoWorkspace, CheckMixesBothSpinsWithCommonPulayWeights) {
     prepare_trimer();
     ASSERT_EQ(
