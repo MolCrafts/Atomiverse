@@ -791,6 +791,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "md.langevin"
+chapter = "molecular-dynamics.md"
+label = "Constant-temperature translational Langevin dynamics"
+scope = "Public MD.run with velocity Verlet, additive drag, independent kick statistics, continued trajectories and free diffusion."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU pins from LAMMPS 20250722 and the Einstein relation in regressions/md/langevin. Public CUDA replay remains pending."
+
+[[capabilities]]
 id = "md.pimd"
 chapter = "molecular-dynamics.md"
 label = "Free and harmonically trapped ring polymers"

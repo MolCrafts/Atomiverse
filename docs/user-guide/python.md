@@ -1649,6 +1649,35 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Constant-temperature Langevin dynamics
+
+From the repository root, run 12 velocity Verlet steps at 80 K in three
+chunks. In metal units the timestep is 0.001 ps and the damping time is
+0.1 ps. Equal start and stop temperatures keep the target fixed.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(device="cpu", units="metal")
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(80, 80, 0.1, 0.001, 42))
+sim.run(frame, 0)
+for steps in (3, 4, 5):
+    sim.run(frame, steps)
+print(frame.meta["energy"], frame.meta["kinetic"])
+```
+
+Zero steps evaluate the initial forces, including drag and noise. Keep the
+same driver and unedited Frame to continue the seeded trajectory. The
+integrator sets the timestep used for noise scaling. Drag and noise change
+the forces without adding potential energy. At positive temperature the
+Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
+trajectories differ between engines.
+
 #### Langevin temperature ramps with rRESPA
 
 Run this example from the repository root to heat the argon lattice from
