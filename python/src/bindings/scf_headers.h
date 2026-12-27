@@ -19,6 +19,8 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/roks.h"
+#include "atomiverse/cpu/scf/rt_td.h"
 #include "atomiverse/cpu/scf/rpa.h"
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/tdhf.h"

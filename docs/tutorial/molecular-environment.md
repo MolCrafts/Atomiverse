@@ -191,6 +191,78 @@ Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
 
 ---
 
+## QM/MM mechanical embedding
+
+Use `QmmmMechanical` when the QM region should see vacuum during SCF.
+Classical charges on both sides contribute to the cross Coulomb energy.
+The evaluator uses compensated summation for the cross forces on each QM
+site to reduce roundoff when opposing MM forces nearly cancel.
+
+This example evaluates a helium atom near a charged classical site in
+metal units (Å, eV and elementary charges).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in {
+    "x": [0., 3.], "y": [0., 0.], "z": [0., 0.], "charge": [0.2, -0.2]
+}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("atomic_number", np.array([2, 2], dtype=np.uint64))
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("qm", np.array([1, 0], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
+term.set_engine(av.RHF("STO-3G"))
+av.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
+```
+
+Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
+QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
+POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
+Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+Coordinates and classical charges must be finite on both sides, even outside
+the cutoff. A NaN or infinity raises `ValueError` with the field name and
+zero-based row before RHF prepares the molecule.
+
+If a QM site and an MM site coincide, including after periodic wrapping,
+the evaluator reports their zero-based frame rows and rejects the pair
+when its LJ well depth is positive or both charges are nonzero. Sites
+with neither interaction may coincide only if they are unbonded. A bond
+crossing the QM/MM boundary must have nonzero length after minimum imaging.
+The evaluator checks the displacement between the original frame rows,
+even when the QM host moves to another periodic image. A zero-length bond
+raises `ValueError` with both row numbers before RHF prepares the capped molecule.
+
+For a periodic frame, choose a compact QM region. Each real QM atom must
+lie in its unique nearest image relative to the first QM row when the
+molecule is whole. The evaluator reconstructs that geometry for vacuum SCF
+and uses the nearest image of each MM bond partner relative to its QM host.
+Extended regions that span multiple images are unsupported.
+
+Each bond crossing the mask adds a hydrogen at fraction `term.link_scale`
+(default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
+atom rows in `bonds.atomi` and `bonds.atomj` plus `bonds.type_id`.
+Read the count with `term.last_n_links()`. The hydrogen force is divided
+between the endpoints with weights 1 − g and g. The real cut pair still
+interacts classically. The hydrogen has no classical site.
+
+`last_mm_energy()` includes only cross LJ and Coulomb. Mount a separate
+MM evaluator restricted to MM atoms for interactions within MM. A single
+cutoff applies to both cross terms. LJ is shifted to zero there and
+Coulomb is truncated without a shift. Diagonal LJ coefficients mix by
+Lorentz–Berthelot unless a pair row overrides them. A pair without an
+explicit or mixable coefficient contributes no LJ.
+
 ## QM/MM electrostatic embedding
 
 Same shape as AIMD: one outer `MD` (or `Evaluate` / `Minimize`) and plural
@@ -224,6 +296,20 @@ sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)
 
 See sections `qmmm_es_h2o_pyscf`, `qmmm_link_ch3oh` and `qmmm_md_conservation`
 of case `multiscale/qmmm`.
+
+### Geometry checks for other QM/MM couplings
+
+For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
+cut bond with its endpoints in the intended images. These couplings place
+the link hydrogen using the coordinates as stored in the frame. They
+reject a bond whose endpoints have identical coordinates. Only
+`QmmmMechanical` reconstructs the molecule and checks the minimum-image
+bond length.
+
+`QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
+positive Lennard–Jones well depth if the sites coincide after minimum
+imaging. Both geometry checks report the zero-based QM and MM row numbers
+in a `std::invalid_argument` exception.
 
 ## Further reading
 

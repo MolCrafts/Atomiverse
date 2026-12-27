@@ -33,6 +33,7 @@
 /// @endcode
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -237,6 +238,9 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     friend class TkatchenkoScheffler;
     cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
+    friend class RTTDHF;
+    using AfterSCF = std::function<void(const SCFWorkspace&)>;
+    void run_(cpu::Frame& frame, const AfterSCF& after);
     friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
@@ -266,7 +270,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                     Correlation* correlation = nullptr, bool accumulate = false,
                     SelectedCI* selected = nullptr,
                     internal::IpRequest* ip = nullptr,
-                    internal::EspFit* esp = nullptr,
+                    internal::EspFit* esp = nullptr, const AfterSCF& after = {},
                     internal::PolarResponse* response = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
@@ -274,7 +278,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief Build or rebuild the private integral workspace at `frame`.
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
-                   internal::PolarResponse* response);
+                   bool response_reference, internal::PolarResponse* response);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,

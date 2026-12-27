@@ -373,6 +373,17 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
     sub.set_engine(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 1);
+
+    // A stale or released index must not hide the cut or be rewritten.
+    auto& index = f.meta.get(cpu::kTagIndex);
+    index.at(2) = 0;
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_EQ(index.at(2), 0);
+    f.release_tag_index();
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_TRUE(index.empty());
 }
 
 // A bond with both ends QM is not a link.
@@ -403,3 +414,31 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
 }
 
 #endif // ATV_HAS_HF
+
+TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
+    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEngine {
+        std::size_t count = 1;
+        cpu::EmbeddingEngine* as_embedding() override { return this; }
+        void
+        set_embedding_sites(std::vector<cpu::EmbeddingSite> sites) override {
+            count = sites.size();
+        }
+        void set_site_self_energy(bool) override { ADD_FAILURE(); }
+        const std::vector<cpu::EmbeddingForce>&
+        embedding_site_forces() const override {
+            ADD_FAILURE();
+            static const std::vector<cpu::EmbeddingForce> empty;
+            return empty;
+        }
+    } engine;
+    auto frame = make_probe_frame();
+    frame.span(kAtom_charge)[1] = .5;
+    cpu::Context context;
+    QmSubsystem sub;
+    sub.set_engine_ref(engine);
+    sub.build({context, frame}, 1, false);
+    double energy = 0;
+    sub.launch({context, frame, 0, 0, true, false}, energy);
+    EXPECT_EQ(engine.count, 0u);
+    EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
+}

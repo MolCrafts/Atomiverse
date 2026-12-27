@@ -1,0 +1,30 @@
+#pragma once
+
+#include "atomiverse/cpu/scf/adc.h"
+#include <xtensor/containers/xtensor.hpp>
+
+namespace ATV::cpu::scf::internal {
+
+/// Strict EA operator and transition moments in orthonormal coordinates.
+class EaAdc {
+  public:
+    using Matrix = xt::xtensor<double, 2>;
+    using Tensor = xt::xtensor<double, 4>;
+
+    /// g(p,q,a,i) = (pq|ai), with a virtual and i occupied.
+    EaAdc(const Tensor& g, const Tensor& t2, const xt::xtensor<double, 1>& eps);
+
+    /// Apply the symmetric operator to a panel of column vectors.
+    void apply(const double* x, double* y, int count) const;
+    /// Spin-summed pole strengths for orthonormal Ritz vectors (one per row).
+    std::vector<double> strengths(const Matrix& vectors) const;
+    /// Lowest signed energies and paired strengths.
+    EAADC2Result solve(int count) const;
+
+  private:
+    int o_, v_, n_;
+    Matrix singles_, coupling_, occupied_, virtual_;
+    std::vector<double> diagonal_;
+};
+
+} // namespace ATV::cpu::scf::internal

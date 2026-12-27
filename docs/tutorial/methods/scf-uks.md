@@ -58,6 +58,50 @@ For energy alone, call `method.run(frame)` and read `method.energy()`.
 
 ## uks-hessian-o2-sto3g — UKS nuclear Hessian, O₂ / LSDA / STO-3G {#uks-hessian-o2-sto3g}
 
+### Cartesian Hessian in Python
+
+Use a tight SCF tolerance because the gradient difference is divided by
+twice the displacement (0.0001 Bohr). This example computes the full
+6 × 6 energy Hessian in eV/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.], [0., 0., 1.2075]])
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+
+ks = scf.UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.init_guess = "minao"
+ks.conv_tol_grad = 1e-8
+ks.level_shift = 0.2  # Hartree
+h = scf.Hessian(ks).run(frame)
+print(ks.energy(), h.shape, h[2, 5])
+```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
+If you select an effective core potential with `ks.ecp`, every displaced
+solve uses that potential and the same valence electron count.
+
+Here `h[2, 5]` couples the first two atoms along z. The array owns its
+data. The call updates the reference energy and leaves all coordinates
+and force columns unchanged. A failed SCF raises `RuntimeError`.
+
+Triplet oxygen can converge to different electronic states. Check that
+the reference energy is near −147.193805922283 Hartree for this geometry.
+The minimum above uses the explicit MINAO guess. Displacements start
+from its two converged spin densities.
+
 ### Summary
 
 Computes the Cartesian nuclear Hessian
@@ -66,7 +110,7 @@ difference of **analytic** UKS nuclear forces (KS gradient with grid-response
 XC), not a full UCPKS closed form. The system is gas-phase triplet O₂
 (\(2S=2\), \(n_\alpha=9\), \(n_\beta=7\)), LSDA (Slater–VWN5) / STO-3G; the
 result is a dense \(3N\times 3N\) matrix in eV/Å² (`cpu::vib::HessianResult`).
-Multi-minima O₂ needs a ROKS density warm-start (the same path as the
+The archived O₂ C++ case uses a ROKS density warm-start (the same path as the
 `uks-tda-o2-lsda` section of `scf/tddft`). The accuracy pin is a PySCF 2.14.0
 FD of analytic UKS gradients (same algorithm class). Fair wall vs the FD
 twin: \(r = 2.13\) (≤10×). Roadmap: `docs/roadmap/dft.md` (UKS nuclear

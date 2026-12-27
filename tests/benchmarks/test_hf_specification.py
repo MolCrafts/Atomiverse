@@ -44,6 +44,7 @@ def test_correlation_totals_require_finite_consistent_energies():
 @pytest.mark.parametrize("components", [
     {"opposite_spin_energy_hartree": -0.2, "same_spin_energy_hartree": -0.05},
     {"second_order_energy_hartree": -0.3, "third_order_energy_hartree": 0.05},
+    {"casscf_correlation_hartree": -0.15, "pt2_hartree": -0.10},
 ])
 def test_correlation_observables_require_complete_consistent_components(components):
     values = hf._correlation_observables(-1, -1.25, -0.25, **components)

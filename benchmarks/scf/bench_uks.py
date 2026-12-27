@@ -5,7 +5,8 @@ from benchmarks.scf.dft import row
 
 SPEC = Method(
     id="uks",
-    rows=[
+    rows=[row("UKS", "LSDA", "hessian", ["o2_triplet", "ethyl"])]
+    + [
         row("UKS", xc, task, ["h2_plus", "o2_triplet"])
         for xc in [
             "LSDA",

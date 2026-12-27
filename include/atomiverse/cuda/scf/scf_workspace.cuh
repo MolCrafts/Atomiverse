@@ -103,10 +103,12 @@ struct SCFWorkspace {
     bool device_sp_shells = false;
     bool polar_response = false; ///< Static response needs precise orbitals.
     std::shared_ptr<internal::HermiteIntegrals> hermite;
+    bool response_reference = false; ///< Tight-gradient RHF for propagation.
 
-    /// @brief Select compensated Fock formation and orthonormal CDIIS.
-    /// @return True for Hermite integrals or static dipole response.
-    bool compensated_fock() const { return hermite || polar_response; }
+    /// @brief Mix the transformed Fock and retain the physical AO Fock.
+    bool orthonormal_diis() const {
+        return hermite || response_reference || polar_response;
+    }
 };
 
 } // namespace scf

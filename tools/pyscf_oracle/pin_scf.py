@@ -364,7 +364,9 @@ def main() -> int:
         x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
     ):
         p.error("--channel and --td-* require tda, tdhf, rks-tda or rks-tddft")
-    if restricted_response and (args.spin or args.nstates < 1):
+    if (restricted_response or args.method == "ea-adc2") and (
+        args.spin or args.nstates < 1
+    ):
         p.error("Restricted response requires spin zero and a positive root count")
 
     try:
@@ -1785,8 +1787,8 @@ def main() -> int:
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
         out["s1_ha"] = float(e_adc[0])
         out["s1_ev"] = float(e_adc[0]) * _HA_TO_EV
-    elif m == "ip-adc2":
-        # Strict ADC(2) ionization potentials (1h / 2h1p ISR).
+    elif m in ("ip-adc2", "ea-adc2"):
+        # Strict ADC(2) charged excitations. PySCF reports convergence only in the log.
         import io
         import re
 
@@ -1795,7 +1797,9 @@ def main() -> int:
 
         myadc = pyscf_adc.ADC(mf)
         myadc.method = "adc(2)"
-        myadc.method_type = "ip"
+        myadc.method_type = "ip" if m == "ip-adc2" else "ea"
+        myadc.compute_properties = True
+        myadc.approx_trans_moments = False
         if not mf.converged or not np.isfinite(e):
             raise RuntimeError("Invalid RHF reference")
         if args.ncvs is not None:
@@ -1803,13 +1807,12 @@ def main() -> int:
                 p.error("--ncvs must be between 1 and the occupied orbital count")
             myadc.ncvs = args.ncvs
         myadc.conv_tol = myadc.tol_residual = 1e-12
-        # radc.kernel prints per-root convergence but does not return it.
         myadc.stdout = log = io.StringIO()
         myadc.verbose = pyscf.lib.logger.INFO
         roots = args.ip_space if args.ip_space is not None else args.nstates
         if not 1 <= args.nstates <= roots:
             p.error("require 1 <= nstates <= IP solve size")
-        e_adc, vectors, _, _ = myadc.kernel(nroots=roots)
+        e_adc, vectors, strengths, _ = myadc.kernel(nroots=roots)
         flags = re.findall(r"conv = (True|False)", log.getvalue())
         if (
             len(e_adc) != roots
@@ -1821,32 +1824,30 @@ def main() -> int:
             raise RuntimeError(log.getvalue())
         order = np.argsort(e_adc)[: args.nstates]
         e_adc = e_adc[order]
-        out.update(
-            ip_space=roots, ncvs=args.ncvs, nstates=args.nstates, adc_converged=True
-        )
-        if args.ncvs:
-            # PySCF normalizes the IP vectors in get_properties.
-            out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
+        out.update(nstates=args.nstates, adc_converged=True)
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["ip_ha"] = [float(x) for x in e_adc]
-        out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["ip1_ha"] = float(e_adc[0])
-        out["ip1_ev"] = float(e_adc[0]) * _HA_TO_EV
-    elif m == "ea-adc2":
-        # Strict EA-ADC(2) electron-attachment energies (1p / 2p–1h).
-        from pyscf import adc as pyscf_adc
-
-        myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)"
-        myadc.method_type = "ea"
-        myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, p_spec, _x = myadc.kernel(nroots=args.nstates)
-        out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["ea_ha"] = [float(x) for x in e_adc]
-        out["ea_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["ea0_ha"] = float(e_adc[0])
-        out["ea0_ev"] = float(e_adc[0]) * _HA_TO_EV
-        out["spec_factor"] = [float(x) for x in p_spec]
+        if m == "ip-adc2":
+            out.update(ip_space=roots, ncvs=args.ncvs)
+            if args.ncvs:
+                # PySCF normalizes the IP vectors in get_properties.
+                out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
+            out["ip_ha"] = [float(x) for x in e_adc]
+            out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
+            out["ip1_ha"] = float(e_adc[0])
+            out["ip1_ev"] = float(e_adc[0]) * _HA_TO_EV
+        else:
+            if np.shape(strengths) != (roots,) or not np.isfinite(strengths).all():
+                raise RuntimeError("Invalid EA-ADC(2) pole strengths")
+            out.update(
+                adc_conv_tol=myadc.conv_tol,
+                adc_tol_residual=myadc.tol_residual,
+                approx_trans_moments=myadc.approx_trans_moments,
+                ea_ha=e_adc.tolist(),
+                ea_ev=(e_adc * _HA_TO_EV).tolist(),
+                ea0_ha=float(e_adc[0]),
+                ea0_ev=float(e_adc[0]) * _HA_TO_EV,
+                spec_factor=strengths[order].tolist(),
+            )
     elif m == "fci":
         from math import comb
 
