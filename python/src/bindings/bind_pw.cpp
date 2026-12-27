@@ -379,9 +379,11 @@ void bind_pw(nb::module_& m) {
                 "ATV::electronic::Smearing width [Ry] (Quantum ESPRESSO "
                 "`degauss`), default "
                 "0.02. Must be > 0 whenever smearing is not 'none'.")
-        .def_rw("mp_order", &PW::mp_order,
-                "Methfessel-Paxton expansion order N (default 1), read only "
-                "by the 'methfessel_paxton' smearing.")
+        .def_rw(
+            "mp_order", &PW::mp_order,
+            "Methfessel-Paxton expansion order N (default 1), read only "
+            "by the 'methfessel_paxton' smearing. Collinear LSDA at order 1 "
+            "clips the polarization and retains signed density weights.")
         .def_rw("extra_bands", &PW::extra_bands,
                 "Empty bands beyond ceil(N_e/2) to solve for when smearing "
                 "is on (default 4, per spin channel when collinear). "
@@ -443,7 +445,7 @@ void bind_pw(nb::module_& m) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress, nb::arg("frame"),
-             "Return the cell stress "
+             "Return the compression-positive cell stress "
              "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
              "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
              "compressed cell gives a positive diagonal. Reports on the cell "
@@ -452,10 +454,13 @@ void bind_pw(nb::module_& m) {
              "Consecutive forces and stress calls with unchanged inputs "
              "share one SCF. PBE-family Fermi-Dirac stress supports both "
              "restricted and spin-polarized calculations.\n\n"
+             "Collinear LSDA with first-order Methfessel-Paxton smearing "
+             "uses the analytic tensor with signed occupations. Other "
+             "settings may require strained diagonalizations.\n\n"
              "Raises RuntimeError on a frame with no box (or one of zero "
              "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, and on a frame "
-             "with no atoms.")
+             "without spin_polarized or smearing, on incompatible spin "
+             "multiplicity or on a frame with no atoms.")
         .def_prop_ro(
             "last_result",
             [](const PW& solver) { return solver.last_result(); },

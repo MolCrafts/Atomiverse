@@ -544,6 +544,34 @@ class TestPwSpinPolarized:
     """One unpaired electron: the open-shell guard must be reachable from
     Python, not just from C++."""
 
+    def test_lsda_mp1_signed_minority_free_energy(self) -> None:
+        case = (Path(__file__).resolve().parents[2] / "regressions/pw/empty-spin"
+                / "pins/lsda-mp-atom-mesh-0.04")
+        pin = json.loads((case / "pin.json").read_text())
+        frame = _h_atom_frame()
+        for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
+            frame["atoms"][axis][0] = value
+        frame.box = molpy.Box(molpy.core.Cell.matrix(
+            [[4.21, .3, .2], [0., 4., .1], [0., 0., 3.8]]
+        ))
+        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc="LSDA")
+        pw.spin_polarized = True
+        pw.multiplicity = 2
+        pw.smearing = "methfessel_paxton"
+        pw.mp_order = 1
+        pw.degauss = .04
+        pw.extra_bands = 3
+        pw.fft_grid = (72, 72, 72)
+        pw.tol = 1e-9
+        pw.mix_beta = .35
+        pw.max_iter = 250
+        result = pw.run(frame)
+        assert result.converged
+        assert result.energy_ha == pytest.approx(pin["energy_ha"], abs=1e-5)
+        beta = (result.n_elec_occ - result.magnetization) / 2
+        assert beta < 0
+        assert beta == pytest.approx(pin["populations"][1], abs=5e-5)
+
     @pytest.fixture(scope="class")
     @staticmethod
     def h_atom_result() -> "PWResult":
