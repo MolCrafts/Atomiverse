@@ -47,7 +47,7 @@ namespace path {
 /// `thermostat_tau` is its coupling time.
 class Remd {
   public:
-    /// @brief Strictly increasing temperature ladder [K], size ≥ 2.
+    /// @brief Strictly increasing temperature ladder [style temperature], size ≥ 2.
     std::vector<double> temperatures;
     /// @brief LAMMPS `units` of every replica program (default lj); the
     ///        temperatures, `dt` and the exchange test are in this style.
@@ -58,12 +58,13 @@ class Remd {
     int steps_per_exchange = 10;
     /// @brief Master seed (deterministic streams).
     std::uint64_t seed = 1;
-    /// @brief CSVR coupling time [fs] for the per-replica thermostat.
+    /// @brief CSVR coupling time [style time] for the per-replica thermostat.
     ///        Must be > 0; the canonical ensemble at each slot depends on it.
     double thermostat_tau = 100.0;
 
-    /// @param temperatures Strictly increasing T [K], size ≥ 2.
-    /// @param dt Nested MD timestep [fs].
+    /// @brief Construct a temperature ladder with independent replica streams.
+    /// @param temperatures Strictly increasing T [style temperature], size ≥ 2.
+    /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
     explicit Remd(std::vector<double> temperatures, double dt = 1.0,
@@ -73,12 +74,21 @@ class Remd {
     /// with the replica temperature. Must register pair/neighbor/etc. on `md`.
     using ProgramBuilder = void (*)(cpu::md::MD& md, double temperature,
                                     void* user);
+    /// @brief Set the callback that installs forces before the first run.
+    /// @param builder Callback invoked for each replica.
+    /// @param user Borrowed callback data.
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
     /// @brief Expand, build N MD programs, run `n_exchanges` rounds, collapse to T0.
+    /// @param frame Initial system, receives cold geometry and serializable metadata.
+    /// @param n_exchanges Positive number of exchange rounds.
     void run(cpu::Frame& frame, int n_exchanges);
 
+    /// @brief Count proposed swaps.
+    /// @return Total attempts since construction.
     int exchange_attempts() const { return attempts_; }
+    /// @brief Count accepted swaps.
+    /// @return Total accepts since construction.
     int exchange_accepts() const { return accepts_; }
 
   private:

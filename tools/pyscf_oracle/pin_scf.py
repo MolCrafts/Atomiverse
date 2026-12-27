@@ -683,6 +683,8 @@ def main() -> int:
         # RKS(xc='hf') (gw_exact asserts a DFT mean-field object).
         # Local import keeps `np` bound even though later branches also
         # `import numpy as np` (which makes np function-local in Python).
+        from unittest.mock import patch
+
         import numpy as np
         from pyscf.gw import gw_exact
         from pyscf import tdscf as tdscf_mod
@@ -691,15 +693,48 @@ def main() -> int:
         mf.xc = "hf"
         mf.conv_tol = args.conv_tol
         e = float(mf.kernel())
+        if not mf.converged:
+            raise RuntimeError("GWExact requires converged HF orbitals")
         nocc = int(mol.nelectron // 2)
         nvir = int(mf.mo_coeff.shape[1] - nocc)
         td = tdscf_mod.dRPA(mf)
-        td.nstates = max(1, nocc * nvir)
+        requested = nocc * nvir
+        if requested <= 0:
+            raise ValueError("GWExact needs occupied and virtual orbitals")
+        td.nstates = requested
         td.verbose = 0
         td.kernel()
+        if (len(td.e) != requested or len(td.xy) != requested
+                or np.size(td.converged) != requested or not np.all(td.converged)):
+            raise RuntimeError("Incomplete direct-RPA spectrum")
         ge = gw_exact.GWExact(mf, tdmf=td)
+        ge.eta = 1e-8
+        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
+        if not ge.converged:
+            raise RuntimeError("Stock GWExact failed, refusing reference energies")
+        out["stock_qp_energy_ha"] = ge.mo_energy.tolist()
+        residuals = []
+        newton = gw_exact.newton
+
+        def strict_root(func, x0, *, tol, maxiter):
+            # Evaluate PySCF's own quasiparticle equation at each returned root.
+            out["stock_root_tol"] = tol
+            out["root_maxiter"] = maxiter
+            root = newton(func, x0, tol=1e-8, maxiter=maxiter)
+            residuals.append(float(abs(func(root))))
+            return root
+
+        with patch.object(gw_exact, "newton", strict_root):
+            ge.kernel()
+        if (not ge.converged or len(residuals) != nocc + nvir
+                or not np.all(np.asarray(residuals) < 1e-8)):
+            raise RuntimeError("GWExact root failure or excessive residual")
+        out.update(scf_converged=bool(mf.converged), drpa_converged=bool(np.all(td.converged)),
+                   gw_converged=bool(ge.converged), requested_states=requested,
+                   returned_states=len(td.e), eta_ha=ge.eta, linearized=ge.linearized,
+                   root_tol_override=1e-8, root_residuals_ha=residuals)
         qp = np.asarray(ge.mo_energy, dtype=float)
         homo = nocc - 1
         lumo = nocc
@@ -905,54 +940,6 @@ def main() -> int:
         out["e_tot_mp4_ha"] = float(e) + e_corr
         out["e_corr_mp2_pyscf_ha"] = float(m2.e_corr)
         out["oracle"] = "rspt4_det_on_pyscf_rhf_ao2mo"
-    elif m == "direct-rpa":
-        # Exact dRPA correlation (Furche plasmon) on RHF orbitals + MO ERIs.
-        # Stock pyscf.gw.rpa.RPA uses DF + Legendre quadrature (near twin).
-        import numpy as np
-        from numpy.linalg import eigh
-        from scipy.linalg import sqrtm
-        from pyscf import ao2mo
-        from pyscf.gw import rpa as rpa_mod
-
-        C = np.asarray(mf.mo_coeff)
-        eps = np.asarray(mf.mo_energy)
-        nmo = C.shape[1]
-        nocc = mol.nelectron // 2
-        nvir = nmo - nocc
-        eri = ao2mo.restore(1, ao2mo.full(mol, C), nmo)
-        n_ov = nocc * nvir
-        A = np.zeros((n_ov, n_ov))
-        B = np.zeros_like(A)
-        for i in range(nocc):
-            for a in range(nvir):
-                ia = i * nvir + a
-                aa = nocc + a
-                A[ia, ia] = eps[aa] - eps[i]
-                for j in range(nocc):
-                    for b in range(nvir):
-                        jb = j * nvir + b
-                        bb = nocc + b
-                        v = 2.0 * eri[i, aa, j, bb]
-                        A[ia, jb] += v
-                        B[ia, jb] += v
-        Mm = A - B
-        Mp = A + B
-        T = np.real(sqrtm(Mm))
-        M = T @ Mp @ T
-        M = 0.5 * (M + M.T)
-        w2, _Z = eigh(M)
-        omega = np.sqrt(np.maximum(w2, 0.0))
-        tr_A = float(np.trace(A))
-        e_corr = 0.5 * (float(omega.sum()) - tr_A)
-        rdf = rpa_mod.RPA(mf)
-        rdf.kernel(nw=100)
-        out["e_rhf_ha"] = float(e)
-        out["e_corr_ha"] = e_corr
-        out["e_tot_ha"] = float(e) + e_corr
-        out["omega_ha"] = omega.tolist()
-        out["tr_A_ha"] = tr_A
-        out["e_corr_df_rpa_ha"] = float(rdf.e_corr)
-        out["method"] = "direct-rpa"
     elif m == "eom-sf-ccsd":
         # Spin-flip EOM-CCSD on UHF → UCCSD (PySCF eomsf_ccsd).
         import numpy as _np
@@ -1093,7 +1080,70 @@ def main() -> int:
         g = mf.nuc_grad_method().kernel()
         out["grad_ha_bohr"] = g.tolist()
 
-    if m == "mp2":
+    if m == "direct-rpa":
+        import numpy as np
+        from pyscf import ao2mo, tdscf
+        from pyscf.gw.rpa import RPA
+        from scipy.linalg import cholesky
+
+        if not mf.converged or mol.spin or args.frozen:
+            raise ValueError(
+                "direct RPA requires converged all-electron closed-shell RHF"
+            )
+        co = mf.mo_coeff[:, mf.mo_occ == 2]
+        cv = mf.mo_coeff[:, mf.mo_occ == 0]
+        nov = co.shape[1] * cv.shape[1]
+        if not nov:
+            raise ValueError("empty occupied-virtual space")
+
+        # tdscf/rks.py dRPA removes exchange only from the response.
+        response = tdscf.dRPA(mf.to_rks(xc="HF"))
+        response.conv_tol = args.conv_tol
+        omega, _ = response.kernel(nstates=nov)
+        if (
+            omega.size != nov
+            or not np.all(response.converged)
+            or not np.all(np.isfinite(omega))
+            or np.any(omega <= 0)
+        ):
+            raise RuntimeError("incomplete or unstable direct RPA spectrum")
+        a, _ = response.get_ab()
+        trace = float(np.trace(a.reshape(nov, nov)))
+        plasmon = 0.5 * (float(omega.sum()) - trace)
+
+        # mp/dfmp2.py accepts exact ovL factors, bypassing auxiliary fitting.
+        ovov = ao2mo.general(mol, (co, cv, co, cv), compact=False).reshape(nov, nov)
+        factor = cholesky(ovov, lower=True)
+        np.testing.assert_allclose(factor @ factor.T, ovov, atol=1e-12, rtol=0)
+        rpa = RPA(mf)
+        eris = rpa.ao2mo(ovL=factor)
+        grids = {}
+        nw = 40
+        previous = None
+        while nw <= 2560:
+            corr = float(rpa.kernel(eris=eris, nw=nw))
+            grids[nw] = corr
+            if nw >= 160 and abs(corr - previous) <= 1e-10:
+                break
+            previous = corr
+            nw *= 2
+        else:
+            raise RuntimeError(f"unconverged RPA quadrature: {grids}")
+        if not abs(corr - plasmon) <= 1e-9:
+            raise RuntimeError(
+                f"RPA quadrature {corr} disagrees with plasmon {plasmon}"
+            )
+        out.update(
+            e_rhf_ha=float(e),
+            e_corr_ha=corr,
+            e_tot_ha=float(e) + corr,
+            omega_ha=omega.tolist(),
+            tr_A_ha=trace,
+            plasmon_ha=plasmon,
+            roots_converged=response.converged.tolist(),
+            quadrature_ha=grids,
+        )
+    elif m == "mp2":
         m2 = mp.MP2(mf).run()
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)
