@@ -345,7 +345,16 @@ def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
     gc.collect()
     first = method.run(h2_frame())
+    density = first.density
     second = method.run(h2_frame(1.1))
+    assert density.shape == (2, 2)
+    np.testing.assert_allclose(density, density.T, atol=1e-14, rtol=0)
+    np.testing.assert_array_equal(density, first.density)
+    assert not np.allclose(density, second.density)
+    density.fill(0)
+    assert first.density[0, 0] > 0
+    with pytest.raises(AttributeError):
+        first.density = density
     assert isinstance(first, scf.CASSCFResult)
     assert first.converged and first.iterations == 1
     assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
@@ -362,6 +371,8 @@ def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
     rhf = scf.RHF("STO-3G", tol=1e-12)
     result = scf.CASSCF(rhf, 2, 2).run(frame)
     assert result.converged and result.iterations >= 2
+    assert result.density.shape == (7, 7)
+    np.testing.assert_allclose(result.density, result.density.T, atol=1e-14, rtol=0)
     assert (result.ncore, result.ncas, result.nelecas) == (4, 2, 2)
     assert result.e_corr < 0
     assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
