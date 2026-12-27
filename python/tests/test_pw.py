@@ -36,7 +36,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
+    from atomiverse.pw import D2, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -195,6 +195,33 @@ def _h_atom_frame() -> "molpy.Frame":
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwKnobDefaults:
     """The new members carry the C++ defaults of pw_solver.h:117-139."""
+
+    def test_d2_constructor(self) -> None:
+        method = _si2_method()
+        assert method.dispersion is None
+        args = dict(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=_K_MESH)
+        assert PW(**args, dispersion=None).dispersion is None
+        defaults = D2()
+        assert (defaults.scale, defaults.cutoff_bohr, defaults.elements) == (0.75, 200, {})
+        overrides = {14: (0.0, 3.1), 6: (32.0, 2.6)}
+        pw = PW(**args, dispersion=D2(scale=0.82, cutoff_bohr=17.3, elements=overrides))
+        overrides.clear()
+        pw.dispersion.elements.clear()
+        assert pw.dispersion.elements == {14: (0.0, 3.1), 6: (32.0, 2.6)}
+        assert pw.dispersion.scale == 0.82
+        assert pw.dispersion.cutoff_bohr == 17.3
+        with pytest.raises(AttributeError):
+            pw.dispersion.scale = 1.0
+
+    @pytest.mark.parametrize("params", [
+        {"scale": -1}, {"cutoff_bohr": 0}, {"elements": {87: (1, 1)}},
+        {"elements": {14: (-1, 1)}}, {"elements": {14: (1, 0)}},
+    ])
+    def test_pw_rejects_invalid_d2(self, params) -> None:
+        model = D2(**params)
+        with pytest.raises(ValueError, match="PW D2"):
+            PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
+               k_mesh=_K_MESH, dispersion=model)
 
     def test_xc_defaults_to_pbe(self) -> None:
         """``xc`` is a functional *name* on the Python surface; the C++

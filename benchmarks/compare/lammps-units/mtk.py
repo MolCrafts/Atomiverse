@@ -64,6 +64,11 @@ def errors(frame, row):
     strain = -0.5 * 0.005 * 6**3 if row["axes"] == "xz" else 0.0
     if strain:
         np.testing.assert_allclose(row["nh"][-1], strain, atol=1e-14, rtol=0)
+    econserve = row["econserve"]
+    if row["axes"] == "iso":
+        # FixNH drives the barostat chain with 1 kT but counts 3 kT in its
+        # energy; compute_vector gives the term with 1 kT.
+        econserve -= 2 * row["nh"][4 * row["mt"] + 2 * row["mp"] + 4]
     result = {"position": np.max(abs(dx))}
     for key, actual, ref in [
         ("velocity", v.ravel(), row["v"]),
@@ -79,7 +84,7 @@ def errors(frame, row):
         ("pe", pe, row["pe"]),
         ("ke", ke, row["ke"]),
         ("total", pe + ke, row["etotal"]),
-        ("extended", extended + strain, row["econserve"]),
+        ("extended", extended + strain, econserve),
     ]:
         with np.errstate(divide="raise", invalid="raise"):
             result[key] = np.max(abs((np.asarray(actual) - ref) / ref))
@@ -197,11 +202,12 @@ def metal():
     scale = abs(last["PotEng"]) + abs(last["KinEng"])
     energy = np.max(
         [
-            abs(frame.meta[k] - last[name]) / scale
-            for k, name in (
-                ("energy", "PotEng"),
-                ("kinetic", "KinEng"),
-                ("conserved", "Econserve"),
+            abs(frame.meta[k] - reference) / scale
+            for k, reference in (
+                ("energy", last["PotEng"]),
+                ("kinetic", last["KinEng"]),
+                # See errors() for the two extra kT of the barostat chain.
+                ("conserved", last["Econserve"] - 2 * last["v_chain"]),
             )
         ]
     )

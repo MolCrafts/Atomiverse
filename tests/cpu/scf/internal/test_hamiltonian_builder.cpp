@@ -230,3 +230,18 @@ TEST(HamiltonianBuilder, StepAddsErfExchangeOfRangeSeparatedHybrid) {
     expect_close(r.F_alpha, u.F_alpha - rsh.alpha * Ka1, 1e-9);
     expect_close(r.F_beta, u.F_beta - rsh.alpha * Kb1, 1e-9);
 }
+
+TEST(HamiltonianBuilder, PrepareResolvesSmallRestrictedKsDensityIncrements) {
+    const auto& fx = fixture();
+    const auto view = fx.ints.view();
+    internal::HamiltonianBuilder hb;
+    hb.prepare(view, false, GridLevel::SG0, 50, 110, &fx.grid, RI::None,
+               AuxBasis::Def2JKFIT, Coulomb::Direct, 10, 1e-9, 0.0, false,
+               true);
+    // For a single occupied AO, J_00 = P_00 (00|00) even when the
+    // increment is smaller than the ordinary direct screening cutoff.
+    RealMatrix delta = xt::zeros<double>(view.Hcore.shape()), J, K;
+    delta(0, 0) = 1e-14;
+    hb.coulomb_engine().compute(delta, J, K);
+    EXPECT_NEAR(J(0, 0), delta(0, 0) * fx.eri(0, 0, 0, 0), 1e-25);
+}

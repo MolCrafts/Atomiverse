@@ -102,6 +102,7 @@ class Evaluate:
         self._gasteiger = None
         self._has_terms = False
         self._multipole_source = None
+        self._has_sw = False
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -153,6 +154,8 @@ class Evaluate:
         if not multipoles:
             self._cpp.set_evaluator(method)
         self._has_terms = True
+        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
+            self._has_sw = True
         if self.device == "cpu" and self._charge_source is None:
             if (
                 (
@@ -175,12 +178,19 @@ class Evaluate:
         return self
 
     def set_neighbor(self, component: object):
-        """Install the neighbor list. Coulomb and Lennard-Jones read it."""
+        """Install the neighbor list for short-range interactions.
+
+        For StillingerWeber, use the table's neighbor_cutoff in angstrom
+        and specify the skin separately. Evaluate keeps input row order
+        so that forces stay aligned with species and topology.
+        """
         self._cpp.set_neighbor(component)
         self._built = False
         return self
 
     def build(self) -> None:
+        if self._has_sw and self.units_style != "metal":
+            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
         self._cpp.build()
         self._built = True
 
