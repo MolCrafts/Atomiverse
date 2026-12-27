@@ -14,6 +14,7 @@ FixLincs = _cpp.FixLincs
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle
 FixShake = _cpp.FixShake
+FixSpringSelf = _cpp.FixSpringSelf
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93

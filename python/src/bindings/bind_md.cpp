@@ -29,6 +29,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -61,6 +62,7 @@
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -219,7 +221,14 @@ struct MdHandle {
     template <typename Wall>
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
-        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+            if (!attached_springs_.insert(&wall).second)
+                throw std::invalid_argument(
+                    "FixSpringSelf already attached to MD");
+            springs_.push_back(&wall);
+        }
+        driver.on(ATV::md::Phase::post_force)
+            .add_ref(wall, wall.default_bindings().front().order);
         unmirrored_.push_back(wall.name());
     }
 
@@ -247,7 +256,12 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
+    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
+    std::vector<const cpu::md::FixSpringSelf*> springs_;
+
     ~MdHandle() {
+        for (auto* spring : springs_)
+            attached_springs_.erase(spring);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
     }
@@ -1509,6 +1523,19 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Spring = cpu::md::FixSpringSelf;
+    nb::class_<Spring>(
+        m, "FixSpringSelf",
+        "Tether atoms to initial unwrapped positions. K is energy/length² "
+        "in run units. Choose xyz, xy, xz, yz, x, y or z and optionally "
+        "an initial type_id. Continued runs retain the same origins.")
+        .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("direction") = "xyz", nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const Spring&) { return "cpu"; })
+        .def_prop_ro("last_energy", &Spring::last_energy,
+                     "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"),
+           nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
                               "Fixed planar LJ wall in run units. Axis 0/1/2, "

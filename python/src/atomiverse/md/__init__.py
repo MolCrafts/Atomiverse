@@ -840,6 +840,7 @@ _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
     _cpp.FixOscillatingEfield,
+    _cpp.FixSpringSelf,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,

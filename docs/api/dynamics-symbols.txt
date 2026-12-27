@@ -14,6 +14,7 @@
 ::: ATV::cpu::md::FixLincs
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
+::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
