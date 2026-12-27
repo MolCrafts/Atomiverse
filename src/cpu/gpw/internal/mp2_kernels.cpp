@@ -955,6 +955,11 @@ void mp2_uhf_energy_kpoints(
     }
 }
 
+namespace {
+constexpr double kRestrictedGapFloor = 1e-10;
+constexpr double kRestrictedOmega2Tol = 1e-10;
+} // namespace
+
 void direct_rpa_rhf(const std::vector<double>& v_ovov,
                     const std::vector<double>& eps_occ,
                     const std::vector<double>& eps_virt,
@@ -999,22 +1004,22 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov,
             out.tr_A += A(p, p);
         }
 
-    constexpr double kAmBFloor = 1e-10;
-    constexpr double kOmega2Tol = 1e-10;
     const RealMatrix Mp = A + B;
     const RealMatrix Mm = A - B;
     {
         auto [s, U] = xt::linalg::eigh(Mm);
         (void)U;
-        if (s(0) <= kAmBFloor)
+        if (s(0) <= kRestrictedGapFloor)
             throw std::runtime_error(
                 "gpw direct_rpa_rhf: (A - B) is not positive definite "
                 "(lowest eigenvalue = "
                 + std::to_string(s(0))
                 + " Ha) — dRPA reduction undefined (no fallback)");
     }
-    const RealMatrix T = sym_power(Mm, 0.5, kAmBFloor, "gpw direct_rpa_rhf");
-    const RealMatrix Ti = sym_power(Mm, -0.5, kAmBFloor, "gpw direct_rpa_rhf");
+    const RealMatrix T =
+        sym_power(Mm, 0.5, kRestrictedGapFloor, "gpw direct_rpa_rhf");
+    const RealMatrix Ti =
+        sym_power(Mm, -0.5, kRestrictedGapFloor, "gpw direct_rpa_rhf");
     RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
     for (std::size_t r = 0; r < nov; ++r)
         for (std::size_t c = r + 1; c < nov; ++c) {
@@ -1029,12 +1034,12 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov,
     out.Y.assign(nov * nov, 0.0);
     double sum_om = 0.0;
     for (std::size_t s = 0; s < nov; ++s) {
-        if (w2(s) < -kOmega2Tol)
+        if (w2(s) < -kRestrictedOmega2Tol)
             throw std::runtime_error(
                 "gpw direct_rpa_rhf: dRPA omega^2 = " + std::to_string(w2(s))
                 + " Ha^2 (root " + std::to_string(s)
                 + ") is negative — imaginary excitation (no fallback)");
-        if (w2(s) <= kOmega2Tol)
+        if (w2(s) <= kRestrictedOmega2Tol)
             throw std::runtime_error("gpw direct_rpa_rhf: dRPA omega^2 = "
                                      + std::to_string(w2(s)) + " Ha^2 (root "
                                      + std::to_string(s)
@@ -1077,7 +1082,7 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
     tr_A = 0;
     for (std::size_t i = 0; i < n; ++i) {
         const double gap = eps_virt[i % nv] - eps_occ[i / nv];
-        if (!std::isfinite(gap) || gap <= 1e-10)
+        if (!std::isfinite(gap) || gap <= kRestrictedGapFloor)
             throw std::runtime_error("gpw direct_rpa_rhf_energy: invalid gap");
         roots[i] = std::sqrt(gap);
         tr_A += gap + 2 * v_ovov[i * n + i];
@@ -1092,7 +1097,7 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
     const auto squared = xt::linalg::eigvalsh(matrix, 'L');
     double sum = 0;
     for (std::size_t i = 0; i < n; ++i) {
-        if (!std::isfinite(squared(i)) || squared(i) <= 1e-10)
+        if (!std::isfinite(squared(i)) || squared(i) <= kRestrictedOmega2Tol)
             throw std::runtime_error(
                 "gpw direct_rpa_rhf_energy: unstable response");
         roots[i] = std::sqrt(squared(i));

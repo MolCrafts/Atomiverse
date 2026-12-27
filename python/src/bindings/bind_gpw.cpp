@@ -283,8 +283,8 @@ void bind_gpw(nb::module_& m) {
                 nb::gil_scoped_release release;
                 return self.solver.direct_rpa();
             },
-            "After converged canonical run(frame), return a GpwRpaResult "
-            "snapshot. "
+            "After a converged canonical run(frame) with fixed occupations, "
+            "return a GpwRpaResult snapshot. "
             "e_total adds correlation to the SCF energy without replacing "
             "exchange.")
         .def(

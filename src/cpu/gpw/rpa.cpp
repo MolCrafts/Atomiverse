@@ -72,6 +72,10 @@ const RpaResult& GpwDft::direct_rpa() {
         throw std::logic_error(
             "GpwDft::direct_rpa needs a converged run() first (no correlation "
             "on an unconverged reference)");
+    if (!result_.f_k.empty() || !result_.f_k_beta.empty())
+        throw std::invalid_argument(
+            "GpwDft::direct_rpa requires fixed occupations — rerun the SCF "
+            "without smearing");
 
     const std::vector<GpwAtom>& atoms =
         internal::GpwDftAccess::geometry(*this).atoms;

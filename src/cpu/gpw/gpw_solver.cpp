@@ -5879,6 +5879,8 @@ GpwResult& GpwDft::run(const Frame& frame) {
         throw std::logic_error(
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
+    // A failed solve must not leave old orbitals usable with the new cell.
+    result_.converged = false;
     cell_ = internal::cell_from_box(frame.box);
     return run_atoms_(internal::GpwDftAccess::atoms_from_frame(*this, frame));
 }
@@ -5958,6 +5960,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         throw std::runtime_error("GpwDft: independent serial replicas under "
                                  "multi-rank MPI are unsupported; GPW "
                                  "collective execution uses MPI_COMM_WORLD");
+    const bool warm_start = std::exchange(result_.converged, false);
     // Variable-cell paths write the cell between launches; re-read it.
     cell_ = internal::cell_from_box(frame.box);
     const std::vector<GpwAtom> atoms =
@@ -5982,7 +5985,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         guess_C = result_.C;
         pC = &guess_C;
     }
-    if (result_.converged && result_.n_kpts == 0 && result_.P.size() > 0
+    if (warm_start && result_.n_kpts == 0 && result_.P.size() > 0
         && (!uks || result_.P_beta.size() > 0)) {
         guess_P = result_.P;
         pP = &guess_P;
@@ -5991,7 +5994,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
             pPb = &guess_P_beta;
         }
     }
-    if (result_.converged && result_.n_kpts > 0
+    if (warm_start && result_.n_kpts > 0
         && static_cast<int>(result_.P_k.size()) == result_.n_kpts
         && (!uks
             || static_cast<int>(result_.P_k_beta.size()) == result_.n_kpts)) {

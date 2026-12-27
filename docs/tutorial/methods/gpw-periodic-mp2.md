@@ -22,7 +22,12 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 
 ## Direct RPA from Python
 
-Use a converged canonical reference with virtual orbitals. This example
+Use a converged canonical reference with virtual orbitals and fixed
+occupations (`degauss_ry=0`). Direct RPA rejects smeared references because
+it partitions the orbitals into occupied and empty states. If a new SCF
+solve fails, run it again to convergence before requesting correlation.
+
+This example
 matches the restricted Γ hydrogen [CP2K record](../../../regressions/gpw/periodic-rpa/REFERENCE.md).
 Coordinates and box lengths enter molpy in Å.
 

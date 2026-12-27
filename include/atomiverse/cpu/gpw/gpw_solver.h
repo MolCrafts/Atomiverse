@@ -689,11 +689,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///
     /// Virtual space capped by `mp2_n_virt`. Total energy is dRPA@KS
     /// (\(E_{\mathrm{SCF}}+E_c\); no EXX replacement).
-    /// Runs at the geometry the last `run()` converged on.
+    /// Requires a converged canonical reference with fixed occupations.
     /// @return The owned RPA result (valid until the next `direct_rpa()`).
     /// @throws std::logic_error before `build()` or a converged `run()`,
     ///         or when UKS β orbitals are missing.
-    /// @throws std::invalid_argument for `use_ot`, when multi-k `C_k` /
+    /// @throws std::invalid_argument for smearing or `use_ot`, when multi-k `C_k` /
     ///         `C_k_beta` is missing, when multi-k and `!mp2_ri`, when no
     ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.

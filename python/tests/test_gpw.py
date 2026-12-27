@@ -447,3 +447,35 @@ def test_direct_rpa_rejects_unconverged_reference(h):
     assert not method.run(frame).converged
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
+
+
+def test_direct_rpa_rejects_failed_cell_change(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.run(frame).converged
+    frame.box = molpy.Box.cube(7.0)
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident charged sites"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+
+
+def test_direct_rpa_rejects_smearing(h):
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        k_points=[(0, 0, 0)],
+        k_point_weights=[1.0],
+        degauss_ry=0.5,
+        extra_bands=3,
+    )
+    method.build(frame)
+    result = method.run(frame)
+    assert result.converged and 0 < result.f_k[0][0] < 2
+    with pytest.raises(ValueError, match="fixed occupations"):
+        method.direct_rpa()
