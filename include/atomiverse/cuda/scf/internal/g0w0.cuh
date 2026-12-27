@@ -2,6 +2,14 @@
 #include <cmath>
 #include <stdexcept>
 namespace ATV::cuda::scf::internal {
+
+// roots() flags unstable poles and replaces them with zero. Avoid
+// propagating a division by zero while the device completes the solve.
+__host__ __device__ inline double transition_scale(double sqrt_gap,
+                                                   double pole) {
+    return pole > 0 ? sqrt_gap * sqrt(2. / pole) : 0.;
+}
+
 inline int screening_size(int n, int o) {
     if (o < 1 || o >= n)
         throw std::invalid_argument("G0W0 needs occupied and virtual orbitals");

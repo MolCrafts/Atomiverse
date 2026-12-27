@@ -39,9 +39,10 @@ __global__ void pack_pairs(const double* full, double* packed, double* matrix,
 __global__ void normalize(double* modes, const double* scale,
                           const double* omega, int k) {
     int u = blockIdx.x * blockDim.x + threadIdx.x;
-    int s = blockIdx.y;
-    if (u < k)
-        modes[u + size_t(s) * k] *= scale[u] * sqrt(2. / omega[s]);
+    if (u >= k)
+        return;
+    for (int s = blockIdx.y; s < k; s += gridDim.y)
+        modes[u + size_t(s) * k] *= transition_scale(scale[u], omega[s]);
 }
 __global__ void square_weights(double* weights, size_t count) {
     size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -164,8 +165,8 @@ cpu::scf::G0W0Result G0W0<RHF>::run() const {
                                    s.work, lwork, s.status + 1),
                   "G0W0 Dsyevd");
     roots<<<tiles.x, threads, 0, stream>>>(omega, k, s.status);
-    normalize<<<dim3(tiles.x, k), threads, 0, stream>>>(matrix, d + k, omega,
-                                                        k);
+    normalize<<<dim3(tiles.x, std::min(k, 65535)), threads, 0, stream>>>(
+        matrix, d + k, omega, k);
     ATV_CUDA_CHECK(cudaGetLastError());
     check_library(cublasDgemm(s.blas, T, N, k, pairs, k, &one, matrix, k, a, k,
                               &zero, b, k),

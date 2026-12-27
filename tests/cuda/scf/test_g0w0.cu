@@ -13,6 +13,10 @@ TEST(G0W0, ScreeningSizeRejectsInvalidSpaces) {
     EXPECT_THROW(internal::screening_size(2, 0), std::invalid_argument);
     EXPECT_THROW(internal::screening_size(1291, 2), std::length_error);
 }
+TEST(G0W0, TransitionScaleUsesRestrictedHalfNorm) {
+    EXPECT_DOUBLE_EQ(internal::transition_scale(3., 8.), 1.5);
+    EXPECT_DOUBLE_EQ(internal::transition_scale(3., 0.), 0.);
+}
 TEST(G0W0, SpectralTermUsesOppositePoleSigns) {
     EXPECT_DOUBLE_EQ(internal::spectral_term(2, 0, -1, 3, true), .5);
     EXPECT_DOUBLE_EQ(internal::spectral_term(2, 0, 1, 3, false), -.5);

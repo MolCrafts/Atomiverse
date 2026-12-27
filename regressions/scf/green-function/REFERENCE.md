@@ -127,6 +127,13 @@ With the CUDA extension the same pytest command also checks
 to 1e-10 and require agreement within 1e-9 relative for every nonzero
 quasiparticle energy and exact agreement for zero.
 
+The PySCF 2.15.1 replay above gave maximum CUDA absolute errors of
+1.18e-10 Ha for the nine quasiparticle energies, 1.08e-10 Ha for the
+eleven poles and 1.39e-9 eV for the frontier observables (rounded up).
+The largest relative difference from CPU was below 1.36e-11 for the
+quasiparticle energies. Changing the virtual denominator to the occupied
+sign moved a root by over 0.13 Ha in each molecule.
+
 The device path transforms only \((ia|pm)\). It contracts the smaller
 of the occupied and virtual subspaces first and extracts \(J\) in that
 same index order. A single product of \(Z^T\) with the packed pair columns
