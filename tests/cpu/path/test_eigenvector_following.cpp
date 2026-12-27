@@ -32,4 +32,53 @@ TEST(EigenvectorFollowing,
     e[1] = -1;
     EXPECT_FALSE(saddle(0, 1e-8, -2, 1e-8, e));
 }
+
+TEST(EigenvectorFollowing, RunSymmetrizesRichardsonHessianAtInitialPoint) {
+    cpu::Frame f(1);
+    f.span(kAtom_tag)[0] = 1;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[0] = 0;
+    EigenvectorFollowing search(.125);
+    search.set_force_fn([](cpu::Frame& image) {
+        double x = image.span(kAtom_x)[0], y = image.span(kAtom_y)[0];
+        image.meta.get(kEnergy) = 1;
+        // Asymmetric cross derivatives average to 3. The xy block
+        // [-4,3;3,4] then has eigenvalues +/-5.
+        image.span(kAtom_fx)[0] = 4 * x * (1 - x * x) - 2 * y;
+        image.span(kAtom_fy)[0] = -4 * x - 4 * y;
+        image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
+    });
+    search.run(f, 0);
+    ASSERT_EQ(search.spectrum().size(), 3u);
+    EXPECT_NEAR(search.spectrum()[0], -5, 1e-12);
+    EXPECT_NEAR(search.spectrum()[1], 2, 1e-12);
+    EXPECT_NEAR(search.spectrum()[2], 5, 1e-12);
+}
+
+TEST(EigenvectorFollowing, RunRejectsInconsistentTrialsWithoutPublishingThem) {
+    cpu::Frame f(1);
+    f.span(kAtom_tag)[0] = 1;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[0] = 0;
+    EigenvectorFollowing search(.125);
+    int samples = 0;
+    search.set_force_fn([&](cpu::Frame& image) {
+        // One base evaluation and four probes per coordinate.
+        bool trial = ++samples > 13;
+        image.meta.get(kEnergy) = trial ? 42 : 1;
+        image.meta.get(kStress).fill(trial ? 9 : 3);
+        image.span(kAtom_fx)[0] = trial ? 100 : 1 + 2 * image.span(kAtom_x)[0];
+        image.span(kAtom_fy)[0] = -2 * image.span(kAtom_y)[0];
+        image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
+    });
+    EXPECT_EQ(search.run(f, 1), 0);
+    EXPECT_FALSE(search.converged());
+    EXPECT_GT(search.rejections(), 0);
+    EXPECT_EQ(samples, 13 + search.rejections());
+    EXPECT_EQ(f.span(kAtom_x)[0], 0);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 1);
+    EXPECT_EQ(f.meta.get(kEnergy), 1);
+    EXPECT_EQ(f.meta.get(kStress)[0], 3);
+    EXPECT_NEAR(search.curvature(), -2, 1e-12);
+}
 } // namespace

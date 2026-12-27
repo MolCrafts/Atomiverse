@@ -1,0 +1,90 @@
+"""Frame boundary and zero-move certification for eigenvector following."""
+
+import molpy
+import numpy as np
+import pytest
+
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_PATH")
+
+from atomiverse import EigenvectorFollowing
+
+
+def geometry():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([7, 2], dtype=np.int32))
+    atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+    for key in "xyz":
+        atoms.insert(key, np.array([1.0, 0.0]))
+    frame["atoms"] = atoms
+    return frame
+
+
+def freeze(frame, tags, y):
+    mask = molpy.Block()
+    for key in ("tag", "fixed_x", "fixed_y", "fixed_z"):
+        values = tags if key == "tag" else [y if key == "fixed_y" else 0] * len(tags)
+        mask.insert(key, np.array(values, dtype=np.int32))
+    frame["fixed_axes"] = mask
+
+
+def test_run_projects_both_masks_and_exports_reactions():
+    frame = geometry()
+    freeze(frame, [2], 1)
+
+    def force(image):
+        atoms = image["atoms"]
+        image.meta["energy"] = 2.0
+        image.meta["stress"] = [1.0] * 6
+        for key in "xyz":
+            assert atoms[key][0] == 1
+            atoms["f" + key] = (2 if key == "x" else -2) * atoms[key]
+        assert atoms["y"][1] == 0
+        atoms["fy"] = np.array([-2.0, 7.0])
+
+    method = EigenvectorFollowing()
+    method.set_force_fn(force)
+    assert method.run(frame, 0) == 0
+    assert method.converged
+    assert method.spectrum == pytest.approx([-2, 2])
+    np.testing.assert_array_equal(frame["atoms"]["fy"], [-2, 7])
+    np.testing.assert_array_equal(frame["atoms"]["fixed"], [1, 0])
+    np.testing.assert_array_equal(frame.meta["stress"], [1.0] * 6)
+
+
+@pytest.mark.parametrize("tags,y", [([8], 1), ([2, 2], 0), ([2], 2)])
+def test_run_rejects_invalid_axis_masks(tags, y):
+    frame = geometry()
+    freeze(frame, tags, y)
+    method = EigenvectorFollowing()
+    method.set_force_fn(lambda image: pytest.fail("invalid mask reached evaluator"))
+    with pytest.raises(ValueError, match="fixed_axes"):
+        method.run(frame, 0)
+
+
+@pytest.mark.parametrize("fault", ["energy", "fz", "tag", "x"])
+def test_run_isolates_callback_and_requires_fresh_outputs(fault):
+    frame = geometry()
+    frame.meta["energy"] = 1.0
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"][key] = np.ones(2)
+
+    def bad(image):
+        if fault != "energy":
+            image.meta["energy"] = 2.0
+        for key in ("fx", "fy", "fz"):
+            if key != fault:
+                image["atoms"][key] = np.zeros(2)
+        if fault in ("tag", "x"):
+            image["atoms"][fault] = image["atoms"][fault][::-1].copy()
+
+    method = EigenvectorFollowing()
+    method.set_force_fn(bad)
+    with pytest.raises(ValueError):
+        method.run(frame, 0)
+    assert frame.meta["energy"] == 1
+    np.testing.assert_array_equal(frame["atoms"]["x"], [1, 0])
+    np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2])
