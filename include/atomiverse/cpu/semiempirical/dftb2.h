@@ -209,6 +209,9 @@ class DFTB2 : public cpu::Semiempirical,
     const int charge;
     /// @brief Spin multiplicity 2S+1 (dimensionless). Default 1 = closed shell.
     const int multiplicity;
+    /// @brief Electronic temperature [K].
+    const double electronic_temperature;
+
     /// @brief Opt-in Grimme DFT-D3 with Becke–Johnson damping (two-body).
     bool d3 = false;
     /// @brief When true with `d3`, lattice-sum D3 over the orthorhombic box.
@@ -297,7 +300,21 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param sk_set Slater–Koster parameter set.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
+    /// @param electronic_temperature Restricted molecular Fermi temperature [K].
+    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
+                   double electronic_temperature = 0);
+    /// @brief Restricted Gamma occupations.
+    /// @return Electrons per orbital, empty outside restricted Gamma.
+    const std::vector<double>& occupations() const { return occupations_; }
+    /// @brief Sum of restricted occupations.
+    /// @return Electron count [e].
+    double electron_count() const;
+    /// @brief Electronic entropy.
+    /// @return Entropy in units of kB.
+    double entropy() const { return entropy_; }
+    /// @brief Total energy before entropy subtraction.
+    /// @return Internal energy [eV].
+    double internal_energy() const { return internal_energy_; }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
@@ -535,6 +552,8 @@ class DFTB2 : public cpu::Semiempirical,
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
+    std::vector<double> occupations_;
+    double entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;
     double e_band_ = 0;
     double e_scc_ = 0;

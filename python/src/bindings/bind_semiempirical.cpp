@@ -594,13 +594,25 @@ void bind_semiempirical(nb::module_& m) {
         "Drives single_point(frame, method) for one solve and forces(frame) "
         "for the gradient; the same object is a force source for MD and "
         "geometry optimisation.")
-        .def(nb::init<DftbSkSet, int, int>(), nb::arg("sk_set"),
-             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
-             "or DftbSkSet.threeob), net molecular charge [e] and spin "
-             "multiplicity 2S+1. These three are fixed afterwards; the other "
-             "settings are writable members defaulting to boundary=lattice, "
-             "Gamma point, forces on, stress off, scc_tol 1e-8.")
+        .def(
+            nb::init<DftbSkSet, int, int, double>(), nb::arg("sk_set"),
+            nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+            nb::arg("electronic_temperature") = 0.,
+            "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
+            "or DftbSkSet.threeob), net molecular charge [e] and spin "
+            "multiplicity 2S+1. and electronic_temperature [K] are fixed. "
+            "Positive temperatures require restricted cluster Gamma SCC. Other "
+            "settings are writable members defaulting to boundary=lattice, "
+            "Gamma point, forces on, stress off, scc_tol 1e-8.")
+        .def_ro("electronic_temperature", &DFTB2::electronic_temperature,
+                "Electronic temperature [K].")
+        .def_prop_ro("occupations", &DFTB2::occupations,
+                     "Restricted Gamma occupations [e].")
+        .def_prop_ro("electron_count", &DFTB2::electron_count,
+                     "Sum of restricted occupations [e].")
+        .def_prop_ro("entropy", &DFTB2::entropy, "Electronic entropy in kB.")
+        .def_prop_ro("internal_energy", &DFTB2::internal_energy,
+                     "Internal energy [eV].")
         .def_rw("boundary", &DFTB2::boundary,
                 "Cluster or lattice Hamiltonian (see DftbBoundary). Default "
                 "lattice — a declared cell is a declared lattice, so an "
@@ -731,7 +743,7 @@ void bind_semiempirical(nb::module_& m) {
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "spin_w_ha.")
         .def("last_energy", &DFTB2::last_energy,
-             "Total energy of the most recent solve [eV].")
+             "Mermin free energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i) [eV] — the DFTB+ "
              "'Band energy' line.")

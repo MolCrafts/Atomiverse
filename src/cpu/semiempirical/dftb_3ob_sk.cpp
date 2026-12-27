@@ -375,7 +375,7 @@ void analytic_forces_3ob(
     const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz,
     bool want_forces, double* stress_voigt /* nullable, length 6 */,
     double vol_a3, const Dftb3Scc* third, const std::vector<double>& dV,
-    const linalg::RealMatrix& P) {
+    const linalg::RealMatrix& P, bool weighted_ready) {
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx =
             x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
@@ -387,7 +387,8 @@ void analytic_forces_3ob(
     };
 
     auto& [W, dH0, dS, scaled] = scratch;
-    weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
+    if (!weighted_ready)
+        weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
     const double fscale =
