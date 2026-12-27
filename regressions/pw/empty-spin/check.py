@@ -32,6 +32,48 @@ def read_pin(source):
     return pin, controls, geometry, 'K_POINTS gamma' in deck
 
 
+def error(actual, expected):
+    differences = [abs(a - b) for a, b in zip(actual, expected, strict=True)]
+    if not all(map(math.isfinite, differences)):
+        raise ValueError('nonfinite comparison')
+    return max(differences)
+
+
+def check_blocks(pin, controls, gamma, blocks):
+    mesh, bands, _, _, _, kind, _ = controls
+    coverage = {(int(block[0]), int(block[1])) for block in blocks}
+    required = {(k, spin) for k in range(mesh**3) for spin in (0, 1)}
+    if len(blocks) != len(required) or coverage != required:
+        raise ValueError('incomplete band sweep')
+    beta = 0.
+    minority = []
+    signs = True
+    occupation_error = 0.
+    for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
+        state = pin['states'][int(index)]
+        if error(map(float, [weight, kx, ky, kz]), [state['weight'], *state['crystal']]) > 1e-12:
+            raise ValueError('k point or weight mismatch')
+        # QE stores only one of each +/-G pair at actual Gamma.
+        count = 2 * state['npw'] - 1 if gamma else state['npw']
+        if int(npw) != count:
+            raise ValueError('wavefunction basis mismatch')
+        expected = state['occupations'][int(spin)*bands:(int(spin)+1)*bands]
+        if not occupations and kind == 'fixed' and spin == '1':
+            occupations = [0.] * bands
+        occupations = list(map(float, occupations))
+        occupation_error = max(occupation_error, error(occupations, expected))
+        signs &= all((a < 0) == (b < 0) and (a > 0) == (b > 0)
+                     for a, b in zip(occupations, expected, strict=True))
+        if spin == '1':
+            minority.extend(occupations)
+            beta += float(weight) * math.fsum(occupations)
+    qe_beta = pin['populations'][1]
+    qe_minority = [f for state in pin['states'] for f in state['occupations'][bands:]]
+    qe_empty = all(f == 0 for f in qe_minority)
+    population_ok = ((beta < 0) == (qe_beta < 0) and (beta > 0) == (qe_beta > 0))
+    return beta, qe_beta, population_ok, minority, qe_minority, qe_empty, occupation_error, signs
+
+
 def compare(binary, source):
     pin, controls, geometry, gamma = read_pin(source)
     name = pin['case']
@@ -69,44 +111,13 @@ def compare(binary, source):
     forces, stress = values[3:-6], values[-6:]
     samples = [list(map(float, fields)) for fields in rows['FD']]
     blocks = rows['BLOCK']
-    coverage = {(int(block[0]), int(block[1])) for block in blocks}
-    required = {(k, spin) for k in range(mesh**3) for spin in (0, 1)}
-    if ([sample[0] for sample in samples] != [2e-5, 1e-5]
-            or len(blocks) != len(required) or coverage != required):
-        raise ValueError('incomplete deformation or band sweep')
-
-    def error(actual, expected):
-        differences = [abs(a - b) for a, b in zip(actual, expected, strict=True)]
-        if not all(map(math.isfinite, differences)):
-            raise ValueError('nonfinite comparison')
-        return max(differences)
-
     if error([stress_energy, force_energy, *public_forces, *public_stress],
              [energy, energy, *forces, *stress]) > 1e-9:
         raise ValueError('public and combined derivatives differ')
-    beta = 0.
-    minority = []
-    occupation_error = 0.
-    for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
-        state = pin['states'][int(index)]
-        if error(map(float, [weight, kx, ky, kz]), [state['weight'], *state['crystal']]) > 1e-12:
-            raise ValueError('k point or weight mismatch')
-        # QE stores only one of each +/-G pair at actual Gamma.
-        count = 2 * state['npw'] - 1 if gamma else state['npw']
-        if int(npw) != count:
-            raise ValueError('wavefunction basis mismatch')
-        expected = state['occupations'][int(spin)*bands:(int(spin)+1)*bands]
-        if not occupations and kind == 'fixed' and spin == '1':
-            occupations = [0.] * bands
-        occupations = list(map(float, occupations))
-        occupation_error = max(occupation_error, error(occupations, expected))
-        if spin == '1':
-            minority.extend(occupations)
-            beta += float(weight) * math.fsum(occupations)
-    qe_beta = pin['populations'][1]
-    qe_minority = [f for state in pin['states'] for f in state['occupations'][bands:]]
-    qe_empty = all(f == 0 for f in qe_minority)
-    population_ok = ((beta < 0) == (qe_beta < 0) and (beta > 0) == (qe_beta > 0))
+    if [sample[0] for sample in samples] != [2e-5, 1e-5]:
+        raise ValueError('incomplete deformation sweep')
+    (beta, qe_beta, population_ok, minority, qe_minority, qe_empty,
+     occupation_error, _) = check_blocks(pin, controls, gamma, blocks)
     result.update(beta=beta, qe_beta=qe_beta, population_ok=population_ok,
                   positive=max(minority) > 0, negative=min(minority) < 0,
                   qe_positive=max(qe_minority) > 0, qe_negative=min(qe_minority) < 0,
