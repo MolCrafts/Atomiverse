@@ -14,7 +14,7 @@ namespace pw {
 namespace internal {
 
 GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
-                                const Vec3& k) {
+                                const Vec3& k, int max_points) {
     auto recip = cell_bohr.recip_cell();
     Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
     Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
@@ -26,7 +26,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
     for (const auto& b : {b0, b1, b2}) {
         const auto radius = gmax / b.norm();
         points *= 2 * (std::floor(radius) + 2);
-        if (!std::isfinite(points) || points > limit)
+        if (!std::isfinite(points) || points > max_points)
             throw std::invalid_argument(
                 "PW reciprocal mesh exceeds integer range");
     }
@@ -101,22 +101,12 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
         lmax = std::max(lmax, std::abs(t.li));
     }
 
-    if (2 * (hmax + 1) > limit / (2 * (kmax + 1)) / (2 * (lmax + 1)))
+    if (2 * (hmax + 1) > max_points / (2 * (kmax + 1)) / (2 * (lmax + 1)))
         throw std::invalid_argument("PW FFT mesh exceeds integer range");
     // FFT grid dimensions: must be even (FFTW requirement)
-    int nx = 2 * (hmax + 1);
-    int ny = 2 * (kmax + 1);
-    int nz = 2 * (lmax + 1);
-    if (nx % 2)
-        ++nx;
-    if (ny % 2)
-        ++ny;
-    if (nz % 2)
-        ++nz;
-    result.nx = nx;
-    result.ny = ny;
-    result.nz = nz;
-
+    result.nx = 2 * (hmax + 1);
+    result.ny = 2 * (kmax + 1);
+    result.nz = 2 * (lmax + 1);
     return result;
 }
 

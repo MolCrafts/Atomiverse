@@ -446,21 +446,22 @@ static void setup_pw_problem_impl(
     // 2·G_max(wfc), i.e. ecutrho = 4·ecut (QE default). All density-side
     // quantities (ρ, V_H, V_xc, V_loc, V_eff, mixing, energy sums) live
     // on this sphere; the per-k wavefunction spheres stay at ecut.
+    // Reserve index space for the largest automatic XC quadrature (3x per axis)
+    // before enumerating modes. Even grids have at most as many packed
+    // complex points as real points.
+    constexpr int max_points = std::numeric_limits<int>::max();
+    static_assert(std::numeric_limits<std::size_t>::max()
+                      / sizeof(std::complex<AccReal>)
+                  >= max_points);
     out.gv0 = reference ? strained_g_vectors(reference->density_modes, box_bohr,
                                              Vec3::zeros())
                         : internal::enumerate_g_vectors(
                               box_bohr,
                               AccReal(0.5) * ecutrho_ry.value_or(4 * ecut_ry),
-                              Vec3::zeros());
+                              Vec3::zeros(),
+                              fft_grid == std::array<int, 3>{} ? max_points / 27
+                                                               : max_points);
     auto& gv0 = out.gv0;
-    // The largest automatic XC quadrature triples each extent. Packed
-    // complex counts are bounded by the real count for even dimensions.
-    static_assert(std::numeric_limits<std::size_t>::max()
-                      / sizeof(std::complex<AccReal>)
-                  >= std::numeric_limits<int>::max());
-    if (!gv0.explicit_fft_grid && fft_grid == std::array<int, 3>{}
-        && gv0.nx > std::numeric_limits<int>::max() / 27 / gv0.ny / gv0.nz)
-        throw std::invalid_argument("PW padded XC mesh exceeds integer range");
     if (fft_grid != std::array<int, 3>{}) {
         const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
         int points = 1;
@@ -481,7 +482,7 @@ static void setup_pw_problem_impl(
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");
         ATV_DEBUG("[pw]   N_G={} G_min={} G_max={}", gv0.count(),
-                  std::sqrt(gv0.g[1].norm_squared()),
+                  gv0.count() > 1 ? std::sqrt(gv0.g[1].norm_squared()) : 0,
                   std::sqrt(gv0.g[gv0.count() - 1].norm_squared()));
         ATV_DEBUG("[pw]   FFT dims(hkl): {}x{}x{}", gv0.nx, gv0.ny, gv0.nz);
     }
