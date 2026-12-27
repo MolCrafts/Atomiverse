@@ -1181,7 +1181,8 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
 }
 
 void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
-                   int natm, double* out) {
+                   int natm, double* out, bool separate_atoms) {
+    const int stride = separate_atoms ? A.n_cart * B.n_cart : 0;
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
     fill_cart_comps(B.l, b_ang);
@@ -1303,7 +1304,8 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                                 }
                             }
                         }
-                        out[ia * B.n_cart + ib] += cpq * prefactor_c * V;
+                        out[c * stride + ia * B.n_cart + ib] +=
+                            cpq * prefactor_c * V;
                     }
                 }
             }

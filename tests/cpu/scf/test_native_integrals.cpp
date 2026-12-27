@@ -377,6 +377,14 @@ TEST(NativeIntegrals, NuclearBlockMatchesScalarIntegralsAndCoincidentLimit) {
     const Atom nucleus{1, {1e-6, 0, 0}};
     double block[9]{};
     nuclear_block(A, B, &nucleus, 1, block);
+    const Atom centers[] = {nucleus, {2, {0.5, -0.1, 0.2}}};
+    double separate[18]{}, combined[9]{};
+    nuclear_block(A, B, centers, 2, separate, /*separate_atoms=*/true);
+    nuclear_block(A, B, centers, 2, combined);
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_DOUBLE_EQ(separate[i], block[i]);
+        EXPECT_DOUBLE_EQ(separate[i] + separate[9 + i], combined[i]);
+    }
     const double gamma = alpha + beta;
     // At C=P the unnormalized p-p diagonal Coulomb attraction is
     // -2*pi/(3*gamma^2); moving C by 1e-6 Bohr changes it by <5e-13.

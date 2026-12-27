@@ -238,9 +238,11 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out);
 /// @param A,B    Shell blocks.
 /// @param atoms  Nuclei (charges + positions in Bohr).
 /// @param natm   Number of nuclei.
-/// @param out    Pre-zeroed buffer of size A.n_cart * B.n_cart.
+/// @param out Pre-zeroed buffer of A.n_cart * B.n_cart values per block.
+/// @param separate_atoms Write one consecutive block per atom instead of
+///        summing their contributions into one block.
 void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
-                   int natm, double* out);
+                   int natm, double* out, bool separate_atoms = false);
 
 // ── Primitive-level functions (exposed for derivative code) ──────────
 

@@ -7,7 +7,9 @@
 
 #include "atomiverse/cpu/observe/esp_charges.h"
 
+#include <algorithm>
 #include <cmath>
+#include <omp.h>
 #include <stdexcept>
 #include <string>
 
@@ -113,53 +115,79 @@ std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
     const RealMatrix P = outputs.result->density_total();
 
     std::vector<double> V(grid_ang.size(), 0.0);
-    RealMatrix N_cart = xt::zeros<double>({n_cart, n_cart});
-    std::vector<double> buf;
-    for (std::size_t k = 0; k < grid_ang.size(); ++k) {
-        const auto& p = grid_ang[k];
-        // Nuclear term [Hartree/e], distances in Bohr.
-        double v_nuc = 0.0;
-        for (int A = 0; A < natm; ++A)
-            v_nuc += static_cast<double>(sites.z[static_cast<std::size_t>(A)])
-                     / (dist(p, sites.pos_ang[static_cast<std::size_t>(A)])
-                        * units::kAngstromInBohr);
+    // Reuse each primitive pair's Hermite expansion across a panel of
+    // probes. Bound the panel storage to 16 MiB or one AO matrix.
+    const auto elements = static_cast<std::size_t>(n_cart) * n_cart;
+    const auto capacity = std::clamp<std::size_t>(
+        (16 << 20) / sizeof(double) / std::max<std::size_t>(1, elements), 1,
+        64);
+    const auto width = std::min(capacity, grid_ang.size());
+    std::vector<Atom> probes(width);
+    std::vector<RealMatrix> matrices(width);
+    for (auto& matrix : matrices)
+        matrix.resize({n_cart, n_cart});
+    const int workers = std::max(1, std::min(n_blocks, omp_get_max_threads()));
+    for (std::size_t start = 0; start < grid_ang.size(); start += width) {
+        const int count =
+            static_cast<int>(std::min(width, grid_ang.size() - start));
+        for (int k = 0; k < count; ++k) {
+            const auto& p = grid_ang[start + k];
+            for (int a = 0; a < natm; ++a)
+                V[start + k] +=
+                    sites.z[a]
+                    / (dist(p, sites.pos_ang[a]) * units::kAngstromInBohr);
+            probes[k] = Atom{1,
+                             {p[0] * units::kAngstromInBohr,
+                              p[1] * units::kAngstromInBohr,
+                              p[2] * units::kAngstromInBohr}};
+        }
 
-        // ⟨μ|−1/|r−r_k||ν⟩ via a unit fake nucleus at r_k.
-        const Atom probe{1,
-                         {p[0] * units::kAngstromInBohr,
-                          p[1] * units::kAngstromInBohr,
-                          p[2] * units::kAngstromInBohr}};
-        N_cart.fill(0.0);
-        for (int i = 0; i < n_blocks; ++i) {
-            for (int j = 0; j <= i; ++j) {
-                const ShellBlock& A = blocks[static_cast<std::size_t>(i)];
-                const ShellBlock& B = blocks[static_cast<std::size_t>(j)];
-                buf.assign(static_cast<std::size_t>(A.n_cart * B.n_cart), 0.0);
-                scf::native::nuclear_block(A, B, &probe, 1, buf.data());
-                for (int ia = 0; ia < A.n_cart; ++ia)
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        const double v = buf[ia * B.n_cart + ib];
-                        N_cart(A.ao_start + ia, B.ao_start + ib) = v;
-                        N_cart(B.ao_start + ib, A.ao_start + ia) = v;
+        // One worker owns both halves of each symmetric shell pair.
+#pragma omp parallel num_threads(workers)
+        {
+            std::vector<double> buf;
+#pragma omp for schedule(dynamic)
+            for (int i = n_blocks - 1; i >= 0; --i) {
+                const ShellBlock& A = blocks[i];
+                for (int j = 0; j <= i; ++j) {
+                    const ShellBlock& B = blocks[j];
+                    const int size = A.n_cart * B.n_cart;
+                    buf.assign(count * size, 0.0);
+                    scf::native::nuclear_block(A, B, probes.data(), count,
+                                               buf.data(),
+                                               /*separate_atoms=*/true);
+                    for (int k = 0; k < count; ++k) {
+                        auto& matrix = matrices[k];
+                        for (int ia = 0; ia < A.n_cart; ++ia)
+                            for (int ib = 0; ib < B.n_cart; ++ib) {
+                                const double v =
+                                    buf[k * size + ia * B.n_cart + ib];
+                                matrix(A.ao_start + ia, B.ao_start + ib) = v;
+                                matrix(B.ao_start + ib, A.ao_start + ia) = v;
+                            }
                     }
+                }
             }
         }
 
-        // Electron term: −Tr(P·⟨1/r⟩) = +Tr(P·N) since N carries the −Z=−1.
-        double tr = 0.0;
-        if (sph) {
-            const auto& C = *outputs.c2s;
-            const RealMatrix N_sph = xt::linalg::dot(
-                xt::transpose(C), RealMatrix(xt::linalg::dot(N_cart, C)));
-            for (std::size_t i = 0; i < N_sph.shape()[0]; ++i)
-                for (std::size_t j = 0; j < N_sph.shape()[1]; ++j)
-                    tr += P(i, j) * N_sph(i, j);
-        } else {
-            for (int i = 0; i < n_cart; ++i)
-                for (int j = 0; j < n_cart; ++j)
-                    tr += P(i, j) * N_cart(i, j);
+        for (int k = 0; k < count; ++k) {
+            const auto& N_cart = matrices[k];
+            // Electron term: −Tr(P·⟨1/r⟩) = +Tr(P·N) since N carries the −Z=−1.
+            double tr = 0.0;
+            if (sph) {
+                const auto& C = *outputs.c2s;
+                const RealMatrix N_sph = xt::linalg::dot(
+                    xt::transpose(C), RealMatrix(xt::linalg::dot(N_cart, C)));
+                for (std::size_t i = 0; i < N_sph.shape()[0]; ++i)
+                    for (std::size_t j = 0; j < N_sph.shape()[1]; ++j)
+                        tr += P(i, j) * N_sph(i, j);
+            } else {
+                for (int i = 0; i < n_cart; ++i)
+                    for (int j = 0; j < n_cart; ++j)
+                        tr += P(i, j) * N_cart(i, j);
+            }
+            V[start + k] += tr;
         }
-        V[k] = v_nuc + tr;
     }
     return V;
 }
