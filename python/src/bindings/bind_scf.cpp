@@ -1328,6 +1328,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array({d.data(), d.size()}, d.shape(0),
                                        d.shape(1));
             },
+            nb::rv_policy::move,
             "Spin-summed AO one-particle density (copy). Tr(P S) counts "
             "electrons.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
