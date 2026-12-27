@@ -27,6 +27,7 @@
 ::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
+::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ

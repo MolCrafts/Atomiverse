@@ -519,6 +519,58 @@ explode.
 complete `.ff` text parser, CUDA Amber specials parity, and paper-length
 polymer equilibration protocols.
 
+## Pull a group with a moving spring
+
+`FixSmdCvel` steers the unwrapped center of mass of all atoms or one initial
+`type_id`. The atoms can move relative to each other. In this example the
+spring acts along x and the heavier atom receives three quarters of its force.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixSmdCvel, MD
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3., 5.]))
+for axis in "yz":
+    atoms.insert(axis, np.array([4., 4.]))
+atoms.insert("mass", np.array([1., 3.]))
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="lj")
+sim.set_integrator(VelocityVerlet(0.01))
+pull = FixSmdCvel(K=2.5, velocity=0.4, anchor=(1., None, None), r0=0.75)
+sim.set_evaluator(pull)
+sim.run(frame, 0)
+print(pull.com, pull.force, pull.current_target, pull.next_target)
+sim.run(frame, 6)
+print(pull.last_energy, pull.accumulated_work)
+```
+
+Use positive stiffness `K` in energy per squared length, signed `velocity` in
+length per time and an anchor in run lengths. A `None` coordinate drops that
+axis from the projected radius $r$. The diagnostic `distance` uses all three
+axes with omitted anchor coordinates set to zero.
+
+The initial target $R$ is the first projected radius. The spring adds
+$K(r-r_0-R)^2/2$ to Frame energy, where `r0` is a nonnegative length
+(default zero). Positive velocity increases the target. Even the setup
+call with zero steps evaluates `current_target` and advances `next_target`
+by velocity times timestep. Work accumulates as minus `projected_force`
+times that increment, using the initial direction from the center toward the
+anchor. At $r \le 0.001$ the energy formula still applies, but force and
+work increment vanish. If setup starts there, the initial direction defaults
+to (1, 1, 1) as in LAMMPS.
+
+Continue on the same MD and Frame with unchanged masses. A new Frame starts
+a new tether. Use a separate instance per driver. This interface covers a
+single tethered group on one rank with Verlet, excluding rRESPA and restart files.
+
 ## Tether atoms to their starting positions
 
 Use `FixSpringSelf` for a harmonic restraint with a separate origin for each
