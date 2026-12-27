@@ -91,12 +91,14 @@ def run(name, dt, directory, records, output):
         tolerance[:, 2] = 1e-7
     roundoff = 16 * np.finfo(float).eps * max(1, np.max(abs(r))) / h
     dr = dv = 0
+    previous = None
     for step in range(steps + 1):
         x, u, f = path.advance(int(step > 0))
         if not step:
             np.testing.assert_array_equal(x, r)
             np.testing.assert_array_equal(u, v)
         else:
+            old_x, old_u, old_f, ref, impulse_error = previous
             half = (x - old_x) / h
             np.testing.assert_allclose(
                 half, old_u + kick * old_f, atol=roundoff, rtol=0
@@ -106,7 +108,7 @@ def run(name, dt, directory, records, output):
             r = r + h * v
             dv = dv + impulse_error + roundoff
             dr = dr + h * dv
-        key = dict(case=name, dt_fs=dt, step=step)
+        key = {"case": name, "dt_fs": dt, "step": step}
         if directory:
             independent = gradient(directory, name, symbols, r)
             same = gradient(directory, name, symbols, x) if step else independent
@@ -115,7 +117,7 @@ def run(name, dt, directory, records, output):
             if any(row[k] != value for k, value in key.items()):
                 raise ValueError("missing or unordered trajectory")
             independent = row["independent"]
-            same = row.get("visited", independent)
+            same = row["visited"] if step else independent
         ref = check_geometry(independent, name, symbols, r)
         target = check_geometry(same, name, symbols, x)
         impulse_error = kick * (tolerance + abs(ref - target))
@@ -151,19 +153,19 @@ def run(name, dt, directory, records, output):
                     allow_nan=False,
                 )
             )
-        old_x, old_u, old_f = x, u, f
+        previous = x, u, f, ref, impulse_error
         if step == 2:
             split.advance(2)
             if name == "h2o_ipea_tilted":
-                path.method.max_scc = 1
+                failing = Trajectory(symbols, x, u, h)
+                failing.method.max_scc = 1
                 try:
-                    path.advance(1)
+                    failing.advance(1)
                 except RuntimeError as exc:
                     if "SCC did not converge" not in str(exc):
                         raise
                 else:
                     raise ValueError("unconverged continuation succeeded")
-                path = Trajectory(symbols, x, u, h)
             fresh = Trajectory(symbols, x, u, h)
     for other, n in ((continuous, steps), (split, steps - 2), (fresh, steps - 2)):
         np.testing.assert_allclose(other.advance(n), (x, u, f), atol=1e-12, rtol=0)

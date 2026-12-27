@@ -35,14 +35,14 @@ def pin(case, parameters, acc, vipea=False):
     )
     if not version or banner not in out or not converged or "FAILED" in out.upper():
         raise ValueError(f"{case}: expected converged IPEA-xTB output")
-    record = dict(
-        case=case.name,
-        xtb=version[1],
-        banner=banner,
-        command=cmd,
-        xyz_angstrom=xyz[2:],
-        iterations=int(converged[1]),
-    )
+    record = {
+        "case": case.name,
+        "xtb": version[1],
+        "banner": banner,
+        "command": cmd,
+        "xyz_angstrom": xyz[2:],
+        "iterations": int(converged[1]),
+    }
     if vipea:
         for key in ("IP", "EA"):
             record[key + "_eV"] = float(
