@@ -24,6 +24,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
 | Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
 | Gibbs / Wang–Landau | ○ | ○ | |
+| Wang–Landau density of states | ○ | ○ |  |
 
 ## 2. Enhanced sampling
 
