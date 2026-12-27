@@ -20,8 +20,10 @@ def evaluate(shift, d, lj, coul, eps, qo, qh, s12, s13):
         molpy.core.Cell.matrix([[16, 0, 0], [0, 16, 1.25], [0, 0, 16]])
     )
     data = (INPUT / "data.water").read_text()
-    table = data.split("Atoms # full")[1].split("Bonds")[0]
-    tag, molecule, kind, _, x, y, z = np.loadtxt(table.splitlines()).T
+    atom_table, topology = data.split("Atoms # full")[1].split("Bonds")
+    bonds, angles = topology.split("Angles")
+    tag, molecule, kind, _, x, y, z = np.loadtxt(atom_table.splitlines()).T
+    rows = np.argsort(tag).astype(np.uint64)
     atoms = molpy.Block()
     atoms.insert("tag", tag.astype(np.int32))
     atoms.insert("type_id", kind.astype(np.uint64))
@@ -32,13 +34,10 @@ def evaluate(shift, d, lj, coul, eps, qo, qh, s12, s13):
     atoms.insert("z", z.copy())
     frame["atoms"] = atoms
 
-    rows = np.argsort(tag).astype(np.uint64)
-    for name, endpoints in (
-        ("bonds", [[1, 2], [1, 3], [4, 5], [4, 6]]),
-        ("angles", [[2, 1, 3], [5, 4, 6]]),
-    ):
+    for name, table in (("bonds", bonds), ("angles", angles)):
+        endpoints = np.loadtxt(table.splitlines(), dtype=int)[:, 2:]
         block = molpy.Block()
-        for key, tags in zip(("atomi", "atomj", "atomk"), np.array(endpoints).T):
+        for key, tags in zip(("atomi", "atomj", "atomk"), endpoints.T):
             block.insert(key, rows[tags - 1])
         block.insert("type_id", np.zeros(len(endpoints), dtype=np.uint64))
         frame[name] = block
@@ -63,11 +62,11 @@ if __name__ == "__main__":
         json.loads(line) for line in (HERE / "lammps.jsonl").read_text().splitlines()
     ]
     pins = {r["case"]: np.array(r["values"]) for r in records}
-    rows = [line.split() for line in (INPUT / "cases").read_text().splitlines()]
-    inputs = {name: list(map(float, fields)) for name, *fields in rows}
+    cases = [line.split() for line in (INPUT / "cases").read_text().splitlines()]
+    inputs = {name: list(map(float, fields)) for name, *fields in cases}
     if (
-        len(records) != 7
-        or len(rows) != 7
+        len(records) != len(CASES)
+        or len(cases) != len(CASES)
         or pins.keys() != CASES
         or inputs.keys() != CASES
         or any(r["lammps"] != 20250722 for r in records)
