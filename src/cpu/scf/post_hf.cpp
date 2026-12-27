@@ -1127,9 +1127,10 @@ EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
         throw std::invalid_argument("Too many CVS-IP states");
     const auto ground =
         walk_amplitudes(frame, Write::Overwrite, prior, max_iter);
-    auto result = internal::CvsEomIp(
-                      cycle.eri, cycle.t1, cycle.t2,
-                      mf.determinant().orbital_energies(Spin::alpha), n_core)
+    auto result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2,
+                                     mf.determinant().orbital_energies(
+                                         SlaterDeterminant::Spin::alpha),
+                                     n_core)
                       .solve(n_states);
     result.e_corr_ha = cycle.e_corr;
     result.e_ccsd_ha = ground.e_tot;

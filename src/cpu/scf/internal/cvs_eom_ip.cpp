@@ -14,9 +14,13 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e,
                    const xt::xtensor<double, 4>& doubles,
                    const xt::xtensor<double, 1>& eps, int core)
     : space(s.shape()[0], s.shape()[1], core), t(doubles), o(space.occupied()),
-      v(s.shape()[1]), c(core), loo({o, o}), lvv({v, v}), f({o, v}),
-      h({o, o, o, v}), w({o, o, o, o}), a({o, o, v, v}), b({o, o, v, v}),
-      q({c, v, o, o}), g({space.dimension() - c, v}),
+      v(s.shape()[1]), c(core), loo({s.shape()[0], s.shape()[0]}),
+      lvv({s.shape()[1], s.shape()[1]}), f(s.shape()),
+      h({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[1]}),
+      w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}), a(t.shape()),
+      b(t.shape()),
+      q({static_cast<size_t>(c), s.shape()[1], s.shape()[0], s.shape()[0]}),
+      g({static_cast<size_t>(space.dimension() - c), s.shape()[1]}),
       diagonal(space.dimension()) {
     if (c < o && eps(c) - eps(c - 1) <= 1e-9)
         throw std::invalid_argument(
