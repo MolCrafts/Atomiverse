@@ -37,12 +37,12 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
                     EXPECT_DOUBLE_EQ(cycle.t2new(i, j, a, b),
                                      x(i, a) * x(j, b)
                                          / cycle.eijab(i, j, a, b));
-    // Only tau_0000 survives. The two Fock terms contribute -2,
-    // Fov adds 1, OVVO and OOVV cancel, OVVV and OVOO give 1 - 2.
+    // Only tau_0000 survives. The two Fock terms contribute -18,
+    // Fov adds 9, OVVO and OOVV give 18 - 2, OVVV and OVOO give 3 - 6.
     cycle.t2.fill(0.);
     cycle.t1.fill(0.);
     cycle.t1(0, 0) = 1.;
     cycle.update();
-    EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), -2. / cycle.eia(0, 0));
+    EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), 4. / cycle.eia(0, 0));
 }
 } // namespace
