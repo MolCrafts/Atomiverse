@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
@@ -182,6 +183,7 @@ static void accumulate_xc_gradient(
     const auto grid_atoms = integrals.elemental_atoms();
     const MolecularGrid grid(grid_atoms.data(), natm, grid_level, n_radial,
                              n_angular);
+    const internal::BeckeGrid becke(grid_atoms.data(), natm, grid_level);
     // PySCF grad/rks.py get_vxc_full_response (MGGA), _tau_grad_dot_,
     // and grad/uks.py: contract AO Hessians with gradient-density products.
     // Copyright 2014-2019 The PySCF Developers, Apache-2.0.
@@ -510,26 +512,18 @@ static void accumulate_xc_gradient(
         // dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * f(g), where the public
         // provider and the built-in mathematical kernels both supply energy per
         // volume. Energy integration and weight response use that same f directly.
-        {
-            std::vector<double> dw(static_cast<size_t>(natm) * 3);
+        if (natm > 1) {
+            // response includes the signed quadrature volume and parent motion.
+            const size_t stride = static_cast<size_t>(natm) * 3;
+            std::vector<double> dw(Gs * stride);
+            becke.response(grid.points.data() + start, Gs, dw.data());
             for (int g = 0; g < G; ++g) {
-                const int P = grid.points[start + g].parent_atom;
-                if (P < 0 || P >= natm)
+                if (rho_a_arr(g) + rho_b_arr(g) < 1e-20)
                     continue;
-                const double rho = rho_a_arr(g) + rho_b_arr(g);
-                if (rho < 1e-20)
-                    continue;
-                becke_weight_derivative(
-                    grid_atoms.data(), natm, grid.points[start + g].x,
-                    grid.points[start + g].y, grid.points[start + g].z, P,
-                    grid_level, dw.data());
-                // dW_g/dR_A uses the signed quadrature volume, even when
-                // the partitioned weight vanishes.
-                const double scale = grid.points[start + g].volume;
-                const double f_xc = energy_density(g);
                 for (int A = 0; A < natm; ++A)
                     for (int d = 0; d < 3; ++d)
-                        local(A, d) += scale * dw[A * 3 + d] * f_xc;
+                        local(A, d) +=
+                            dw[g * stride + A * 3 + d] * energy_density(g);
             }
         }
     };
