@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+from check_cartesian import molecular_frame
 from check_fd_hessian import client_input
 
 FIELDS = (
@@ -29,7 +30,83 @@ R = (
 )
 
 
+ATTRS = tuple("u_tot" if key == "E_tot" else key.lower() for key in FIELDS)
+SHIFTS = (
+    ("pressure_bar", "S_trans", -1),
+    ("multiplicity", "S_elec", 1),
+    ("sigma", "S_rot", -1),
+)
+
+
+def spring_system(case, device):
+    import atomiverse as av
+    import molpy
+    from atomiverse.vibration import Hessian
+
+    frame = molecular_frame(case["Z"], case["xyz"])
+    frame.meta["units_style"] = "metal"
+    frame["atoms"].insert("mass", np.asarray(case["mass"], dtype=float))
+    bonds = molpy.Block()
+    edges = np.asarray(case["edges"], dtype=np.uint32).reshape(-1, 2)
+    for key, values in zip(("atomi", "atomj"), edges.T, strict=True):
+        bonds.insert(key, values.copy())
+    bonds.insert("type_id", np.zeros(len(edges), dtype=np.uint32))
+    frame["bonds"] = bonds
+    driver = Hessian(
+        device=device,
+        temperature=case["temperature"],
+        pressure=case["pressure_bar"],
+        multiplicity=case["multiplicity"],
+        symmetry_number=case["sigma"],
+    )
+    driver.set_evaluator(av.BondHarmonic([case["k"] / 2], [case["rest"]]))
+    return driver, frame
+
+
+def record(case, device):
+    driver, frame = spring_system(case, device)
+    before = {
+        (block, key): np.array(frame[block][key], copy=True)
+        for block, keys in (
+            ("atoms", ("x", "y", "z", "mass", "atomic_number")),
+            ("bonds", ("atomi", "atomj", "type_id")),
+        )
+        for key in keys
+    }
+    result = driver.run(frame)
+    for (block, key), values in before.items():
+        np.testing.assert_array_equal(frame[block][key], values)
+    np.testing.assert_equal(frame.meta["units_style"], "metal")
+    cached = driver.last_result()
+    for name in (*ATTRS, "frequencies", "n_atoms", "is_linear", "n_imaginary"):
+        np.testing.assert_equal(getattr(result, name), getattr(cached, name))
+    return dict(
+        device=device,
+        input=case,
+        n_atoms=result.n_atoms,
+        n_modes=len(result.frequencies),
+        n_imaginary=result.n_imaginary,
+        linear=result.is_linear,
+        frequency_cm1=result.frequencies.tolist(),
+        **{name: getattr(result, name) for name in ATTRS},
+    )
+
+
 def run(client, case):
+    if isinstance(client, tuple):
+        device, rows = client
+        row = next(rows)
+        np.testing.assert_equal(row["input"], case)
+        freq = row["frequency_cm1"]
+        n = len(case["Z"])
+        np.testing.assert_equal(
+            [
+                row[key]
+                for key in ("device", "n_atoms", "linear", "n_modes", "n_imaginary")
+            ],
+            [device, n, n == 2, len(freq), sum(x < 0 for x in freq)],
+        )
+        return freq, {key: row[name] for key, name in zip(FIELDS, ATTRS, strict=True)}
     args = [
         case[key] for key in ("temperature", "pressure_bar", "multiplicity", "sigma")
     ]
@@ -55,12 +132,19 @@ def check(pin, clients):
     expected = {key: pin["thermo"][key][0] for key in FIELDS[:-1]}
     expected["G_thermal"] = expected["G_tot"] - pin["thermo"]["E0"][0]
     references = [(pin["frequency_cm1"], expected, "PySCF")]
+    shifts = {}
     for client in clients:
         freq, result = run(client, case)
-        label = f"{case['id']} {client}"
+        client_name = client[0] if isinstance(client, tuple) else client
+        label = f"{case['id']} {client_name}"
         print(
             json.dumps(
-                {"client": client, "id": case["id"], "frequency_cm1": freq, **result},
+                {
+                    "client": client_name,
+                    "id": case["id"],
+                    "frequency_cm1": freq,
+                    **result,
+                },
                 allow_nan=False,
             )
         )
@@ -73,12 +157,15 @@ def check(pin, clients):
         compare(result["H_tot"] - result["E_tot"], R * t, label)
         compare(result["G_tot"], result["H_tot"] - t * result["S_tot"], label)
         if case["id"] == "O2":
-            for key, field, sign in (
-                ("pressure_bar", "S_trans", -1),
-                ("multiplicity", "S_elec", 1),
-                ("sigma", "S_rot", -1),
-            ):
-                _, changed = run(client, {**case, key: 2 * case[key]})
+            for key, field, sign in SHIFTS:
+                modes, changed = run(client, {**case, key: 2 * case[key]})
+                compare(modes, freq, key)
+                for name in FIELDS:
+                    compare(
+                        changed[name],
+                        shifts.setdefault((key, name), changed[name]),
+                        name,
+                    )
                 shift = sign * R * math.log(2)
                 compare(changed[field] - result[field], shift, field)
                 compare(changed["G_tot"] - result["G_tot"], -t * shift, key)
@@ -86,15 +173,39 @@ def check(pin, clients):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cpu")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--record", choices=("cpu", "cuda"))
+    group.add_argument("--replay", action="store_true")
+    parser.add_argument("cpu", nargs="?")
     parser.add_argument("cuda", nargs="?")
     args = parser.parse_args()
     pins = Path(__file__).with_name("rrho_pyscf.jsonl")
     deck = pins.parents[3] / "tools/pyscf_oracle/rrho.json"
+    if not args.cpu:
+        parser.error("provide a CPU client, replay file or recording destination")
     clients = [args.cpu, args.cuda] if args.cuda else [args.cpu]
+    if args.replay:
+        clients = [
+            (device, iter(map(json.loads, Path(path).read_text().splitlines())))
+            for device, path in zip(("cpu", "cuda"), clients)
+        ]
+    records = []
     for case, line in zip(
         json.loads(deck.read_text()), pins.read_text().splitlines(), strict=True
     ):
         pin = json.loads(line)
         np.testing.assert_equal(pin["input"], case)
-        check(pin, clients)
+        if args.record:
+            records.append(record(case, args.record))
+            if case["id"] == "O2":
+                for key, _, _ in SHIFTS:
+                    records.append(record({**case, key: 2 * case[key]}, args.record))
+        else:
+            check(pin, clients)
+    if args.record:
+        Path(args.cpu).write_text(
+            "".join(json.dumps(row, allow_nan=False) + "\n" for row in records)
+        )
+    if args.replay:
+        for device, rows in clients:
+            np.testing.assert_equal(list(rows), [], err_msg=device)
