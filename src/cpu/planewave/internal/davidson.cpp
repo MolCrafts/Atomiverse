@@ -121,10 +121,49 @@ fftw_complex* worker_grid(fftw_complex* work_buf, int nr) {
 #endif
 }
 
+// The k-sphere and its projectors are fixed throughout a Davidson solve.
+// Pack the active beta columns once, in the same order as the couplings.
+struct ProjectorPanel {
+    std::vector<Complex> beta;
+    std::vector<double> coupling;
+    std::vector<double> overlaps;
+
+    explicit ProjectorPanel(const PWWorkspace& ws, int columns) {
+        const int ng = ws.n_g;
+        for (const auto& atom_proj : ws.kb_proj) {
+            for (const auto& projector : atom_proj) {
+                const int nm = n_m_for_l(projector.l);
+                if (projector.l < 0 || projector.l > kMaxProjectorAngular
+                    || projector.beta_G.dimension() != 2
+                    || projector.beta_G.shape()[0]
+                           != static_cast<std::size_t>(nm)
+                    || projector.beta_G.shape()[1]
+                           != static_cast<std::size_t>(ng))
+                    throw std::invalid_argument(
+                        "PW Hamiltonian: KB columns must be prepared for the "
+                        "current k-sphere");
+                const AccReal D = projector.d;
+                if (D == AccReal(0))
+                    continue;
+                if (columns)
+                    coupling.insert(coupling.end(), nm, D);
+            }
+        }
+        overlaps.resize(2 * coupling.size() * columns);
+        beta.reserve(coupling.size() * ng);
+        if (columns)
+            for (const auto& atom : ws.kb_proj)
+                for (const auto& projector : atom)
+                    if (projector.d != 0)
+                        beta.insert(beta.end(), projector.beta_G.begin(),
+                                    projector.beta_G.end());
+    }
+};
+
 void apply_hamiltonian(const PWWorkspace& ws,
                        const std::complex<AccReal>* psi_g,
                        std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
-                       int columns, const WaveFFT& fft,
+                       int columns, const WaveFFT& fft, ProjectorPanel& panel,
                        std::span<const int> partner = {}, int workers = 1) {
     const int ng = ws.n_g, nr = ws.nr;
     // The real scalar local operator commutes with Bloch conjugation J.
@@ -166,31 +205,14 @@ void apply_hamiltonian(const PWWorkspace& ws,
                         worker_grid(work_buf, nr));
     }
 
-    // For J-real columns the imaginary terms cancel in pairs. Interleaved
-    // real and imaginary parts already form the 2G-row real matrix.
-    const auto gemm = partner.empty() ? zgemm_ : dgemm_;
-    const char* adjoint = partner.empty() ? "C" : "T";
-    const int rows = partner.empty() ? ng : 2 * ng;
-    constexpr int block = 8;
-    constexpr double one[] = {1, 0}, zero[] = {0, 0};
-    std::array<double, 2 * kMaxProjectorComponents * block> overlaps;
-    for (const auto& atom_proj : ws.kb_proj) {
-        for (const auto& projector : atom_proj) {
-            const int nm = n_m_for_l(projector.l);
-            if (projector.l < 0 || projector.l > kMaxProjectorAngular
-                || projector.beta_G.dimension() != 2
-                || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
-                || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
-                throw std::invalid_argument(
-                    "PW Hamiltonian: KB columns must be prepared for the "
-                    "current k-sphere");
-            const AccReal D = projector.d;
-            if (D == AccReal(0))
-                continue;
-            // A single Hψ (e.g. Sternheimer CG) needs only rank-one
-            // updates D β_m <β_m|ψ>. Keep the overlap local to the caller
-            // so parallel solves never contend for GEMM packing buffers.
-            if (columns == 1 && partner.empty()) {
+    // Keep the rank-one path for single-vector callers (Sternheimer CG).
+    if (columns == 1 && partner.empty()) {
+        for (const auto& atom : ws.kb_proj)
+            for (const auto& projector : atom) {
+                const auto D = projector.d;
+                if (D == 0)
+                    continue;
+                const int nm = n_m_for_l(projector.l);
                 for (int m = 0; m < nm; ++m) {
                     const auto* component = projector.beta_G.data()
                                             + static_cast<std::size_t>(m) * ng;
@@ -201,22 +223,42 @@ void apply_hamiltonian(const PWWorkspace& ws,
                     for (int i = 0; i < ng; ++i)
                         Hpsi_g[i] += component[i] * overlap;
                 }
-                continue;
             }
-            const auto* beta =
-                reinterpret_cast<const double*>(projector.beta_G.data());
-            const double scale[] = {D, 0};
-            for (int first = 0; first < columns; first += block) {
-                const int count = std::min(block, columns - first);
-                const auto offset = static_cast<std::size_t>(first) * ng;
-                gemm(adjoint, "N", &nm, &count, &rows, one, beta, &rows,
-                     reinterpret_cast<const double*>(psi_g + offset), &rows,
-                     zero, overlaps.data(), &nm);
-                gemm("N", "N", &rows, &count, &nm, scale, beta, &rows,
-                     overlaps.data(), &nm, one,
-                     reinterpret_cast<double*>(Hpsi_g + offset), &rows);
-            }
-        }
+        return;
+    }
+
+    const int np = static_cast<int>(panel.coupling.size());
+    if (!np)
+        return;
+    // For J-real columns the imaginary terms cancel in pairs. Interleaved
+    // real and imaginary parts already form the 2G-row real matrix.
+    const auto gemm = partner.empty() ? zgemm_ : dgemm_;
+    const char* adjoint = partner.empty() ? "C" : "T";
+    const int rows = partner.empty() ? ng : 2 * ng;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    const auto* beta = reinterpret_cast<const double*>(panel.beta.data());
+    const int width = partner.empty() ? 2 : 1;
+
+    // Each worker owns disjoint output bands for both B†X and B D (B†X).
+    constexpr int block = 16;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)                                      \
+    num_threads(workers) if (workers > 1 && columns > block)
+#endif
+    for (int first = 0; first < columns; first += block) {
+        const int count = std::min(block, columns - first);
+        const auto offset = static_cast<std::size_t>(first) * ng;
+        auto* coefficients = panel.overlaps.data()
+                             + static_cast<std::size_t>(first) * width * np;
+        gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows,
+             reinterpret_cast<const double*>(psi_g + offset), &rows, zero,
+             coefficients, &np);
+        for (int b = 0; b < count; ++b)
+            for (int i = 0; i < np; ++i)
+                for (int j = 0; j < width; ++j)
+                    coefficients[(b * np + i) * width + j] *= panel.coupling[i];
+        gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients, &np,
+             one, reinterpret_cast<double*>(Hpsi_g + offset), &rows);
     }
 }
 
@@ -224,13 +266,14 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{});
+    ProjectorPanel panel(ws, 0);
+    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{}, panel);
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data(), 1, WaveFFT{});
+    pw_apply_h(ws, psi_g, hpsi_g, buf.data());
 }
 
 // ── Public interface ──
@@ -302,6 +345,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
     std::vector<Complex> delta(ng);
 
+    ProjectorPanel panel(ws, std::max(n_sub, nb));
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
@@ -311,7 +355,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const auto offset = static_cast<std::size_t>(computed) * ng;
         apply_hamiltonian(ws, sub_vectors.data() + offset,
                           H_sub_vectors.data() + offset, work_buf,
-                          n_sub - computed, wave_fft_, partner, workers);
+                          n_sub - computed, wave_fft_, panel, partner, workers);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
