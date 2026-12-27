@@ -1,5 +1,7 @@
 """Evaluate owns the classical components converted from parameter mirrors."""
 
+import os
+
 import molpy
 import numpy as np
 import pytest
@@ -128,6 +130,8 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     k, rest = [0, 3, 4], [0, 0, 1.2]
     driver = MD(device=device, units="lj", dt=0.001)
     driver.set_evaluator(bond.Harmonic(k, rest))
+    if device == "cuda":
+        driver.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
     driver.run(f, 0)
 
     first, second = types
