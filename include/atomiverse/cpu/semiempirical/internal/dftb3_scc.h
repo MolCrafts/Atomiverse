@@ -51,8 +51,23 @@ class Dftb3Scc {
              std::vector<double> hubbard_derivative,
              std::vector<double> distance);
 
-    /// @brief Number of atoms this kernel was built for (dimensionless).
-    /// @return Atom count n.
+    /// @brief Molecular 3ob kernel, with raw distances in Bohr, U and
+    /// derivatives in Ha and species as atomic numbers. All output units
+    /// below use Ha instead of eV and Bohr instead of Å for this overload.
+    /// The on-site directed coefficient is half the Hubbard derivative.
+    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha,
+             std::vector<double> distance_bohr,
+             const std::vector<int>& species);
+
+    /// @brief Reserve molecular pair storage for a fixed atom count.
+    explicit Dftb3Scc(int atoms);
+    /// @brief Refill every pair from the current 3ob parameters and geometry.
+    void refresh(const std::vector<double>& u_ha,
+                 const std::vector<double>& du_ha,
+                 const std::vector<double>& distance_bohr,
+                 const std::vector<int>& species);
+
+    /// @brief Number of atoms.
     int size() const { return n_; }
 
     /// @brief Charge-charge kernel \f$\gamma_{AB}\f$ [eV]; on-site \f$U_A\f$.
@@ -139,12 +154,20 @@ class Dftb3Scc {
     /// @return Per-atom \f$V^{(2)}+V^{(3)}\f$ [eV/e], size n.
     std::vector<double> potential(const std::vector<double>& dq) const;
 
+    /// Write the molecular potential into preallocated SCC storage.
+    void molecular_potential(const std::vector<double>& q,
+                             std::vector<double>& v) const;
+
   private:
     void require_size(const std::vector<double>& dq) const;
 
     std::vector<double> u_;
     std::vector<double> ud_;
     std::vector<double> r_;
+    struct Pair {
+        double gamma, radial, directed, mixed;
+    };
+    std::vector<Pair> pairs_;
     int n_ = 0;
 };
 

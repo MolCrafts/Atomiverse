@@ -61,12 +61,14 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
@@ -99,6 +101,7 @@
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "dfield.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
@@ -257,6 +260,12 @@ struct MdHandle {
         require_configurable_("set_integrator");
         driver.set_integrator_ref(integrator);
         unmirrored_.push_back(integrator.name());
+    }
+
+    void set_settle(const cpu::md::FixSettle& fix) {
+        require_configurable_("set_observer");
+        unmirrored_.push_back(fix.name());
+        driver.set_observer(cpu::md::FixSettle(fix));
     }
 
     void set_sites(const cpu::md::VirtualSites& table) {
@@ -795,6 +804,16 @@ void bind_md(nb::module_& m) {
              nb::arg("bond_type"), nb::arg("length"))
         .def("constrain_angle", &cpu::task::FixRattleParams::constrain_angle,
              nb::arg("angle_type"), nb::arg("distance_13"));
+    nb::class_<cpu::md::FixSettle>(
+        m, "FixSettle",
+        "Analytic rigid water constraints. dt and distances use run units "
+        "(fs and angstroms in real units). Register disjoint waters with "
+        "equal hydrogen masses before set_observer copies the configuration.")
+        .def(nb::init<double, double, double>(), nb::arg("dt"),
+             nb::arg("d_oh") = 0.9572, nb::arg("d_hh") = 1.5139)
+        .def("add_water", &cpu::md::FixSettle::add_water, nb::arg("tag_O"),
+             nb::arg("tag_H1"), nb::arg("tag_H2"),
+             "Register oxygen and two hydrogens by stable atom tags.");
     nb::class_<cpu::task::FixLincsParams>(
         m, "FixLincs",
         "LINCS distance constraints (CPU): RATTLE's position and velocity "
@@ -882,6 +901,8 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
 
     using Gravity = cpu::md::FixGravity;
     nb::class_<Gravity>(
@@ -1316,7 +1337,10 @@ void bind_md(nb::module_& m) {
             "tau_T [time] (LAMMPS `Tdamp`), and timestep [time].");
 
     nb::class_<cpu::task::FixLangevinParams>(
-        m, "Langevin", "Langevin thermostat (LAMMPS `fix langevin`).")
+        m, "Langevin",
+        "Langevin thermostat (LAMMPS `fix langevin`). Setup uses the current "
+        "temperature target. Each Verlet or outer rRESPA step uses the target "
+        "at its end. Set MD.set_run_span before splitting a ramp across runs.")
         .def(
             "__init__",
             [](cpu::task::FixLangevinParams* p, double T_start, double T_stop,
@@ -1836,6 +1860,8 @@ void bind_md(nb::module_& m) {
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_settle, nb::arg("comp"),
+             "Copy the water list for local execution.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
@@ -1907,9 +1933,21 @@ void bind_md(nb::module_& m) {
     // eighteen force sources, because `Minimize` exposes the very same names.
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::PairMieCut& pair) {
+            self.set_local_evaluator(pair, "mie/cut");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::md::FixDfield& field) {
+            self.set_local_evaluator(field, "FixDfield", true);
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

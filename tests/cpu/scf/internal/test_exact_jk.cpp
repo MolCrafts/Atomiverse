@@ -122,9 +122,38 @@ void expect_close(const RealMatrix& a, const RealMatrix& b, double tol) {
 
 // ── prepare ──────────────────────────────────────────────────────────
 
-// A positive budget caches the packed pair-of-pairs triangle, a zero budget
-// streams; re-preparing switches back. Compact and screened (separated)
-// water, Cartesian and spherical.
+TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G, 0, true);
+    auto reference = std::move(ints.ERI);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    const auto n = reference.shape(0);
+    // The large cutoff deliberately omits nonzero Cartesian integrals.
+    for (double threshold : {1e-13, 0.2}) {
+        engine.prepare(ints.view(), 4000, false, 0, threshold);
+        xt::xtensor<double, 3> packed;
+        ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
+        ASSERT_EQ(packed.shape(), (std::array{n, n, n * (n + 1) / 2}));
+        for (std::size_t a = 0; a < n; ++a)
+            for (std::size_t b = 0; b < n; ++b)
+                for (std::size_t c = 0; c < n; ++c)
+                    for (std::size_t d = 0; d <= c; ++d)
+                        EXPECT_NEAR(packed(a, b, c * (c + 1) / 2 + d),
+                                    reference(a, b, c, d), 1e-12);
+    }
+}
+
+TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::Def2SVP, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000);
+    xt::xtensor<double, 3> packed;
+    ASSERT_TRUE(ints.view().spherical());
+    EXPECT_FALSE(engine.expand_unscreened_coulomb(packed, true));
+    EXPECT_EQ(packed.size(), 0u);
+}
+
 TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource) {
     auto f = water();
     f.span(kAtom_x)[1] = 4;
@@ -151,6 +180,9 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource) {
                  std::invalid_argument);
 }
 
+// A positive budget caches the packed pair-of-pairs triangle, a zero budget
+// streams; re-preparing switches back. Compact and screened (separated)
+// water, Cartesian and spherical.
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
     for (BasisSet basis : {BasisSet::STO3G, BasisSet::Def2SVP})
         for (bool separated : {false, true}) {
@@ -721,6 +753,48 @@ TEST(Wb97mEnergy, UnrestrictedFullAndErfSpinExchange) {
 
 TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
     spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
+}
+
+TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
+    // Separated oxygen atoms leave a small shell triangle, while the dense
+    // s8 tensor exceeds the budget. Exercise multiple tiles and shell widths.
+    cpu::Frame f(24);
+    for (int i = 0; i < 24; ++i) {
+        f.span(kAtom_atomic_number)[i] = 8;
+        f.span(kAtom_x)[i] = 30. * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0.;
+    }
+    f.box = cpu::Box::cubic(800.);
+    internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    internal::ExactJK engine, streamed;
+    for (double omega : {0., .3}) {
+        engine.prepare(ints.view(), 1024., false, omega);
+        ASSERT_FALSE(engine.cached());
+        EXPECT_GT(engine.cache_bytes(), 0u);
+        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
+        streamed.prepare(ints.view(), 0., false, omega);
+        RealMatrix p = xt::zeros<double>({n, n});
+        p(0, 0) = 1.;
+        RealMatrix j, k, jref, kref;
+        internal::JKRequest request{&p, &j, &k};
+        internal::ExactJK::Profile stats;
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, 0u);
+        const auto first = stats.accepted;
+        EXPECT_GT(first, 0u);
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b < n; ++b)
+                p(a, b) = std::sin(a + 2.1 * b + .2);
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, first);
+        EXPECT_GT(stats.accepted, first);
+        streamed.compute(p, jref, kref);
+        EXPECT_LT(xt::amax(xt::abs(j - jref))(), 2e-10);
+        EXPECT_LT(xt::amax(xt::abs(k - kref))(), 2e-10);
+        engine.prepare(ints.view(), 0., false, omega);
+        EXPECT_EQ(engine.cache_bytes(), 0u);
+    }
 }
 
 TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {

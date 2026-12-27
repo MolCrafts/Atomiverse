@@ -472,6 +472,7 @@ class MD:
         type is the value the Frame stores — a molpy ``type_id`` as is, the
         same index the bonded tables use) run on both devices. ``FixLincs``
         (the same rules, solved by the LINCS matrix expansion) is CPU only.
+        ``FixSettle`` copies rigid water tag triples for local CPU runs.
         ``ConfigurationalTemperature`` (borrowed, built for this driver's
         device with ``ConfigurationalTemperature(every, device=...)``)
         evaluates the first-order configurational temperature; after ``run``
@@ -517,6 +518,7 @@ class MD:
                 _cpp.FixWallLJ93,
                 _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
+                _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
         )
@@ -541,7 +543,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, a fixed LJ wall, "
-                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
@@ -859,6 +861,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
     _cpp.FixSpringSelf,
@@ -867,6 +870,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.PairLJPME,)
