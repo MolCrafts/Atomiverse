@@ -8,7 +8,7 @@ struct CsvrCase {
     double kinetic, temperature, dof;
     ATV::md::CsvrNoise noise;
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
         double alpha2() const {
