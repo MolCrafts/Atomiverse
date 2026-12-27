@@ -166,17 +166,22 @@ lie in \([1,\,n_{\mathrm{occ}} n_{\mathrm{virt}}]\).
 
 H₂CO, charge 0, singlet; C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587) Å
 (`pin_scf` `h2co`; types 6, 8, 1, 1; `Box::cubic(30.0)`); 12 AO, 8 occ + 4
-virt spatial. The gated root is the lowest singlet (\(n\to\pi^*\)).
+virt spatial. The first singlet is the \(n\to\pi^*\) excitation.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{RHF}}\) | −112.353990369522 Ha | 1e-6 Ha | reference |
 | \(E_{\mathrm{corr}}^{\mathrm{MP2}}\) | −0.117214030417 Ha | 1e-6 Ha | diagnostic |
 | **ADC(2) S1 \(\omega\)** | **0.166669832218 Ha = 4.535317180049 eV** | **1e-4 eV** | **product gate** |
-| ADC(2) S2 \(\omega\) | 0.371358612315 Ha ≈ 10.105 eV | — | not gated |
-| ADC(2) S3 \(\omega\) | 0.508095678166 Ha ≈ 13.826 eV | — | not gated |
+| ADC(2) S2 \(\omega\) | 10.105182467933 eV | 1e-4 eV | |
+| ADC(2) S3 \(\omega\) | 13.464899171979 eV | 1e-4 eV | |
+| ADC(2) S4 \(\omega\) | 13.825987748505 eV | 1e-4 eV | |
 
-Repro with `--nstates 3`. Same geometry/basis CIS(D) S1 is 4.545 eV
+Use PySCF 2.15.1 with `--nstates 4`. Its three-root search skips S3
+and returns S4. The Python replay checks requests for one through four
+roots against the corresponding prefixes of the four-root spectrum.
+
+Same geometry/basis CIS(D) S1 is 4.545 eV
 ([cisd-h2co-sto3g](scf-multireference.md#cisd-h2co-sto3g)).
 
 ### Performance
@@ -210,11 +215,17 @@ H₂CO as in [adc2-h2co-sto3g](#adc2-h2co-sto3g).
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{RHF}}\) | −112.353990369522 Ha | 1e-6 Ha | reference |
 | \(E_{\mathrm{corr}}^{\mathrm{MP2}}\) | −0.117214030417 Ha | 1e-6 Ha | diagnostic |
-| **ADC(2)-x S1 \(\omega\)** | **0.121950512434 Ha = 3.318442496747 eV** | **1e-4 eV** | **product gate** |
-| ADC(2)-x S2 \(\omega\) | 0.340446186583 Ha ≈ 9.264 eV | — | not gated |
-| ADC(2)-x S3 \(\omega\) | 0.418603691330 Ha ≈ 11.391 eV | — | not gated |
+| ADC(2)-x S1 | 3.318442493959 eV | 1e-4 eV | |
+| ADC(2)-x S2 | 9.264015851156 eV | 1e-4 eV | |
+| ADC(2)-x S3 | 11.390787879381 eV | 1e-4 eV | |
+| ADC(2)-x S4 | 11.417503340875 eV | 1e-4 eV | |
+| ADC(2)-x S5 | 13.043828058016 eV | 1e-4 eV | |
+| ADC(2)-x S6 | 13.256716917996 eV | 1e-4 eV | |
 
-Repro with `--nstates 3`. Strict ADC(2) S1 on the same geometry/basis is
+Use PySCF 2.15.1 with `--nstates 6` to check requests for one through six
+roots, including the competing fifth and sixth singlets.
+
+Strict ADC(2) S1 on the same geometry/basis is
 4.535 eV; the ≈−1.22 eV shift is the first-order doubles correction. The pin is
 the PySCF ADC(2)-x root, not an experimental band origin.
 

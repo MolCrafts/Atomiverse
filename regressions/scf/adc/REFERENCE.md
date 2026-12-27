@@ -2,14 +2,14 @@
 
 ## Neutral singlets from Python
 
-Reproduce [the three-root records](ee_adc2.jsonl) with PySCF 2.15.1
+Reproduce [the short and extended spectra](ee_adc2.jsonl) with PySCF 2.15.1
 and check them through the public API from the repository root.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-for method in adc2 adc2x; do
-    python tools/pyscf_oracle/pin_scf.py "$method" --geom h2co --basis sto-3g \
-        --cart --charge 0 --spin 0 --nstates 3 --conv-tol 1e-12
+for request in adc2:3 adc2x:3 adc2:4 adc2x:6; do
+    python tools/pyscf_oracle/pin_scf.py "${request%:*}" --geom h2co --basis sto-3g \
+        --cart --charge 0 --spin 0 --nstates "${request#*:}" --conv-tol 1e-12
 done
 python regressions/scf/adc/ee_adc2.py
 ```
@@ -20,19 +20,25 @@ PySCF uses `adc/radc.py:RADC.kernel` with `method_type="ee"` and
 RHF and ADC energy tolerances are 1e-12 Ha. The Davidson residual
 tolerance is 1e-5. The pin requires convergence for every requested root.
 
-| PySCF 2.15.1 | S1 (eV) | S2 (eV) | S3 (eV) |
-| --- | ---: | ---: | ---: |
-| ADC(2) | 4.535317180049 | 10.105182635465 | 13.825987748505 |
-| ADC(2)-x | 3.318442496746 | 9.264012679096 | 11.390786728764 |
+| PySCF 2.15.1 | S1 (eV) | S2 (eV) | S3 (eV) | S4 (eV) | S5 (eV) | S6 (eV) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ADC(2) | 4.535317180049 | 10.105182467933 | 13.464899171979 | 13.825987748505 | — | — |
+| ADC(2)-x | 3.318442493959 | 9.264015851156 | 11.390787879381 | 11.417503340875 | 13.043828058016 | 13.256716917996 |
 
 With `--nstates 1`, PySCF 2.15.1 gives 4.535317179759 and
-3.318442442020 eV respectively. The replay checks one and three roots
-against the three-root pins in returned order, with absolute error below
-1e-4 eV per root. It also checks the archived S1 and the archived S2/S3
-Hartree pins below. RHF and MP2 correlation must each be within 1e-6 Ha
+3.318442442020 eV respectively. Its three-root ADC(2) run skips S3
+and returns S4 instead. The first two JSON records retain the original
+three-root runs as diagnostics. The replay checks every shorter request
+and the full spectrum above in order, with absolute error below 1e-4 eV
+per root. RHF and MP2 correlation must each be within 1e-6 Ha
 of −112.353990369522 and −0.117214030417 Ha respectively.
 
 ### Multi-root Davidson restart
+
+Residuals cannot reach a symmetry sector absent from the initial guesses.
+Both variants seed the lowest singles diagonals up to half the Davidson
+space, reserving the rest for corrections. A small residual alone cannot
+certify the global ordering, so the replay uses larger PySCF searches.
 
 The three-root replay exercises a restart of the nonsymmetric solver.
 Right Ritz vectors need not be mutually orthogonal. For each retained
@@ -95,7 +101,7 @@ bash tools/setup_pyscf_env.sh   # once
 | \(E_{\mathrm{corr}}^{\mathrm{MP2}}\) | −0.117214030417 Ha | 1e-6 Ha (diagnostic) |
 | ADC(2) S1 \(\omega\) | 0.166669832218 Ha = **4.535317180049 eV** | **1e-4 eV** (product gate) |
 | ADC(2) S2 \(\omega\) | 0.371358612315 Ha ≈ 10.105 eV | (diagnostic) |
-| ADC(2) S3 \(\omega\) | 0.508095678166 Ha ≈ 13.826 eV | (diagnostic) |
+| ADC(2) third returned root (S4) | 0.508095678166 Ha ≈ 13.826 eV | (diagnostic) |
 
 CODATA \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\)
 (`units::kHartreeInEv`) — both sides of the eV gate use the same factor.
