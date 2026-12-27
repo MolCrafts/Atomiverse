@@ -115,8 +115,8 @@ enum class DftbBoundary {
 ///   those same bond terms, same sign and Voigt order as the MioSketch path
 ///   (`reg_dftb2-analytic-stress-threeob`). The 3ob path is a **molecular
 ///   cluster** sum (no lattice images), so its virial is the isolated-molecule
-///   virial and the cell enters only through Ω. Spin / nonzero charge are not
-///   supported on the ThreeOb path.
+///   virial and the cell enters only through Ω. Neutral and charged clusters
+///   require an even electron count and multiplicity one.
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`d3 = true`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)

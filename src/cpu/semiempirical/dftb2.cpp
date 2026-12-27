@@ -1581,9 +1581,9 @@ struct DFTB2::Workspace {
                          const std::vector<double>& z_b, int n_at, int n_ao,
                          int n_occ, double scc_tol, int max_scc,
                          double mix_beta, Runtime* host = nullptr);
-    double launch_3ob(const cpu::Frame& f, double scc_tol, int max_scc,
-                      double mix_beta, bool with_forces, bool with_stress,
-                      std::vector<double>& out_dq,
+    double launch_3ob(const cpu::Frame& f, int charge, double scc_tol,
+                      int max_scc, double mix_beta, bool with_forces,
+                      bool with_stress, std::vector<double>& out_dq,
                       std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, EnergyTerms& out_terms,
                       Runtime* host = nullptr);
@@ -2558,9 +2558,10 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
     return out;
 }
 
-double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
-                                    int max_scc, double mix_beta,
-                                    bool with_forces, bool with_stress,
+double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, int charge,
+                                    double scc_tol, int max_scc,
+                                    double mix_beta, bool with_forces,
+                                    bool with_stress,
                                     std::vector<double>& out_dq,
                                     std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations,
@@ -2581,7 +2582,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     std::vector<double> xb(static_cast<std::size_t>(n_at));
     std::vector<double> yb(static_cast<std::size_t>(n_at));
     std::vector<double> zb(static_cast<std::size_t>(n_at));
-    double n_elec = 0;
+    double n_elec = -static_cast<double>(charge);
     for (int a = 0; a < n_at; ++a) {
         Z[static_cast<std::size_t>(a)] = type[a];
         el[static_cast<std::size_t>(a)] = &element_3ob(type[a]);
@@ -2597,11 +2598,10 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     if (n_ao < 1)
         throw std::runtime_error("DFTB2(ThreeOb): no basis functions");
-    if (std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+    const int n_occ = resolve_occupancy(n_elec, 1).n_alpha;
+    if (n_occ > n_ao)
         throw std::runtime_error(
-            "DFTB2(ThreeOb): odd/non-integer valence electron count");
-    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+            "DFTB2(ThreeOb): too many electrons for basis");
 
     auto res = scc_3ob(el, ao0, Z, xb, yb, zb, n_at, n_ao, n_occ, scc_tol,
                        max_scc, mix_beta, host);
@@ -2975,12 +2975,13 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
                 "DFTB2(ThreeOb): multi-k not supported — the 3ob radial-table "
                 "path has no Bloch-phased H0(k)/S(k) builder (and no lattice "
                 "sum at all); use sk_set=MioSketch or k_mesh={1,1,1}");
-        if (multiplicity != 1 || charge != 0)
+        if (multiplicity != 1)
             throw std::runtime_error(
-                "DFTB2(ThreeOb): open-shell/charge not supported on this path");
-        energy_ = workspace_->launch_3ob(
-            f, scc_tol, max_scc, mix_beta, scc_forces, want_stress, last_dq_,
-            last_stress_, scc_residual_, scc_iterations_, terms, host);
+                "DFTB2(ThreeOb): open-shell not supported on this path");
+        energy_ = workspace_->launch_3ob(f, charge, scc_tol, max_scc, mix_beta,
+                                         scc_forces, want_stress, last_dq_,
+                                         last_stress_, scc_residual_,
+                                         scc_iterations_, terms, host);
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
         break;
     case DftbSkSet::MioSketch: {

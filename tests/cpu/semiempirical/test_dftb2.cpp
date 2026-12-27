@@ -441,3 +441,15 @@ TEST(DFTB2, RunRejectsMultiKCluster) {
     d.k_mesh = {1, 2, 1};
     EXPECT_THROW(d.run(f), std::runtime_error);
 }
+
+TEST(DFTB2, RunRejectsInvalidThreeObOccupations) {
+    auto f = qm::make_h2(0.74);
+    for (int charge : {1, 4, -4}) {
+        DFTB2 d{DftbSkSet::ThreeOb, charge};
+        d.boundary = DftbBoundary::cluster;
+        EXPECT_THROW(d.run(f), std::runtime_error);
+    }
+    DFTB2 triplet{DftbSkSet::ThreeOb, 0, 3};
+    triplet.boundary = DftbBoundary::cluster;
+    EXPECT_THROW(triplet.run(f), std::runtime_error);
+}

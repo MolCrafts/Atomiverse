@@ -598,7 +598,9 @@ void bind_semiempirical(nb::module_& m) {
              nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
              "or DftbSkSet.threeob), net molecular charge [e] and spin "
-             "multiplicity 2S+1. These three are fixed afterwards; the other "
+             "multiplicity 2S+1. For threeob use cluster boundaries and a "
+             "closed shell, including for ions. "
+             "These three are fixed afterwards; the other "
              "settings are writable members defaulting to boundary=lattice, "
              "Gamma point, forces on, stress off, scc_tol 1e-8.")
         .def_rw("boundary", &DFTB2::boundary,
