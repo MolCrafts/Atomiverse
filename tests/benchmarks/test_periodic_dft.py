@@ -121,6 +121,9 @@ def test_cp2k_uses_unstrained_energy_and_every_force_row():
 """
     version, data = cp2k_observables(output, system, stress_kind="Numerical")
     assert version == "2026.2"
+    restricted = system.model_copy(update={"spin": 0})
+    _, forces_only = cp2k_observables(output, restricted, stress_kind=None)
+    assert forces_only["forces_hartree_per_bohr"] == data["forces_hartree_per_bohr"]
     assert data["energy_hartree"] == -2
     assert data["forces_hartree_per_bohr"] == [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     xx, yy, zz = data["stress"]

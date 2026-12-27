@@ -359,7 +359,8 @@ def cp2k_observables(
         # Unstrained companion deck for the H3 UKS orbital pins.
         data = _observables(energy, forces, [], n, 0)
         del data["stress"]
-        data.update(cp2k_uks_levels(output))
+        if system.spin:
+            data.update(cp2k_uks_levels(output))
         return version, data
     stress_header = _required(
         rf"STRESS\|\s+{stress_kind} stress tensor \[bar\]", final, "CP2K stress"

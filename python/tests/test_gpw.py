@@ -63,6 +63,8 @@ def test_constructor(h):
         dict(max_iter=0),
         dict(diis_depth=-1),
         dict(eps_default=1),
+        dict(ngrids=0),
+        dict(rel_cutoff=np.nan),
     ):
         with pytest.raises(ValueError):
             GpwDft([h], 80, "PBE", **options)
@@ -368,3 +370,8 @@ def test_occupied_only_spectral_edges(h, spin):
     for result in (path, mesh):
         assert result.e_cbm_ha == result.e_vbm_ha
         assert result.gap_ha == 0
+
+
+def test_build_isolated_multigrid(h):
+    method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=2, rel_cutoff=60)
+    method.build(hydrogen())
