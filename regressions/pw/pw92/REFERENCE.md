@@ -34,3 +34,27 @@ ordered force within 10⁻⁴ Ha/Bohr and compression-positive stress
 The JSON lines contain the converted observables and SHA-256 provenance.
 Replacing PW92 with PZ81 on Al₂ changes the QE energy from −3.933245585
 to −3.93508309 Ha, well outside the energy gate.
+
+## Displaced silicon supercell
+
+From the repository root, with the Python extension installed and QE 7.6
+on PATH, run
+
+```sh
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 python -m benchmarks.compare.pw-pw92.compare
+```
+
+The [Si₃₂ deck](qe-inputs/si32-rks-pw92/input.in) uses a 2 × 2 × 1
+diamond cell at 5.43 Å with one atom displaced by 0.08 Å along x to give
+nonzero forces. Both programs read the same norm-conserving
+`tests/data/pw/Si_lda_nc.upf`. They use Γ only, 128 electrons, 96 bands,
+16 Ry wavefunctions, 64 Ry density, 80 × 80 × 40 smooth and dense meshes,
+0.02 Ry Fermi–Dirac smearing, mixing fraction 0.35 and at most 250 steps.
+
+Each of five pairs runs QE followed by public `PW(xc="PW92")` forces and
+stress. The script applies the gates above to both live QE output and
+[the archived QE 7.6 observables](qe-si32.jsonl). QE uses an estimated
+SCF energy error of 10⁻¹² Ry and initial diagonalization threshold 10⁻¹².
+PW uses an unmixed density L2 tolerance of 10⁻¹² and band residual target
+10⁻¹³ Ha. These residuals measure different quantities. Compare the
+reported iterations and errors alongside the wall times.

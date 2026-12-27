@@ -32,13 +32,20 @@ def catalogue(blyp=False):
 
 
 def bulk_silicon(size=16, xc="pbesol"):
-    """A separate throughput deck using the Si₂ gates and GTH asset."""
-    (base,) = (row for row in SPEC.rows if row.id == f"pw.si2-rks.{xc}")
-    path = (ROOT / base.model["oracle_input"]).with_name(f"si{size}.in")
+    """Use the functional's accuracy gates on a displaced diamond supercell."""
+    local = xc == "pw92"
+    source = "al2-rks-local" if local else "si2-rks"
+    (base,) = (row for row in SPEC.rows if row.id == f"pw.{source}.{xc}")
+    if local:
+        path = ROOT / f"regressions/pw/pw92/qe-inputs/si{size}-rks-pw92/input.in"
+    else:
+        path = (ROOT / base.model["oracle_input"]).with_name(f"si{size}.in")
     system, geometry = _fixture("pw", f"si{size}-rks", path, 0)
     model = dict(
         base.model, **geometry, expected_electrons=4 * size, extra_bands=size // 2
     )
+    if local:
+        model.update(extra_bands=size, max_iter=250)
     row = base.model_copy(
         update=dict(
             id=f"pw.{system.id}.{xc}",

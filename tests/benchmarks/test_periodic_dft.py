@@ -560,3 +560,17 @@ def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
                     output.replace("spin 2", "spin 1"), output.replace("-1.0", "-1.1", 1)):
         with pytest.raises(ScientificFailure):
             adapters.cp2k_h3_plus_u(invalid, "SZV-GTH-PADE")
+
+
+def test_pw92_silicon_uses_matching_nc_deck():
+    from benchmarks.periodic.pw_python import bulk_silicon, deck_settings
+
+    row, system = bulk_silicon(32, "pw92")
+    settings = deck_settings(row, system)
+    assert row.model["xc"] == "PW92"
+    assert row.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
+    assert system.atomic_numbers == [14] * 32
+    assert settings["bands"] == 96
+    assert settings["fft_grid"] == [80, 80, 40]
+    assert settings["ecutwfc"] == 16
+    assert settings["conv_thr"] == row.model["tol"] == 1e-12
