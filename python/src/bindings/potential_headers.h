@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/angle_sdk.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"

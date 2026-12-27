@@ -1287,6 +1287,17 @@ void bind_potentials(nb::module_& m) {
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
 
+    nb::class_<cpu::AngleSDK, cpu::Component>(
+        m, "AngleSDK",
+        "SDK bend K (energy/rad²), theta0 (rad) and 1-3 repulsion. "
+        "Map each unordered type pair to (LJ label, epsilon, sigma). "
+        "Any positive repscale enables full repulsion for all angle types.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      const cpu::AngleSDK::Coefficients&,
+                      const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("coeffs"),
+             nb::arg("repscale") = std::vector<double>{});
+
     nb::class_<cpu::AngleFourier, cpu::Component>(
         m, "AngleFourier",
         "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
