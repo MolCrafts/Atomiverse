@@ -8,6 +8,7 @@ with Atomiverse and molpy installed.
 ```sh
 python -B tools/lammps_oracle/pin_spring_self.py > regressions/md/spring-self/lammps.jsonl
 python -B benchmarks/compare/spring-self/replay.py
+python -B benchmarks/compare/spring-self/replay.py --cuda
 ```
 
 The [input deck](../../../tools/lammps_oracle/inputs/spring-self/in.spring-self)
@@ -27,7 +28,10 @@ gradient of `K d·d / 2` is `−K d`. Atomiverse stores origins by tag, resolves
 rows after permutations and accumulates the forces and energy in one linear
 pass over selected atoms. No spring virial is added.
 
-The replay sets only the initial and displaced inputs. It compares
+The replay permutes all input columns at displacement to check that origins
+follow tags across continued calls. The CUDA LJ plan keeps row order because
+its neighbor list rejects identity edits. The other CUDA cases exercise
+permutations without a neighbor list. The replay compares
 `spring` (fix scalar), `pe` (including the fix), positions and total forces
 in tag order to 1e-8 relative with exact zeros. Images must match exactly.
 A short skin triggers image updates on both crossings. The metal-unit mass
@@ -36,6 +40,13 @@ LAMMPS uses `ftm2v = 1 / 1.0364269e-4` and Atomiverse derives it from the
 elementary charge and Avogadro constant. Multiplying the input mass by
 `ftm2v_ATV / ftm2v_LAMMPS` preserves `ftm2v / mass`. Recreating the spring
 after the first step gives zero instead of the pinned 48.07873130665847 eV.
+
+CUDA captures origins and initial membership in parallel and radix-sorts
+tags once. Identity edits refresh the mapping by binary search. Ordinary
+steps use one thread per row with a cached origin index and a block sum
+for the energy, so work is linear in the atom count. The private sum is
+updated even on steps without a Frame energy request. The `--cuda` replay
+also checks against CPU at 1e-9 relative with exact zeros.
 
 ## Paired timing
 

@@ -108,11 +108,17 @@ class TestMDDriverBuild:
         sim.set_thermo(100)
         sim.build()
 
-    def test_set_thermo_rejects_custom_cpu_columns(self):
+    def test_set_thermo_rejects_unknown_cpu_columns(self):
         sim = MD(device="cpu")
-        with pytest.raises(ValueError, match="local CUDA"):
-            sim.set_thermo(1, keywords=["press"])
+        with pytest.raises(ValueError, match="unknown keyword 'invalid'"):
+            sim.set_thermo(1, keywords=["invalid"])
         assert sim.set_thermo(1, keywords=[]) is sim
+
+    def test_set_thermo_cpu_pressure(self, full_lj_md, argon_frame, capfd):
+        assert full_lj_md.set_thermo(1, keywords=["press"]) is full_lj_md
+        full_lj_md.run(argon_frame, 1)
+        out = capfd.readouterr()
+        assert "Press" in out.out + out.err
 
     def test_phase_escape_hatch(self):
         sim = MD(dt=0.001)

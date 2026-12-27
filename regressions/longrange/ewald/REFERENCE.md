@@ -11,8 +11,15 @@ with both packages available. All commands start at the repository root.
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python tools/lammps_oracle/pin_ewald.py > regressions/longrange/ewald/lammps-20250722.jsonl
 python regressions/longrange/ewald/replay.py
+# Optional cross-check with a double-precision CUDA build
+python regressions/longrange/ewald/replay.py --cuda
 python benchmarks/compare/nacl-ewald-lammps/single_point.py
 ```
+
+Each device starts from a fresh Frame. The JSON reports maximum relative
+errors for energy, tag-ordered forces and the six corrected virials. The
+optional CUDA comparison requires every component to agree with CPU within
+1e−9 relative and with LAMMPS within 1e−8 relative, with no absolute floor.
 
 The generator expands `tools/lammps_oracle/inputs/ewald/in.ewald`.
 Each JSON line contains the cell (vectors in columns), Cartesian sites in
@@ -69,3 +76,17 @@ one warm-up each followed by five alternating pairs. There is no iteration
 or convergence loop. Check energy and the final forces and virial outside
 the timers. The real-space cutoff is shared, so the checks establish
 agreement for this split, not convergence to an infinite real-space sum.
+
+## Reciprocal modes on CUDA
+
+For reciprocal vector G and cell column aᵢ, the integer index satisfies
+|mᵢ| = |G·aᵢ|/(2π) ≤ Gcut |aᵢ|/(2π). Test the sphere inside those bounds
+and keep the member of each ±G pair whose last nonzero index is positive.
+Since S(−G) is the complex conjugate of S(G), doubling the Gaussian weight
+accounts for both modes in energy, forces, virial and curvature. Self and
+background terms occur once even if the sphere contains no nonzero mode.
+
+For N atoms and M retained modes, a block reduces the complex structure
+factor for each mode. Blocks over atoms and disjoint mode subsets deposit
+partial forces through the atomic force codec. This costs O(NM) work and
+O(M) reciprocal storage without materializing the atom-by-mode matrix.

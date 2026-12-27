@@ -360,6 +360,47 @@ positive Lennard–Jones well depth if the sites coincide after minimum
 imaging. Both geometry checks report the zero-based QM and MM row numbers
 in a `std::invalid_argument` exception.
 
+## Relax a mechanically embedded molecule
+
+For a local, fixed-cell relaxation, pass the same coupling to `Minimize`.
+The unsigned `qm` mask selects the quantum atoms. The independent int32
+`fixed` mask holds atoms still. Here a helium site stays fixed while water
+relaxes in metal units (Å, eV, eV/Å and elementary charges).
+
+```python
+import atomiverse as av
+from atomiverse.minimizer import ForceConverged, LBFGS, Minimize
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for name, values in dict(x=[0., 0., 0., 4.], y=[0., .76, -.76, .2],
+                         z=[.12, -.47, -.47, .1], charge=[-.6, .3, .3, 0.]).items():
+    atoms.insert(name, np.array(values))
+atoms.insert("atomic_number", np.array([8, 1, 1, 2], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 2, 3], np.uint64))
+atoms.insert("qm", np.array([1, 1, 1, 0], np.uint64))
+atoms.insert("fixed", np.array([0, 0, 0, 1], np.int32))
+frame["atoms"] = atoms
+term = av.QmmmMechanical([av.LJTypeCoeff(1, 3, .001, 2.5)], 6.)
+term.set_engine(av.RHF("STO-3G", tol=1e-12))
+opt = Minimize(units="metal", convergence=ForceConverged())
+opt.set_optimizer(LBFGS())
+opt.set_evaluator(term)
+result = opt.run(frame, 100)
+print(result.stop_reason, frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Use `run(frame, 0)` to evaluate the starting geometry. A bond across the
+mask adds a hydrogen a fraction `term.link_scale` along the bond. Its force
+returns to the host and partner with weights one minus that fraction and
+the fraction itself. Add MM internal terms separately. Because the coupling
+provides no cell virial, `run` rejects cell optimizers, `PressureConverged`
+and `StressConverged` before evaluating forces. Use `ForceConverged` and a
+fixed cell. This calculation cannot be sent to an MPI launcher.
+
 ## Further reading
 
 - Barone & Cossi, *J. Phys. Chem. A* **102**, 1995 (1998).

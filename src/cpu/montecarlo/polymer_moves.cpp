@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <span>
@@ -14,6 +15,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
 namespace ATV::cpu::mc {
@@ -31,13 +33,19 @@ std::vector<Path> to_paths(const std::vector<std::array<TagInt, N>>& paths) {
     return result;
 }
 
-void validate_paths(const std::vector<Path>& paths, std::size_t minimum) {
+void validate_paths(const std::vector<Path>& paths, std::size_t length,
+                    bool exact = false) {
     if (paths.empty())
         throw std::invalid_argument(
             "Polymer move requires at least one tag path");
     for (const auto& path : paths) {
+        if (exact ? path.size() != length : path.size() < length)
+            throw std::invalid_argument(
+                std::string(exact ? "Polymer closure requires exactly "
+                                  : "Polymer move requires at least ")
+                + std::to_string(length) + " tags per path");
         const std::unordered_set<TagInt> unique(path.begin(), path.end());
-        if (path.size() < minimum || unique.size() != path.size())
+        if (unique.size() != path.size())
             throw std::invalid_argument(
                 "Polymer move requires distinct tags within each path");
     }
@@ -212,29 +220,31 @@ void write_displacement(
     }
 }
 
-struct Displacement {
-    Displacement(Frame& frame, Transaction& txn, const std::vector<int>& rows,
-                 const std::vector<Vec3>& original)
-        : frame(frame), rows(rows) {
-        txn.begin(Transaction::Verb::Displace, frame,
-                  static_cast<int>(rows.size()));
-        const auto image = frame.span(kAtom_image);
-        for (const int row : rows) {
-            txn.record_touch(frame, row);
-            points.push_back(original[row]);
-            images.push_back({image(row, 0), image(row, 1), image(row, 2)});
-        }
+void record_displacement(Frame& frame, Transaction& txn,
+                         std::span<const int> rows,
+                         std::span<const Vec3> original,
+                         std::vector<Vec3>& points,
+                         std::vector<std::array<ImageInt, 3>>& images) {
+    txn.begin(Transaction::Verb::Displace, frame,
+              static_cast<int>(rows.size()));
+    const auto image = frame.span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
     }
+}
 
-    void write(const std::vector<Vec3>& deltas) const {
-        write_displacement(frame, rows, deltas, points, images);
-    }
-
-    Frame& frame;
-    const std::vector<int>& rows;
+void displace(Frame& frame, Transaction& txn, std::span<const int> rows,
+              std::span<const Vec3> original, std::span<const Vec3> deltas) {
     std::vector<Vec3> points;
     std::vector<std::array<ImageInt, 3>> images;
-};
+    record_displacement(frame, txn, rows, original, points, images);
+    write_displacement(frame, rows, deltas, points, images);
+}
 
 std::vector<DefaultBinding> proposal_binding() {
     return {make_binding(sampling::Phase::propose, 0)};
@@ -359,7 +369,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx) {
         displacements.push_back(updated[row] - old_positions[row]);
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
+    displace(frame, txn, moving, topology.points, displacements);
     txn.log_proposal_ratio = 0;
 }
 
@@ -415,7 +425,7 @@ void ReptationMove::launch(const LaunchContext& ctx) {
         return;
     bonds.push_back(added);
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, chain, topology.points).write(bonds);
+    displace(frame, txn, chain, topology.points, bonds);
     txn.log_proposal_ratio = ratio;
 }
 
@@ -703,12 +713,12 @@ struct Closure {
           direction(tail_direction(original)), normal(tail_normal(original)),
           tangent(direction.cross(normal)) {}
 
-    Vec3 tail_direction(const std::vector<Vec3>& points) const {
+    Vec3 tail_direction(std::span<const Vec3> points) const {
         const auto i = points.size() - (parallel ? 3 : 2);
         return (points[i + 1] - points[i]).normalized();
     }
 
-    Vec3 tail_normal(const std::vector<Vec3>& points) const {
+    Vec3 tail_normal(std::span<const Vec3> points) const {
         const auto i = points.size() - 3;
         const Vec3 a = points[i + 1] - points[i];
         const Vec3 b = points[i + 2] - points[i + 1];
@@ -720,7 +730,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureVector<N> residual(const std::vector<Vec3>& points) const {
+    ClosureVector<N> residual(std::span<const Vec3> points) const {
         const Vec3 dr = tail_direction(points) - direction;
         if constexpr (N == 5) {
             const Vec3 dx = (points[points.size() - 2] - anchor) / scale;
@@ -732,7 +742,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureMatrix<N> derivatives(const std::vector<Vec3>& points) const {
+    ClosureMatrix<N> derivatives(std::span<const Vec3> points) const {
         ClosureMatrix<N> a{};
         const Vec3 dir = tail_direction(points);
         const std::size_t anchor_index = points.size() - 2;
@@ -757,7 +767,7 @@ struct Closure {
         return a;
     }
 
-    bool closed(const std::vector<Vec3>& points) const {
+    bool closed(std::span<const Vec3> points) const {
         constexpr double tolerance = 1e-10;
         if (!((tail_direction(points) - direction).norm() < tolerance))
             return false;
@@ -820,24 +830,123 @@ std::optional<double> reversible_closure(const std::vector<Vec3>& original,
     return *old_log_det - *new_log_det;
 }
 
+struct ClosureProposal {
+    double log_ratio;
+    int forward, reverse;
+};
+
+template <std::size_t N>
+std::optional<ClosureProposal>
+complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
+                 double angle, const Box& box, Random& rng) {
+    const Closure geometry(original, N == 3);
+    ClosureVector<N> zero{};
+    auto old = solve(geometry.derivatives<N>(original), zero);
+    if (!old || !std::isfinite(*old))
+        return std::nullopt;
+    std::array<Vec3, 8> scratch;
+    std::span<Vec3> trial(scratch.data(), original.size());
+    std::copy(original.begin(), original.end(), trial.begin());
+    int forward = 0;
+    double selected = 0;
+    for (bool reverse : {false, true}) {
+        const auto& source = reverse ? current : original;
+        const auto axis = (source[1] - source[0]).normalized();
+        trial[2] = source[1]
+                   + rotate(source[2] - source[1], axis, std::cos(angle),
+                            std::sin(reverse ? -angle : angle));
+        auto roots = internal::closure_roots(source, trial[2]);
+        if (!roots.resolved)
+            return std::nullopt;
+        std::array<double, 16> logs{};
+        int count = 0, matches = 0;
+        for (int k = 0; k < roots.count; ++k) {
+            std::copy_n(roots.points[k].begin(), 3, trial.begin() + 3);
+            if (!geometry.closed(trial))
+                return std::nullopt;
+            bool admissible = true;
+            for (std::size_t i = 1; i < trial.size(); ++i) {
+                for (std::size_t gap = 1; gap <= std::min<std::size_t>(2, i);
+                     ++gap) {
+                    auto d = trial[i] - trial[i - gap];
+                    if (!(std::abs(d.norm()
+                                   - (original[i] - original[i - gap]).norm())
+                          < 1e-9 * geometry.scale))
+                        return std::nullopt;
+                    if (gap == 1 && !same_image(box, d))
+                        admissible = false;
+                }
+            }
+            if (!admissible)
+                continue;
+            auto log = solve(geometry.derivatives<N>(trial), zero);
+            if (!log || !std::isfinite(*log))
+                return std::nullopt;
+            if (reverse) {
+                bool recovered = true;
+                for (std::size_t i = 2; i < 6; ++i)
+                    recovered &=
+                        (trial[i] - original[i]).norm() < 1e-8 * geometry.scale;
+                matches += recovered;
+            }
+            roots.points[count] = roots.points[k];
+            logs[count++] = *log;
+        }
+        if (!count)
+            return std::nullopt;
+        if (reverse) {
+            if (matches != 1)
+                return std::nullopt;
+            return ClosureProposal{*old - selected
+                                       + std::log(double(forward) / count),
+                                   forward, count};
+        }
+        // Give the root draw a reproducible Cartesian order independent of
+        // subdivision and of which circle parameter is at a seam.
+        std::array<int, 16> order{};
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.begin() + count, [&](int a, int b) {
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    auto x = std::round((roots.points[a][i][j] - original[1][j])
+                                        / geometry.scale * 1e8);
+                    auto y = std::round((roots.points[b][i][j] - original[1][j])
+                                        / geometry.scale * 1e8);
+                    if (x != y)
+                        return x < y;
+                }
+            return a < b;
+        });
+        int choice = order[pick(rng, count)];
+        current[2] = trial[2];
+        std::copy_n(roots.points[choice].begin(), 3, current.begin() + 3);
+        selected = logs[choice];
+        forward = count;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 PolymerClosureMove::PolymerClosureMove(std::vector<Path> paths,
-                                       double max_angle, bool parallel)
-    : paths_(std::move(paths)), max_angle_(max_angle), parallel_(parallel) {
-    validate_paths(paths_, parallel ? 6 : 8);
+                                       double max_angle, bool parallel,
+                                       bool all_roots)
+    : paths_(std::move(paths)), max_angle_(max_angle), parallel_(parallel),
+      all_roots_(all_roots) {
+    validate_paths(paths_, parallel ? 6 : 8, /*exact=*/true);
     if (!(max_angle > 0 && max_angle <= std::numbers::pi))
         throw std::invalid_argument(
             "Polymer closure requires an angle in (0, pi] radians");
 }
 
 ConRotMove::ConRotMove(const std::vector<std::array<TagInt, 8>>& paths,
-                       double max_angle)
-    : PolymerClosureMove(to_paths(paths), max_angle, false) {}
+                       double max_angle, bool all_roots)
+    : PolymerClosureMove(to_paths(paths), max_angle, false, all_roots) {}
 
 ParallelRotationMove::ParallelRotationMove(
-    const std::vector<std::array<TagInt, 6>>& paths, double max_angle)
-    : PolymerClosureMove(to_paths(paths), max_angle, true) {}
+    const std::vector<std::array<TagInt, 6>>& paths, double max_angle,
+    bool all_roots)
+    : PolymerClosureMove(to_paths(paths), max_angle, true, all_roots) {}
 
 std::string PolymerClosureMove::name() const {
     return parallel_ ? "parallel_rotation" : "conrot";
@@ -850,6 +959,9 @@ std::vector<DefaultBinding> PolymerClosureMove::default_bindings() const {
 void PolymerClosureMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
     require_mc(ctx);
     auto& rng = *ctx.runtime.mc.rng;
     auto& frame = ctx.frame;
@@ -887,12 +999,24 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
     const double angle =
         std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
     auto rotated = original;
-    const auto log_ratio =
-        parallel_ ? reversible_closure<3>(original, rotated, angle)
-                  : reversible_closure<5>(original, rotated, angle);
-    if (!log_ratio)
-        return;
+    ClosureProposal proposal{};
+    if (all_roots_) {
+        auto complete =
+            parallel_
+                ? complete_closure<3>(original, rotated, angle, frame.box, rng)
+                : complete_closure<5>(original, rotated, angle, frame.box, rng);
+        if (!complete)
+            return;
+        proposal = *complete;
+    } else {
+        const auto log_ratio =
+            parallel_ ? reversible_closure<3>(original, rotated, angle)
+                      : reversible_closure<5>(original, rotated, angle);
+        if (!log_ratio)
+            return;
 
+        proposal = {*log_ratio, 1, 1};
+    }
     std::vector<int> moving;
     std::vector<Vec3> displacements;
     const auto check_bond = [&](std::size_t i) {
@@ -918,8 +1042,11 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
         }
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
-    txn.log_proposal_ratio = *log_ratio;
+    displace(frame, txn, moving, topology.points, displacements);
+    txn.log_proposal_ratio = proposal.log_ratio;
+    forward_ = proposal.forward;
+    reverse_ = proposal.reverse;
+    ratio_ = proposal.log_ratio;
 }
 
 AtomIdentityExchangeMove::AtomIdentityExchangeMove(
@@ -1051,23 +1178,37 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
 }
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, false) {}
+                   double bias_beta, bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Free) {}
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta, bool fixed_endpoint)
+                   double bias_beta, bool move_branches, Endpoint endpoint)
     : paths_(std::move(paths)), trials_(trials), bond_sigma_(bond_sigma),
-      bias_beta_(bias_beta), fixed_endpoint_(fixed_endpoint) {
-    validate_paths(paths_, fixed_endpoint ? 3 : 2);
+      bias_beta_(bias_beta), fixed_endpoint_(endpoint == Endpoint::Fixed),
+      move_branches_(move_branches) {
+    validate_paths(paths_, fixed_endpoint_ ? 3 : 2);
     if (trials < 1 || !(bond_sigma > 0 && std::isfinite(bond_sigma))
         || !(bias_beta >= 0 && std::isfinite(bias_beta)))
         throw std::invalid_argument("CBMC requires trials >= 1, finite sigma > "
                                     "0 and finite bias_beta >= 0");
+    std::size_t stages = 0;
+    for (const auto& path : paths_)
+        stages = std::max(stages, path.size() - 1 - fixed_endpoint_);
+    offsets_.resize(stages + 1);
+    log_weights_.resize(trials_);
+    proposal_.forward.reserve(stages * trials_);
+    proposal_.reverse.reserve(stages * trials_);
+    proposal_.chosen.reserve(stages);
+    proposal_.log_forward.reserve(stages);
+    proposal_.log_reverse.reserve(stages);
 }
 
 ExtendedCBMCMove::ExtendedCBMCMove(std::vector<Path> paths, int trials,
-                                   double bond_sigma, double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, true) {}
+                                   double bond_sigma, double bias_beta,
+                                   bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Fixed) {}
 
 std::string CBMCMove::name() const {
     return fixed_endpoint_ ? "extended_cbmc" : "cbmc";
@@ -1077,9 +1218,22 @@ std::vector<DefaultBinding> CBMCMove::default_bindings() const {
     return proposal_binding();
 }
 
+void CBMCMove::build(const BuildContext& ctx) {
+    parent_.reserve(ctx.frame.capacity());
+    const auto rows =
+        move_branches_ ? ctx.frame.capacity() : offsets_.size() - 1;
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(ctx.frame, static_cast<int>(rows));
+    moving_.reserve(rows);
+    deltas_.reserve(rows);
+    original_.reserve(rows);
+    original_images_.reserve(rows);
+}
+
 void CBMCMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
+    complete_ = false;
     require_mc(ctx);
     const auto& evaluate = ctx.runtime.mc.evaluate_trial;
     if (!evaluate)
@@ -1091,25 +1245,48 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     const Topology topology(frame);
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
-    const std::vector<int> moving(path.begin() + 1, path.begin() + end);
-    // bonded_path already established every consecutive edge. Any extra
-    // edge within the selection is a duplicate or a chord. Off-path beads
-    // stay fixed and contribute only through the full trial energy.
+    // Mark every backbone row before exploring any tree. bonded_path
+    // guarantees the consecutive edges, so the degree also detects duplicates.
+    constexpr int backbone = -2, unseen = -1;
+    parent_.assign(frame.nlocal(), unseen);
+    for (int row : path)
+        parent_[row] = backbone;
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto& edges = topology.neighbors[path[i]];
         const auto degree =
             std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
-                const int neighbor = edge.first;
-                if ((i > 0 && neighbor == path[i - 1])
-                    || (i + 1 < path.size() && neighbor == path[i + 1]))
-                    return true;
-                return std::find(path.begin(), path.end(), neighbor)
-                       != path.end();
+                return parent_[edge.first] == backbone;
             });
         if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
                 "CBMC path must have exactly one bond between consecutive "
                 "tags and no other internal bonds");
+    }
+
+    // Each root and its descendants occupy one contiguous range. The
+    // output doubles as a traversal queue. A revisit means two routes
+    // to a bead, including an attachment to a fixed anchor.
+    moving_.clear();
+    for (std::size_t i = 1; i < end; ++i) {
+        moving_.push_back(path[i]);
+        if (move_branches_) {
+            for (auto k = offsets_[i - 1]; k < moving_.size(); ++k) {
+                const int row = moving_[k];
+                for (const auto& edge : topology.neighbors[row]) {
+                    const int next = edge.first;
+                    if (next == parent_[row]
+                        || (row == path[i] && parent_[next] == backbone))
+                        continue;
+                    if (parent_[next] != unseen)
+                        throw std::invalid_argument(
+                            "CBMC moving branches must be trees with a single "
+                            "path attachment");
+                    parent_[next] = row;
+                    moving_.push_back(next);
+                }
+            }
+        }
+        offsets_[i] = moving_.size();
     }
 
     std::vector<Vec3> old(path.size());
@@ -1119,11 +1296,14 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                  + mic(frame.box,
                        topology.points[path[i]] - topology.points[path[i - 1]]);
 
-    const Displacement displacement(frame, txn, moving, topology.points);
-    std::vector<Vec3> deltas(moving.size());
+    // Every candidate starts from the same wrapped coordinates and images.
+    record_displacement(frame, txn, moving_, topology.points, original_,
+                        original_images_);
+    deltas_.resize(moving_.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            deltas[j - 1] = points[j] - old[j];
+            std::fill(deltas_.begin() + offsets_[j - 1],
+                      deltas_.begin() + offsets_[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
         struct RestoreWindow {
@@ -1132,7 +1312,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             ~RestoreWindow() { frame.restore_resolution_window(saved); }
         } restore{frame, frame.resolution_window()};
         frame.begin_resolution_window(kResolveBudgetPerLaunch);
-        displacement.write(deltas);
+        write_displacement(frame, moving_, deltas_, original_,
+                           original_images_);
         frame.end_resolution_window("CBMC trial coordinates");
     };
 
@@ -1187,12 +1368,20 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     std::vector<Vec3> candidates(trials_);
     std::vector<double> forward(trials_);
     std::vector<double> reverse(trials_);
-    const auto normalize = [](std::vector<double>& weights, double shift) {
+    proposal_.forward.resize((end - 1) * trials_);
+    proposal_.reverse.resize((end - 1) * trials_);
+    proposal_.chosen.resize(end - 1);
+    proposal_.log_forward.resize(end - 1);
+    proposal_.log_reverse.resize(end - 1);
+    const auto normalize = [](std::vector<double>& weights, double shift,
+                              double* probabilities) {
         double total = 0;
         for (double& log_w : weights) {
             log_w = std::exp(log_w - shift);
             total += log_w;
         }
+        for (double w : weights)
+            *probabilities++ = w / total;
         return std::log(total);
     };
 
@@ -1219,8 +1408,10 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             reject();
             return;
         }
-        const auto log_weights = forward;
-        const double log_forward_sum = normalize(forward, maximum);
+        log_weights_ = forward;
+        const auto offset = (i - 1) * trials_;
+        const double log_forward_sum =
+            normalize(forward, maximum, proposal_.forward.data() + offset);
         const auto chosen = std::discrete_distribution<int>(forward.begin(),
                                                             forward.end())(rng);
         grown[i] = candidates[chosen];
@@ -1230,13 +1421,17 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                 weight(old, i, reverse_mean + gaussian_vector(rng, width));
         const double reverse_max =
             *std::max_element(reverse.begin(), reverse.end());
-        const double log_reverse_sum = normalize(reverse, reverse_max);
+        const double log_reverse_sum =
+            normalize(reverse, reverse_max, proposal_.reverse.data() + offset);
+        proposal_.chosen[i - 1] = chosen;
+        proposal_.log_forward[i - 1] = maximum + log_forward_sum;
+        proposal_.log_reverse[i - 1] = reverse_max + log_reverse_sum;
         const double log_reference_ratio =
             0.5
             * (((grown[i] - forward_mean) / width).norm_squared()
                - ((old[i] - reverse_mean) / width).norm_squared());
         log_ratio += log_reference_ratio + (old_weight - reverse_max)
-                     - (log_weights[chosen] - maximum) + log_forward_sum
+                     - (log_weights_[chosen] - maximum) + log_forward_sum
                      - log_reverse_sum;
     }
     if (!std::isfinite(log_ratio)) {
@@ -1245,6 +1440,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     }
     install(grown);
     txn.log_proposal_ratio = log_ratio;
+    proposal_.log_ratio = log_ratio;
+    complete_ = true;
 }
 
 } // namespace ATV::cpu::mc

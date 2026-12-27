@@ -107,8 +107,11 @@ struct ForceFault {
     static constexpr unsigned kFeneExpandInvalid =
         2048u; ///< Invalid type or geometry.
     static constexpr unsigned kFeneExpandStretch =
-        4096u;                                       ///< |r - delta| >= 2 R0.
-    static constexpr unsigned kMorseInvalid = 8192u; ///< Invalid Morse bond.
+        4096u; ///< |r - delta| >= 2 R0.
+    /// Fourier bending requires two nonzero minimum-image legs.
+    static constexpr unsigned kFourierAngle = 8192u;
+    /// Invalid Morse bond type, endpoint or geometry.
+    static constexpr unsigned kMorseInvalid = 16384u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

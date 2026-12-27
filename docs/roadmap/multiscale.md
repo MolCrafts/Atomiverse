@@ -46,7 +46,7 @@ link cuts derived from mask × bonds.
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
-| QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |
+| QM/MM geometry opt | ✓ | ○ | Mechanical RHF with Minimize and independent PySCF and OpenMM gradients [evidence](../../regressions/multiscale/qmmm_opt) |
 | 3-layer ONIOM / periodic / PME QM/MM | ○ | ○ | Periodic and PME coupling remain open. See Three-layer mechanical ONIOM for the nonperiodic case. |
 | Excited-state QM/MM | ○ | ○ | |
 

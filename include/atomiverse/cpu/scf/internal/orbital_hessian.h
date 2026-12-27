@@ -30,6 +30,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
+#include "atomiverse/cpu/scf/internal/transition_space.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
 namespace ATV {
@@ -86,6 +87,10 @@ class OrbitalHessian {
     /// @brief Number of occupied spatial orbitals (f_i = 1 columns).
     /// @return n_occ (dimensionless count).
     int n_occ() const { return no_; }
+    /// Occupied energies [Hartree] in rotation-index order.
+    const RealVector& occupied_energies() const { return eps_occ_; }
+    /// Virtual energies [Hartree] in rotation-index order.
+    const RealVector& virtual_energies() const { return eps_virt_; }
     /// @brief Number of virtual spatial orbitals (f_a = 0 columns).
     /// @return n_virt (dimensionless count).
     int n_virt() const { return nv_; }
@@ -128,14 +133,18 @@ class OrbitalHessian {
     /// @brief Explicit dense (A + B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
-    /// @return Symmetric n_ov × n_ov matrix [Hartree].
-    RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0) const;
+    /// @param pairs Ordered rotation subset. Empty uses all rotations.
+    /// @return Symmetric matrix on the retained rotations [Hartree].
+    RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0,
+                          std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense (A − B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
-    /// @return Symmetric n_ov × n_ov matrix [Hartree].
-    RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0) const;
+    /// @param pairs Ordered rotation subset. Empty uses all rotations.
+    /// @return Symmetric matrix on the retained rotations [Hartree].
+    RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0,
+                           std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense Casida **A** matrix with global-hybrid exact-
     ///        exchange fraction `alpha_hf` (dimensionless in [0, 1]).

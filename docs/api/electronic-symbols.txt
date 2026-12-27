@@ -23,6 +23,7 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::pw::PWResult
 ::: ATV::cpu::NuclearSiteEngine
 ::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
@@ -134,6 +135,7 @@
 ::: ATV::electronic::ExchangeEnhancement
 ::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional
+::: ATV::kAtomPwSpecies
 ::: ATV::pw::D2
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping

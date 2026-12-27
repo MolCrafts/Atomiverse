@@ -53,6 +53,30 @@ TEST(Mp2Pack, RiMp2EnergyRejectsInvalidActiveDenominators) {
     }
 }
 
+TEST(Mp2Pack, Romp2EnergyUsesSpinFockDiagonalsWithPackedIntegrals) {
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 3;
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    for (int p : {0, 2})
+        for (int q : {0, 2})
+            ints.ERI(p, 2 - p, q, 2 - q) = 3;
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    ints.ERI = {};
+
+    RealMatrix c = xt::eye<double>(3);
+    SlaterDeterminant det(c, {0, 0, 0}, {1, 1, 0}, 2, c, {0, 0, 0}, {1, 0, 0},
+                          1);
+    RealMatrix fa = {{-2, 0, 0}, {0, -1, 0}, {0, 0, 1}};
+    RealMatrix fb = {{-3, 0, 0}, {0, 1, 0}, {0, 0, 3}};
+    const auto result =
+        romp2_energy(ints.view(), det, fa, fb, -10, 1, 1, &cache);
+    // Only (02|02) contributes, with denominator -2 -3 -1 -3.
+    EXPECT_DOUBLE_EQ(result.e_corr_os, -1);
+    EXPECT_DOUBLE_EQ(result.e_corr_ss, 0);
+    EXPECT_DOUBLE_EQ(result.e_tot, -11);
+}
+
 TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange) {
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({4, 4, 4, 4});

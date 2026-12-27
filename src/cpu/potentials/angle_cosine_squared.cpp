@@ -4,6 +4,7 @@
 /// src/angle.cpp (ev_tally), c7ae612a9497437412cb787b78769570f48653dd.
 /// Copyright (2003) Sandia Corporation. GNU General Public License.
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/core/internal/angle_cosine_squared.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
@@ -20,16 +21,10 @@ namespace cpu {
 
 AngleCosineSquared::AngleCosineSquared(std::vector<double> K,
                                        std::vector<double> theta0)
-    : K_(std::move(K)), cos0_(std::move(theta0)) {
-    if (K_.empty() || K_.size() != cos0_.size())
-        throw std::invalid_argument(
-            "AngleCosineSquared: K and theta0 must have equal nonzero length");
-    for (size_t i = 0; i < K_.size(); ++i) {
-        if (!std::isfinite(K_[i]) || !std::isfinite(cos0_[i]))
-            throw std::invalid_argument(
-                "AngleCosineSquared: coefficients must be finite");
-        cos0_[i] = std::cos(cos0_[i]);
-    }
+    : K_(std::move(K)), theta0_(std::move(theta0)), cos0_(theta0_) {
+    ATV::internal::validate_angle_cosine_squared(K_, theta0_);
+    for (auto& value : cos0_)
+        value = std::cos(value);
 }
 
 void AngleCosineSquared::build(const BuildContext& ctx) {

@@ -117,7 +117,7 @@ atoms.insert("z", np.array([1.1, 2.1]))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
-pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE")
+pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
 pw.fft_grid = [48] * 3
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
 pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
@@ -128,6 +128,12 @@ stress = pw.stress(frame)
 print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
 print(forces, stress)
 ```
+
+Here the 12 Ry orbital basis stays fixed while the density cutoff rises
+from the default 48 Ry to 72 Ry. To check density convergence, vary
+`ecutrho_ry` and compare the forces and stress. An explicit `fft_grid`
+must fit the new density sphere on every axis. Omit the grid assignment
+to let PW size the mesh and pad the XC quadrature automatically.
 
 The first line gives the free energy and its −TS contribution in Hartree.
 Keep the same method and geometry for both derivatives to reuse the SCF
@@ -401,7 +407,7 @@ solver.build(frame);
 const cpu::pw::PWResult& r = solver.run(frame);
 ```
 
-The constructor takes a list of NC providers and selects one per element by atomic number.
+By default PW selects a unique NC provider for each atomic number.
 For a file-free silicon calculation, put
 `std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")`
 in that list.
@@ -410,6 +416,46 @@ immutable radial tables plus the batched local value/derivative operation.
 PW owns all transforms, force contractions and electronic iteration. The
 [independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md)
 demonstrates that extension without a new Driver or a copied solver.
+
+### Two providers for the same element
+
+Set `atoms.pw_species` to a `uint64` column of zero-based indices into
+`potentials`. Each selected provider must match the row's `atomic_number`.
+Its valence determines the ionic charge and contribution to the electron
+count. Keep the slots with their rows when sorting atoms. If you reorder
+providers, remap the slots too. The force-field `type_id` has no effect.
+
+Run this example from the repository root with the two silicon UPFs in
+the projector case:
+
+```python
+from pathlib import Path
+import molpy
+import numpy as np
+from atomiverse.pw import PW, UpfPseudopotential
+
+root = Path("regressions/pw/nc-f-projectors")
+providers = [UpfPseudopotential(str(root / name))
+             for name in ("Si-f.upf", "Si-no-f.upf")]
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+a = 5.43
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    ((np.ones((3, 3)) - np.eye(3)) * a / 2).tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0., a / 4 + (0.08 if axis == "x" else 0.)]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("pw_species", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+pw = PW(potentials=providers, ecut_ry=26, k_mesh=1, xc="PBE")
+print(pw.run(frame).energy_ha)
+```
+
+In C++, include `atomiverse/core/pw_species.h` and insert the dynamic
+integer field `ATV::kAtomPwSpecies` before filling its span. An absent
+column requests lookup by atomic number. An all-zero column selects the
+first provider for every atom.
 
 ## Self-consistent TS dispersion
 

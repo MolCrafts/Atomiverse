@@ -75,6 +75,8 @@ TEST(BondMorse, LaunchRejectsOutOfRangeTypesAcrossBlocks) {
         } catch (const std::runtime_error& e) {
             EXPECT_NE(std::string(e.what()).find("BondMorse"),
                       std::string::npos);
+            EXPECT_EQ(std::string(e.what()).find("AngleFourier"),
+                      std::string::npos);
         }
         bond.destroy({in.context, in.frame});
     }
