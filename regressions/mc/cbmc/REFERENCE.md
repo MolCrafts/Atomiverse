@@ -131,3 +131,59 @@ proposal generation and the decision.
 {"version": "8.6.1.dev-b399af4", "platform": "Reference", "case": "bridge", "stage": 2, "direction": "R", "candidate": 0, "shifted": false, "units": "kJ/mol", "bonded": 1.7256332301709633e-30, "lj": -0.0016137495008782287}
 {"version": "8.6.1.dev-b399af4", "platform": "Reference", "case": "bridge", "stage": 2, "direction": "R", "candidate": 1, "shifted": false, "units": "kJ/mol", "bonded": 0.5681614738413558, "lj": -0.014060716473747733}
 ```
+
+## Moving trees on the same random tape
+
+Run from the repository root with the matching Python extension. Only
+the replay imports Atomiverse. The archived output is `moving-tree.jsonl`.
+
+```sh
+c=regressions/mc/cbmc
+python3 -B "$c/moving_tree_pin.py" --input tools/openmm_oracle/inputs/cbmc.json > moving-tree.jsonl
+python3 -B "$c/moving_tree_replay.py" moving-tree.jsonl
+```
+
+The finite-pool reference uses the seed-191 coordinates above and
+60-digit decimal arithmetic. It specifies each conformation directly.
+For trial roots $a$ (42) and $b$ (18), tags 12 and 77 sit at $a$ plus
+0.6 and 1.2 along y. Tag 94 sits at $b$ minus 0.6 along y. Tag 25 stays
+at the bridge endpoint or sits at $b$ plus 0.6 along x for terminal
+growth. Wrap each coordinate into the box of length 12. With periodic
+minimum-image distances the unshifted energy is
+
+$$
+U=\sum_{ij\in B} K(r_{ij}-r_0)^2+
+4\epsilon\sum_{i<j,\ r_{ij}<r_c}
+[(\sigma/r_{ij})^{12}-(\sigma/r_{ij})^6].
+$$
+
+The pair sum includes bonded sites. The original terminal deck has
+$\Delta U=0.1583788435924641$ and $\log(q_R/q_F)=-2.204433179238832$.
+Even at infinite temperature it rejects at the taped draw 0.24512937106100677.
+A second terminal deck changes only the harmonic rest length to zero,
+giving a downhill proposal. It accepts at reduced temperature 0.01 and
+rejects at 10. The bridge accepts at 10 and rejects at 0.01. Both selection
+uniforms still select candidate zero for every deck.
+
+For each descendant $d$ of root $i$ install $x_d+(y_i-x_i)$ from the
+original snapshot. Root and relative coordinates have unit Jacobian and
+the opposite translation restores the old tree. Thus the paired-pool
+derivation above applies unchanged. For each direction the conditional
+density is the product of the Gaussian densities times the selected pool
+probabilities. The auxiliary draws and uniform path factors cancel.
+The product of forward over reverse Rosenbluth sums is a separate diagnostic.
+The acceptance probability is $\min(1,(q_R/q_F)\exp(-\Delta U/T))$.
+Exchanging directions negates the unclipped log ratio.
+
+The mover marks the backbone, then traverses each moving tree once, storing
+its rows contiguously. This takes linear time in sites and bonds. Each
+installation takes linear time in touched sites plus the full energy
+evaluation. The pin instead enumerates all seven-site pairs directly.
+
+The replay checks each energy within 1e-8 relative, pool probabilities,
+log sums, Rosenbluth and Gaussian log-density diagnostics, log proposal
+ratio and acceptance probabilities within 1e-10 absolute. Accepted
+coordinates must agree within 1e-13 absolute. Rejected coordinates and
+acceptance counts must match exactly. Freezing descendants must change
+forward probabilities and dropping reverse selection must change the log
+ratio by more than 1e-10.
