@@ -206,6 +206,7 @@ __global__ void start_jacobi(BlockJacobi b, int n, const double* c,
         return;
     if (!i && !j) {
         *b.round = 0;
+        *b.order = 0;
         *b.more = 0;
         cudaGraphSetConditional(loop, 1);
     }
@@ -216,6 +217,63 @@ __global__ void start_jacobi(BlockJacobi b, int n, const double* c,
         atomicExch(&metrics->eigen_info, 1);
     b.a[k] = isfinite(value) ? value : 0.;
     b.vectors[k] = i < n && j < n ? c[i + n * j] : double(i == j);
+}
+
+// Near a gapped solution only the occupied projector is needed. Use the
+// pairing buffers for [I -T^t; T I] and its image under A = C^t F C.
+// Leave A and the old basis intact until the residual passes.
+__global__ void seed_rotation(BlockJacobi b, int n, int occ) {
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage temp;
+    int j = blockIdx.x;
+    double radius = 0.;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        double a = b.a[i + j * b.size];
+        if (i != j)
+            radius += fabs(a);
+        double gap = b.a[j * (b.size + 1)] - b.a[i * (b.size + 1)];
+        b.packed[i + j * n] = (i < occ) != (j < occ) && fabs(gap) >= 1.
+                                  ? a / gap
+                                  : double(i == j);
+    }
+    radius = Reduce(temp).Sum(radius);
+    if (!threadIdx.x) {
+        // Separated Gershgorin intervals certify the occupied cluster.
+        double mid =
+            .5 * (b.a[(occ - 1) * (b.size + 1)] + b.a[occ * (b.size + 1)]);
+        double d = b.a[j * (b.size + 1)] - mid;
+        if (!(radius <= 1.e-4 && (j < occ ? -d : d) >= .5))
+            atomicExch(b.order, 1);
+    }
+}
+
+// For Y = A [I; T], solve Y_v - T Y_o = 0 by diagonal preconditioning.
+__global__ void refine_rotation(BlockJacobi b, int n, int occ, bool check) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x + occ, j = blockIdx.y;
+    if (i >= n || (!check && *b.order))
+        return;
+    double r = b.product[i + j * n];
+    if (check) {
+        if (!(fabs(r) <= 1.e-15))
+            atomicExch(b.order, 1);
+        return;
+    }
+    double t = b.packed[i + j * n]
+               + r / (b.a[j * (b.size + 1)] - b.a[i * (b.size + 1)]);
+    b.packed[i + j * n] = t;
+    b.packed[j + i * n] = -t;
+}
+
+__global__ void accept_rotation(BlockJacobi b, int n, const NddoMetrics* m,
+                                cudaGraphConditionalHandle loop) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    if (i >= n || *b.order || m->eigen_info)
+        return;
+    b.vectors[i + j * b.size] = b.product[i + j * n];
+    if (!i && !j) {
+        *b.round = -1;
+        cudaGraphSetConditional(loop, 0);
+    }
 }
 
 __global__ void pack_pairs(BlockJacobi b) {
@@ -270,6 +328,14 @@ __global__ void rank_levels(BlockJacobi b, double* values, int n,
     __shared__ typename Reduce::TempStorage temp;
     int j = blockIdx.x;
     double level = b.a[std::size_t(j) * (b.size + 1)];
+    if (*b.round < 0) {
+        // The response uses Rayleigh diagonals, as in CPU pseudo-diagonalization.
+        if (!threadIdx.x && j < n) {
+            values[j] = level;
+            b.order[j] = j;
+        }
+        return;
+    }
     int rank = 0;
     for (int i = threadIdx.x; i < b.size; i += blockDim.x) {
         double x = b.a[std::size_t(i) * (b.size + 1)];
@@ -364,11 +430,31 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n,
                            b.product, n, &zero, b.packed, n));
     start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, c, metrics, inner);
+    if (occupied > 0 && occupied < n) {
+        seed_rotation<<<n, kDefaultBlock, 0, stream>>>(b, n, occupied);
+        const int nv = n - occupied;
+        const double minus = -1;
+        for (int pass = 0; pass < 3; ++pass) {
+            check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, occupied,
+                                   n, &one, b.a, b.size, b.packed, n, &zero,
+                                   b.product, n));
+            check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, nv, occupied,
+                                   occupied, &minus, b.packed + occupied, n,
+                                   b.product, n, &one, b.product + occupied,
+                                   n));
+            refine_rotation<<<dim3(grid_size(nv), occupied), kDefaultBlock, 0,
+                              stream>>>(b, n, occupied, pass == 2);
+        }
+        check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, c,
+                               n, b.packed, n, &zero, b.product, n));
+        accept_rotation<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
+            b, n, metrics, inner);
+    }
     const cudaGraphNode_t* tails = nullptr;
     std::size_t count = 0;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
                                             &tails, nullptr, &count));
-    // start_jacobi is the single stream tail. Save it before ending capture.
+    // The device verdict is the single stream tail. Save it before ending capture.
     if (count != 1)
         throw std::logic_error("Unexpected Jacobi capture dependencies");
     const auto dependency = tails[0];

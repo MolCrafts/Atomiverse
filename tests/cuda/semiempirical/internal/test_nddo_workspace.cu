@@ -174,6 +174,7 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
         SCOPED_TRACE(n);
         sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
         work.n = n;
+        work.occupied = n / 2;
         ASSERT_EQ(cudaMalloc(&work.matrices, 2 * n * n * sizeof(double)),
                   cudaSuccess);
         work.f = work.matrices;
@@ -262,6 +263,33 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
             EXPECT_LT(orthogonal, 1.e-12);
             EXPECT_LT(residual, 1.e-11);
         }
+
+        // A weak occupied-virtual coupling has a known projector even
+        // though rotations within either degenerate space are arbitrary.
+        std::fill(a.begin(), a.end(), 0.);
+        std::fill(vectors.begin(), vectors.end(), 0.);
+        for (int i = 0; i < n; ++i) {
+            vectors[i * n + i] = 1.;
+            a[i * n + i] = i < work.occupied ? -1. : 1.;
+        }
+        constexpr double coupling = 8.e-5;
+        a[n - 1] = coupling;
+        ASSERT_EQ(cudaMemcpyAsync(work.c, vectors.data(), bytes,
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes,
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        double projector = 0.;
+        for (int j = 0; j < work.occupied; ++j)
+            projector += vectors[j * n] * vectors[j * n + n - 1];
+        EXPECT_NEAR(projector, -.5 * coupling / std::hypot(1., coupling),
+                    1.e-15);
 
         a[0] = std::numeric_limits<double>::quiet_NaN();
         ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,

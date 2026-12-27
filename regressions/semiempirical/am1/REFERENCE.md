@@ -412,6 +412,19 @@ polar step V ← V (3I − Vᵀ V) / 2 removes first-order orthogonality error.
 This yields the same occupied-space projector with O(n³) work per sweep
 and O(n²) workspace.
 
+For a nearly diagonal A, use the occupied-space idea of
+`NDDODiagonalizer::pseudo_diagonalize_packed`. Require each off-diagonal
+row sum ≤ 1e-4 eV and each diagonal at least 0.5 eV on its assigned
+side of the frontier midpoint. The Gershgorin intervals then separate
+the occupied and virtual clusters. Start T_ai = A_ai / (A_ii − A_aa).
+For Y = A [I; T], twice add (Y_v − T Y_o)_ai / (A_ii − A_aa) to T_ai.
+Accept only if the recomputed maximum absolute residual is ≤ 1e-15 eV.
+The columns [I; T] then span the lower invariant subspace. Apply the
+rotation [I, −Tᵀ; T, I] followed by the same polar step (orthogonality
+error fourth order in T). The force response uses the diagonal estimates
+as preconditioners. These O(n³) products reuse the pairing buffers.
+On rejection the device runs full Jacobi on the untouched A and V.
+
 For the block Jacobi path, use six-vector Pulay extrapolation as in
 `NDDOSolver::extrapolate_fock_`. Form the residual R = FP − (FP)ᵀ for
 each physical projector and minimize ‖Σ cᵢ Rᵢ‖² subject to Σ cᵢ = 1.
