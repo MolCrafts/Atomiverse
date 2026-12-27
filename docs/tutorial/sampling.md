@@ -34,6 +34,61 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Restrain a coordinate with a harmonic window
+
+Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order
+that defines the coordinate. Each selected tag must occur exactly once
+among locally owned atoms. Use a single rank. Reordering rows preserves
+the selection.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 4, 81, 39], dtype=np.int32))
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("atomic_number", np.full(4, 6, dtype=np.uint64))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("x", np.array([2., 2., 3., 3.]))
+atoms.insert("y", np.array([3., 2., 2., 2.]))
+atoms.insert("z", np.array([2., 2., 2., 3.]))
+frame["atoms"] = atoms
+
+cv = av.DihedralCV(17, 4, 81, 39)
+window = av.HarmonicBias(cv, k=2.5, center=0.0)
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+```
+
+Use `av.DistanceCV(17, 4)` for a distance or `av.AngleCV(17, 4, 81)`
+for the angle at tag 4. Each bond uses the minimum image. Zero lengths
+and undefined torsion planes raise errors. Collinearity is judged from the
+stored coordinates and their lattice translations. Exactly collinear bonds give
+an angle of 0 or π and zero gradient. A small bend defines a plane and
+can produce a finite restoring force even very close to π. A planar
+torsion with two defined planes is valid.
+
+The window adds $k(ξ-ξ_0)^2/2$ to the energy. Use a positive `k` in run
+energy per squared coordinate unit. In metal units the coordinate and
+`center` use Å for distance or radians for angles and torsions. The signed
+torsion lies in (−π, π]. Exactly planar trans gives +π even when the
+plane is tilted or a bond crosses a periodic boundary. Coplanarity is
+judged from the stored coordinates and their lattice translations. A
+small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
+center is direct, so opposite sides of the cut can be nearly 2π apart.
+
+Each window copies its CV. Register multiple windows with repeated
+`set_evaluator` calls to add their energies, forces and virials. For dynamics
+use `md.set_evaluator(window)` on an `av.MD` driver with an integrator.
+After a run, `last_cv()` and `last_bias_energy()` describe the last
+evaluation of that window. The Frame reports the combined results.
+
 ## Continuing a canonical chain
 
 Use zero trials to score the initial state. The first call reads the Frame.
@@ -278,11 +333,78 @@ mc.run(frame, 1)
 assert list(frame["atoms"]["x"]) == [5., 4., 2.]
 ```
 
+## Measure bidirectional work
+
+Prepare two fixed Hamiltonians and supply equilibrium samples drawn separately
+at the same temperature. Pair each snapshot ID with a molpy Frame.
+This example uses two illustrative dimer configurations in real units.
+For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
+support the selected device. The CUDA Python build requires MD, minimization
+or semiempirical support to expose Evaluate. The harmonic example below
+requires `ATV_BUILD_MD=ON` for CUDA. When both endpoints contain only
+`BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
+the bond tables for the iterator and computes both energies together.
+Keep atom order, bond types and connectivity fixed across both sample sets.
+Coordinates and the periodic cell may change between snapshots. Harmonic
+endpoints use the shortest Cartesian bond image even in a skew cell.
+Each term needs matching K and rest-length tables covering every raw bond type.
+At zero distance the energy is K times the squared rest length and the
+force is zero. Other evaluators run on separate copies of the snapshot. Each endpoint must
+compute potential energy. The iterator ignores any energy stored on the
+input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondHarmonic, Evaluate
+from atomiverse.sampling import bidirectional_work
+from atomiverse.units import annotate
+
+frame = molpy.Frame()
+annotate(frame, "real")
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 4.0]))
+for key in ("y", "z", "mass"):
+    atoms.insert(key, np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+other = frame.copy()
+other["atoms"]["x"][1] = 3.25
+samples_a = [(0, frame)]
+samples_b = [(0, other)]
+device = "cpu"
+
+a = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
+b = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
+
+for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
+    print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
+```
+
+Use the same device, unit style, atom order, identities and bonded tables
+throughout. Declare the unit style on every Frame with `annotate`. Supply tags
+to distinguish otherwise identical atoms. Use a unique integer or nonempty
+string ID per source. The optional `endpoint_a` and `endpoint_b` labels
+default to `"A"` and `"B"`. The record retains `step` and `trajectory_id`
+from Frame metadata. Each evaluation writes to a separate copy.
+
+Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
+from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
+Pass the two work series and their actual counts to an external BAR estimator.
+
 ## Estimate an excess chemical potential from snapshots
 
 `Widom.sample(frame)` tries uniform ghost insertions without changing the host.
-Use a complete single-species snapshot with float64 coordinates and a fully
-periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+Nonfinite coordinates raise `ValueError` without changing the totals or advancing
+the random sequence. Use a complete single-species snapshot with finite float64
+coordinates and a fully periodic, zero-origin orthorhombic box.
+Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
 
 ```python
@@ -299,10 +421,18 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
 w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=av.WidomPotential.hard_sphere)
+             seed=20260723, potential=av.WidomPotential.hard_sphere,
+             device="cpu")
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
 ```
+
+Omit `device` for the CPU default. To run the same snapshot on a GPU with
+a CUDA build, replace `device="cpu"` with `device="cuda"`. The selector
+applies only to standalone sampling. Each call to `w.sample(frame)` transfers
+the coordinates, updates `w.n_insertions`, `w.boltzmann_avg` and `w.mu_ex`
+in place, and returns `None`. Both devices draw the same uniform sites from
+MT19937-64 in x, y, z order for a given seed and box.
 
 Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
 Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
@@ -385,6 +515,8 @@ Use `SoftCorePerturbation` to measure the instantaneous change in energy
 when a soft-core pair interaction changes from coupling A to B. The local
 driver builds one neighbor list for both couplings at the same coordinates.
 It clears the energy, forces and stress from A before evaluating B.
+Pass `device="cuda"` to `SoftCorePerturbation` to keep both evaluations on
+the GPU until retrieval. Omitting the keyword selects `"cpu"`.
 This example uses metal units, so distances are in Å and all five returned
 values are in eV. The coupling is dimensionless.
 
@@ -415,7 +547,7 @@ print(result.derivative_a, result.derivative_b)
 
 Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
 are dU/dλ at A and B. The immutable result survives later calls. The pair
-coupling, Frame energy and forces remain at B. Reuse the window for later
+coupling, Frame energy, forces and stress remain at B. Reuse the window for later
 snapshots or reversed endpoints. Its pair cannot be mounted on another
 driver while the window owns it. Choose a neighbor cutoff covering the pair
 cutoff. A small skin suffices because the coordinates stay fixed.

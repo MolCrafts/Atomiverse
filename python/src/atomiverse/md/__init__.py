@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
@@ -84,6 +84,8 @@ _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
 _CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
     "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
 )
+
+_ELECTRODE_TYPES = _device_types("ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
 
 # Escape-hatch phase builder dispatch
 _PHASE_DISPATCH: dict[type, str] = {
@@ -472,6 +474,7 @@ class MD:
         type is the value the Frame stores — a molpy ``type_id`` as is, the
         same index the bonded tables use) run on both devices. ``FixLincs``
         (the same rules, solved by the LINCS matrix expansion) is CPU only.
+        ``FixSettle`` copies rigid water tag triples for local CPU runs.
         ``ConfigurationalTemperature`` (borrowed, built for this driver's
         device with ``ConfigurationalTemperature(every, device=...)``)
         evaluates the first-order configurational temperature; after ``run``
@@ -483,15 +486,25 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        Virtual sites and walls require a local CPU driver.
+
+        ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
+        an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
-        each step and publishes ``frame.meta["potential_drop"]``. Read
+        each step on either local device and publishes the last edge drop
+        in ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
-        These components require a local CPU driver.
+        ``SpeciesDensityProfile(species_types, n_bins, z_min, z_max)`` bins
+        ``atoms.type_id`` in the half-open window at step end. Read
+        ``binned_counts``, ``density`` and ``mean_density`` in type order.
+        Register each density profile instance only once per driver.
+        Classical polarization and species density require a local CPU driver.
+        Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
-        solver must occur in the Frame and be registered once. Use
+        solver must occur among owned atoms and be registered once. Use
         ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
         This disables neutrality projection even with mixed controls.
         After ``run(frame, 0)`` or a step, read site charges from
@@ -502,28 +515,44 @@ class MD:
         at step end, with or without a solver. Absent types give zero.
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
-        source units.
-        These live components require a charge column and cannot be serialized
-        into an MPI task.
+        source units. A zero-step run takes no sample. When several charge
+        observers are registered, the last one supplies the Frame entry.
+        Use the same device for the charge observer and the local MD driver.
+        CUDA Python MD samples fixed charges and publishes on run return.
+
+        ``CapacitanceChargeFluctuation`` samples the first requested type's
+        total charge at each step end. Its mean and population variance
+        accumulate across runs until ``reset()``. Both observers read
+        ``atoms.type_id`` and ``atoms.charge`` directly.
+        Capacitance, the solver and its response observers require a local
+        CPU driver. All these components require a charge column.
+        They cannot be serialized into an MPI task. For CUDA, use the C++
+        ``ATV::cuda::md::ConstPotBO`` component.
         """
-        local = isinstance(
+        cpu_only = isinstance(
             component,
             (
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
-                _cpp.PotentialProfile,
+                _cpp.FixWallReflect,
+                _cpp.ClassicalPolarization,
+                _cpp.SpeciesDensityProfile,
+                _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
         )
-        if local and self.device != "cpu":
+        if cpu_only and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
+        local = cpu_only or isinstance(component, _cpp.PotentialProfile)
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if type(component) in (
+        if type(component) in _ELECTRODE_TYPES:
+            self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
+        elif type(component) in (
+            _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
             _cpp.ElastanceObserver,
-            _cpp.ElectrodeChargeObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
@@ -536,9 +565,11 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, PotentialProfile, a fixed LJ wall, "
-                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
+                "VirtualSites, ClassicalPolarization, PotentialProfile, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
+                "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
             )
@@ -770,7 +801,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        evaluator, ``ClassicalPolarization``, ``PotentialProfile``,
+        ``ElectrodeChargeObserver`` or ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
         indistinguishable from deliberate zeros.
@@ -854,6 +886,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
     _cpp.FixSpringSelf,
@@ -862,7 +895,21 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
+if has_domain("kspace"):
+    _MD_EVALUATORS += (_cpp.PairLJPME,)
+
+def ElectrodeChargeObserver(electrode_types, *, device: str = "cpu"):
+    """Sum charges for distinct type IDs at the end of each local MD step.
+
+    Match the MD device. Read total_charges in run units after run returns.
+    CUDA Python MD supports fixed charges on one GPU.
+    """
+    return backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")(
+        electrode_types
+    )
+
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -879,7 +926,7 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     )(every)
 
 
-__all__ = ["ConfigurationalTemperature", "FixEfield", "MD", "PhaseBuilder"]
+__all__ = ["ConfigurationalTemperature", "ElectrodeChargeObserver", "FixEfield", "MD", "PhaseBuilder"]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]
 
 if hasattr(_cpp, "Remd"):

@@ -13,6 +13,8 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <cmath>
 #include <cstddef>
@@ -392,6 +394,66 @@ TEST(NativeIntegrals,
                 << "component=" << i << ',' << j;
         }
     }
+}
+
+TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG) {
+    namespace scf = ATV::cpu::scf;
+    const double exponents[] = {1.1, 0.75}, coefficients[] = {0.7, -0.2};
+    std::vector<ShellBlock> shells;
+    int n = 0;
+    for (int l = 0; l <= scf::kMaxLOrbital; ++l) {
+        shells.push_back({1 + l % 2,
+                          exponents,
+                          coefficients,
+                          {0.1 * l, -0.05 * l, 0.03 * l},
+                          l,
+                          scf::n_cart_of(l),
+                          n});
+        n += shells.back().n_cart;
+    }
+    scf::RealMatrix density = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            density(i, j) = 0.01 * (i - 2 * j);
+    std::vector<std::array<double, 3>> probes(17);
+    for (std::size_t i = 0; i < probes.size(); ++i)
+        probes[i] = {0.24 * i, -0.12 * i, 0.07 * i};
+    // Include whole SIMD batches beyond the large-argument Boys cutoff.
+    probes.insert(probes.end(), 16, {5.0, -1.0, 0.5});
+    const auto actual =
+        scf::internal::electronic_potential(shells, density, nullptr, probes);
+    ASSERT_EQ(actual.size(), probes.size());
+    for (std::size_t k = 0; k < probes.size(); ++k) {
+        Atom probe{1, {}};
+        for (int d = 0; d < 3; ++d)
+            probe.pos[d] = probes[k][d] * ATV::units::kAngstromInBohr;
+        double expected = 0;
+        for (const auto& a : shells)
+            for (const auto& b : shells) {
+                double buf[scf::kMaxNCart * scf::kMaxNCart]{};
+                nuclear_block(a, b, &probe, 1, buf);
+                for (int i = 0; i < a.n_cart; ++i)
+                    for (int j = 0; j < b.n_cart; ++j)
+                        expected += density(a.ao_start + i, b.ao_start + j)
+                                    * buf[i * b.n_cart + j];
+            }
+        EXPECT_NEAR(actual[k], expected, 1e-12) << k;
+    }
+}
+
+TEST(NativeIntegrals, ElectronicPotentialTransformsDensityBeforeContraction) {
+    namespace scf = ATV::cpu::scf;
+    const double alpha = 1, coefficient = 1;
+    const ShellBlock shell{1, &alpha, &coefficient, {0, 0, 0}, 1, 3, 0};
+    const xt::xtensor<double, 2> c2s = {{0.6}, {0.8}, {0.0}};
+    const scf::RealMatrix density = {{2.0}};
+    const std::array<double, 3> center{};
+    const auto v = scf::internal::electronic_potential({&shell, 1}, density,
+                                                       &c2s, {&center, 1});
+    // At the common center a normalized combination of Cartesian p functions
+    // has the same attraction as px. Two electrons give -4 pi/(3 gamma^2).
+    ASSERT_EQ(v.size(), 1u);
+    EXPECT_NEAR(v[0], -ATV::units::pi / 3, 1e-14);
 }
 
 // ── eri_prim ─────────────────────────────────────────────────────────

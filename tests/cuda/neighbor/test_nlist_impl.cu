@@ -108,6 +108,26 @@ struct ExclusionMaskInput {
 
 } // namespace
 
+TEST(NlistImpl, LaunchComputeCsrMasksKeepsDistinctCoincidentSites) {
+    using namespace ATV::cuda::md::nlist;
+    ExclusionMaskInput input;
+    DeviceVector<ATV::cuda::pos_t> axis(32);
+    ASSERT_EQ(cudaSuccess,
+              cudaMemset(axis.data(), 0, 32 * sizeof(ATV::cuda::pos_t)));
+    ATV::cuda::Box box{};
+    box.ortho = true;
+    launch_compute_csr_masks<ATV::cuda::force_t>(
+        axis.data(), axis.data(), axis.data(), input.rows.data(),
+        input.columns.data(), input.index.data(), 1, 1, 1, box,
+        input.masks.data());
+    std::vector<std::uint32_t> actual(32);
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(actual.data(), input.masks.data(),
+                         32 * sizeof(std::uint32_t), cudaMemcpyDeviceToHost));
+    for (int i = 0; i < 32; ++i)
+        EXPECT_EQ(actual[i], i < 4 ? input.initial[i] : 0u);
+}
+
 TEST(NlistImpl, LaunchLargeClusterBoundsIncludesPartialFinalGroup) {
     using namespace ATV::cuda::md::nlist;
     WideClusterBounds input;

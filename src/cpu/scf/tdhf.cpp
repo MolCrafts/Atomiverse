@@ -1321,20 +1321,46 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det,
     A = xt::zeros<double>({dim, dim});
     de.resize(dim);
 
+    // The last AO index is contiguous. Read it as the rows of T and
+    // write T^T C directly with the new orbital as the slowest index.
+    using Tensor = xt::xtensor<double, 4>;
+    const auto contract = [](const Tensor& t, const RealMatrix& c) {
+        const auto& sh = t.shape();
+        const auto cols = c.shape()[1];
+        const auto rows = sh[0] * sh[1] * sh[2];
+        auto out = Tensor::from_shape({cols, sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'N', rows, cols, sh[3], 1., t.data(), sh[3],
+                               c.data(), sh[3], 0., out.data(), rows);
+        return out;
+    };
+
     // PySCF tdscf/uhf.py get_ab/add_hf_: (ia|jb) - (ij|ab)
     // within each spin. Release the transformed blocks before the next spin.
-    auto diagonal = [&](int offset, const RealVector& eps,
-                        const std::vector<int>& occ,
-                        const std::vector<int>& virt, const RealMatrix& Co,
-                        const RealMatrix& Cv) {
+    auto spin_blocks = [&](int offset, const RealVector& eps,
+                           const std::vector<int>& occ,
+                           const std::vector<int>& virt, const RealMatrix& Co,
+                           const RealMatrix& Cv) {
         const auto nv = virt.size();
         const auto size = occ.size() * nv;
         if (!size)
             return;
-        const auto J = mo_transform_eri(eri, Co, Cv, Co, Cv);
-        xt::xtensor<double, 4> K;
+        const auto v_last = contract(eri, Cv);
+        Tensor J, K;
+        {
+            const auto ov = contract(v_last, Co);
+            // The beta half also supplies (ia_alpha | jb_beta). Keep
+            // this order even when the input lacks pair symmetry.
+            if (offset != 0) {
+                const auto mixed = contract(contract(ov, Cva), Coa);
+                for (int p = 0; p < na; ++p)
+                    for (int q = 0; q < nb; ++q)
+                        A(p, na + q) = A(na + q, p) =
+                            mixed(p / nva, p % nva, q / nvb, q % nvb);
+            }
+            J = contract(contract(ov, Cv), Co);
+        }
         if (kernel == Kernel::HartreeFock)
-            K = mo_transform_eri(eri, Co, Co, Cv, Cv);
+            K = contract(contract(contract(v_last, Cv), Co), Co);
         for (std::size_t p = 0; p < size; ++p) {
             const auto i = p / nv, a = p % nv, row = offset + p;
             for (std::size_t q = 0; q <= p; ++q) {
@@ -1348,15 +1374,8 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det,
             A(row, row) += de[row];
         }
     };
-    diagonal(0, ea, occ_a, virt_a, Coa, Cva);
-    diagonal(na, eb, occ_b, virt_b, Cob, Cvb);
-    if (na && nb) {
-        const auto J = mo_transform_eri(eri, Coa, Cva, Cob, Cvb);
-        for (int p = 0; p < na; ++p)
-            for (int q = 0; q < nb; ++q)
-                A(p, na + q) = A(na + q, p) =
-                    J(p / nva, p % nva, q / nvb, q % nvb);
-    }
+    spin_blocks(0, ea, occ_a, virt_a, Coa, Cva);
+    spin_blocks(na, eb, occ_b, virt_b, Cob, Cvb);
 }
 
 TDHFPack::Roots UnrestrictedCasida::tda() const {

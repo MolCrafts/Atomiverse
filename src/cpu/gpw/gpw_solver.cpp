@@ -5613,6 +5613,25 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     built_ = true;
 }
 
+std::vector<std::size_t> GpwResult::fixed_rks_columns() const {
+    if (!eps_k_beta.empty() || !f_k.empty())
+        return {};
+    if (C_occ_k.size() != eps_k.size() || C_k.size() != eps_k.size())
+        throw std::logic_error("GPW: inconsistent fixed RKS mesh sizes");
+    std::vector<std::size_t> counts;
+    counts.reserve(eps_k.size());
+    for (std::size_t i = 0; i < eps_k.size(); ++i) {
+        const auto rows = C_k[i].shape(0);
+        const auto size = C_occ_k[i].size();
+        if (!rows || size % rows || size / rows > eps_k[i].size()
+            || C_k[i].shape(1) != eps_k[i].size())
+            throw std::logic_error(
+                "GPW: inconsistent fixed RKS orbital dimensions");
+        counts.push_back(size / rows);
+    }
+    return counts;
+}
+
 GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
                std::vector<double> subgrid_cutoffs)
     : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),

@@ -1,6 +1,6 @@
 chapter = "dft.md"
 label = "RKS molecular gradient"
-scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+scope = "STO-3G plus spherical def2-SVP for PBE/PBEsol/revPBE/RPBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
 rows = [
     "rks.pbe.sto3g.forces",
     "rks.pbe0.sto3g.forces",
@@ -8,8 +8,12 @@ rows = [
     "rks.pbesol.sto3g.forces",
     "rks.revpbe.sto3g.forces",
     "rks.rpbe.sto3g.forces",
+    "rks.optb88vdw.sto3g.forces",
     "rks.pw86pbe.sto3g.forces",
     "rks.pbe.def2svp.forces",
+    "rks.pbesol.def2svp.forces",
+    "rks.revpbe.def2svp.forces",
+    "rks.rpbe.def2svp.forces",
     "rks.pbe0.def2svp.forces",
     "rks.camb3lyp.def2svp.forces",
     "rks.wb97m.def2tzvppd.forces",
@@ -21,8 +25,12 @@ cpu_rows = [
     "rks.pbesol.sto3g.forces",
     "rks.revpbe.sto3g.forces",
     "rks.rpbe.sto3g.forces",
+    "rks.optb88vdw.sto3g.forces",
     "rks.pw86pbe.sto3g.forces",
     "rks.pbe.def2svp.forces",
+    "rks.pbesol.def2svp.forces",
+    "rks.revpbe.def2svp.forces",
+    "rks.rpbe.def2svp.forces",
     "rks.pbe0.def2svp.forces",
     "rks.camb3lyp.def2svp.forces",
     "rks.wb97m.def2tzvppd.forces",

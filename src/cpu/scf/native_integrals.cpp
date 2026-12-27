@@ -11,7 +11,9 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include <xtensor-blas/xlinalg.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -1004,16 +1006,9 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// Shell-block ERI — shell-type dispatch (libcint/PySCF strategy)
-//
-// Public entry: eri_block() dispatches by (A.l<<3)|(B.l<<2)|(C.l<<1)|D.l.
-// Each specialization has compile-time Ltot → the Boys recurrence and
-// R-table loops are fixed-bound and compiler-unrollable.
-// eri_blk_ss_ss uses xsimd to vectorize the ket primitive loop.
+// eri_block uses eri_blk_ss_ss for four s shells and rys_eri_block
+// for all other shell quartets.
 // ═══════════════════════════════════════════════════════════════════════
-
-// Forward declaration — defined later in this translation unit.
-static inline void boys_fn_vec(double T, int n_max, double Fm[]);
 
 // ── Shell-block one-electron integrals ───────────────────────────────
 //
@@ -1245,7 +1240,7 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                 const int Ltot_max = 3 * Lmax_dir;
                 constexpr int kBoysN = 6 * kMaxLOrbital + 1; // 19 for f
                 double Fm[kBoysN];
-                boys_fn_vec(T, Ltot_max, Fm);
+                ATV::boys_sequence(Ltot_max, T, Fm);
 
                 // R_tab[m][t][u][v] — McMurchie–Davidson recurrence.
                 // m ∈ [0, Ltot_max] ≤ 6*kMaxLOrbital; t, u, v ∈ [0, Lmax_dir]
@@ -1322,14 +1317,209 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
     }
 }
 
-/// @brief Compute Boys functions F_0 .. F_{n_max} in one call.
-/// Uses the shared stable downward/upward sequence law on both backends.
-static inline void boys_fn_vec(double T, int n_max, double Fm[]) {
-    ATV::boys_sequence(n_max, T, Fm);
+} // namespace native
+
+namespace internal {
+namespace {
+constexpr int max_order = 2 * kMaxLOrbital;
+
+// Pack the tetrahedron t+u+v <= L by degree, then t+u, then t.
+constexpr int offset(int degree) {
+    return degree * (degree + 1) * (degree + 2) / 6;
 }
 
-// 2 * π^2.5 — precomputed constant shared by all eri_blk_* functions.
-static constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
+constexpr int hermite_index(int t, int u, int v) {
+    return offset(t + u + v) + (t + u) * (t + u + 1) / 2 + t;
+}
+
+// For each derivative choose a nonzero axis and locate the two lower
+// derivatives in the packed array once, outside the probe loop.
+struct Raise {
+    int axis, lower, lower2, factor;
+};
+constexpr auto raises = [] {
+    std::array<Raise, offset(max_order + 1)> table{};
+    for (int t = 0; t <= max_order; ++t)
+        for (int u = 0; u <= max_order - t; ++u)
+            for (int v = 0; v <= max_order - t - u; ++v) {
+                if (!t && !u && !v)
+                    continue;
+                const int axis = v ? 2 : (u ? 1 : 0);
+                int powers[] = {t, u, v};
+                const int factor = --powers[axis];
+                const int lower =
+                    hermite_index(powers[0], powers[1], powers[2]);
+                if (factor)
+                    --powers[axis];
+                table[hermite_index(t, u, v)] = {
+                    axis, lower, hermite_index(powers[0], powers[1], powers[2]),
+                    factor};
+            }
+    return table;
+}();
+
+struct EspPair {
+    double center[3];
+    double gamma;
+    int order;
+    std::size_t first;
+};
+
+using Batch = xsimd::batch<double>;
+
+// Ascending Boys recurrence is stable only above the same boundary as
+// boys_sequence. Use its small-argument path for batches crossing the boundary.
+void probe_boys(int order, Batch x, Batch* f) {
+    if (xsimd::all(x >= Batch(order + 0.5))) {
+        const Batch inv = Batch(0.5) / x;
+        // Extending the Boys integral to infinity omits a relative tail
+        // Q(m + 1/2, x) <= Q(8.5, 64) < 5e-19 for every supported order.
+        static_assert(max_order <= 8);
+        const bool far = xsimd::all(x >= Batch(64.0));
+        f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x);
+        if (!far)
+            f[0] *= xsimd::erf(xsimd::sqrt(x));
+        if (order) {
+            const Batch ex = far ? Batch(0.0) : xsimd::exp(-x);
+            for (int m = 0; m < order; ++m)
+                f[m + 1] = (Batch(2 * m + 1) * f[m] - ex) * inv;
+        }
+        return;
+    }
+    double args[Batch::size], values[max_order + 1][Batch::size];
+    x.store_unaligned(args);
+    for (std::size_t i = 0; i < Batch::size; ++i) {
+        double lane[max_order + 1];
+        ATV::boys_sequence(order, args[i], lane);
+        for (int m = 0; m <= order; ++m)
+            values[m][i] = lane[m];
+    }
+    for (int m = 0; m <= order; ++m)
+        f[m] = Batch::load_unaligned(values[m]);
+}
+} // namespace
+
+std::vector<double>
+electronic_potential(std::span<const native::ShellBlock> blocks,
+                     RealMatrix density, const xt::xtensor<double, 2>* c2s,
+                     std::span<const std::array<double, 3>> probes) {
+    if (c2s && c2s->size()) {
+        const RealMatrix cp = xt::linalg::dot(*c2s, density);
+        density = xt::linalg::dot(cp, xt::transpose(*c2s));
+    }
+    std::vector<EspPair> pairs;
+    std::vector<double> weights;
+    for (const auto& a : blocks) {
+        int ac[kMaxNCart][3];
+        fill_cart_comps(a.l, ac);
+        for (const auto& b : blocks) {
+            if (b.ao_start > a.ao_start)
+                continue;
+            int bc[kMaxNCart][3];
+            fill_cart_comps(b.l, bc);
+            const int order = a.l + b.l;
+            for (int p = 0; p < a.n_prim; ++p) {
+                for (int q = 0; q < b.n_prim; ++q) {
+                    const double alpha = a.alpha[p], beta = b.alpha[q],
+                                 gamma = alpha + beta;
+                    auto& pair = pairs.emplace_back(
+                        EspPair{{}, gamma, order, weights.size()});
+                    weights.resize(pair.first + offset(order + 1));
+                    const double prefactor =
+                        -2 * units::pi / gamma * a.coeff[p] * b.coeff[q]
+                        * std::exp(-alpha * beta / gamma
+                                   * native::dist2(a.center, b.center));
+                    double e[3][kMaxLOrbital + 1][kMaxLOrbital + 1]
+                            [native::kMDEDim];
+                    for (int d = 0; d < 3; ++d) {
+                        const double center = pair.center[d] =
+                            (alpha * a.center[d] + beta * b.center[d]) / gamma;
+                        for (int i = 0; i <= a.l; ++i)
+                            for (int j = 0; j <= b.l; ++j)
+                                native::md_e_coeffs(i, j, center - a.center[d],
+                                                    center - b.center[d],
+                                                    0.5 / gamma, e[d][i][j]);
+                    }
+                    for (int i = 0; i < a.n_cart; ++i) {
+                        for (int j = 0; j < b.n_cart; ++j) {
+                            const int row = a.ao_start + i,
+                                      col = b.ao_start + j;
+                            if (row < col)
+                                continue;
+                            const double w =
+                                prefactor
+                                * (density(row, col)
+                                   + (row == col ? 0. : density(col, row)));
+                            for (int t = 0; t <= ac[i][0] + bc[j][0]; ++t)
+                                for (int u = 0; u <= ac[i][1] + bc[j][1]; ++u)
+                                    for (int v = 0; v <= ac[i][2] + bc[j][2];
+                                         ++v) {
+                                        const int index =
+                                            hermite_index(t, u, v);
+                                        weights[pair.first + index] +=
+                                            w * e[0][ac[i][0]][bc[j][0]][t]
+                                            * e[1][ac[i][1]][bc[j][1]][u]
+                                            * e[2][ac[i][2]][bc[j][2]][v];
+                                    }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    std::vector<double> result(probes.size());
+    constexpr std::size_t tile = 16 * Batch::size;
+#pragma omp parallel for schedule(static)
+    for (std::size_t start = 0; start < probes.size(); start += tile) {
+        const auto count = std::min(tile, probes.size() - start);
+        double xyz[3][tile] = {}, potential[tile] = {};
+        for (std::size_t i = 0; i < count; ++i)
+            for (int d = 0; d < 3; ++d)
+                xyz[d][i] = probes[start + i][d] * units::kAngstromInBohr;
+        for (const auto& pair : pairs) {
+            for (std::size_t i = 0; i < count; i += Batch::size) {
+                const Batch x =
+                    Batch(pair.center[0]) - Batch::load_unaligned(xyz[0] + i);
+                const Batch y =
+                    Batch(pair.center[1]) - Batch::load_unaligned(xyz[1] + i);
+                const Batch z =
+                    Batch(pair.center[2]) - Batch::load_unaligned(xyz[2] + i);
+                Batch f[max_order + 1];
+                probe_boys(pair.order,
+                           Batch(pair.gamma) * (x * x + y * y + z * z), f);
+                double scale = 1;
+                for (int m = 1; m <= pair.order; ++m) {
+                    scale *= -2 * pair.gamma;
+                    f[m] *= Batch(scale);
+                }
+                // R^m overwrites R^(m+1) in descending degree. Every dependency
+                // is one or two degrees lower and is still live at the read.
+                Batch r[offset(max_order + 1)];
+                r[0] = f[pair.order];
+                for (int m = pair.order - 1; m >= 0; --m) {
+                    const Batch delta[] = {x, y, z};
+                    for (int j = offset(pair.order - m + 1) - 1; j > 0; --j) {
+                        const auto& step = raises[j];
+                        r[j] = delta[step.axis] * r[step.lower];
+                        if (step.factor)
+                            r[j] += Batch(step.factor) * r[step.lower2];
+                    }
+                    r[0] = f[m];
+                }
+                Batch sum = Batch::load_unaligned(potential + i);
+                for (int j = 0; j < offset(pair.order + 1); ++j)
+                    sum += Batch(weights[pair.first + j]) * r[j];
+                sum.store_unaligned(potential + i);
+            }
+        }
+        std::copy_n(potential, count, result.data() + start);
+    }
+    return result;
+}
+} // namespace internal
+
+namespace native {
 
 // ── ss|ss specialization: Ltot=0, 1 ERI, xsimd ket-loop vectorization ──
 
@@ -1338,6 +1528,7 @@ static constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
 static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
                           const ShellBlock& C, const ShellBlock& D,
                           double* out) {
+    constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
     using batch_t = xsimd::batch<double>;
     constexpr int W = static_cast<int>(batch_t::size);
 
@@ -1430,467 +1621,6 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
             out[0] += acc;
         }
     }
-}
-
-// ── General-Ltot template: compile-time Ltot for Boys and R-table loops ─
-
-/// @brief Shell-block ERI with compile-time maximum Ltot.
-/// Identical algorithm to the generic case but Boys recurrence and R-table
-/// build loops have fixed bounds → the compiler can unroll them.
-template <int LTOT>
-static void eri_blk_ltot(const ShellBlock& A, const ShellBlock& B,
-                         const ShellBlock& C, const ShellBlock& D,
-                         double* out) {
-    constexpr int Ltot_max = LTOT;
-    constexpr int RS = LTOT + 1; // R-table dimension per axis
-    const int na = A.n_cart, nb = B.n_cart;
-    const int nc = C.n_cart, nd = D.n_cart;
-
-    int a_ang_tbl[kMaxNCart][3], b_ang_tbl[kMaxNCart][3];
-    int c_ang_tbl[kMaxNCart][3], d_ang_tbl[kMaxNCart][3];
-    fill_cart_comps(A.l, a_ang_tbl);
-    fill_cart_comps(B.l, b_ang_tbl);
-    fill_cart_comps(C.l, c_ang_tbl);
-    fill_cart_comps(D.l, d_ang_tbl);
-
-    for (int p = 0; p < A.n_prim; ++p) {
-        for (int q = 0; q < B.n_prim; ++q) {
-            const double aa = A.alpha[p], ab = B.alpha[q];
-            const double gamma1 = aa + ab;
-            const double inv2g1 = 0.5 / gamma1;
-
-            double P[3], PA[3], PB[3];
-            double R2_AB = 0.0;
-            for (int d = 0; d < 3; ++d) {
-                P[d] = (aa * A.center[d] + ab * B.center[d]) / gamma1;
-                PA[d] = P[d] - A.center[d];
-                PB[d] = P[d] - B.center[d];
-                const double dAB = A.center[d] - B.center[d];
-                R2_AB += dAB * dAB;
-            }
-            const double K_AB = std::exp(-(aa * ab / gamma1) * R2_AB);
-
-            // Bra prefactor: skip entire ket loop when bra contribution is negligible
-            const double bra_fac =
-                A.coeff[p] * B.coeff[q] * K_AB * TWO_PI_2_5 / gamma1;
-            if (std::abs(bra_fac) < 1e-15)
-                continue;
-
-            double E_bra[3][2][2][3];
-            for (int d = 0; d < 3; ++d) {
-                E_bra[d][0][0][0] = 1.0;
-                E_bra[d][0][0][1] = 0.0;
-                E_bra[d][0][0][2] = 0.0;
-                E_bra[d][1][0][0] = PA[d];
-                E_bra[d][1][0][1] = inv2g1;
-                E_bra[d][1][0][2] = 0.0;
-                E_bra[d][0][1][0] = PB[d];
-                E_bra[d][0][1][1] = inv2g1;
-                E_bra[d][0][1][2] = 0.0;
-                E_bra[d][1][1][0] = PA[d] * PB[d] + inv2g1;
-                E_bra[d][1][1][1] = inv2g1 * (PA[d] + PB[d]);
-                E_bra[d][1][1][2] = inv2g1 * inv2g1;
-            }
-
-            for (int r = 0; r < C.n_prim; ++r) {
-                for (int s = 0; s < D.n_prim; ++s) {
-                    const double ac = C.alpha[r], ad = D.alpha[s];
-                    const double gamma2 = ac + ad;
-                    const double inv2g2 = 0.5 / gamma2;
-                    const double delta = gamma1 + gamma2;
-                    const double rho = gamma1 * gamma2 / delta;
-
-                    double Q[3], QC[3], QD[3], PQ[3];
-                    double R2_CD = 0.0, PQ2 = 0.0;
-                    for (int d = 0; d < 3; ++d) {
-                        Q[d] = (ac * C.center[d] + ad * D.center[d]) / gamma2;
-                        QC[d] = Q[d] - C.center[d];
-                        QD[d] = Q[d] - D.center[d];
-                        PQ[d] = P[d] - Q[d];
-                        const double dCD = C.center[d] - D.center[d];
-                        R2_CD += dCD * dCD;
-                        PQ2 += PQ[d] * PQ[d];
-                    }
-                    const double K_CD = std::exp(-(ac * ad / gamma2) * R2_CD);
-
-                    const double prefactor = bra_fac * C.coeff[r] * D.coeff[s]
-                                             * K_CD
-                                             / (gamma2 * std::sqrt(delta));
-                    if (std::abs(prefactor) < 1e-15)
-                        continue;
-
-                    const double T_pq = rho * PQ2;
-
-                    // Boys functions F_0..F_LTOT (fixed-size array, loop unrollable)
-                    double Fm[LTOT + 1];
-                    boys_fn_vec(T_pq, Ltot_max, Fm);
-
-                    double E_ket[3][2][2][3];
-                    for (int d = 0; d < 3; ++d) {
-                        E_ket[d][0][0][0] = 1.0;
-                        E_ket[d][0][0][1] = 0.0;
-                        E_ket[d][0][0][2] = 0.0;
-                        E_ket[d][1][0][0] = QC[d];
-                        E_ket[d][1][0][1] = inv2g2;
-                        E_ket[d][1][0][2] = 0.0;
-                        E_ket[d][0][1][0] = QD[d];
-                        E_ket[d][0][1][1] = inv2g2;
-                        E_ket[d][0][1][2] = 0.0;
-                        E_ket[d][1][1][0] = QC[d] * QD[d] + inv2g2;
-                        E_ket[d][1][1][1] = inv2g2 * (QC[d] + QD[d]);
-                        E_ket[d][1][1][2] = inv2g2 * inv2g2;
-                    }
-
-                    // R-table: sized exactly to [LTOT+1]^4 — avoids wasted zero-init.
-                    // LTOT=1: 16 doubles (128 B) vs 625 (5000 B) previously.
-                    double R_tab[RS][RS][RS][RS] = {};
-
-                    double pow_neg2rho = 1.0;
-                    const double neg2rho = -2.0 * rho;
-                    for (int m = 0; m <= Ltot_max; ++m) {
-                        R_tab[m][0][0][0] = pow_neg2rho * Fm[m];
-                        pow_neg2rho *= neg2rho;
-                    }
-
-                    for (int m = Ltot_max - 1; m >= 0; --m) {
-                        const int max_tuv = Ltot_max - m;
-                        for (int t = 1; t <= Ltot_max && t <= max_tuv; ++t) {
-                            R_tab[m][t][0][0] =
-                                PQ[0] * R_tab[m + 1][t - 1][0][0];
-                            if (t >= 2)
-                                R_tab[m][t][0][0] +=
-                                    (t - 1) * R_tab[m + 1][t - 2][0][0];
-                        }
-                        for (int t = 0; t <= Ltot_max && t <= max_tuv; ++t)
-                            for (int u = 1; u <= Ltot_max && t + u <= max_tuv;
-                                 ++u) {
-                                R_tab[m][t][u][0] =
-                                    PQ[1] * R_tab[m + 1][t][u - 1][0];
-                                if (u >= 2)
-                                    R_tab[m][t][u][0] +=
-                                        (u - 1) * R_tab[m + 1][t][u - 2][0];
-                            }
-                        for (int t = 0; t <= Ltot_max && t <= max_tuv; ++t)
-                            for (int u = 0; u <= Ltot_max && t + u <= max_tuv;
-                                 ++u)
-                                for (int v = 1;
-                                     v <= Ltot_max && t + u + v <= max_tuv;
-                                     ++v) {
-                                    R_tab[m][t][u][v] =
-                                        PQ[2] * R_tab[m + 1][t][u][v - 1];
-                                    if (v >= 2)
-                                        R_tab[m][t][u][v] +=
-                                            (v - 1) * R_tab[m + 1][t][u][v - 2];
-                                }
-                    }
-
-                    for (int ia = 0; ia < na; ++ia) {
-                        const int* a_ang = a_ang_tbl[ia];
-                        for (int ib = 0; ib < nb; ++ib) {
-                            const int* b_ang = b_ang_tbl[ib];
-                            const int Lx1 = a_ang[0] + b_ang[0];
-                            const int Ly1 = a_ang[1] + b_ang[1];
-                            const int Lz1 = a_ang[2] + b_ang[2];
-                            double* out_ab = out + (ia * nb + ib) * (nc * nd);
-
-                            for (int ic = 0; ic < nc; ++ic) {
-                                const int* c_ang = c_ang_tbl[ic];
-                                for (int id = 0; id < nd; ++id) {
-                                    const int* d_ang = d_ang_tbl[id];
-                                    const int Lx2 = c_ang[0] + d_ang[0];
-                                    const int Ly2 = c_ang[1] + d_ang[1];
-                                    const int Lz2 = c_ang[2] + d_ang[2];
-
-                                    double val = 0.0;
-                                    for (int t = 0; t <= Lx1; ++t) {
-                                        const double Ex1 =
-                                            E_bra[0][a_ang[0]][b_ang[0]][t];
-                                        for (int u = 0; u <= Ly1; ++u) {
-                                            const double Exy1 =
-                                                Ex1
-                                                * E_bra[1][a_ang[1]][b_ang[1]]
-                                                       [u];
-                                            for (int v = 0; v <= Lz1; ++v) {
-                                                const double e1 =
-                                                    Exy1
-                                                    * E_bra[2][a_ang[2]]
-                                                           [b_ang[2]][v];
-                                                for (int tau = 0; tau <= Lx2;
-                                                     ++tau) {
-                                                    const double Ex2 =
-                                                        e1
-                                                        * E_ket[0][c_ang[0]]
-                                                               [d_ang[0]][tau];
-                                                    for (int nu = 0; nu <= Ly2;
-                                                         ++nu) {
-                                                        const double Exy2 =
-                                                            Ex2
-                                                            * E_ket[1][c_ang[1]]
-                                                                   [d_ang[1]]
-                                                                   [nu];
-                                                        for (int phi = 0;
-                                                             phi <= Lz2;
-                                                             ++phi) {
-                                                            const double e2 =
-                                                                Exy2
-                                                                * E_ket
-                                                                    [2]
-                                                                    [c_ang[2]]
-                                                                    [d_ang[2]]
-                                                                    [phi];
-                                                            const int sign =
-                                                                ((tau + nu
-                                                                  + phi)
-                                                                 & 1)
-                                                                    ? -1
-                                                                    : 1;
-                                                            val +=
-                                                                e2 * sign
-                                                                * R_tab[0]
-                                                                       [t + tau]
-                                                                       [u + nu]
-                                                                       [v
-                                                                        + phi];
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    out_ab[ic * nd + id] += prefactor * val;
-                                }
-                            }
-                        }
-                    }
-                } // s
-            } // r
-        } // q
-    } // p
-}
-
-// ── Fallback for l ≥ 2 shells ───────────────────────────────────────────
-
-/// @brief Generic shell-block ERI for shells with l ≥ 2 (d, f, …).
-/// Identical to the original eri_block() implementation; runtime Ltot.
-static void eri_blk_general(const ShellBlock& A, const ShellBlock& B,
-                            const ShellBlock& C, const ShellBlock& D,
-                            double* out) {
-    const int Ltot_max = A.l + B.l + C.l + D.l;
-    const int na = A.n_cart, nb = B.n_cart;
-    const int nc = C.n_cart, nd = D.n_cart;
-
-    int a_ang_tbl[kMaxNCart][3], b_ang_tbl[kMaxNCart][3];
-    int c_ang_tbl[kMaxNCart][3], d_ang_tbl[kMaxNCart][3];
-    fill_cart_comps(A.l, a_ang_tbl);
-    fill_cart_comps(B.l, b_ang_tbl);
-    fill_cart_comps(C.l, c_ang_tbl);
-    fill_cart_comps(D.l, d_ang_tbl);
-
-    for (int p = 0; p < A.n_prim; ++p) {
-        for (int q = 0; q < B.n_prim; ++q) {
-            const double aa = A.alpha[p], ab = B.alpha[q];
-            const double gamma1 = aa + ab;
-            const double inv2g1 = 0.5 / gamma1;
-
-            double P[3], PA[3], PB[3];
-            double R2_AB = 0.0;
-            for (int d = 0; d < 3; ++d) {
-                P[d] = (aa * A.center[d] + ab * B.center[d]) / gamma1;
-                PA[d] = P[d] - A.center[d];
-                PB[d] = P[d] - B.center[d];
-                const double dAB = A.center[d] - B.center[d];
-                R2_AB += dAB * dAB;
-            }
-            const double K_AB = std::exp(-(aa * ab / gamma1) * R2_AB);
-
-            const double bra_fac_gen =
-                A.coeff[p] * B.coeff[q] * K_AB * TWO_PI_2_5 / gamma1;
-            if (std::abs(bra_fac_gen) < 1e-15)
-                continue;
-
-            double E_bra[3][2][2][3];
-            for (int d = 0; d < 3; ++d) {
-                E_bra[d][0][0][0] = 1.0;
-                E_bra[d][0][0][1] = 0.0;
-                E_bra[d][0][0][2] = 0.0;
-                E_bra[d][1][0][0] = PA[d];
-                E_bra[d][1][0][1] = inv2g1;
-                E_bra[d][1][0][2] = 0.0;
-                E_bra[d][0][1][0] = PB[d];
-                E_bra[d][0][1][1] = inv2g1;
-                E_bra[d][0][1][2] = 0.0;
-                E_bra[d][1][1][0] = PA[d] * PB[d] + inv2g1;
-                E_bra[d][1][1][1] = inv2g1 * (PA[d] + PB[d]);
-                E_bra[d][1][1][2] = inv2g1 * inv2g1;
-            }
-
-            for (int r = 0; r < C.n_prim; ++r) {
-                for (int s = 0; s < D.n_prim; ++s) {
-                    const double ac = C.alpha[r], ad = D.alpha[s];
-                    const double gamma2 = ac + ad;
-                    const double inv2g2 = 0.5 / gamma2;
-                    const double delta = gamma1 + gamma2;
-                    const double rho = gamma1 * gamma2 / delta;
-
-                    double Q[3], QC[3], QD[3], PQ[3];
-                    double R2_CD = 0.0, PQ2 = 0.0;
-                    for (int d = 0; d < 3; ++d) {
-                        Q[d] = (ac * C.center[d] + ad * D.center[d]) / gamma2;
-                        QC[d] = Q[d] - C.center[d];
-                        QD[d] = Q[d] - D.center[d];
-                        PQ[d] = P[d] - Q[d];
-                        const double dCD = C.center[d] - D.center[d];
-                        R2_CD += dCD * dCD;
-                        PQ2 += PQ[d] * PQ[d];
-                    }
-                    const double K_CD = std::exp(-(ac * ad / gamma2) * R2_CD);
-                    const double T_pq = rho * PQ2;
-
-                    const double prefactor = bra_fac_gen * C.coeff[r]
-                                             * D.coeff[s] * K_CD
-                                             / (gamma2 * std::sqrt(delta));
-                    if (std::abs(prefactor) < 1e-15)
-                        continue;
-
-                    double Fm[9]; // generous upper bound for high-l shells
-                    boys_fn_vec(T_pq, Ltot_max, Fm);
-
-                    double E_ket[3][2][2][3];
-                    for (int d = 0; d < 3; ++d) {
-                        E_ket[d][0][0][0] = 1.0;
-                        E_ket[d][0][0][1] = 0.0;
-                        E_ket[d][0][0][2] = 0.0;
-                        E_ket[d][1][0][0] = QC[d];
-                        E_ket[d][1][0][1] = inv2g2;
-                        E_ket[d][1][0][2] = 0.0;
-                        E_ket[d][0][1][0] = QD[d];
-                        E_ket[d][0][1][1] = inv2g2;
-                        E_ket[d][0][1][2] = 0.0;
-                        E_ket[d][1][1][0] = QC[d] * QD[d] + inv2g2;
-                        E_ket[d][1][1][1] = inv2g2 * (QC[d] + QD[d]);
-                        E_ket[d][1][1][2] = inv2g2 * inv2g2;
-                    }
-
-                    const int Rmax = Ltot_max;
-                    double R_tab[9][9][9][9] = {};
-                    double pow_neg2rho = 1.0;
-                    const double neg2rho = -2.0 * rho;
-                    for (int m = 0; m <= Ltot_max; ++m) {
-                        R_tab[m][0][0][0] = pow_neg2rho * Fm[m];
-                        pow_neg2rho *= neg2rho;
-                    }
-                    for (int m = Ltot_max - 1; m >= 0; --m) {
-                        const int max_tuv = Ltot_max - m;
-                        for (int t = 1; t <= Rmax && t <= max_tuv; ++t) {
-                            R_tab[m][t][0][0] =
-                                PQ[0] * R_tab[m + 1][t - 1][0][0];
-                            if (t >= 2)
-                                R_tab[m][t][0][0] +=
-                                    (t - 1) * R_tab[m + 1][t - 2][0][0];
-                        }
-                        for (int t = 0; t <= Rmax && t <= max_tuv; ++t)
-                            for (int u = 1; u <= Rmax && t + u <= max_tuv;
-                                 ++u) {
-                                R_tab[m][t][u][0] =
-                                    PQ[1] * R_tab[m + 1][t][u - 1][0];
-                                if (u >= 2)
-                                    R_tab[m][t][u][0] +=
-                                        (u - 1) * R_tab[m + 1][t][u - 2][0];
-                            }
-                        for (int t = 0; t <= Rmax && t <= max_tuv; ++t)
-                            for (int u = 0; u <= Rmax && t + u <= max_tuv; ++u)
-                                for (int v = 1;
-                                     v <= Rmax && t + u + v <= max_tuv; ++v) {
-                                    R_tab[m][t][u][v] =
-                                        PQ[2] * R_tab[m + 1][t][u][v - 1];
-                                    if (v >= 2)
-                                        R_tab[m][t][u][v] +=
-                                            (v - 1) * R_tab[m + 1][t][u][v - 2];
-                                }
-                    }
-
-                    for (int ia = 0; ia < na; ++ia) {
-                        const int* a_ang = a_ang_tbl[ia];
-                        for (int ib = 0; ib < nb; ++ib) {
-                            const int* b_ang = b_ang_tbl[ib];
-                            const int Lx1 = a_ang[0] + b_ang[0];
-                            const int Ly1 = a_ang[1] + b_ang[1];
-                            const int Lz1 = a_ang[2] + b_ang[2];
-                            double* out_ab = out + (ia * nb + ib) * (nc * nd);
-
-                            for (int ic = 0; ic < nc; ++ic) {
-                                const int* c_ang = c_ang_tbl[ic];
-                                for (int id = 0; id < nd; ++id) {
-                                    const int* d_ang = d_ang_tbl[id];
-                                    const int Lx2 = c_ang[0] + d_ang[0];
-                                    const int Ly2 = c_ang[1] + d_ang[1];
-                                    const int Lz2 = c_ang[2] + d_ang[2];
-
-                                    double val = 0.0;
-                                    for (int t = 0; t <= Lx1; ++t) {
-                                        const double Ex1 =
-                                            E_bra[0][a_ang[0]][b_ang[0]][t];
-                                        for (int u = 0; u <= Ly1; ++u) {
-                                            const double Exy1 =
-                                                Ex1
-                                                * E_bra[1][a_ang[1]][b_ang[1]]
-                                                       [u];
-                                            for (int v = 0; v <= Lz1; ++v) {
-                                                const double e1 =
-                                                    Exy1
-                                                    * E_bra[2][a_ang[2]]
-                                                           [b_ang[2]][v];
-                                                for (int tau = 0; tau <= Lx2;
-                                                     ++tau) {
-                                                    const double Ex2 =
-                                                        e1
-                                                        * E_ket[0][c_ang[0]]
-                                                               [d_ang[0]][tau];
-                                                    for (int nu = 0; nu <= Ly2;
-                                                         ++nu) {
-                                                        const double Exy2 =
-                                                            Ex2
-                                                            * E_ket[1][c_ang[1]]
-                                                                   [d_ang[1]]
-                                                                   [nu];
-                                                        for (int phi = 0;
-                                                             phi <= Lz2;
-                                                             ++phi) {
-                                                            const double e2 =
-                                                                Exy2
-                                                                * E_ket
-                                                                    [2]
-                                                                    [c_ang[2]]
-                                                                    [d_ang[2]]
-                                                                    [phi];
-                                                            const int sign =
-                                                                ((tau + nu
-                                                                  + phi)
-                                                                 & 1)
-                                                                    ? -1
-                                                                    : 1;
-                                                            val +=
-                                                                e2 * sign
-                                                                * R_tab[0]
-                                                                       [t + tau]
-                                                                       [u + nu]
-                                                                       [v
-                                                                        + phi];
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    out_ab[ic * nd + id] += prefactor * val;
-                                }
-                            }
-                        }
-                    }
-                } // s
-            } // r
-        } // q
-    } // p
 }
 
 // ── Dispatcher ──────────────────────────────────────────────────────────

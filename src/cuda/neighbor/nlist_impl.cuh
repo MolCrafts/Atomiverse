@@ -278,8 +278,8 @@ void launch_snapshot_ref_slots(
 template <typename T>
 void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
                               const pos_t* cluster_z, const int* row_ptr,
-                              const int* col_idx, int num_clusters,
-                              int pair_capacity, T search_sq,
+                              const int* col_idx, const int* original_index,
+                              int num_clusters, int pair_capacity, T search_sq,
                               ATV::cuda::Box box, uint64_t* masks,
                               cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
