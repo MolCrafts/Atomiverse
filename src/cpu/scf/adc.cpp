@@ -707,10 +707,6 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                vl.data(), &ldvl, vr.data(), &ldvr, &wkopt, &lwork, &info);
         lwork = static_cast<int>(wkopt);
         std::vector<double> work(static_cast<std::size_t>(lwork));
-        // dgeev destroys A; rebuild
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A[static_cast<std::size_t>(i + j * m)] = Hm(i, j);
         dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
                vl.data(), &ldvl, vr.data(), &ldvr, work.data(), &lwork, &info);
         if (info != 0)
