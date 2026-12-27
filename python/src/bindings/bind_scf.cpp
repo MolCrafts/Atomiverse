@@ -1104,6 +1104,13 @@ void bind_scf(nb::module_& m) {
         "RI-MP2.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::ADC2Result;
+    nb::class_<ADC2Result>(m, "ADC2Result",
+                           "Neutral singlet excitations and MP2 correlation.")
+        .def_ro("energy_ev", &ADC2Result::energy_ev,
+                "Ascending singlet excitation energies in eV.")
+        .def_ro("e_corr_mp2_ha", &ADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
     using ATV::cpu::scf::EAADC2Result;
     nb::class_<EAADC2Result>(
         m, "EAADC2Result",
@@ -1123,7 +1130,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
                 "MP2 correlation energy in Hartree.");
     nb::class_<Adc>(m, "ADC",
-                    "ADC(2) using the latest run of a retained closed-shell "
+                    "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
         .def(
             "__init__",
@@ -1131,6 +1138,12 @@ void bind_scf(nb::module_& m) {
                 new (self) Adc(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("adc2", &Adc::adc2, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ADC(2) singlet excitations.")
+        .def("adc2x", &Adc::adc2x, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ADC(2)-x singlet excitations.")
         .def(
             "ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1,
             nb::call_guard<nb::gil_scoped_release>(),

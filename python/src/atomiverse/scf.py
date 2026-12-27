@@ -181,10 +181,13 @@ Constructors
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
 ``ADC(rhf)``
-    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
-    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
-    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
-    RHF or changes the Frame energy.
+    After ``rhf.run(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
+    for neutral singlet excitations (``ADC2Result``). Request at most the
+    occupied count times the virtual count. For ionizations use
+    ``ip_adc2(n_states=1)`` or ``cvs_ip_adc2(n_core, n_states=1)``
+    (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
+    all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
+    Frame energy unchanged.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 

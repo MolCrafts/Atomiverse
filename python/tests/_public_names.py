@@ -9,6 +9,7 @@ accidental change there. `.gitattributes` merges this file line by line
 
 PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "ADC": ("atomiverse.scf", "ADC"),
+    "ADC2Result": ("atomiverse.scf", "ADC2Result"),
     "AM1": ("atomiverse.semiempirical", "AM1"),
     "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges"),
     "AM1Result": ("atomiverse.semiempirical", "AM1Result"),

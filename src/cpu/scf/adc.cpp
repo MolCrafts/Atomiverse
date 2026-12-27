@@ -83,15 +83,18 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo,
 
 /// Extract chemist MO blocks with virtual indices 0..nvir-1.
 struct MoBlocks {
-    xt::xtensor<double, 4> oovv; // (ij|ab)
-    xt::xtensor<double, 4> ovvo; // (ia|bj)
-    xt::xtensor<double, 4> ovoo; // (ia|jk)
-    xt::xtensor<double, 4> ovvv; // (ia|bc)
-    xt::xtensor<double, 4> oooo; // (ij|kl) — ADC(2)-x doubles
-    xt::xtensor<double, 4> vvvv; // (ab|cd) chemist — ADC(2)-x doubles
+    xt::xtensor<double, 4> oovv;     // (ij|ab)
+    xt::xtensor<double, 4> ovvo;     // (ia|bj)
+    xt::xtensor<double, 4> ovoo;     // (ia|jk)
+    xt::xtensor<double, 4> ovvv;     // (ia|bc)
+    xt::xtensor<double, 4> oooo;     // [IJ,ij] = (Ii|Jj)
+    xt::xtensor<double, 4> vvvv;     // [ab,CD] = (aC|bD)
+    xt::xtensor<double, 2> direct;   // [JD,ia] = (JD|ai)
+    xt::xtensor<double, 2> exchange; // [JD,ia] = (iJ|Da)
 };
 
-MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir) {
+MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir,
+                    bool extended) {
     MoBlocks blk;
     blk.oovv = xt::zeros<double>(
         {static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc),
@@ -115,7 +118,7 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir) {
         for (int j = 0; j < nocc; ++j) {
             for (int k = 0; k < nocc; ++k)
                 for (int l = 0; l < nocc; ++l)
-                    blk.oooo(i, j, k, l) = eri_mo(static_cast<std::size_t>(i),
+                    blk.oooo(i, k, j, l) = eri_mo(static_cast<std::size_t>(i),
                                                   static_cast<std::size_t>(j),
                                                   static_cast<std::size_t>(k),
                                                   static_cast<std::size_t>(l));
@@ -159,11 +162,25 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir) {
         for (int b = 0; b < nvir; ++b)
             for (int c = 0; c < nvir; ++c)
                 for (int d = 0; d < nvir; ++d)
-                    blk.vvvv(a, b, c, d) =
+                    blk.vvvv(a, c, b, d) =
                         eri_mo(static_cast<std::size_t>(nocc + a),
                                static_cast<std::size_t>(nocc + b),
                                static_cast<std::size_t>(nocc + c),
                                static_cast<std::size_t>(nocc + d));
+    if (extended) {
+        const auto ns = static_cast<std::size_t>(nocc * nvir);
+        blk.direct.resize({ns, ns});
+        blk.exchange.resize({ns, ns});
+        for (int J = 0; J < nocc; ++J)
+            for (int D = 0; D < nvir; ++D)
+                for (int i = 0; i < nocc; ++i)
+                    for (int a = 0; a < nvir; ++a) {
+                        const int row = idx_ia(J, D, nvir);
+                        const int col = idx_ia(i, a, nvir);
+                        blk.direct(row, col) = blk.ovvo(J, D, a, i);
+                        blk.exchange(row, col) = blk.oovv(i, J, D, a);
+                    }
+    }
     return blk;
 }
 
@@ -199,70 +216,28 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
                     M(I, D, L, A) += 2.0 * ovvo(L, A, D, I); // LADI
                 }
 
-    // 020: second-order t2 × v terms (PySCF radc_ee get_imds)
-    // Helper: accumulate all t2 contractions into M.
-    auto add = [&](int I, int D, int L, int A, double v) {
-        M(I, D, L, A) += v;
-    };
-
-    // Compact loop form of the einsums in get_imds (adc(2) only).
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            for (int L = 0; L < nocc; ++L) {
-                for (int A = 0; A < nvir; ++A) {
-                    double s = 0.0;
-                    for (int i = 0; i < nocc; ++i) {
-                        for (int a = 0; a < nvir; ++a) {
-                            // t[I,i,D,a] * v terms and permutations
-                            const double t_IiDa = t(I, i, D, a);
-                            const double t_iIDa = t(i, I, D, a);
-                            const double t_LiAa = t(L, i, A, a);
-                            const double t_iLAa = t(i, L, A, a);
-                            // ovvo[L,A,a,i] = (LA|ai) = LAai
-                            const double v_LAai = ovvo(L, A, a, i);
-                            const double v_iAaL = ovvo(i, A, a, L);
-                            const double v_IDai = ovvo(I, D, a, i);
-                            const double v_iDaI = ovvo(i, D, a, I);
-
-                            // First block (v_cece = ovvo)
-                            s += 2.0 * t_IiDa * v_LAai;
-                            s -= t_IiDa * v_iAaL;
-                            s += 2.0 * t_LiAa * v_IDai;
-                            s -= t_LiAa * v_iDaI;
-                            s -= t_iIDa * v_LAai;
-                            s += t_iIDa * v_iAaL;
-                            s -= t_iLAa * v_IDai;
-                            s += t_iLAa * v_iDaI;
-
-                            // Second block (v_ceec = ovvo, half factors)
-                            s -= v_LAai * t_IiDa;
-                            s += 0.5 * v_LAai * t_iIDa;
-                            s += 0.5 * v_iAaL * t_IiDa;
-                            s -= 0.5 * v_iAaL * t_iIDa;
-                            s -= t_LiAa * v_IDai;
-                            s += 0.5 * t_LiAa * v_iDaI;
-                            s += 0.5 * t_iLAa * v_IDai;
-                            s -= 0.5 * t_iLAa * v_iDaI;
-                            s -= t_IiDa * v_LAai;
-                            s += 0.5 * t_IiDa * v_iAaL;
-                            s += 0.5 * t_iIDa * v_LAai;
-
-                            // Repeated trailing block from PySCF
-                            s += 2.0 * t_IiDa * v_LAai;
-                            s -= t_IiDa * v_iAaL;
-                            s += 2.0 * t_LiAa * v_IDai;
-                            s -= t_LiAa * v_iDaI;
-                            s -= t_iIDa * v_LAai;
-                            s -= t_iLAa * v_IDai;
-                            s -= t_LiAa * v_IDai;
-                            s += 0.5 * t_LiAa * v_iDaI;
-                            s += 0.5 * t_iLAa * v_IDai;
-                        }
+    // Collect the non-diagonal get_imds terms by (ID,ia). The coefficients
+    // of (t, exchanged t) × (v, exchanged v) are (2,-1,-1,1/2), so the
+    // contribution is P + Pᵀ with P = (2t - t_ex)(v - v_ex/2)ᵀ.
+    const auto size = static_cast<std::size_t>(ns);
+    xt::xtensor<double, 2> product({size, size});
+    {
+        xt::xtensor<double, 2> amplitudes({size, size}),
+            integrals({size, size});
+        for (int I = 0; I < nocc; ++I)
+            for (int D = 0; D < nvir; ++D)
+                for (int i = 0; i < nocc; ++i)
+                    for (int a = 0; a < nvir; ++a) {
+                        const int row = idx_ia(I, D, nvir);
+                        const int col = idx_ia(i, a, nvir);
+                        amplitudes(row, col) =
+                            2.0 * t(I, i, D, a) - t(i, I, D, a);
+                        integrals(row, col) =
+                            ovvo(I, D, a, i) - 0.5 * ovvo(i, D, a, I);
                     }
-                    add(I, D, L, A, s);
-                }
-            }
-        }
+        // Column-major BLAS sees the transpose of each packed array.
+        linalg::internal::gemm('T', 'N', ns, ns, ns, 1.0, integrals.data(), ns,
+                               amplitudes.data(), ns, 0.0, product.data(), ns);
     }
 
     // Diagonal blocks: M[:,a,:,a] += tmp_IL ; M[i,:,i,:] += tmp_DA
@@ -333,13 +308,11 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
                 M(i, D, i, A) += tmp_DA(D, A);
 
     // Flatten M[I,D,L,A] → row (I*nvir+D), col (L*nvir+A)
-    xt::xtensor<double, 2> Mss = xt::zeros<double>(
-        {static_cast<std::size_t>(ns), static_cast<std::size_t>(ns)});
-    for (int I = 0; I < nocc; ++I)
-        for (int D = 0; D < nvir; ++D)
-            for (int L = 0; L < nocc; ++L)
-                for (int A = 0; A < nvir; ++A)
-                    Mss(idx_ia(I, D, nvir), idx_ia(L, A, nvir)) = M(I, D, L, A);
+    xt::xtensor<double, 2> Mss({size, size});
+    for (int p = 0; p < ns; ++p)
+        for (int q = 0; q < ns; ++q)
+            Mss(p, q) =
+                M.data()[p * size + q] + (product(p, q) + product(q, p));
     return Mss;
 }
 
@@ -348,7 +321,8 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
 ///        `method='adc(2)-x'`); false → strict ADC(2) doubles diagonal only.
 void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
              const RealVector& eps, int nocc, int nvir, bool extended,
-             const std::vector<double>& r, std::vector<double>& s) {
+             const std::vector<double>& r, std::vector<double>& s,
+             std::vector<double>& scratch) {
     const int ns = nocc * nvir;
     const int nd = nocc * nocc * nvir * nvir;
     const int dim = ns + nd;
@@ -380,173 +354,92 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
         }
     }
 
-    const auto& ovvv = bl.ovvv;
-    const auto& ovoo = bl.ovoo;
+    using linalg::internal::gemm;
+    const int oo = nocc * nocc;
+    const int vv = nvir * nvir;
+    const double* y = r.data() + ns;
+    double* sigma = s.data() + ns;
+    double* P = scratch.data();
 
-    // s2 += einsum('Ia,JDaC->IJCD', Y, ovvv) + einsum('Ja,ICaD->IJCD', Y, ovvv)
-    // Y[I,a], ovvv[J,D,a,C]=(JD|aC) wait: ovvv is (ia|bc)=[i,a,b,c]
-    // einsum Ia,JDaC->IJCD : Y[I,a] * v[J,D,a,C] → s2[I,J,C,D]?
-    // PySCF: v_ceee = ovvv unpacked as (nocc,nvir,nvir,nvir) = (i,a,b,c)=(ia|bc)
-    // M_11Y0 = einsum('Ia,JDaC->IJCD', Y, v_ceee)
-    //   Y[I,a] * v[J,D,a,C] → out[I,J,C,D]
-    // Indices: I J C D with v_ceee[J,D,a,C] = (J D | a C)
-    for (int I = 0; I < nocc; ++I) {
-        for (int J = 0; J < nocc; ++J) {
-            for (int C = 0; C < nvir; ++C) {
-                for (int D = 0; D < nvir; ++D) {
-                    double acc = 0.0;
-                    for (int a = 0; a < nvir; ++a) {
-                        const double Y_Ia =
-                            r[static_cast<std::size_t>(idx_ia(I, a, nvir))];
-                        const double Y_Ja =
-                            r[static_cast<std::size_t>(idx_ia(J, a, nvir))];
-                        // v[J,D,a,C] = ovvv(J,D,a,C)
-                        acc += Y_Ia * ovvv(J, D, a, C);
-                        // einsum Ja,ICaD->IJCD : Y[J,a]*v[I,C,a,D]
-                        acc += Y_Ja * ovvv(I, C, a, D);
-                    }
-                    s[static_cast<std::size_t>(
-                        ns + idx_ijab(I, J, C, D, nocc, nvir))] += acc;
+    // For each JD, P[JD,IC] = (r1 ovvv[JD] - ovoo[JD] r1)[I,C].
+    // Row-major blocks appear transposed to BLAS.
+    for (int jd = 0; jd < ns; ++jd) {
+        gemm('N', 'N', nvir, nocc, nvir, 1., bl.ovvv.data() + jd * vv, nvir,
+             r.data(), nvir, 0., P + jd * ns, nvir);
+        gemm('N', 'N', nvir, nocc, nocc, -1., r.data(), nvir,
+             bl.ovoo.data() + jd * oo, nocc, 1., P + jd * ns, nvir);
+    }
+    for (int i = 0; i < nocc; ++i)
+        for (int j = 0; j < nocc; ++j)
+            for (int a = 0; a < nvir; ++a)
+                for (int b = 0; b < nvir; ++b) {
+                    const int ia = idx_ia(i, a, nvir), jb = idx_ia(j, b, nvir);
+                    sigma[idx_ijab(i, j, a, b, nocc, nvir)] +=
+                        P[ia * ns + jb] + P[jb * ns + ia];
                 }
+
+    // Back coupling to singles. Exchange the virtual indices of y in
+    // the direct term using (ia|Db) = (ia|bD), then contract over iab.
+    for (int ij = 0; ij < oo; ++ij)
+        for (int a = 0; a < nvir; ++a)
+            for (int b = 0; b < nvir; ++b) {
+                const int k = ij * vv + a * nvir + b;
+                P[k] = 2. * y[ij * vv + b * nvir + a] - y[k];
             }
-        }
-    }
+    gemm('N', 'N', nvir, nocc, ns * nvir, 1., bl.ovvv.data(), nvir, P,
+         ns * nvir, 1., s.data(), nvir);
 
-    // s2 -= einsum('iC,JDIi->IJCD', Y, ovoo)  : Y[i,C]*ovoo[J,D,I,i]
-    // s2 -= einsum('iD,ICJi->IJCD', Y, ovoo)
-    for (int I = 0; I < nocc; ++I) {
-        for (int J = 0; J < nocc; ++J) {
-            for (int C = 0; C < nvir; ++C) {
-                for (int D = 0; D < nvir; ++D) {
-                    double acc = 0.0;
-                    for (int i = 0; i < nocc; ++i) {
-                        acc += r[static_cast<std::size_t>(idx_ia(i, C, nvir))]
-                               * ovoo(J, D, I, i);
-                        acc += r[static_cast<std::size_t>(idx_ia(i, D, nvir))]
-                               * ovoo(I, C, J, i);
-                    }
-                    s[static_cast<std::size_t>(
-                        ns + idx_ijab(I, J, C, D, nocc, nvir))] -= acc;
-                }
-            }
-        }
-    }
-
-    // s1 += -einsum('Iiab,iabD->ID', r2, ovvv) + 2*einsum('Iiab,ibDa->ID', r2, ovvv)
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            double acc = 0.0;
-            for (int i = 0; i < nocc; ++i)
-                for (int a = 0; a < nvir; ++a)
-                    for (int b = 0; b < nvir; ++b) {
-                        const double r2 = r[static_cast<std::size_t>(
-                            ns + idx_ijab(I, i, a, b, nocc, nvir))];
-                        // - r2[I,i,a,b] * ovvv[i,a,b,D]
-                        acc -= r2 * ovvv(i, a, b, D);
-                        // +2 r2[I,i,a,b] * ovvv[i,b,D,a]
-                        acc += 2.0 * r2 * ovvv(i, b, D, a);
-                    }
-            s[static_cast<std::size_t>(idx_ia(I, D, nvir))] += acc;
-        }
-    }
-
-    // s1 -= 2*einsum('ijDa,jaiI->ID', r2, ovoo) + einsum('ijDa,iajI->ID', r2, ovoo)
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            double acc = 0.0;
-            for (int i = 0; i < nocc; ++i)
-                for (int j = 0; j < nocc; ++j)
-                    for (int a = 0; a < nvir; ++a) {
-                        const double r2 = r[static_cast<std::size_t>(
-                            ns + idx_ijab(i, j, D, a, nocc, nvir))];
-                        // -2 * r2[i,j,D,a] * ovoo[j,a,i,I]
-                        acc -= 2.0 * r2 * ovoo(j, a, i, I);
-                        // + r2[i,j,D,a] * ovoo[i,a,j,I]
-                        acc += r2 * ovoo(i, a, j, I);
-                    }
-            s[static_cast<std::size_t>(idx_ia(I, D, nvir))] += acc;
-        }
-    }
+    // P[iaj,D] = y[ij,Da] - 2 y[ji,Da]. Contract Pᵀ ovoo over iaj.
+    for (int i = 0; i < nocc; ++i)
+        for (int a = 0; a < nvir; ++a)
+            for (int j = 0; j < nocc; ++j)
+                for (int D = 0; D < nvir; ++D)
+                    P[(idx_ia(i, a, nvir) * nocc + j) * nvir + D] =
+                        y[idx_ijab(i, j, D, a, nocc, nvir)]
+                        - 2. * y[idx_ijab(j, i, D, a, nocc, nvir)];
+    gemm('N', 'T', nvir, nocc, ns * nocc, 1., P, nvir, bl.ovoo.data(), nocc, 1.,
+         s.data(), nvir);
 
     if (!extended)
         return;
 
-    // ── ADC(2)-x first-order doubles–doubles (PySCF radc_ee matvec) ──────
-    // Chemist blocks: vvvv=(ab|cd), ovvo=v_ceec, oovv=v_ccee, oooo=v_cccc.
-    // Y ≡ r2.  vvvv term matches PySCF's transposed packing:
-    //   s[I,J,C,D] += Σ_{a,b} r2[I,J,a,b] · (a C | b D)
-    const auto& ovvo = bl.ovvo;
-    const auto& oovv = bl.oovv;
-    const auto& oooo = bl.oooo;
-    const auto& vvvv = bl.vvvv;
+    // ADC(2)-x doubles ladders Y * vvvv + oooo * Y.
+    gemm('N', 'N', vv, oo, vv, 1., bl.vvvv.data(), vv, y, vv, 1., sigma, vv);
+    gemm('N', 'N', vv, oo, oo, 1., y, vv, bl.oooo.data(), oo, 1., sigma, vv);
 
-    for (int I = 0; I < nocc; ++I) {
-        for (int J = 0; J < nocc; ++J) {
-            for (int C = 0; C < nvir; ++C) {
-                for (int D = 0; D < nvir; ++D) {
-                    double acc = 0.0;
-                    // vvvv ladder
-                    for (int a = 0; a < nvir; ++a)
-                        for (int b = 0; b < nvir; ++b) {
-                            const double Y = r[static_cast<std::size_t>(
-                                ns + idx_ijab(I, J, a, b, nocc, nvir))];
-                            acc += Y * vvvv(a, C, b, D); // (a C | b D)
-                        }
-                    // 2*einsum('IiCa,JDai->IJCD', Y, ovvo)
-                    // -einsum('IiCa,iJDa->IJCD', Y, oovv)
-                    // -einsum('IiaC,JDai->IJCD', Y, ovvo)
-                    // -einsum('IiaD,iJCa->IJCD', Y, oovv)
-                    for (int i = 0; i < nocc; ++i)
-                        for (int a = 0; a < nvir; ++a) {
-                            const double YiCa = r[static_cast<std::size_t>(
-                                ns + idx_ijab(I, i, C, a, nocc, nvir))];
-                            const double YiaC = r[static_cast<std::size_t>(
-                                ns + idx_ijab(I, i, a, C, nocc, nvir))];
-                            const double YiaD = r[static_cast<std::size_t>(
-                                ns + idx_ijab(I, i, a, D, nocc, nvir))];
-                            acc += 2.0 * YiCa * ovvo(J, D, a, i);
-                            acc -= YiCa * oovv(i, J, D, a);
-                            acc -= YiaC * ovvo(J, D, a, i);
-                            acc -= YiaD * oovv(i, J, C, a);
-                        }
-                    // 2*einsum('JiDa,ICai->IJCD', Y, ovvo)
-                    // -einsum('JiDa,iICa->IJCD', Y, oovv)
-                    // -einsum('JiaC,iIDa->IJCD', Y, oovv)
-                    // -einsum('JiaD,ICai->IJCD', Y, ovvo)
-                    for (int i = 0; i < nocc; ++i)
-                        for (int a = 0; a < nvir; ++a) {
-                            const double YjDa = r[static_cast<std::size_t>(
-                                ns + idx_ijab(J, i, D, a, nocc, nvir))];
-                            const double YjaC = r[static_cast<std::size_t>(
-                                ns + idx_ijab(J, i, a, C, nocc, nvir))];
-                            const double YjaD = r[static_cast<std::size_t>(
-                                ns + idx_ijab(J, i, a, D, nocc, nvir))];
-                            acc += 2.0 * YjDa * ovvo(I, C, a, i);
-                            acc -= YjDa * oovv(i, I, C, a);
-                            acc -= YjaC * oovv(i, I, D, a);
-                            acc -= YjaD * ovvo(I, C, a, i);
-                        }
-                    // einsum('ijCD,IiJj->IJCD', Y, oooo)
-                    for (int i = 0; i < nocc; ++i)
-                        for (int j = 0; j < nocc; ++j) {
-                            const double Yij = r[static_cast<std::size_t>(
-                                ns + idx_ijab(i, j, C, D, nocc, nvir))];
-                            acc += Yij * oooo(I, i, J, j);
-                        }
-                    s[static_cast<std::size_t>(
-                        ns + idx_ijab(I, J, C, D, nocc, nvir))] += acc;
+    // P[IC,ia] = Y[Ii,Ca], Q[IC,ia] = Y[Ii,aC]. Form the mixed terms
+    // once and scatter both permutations without assuming Y is symmetric.
+    double* Q = P + nd;
+    double* T = Q + nd;
+    double* Z = T + nd;
+    for (int I = 0; I < nocc; ++I)
+        for (int C = 0; C < nvir; ++C)
+            for (int i = 0; i < nocc; ++i)
+                for (int a = 0; a < nvir; ++a) {
+                    const int k = idx_ia(I, C, nvir) * ns + idx_ia(i, a, nvir);
+                    P[k] = y[idx_ijab(I, i, C, a, nocc, nvir)];
+                    Q[k] = y[idx_ijab(I, i, a, C, nocc, nvir)];
                 }
-            }
-        }
-    }
-}
 
-/// Dense non-symmetric eigenproblem for the Davidson-projected subspace.
-/// The EE Davidson solver calls dgeev directly for right eigenvectors.
-extern "C" void dgeev_(const char* jobvl, const char* jobvr, const int* n,
-                       double* a, const int* lda, double* wr, double* wi,
-                       double* vl, const int* ldvl, double* vr, const int* ldvr,
-                       double* work, const int* lwork, int* info);
+    // T = (2P-Q) direct^T - P exchange^T, Z = Q exchange^T.
+    const auto* exchange = bl.exchange.data();
+    gemm('T', 'N', ns, ns, ns, 1., exchange, ns, Q, ns, 0., Z, ns);
+    gemm('T', 'N', ns, ns, ns, -1., exchange, ns, P, ns, 0., T, ns);
+    for (int k = 0; k < nd; ++k)
+        Q[k] = 2. * P[k] - Q[k];
+    gemm('T', 'N', ns, ns, ns, 1., bl.direct.data(), ns, Q, ns, 1., T, ns);
+
+    for (int I = 0; I < nocc; ++I)
+        for (int J = 0; J < nocc; ++J)
+            for (int C = 0; C < nvir; ++C)
+                for (int D = 0; D < nvir; ++D) {
+                    const int ic = idx_ia(I, C, nvir), jd = idx_ia(J, D, nvir);
+                    const int id = idx_ia(I, D, nvir), jc = idx_ia(J, C, nvir);
+                    sigma[idx_ijab(I, J, C, D, nocc, nvir)] +=
+                        T[ic * ns + jd] + T[jd * ns + ic] - Z[id * ns + jc]
+                        - Z[jc * ns + id];
+                }
+}
 
 /// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
 /// Returns real eigenvalues sorted ascending (complex discarded if |Im|>tol).
@@ -585,17 +478,36 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
     constexpr int kDenseCap = 400; // full dgeev only for tiny spaces
     const char* api = extended ? "ADC::adc2x" : "ADC::adc2";
 
+    std::vector<double> scratch((extended ? 4 : 1)
+                                * static_cast<std::size_t>(nd));
     if (dim <= kDenseCap) {
-        xt::xtensor<double, 2> H = xt::zeros<double>(
-            {static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
+        // Singlet doubles identify (ia,jb) with (jb,ia). Expand each
+        // independent amplitude into both slots and average the image
+        // back into that coordinate. Singles and diagonal pairs map to
+        // themselves. Independent ordered columns admit spurious roots.
+        std::vector<std::pair<int, int>> basis;
+        for (int p = 0; p < ns; ++p)
+            basis.emplace_back(p, p);
+        for (int p = 0; p < ns; ++p)
+            for (int q = 0; q <= p; ++q) {
+                const int i = p / nvir, a = p % nvir;
+                const int j = q / nvir, b = q % nvir;
+                basis.emplace_back(ns + idx_ijab(i, j, a, b, nocc, nvir),
+                                   ns + idx_ijab(j, i, b, a, nocc, nvir));
+            }
+
+        xt::xtensor<double, 2> H({basis.size(), basis.size()});
         std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
         std::vector<double> s;
-        for (int k = 0; k < dim; ++k) {
-            e[static_cast<std::size_t>(k)] = 1.0;
-            matvec_(Mss, bl, eps, nocc, nvir, extended, e, s);
-            for (int i = 0; i < dim; ++i)
-                H(i, k) = s[static_cast<std::size_t>(i)];
-            e[static_cast<std::size_t>(k)] = 0.0;
+        for (std::size_t k = 0; k < basis.size(); ++k) {
+            const auto [p, q] = basis[k];
+            e[p] = e[q] = 1.0;
+            matvec_(Mss, bl, eps, nocc, nvir, extended, e, s, scratch);
+            for (std::size_t i = 0; i < basis.size(); ++i) {
+                const auto [u, v] = basis[i];
+                H(i, k) = 0.5 * (s[u] + s[v]);
+            }
+            e[p] = e[q] = 0.0;
         }
         auto w = dgeev_real_sorted_(H);
         if (static_cast<int>(w.size()) < nroots)
@@ -604,6 +516,18 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         w.resize(static_cast<std::size_t>(nroots));
         return w;
     }
+
+    // Degenerate frontier orbitals generate several competing symmetry
+    // sectors. Keep two shells of transitions through each restart so
+    // that the initial singles ordering can change as doubles mix in.
+    constexpr double tol = 1e-8;
+    int holes = 1, particles = 1;
+    while (holes < nocc && eps(nocc - 1) - eps(nocc - 1 - holes) <= tol)
+        ++holes;
+    while (particles < nvir && eps(nocc + particles) - eps(nocc) <= tol)
+        ++particles;
+    const int requested = nroots;
+    nroots = std::min(ns, requested + 2 * holes * particles);
 
     // Precompute diagonal preconditioner
     std::vector<double> diag(static_cast<std::size_t>(dim));
@@ -621,10 +545,10 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                         - eps(static_cast<std::size_t>(j));
                 }
 
-    // Initial guesses: lowest nroots singles diagonal entries
+    // A guess in one symmetry sector cannot generate residuals in another.
+    // Seed competing low singles, leaving half the space for corrections.
     std::vector<int> order(static_cast<std::size_t>(ns));
-    for (int i = 0; i < ns; ++i)
-        order[static_cast<std::size_t>(i)] = i;
+    std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int a, int b) {
         return diag[static_cast<std::size_t>(a)]
                < diag[static_cast<std::size_t>(b)];
@@ -632,17 +556,19 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
     const int max_space = std::min(dim, std::max(4 * nroots, 20));
     const int max_cycle = 80;
-    const double tol = 1e-8;
-
     std::vector<std::vector<double>> V; // basis
     V.reserve(static_cast<std::size_t>(max_space));
-    for (int k = 0; k < nroots; ++k) {
+    const int guesses = std::min(ns, max_space / 2);
+    for (int k = 0; k < guesses; ++k) {
         std::vector<double> v(static_cast<std::size_t>(dim), 0.0);
         v[static_cast<std::size_t>(order[static_cast<std::size_t>(k)])] = 1.0;
         V.push_back(std::move(v));
     }
 
+    std::vector<std::vector<double>> W; // M V
     auto orthonormalize_last = [&]() {
+        // On restart, apply the same basis change to the cached images.
+        const bool has_image = W.size() == V.size();
         auto& v = V.back();
         for (std::size_t j = 0; j + 1 < V.size(); ++j) {
             double dot = 0.0;
@@ -652,6 +578,9 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             for (int i = 0; i < dim; ++i)
                 v[static_cast<std::size_t>(i)] -=
                     dot * V[j][static_cast<std::size_t>(i)];
+            if (has_image)
+                for (int i = 0; i < dim; ++i)
+                    W.back()[i] -= dot * W[j][i];
         }
         double nrm = 0.0;
         for (double x : v)
@@ -661,58 +590,47 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             return false;
         for (double& x : v)
             x /= nrm;
+        if (has_image)
+            for (double& x : W.back())
+                x /= nrm;
         return true;
     };
 
-    std::vector<std::vector<double>> W; // M V
     std::vector<double> roots(static_cast<std::size_t>(nroots), 0.0);
 
+    linalg::RealMatrix projection;
+    int retained = 0;
     for (int cycle = 0; cycle < max_cycle; ++cycle) {
         // Compute missing W = M V
         while (W.size() < V.size()) {
             std::vector<double> s;
-            matvec_(Mss, bl, eps, nocc, nvir, extended, V[W.size()], s);
+            matvec_(Mss, bl, eps, nocc, nvir, extended, V[W.size()], s,
+                    scratch);
             W.push_back(std::move(s));
         }
         const int m = static_cast<int>(V.size());
-        // Projected Hm[i,j] = V_i · W_j
-        xt::xtensor<double, 2> Hm = xt::zeros<double>(
+        // Project M onto the orthonormal basis, A = Vᵀ W.
+        auto A = linalg::RealMatrix::from_shape(
             {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j) {
-                double d = 0.0;
-                for (int p = 0; p < dim; ++p)
-                    d += V[static_cast<std::size_t>(i)]
-                          [static_cast<std::size_t>(p)]
-                         * W[static_cast<std::size_t>(j)]
-                            [static_cast<std::size_t>(p)];
-                Hm(i, j) = d;
-            }
-        // Dense eig of small Hm
-        std::vector<double> A(static_cast<std::size_t>(m * m));
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A[static_cast<std::size_t>(i + j * m)] = Hm(i, j);
-        std::vector<double> wr(static_cast<std::size_t>(m));
-        std::vector<double> wi(static_cast<std::size_t>(m));
-        std::vector<double> vr(static_cast<std::size_t>(m * m));
-        std::vector<double> vl(1);
-        char jobvl = 'N', jobvr = 'V';
-        int ldvl = 1, ldvr = m, info = 0, lwork = -1;
-        double wkopt = 0.0;
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, &wkopt, &lwork, &info);
-        lwork = static_cast<int>(wkopt);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        // dgeev destroys A; rebuild
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A[static_cast<std::size_t>(i + j * m)] = Hm(i, j);
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, work.data(), &lwork, &info);
-        if (info != 0)
-            throw std::runtime_error(std::string(api)
-                                     + ": Davidson projected dgeev failed");
+        for (int i = 0; i < retained; ++i)
+            for (int j = 0; j < retained; ++j)
+                A(i, j) = projection(i, j);
+        // Both borders are needed for a nonsymmetric operator. Traverse
+        // short slices so each basis slice stays hot across dot products.
+        constexpr int slice = 1024;
+        for (int begin = 0; begin < dim; begin += slice) {
+            const int end = std::min(begin + slice, dim);
+            for (int i = 0; i < m; ++i)
+                for (int j = i < retained ? retained : 0; j < m; ++j)
+                    A(i, j) = std::inner_product(
+                        V[i].begin() + begin, V[i].begin() + end,
+                        W[j].begin() + begin, begin ? A(i, j) : 0.0);
+        }
+        projection = std::move(A);
+        retained = m;
+        linalg::RealVector wr, wi;
+        linalg::RealMatrix vr;
+        linalg::eig_nonsymmetric(projection, wr, wi, &vr, api);
 
         // Sort real Ritz pairs
         std::vector<int> idx;
@@ -727,43 +645,62 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             throw std::runtime_error(
                 std::string(api) + ": Davidson found too few real Ritz values");
 
-        bool all_conv = true;
-        std::vector<std::vector<double>> residuals;
+        // If repeated restarts stall a cluster of roots, retain a longer
+        // correction history in the second half of the iteration budget.
+        const int limit = cycle < max_cycle / 2 ? max_space : 3 * max_space;
+        const bool may_restart = m + nroots > limit;
+        // Form all Ritz pairs while each slice of V and W is hot. Only
+        // restarts need the full vectors after forming the residuals.
+        const int width = may_restart ? dim : slice;
+        std::vector<std::vector<double>> ritz(nroots), images(nroots),
+            corrections(nroots);
+        std::vector<double> norms(nroots, 0.0);
         for (int r = 0; r < nroots; ++r) {
-            const int k = idx[static_cast<std::size_t>(r)];
-            roots[static_cast<std::size_t>(r)] =
-                wr[static_cast<std::size_t>(k)];
-            // Ritz vector x = V c
-            std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
-            std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
+            roots[r] = wr(idx[r]);
+            ritz[r].resize(width);
+            images[r].resize(width);
+            corrections[r].resize(dim);
+        }
+        for (int begin = 0; begin < dim; begin += slice) {
+            const int count = std::min(slice, dim - begin);
+            const int offset = may_restart ? begin : 0;
             for (int j = 0; j < m; ++j) {
-                const double c =
-                    vr[static_cast<std::size_t>(j + k * m)]; // col k
-                for (int p = 0; p < dim; ++p) {
-                    x[static_cast<std::size_t>(p)] +=
-                        c
-                        * V[static_cast<std::size_t>(j)]
-                           [static_cast<std::size_t>(p)];
-                    Mx[static_cast<std::size_t>(p)] +=
-                        c
-                        * W[static_cast<std::size_t>(j)]
-                           [static_cast<std::size_t>(p)];
+                const double* v = V[j].data() + begin;
+                const double* w = W[j].data() + begin;
+                for (int r = 0; r < nroots; ++r) {
+                    double* x = ritz[r].data() + offset;
+                    double* Mx = images[r].data() + offset;
+                    const double c = vr(j, idx[r]);
+                    for (int p = 0; p < count; ++p) {
+                        x[p] += c * v[p];
+                        Mx[p] += c * w[p];
+                    }
                 }
             }
-            // residual r = Mx - θ x
-            std::vector<double> res(static_cast<std::size_t>(dim));
-            double rn = 0.0;
-            const double theta = roots[static_cast<std::size_t>(r)];
-            for (int p = 0; p < dim; ++p) {
-                res[static_cast<std::size_t>(p)] =
-                    Mx[static_cast<std::size_t>(p)]
-                    - theta * x[static_cast<std::size_t>(p)];
-                rn += res[static_cast<std::size_t>(p)]
-                      * res[static_cast<std::size_t>(p)];
+            for (int r = 0; r < nroots; ++r) {
+                double* x = ritz[r].data() + offset;
+                double* Mx = images[r].data() + offset;
+                for (int p = 0; p < count; ++p) {
+                    const double value = Mx[p] - roots[r] * x[p];
+                    corrections[r][begin + p] = value;
+                    norms[r] += value * value;
+                }
+                if (!may_restart) {
+                    std::fill_n(x, count, 0.0);
+                    std::fill_n(Mx, count, 0.0);
+                }
             }
-            rn = std::sqrt(rn);
-            if (rn > tol)
-                all_conv = false;
+        }
+        std::vector<std::vector<double>> residuals;
+        for (int r = 0; r < nroots; ++r) {
+            // Neighbours refine the search until all requested pairs converge.
+            if (r == requested && residuals.empty())
+                break;
+            const double theta = roots[r];
+            auto& res = corrections[r];
+            const double rn = std::sqrt(norms[r]);
+            if (rn <= tol)
+                continue;
             // preconditioned residual
             for (int p = 0; p < dim; ++p) {
                 double den = diag[static_cast<std::size_t>(p)] - theta;
@@ -773,49 +710,30 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             }
             residuals.push_back(std::move(res));
         }
-        if (all_conv)
+        if (residuals.empty()) {
+            roots.resize(static_cast<std::size_t>(requested));
             return roots;
-
-        // Collapse if space full
-        if (static_cast<int>(V.size()) + nroots > max_space) {
-            std::vector<std::vector<double>> Vnew;
-            std::vector<std::vector<double>> Wnew;
-            for (int r = 0; r < nroots; ++r) {
-                const int k = idx[static_cast<std::size_t>(r)];
-                std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
-                std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
-                for (int j = 0; j < m; ++j) {
-                    const double c = vr[static_cast<std::size_t>(j + k * m)];
-                    for (int p = 0; p < dim; ++p) {
-                        x[static_cast<std::size_t>(p)] +=
-                            c
-                            * V[static_cast<std::size_t>(j)]
-                               [static_cast<std::size_t>(p)];
-                        Mx[static_cast<std::size_t>(p)] +=
-                            c
-                            * W[static_cast<std::size_t>(j)]
-                               [static_cast<std::size_t>(p)];
-                    }
-                }
-                // normalize x
-                double nrm = 0.0;
-                for (double v : x)
-                    nrm += v * v;
-                nrm = std::sqrt(nrm);
-                for (double& v : x)
-                    v /= nrm;
-                for (double& v : Mx)
-                    v /= nrm;
-                Vnew.push_back(std::move(x));
-                Wnew.push_back(std::move(Mx));
-            }
-            V.swap(Vnew);
-            W.swap(Wnew);
         }
 
-        // Append preconditioned residuals
-        for (int r = 0; r < nroots; ++r) {
-            V.push_back(residuals[static_cast<std::size_t>(r)]);
+        // Right eigenvectors of a nonsymmetric projection need not be
+        // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.
+        // Converged roots need no correction slots. Use the available
+        // space for the remaining residuals before discarding history.
+        if (m + static_cast<int>(residuals.size()) > limit) {
+            V.clear();
+            W.clear();
+            retained = 0; // Ritz rotation changes both V and W.
+            for (int r = 0; r < nroots; ++r) {
+                V.push_back(std::move(ritz[r]));
+                W.push_back(std::move(images[r]));
+                if (!orthonormalize_last())
+                    throw std::runtime_error(std::string(api)
+                                             + ": dependent Ritz vectors");
+            }
+        }
+
+        for (auto& residual : residuals) {
+            V.push_back(std::move(residual));
             if (!orthonormalize_last())
                 V.pop_back();
         }
@@ -843,7 +761,7 @@ double mp2_corr_ha_(const xt::xtensor<double, 4>& t2,
 
 namespace {
 
-ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
+ADC2Result run_adc_ee_member_(int n_states, bool extended,
                               const internal::IntegralView& pack,
                               const SlaterDeterminant& det) {
     const char* api = extended ? "ADC::adc2x" : "ADC::adc2";
@@ -869,10 +787,9 @@ ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
         throw std::invalid_argument(std::string(api)
                                     + ": n_states must be in [1, n_occ*n_virt="
                                     + std::to_string(n_ov) + "]");
-    (void)self;
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
-    const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
+    const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir, extended);
     const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mss = compute_mss_(bl, t2, eps, n_occ, n_vir);
 
@@ -899,8 +816,8 @@ ADC2Result ADC<Method>::adc2(int n_states) const {
     if (!mf.has_result())
         throw std::runtime_error(
             "ADC::adc2: no SCF result — call run(frame) first");
-    return run_adc_ee_member_(mf, n_states, /*extended=*/false,
-                              mf.integral_view_(), mf.determinant());
+    return run_adc_ee_member_(n_states, /*extended=*/false, mf.integral_view_(),
+                              mf.determinant());
 }
 
 template <typename Method>
@@ -909,8 +826,8 @@ ADC2Result ADC<Method>::adc2x(int n_states) const {
     if (!mf.has_result())
         throw std::runtime_error(
             "ADC::adc2x: no SCF result — call run(frame) first");
-    return run_adc_ee_member_(mf, n_states, /*extended=*/true,
-                              mf.integral_view_(), mf.determinant());
+    return run_adc_ee_member_(n_states, /*extended=*/true, mf.integral_view_(),
+                              mf.determinant());
 }
 
 /// Second-order occupied–occupied intermediate M_ij [core × core].
