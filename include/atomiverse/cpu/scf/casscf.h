@@ -16,6 +16,8 @@
 /// **69**, 399 (1987).
 #pragma once
 
+#include "atomiverse/cpu/linalg/matrix.h"
+
 namespace ATV {
 namespace cpu {
 namespace scf {
@@ -38,6 +40,8 @@ struct CASSCFResult {
     int iterations = 0;
     /// @brief True when the orbital gradient fell below the method tolerance.
     bool converged = false;
+    /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
+    linalg::RealMatrix density;
 };
 
 // SC-NEVPT2 reuses the orbital driver with a private BFGS update.

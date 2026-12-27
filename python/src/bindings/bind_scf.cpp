@@ -1321,6 +1321,15 @@ void bind_scf(nb::module_& m) {
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
                              "Hartree, active space and macroiteration count.")
+        .def_prop_ro(
+            "density",
+            [](const CASSCFResult& r) {
+                const auto& d = r.density;
+                return to_matrix_array({d.data(), d.size()}, d.shape(0),
+                                       d.shape(1));
+            },
+            "Spin-summed AO one-particle density (copy). Tr(P S) counts "
+            "electrons.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)

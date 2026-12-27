@@ -646,15 +646,18 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap,
             + std::to_string(cap)
             + " macro iterations (orb_tol=" + std::to_string(orb_tol) + ").");
     }
-    const CasscfCycle& cycle = *loop_->cycle;
+    CasscfCycle& cycle = *loop_->cycle;
     executed_ = executed;
-    last_ = CASSCFResult{cycle.e_cas, cycle.e_cas - cycle.e_scf,
-                         ncas,        nelecas,
-                         cycle.ncore, executed,
-                         true};
+    CASSCFResult result{cycle.e_cas, cycle.e_cas - cycle.e_scf,
+                        ncas,        nelecas,
+                        cycle.ncore, executed,
+                        true,        {}};
+    if (!cycle.bfgs && write != Write::Accumulate)
+        result.density = cycle.ao_density();
     if (write != Write::None)
-        store_energy(frame, last_.e_casscf * units::kHartreeInEv, write, prior);
-    return last_;
+        store_energy(frame, result.e_casscf * units::kHartreeInEv, write,
+                     prior);
+    return result;
 }
 
 template <typename Method>
@@ -724,7 +727,7 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        const CASSCFResult result = finish(frame, executed, cap, write, prior);
+        CASSCFResult result = finish(frame, executed, cap, write, prior);
         this->teardown_pass();
         return result;
     } catch (...) {

@@ -291,7 +291,6 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;
-    CASSCFResult last_{};
     int executed_ = 0;
 };
 

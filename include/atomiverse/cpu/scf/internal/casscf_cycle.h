@@ -68,6 +68,10 @@ struct CasscfCycle {
     ///        orbital step for the next `rotate`. Sets `gmax`.
     void gradient();
 
+    /// @brief Transform the optimized active and core densities to the AO basis.
+    /// @return Spin-summed AO density in electrons.
+    linalg::RealMatrix ao_density();
+
     /// @brief max |g_pq| from the last `gradient` [Hartree].
     /// @return Orbital-gradient residual. A large sentinel before the
     ///         first gradient, so a missed stage does not look converged.
@@ -110,6 +114,7 @@ struct CasscfCycle {
     xt::xtensor<double, 2> inverse_hessian, accepted_C, curvature;
     std::vector<double> integrals, packed_density, previous_gradient, step, y,
         by;
+    bool signed_model = false;
     bool have_accepted = false;
     double accepted_energy = 0;
     bool have_step = false;
