@@ -48,6 +48,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
+    "DfptPhonon": ("atomiverse.pw", "DfptPhonon"),
+    "DfptPhononResult": ("atomiverse.pw", "DfptPhononResult"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
     "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
     "DftbSpinConstant": ("atomiverse.semiempirical", "DftbSpinConstant"),

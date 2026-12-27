@@ -4,6 +4,8 @@
 ::: ATV::cpu::gpw::PlusUProjector
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
+::: ATV::cpu::pw::DfptPhonon
+::: ATV::cpu::pw::DfptPhononResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC

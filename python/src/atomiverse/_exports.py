@@ -46,6 +46,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CudaUHF": ("atomiverse.scf", "CudaUHF", "cuda::scf::UHF"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0", "cpu::semiempirical::DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2", "cpu::semiempirical::DFTB2"),
+    "DfptPhonon": ("atomiverse.pw", "DfptPhonon", "cpu::pw::DfptPhonon"),
+    "DfptPhononResult": ("atomiverse.pw", "DfptPhononResult", "cpu::pw::DfptPhononResult"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary", "cpu::semiempirical::DftbBoundary"),
     "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet", "cpu::semiempirical::DftbSkSet"),
     "DftbSpinConstant": ("atomiverse.semiempirical", "DftbSpinConstant", "cpu::semiempirical::basis_data::DftbSpinConstant"),
