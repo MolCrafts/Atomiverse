@@ -40,3 +40,10 @@ For periodic liquid trimers, run `benchmarks/compare/angle-charmm/bulk.py`
 with `--style cosine/squared --atoms 50001` in a scratch directory. Use
 `prepare`, then `check-lammps`, `check-cpu`, `check-cuda` and the matching
 `lammps`, `cpu`, `cuda` modes from that directory.
+
+In the crossing case, the first atom's y projections cancel to
+−6.938893903907228e−18 eV/Å in the pin. Its relative bound still applies.
+The [FP64 force representation](../small-force-resolution/REFERENCE.md#force-calculation-and-representation)
+uses 45 fractional bits to resolve this residual. This leaves 18 magnitude
+bits for accumulating whole ticks in the signed residual word. The coarse
+force range and overflow checks are unchanged.
