@@ -505,6 +505,27 @@ struct PairedDiisProbe {
 };
 } // namespace ATV::cuda::gpw::internal
 
+TEST(AoDiisEigenDevice, StepKeepsLatestOperatorForUnresolvedPulayPivot) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 2, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    device.upload_P(p.data());
+    device.step(h.data());
+    // The first residual is zero. The next one gives a nonzero
+    // 16 * (1e-8)^2 pivot. An unchecked solve selects the old H.
+    h(0, 1) = h(1, 0) = 1e-8;
+    device.upload_P(p.data());
+    device.step(h.data());
+    const auto latest = Probe::H(device);
+    EXPECT_EQ(latest(0, 1), h(0, 1));
+    EXPECT_EQ(latest(1, 0), h(1, 0));
+}
+
 TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
     using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
     RealMatrix S, H, P;

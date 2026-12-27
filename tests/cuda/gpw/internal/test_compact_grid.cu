@@ -7,8 +7,8 @@
 
 namespace {
 using namespace ATV::cuda::gpw::internal;
-TEST(CompactGrid, CompactPotentialFoldsSparseRowsInGridOrder) {
-    constexpr int n = 3, points = 131, chunks = 64;
+TEST(CompactGrid, CompactPotentialKernelMirrorsSignedSparseContributions) {
+    constexpr int n = 3, points = 1031;
     ATV::cpu::gpw::CompactBasisGrid grid;
     grid.npts = points;
     grid.weight = 0.25;
@@ -19,14 +19,15 @@ TEST(CompactGrid, CompactPotentialFoldsSparseRowsInGridOrder) {
         grid.fu.insert(grid.fu.end(), {i % 2, 2});
         grid.fv.insert(grid.fv.end(), {1., -0.5});
         grid.off.push_back(grid.fu.size());
-        v.push_back(i % 3 == 0 ? 1e16 : i % 3 == 1 ? 1. : -1e16);
+        // All partial sums are exact in FP64 regardless of block order.
+        v.push_back(i % 3 == 0 ? 0x1p40 : i % 3 == 1 ? 1. : -0x1p40);
     }
     const auto expected = ATV::cpu::gpw::integrate_potential(grid, n, v);
     struct Data {
         long index[points];
         std::size_t off[points + 1];
         int fu[2 * points];
-        double fv[2 * points], v[points], parts[chunks * n * n], matrix[n * n];
+        double fv[2 * points], v[points], matrix[n * n];
     } host{}, *device;
     std::copy(grid.gidx.begin(), grid.gidx.end(), host.index);
     std::copy(grid.off.begin(), grid.off.end(), host.off);
@@ -38,8 +39,11 @@ TEST(CompactGrid, CompactPotentialFoldsSparseRowsInGridOrder) {
         cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));
     DeviceCbgView view{device->index, device->off, device->fu, device->fv,
                        nullptr,       points,      points};
-    compact_potential(view, n, grid.weight, device->v, chunks, device->parts,
-                      device->matrix, nullptr);
+    compact_potential_kernel<<<(points + 255) / 256, 256>>>(
+        view, n, grid.weight, device->v, device->matrix);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    complete_symmetric_kernel<<<1, 32>>>(n, device->matrix);
+    ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpy(host.matrix, device->matrix, sizeof(host.matrix),
                               cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaFree(device));

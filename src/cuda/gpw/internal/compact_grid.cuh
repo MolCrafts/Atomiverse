@@ -25,67 +25,29 @@ __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
     }
     rho[cbg.gidx[a]] = total;
 }
-
-void compact_density(DeviceCbgView grid, int nb, const double* density,
-                     double* rho, cudaStream_t stream) {
-    ATV_CUDA_CHECK(cudaMemsetAsync(rho, 0, grid.npts * sizeof(double), stream));
-    if (grid.n_active) {
-        compact_density_kernel<<<(grid.n_active + 255) / 256, 256, 0, stream>>>(
-            grid, nb, density, rho);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
-}
-
-// The adjoint uses the same coalesced, ascending AO indices as the density.
-// A block visits its points in order. Within each point every upper-triangle
-// entry has one writer. Unordered atomic sums perturb near-dependent DIIS.
-__global__ void compact_partial(DeviceCbgView grid, int nb, double weight,
-                                const double* potential, double* parts) {
-    const long c = blockIdx.x;
-    const long end = (c + 1) * grid.n_active / gridDim.x;
-    double* part = parts + c * nb * nb;
-    for (long a = c * grid.n_active / gridDim.x; a < end; ++a) {
-        const auto start = grid.off[a], count = grid.off[a + 1] - start;
-        const double vw = potential[grid.gidx[a]] * weight;
-        for (auto i = start + threadIdx.y; i < start + count; i += blockDim.y) {
-            const auto row = static_cast<std::size_t>(grid.fu[i]) * nb;
-            const double v = vw * grid.fv[i];
-            for (auto j = i + threadIdx.x; j < start + count; j += blockDim.x)
-                part[row + grid.fu[j]] += v * grid.fv[j];
-        }
-        __syncthreads();
-    }
-}
-
-__global__ void fold_potential(int nb, int chunks, const double* parts,
-                               double* matrix) {
-    const auto i =
-        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto n = static_cast<std::size_t>(nb) * nb;
-    if (i >= n || i / nb > i % nb)
+// Scatter one screened outer product per active grid point. Accumulate
+// one triangle so both projections see exactly the same symmetric matrix.
+__global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
+                                         double weight, const double* veff,
+                                         double* V) {
+    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    if (a >= cbg.n_active)
         return;
-    double sum = 0;
-    for (int c = 0; c < chunks; ++c)
-        sum += parts[c * n + i];
-    matrix[i] = sum;
-    matrix[(i % nb) * nb + i / nb] = sum;
+    const double vw = weight * veff[cbg.gidx[a]];
+    const auto end = cbg.off[a + 1];
+    for (auto i = cbg.off[a]; i < end; ++i) {
+        const double vi = vw * cbg.fv[i];
+        for (auto j = i; j < end; ++j) {
+            const int u = cbg.fu[i], v = cbg.fu[j];
+            atomicAdd(V + min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
+        }
+    }
 }
 
-inline void compact_potential(DeviceCbgView grid, int nb, double weight,
-                              const double* potential, int chunks,
-                              double* parts, double* matrix,
-                              cudaStream_t stream) {
-    const auto n = static_cast<std::size_t>(nb) * nb;
-    if (chunks) {
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(parts, 0, chunks * n * sizeof(double), stream));
-        compact_partial<<<chunks, dim3(16, 8), 0, stream>>>(grid, nb, weight,
-                                                            potential, parts);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
-    fold_potential<<<(n + 255) / 256, 256, 0, stream>>>(nb, chunks, parts,
-                                                        matrix);
-    ATV_CUDA_CHECK(cudaGetLastError());
+__global__ void complete_symmetric_kernel(int nb, double* V) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < nb * nb && i % nb > i / nb)
+        V[i] = V[(i % nb) * nb + i / nb];
 }
 
 } // namespace

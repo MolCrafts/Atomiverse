@@ -463,18 +463,15 @@ that input intact and stores the final projector separately. The canonical
 solve already forms both the occupied columns and P, so this takes one
 additional n × n buffer and no extra diagonalization.
 
-### Reproducible single-grid Γ integration
+### Numerical dependence of Γ residuals
 
-The adjoint of compact density accumulation is
-Vᵤᵥ = Σₐ w V(a) χᵤ(a) χᵥ(a). As in CPU `integrate_potential`, split
-the active grid into fixed contiguous chunks. One block accumulates the
-upper triangle for each chunk in point order and another kernel folds
-the chunks in order and mirrors the result. This keeps the reduction
-order independent of block scheduling when nearly dependent residuals
-make DIIS sensitive to rounding. With kₐ active functions at point a
-and q chunks the cost is O(Σₐ kₐ² + q n²), with q n² scratch doubles
-allocated at setup. The CPU chunk policy caps scratch at 64 MiB or one
-matrix, whichever is larger.
+The parallel single-grid projections above combine partial contributions
+in arbitrary block order. Nearly dependent residuals can amplify the
+last few bits of a grid integral into a different SCF decision. As in
+the multi-k solve, CUDA treats a pivot below 1e−14 in the unscaled
+bordered system as numerically singular. The accepted history remains
+available and the step uses the newest physical Hamiltonian for each
+spin. This changes neither the energy nor residual stopping thresholds.
 
 ### Grid energy and the stop decision
 

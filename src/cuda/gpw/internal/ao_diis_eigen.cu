@@ -368,7 +368,10 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     push(*this, false);
     if (beta)
         push(*beta, true);
-    mixer.solve(0.0);
+    // As for Bloch histories, a pivot below the resolution of the
+    // bordered system cannot distinguish a new residual direction.
+    // Keep the latest physical operator instead of amplifying grid noise.
+    mixer.solve(1e-14);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
     if (beta) {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);
