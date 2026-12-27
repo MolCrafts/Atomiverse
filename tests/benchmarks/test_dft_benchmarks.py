@@ -24,6 +24,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "RPBE",
         "OptB88VdW",
         "PW86PBE",
+        "PW92",
         "PBE0",
         "BLYP",
         "B3LYP",
@@ -34,7 +35,10 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         item.id: [system.id for system in item.systems]
         for item in rows
         if any(system.id == "water_chain16" for system in item.systems)
-    } == {"rks.pbe0.def2svp.energy": ["water", "water_chain16"]}
+    } == {
+        "rks.pbe0.def2svp.energy": ["water", "water_chain16"],
+        "rks.pw92.def2svp.energy": ["water", "water_chain16"],
+    }
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
@@ -91,6 +95,7 @@ def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monke
 
 
 def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases():
+    assert PYSCF_XC["PW92"] == "LDA_C_PW"
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
     assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
@@ -214,6 +219,8 @@ def test_ks_acceptance_system_coverage(spec, task, suffix):
             expected = {"wb97m_water" if spec is RKS else "wb97m_water_cation"}
         elif spec is UKS:
             expected = {"h2_plus", "o2_triplet"}
+        elif item.model["xc"] == "PW92" and item.model["cartesian"]:
+            expected = {"water", "water_asymmetric"}
         elif task == "energy":
             expected = {"water"}
         elif item.model["basis"] == "def2-SVP":

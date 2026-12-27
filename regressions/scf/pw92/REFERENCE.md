@@ -29,7 +29,7 @@ PySCF's `dft/numint.py` integrates the local potential in `nr_rks` and
 zero small-density pruning, energy tolerance 1e-12, gradient tolerance 1e-8,
 200 cycles and DIIS space 8 starting at cycle 1. Compare converged energies
 to absolute 1e-8 Ha and each negative gradient to 1e-6 Ha/Bohr. The
-16-water chain uses spherical def2-SVP (384 orbitals). The smaller systems
+16-water chain (384 orbitals) and a water monomer use spherical def2-SVP. The remaining rows
 use Cartesian STO-3G.
 
 Replay with the Python package and benchmark dependencies installed.
