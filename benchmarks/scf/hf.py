@@ -54,6 +54,16 @@ def eight_water_chain() -> System:
                   positions_angstrom=chain.positions_angstrom[:24])
 
 
+def thirty_two_water_chain() -> System:
+    from benchmarks.framework.specification import System
+
+    chain = systems("water_chain16")[0]
+    return System(id="water_chain32", label="32-water chain", tiers=["performance"],
+                  atomic_numbers=chain.atomic_numbers * 2,
+                  positions_angstrom=chain.positions_angstrom
+                  + [[x + 64, y, z] for x, y, z in chain.positions_angstrom])
+
+
 def participants(method: str, basis: str, task: str, guess: str) -> list[Participant]:
     from benchmarks.framework.specification import Participant
 
@@ -303,6 +313,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if participant.backend == "cpu":
                 solver.max_memory_mb = participant.options["max_memory_mb"]
                 solver.init_guess = row.model["init_guess"]
+                if "level_shift" in row.model:
+                    solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
             if correlation_method == "CCSD":
@@ -410,6 +422,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
                 observed.update({key: getattr(solver, key) for key in ["max_memory_mb", "init_guess", "damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]})
+                if "level_shift" in row.model:
+                    observed["level_shift"] = solver.level_shift
                 observed["density_criterion"] = "not_exposed"
             else:
                 tol = float(solver.tol)
@@ -507,6 +521,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.diis_space = row.model["diis_space"]
         mf.diis_start_cycle = row.model["diis_start_cycle"]
         mf.damp = row.model["damping"]
+        if "level_shift" in row.model:
+            mf.level_shift = row.model["level_shift"]
+            mf.chkfile = None
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"

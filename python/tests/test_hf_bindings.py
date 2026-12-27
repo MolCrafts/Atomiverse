@@ -240,6 +240,47 @@ def water_frame():
     return frame
 
 
+def shifted_water(basis, shift, cycles):
+    method = scf.RHF(basis, tol=1e-12, max_iter=cycles)
+    method.init_guess = "hcore"
+    method.damping = 0.0
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    method.conv_tol_grad = 1e-8
+    method.level_shift = shift
+    method.run(water_frame())
+    return method
+
+
+# PySCF 2.15.1, regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+@pytest.mark.parametrize("basis, reference", [
+    ("STO-3G", -74.96302313846289),
+    ("6-31G", -75.98397447272188),
+])
+def test_rhf_level_shift_preserves_physical_energy(basis, reference):
+    energies = []
+    for shift in (0.0, 0.5, 2.0):
+        method = shifted_water(basis, shift, 200)
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert method.energy() == pytest.approx(reference, abs=1e-8)
+        energies.append(method.energy())
+    assert max(energies) - min(energies) < 1e-9
+
+
+@pytest.mark.parametrize("basis, first", [
+    ("STO-3G", [-74.94578796107844, -74.79911550040602, -74.06075985372465]),
+    ("6-31G", [-70.82779716915411, -73.53958112325125, -74.98557329804144]),
+])
+def test_rhf_level_shift_changes_first_update(basis, first):
+    # Iteration one evaluates the core guess. Two evaluates its successor.
+    for shift, reference in zip((0.0, 0.5, 2.0), first, strict=True):
+        method = shifted_water(basis, shift, 2)
+        assert not method.converged() and method.iterations() == 2
+        assert method.energy() == pytest.approx(reference, abs=1e-8)
+    assert abs(first[0] - first[2]) > 0.1
+    assert shifted_water(basis, 0.0, 2).energy() != pytest.approx(first[2], abs=1e-8)
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()
