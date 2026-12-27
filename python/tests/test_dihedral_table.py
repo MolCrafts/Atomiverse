@@ -1,0 +1,29 @@
+"""Public Table dihedral construction and native component lifetime."""
+
+import gc
+
+import pytest
+from atomiverse import DihedralTable
+from atomiverse.driver import Evaluate
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.potentials.dihedral import Table
+
+
+def test_constructor_rejects_incomplete_tables():
+    assert DihedralTable is Table
+    with pytest.raises(ValueError, match="matching"):
+        Table([[1, 2]], [], [[1, 2]], 5)
+
+
+@pytest.mark.parametrize("driver_type", [Evaluate, MD])
+def test_set_evaluator_retains_temporary(driver_type, bonded_frame):
+    driver = driver_type(device="cpu", units="lj")
+    driver.set_evaluator(Table([[0, 3.141592653589793]], [[3, 1]], [[]], 4))
+    gc.collect()
+    if driver_type is MD:
+        driver.set_integrator(VelocityVerlet(0.001))
+        driver.run(bonded_frame, 0)
+    else:
+        driver.run(bonded_frame)
+    assert bonded_frame.meta["energy_dihedral"] == pytest.approx(2)
