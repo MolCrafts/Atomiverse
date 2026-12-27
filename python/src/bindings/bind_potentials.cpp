@@ -1206,7 +1206,8 @@ void bind_potentials(nb::module_& m) {
              nb::arg("theta0"));
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
-        "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
+        "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
+        "(rad), Kub "
         "(energy/length²), r0 (length) per type, including half factors.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>>(),
