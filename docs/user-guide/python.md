@@ -2394,8 +2394,10 @@ search and fractional occupations are what carry an electronic entropy.
 ### Forces and cell stress
 
 Keep the same `pw` instance for successive energy, force and stress calls.
-With unchanged geometry, species, cell and settings, derivative calls can
-reuse the preceding SCF. Calling `pw.run(frame)` explicitly starts a fresh solve.
+Standalone `forces` and `stress` calls reuse the preceding SCF and its
+`last_result` when the geometry, species, cell and settings match. Changing
+these inputs, calling `pw.run(frame)` explicitly or evaluating inside a parent
+driver starts a fresh solve and updates `last_result`.
 
 ```python
 forces = pw.forces(frame)   # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
@@ -2412,10 +2414,8 @@ Nielsen-Martin cell derivative in the mechanical (CP2K) sign,
 constant returns a positive diagonal. Its returned vector is intensive
 [eV/Å³], while `frame.meta["stress"]` stores the extensive virial
 `stress * frame.box.volume()` [eV], excluding the kinetic contribution.
-Each standalone derivative call runs its own reference SCF and updates
-`last_result` with that call's convergence status and energy. Recorded
-closed-form domains consume certified unstrained final bands; other domains
-retain frozen-density NSCF strain differences. The current domain limits and
+Recorded closed-form domains consume certified unstrained final bands. Other
+domains retain frozen-density NSCF strain differences. The current domain limits and
 validation records are listed in the [DFT roadmap](../roadmap/dft.md).
 
 Note the unit split: `PWResult` keeps the solver's Rydberg — 1 Ry = ½

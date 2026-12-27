@@ -146,10 +146,10 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
     return work;
 }
 
-/// @brief Run one plane-wave SCF, take the analytic ionic forces, and write
+/// @brief Reuse or run the plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
-/// `PW::forces` runs one SCF and writes both the forces and the energy of
+/// `PW::forces` writes both the forces and the energy of
 /// that same SCF onto the frame, so the number and the forces describe the
 /// same converged density; `PW::last_result()` holds that SCF afterwards.
 ///
@@ -186,7 +186,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
     return to_force_array(std::span<const double>(flat.data(), flat.size()));
 }
 
-/// @brief Run one plane-wave SCF and return the cell stress.
+/// @brief Reuse or run the plane-wave SCF and return the cell stress.
 ///
 /// Stress is the derivative of the energy with respect to a *strain* of the
 /// cell. Writes extensive virial and energy back while preserving geometry. Mechanical (CP2K) sign convention,

@@ -457,6 +457,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
             spin_density.extract(band_ws, rho);
         };
     davidson_->prepare(band_ws);
+    std::vector<internal::ProjectorPanel> panels(n_kpts);
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+        panels[ik].prepare(prob.mesh.point(ik), n_dav);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
@@ -521,7 +524,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        davidson_->step(band_ws, &seeds[ik], trial_only);
+                        davidson_->step(band_ws, &seeds[ik], trial_only,
+                                        &panels[ik]);
                         evals_sk[sk].assign(band_ws.eigenvalues.begin(),
                                             band_ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
@@ -738,7 +742,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     // independent pool before any potentially accepted step.
                     const bool trial_only = can_predict && !band_tol.at_target()
                                             && iter_log + 1 < max_iter;
-                    davidson_->step(band_ws, &seeds[ik], trial_only);
+                    davidson_->step(band_ws, &seeds[ik], trial_only,
+                                    &panels[ik]);
                     std::swap(band_ws.wfc, orbitals);
 
                     bands.store(ik,
@@ -868,7 +873,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         band_ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(band_ws);
+                        davidson_->step(band_ws, nullptr, false, &panels[ik]);
 
                         const AccReal weight = prob.mesh.kg.weights[ik];
                         for (int b = 0; b < n_occ[s]; ++b)
@@ -953,7 +958,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         compact.bind(prob.mesh.point(ik));
                     auto& orbitals = ws.wfc_k[ik];
                     std::swap(band_ws.wfc, orbitals);
-                    davidson_->step(band_ws, &seeds[ik], trial_only);
+                    davidson_->step(band_ws, &seeds[ik], trial_only,
+                                    &panels[ik]);
                     // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);

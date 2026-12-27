@@ -26,6 +26,15 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g);
 
+/// Packed nonlocal operator and scratch for one fixed k-sphere.
+struct ProjectorPanel {
+    std::vector<std::complex<AccReal>> beta;
+    std::vector<double> coupling;
+    std::vector<double> overlaps;
+
+    void prepare(PWKPointView point, int bands);
+};
+
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
@@ -54,9 +63,10 @@ class DavidsonSolver {
     /// geometry, k-sphere and band count for the duration of an SCF solve.
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
+    /// @param panel Prepacked operator for the current SCF k-point.
     void step(PWWorkspace& ws,
               std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false);
+              bool predict = false, ProjectorPanel* panel = nullptr);
 
   private:
     int n_bands_;

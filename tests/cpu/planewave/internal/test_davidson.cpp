@@ -247,7 +247,15 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
                     amplitude * std::sin(2 * std::acos(-1.) * x / 8);
             ws.wfc = xt::xarray<Complex>{};
             std::vector<Complex> seeds;
-            solver.step(ws, &seeds);
+            // Force multiple tiles for both real and complex columns.
+            ProjectorPanel panel;
+            panel.prepare(ws.point(), 1);
+            std::fill(panel.overlaps.begin(), panel.overlaps.end(), NAN);
+            const auto* scratch = panel.overlaps.data();
+            solver.step(ws, &seeds, false, &panel);
+            EXPECT_EQ(panel.overlaps.data(), scratch);
+            EXPECT_EQ(panel.overlaps.size(), 4u);
+            EXPECT_TRUE(std::isfinite(panel.overlaps.front()));
             ASSERT_EQ(seeds.size(), 3u * ng);
             for (int b = 0; b < 3; ++b) {
                 const auto* v = ws.wfc.data() + b * ng;
