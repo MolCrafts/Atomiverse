@@ -729,6 +729,54 @@ void bind_scf(nb::module_& m) {
     rhf.def_prop_ro(
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
+    rhf.def_prop_rw(
+        "ghost_atoms",
+        [](const MethodHandle<RHF>& self) { return self.method.ghost_atoms; },
+        [](MethodHandle<RHF>& self, std::vector<int> indices) {
+            self.completed = false;
+            self.method.ghost_atoms = std::move(indices);
+        },
+        "Zero-based basis-only atom indices. Read returns a copy.");
+
+    using ATV::cpu::scf::Counterpoise;
+    using ATV::cpu::scf::CounterpoiseResult;
+    nb::class_<CounterpoiseResult>(
+        m, "CounterpoiseResult",
+        "Fixed-geometry Boys–Bernardi energies in Hartree.")
+        .def_ro("e_dimer", &CounterpoiseResult::e_dimer,
+                "Dimer energy [Hartree].")
+        .def_ro("e_a", &CounterpoiseResult::e_a, "Free A energy [Hartree].")
+        .def_ro("e_b", &CounterpoiseResult::e_b, "Free B energy [Hartree].")
+        .def_ro("e_a_ghost", &CounterpoiseResult::e_a_ghost,
+                "A in dimer basis [Hartree].")
+        .def_ro("e_b_ghost", &CounterpoiseResult::e_b_ghost,
+                "B in dimer basis [Hartree].")
+        .def_ro("e_int_raw", &CounterpoiseResult::e_int_raw,
+                "Raw interaction [Hartree].")
+        .def_ro("e_int_cp", &CounterpoiseResult::e_int_cp,
+                "Corrected interaction [Hartree].")
+        .def_ro("bsse", &CounterpoiseResult::bsse,
+                "Signed basis-set superposition error [Hartree].")
+        .def_ro("iterations", &CounterpoiseResult::iterations,
+                "Cycles for AB, A, B, A with ghost B, B with ghost A.");
+    nb::class_<Counterpoise>(m, "Counterpoise",
+                             "Neutral closed-shell counterpoise correction.")
+        .def(nb::init<>())
+        .def(
+            "run",
+            [](const Counterpoise& cp, nb::object frame,
+               MethodHandle<RHF>& rhf) {
+                rhf.completed = false;
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return cp.run(work, rhf.method);
+            },
+            nb::arg("frame"), nb::arg("rhf"),
+            "Use atoms.group_mask bits 1 and 2 for A and B. Return Hartree "
+            "energies without changing frame. Restore ghost_atoms on exit. RHF "
+            "diagnostics describe the last attempted leg.");
+
     bind_single_point(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
     rhf.def_prop_rw(
