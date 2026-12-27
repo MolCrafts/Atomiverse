@@ -637,3 +637,12 @@ with the new pins. For an origin displacement d and total charge q it adds
 ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
 The fixed-origin ion comparison must fail without this shift. Interchanging
 xy and xz must also fail for the rotated water.
+The replay also checks the rotated vector and tensor against Rμ and RΘRᵀ.
+It requests no analytic forces and adds a 1e-6 density-change threshold.
+
+The live `rhf.multipoles` benchmark uses fresh core guesses for Cartesian
+6-31G* water and an eight-water chain (152 AOs). Both engines require
+energy change below 1e-12 Ha, orbital residual below 1e-6 and Frobenius
+density change below 1e-8 within 200 cycles. The last condition uses
+PySCF’s `check_convergence` callback and RHF’s `conv_tol_dm`. Each timed
+call includes the solve and both moments, without analytic forces.
