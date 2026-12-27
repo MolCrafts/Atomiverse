@@ -87,8 +87,8 @@ class Bands {
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `BandsResult` with eigenvalues [Hartree] and gap / \(E_F\).
     /// @throws std::logic_error when `method` was not `build()`'d.
-    /// @throws std::invalid_argument on multigrid / nonperiodic / analytic local
-    ///         PP / DFT+U / dispersion / empty path / insufficient n_bands.
+    /// @throws std::invalid_argument on multigrid / nonperiodic / DFT+U /
+    ///         dispersion / insufficient n_bands.
     BandsResult compute(GpwDft& method, Frame& frame) const;
 };
 

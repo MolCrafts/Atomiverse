@@ -191,7 +191,7 @@ CplxMatrix density_from_frac(const CplxMatrix& C,
 /// densities and strained \(S_k\) (same formula as multi-k SCF). \(W_k\) is
 /// built from KS eigenvalues that already include \(V_U\).
 ///
-/// Density via collocate_density_k. Requires local_pp_on_grid (k foothold).
+/// Density and local GTH operator use the accepted SCF representation.
 double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                         const std::vector<CplxMatrix>& P_k,
                         const std::vector<CplxMatrix>& W_k,
@@ -208,9 +208,6 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
     if (cfg.nonperiodic)
         throw std::invalid_argument(
             "gpw_stress analytic k: nonperiodic not supported");
-    if (!cfg.local_pp_on_grid)
-        throw std::invalid_argument(
-            "gpw_stress analytic k: requires local_pp_on_grid");
     // Spin XC path matches multi-k UKS SCF / forces and Γ-UKS stress
     // (PADE LSD + pure GGA spin: PBE / PBEsol / RevPBE / RPBE / BLYP / OptB88).
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
@@ -250,11 +247,13 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
 
     std::vector<CplxMatrix> S_k, T_k;
     build_overlap_kinetic_k(basis, radii, cell.data(), mimg, kBuildScreen, kpts,
-                            S_k, T_k);
+                            S_k, T_k, cfg.local_pp_on_grid ? 0 : eps);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cell.data(), mimg,
-                      kBuildScreen, kpts);
+                      kBuildScreen, kpts, cfg.local_pp_on_grid ? 0 : eps);
+    if (!cfg.local_pp_on_grid)
+        internal::add_local_k(Vnl_k, basis, atoms, cell.data(), kpts, eps);
 
     double e_kin = 0.0, e_nl = 0.0, e_pulay = 0.0;
     for (int ik = 0; ik < nk; ++ik) {
@@ -299,7 +298,8 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // Ionic core density n_c (min-image; matches SCF / forces).
     std::vector<double> v_locsr;
-    const auto n_ion = ionic_density(grid, atoms, true, &v_locsr);
+    const auto n_ion = ionic_density(grid, atoms, true,
+                                     cfg.local_pp_on_grid ? &v_locsr : nullptr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
@@ -320,7 +320,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                          .e_xc);
 
     double e_locgrid = 0.0;
-    for (std::size_t g = 0; g < rho.size(); ++g)
+    for (std::size_t g = 0; g < v_locsr.size(); ++g)
         e_locgrid += rho[g] * v_locsr[g];
     e_locgrid *= wgt;
 
@@ -1095,8 +1095,10 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
         double ep = 0.0, em = 0.0;
         if (kpath) {
             const auto& hierarchy = geometry.product_grid.levels;
-            const auto tables = hierarchy.empty() ? GpwGridTables::none
-                                                  : GpwGridTables::products;
+            const auto tables = !method.local_pp_on_grid
+                                    ? GpwGridTables::screened_products
+                                : hierarchy.empty() ? GpwGridTables::none
+                                                    : GpwGridTables::products;
             auto sample = [&](std::vector<GpwAtom> atoms_at_strain,
                               const std::array<double, 3>& cell_at_strain) {
                 GpwGeometry strained(

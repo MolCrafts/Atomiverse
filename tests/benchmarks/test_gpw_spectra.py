@@ -16,6 +16,7 @@ from benchmarks.periodic.gpw_spectra import (
     panel_bound,
     parity,
     run,
+    spectral_cases,
 )
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
@@ -127,6 +128,15 @@ def test_check_requires_every_crossing_and_normalized_scf_weights():
             {"spin": 1, "k": point, "energy_ev": [e * HARTREE_IN_EV for e in levels]}
         )
     assert not check("na-tight-path", records, pin)["failures"]
+    freeze = -92.126330608378
+    assert not check("na-path", records, pin, freeze)["failures"]
+    for grid_energy in (None, -95, freeze + 0.0011):
+        report = check("na-path", records, pin, grid_energy)
+        classify_failures("na-path", report)
+        assert report["matched_failures"] == ["historical_freeze"]
+    records["ATV_BANDS"][0][0] = freeze
+    assert check("na-path", records, pin, freeze)["failures"] == ["energy"]
+    records["ATV_BANDS"][0][0] = -95
     # Band 9 still crosses and all levels stay inside the energy tolerance.
     records["ATV_PATH"][0][4 + 9] = 0
     assert check("na-tight-path", records, pin)["failures"] == ["crossing"]
@@ -185,6 +195,19 @@ def test_group_cases_separates_only_the_known_na_inputs():
     assert group_cases(cases, "na-discrepancies") == known
 
 
+def test_spectral_cases_checks_original_grid_runs_with_the_same_pins():
+    names = ("na-fine-mesh", "na-tight-path", "na-tight-long-path", "na-tight-mesh")
+    cases = {name: {"weight_kfrac": []} for name in (*names, "na-path", "si-path")}
+    runs = spectral_cases(cases, [])
+    assert runs.keys() == cases.keys() | {name + "-grid" for name in names}
+    for name in names:
+        grid = name + "-grid"
+        assert spectral_cases(cases, [name]) == {name: cases[name], grid: cases[name]}
+        analytic = deck(name, runs[name])
+        assert "analytic_local" in analytic
+        assert deck(grid, runs[grid]) == analytic.replace("analytic_local ", "")
+
+
 def test_classify_failures_keeps_historical_na_errors_fatal():
     for case in ("na-mesh", "na-path", "na-long-path", "na-fine-path"):
         report = {"failures": ["energy", "levels"]}
@@ -198,6 +221,11 @@ def test_classify_failures_keeps_historical_na_errors_fatal():
 
 
 def test_deck_serializes_smeared_scf_settings():
+    pin = {"weight_kfrac": [[1, 0, 0, 0]]}
+    analytic = deck("na-path", pin)
+    assert analytic.split()[-3:] == ["0.02", "4", "0.4"]
+    assert "analytic_local" in analytic
+    assert deck("na-path-grid", pin) == analytic.replace("analytic_local ", "")
     assert deck("na-path", {"weight_kfrac": []}).split()[-3:] == ["0.02", "4", "0.4"]
 
 

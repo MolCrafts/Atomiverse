@@ -371,6 +371,32 @@ tails. Compare the electron count using weighted occupations and check
 the finite window separately. CP2K prints a normalized histogram.
 See the [spectral checks](../roadmap/dft.md) for coverage and limits.
 
+### Sodium with a compact local pseudopotential
+
+For Na GTH-PBE-q9 the local radius is only 0.18 bohr. At 150 Ry the
+density grid resolves the short-range potential poorly. Pass
+`local_pp_on_grid=False` to `gpw.GpwDft` to integrate this term analytically.
+The default is `True`. With periodic k-points the analytic option uses
+the same screened Gaussian products for the SCF density and frozen bands.
+Keep `ngrids=1` for band paths. DOS uses the weighted SCF mesh.
+
+With `degauss_ry=0.02` the restricted diagonalization starts with fractional
+occupations at one chemical potential across the mesh. This keeps a
+degenerate shell equally occupied even in the first density. The first
+energy includes the electronic entropy. Check convergence before using it.
+
+From the source checkout with the Python extension installed, compare both
+path lengths and the mesh against CP2K at 150 and 600 Ry.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
+```
+
+Check `matched_failures` for each case. At 150 Ry a second run sets
+`local_pp_on_grid=True`. The `historical_freeze` check requires its
+`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
+and 0.0001 Ha on the mesh.
+
 ### Spectra from a Python Frame
 
 Build the method once for the species in the cell. Each `compute` call
