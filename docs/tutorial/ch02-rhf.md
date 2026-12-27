@@ -199,6 +199,42 @@ minimizes the commutator error $e = X^\mathrm{T}(FPS - SPF)X$ — zero exactly
 at self-consistency. It is the default accelerator (`RHF::use_diis`)
 and usually converges equilibrium molecules in 10–20 iterations.
 
+In Python, `diis_start_cycle` counts from zero. With a start of 4 the
+mixer ignores cycles 0 through 3, stores the first Fock and residual at
+cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
+maximum number of pairs independently. A full history replaces its oldest
+pair. A depth of 1 leaves no second pair for extrapolation.
+
+Each call to `run` starts with an empty history and reads the current
+controls. For example, compare two schedules on the same water molecule.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.damping = 0.0
+rhf.conv_tol_grad = 1e-8
+for depth, start in [(2, 1), (8, 4)]:
+    rhf.diis_space = depth
+    rhf.diis_start_cycle = start
+    rhf.run(frame)
+    print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
+```
+
 **Level shift** (Saunders & Hillier, *Int. J. Quantum Chem.* **7**, 699
 (1973), DOI [10.1002/qua.560070407](https://doi.org/10.1002/qua.560070407))
 attacks the oscillation mechanism directly. Shifting the Fock matrix by
