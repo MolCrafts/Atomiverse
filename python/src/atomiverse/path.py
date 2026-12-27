@@ -1,10 +1,13 @@
-"""Replica exchange and path integral dynamics. Build both the md and path modules."""
+"""Cartesian elastic bands and, with the md module, replica exchange and path integral dynamics."""
 
-from ._binding import require_cpp, require_domain
+from ._binding import has_domain, require_cpp, require_domain
 
-require_domain(__name__, "md")
 require_domain(__name__, "path")
 
-HRemd = require_cpp().HRemd
-Pimd = require_cpp().Pimd
-__all__ = ["HRemd", "Pimd"]
+NEB = require_cpp().NEB
+__all__ = ["NEB"]
+
+if has_domain("md"):
+    HRemd = require_cpp().HRemd
+    Pimd = require_cpp().Pimd
+    __all__.extend(["HRemd", "Pimd"])
