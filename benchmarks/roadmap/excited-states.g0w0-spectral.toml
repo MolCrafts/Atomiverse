@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "G0W0 (spectral)"
+scope = "Molecular RHF with complete direct-RPA screening and nonlinear quasiparticle roots."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF GWExact pins for H2 and water are archived in regressions/scf/green-function. No live campaign adapter."

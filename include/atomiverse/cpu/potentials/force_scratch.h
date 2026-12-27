@@ -132,14 +132,21 @@ class ChunkForces {
     /// Eight doubles, one cache line per chunk.
     static constexpr int kSums = 8;
 
-    /// @brief Pre-size `n_slots` slot buffers of `rows` rows (call from a
+    /// @brief Reserve `rows` rows for each of `n_slots` buffers (call from a
     ///        kernel's `build()`), so steady-state launches never allocate.
     void reserve(int n_slots, int rows) {
         if (n_slots <= 1)
             return;
         grow_slots_(n_slots);
-        for (int c = 0; c < n_slots; ++c)
-            grow_(bufs_[static_cast<std::size_t>(c)], rows);
+        // Let slot() zero new rows up to each worker's high-water mark.
+        // Reserving capacity here keeps that first touch allocation-free.
+        sums_.reserve(static_cast<std::size_t>(n_slots) * kSums);
+        for (int c = 0; c < n_slots; ++c) {
+            auto& b = bufs_[static_cast<std::size_t>(c)];
+            b.fx.reserve(rows);
+            b.fy.reserve(rows);
+            b.fz.reserve(rows);
+        }
     }
 
     /// @brief Bind this launch to `frame`. Call once per launch, serially,
@@ -288,10 +295,12 @@ class ChunkForces {
         discard_ = false;
     }
 
-    /// @brief Drop buffers and the frame binding (Runtime teardown).
+    /// @brief Detach the frame and discard any unfinished force pass.
     void clear() {
-        bufs_.clear();
-        bufs_.shrink_to_fit();
+        // flush() already zeroed every written window. Reuse those rows on
+        // the next run, but never carry partial forces through error teardown.
+        if (pending())
+            bufs_.clear();
         sums_.clear();
         frame_ = nullptr;
         fx_frame_ = Span<AccReal>{};

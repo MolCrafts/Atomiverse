@@ -1,0 +1,9 @@
+chapter = "hartree-fock.md"
+label = "X2C one-electron"
+scope = "Contracted spin-free X2C-1e RHF energies and molecular analytic forces on all-electron systems."
+rows = ["x2c.sto3g.energy", "x2c.sto3g.forces", "x2c.631g.energy", "x2c.631g.forces", "x2c.def2tzvp.energy"]
+cpu_rows = ["x2c.sto3g.energy", "x2c.sto3g.forces", "x2c.631g.energy", "x2c.631g.forces", "x2c.def2tzvp.energy"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "CPU Python compares with PySCF xuncontract=False at 1e-8 Ha and 1e-6 Ha/Bohr. See regressions/scf/relativistic."

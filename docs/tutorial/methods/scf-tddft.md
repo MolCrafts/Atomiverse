@@ -253,6 +253,11 @@ The twin is TDA (conservative for comparing full RPA cost).
 
 ## uks-full-lr-o2-lsda — UKS full-LR TDDFT (Casida A/B), O₂ / LSDA / STO-3G {#uks-full-lr-o2-lsda}
 
+Follow the [Python example](../../user-guide/python.md) to converge triplet
+oxygen with MINAO and call `TDDFT(mf).run(5)`. Look at the fourth root to
+distinguish full response (8.3863 eV) from TDA (8.4033 eV). The lowest
+root agrees in both calculations.
+
 Open-shell spin-conserving full Casida response on a UKS/LSDA triplet O₂
 reference (Slater exchange + VWN5 correlation; `XCType::LSDA` ≡ PySCF
 `xc="LDA,VWN"`):

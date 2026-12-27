@@ -15,8 +15,6 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
-#include "atomiverse/cpu/potentials/gb_obc2.h"
-#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -30,26 +28,10 @@
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
 #include "atomiverse/cpu/longrange/ewald.h"
-#include "atomiverse/cpu/potentials/angle_cosine.h"
-#include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/bond_fene.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/dihedral_charmm.h"
-#include "atomiverse/cpu/potentials/dihedral_fourier.h"
-#include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
-#include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "atomiverse/cpu/potentials/improper_cvff.h"
-#include "atomiverse/cpu/potentials/improper_harmonic.h"
-#include "atomiverse/cpu/potentials/pair_buck.h"
-#include "atomiverse/cpu/potentials/pair_coul_soft.h"
-#include "atomiverse/cpu/potentials/pair_dpd.h"
-#include "atomiverse/cpu/potentials/pair_lj_soft.h"
-#include "atomiverse/cpu/potentials/pair_morse.h"
-#include "atomiverse/cpu/potentials/pair_wca.h"
-#include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
 #include "frame_guards.h"
+#include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
 #endif
@@ -285,6 +267,13 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
@@ -386,6 +375,13 @@ NB_MODULE(_atomiverse, m) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
