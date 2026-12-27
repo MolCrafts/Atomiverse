@@ -21,6 +21,7 @@ Hamiltonian = DFTB {
 
 Driver = VelocityVerlet {
   Steps = 8
+  WriteTrajectoryForces = Yes
   TimeStep [fs] = 0.1
   KeepStationary = No
   Thermostat = None {}
@@ -37,5 +38,4 @@ Driver = VelocityVerlet {
     -0.6  0.8  0.5
   }
 }
-Options = { WriteTrajectoryForces = Yes }
-ParserOptions = { ParserVersion = 14 }
+ParserOptions = { ParserVersion = 15 }
