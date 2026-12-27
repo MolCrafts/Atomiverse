@@ -297,7 +297,7 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
                               mf.energy(), os_scale, ss_scale);
     } else if (mf.spin_ == SpinType::Unrestricted) {
         result = ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
-                             os_scale, ss_scale);
+                             os_scale, ss_scale, cached_jk);
     } else {
         result = mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                             frozen, os_scale, ss_scale, cached_jk);
@@ -502,9 +502,11 @@ CASCIResult CASCI<Method>::run(Frame& frame, int ncas, int nelecas) {
             "CASCI::run: closed-shell RHF reference only — UHF CASCI is not "
             "implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CASCI::run");
-    mf.materialize_eri_();
+    const auto* cached_jk = mf.post_hf_coulomb_cache_();
+    if (!cached_jk)
+        mf.materialize_eri_();
     return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
-                        ncas, nelecas);
+                        ncas, nelecas, cached_jk);
 }
 
 template <typename Method>

@@ -487,6 +487,13 @@ python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom h2 --basis sto-3g --ca
 python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom water --basis sto-3g --cart --conv-tol 1e-12
 ```
 
+Replay these pins through the public Python API with
+`python -m pytest python/tests/test_hf_bindings.py -k direct_rpa`.
+After RHF at 1e−12 Ha, `scf.DirectRPA(rhf).run()` must reproduce both
+energies, the trace and every ordered pole within 1e−6 Ha absolute.
+The plasmon and total-energy identities must hold within 1e−12 Ha
+absolute. The Frame keeps its RHF energy.
+
 PySCF `tdscf/rks.py:dRPA` retains the RHF orbitals through
 `to_rks(xc="HF")` and removes exchange from the response. All roots must
 converge. `get_ab()` supplies the trace. Independently, `ao2mo.general`

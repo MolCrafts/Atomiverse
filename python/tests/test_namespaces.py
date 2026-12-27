@@ -85,6 +85,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
     "atomiverse.finite_element": ("ATV_BUILD_FEM",),
+    "atomiverse.multiscale": ("ATV_BUILD_FEM", "ATV_BUILD_MD"),
 }
 
 _DEEP_MODULES: tuple[str, ...] = tuple(_MODULE_FLAGS)

@@ -215,13 +215,13 @@ columns and catalog gaps.
 ## Molecular density-functional theory
 
 `rks` and `uks` use the public Python KS methods and a live PySCF reference.
-Inputs live in [`../systems/dft.json`](../systems/dft.json).
+Inputs live in [the DFT fixtures](../systems/dft.json) and [shared HF fixtures](../systems/hf.json).
 Run the complete declared acceptance matrix on a CPU compute allocation:
 
 ```sh
 python -m benchmarks run --method rks --method uks --tier acceptance \
   --threads 1 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
-  --out /path/to/fresh/dft-acceptance
+  --out dft-acceptance
 ```
 
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
@@ -232,6 +232,10 @@ The rows name their XC ingredients explicitly: LSDA uses VWN5; B3LYP uses
 VWN-RPA; PBE0 includes 25% exact exchange. Standard CAM-B3LYP uses libxc
 functional 433 on the reference side, including short-range ITYH-B88 and
 VWN5. PBEsol, revPBE and RPBE use their explicit exchange/correlation pairs.
+The `optb88vdw.sto3g` energy and force rows use `GGA_X_OPTB88_VDW,LDA_C_PW`
+for water (asymmetric for forces), H₂⁺ and triplet O₂. This semilocal pair
+excludes nonlocal correlation, dispersion corrections and exact exchange.
+See the [point and molecular pins](../../regressions/scf/optb88-molecular/REFERENCE.md).
 Both engines use the declared
 MatchPySCF/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
 `SG1` and `MatchPySCF`; this benchmark explicitly selects `MatchPySCF` rather
@@ -240,11 +244,57 @@ response, and every force component is compared at 1e-6 Ha/Bohr, alongside
 the 1e-8 Ha energy gate. Spherical def2-SVP PBE/PBE0/CAM rows cover the Cartesian
 XC-density transformation needed by analytic gradients.
 
-The PBEsol, revPBE and RPBE rows cover only the declared STO-3G molecules.
+For CPU RKS and UKS, each SCF energy uses the density that generated the
+Coulomb and exchange-correlation terms. The orbital update supplies the next
+density. Both the energy change and the orbital residual must pass their
+thresholds before the solver reports convergence. In direct SCF, the
+density-weighted Schwarz cutoff is divided by the Cartesian basis size
+to limit energy drift from screening incremental Coulomb and exchange
+updates.
+
+PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
+The def2-SVP cases use `solver.init_guess = "minao"` in both programs.
+The starting density comes from neutral atoms projected onto the spherical
+basis. To investigate distinct stationary solutions, request `"hcore"`
+explicitly in both programs for a separate comparison.
+For each functional, def2-SVP adds RKS energies on water and forces on water
+and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
+spin) and triplet O₂ (both spins populated). Each force calculation also
+checks the energy.
+
+To compare just these 21 def2-SVP calculations with the
+[archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
+run the following from the repository root with the HF-enabled Python package
+and benchmark dependencies installed.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python - <<'PY'
+import json
+from pathlib import Path
+
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+from benchmarks.scf.dft import atv_adapter
+
+rows = {r.id: r for r in rks.rows + uks.rows}
+pins = Path("regressions/scf/gga-family-def2svp/pyscf.jsonl")
+for line in pins.read_text().splitlines():
+    pin = json.loads(line)
+    row = rows[pin["row"]]
+    system = next(s for s in row.systems if s.id == pin["system"]["id"])
+    cpu = next(p for p in row.participants if p.id == "atv.cpu")
+    values = atv_adapter(row, system, cpu, threads=1)()["observables"]
+    for check in row.checks:
+        key = check.observable
+        result = compare_values(values[key], pin[key], check.atol, check.rtol)
+        assert result["pass"], (row.id, system.id, key, result)
+PY
+```
 
 Each observation constructs and releases a fresh solver, molecule and grid.
 Consult the [DFT roadmap](../../docs/roadmap/dft.md) for backend coverage.
-PW and GPW use different representations and require their own validation. This command
+PW and GPW use different representations and require their own validation. The full acceptance command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
 

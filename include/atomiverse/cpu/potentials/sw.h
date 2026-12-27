@@ -79,7 +79,8 @@ class SWPotential {
     double lambda_eps() const {
         return potentials::internal::sw_si.angle[0][0][0].lambda_eps;
     }
-    /// @brief The tetrahedral reference cosine, -1/3.
+    /// @brief Tetrahedral reference cosine from LAMMPS Si.sw.
+    /// @return Dimensionless cosine rounded to -0.333333333333.
     double cos_theta0() const {
         return potentials::internal::sw_si.angle[0][0][0].cosine;
     }
