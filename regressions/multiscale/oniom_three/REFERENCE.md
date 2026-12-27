@@ -23,7 +23,8 @@ budget is Σjk |Jj,ka| b(Fj,kα), including each cap separately. Require the
 internal signed energy identity within 1e−10 eV. Equal masks additionally
 require direct 1e−8 relative agreement on the total and every force component,
 with exact zeros. Replay the original two-layer gate unchanged. Equal masks
-cancel the middle pair. Identical H and M cancel both inner observations.
+cancel the middle pair for equivalent engines. With unequal DIIS history
+sizes (6 and 8), require both solves and the same external bounds. Identical H and M cancel both inner observations.
 Reverse the inner subtraction, drop a cap and exchange its weights as controls.
 
 PySCF scf/hf.py kernel, RHF.get_jk and grad/rhf.py GradientsBase.kernel

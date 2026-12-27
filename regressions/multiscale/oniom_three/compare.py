@@ -14,7 +14,7 @@ SIGNS = np.array([1, -1, 1, -1, 1])
 
 
 def evaluate(
-    deck, model, region, basis, bonds, charged, three=True, *, model_damping=0.0
+    deck, model, region, basis, bonds, charged, three=True, *, model_diis_space=8
 ):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
@@ -47,7 +47,7 @@ def evaluate(
     term.set_engine(engines[0])
     if three:
         engines.extend(av.RHF("STO-3G", tol=deck["tol_Ha"]) for _ in range(2))
-        engines[1].damping = model_damping
+        engines[1].diis_space = model_diis_space
         term.set_middle_engines(engines[2], engines[1])
     for engine in engines:
         engine.conv_tol_grad = deck["grad_tol"]
@@ -148,7 +148,7 @@ def check(pin):
         assert terms[1] == terms[2]
         # Coincident masks alone do not establish equivalent SCF solves.
         other_e, other_f, _, other_cycles = evaluate(
-            deck, model, region, high, pin["bonds"], charged, model_damping=0.1
+            deck, model, region, high, pin["bonds"], charged, model_diis_space=6
         )
         assert other_cycles[1] > 0 and other_cycles[2] > 0
         assert abs(other_e - ref_e) <= bound
