@@ -156,7 +156,7 @@ Current surface:
   `BerendsenBarostat`, `NeighborList`, `Thermo`, `XYZ`, `MrecRecorder`.
 - **Real-space force field** — the plural `set_evaluator` menu. Pair styles
   `PairLJCut`, `PairMorse`, `PairBuck`, `PairBorn`, `PairYukawa`, `PairWCA`
-  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `AngleHarmonic`,
+  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `BondFeneExpand`, `AngleHarmonic`,
   `AngleCosine`, `DihedralMultiHarmonic`, `DihedralCharmm` and
   `ImproperHarmonic`; the uniform field `FixEfield` (`atomiverse.md`). A
   real-space style has no build flag of its own, so all of them are in every
@@ -322,6 +322,53 @@ block, dtype `int32` (molpy's dtype for them). A run reads them, counts every
 wrap of an atom back into the cell, and writes them back, so
 \(x + H\,(ix, iy, iz)\) is the unwrapped position on both backends. A 64-bit
 column is rejected, not narrowed: insert `np.int32` values.
+
+## Expanded FENE bonds
+
+Use `BondFeneExpand` for beads whose spring and repulsive Lennard-Jones
+core both act at the **signed** distance `s = r - delta`. Supply one value
+per zero-based bond type in each vector. In the run's units, `K` is a
+positive energy per length squared, `R0` and `sigma` are positive lengths,
+`epsilon` is a nonnegative energy and `delta` is a signed length.
+All coefficients must be finite.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.bond import FeneExpand
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.25]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 4.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+sim = Evaluate(device="cpu", units="lj")
+sim.set_evaluator(FeneExpand(K=[30], R0=[1.5], epsilon=[1], sigma=[1], delta=[0.25]))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The same evaluator works with local `MD.set_evaluator`. It has no MPI task
+payload. The core vanishes at and beyond `abs(s) = 2**(1/6) * sigma`.
+Exclude directly bonded pairs from additional LJ terms with `s12=0` to
+avoid counting repulsion twice. Set `epsilon=0` to omit the bonded core.
+
+For `q = 1 - (s/R0)**2` below 0.1 the component warns and uses 0.1 for
+both spring energy and force. The evaluator rejects `abs(s) >= 2 * R0`
+before clamping, including equality at either limit.
+Coincident atoms, nonfinite distances and `r = delta` also raise errors.
+The virial uses the full minimum-image displacement.
 
 ## Charged systems: Coulomb and PME
 

@@ -41,6 +41,16 @@ cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
 
 [[capabilities]]
+id = "forcefield.bond-fene-expand"
+chapter = "force-fields.md"
+label = "Expanded FENE bond"
+scope = "Signed offset spring and repulsive core in local Evaluate and MD with physical virials."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/bond-fene-expand and bulk chains in benchmarks/compare/bond-fene-expand."
+
+[[capabilities]]
 id = "forcefield.angle-charmm"
 chapter = "force-fields.md"
 label = "CHARMM angle with Urey–Bradley coupling"
