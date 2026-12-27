@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
+#include <string>
 
 #include "atomiverse/core/frame_schema.h"
 
@@ -116,9 +117,17 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
                 if (image)
                     frame.box.min_image(dx, dy, dz);
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= cutoff2_ || r2 == 0.0)
+                if (r2 >= cutoff2_)
                     continue;
                 const auto p = lookup_(ti, type[j]);
+                if (r2 == 0.0) {
+                    if (p.eps != 0 || (qi != 0 && charge[j] != 0))
+                        throw std::invalid_argument(
+                            "QmMmVdw: coincident interacting sites at QM row "
+                            + std::to_string(iq) + " and MM row "
+                            + std::to_string(j));
+                    continue;
+                }
                 const double inv2 = 1 / r2;
                 const double s2 = p.eps ? p.sigma2 * inv2 : 0;
                 const double s = s2 * s2 * s2;

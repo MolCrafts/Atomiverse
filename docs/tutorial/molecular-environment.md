@@ -187,6 +187,11 @@ QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
 POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
 
+If a QM site and an MM site coincide, including after periodic wrapping,
+the evaluator reports their zero-based frame rows and rejects the pair
+when its LJ well depth is positive or both charges are nonzero. Sites
+with neither interaction may coincide.
+
 For a periodic frame, choose a compact QM region. Each real QM atom must
 lie in its unique nearest image relative to the first QM row when the
 molecule is whole. The evaluator reconstructs that geometry for vacuum SCF

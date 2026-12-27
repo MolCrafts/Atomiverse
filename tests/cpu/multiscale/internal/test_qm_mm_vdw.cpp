@@ -4,6 +4,8 @@
 ///        selection (esmm-qmmm-03).
 
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -121,4 +123,31 @@ TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping) {
     frame.box = cpu::Box::cubic(10);
     EXPECT_DOUBLE_EQ(pairs.cross(frame, {0}, true, 1).second, 1);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -1);
+}
+
+TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
+    cpu::Frame frame(2);
+    frame.span(kAtom_type)[0] = frame.span(kAtom_type)[1] = 1;
+    QmMmVdw lj({{1, 1, 1, 2}}, 4);
+    try {
+        lj.cross(frame, {1}, false, 0);
+        FAIL() << "Expected coincident LJ sites to be rejected";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("QM row 1 and MM row 0"),
+                  std::string::npos);
+    }
+
+    frame.box = cpu::Box::cubic(10);
+    frame.span(kAtom_x)[1] = 10;
+    frame.span(kAtom_charge)[0] = 1;
+    frame.span(kAtom_charge)[1] = -1;
+    QmMmVdw zero_lj({{1, 1, 0, 2}}, 4);
+    EXPECT_THROW(zero_lj.cross(frame, {0}, true, 1), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(zero_lj.launch(frame, {0}, true), 0);
+    frame.span(kAtom_charge)[1] = 0;
+    const auto [vdw, coul] = zero_lj.cross(frame, {0}, true, 1);
+    EXPECT_DOUBLE_EQ(vdw, 0);
+    EXPECT_DOUBLE_EQ(coul, 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
