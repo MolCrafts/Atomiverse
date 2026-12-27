@@ -524,6 +524,31 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
     thr::set_width(1);
 }
 
+TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace) {
+    const CplxMatrix overlap = xt::zeros<Cplx>({2, 2});
+    EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
+}
+
+TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
+    CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    overlap(2, 2) = 1e-12;
+    CplxMatrix h = xt::zeros<Cplx>({3, 3});
+    h(0, 1) = Cplx(0, 2);
+    h(1, 0) = std::conj(h(0, 1));
+    h(2, 2) = -10;
+    const auto [eps, c] =
+        ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    ASSERT_EQ(eps.size(), 2u);
+    EXPECT_NEAR(eps[0], -1, 1e-12);
+    EXPECT_NEAR(eps[1], 1, 1e-12);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
+        EXPECT_NEAR(std::abs(h(0, 1) * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
+    }
+}
+
 // ── natural_orbitals_k ────────────────────────────────────────────────────
 
 // [Contract] P = C C† of two S-orthonormal Bloch orbitals in a non-orthogonal

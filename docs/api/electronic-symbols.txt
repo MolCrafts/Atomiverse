@@ -1,4 +1,8 @@
 ::: ATV::cpu::ChelpgCharges
+::: ATV::cpu::gpw::Bands
+::: ATV::cpu::gpw::BandsResult
+::: ATV::cpu::gpw::Dos
+::: ATV::cpu::gpw::DosResult
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::Kind

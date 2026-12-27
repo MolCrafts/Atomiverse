@@ -873,7 +873,6 @@ build_kpoint_basis_grid(const UniformGrid& grid,
             const long ii = ((i % nn) + nn) % nn;
             return (i - ii) / nn;
         };
-        std::vector<std::vector<Cplx>> px(3);
         long tlo[3], thi[3];
         for (int d = 0; d < 3; ++d) {
             tlo[d] = img_of(lo[d], n[d]);
@@ -898,54 +897,73 @@ build_kpoint_basis_grid(const UniformGrid& grid,
                 }
             }
         }
-        for (long i = lo[0]; i <= hi[0]; ++i) {
-            const long ii = ((i % n0) + n0) % n0;
-            const long ti = img_of(i, n0) - tlo[0];
-            const double r0 =
-                grid.origin[0] + grid.L[0] * static_cast<double>(i) / n0;
-            for (long j = lo[1]; j <= hi[1]; ++j) {
-                const long jj = ((j % n1) + n1) % n1;
-                const long tj = img_of(j, n1) - tlo[1];
-                const double r1 =
-                    grid.origin[1] + grid.L[1] * static_cast<double>(j) / n1;
+        // Each Cartesian primitive separates into three one-dimensional
+        // factors. Contract a contiguous z line before screening: neither
+        // individual primitives nor already summed images have the AO cutoff.
+        long len[3];
+        std::vector<double> axis[3];
+        for (int d = 0; d < 3; ++d) {
+            len[d] = hi[d] - lo[d] + 1;
+            axis[d].resize(bf.size() * len[d]);
+            for (std::size_t a = 0; a < bf.size(); ++a) {
+                const auto& p = bf[a];
+                for (long t = 0; t < len[d]; ++t) {
+                    const double r =
+                        grid.origin[d] + grid.L[d] * (lo[d] + t) / n[d];
+                    const double x = r - p.center[d];
+                    double f = std::exp(-p.alpha * x * x);
+                    for (int q = 0; q < p.l[d]; ++q)
+                        f *= x;
+                    axis[d][a * len[d] + t] = f;
+                }
+            }
+        }
+
+        // Group images of the same wrapped line, retaining i,j,z image
+        // order. Write each strided grid coefficient only once.
+        std::vector<double> line(len[2]);
+        std::vector<Cplx> sums(kpts.size() * n2);
+        for (long x = lo[0]; x <= std::min(hi[0], lo[0] + n0 - 1); ++x) {
+            const long ii = x - img_of(x, n0) * n0;
+            for (long y = lo[1]; y <= std::min(hi[1], lo[1] + n1 - 1); ++y) {
+                const long jj = y - img_of(y, n1) * n1;
                 const long base = (ii * n1 + jj) * n2;
-                for (long kk2 = lo[2]; kk2 <= hi[2]; ++kk2) {
-                    const long kkw = ((kk2 % n2) + n2) % n2;
-                    const long tk = img_of(kk2, n2) - tlo[2];
-                    const double r2 =
-                        grid.origin[2]
-                        + grid.L[2] * static_cast<double>(kk2) / n2;
-                    // Contracted Gaussian at the UNWRAPPED point (image offset
-                    // carried by the raw displacement).
-                    double val = 0.0;
-                    for (const auto& p : bf) {
-                        const double ddx = r0 - p.center[0];
-                        const double ddy = r1 - p.center[1];
-                        const double ddz = r2 - p.center[2];
-                        const double rr = ddx * ddx + ddy * ddy + ddz * ddz;
-                        double t = p.coeff * std::exp(-p.alpha * rr);
-                        for (int q = 0; q < p.l[0]; ++q)
-                            t *= ddx;
-                        for (int q = 0; q < p.l[1]; ++q)
-                            t *= ddy;
-                        for (int q = 0; q < p.l[2]; ++q)
-                            t *= ddz;
-                        val += t;
-                    }
-                    if (std::fabs(val) <= eps)
-                        continue;
-                    const long g = base + kkw;
-                    for (int ik = 0; ik < nk; ++ik) {
-                        const auto& pt = ptab[static_cast<std::size_t>(ik)];
-                        const Cplx phase =
-                            pt[0][static_cast<std::size_t>(ti)]
-                            * pt[1][static_cast<std::size_t>(tj)]
-                            * pt[2][static_cast<std::size_t>(tk)];
-                        kbg.chi[static_cast<std::size_t>(ik)]
-                               [static_cast<std::size_t>(g) * nb + u] +=
-                            phase * val;
+                std::fill(sums.begin(), sums.end(), Cplx{});
+                for (long i = x; i <= hi[0]; i += n0) {
+                    const long ti = (i - ii) / n0 - tlo[0];
+                    for (long j = y; j <= hi[1]; j += n1) {
+                        const long tj = (j - jj) / n1 - tlo[1];
+                        std::fill(line.begin(), line.end(), 0.0);
+                        for (std::size_t a = 0; a < bf.size(); ++a) {
+                            const double xy =
+                                bf[a].coeff * axis[0][a * len[0] + (i - lo[0])]
+                                * axis[1][a * len[1] + (j - lo[1])];
+                            const double* z = axis[2].data() + a * len[2];
+                            for (long t = 0; t < len[2]; ++t)
+                                line[t] += xy * z[t];
+                        }
+                        for (long image = tlo[2]; image <= thi[2]; ++image) {
+                            const long start = image * n2;
+                            const long first = std::max(0L, lo[2] - start);
+                            const long end = std::min(n2, hi[2] - start + 1);
+                            for (long z = first; z < end; ++z) {
+                                const double val = line[start + z - lo[2]];
+                                if (std::fabs(val) <= eps)
+                                    continue;
+                                for (std::size_t k = 0; k < kpts.size(); ++k) {
+                                    const auto& pt = ptab[k];
+                                    const Cplx phase = pt[0][ti] * pt[1][tj]
+                                                       * pt[2][image - tlo[2]];
+                                    sums[k * n2 + z] += phase * val;
+                                }
+                            }
+                        }
                     }
                 }
+                for (std::size_t k = 0; k < kpts.size(); ++k)
+                    for (long z = 0; z < n2; ++z)
+                        kbg.chi[k][static_cast<std::size_t>(base + z) * nb
+                                   + u] = sums[k * n2 + z];
             }
         }
     }
