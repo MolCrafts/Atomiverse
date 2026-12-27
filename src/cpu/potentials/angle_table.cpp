@@ -97,7 +97,7 @@ void AngleTable::build(const BuildContext& ctx) {
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void AngleTable::compute(const LaunchContext& ctx) {
+void AngleTable::launch(const LaunchContext& ctx) {
     auto evaluate = [&]<bool Spline>() {
         internal::angle_loop(
             ctx, cache_, drops_, grids_.size(), "AngleTable",

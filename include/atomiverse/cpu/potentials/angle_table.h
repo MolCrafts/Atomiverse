@@ -1,5 +1,5 @@
 #pragma once
-#include "atomiverse/cpu/potentials/angle.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <array>
@@ -9,7 +9,7 @@
 
 namespace ATV::cpu {
 /// @brief Independently tabulated bending energy and signed angular force.
-class AngleTable final : public AnglePotential {
+class AngleTable final : public Potential {
   public:
     /// @brief Resample one table per zero-based angle type with clamped splines.
     /// @param angles_deg Increasing knots from 0 to 180 degrees inclusive.
@@ -35,8 +35,24 @@ class AngleTable final : public AnglePotential {
     /// @param ctx Teardown context.
     void destroy(const DestroyContext& ctx) override;
 
+    /// @brief Accumulate bending energy and requested forces and virial.
+    /// @param ctx Launch context.
+    void launch(const LaunchContext& ctx) override;
+    /// @brief Account for this interaction as bonded work.
+    /// @return Bond profiling category.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
+    /// @brief Schedule the force on the angle rRESPA level.
+    /// @return Angle term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::angle;
+    }
+    /// @brief The tables depend only on angle geometry.
+    /// @return True for every trial.
+    bool trial_invariant() const override { return true; }
+
   private:
-    void compute(const LaunchContext& ctx) override;
     struct Interval {
         std::array<double, 4> energy, force;
     };

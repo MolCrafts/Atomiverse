@@ -479,6 +479,7 @@ NB_MODULE(_atomiverse, m) {
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
+                                   || dynamic_cast<const AngleTable*>(c)
                                    || dynamic_cast<const ZeroForces*>(c)
                                    || dynamic_cast<const ZeroEnergy*>(c)
                                    || dynamic_cast<const ZeroStress*>(c)
