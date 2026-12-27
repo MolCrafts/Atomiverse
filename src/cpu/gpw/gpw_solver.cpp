@@ -1181,7 +1181,41 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     double last_mu = 0.0;
     double last_n_elec = 0.0;
     double last_entropy = 0.0;
-    // Cold start: fixed integer fill (smear path re-fills after first diag).
+    // A cold metallic diagonalization needs a common chemical potential
+    // already at H0. Integer filling can split degenerate shells arbitrarily
+    // and seed long-lived charge oscillations in the self-consistent field.
+    auto gather_spectrum = [&](std::vector<std::vector<double>>& energies) {
+#ifdef ATV_HAS_MPI
+        if (layout.active && use_smear) {
+            std::vector<double> pack(static_cast<std::size_t>(nk * nb), 0.0);
+            std::vector<int> nband(static_cast<std::size_t>(nk), 0);
+            for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                const auto& ev = energies[static_cast<std::size_t>(ik)];
+                nband[static_cast<std::size_t>(ik)] =
+                    static_cast<int>(ev.size());
+                for (std::size_t b = 0; b < ev.size(); ++b)
+                    pack[static_cast<std::size_t>(ik * nb) + b] = ev[b];
+            }
+            MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb, MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+            MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM,
+                          MPI_COMM_WORLD);
+            for (int ik = 0; ik < nk; ++ik) {
+                const int m = nband[static_cast<std::size_t>(ik)];
+                energies[static_cast<std::size_t>(ik)].resize(
+                    static_cast<std::size_t>(m));
+                for (int b = 0; b < m; ++b)
+                    energies[static_cast<std::size_t>(ik)]
+                            [static_cast<std::size_t>(b)] =
+                                pack[static_cast<std::size_t>(ik * nb + b)];
+            }
+        }
+#else
+        (void)energies;
+#endif
+    };
+    const bool thermal_start = use_smear && !cfg.use_ot && !guess_P_k;
+    std::vector<std::vector<double>> initial_energies(thermal_start ? nk : 0);
     // XL / SGCP multi-k warm start: replace P_k with the propagated /
     // predicted density when guess_P_k is provided. OT + guess: purify each
     // predicted P_k to natural orbitals so the per-k OT manifold starts on
@@ -1195,14 +1229,20 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                                + Vnl_k[static_cast<std::size_t>(ik)];
         auto [eps0, C0k] =
             internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
-        (void)eps0;
-        CplxMatrix Cocc = xt::zeros<Cplx>({nb, cfg.n_occ});
-        for (int mu = 0; mu < nb; ++mu)
-            for (int o = 0; o < cfg.n_occ; ++o)
-                Cocc(mu, o) = C0k(mu, o);
-        Cocc = linalg::lowdin_orthonormalize_k(
-            Cocc, S_k[static_cast<std::size_t>(ik)]);
-        Cocc_k[static_cast<std::size_t>(ik)] = Cocc;
+        if (thermal_start) {
+            initial_energies[ik] = std::move(eps0);
+            P_k[ik] = std::move(C0k);
+            return;
+        }
+        if (cfg.use_ot) {
+            CplxMatrix Cocc = xt::zeros<Cplx>({nb, cfg.n_occ});
+            for (int mu = 0; mu < nb; ++mu)
+                for (int o = 0; o < cfg.n_occ; ++o)
+                    Cocc(mu, o) = C0k(mu, o);
+            Cocc = linalg::lowdin_orthonormalize_k(
+                Cocc, S_k[static_cast<std::size_t>(ik)]);
+            Cocc_k[static_cast<std::size_t>(ik)] = Cocc;
+        }
         if (guess_P_k != nullptr) {
             P_k[static_cast<std::size_t>(ik)] =
                 CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
@@ -1238,6 +1278,15 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 density_from_fixed(C0k, cfg.n_occ);
         }
     });
+
+    if (thermal_start) {
+        gather_spectrum(initial_energies);
+        const auto occ =
+            fill_metallic(initial_energies, last_mu, last_n_elec, last_entropy);
+        internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
+            P_k[ik] = internal::occupied_density_k(P_k[ik], occ[ik]);
+        });
+    }
 
     auto ctrace = [&](const CplxMatrix& P, const CplxMatrix& M) {
         double s = 0.0;
@@ -2164,34 +2213,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                         (*C_k_local)[static_cast<std::size_t>(ik)] =
                             std::move(C);
                     });
-#ifdef ATV_HAS_MPI
-                if (layout.active && use_smear) {
-                    std::vector<double> pack(static_cast<std::size_t>(nk * nb),
-                                             0.0);
-                    std::vector<int> nband(static_cast<std::size_t>(nk), 0);
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        const auto& ev =
-                            (*evals_k)[static_cast<std::size_t>(ik)];
-                        nband[static_cast<std::size_t>(ik)] =
-                            static_cast<int>(ev.size());
-                        for (std::size_t b = 0; b < ev.size(); ++b)
-                            pack[static_cast<std::size_t>(ik * nb) + b] = ev[b];
-                    }
-                    MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb,
-                                  MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-                    MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT,
-                                  MPI_SUM, MPI_COMM_WORLD);
-                    for (int ik = 0; ik < nk; ++ik) {
-                        const int m = nband[static_cast<std::size_t>(ik)];
-                        (*evals_k)[static_cast<std::size_t>(ik)].resize(
-                            static_cast<std::size_t>(m));
-                        for (int b = 0; b < m; ++b)
-                            (*evals_k)[static_cast<std::size_t>(
-                                ik)][static_cast<std::size_t>(b)] =
-                                pack[static_cast<std::size_t>(ik * nb + b)];
-                    }
-                }
-#endif
+                gather_spectrum(*evals_k);
             };
             DensityStage::Op dens_op = [&, evals_k, C_k_local]() {
                 auto mix_density = [&](int ik, CplxMatrix P_new) {

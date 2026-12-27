@@ -380,6 +380,11 @@ The default is `True`. With periodic k-points the analytic option uses
 the same screened Gaussian products for the SCF density and frozen bands.
 Keep `ngrids=1` for band paths. DOS uses the weighted SCF mesh.
 
+With `degauss_ry=0.02` the restricted diagonalization starts with fractional
+occupations at one chemical potential across the mesh. This keeps a
+degenerate shell equally occupied even in the first density. The first
+energy includes the electronic entropy. Check convergence before using it.
+
 From the source checkout with the Python extension installed, compare both
 path lengths and the mesh against CP2K at 150 and 600 Ry.
 

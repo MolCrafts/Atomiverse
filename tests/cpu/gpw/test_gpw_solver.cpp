@@ -346,3 +346,21 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths) {
     EXPECT_LT(max_abs_diff_rc(eg.H_ks_beta, ek.H_ks_k_beta[0]), 1e-12);
     EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
 }
+
+TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy) {
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}},
+        100.0,
+        ATV::cpu::xc::XCType::PADE};
+    method.max_iter = 1;
+    method.k_mesh[0] = 2;
+    method.smearing = ATV::electronic::Smearing::fermi_dirac;
+    method.degauss = 0.5;
+    method.extra_bands = 2;
+    method.build(frame);
+    const auto& r = method.run(frame);
+    EXPECT_FALSE(r.converged);
+    EXPECT_LT(r.e_total, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
+}
