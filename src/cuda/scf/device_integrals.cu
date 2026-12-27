@@ -17,6 +17,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
+#include "atomiverse/cuda/scf/internal/ts_response.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include "internal/esp_fit.cuh"
 #include <limits>
@@ -2083,7 +2084,7 @@ __global__ void rhf_forces_2e_sp_kernel(
     const prec_t* __restrict__ shell_centers,
     const int* __restrict__ shell_atom, const int* __restrict__ shell_L,
     const int* __restrict__ ao_shell, const int* __restrict__ ao_cart, int n,
-    int n_prim) {
+    int n_prim, const double* response = nullptr) {
     const int n2 = n * n;
     const int n3 = n2 * n;
     const int n4 = n3 * n;
@@ -2099,7 +2100,9 @@ __global__ void rhf_forces_2e_sp_kernel(
         const work_t Pik = static_cast<work_t>(P[i + k * n]);
         const work_t Pjl = static_cast<work_t>(P[j + l * n]);
         const work_t factor =
-            work_t(0.5) * Pij * Pkl - work_t(0.25) * Pik * Pjl;
+            response
+                ? response[i + j * n] * Pkl - 0.5 * response[i + k * n] * Pjl
+                : work_t(0.5) * Pij * Pkl - work_t(0.25) * Pik * Pjl;
         if (fabs(factor) < work_t(1e-18))
             continue;
 
@@ -2145,6 +2148,21 @@ __global__ void rhf_forces_2e_sp_kernel(
                              factor * dE[2]);
         }
     }
+}
+
+// D : F^x(P) - W : S^x, with no nuclear repulsion or force conversion.
+void internal::ts_skeleton(const SCFWorkspace& w, const double* D,
+                           const double* W, double* grad, cudaStream_t s) {
+    const int n = w.n, na = w.natm;
+    rhf_forces_1e_sp_kernel<<<cuda::grid_size(n * n, 128), 128, 0, s>>>(
+        grad, grad + na, grad + 2 * na, D, W, w.d_shell_alpha, w.d_shell_coeff,
+        w.d_shell_center, w.d_shell_atom, w.d_shell_L, w.d_ao_shell,
+        w.d_ao_cart, w.d_atom_Z, w.d_atom_pos, n, w.n_prim, na);
+    rhf_forces_2e_sp_kernel<<<cuda::grid_size(n * n * n * n, 128), 128, 0, s>>>(
+        grad, grad + na, grad + 2 * na, w.P, w.d_shell_alpha, w.d_shell_coeff,
+        w.d_shell_center, w.d_shell_atom, w.d_shell_L, w.d_ao_shell,
+        w.d_ao_cart, n, w.n_prim, D);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,

@@ -226,6 +226,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     friend class NPA;
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
+    friend class TkatchenkoScheffler;
+    cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
     friend class CCSD;
     friend class internal::EspFit;
