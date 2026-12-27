@@ -135,9 +135,10 @@ struct Recurrence {
 
 struct Product {
     double p, center[3], factor;
+    __device__ Product() = default;
     template <class Row>
     __device__ Product(const Basis& b, Shell a, Shell c, int i, int j, Row* e,
-                       bool kinetic) {
+                       int raise_a, int raise_c) {
         double x = b.alpha[i], y = b.alpha[j];
         p = x + y;
         double r2 = 0;
@@ -147,7 +148,7 @@ struct Product {
             r2 += (A - B) * (A - B);
         }
         factor = b.coeff[i] * b.coeff[j] * exp(-x * y * r2 / p);
-        int ni = a.l + 2, nj = c.l + (kinetic ? 3 : 2);
+        int ni = a.l + 1 + raise_a, nj = c.l + 1 + raise_c;
         for (int t = threadIdx.x; t < 3 * ni * nj; t += blockDim.x) {
             int d = t / (ni * nj), u = t / nj % ni, v = t % nj;
             double* row = e[d][u][v];
@@ -317,7 +318,7 @@ __global__ void pairs(Basis b, const Tile* tiles, double* s, double* t,
     double g[2][3] = {};
     for (int i = a.offset; i < a.offset + a.count; i++)
         for (int j = c.offset; j < c.offset + c.count; j++) {
-            Product ab(b, a, c, i, j, rec.e[0], true);
+            Product ab(b, a, c, i, j, rec.e[0], derivative, 2);
             double pref = ab.factor * pow(M_PI / ab.p, 1.5);
             for (int atom = first; atom < (derivative ? first + 1 : b.atoms);
                  atom++) {
@@ -499,9 +500,14 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
         q /= sh[2].count;
         int j = sh[1].offset + q % sh[1].count;
         int i = sh[0].offset + q / sh[1].count;
+        // The ket varies fastest. Keep the bra expansion in shared memory
+        // until the ket wraps, including batches starting inside a ket.
+        Product ab;
         for (SortKey p = first; p < limit; ++p) {
-            Product ab(b, sh[0], sh[1], i, j, rec.e[0], false);
-            Product cd(b, sh[2], sh[3], m, n, rec.e[1], false);
+            if (p == first || (m == sh[2].offset && n == sh[3].offset))
+                ab = Product(b, sh[0], sh[1], i, j, rec.e[0], derivative,
+                             derivative);
+            Product cd(b, sh[2], sh[3], m, n, rec.e[1], derivative, 0);
             double pq = ab.p * cd.p, sum = ab.p + cd.p;
             coulomb(rec, b.simplex, l, pq / sum, ab.center, cd.center);
             double pref =

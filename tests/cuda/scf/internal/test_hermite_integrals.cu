@@ -92,6 +92,30 @@ TEST_F(HermiteIntegrals, BuildMatchesCpuRysFourGShells) {
                 }
 }
 
+TEST_F(HermiteIntegrals, BuildRestartsBraExpansionInsideKetContraction) {
+    // (ps|ss) has nine ket products. Batch 1 starts seven products into
+    // the second bra and must refresh it again after two products.
+    const double input[] = {0,   0,   0,   1.2, -0.63, 0.44, 0.3,
+                            0.7, 1.1, 0.9, 0.4, -0.2,  0.6,  0.8};
+    geometry.assign(input, input + 14);
+    ws.d_atom_pos = thrust::raw_pointer_cast(geometry.data());
+    ws.d_shell_alpha = ws.d_atom_pos + 6;
+    ws.d_shell_coeff = ws.d_atom_pos + 10;
+    ws.n = 4;
+    ATV::cuda::scf::internal::HermiteIntegrals contracted;
+    contracted.build(ws, {0, 1}, {0, 1}, {3, 1}, {0, 3}, false, nullptr,
+                     ws.S + nn, ws.S + 2 * nn, nullptr);
+    const cpu::scf::native::ShellBlock s{3, input + 6, input + 10, {0, 0, 0},
+                                         0, 1,         0};
+    const cpu::scf::native::ShellBlock p{
+        1, input + 9, input + 13, {1.2, -0.63, 0.44}, 1, 3, 1};
+    double ref[3];
+    cpu::scf::native::rys_eri_block(p, s, s, s, ref);
+    thrust::host_vector<double> got = eri;
+    for (int d = 0; d < 3; ++d)
+        EXPECT_NEAR(got[d + 1], ref[d], 1e-10);
+}
+
 TEST_F(HermiteIntegrals, ForcesMatchesCpuFourthCenterDerivative) {
     // Zero nuclear charges, W = 0 and two unit diagonal populations
     // leave only the cross term (aa|bb) - (ab|ab)/2 in the derivative.

@@ -1261,7 +1261,11 @@ of pair pairs. A radix sort groups equal contraction shapes. At total
 degree up to three, at most 27 Cartesian tuples share a warp. Larger
 products use blocks of 128 lanes. A prefix sum maps each block to a
 Cartesian slice and up to 16 primitive quartets. Each slice shares the
-Boys recurrence and pair expansions. Primitive batches accumulate into
+Boys recurrence and pair expansions. With ket primitives varying fastest,
+a batch computes the bra expansion once per distinct bra pair, including
+the first partial ket range. Only differentiated centers need an extra
+angular row. Translation invariance supplies the fourth derivative.
+Primitive batches accumulate into
 the canonical Cartesian tile with FP64 atomics. For pair sizes pᵢ,
 the packed buffer takes ((Σpᵢ)² + Σpᵢ²)/2 doubles and shares storage
 with the derivative slots. When a differentiated center coincides with
