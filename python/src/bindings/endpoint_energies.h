@@ -1,42 +1,43 @@
 #pragma once
 
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "molpy_frame_bridge.h"
+#include <optional>
 
 namespace ATV::python {
 
-// Harmonic endpoints only read the geometry and topology. Import once,
-// return only the two requested observables.
+// The iterator checks unit identity and complete topology before every call.
+// Keep the imported topology private to this iterator. Neither endpoint
+// reads special-neighbor shells or writes forces.
 template <class Handle>
-void bind_endpoint_energies(nb::class_<Handle>& cls) {
+void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls,
+                            const char* name) {
+    struct Workspace {
+        std::optional<cpu::Frame> frame;
+        typename Handle::EndpointWork work;
+    };
+    nb::class_<Workspace>(m, name).def(nb::init<>());
     cls.def(
         "_endpoint_energies",
-        [](Handle& a, Handle& b, nb::object obj, nb::object workspace) {
+        [](Handle& a, Handle& b, nb::object obj, Workspace& workspace) {
             if (cpu::task::LauncherGate{}.active())
                 throw std::runtime_error(
                     "Evaluate has no MPI task payload; run locally");
-            auto frame = borrow_molpy_frame(obj);
-            auto first =
-                cpu::from_molpy_for_run(*frame, a.driver.units().name());
-            if constexpr (requires { typename Handle::EndpointWork; }) {
-                auto& work =
-                    nb::cast<typename Handle::EndpointWork&>(workspace);
-                const auto energies = work.run(first, a.springs, b.springs);
+            auto source = borrow_molpy_frame(obj);
+            auto& frame = workspace.frame;
+            if (!frame)
+                frame.emplace(cpu::internal::materialize(
+                    *source, cpu::internal::EmptyHost::reject, false));
+            else
+                cpu::internal::refresh_geometry(*source, *frame);
+            const auto energies =
+                workspace.work.run(*frame, a.springs, b.springs);
+            if constexpr (requires { a.ran; })
                 a.ran = b.ran = true;
-                return nb::make_tuple(energies[0], energies[1]);
-            } else {
-                auto second = first;
-                {
-                    nb::gil_scoped_release release;
-                    a.driver.run(first);
-                    b.driver.run(second);
-                }
-                return nb::make_tuple(first.meta.get(kEnergy),
-                                      second.meta.get(kEnergy));
-            }
+            return nb::make_tuple(energies[0], energies[1]);
         },
-        nb::arg("other"), nb::arg("frame"), nb::arg("workspace").none());
+        nb::arg("other"), nb::arg("frame"), nb::arg("workspace"));
 }
 
 } // namespace ATV::python

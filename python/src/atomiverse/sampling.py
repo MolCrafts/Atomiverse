@@ -92,6 +92,7 @@ def bidirectional_work(
     reference = None
     topology = None
     workspace = None
+    revisions = None
     for source, direction, samples in (
         (endpoint_a, "forward", samples_a),
         (endpoint_b, "reverse", samples_b),
@@ -126,9 +127,23 @@ def bidirectional_work(
                 for endpoint in (a, b):
                     if not endpoint._built:
                         endpoint.build()
-                if a.device == "cuda" and workspace is None:
-                    workspace = _cpp._HarmonicEndpointWork()
+                # Keep one validated topology per first endpoint. Revision
+                # tokens identify the installed springs without retaining b.
+                pair = a._spring_revision, b._spring_revision
+                if pair != revisions:
+                    revisions = pair
+                    cached = a._work_cache
+                    workspace = (
+                        cached[2] if cached and cached[:2] == (pair, topology) else None
+                    )
+                if workspace is None:
+                    workspace = (
+                        _cpp._HarmonicEndpointWork()
+                        if a.device == "cuda"
+                        else _cpp._CpuHarmonicEndpointWork()
+                    )
                 ua, ub = a._cpp._endpoint_energies(b._cpp, frame, workspace)
+                a._work_cache = pair, topology, workspace
             else:
                 energies = []
                 for endpoint in (a, b):

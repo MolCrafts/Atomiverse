@@ -592,10 +592,8 @@ void bind_cuda(nb::module_& m) {
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
-    nb::class_<CudaEvaluateHandle::EndpointWork>(m, "_HarmonicEndpointWork")
-        .def(nb::init<>());
+    ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
 #endif
-    ATV::python::bind_endpoint_energies(eval);
     ATV::python::bind_units(
         eval, [](CudaEvaluateHandle& h) -> cuda::Evaluate& { return h.driver; },
         [](const CudaEvaluateHandle& h, const char*) {

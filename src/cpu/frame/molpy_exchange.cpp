@@ -210,10 +210,8 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
         ::rust::Slice<const double>(values.data(), values.size()));
 }
 
-} // namespace
-
-Frame internal::materialize(const molrs::FrameRef& src,
-                            EmptyHost empty_host) try {
+void read_geometry(const molrs::FrameRef& src, Frame& frame,
+                   internal::EmptyHost empty_host) {
     validate_exchange_schema(src);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
@@ -223,7 +221,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
         throw std::runtime_error(
             "cpu::from_molpy: required atom columns have inconsistent rows");
 
-    Frame frame(n);
+    if (n != frame.nlocal())
+        throw std::runtime_error("cpu::from_molpy: atom count changed");
     StorageReal* px = frame.span(kAtom_x).data();
     StorageReal* py = frame.span(kAtom_y).data();
     StorageReal* pz = frame.span(kAtom_z).data();
@@ -233,42 +232,12 @@ Frame internal::materialize(const molrs::FrameRef& src,
         pz[i] = static_cast<StorageReal>(z[i]);
     }
 
-    // The two identity columns are optional here and travel only when the
-    // source carries them: a coarse-grained frame has types and no species,
-    // a QM geometry species and no types. An absent one is removed from the
-    // Frame rather than zero-filled, so the consumer that needs it throws
-    // with the how-to (`atom_field_how_to`) instead of reading a silent 0.
-    // molpy converts element symbols only on request
-    // (Element::fill_atomic_numbers); `element` alone is never read as Z.
-    if (!copy_identity(src, "atomic_number", 118,
-                       frame.span(kAtom_atomic_number), n))
-        frame.block("atoms").erase(kAtom_atomic_number.key);
-    if (!copy_identity(
-            src, "type_id",
-            static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
-            frame.span(kAtom_type), n))
-        frame.block("atoms").erase(kAtom_type.key);
-
     copy_optional_f64(src, "vx", frame.span(kAtom_vx), n);
     copy_optional_f64(src, "vy", frame.span(kAtom_vy), n);
     copy_optional_f64(src, "vz", frame.span(kAtom_vz), n);
     copy_optional_f64(src, "fx", frame.span(kAtom_fx), n);
     copy_optional_f64(src, "fy", frame.span(kAtom_fy), n);
     copy_optional_f64(src, "fz", frame.span(kAtom_fz), n);
-    copy_optional_f64(src, "mass", frame.span(kAtom_mass), n);
-    copy_optional_f64(src, "charge", frame.span(kAtom_charge), n);
-
-    if (has_column(src, "atoms", "tag")) {
-        auto tags = molrs::frame_column_i32(src, "atoms", "tag");
-        if (tags.size() != static_cast<std::size_t>(n))
-            throw std::runtime_error(
-                "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
-                "dtype or row count");
-        TagInt* destination = frame.span(kAtom_tag).data();
-        for (int i = 0; i < n; ++i)
-            destination[i] = static_cast<TagInt>(tags[i]);
-    }
-
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no
     // narrowing; `frame_column_i32` rejects any other column dtype.
@@ -288,9 +257,81 @@ Frame internal::materialize(const molrs::FrameRef& src,
             image(i, d) = values[i];
     }
 
+    frame.box = Box{};
+    if (molrs::frame_has_box(src)) {
+        const auto box_data = molrs::frame_box(src);
+        const auto& cell_values = box_data.h;
+        if (cell_values.size() == 9u) {
+            for (const auto value : box_data.origin)
+                if (value != 0.0)
+                    throw std::runtime_error(
+                        "cpu::from_molpy: nonzero box origin is unsupported; "
+                        "translate positions and set origin to zero");
+            for (const auto periodic : box_data.pbc)
+                if (!periodic)
+                    throw std::runtime_error("cpu::from_molpy: a defined cell "
+                                             "requires periodicity on "
+                                             "all three axes");
+            Mat3 cell;
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
+            frame.box.set_cell(cell);
+        }
+    }
+}
+
+} // namespace
+
+void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame) try {
+    read_geometry(src, frame, EmptyHost::reject);
+    // Validate each snapshot independently, without inheriting metadata.
+    Frame metadata;
+    decode_molpy_meta(src, metadata.meta);
+    (void)ATV::units::frame_profile(metadata);
+} catch (const ::rust::Error& e) {
+    throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
+}
+
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            bool build_special) try {
+    const int n =
+        checked_int(molrs::frame_block_n_rows(src, "atoms"), "atom count");
+    Frame frame(n);
+    read_geometry(src, frame, empty_host);
+    // The two identity columns are optional here and travel only when the
+    // source carries them: a coarse-grained frame has types and no species,
+    // a QM geometry species and no types. An absent one is removed from the
+    // Frame rather than zero-filled, so the consumer that needs it throws
+    // with the how-to (`atom_field_how_to`) instead of reading a silent 0.
+    // molpy converts element symbols only on request
+    // (Element::fill_atomic_numbers); `element` alone is never read as Z.
+    if (!copy_identity(src, "atomic_number", 118,
+                       frame.span(kAtom_atomic_number), n))
+        frame.block("atoms").erase(kAtom_atomic_number.key);
+    if (!copy_identity(
+            src, "type_id",
+            static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
+            frame.span(kAtom_type), n))
+        frame.block("atoms").erase(kAtom_type.key);
+
+    copy_optional_f64(src, "mass", frame.span(kAtom_mass), n);
+    copy_optional_f64(src, "charge", frame.span(kAtom_charge), n);
+
+    if (has_column(src, "atoms", "tag")) {
+        auto tags = molrs::frame_column_i32(src, "atoms", "tag");
+        if (tags.size() != static_cast<std::size_t>(n))
+            throw std::runtime_error(
+                "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
+                "dtype or row count");
+        TagInt* destination = frame.span(kAtom_tag).data();
+        for (int i = 0; i < n; ++i)
+            destination[i] = static_cast<TagInt>(tags[i]);
+    }
+
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, n);
-    if (frame.meta.get(kTagIndex).size() != x.size())
+    if (frame.meta.get(kTagIndex).size() != static_cast<std::size_t>(n))
         throw std::runtime_error(
             "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
     const TagInt* atom_tags = frame.span(kAtom_tag).data();
@@ -352,29 +393,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
             frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
                                checked_int(kind[k], "topology type_id"));
     }
-    frame.build_special_list();
-
-    if (molrs::frame_has_box(src)) {
-        const auto box_data = molrs::frame_box(src);
-        const auto& cell_values = box_data.h;
-        if (cell_values.size() == 9u) {
-            for (const auto value : box_data.origin)
-                if (value != 0.0)
-                    throw std::runtime_error(
-                        "cpu::from_molpy: nonzero box origin is unsupported; "
-                        "translate positions and set origin to zero");
-            for (const auto periodic : box_data.pbc)
-                if (!periodic)
-                    throw std::runtime_error("cpu::from_molpy: a defined cell "
-                                             "requires periodicity on "
-                                             "all three axes");
-            Mat3 cell;
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
-            frame.box.set_cell(cell);
-        }
-    }
+    if (build_special)
+        frame.build_special_list();
     internal::decode_molpy_meta(src, frame.meta);
     (void)ATV::units::frame_profile(frame); // Validate declared styles.
     return frame;

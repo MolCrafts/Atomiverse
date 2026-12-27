@@ -26,23 +26,21 @@ Use $K_A=0.5$, $K_B=1$ in kcal/mol/Å². Order zero marks the separate
 equal-endpoint case with both constants 0.5 and distance 1.25 Å.
 Feed each source's (snapshot_id, Frame) pairs to
 `atomiverse.sampling.bidirectional_work` with two real-unit Evaluate
-drivers. At each endpoint, the harmonic bond arithmetic takes linear
-time in the number of bonds. The public `Evaluate` path also
-imports the Frame once per snapshot for harmonic endpoints. The CPU drivers run on independent
-Frames and return only their energies. CUDA resolves the first snapshot's
-tags and uploads the fixed topology and coefficients once per iterator.
-The Python iterator checks identity and topology before every measurement.
-A thread per bond applies the current cell's minimum image once to obtain
+drivers. The iterator checks identity and topology before every measurement.
+For harmonic endpoints it resolves bond rows once, skips special-neighbor
+shells and refreshes the coordinates and cell from each validated snapshot.
+The first evaluator retains one workspace, including CUDA uploads when
+applicable. Reuse requires identical topology and unchanged spring terms
+on both evaluators. Energies and coordinates are never reused.
+Both backends apply the current cell's minimum image once per bond to obtain
 $d^2$. Each spring contributes $K d^2$ for zero rest length and
 $K(\sqrt{d^2}-r_0)^2$ otherwise. Sharing the distance and retaining the
-direct difference avoids cancellation near equilibrium. CUB reduces the
+direct difference avoids cancellation near equilibrium. OpenMP reduces both endpoint sums on the CPU. On CUDA,
+CUB reduces the
 two sums per block before atomic accumulation. For $B$ bonds and $S$
-terms across both endpoints the kernel does $O(BS)$ work, with no force
-or virial output. Only the two energies return at the end of a snapshot. Other evaluators retain
-separate imports. During import, `build_special_list()`
-visits neighbors up to three bonds away and sorts each shell by row.
-For independent dimers each atom has just one neighbor, so the topology
-preparation also takes linear time. Each endpoint starts with a fresh energy accumulator.
+terms across both endpoints each backend does $O(BS)$ work, with no force
+or virial output. Only the two energies return at the end of a snapshot.
+Other evaluators retain separate imports.
 
 Retain canonical energies and compare signed
 work $(U_B-U_A)/RT$ for A and its negative for B. Match every endpoint,

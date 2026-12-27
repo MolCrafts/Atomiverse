@@ -100,6 +100,7 @@ class Evaluate:
         self._gasteiger = None
         self._has_terms = False
         self._harmonic_only = False
+        self._work_cache = None
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -141,6 +142,9 @@ class Evaluate:
             and isinstance(method, _cpp.BondHarmonic)
             and (not self._has_terms or self._harmonic_only)
         )
+        if self._harmonic_only:
+            self._spring_revision = object()
+        self._work_cache = None
         self._has_terms = True
         if self.device == "cpu" and self._charge_source is None:
             if (

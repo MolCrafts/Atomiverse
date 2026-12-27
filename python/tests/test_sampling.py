@@ -316,3 +316,41 @@ def test_bidirectional_work_rejects_missing_raw_bond_type(frame, device):
     a = av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([1], [0]))
     with pytest.raises((ValueError, RuntimeError), match="bond type"):
         next(bidirectional_work(a, a, [(0, frame)], [], temperature=300))
+
+
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
+def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, device):
+    endpoint = av.Evaluate(device, units="real").set_evaluator(
+        av.BondHarmonic([0, 1], [0, 0])
+    )
+    smaller = frame.copy()
+    smaller.box = molpy.Box.cube(3.0)
+    invalid = smaller.copy()
+    invalid["atoms"].insert("unknown", np.ones(2))
+    records = bidirectional_work(
+        endpoint, endpoint, [(0, frame)], [(1, smaller), (2, invalid)], temperature=300
+    )
+    assert next(records).energy_a == 4
+    assert next(records).energy_a == 1
+    with pytest.raises(RuntimeError, match="unsupported column"):
+        next(records)
+
+
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
+def test_bidirectional_work_rechecks_cached_pair_and_topology(frame, device):
+    a, b = [
+        av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([0, k], [0, 0]))
+        for k in (1, 2)
+    ]
+    assert (
+        next(bidirectional_work(a, a, [(0, frame)], [], temperature=300)).energy_b == 4
+    )
+    assert (
+        next(bidirectional_work(a, b, [(0, frame)], [], temperature=300)).energy_b == 8
+    )
+    changed = frame.copy()
+    changed["bonds"]["type_id"][:] = 0
+    assert (
+        next(bidirectional_work(a, b, [(0, changed)], [], temperature=300)).energy_b
+        == 0
+    )
