@@ -304,13 +304,15 @@ void bind_single_point(
             [](const Handle& self) { return self.method.diis_max_vectors; },
             [](Handle& self, int value) {
                 self.method.diis_max_vectors = value;
-            })
+            },
+            "Maximum history size. Each run starts with an empty history.")
         .def_prop_rw(
             "diis_start_cycle",
             [](const Handle& self) { return self.method.diis_start_iter; },
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
-            });
+            },
+            "Zero-based first stored cycle. Extrapolation needs two vectors.");
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
         const auto spin_square = [](const Handle& self) {

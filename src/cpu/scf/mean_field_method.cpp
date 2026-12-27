@@ -1296,7 +1296,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_beta_ = eig0;
     } // end !generalized guess flow
 
-    mix_stage_->reset();
+    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
     converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)

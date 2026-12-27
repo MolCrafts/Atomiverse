@@ -281,6 +281,28 @@ def water_frame():
     return frame
 
 
+@pytest.mark.parametrize("space,start,budget", [(2, 1, 5), (8, 4, 4)])
+def test_rhf_run_refreshes_diis_controls(space, start, budget):
+    reused, fresh = (scf.RHF("def2-SVP", tol=1e-12, max_iter=budget) for _ in range(2))
+    for method in (reused, fresh):
+        method.init_guess = "hcore"
+        method.damping = 0.0
+        method.conv_tol_grad = 1e-8
+        method.set_threads(1)
+    reused.diis_space = 8
+    reused.diis_start_cycle = 1
+    reused.run(water_frame())
+    original = reused.energy()
+    for method in (reused, fresh):
+        method.diis_space = space
+        method.diis_start_cycle = start
+        assert (method.diis_space, method.diis_start_cycle) == (space, start)
+        method.run(water_frame())
+        assert not method.converged() and method.iterations() == budget
+    assert abs(original - fresh.energy()) > 1e-7
+    assert reused.energy() == pytest.approx(fresh.energy(), rel=0, abs=1e-10)
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()

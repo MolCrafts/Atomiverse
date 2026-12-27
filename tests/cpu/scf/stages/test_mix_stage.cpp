@@ -102,14 +102,14 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted) {
     RealMatrix P = sym2(1.0, 0.3, 0.8);
 
     // A sequence of distinct Fock matrices — one "built" F per iteration.
-    RealMatrix F_seq[3] = {sym2(-1.0, 0.4, -0.6), sym2(-1.1, 0.35, -0.55),
-                           sym2(-1.15, 0.33, -0.52)};
+    RealMatrix F_seq[4] = {sym2(-0.7, 0.1, -0.3), sym2(-1.0, 0.4, -0.6),
+                           sym2(-1.1, 0.35, -0.55), sym2(-1.15, 0.33, -0.52)};
 
     int iter = 0;
     double e_tot = 0.0;
     RealMatrix F_a, F_b, err_a, err_b;
     cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/true,
-                           /*diis_start_iter=*/0, /*diis_max_vectors=*/6,
+                           /*diis_start_iter=*/1, /*diis_max_vectors=*/2,
                            /*level_shift=*/0.0, cpu::scf::MixerKind::CDIIS,
                            /*mixer_switch_tol=*/1e-2, /*soscf=*/false,
                            /*soscf_start=*/0.25, S, X, P, P, iter, e_tot, F_a,
@@ -119,15 +119,17 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted) {
     cpu::BuildContext bc{rt, fr};
     mix.build(bc);
 
-    DIISMixer oracle_diis(6, 0, 0);
-    for (iter = 0; iter < 3; ++iter) {
+    // Exclude the delayed cycle and evict the first stored pair on cycle 3.
+    DIISMixer oracle_diis(2, 0, 0);
+    for (iter = 0; iter < 4; ++iter) {
         F_a = F_seq[iter]; // fresh Fock into the wired in/out reference
         F_b = F_seq[iter];
         auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
         mix.launch(lc);
 
         RealMatrix err_ref = DIISMixer::error(F_seq[iter], P, S, &X);
-        RealMatrix F_ref = oracle_diis.step(F_seq[iter], err_ref);
+        RealMatrix F_ref =
+            iter == 0 ? F_seq[iter] : oracle_diis.step(F_seq[iter], err_ref);
 
         EXPECT_TRUE(MatBitEqual(err_a, err_ref)) << "iter " << iter;
         EXPECT_TRUE(MatBitEqual(F_a, F_ref)) << "iter " << iter;
