@@ -176,6 +176,40 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationUnrestricted) {
     }
 }
 
+TEST(MixStage, LaunchMatchesRestrictedPyScfCoreGuessUpdate) {
+    // HeH+ at 0.8 Angstrom, STO-3G. See rhf_level_shift_pyscf.jsonl.
+    const cdiis_test::Threads threads;
+    auto S = sym2(1.0000000000000002, 0.5190687731963756, 1.0000000000000002);
+    auto X = sym2(1., 0., 1.); // Compare the error directly in AO space.
+    auto P = sym2(1.917392889031248, 0.07662289590580397, 0.003062005815593692);
+    auto F = sym2(-1.5327654185045683, -0.963811991789701, -0.7617651454320478);
+    cpu::Context rt;
+    cpu::Frame fr = atv_test::make_trivial_frame();
+    cpu::BuildContext bc{rt, fr};
+    int iter = 0;
+    double energy = 0.;
+    for (const auto& [lambda, expected] :
+         {std::pair{0., F},
+          std::pair{0.5, sym2(-1.5322061679379433, -0.9778065432479488,
+                              -0.4115688609662003)},
+          std::pair{2., sym2(-1.5305284162380683, -1.019790197622692,
+                             0.639019992431342)}}) {
+        RealMatrix a = F, b = F, err, unused;
+        cpu::scf::MixStage mix(
+            true, true, 1, 8, lambda, cpu::scf::MixerKind::CDIIS, 1e-2, false,
+            0.25, S, X, P, P, iter, energy, a, b, err, unused, soscf_latch);
+        mix.build(bc);
+        auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
+        mix.launch(lc);
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {
+                EXPECT_NEAR(a(i, j), expected(i, j), 1e-10);
+                EXPECT_NEAR(b(i, j), expected(i, j), 1e-10);
+                EXPECT_NEAR(err(i, j), (j - i) * 0.2616912987157092, 1e-10);
+            }
+    }
+}
+
 TEST(MixStage, LaunchAppliesLevelShiftAboveThreshold) {
     const cdiis_test::Threads threads;
     RealMatrix S = sample_S(), X = sample_X();

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/reducers/xreducer.hpp>
@@ -107,19 +108,20 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     const bool shift_active = std::abs(level_shift_) * (restricted_ ? 1.0 : 2.0)
                               > internal::kLevelShiftSkipThreshold;
     if (shift_active) {
+        auto shift = [&](RealMatrix& fock, const RealMatrix& density) {
+            internal::apply_level_shift(fock, S_, density, level_shift_,
+                                        !restricted_, &shift_product_,
+                                        shift_output_);
+            std::swap(fock, shift_output_);
+        };
         if (restricted_) {
-            shift_density_.resize(P_alpha_.shape());
             for (std::size_t i = 0; i < P_alpha_.size(); ++i)
                 shift_density_.data()[i] = 0.5 * P_alpha_.data()[i];
-            F_alpha_ = internal::apply_level_shift(F_alpha_, S_, shift_density_,
-                                                   level_shift_, false,
-                                                   &shift_product_);
+            shift(F_alpha_, shift_density_);
             F_beta_ = F_alpha_;
         } else {
-            F_alpha_ = internal::apply_level_shift(
-                F_alpha_, S_, P_alpha_, level_shift_, true, &shift_product_);
-            F_beta_ = internal::apply_level_shift(
-                F_beta_, S_, P_beta_, level_shift_, true, &shift_product_);
+            shift(F_alpha_, P_alpha_);
+            shift(F_beta_, P_beta_);
         }
     }
 }

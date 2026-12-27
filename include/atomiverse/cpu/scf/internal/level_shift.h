@@ -7,6 +7,7 @@
 /// into a Plan, not included from facade-public headers (tests may).
 ///
 /// Spectral effect: with D_occ idempotent w.r.t. S (D_occ·S·D_occ = D_occ),
+/// and an occupied subspace invariant under the generalized Fock operator,
 /// the generalized eigenvalues of F' shift every VIRTUAL orbital up by
 /// exactly λ while the occupied ones are untouched — widening the
 /// HOMO–LUMO gap and damping occupied/virtual oscillation.
@@ -33,7 +34,7 @@ constexpr double kLevelShiftSkipThreshold = 1e-4;
 /// @brief Apply the virtual-orbital level shift F + λ(S − S·D_occ·S).
 /// @param F      Fock matrix [Hartree], n × n.
 /// @param S      Overlap matrix (dimensionless), n × n.
-/// @param D_occ  S-idempotent occupied density (RHF: P/2 — occupancy-1
+/// @param D_occ  Input density (RHF: P/2 — occupancy-1
 ///               convention, matching PySCF's `dm*0.5`; UHF: the per-spin
 ///               P_sigma, dimensionless), n × n.
 /// @param lambda Level shift λ [Hartree]. |λ| <= 1e-4 is a strict no-op
@@ -46,6 +47,14 @@ RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
                              const RealMatrix& D_occ, double lambda,
                              bool coupled_spins = false,
                              RealMatrix* scratch = nullptr);
+
+/// @brief Write the shifted Fock into reusable storage.
+/// @copydetails apply_level_shift(const RealMatrix&, const RealMatrix&, const RealMatrix&, double, bool, RealMatrix*)
+/// @param out Output [Hartree], distinct from inputs and scratch.
+void apply_level_shift(const RealMatrix& F, const RealMatrix& S,
+                       const RealMatrix& D_occ, double lambda,
+                       bool coupled_spins, RealMatrix* scratch,
+                       RealMatrix& out);
 
 } // namespace internal
 } // namespace scf

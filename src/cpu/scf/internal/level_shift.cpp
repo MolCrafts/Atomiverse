@@ -19,9 +19,22 @@ namespace internal {
 RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
                              const RealMatrix& D_occ, double lambda,
                              bool coupled_spins, RealMatrix* scratch) {
+    RealMatrix out;
+    apply_level_shift(F, S, D_occ, lambda, coupled_spins, scratch, out);
+    return out;
+}
+
+void apply_level_shift(const RealMatrix& F, const RealMatrix& S,
+                       const RealMatrix& D_occ, double lambda,
+                       bool coupled_spins, RealMatrix* scratch,
+                       RealMatrix& out) {
+    if (&out == &F || &out == &S || &out == &D_occ || &out == scratch)
+        throw std::invalid_argument("level shift: output must be independent");
     if (std::abs(lambda) * (coupled_spins ? 2.0 : 1.0)
-        <= kLevelShiftSkipThreshold) // PySCF skip rule.
-        return F;
+        <= kLevelShiftSkipThreshold) {
+        out = F;
+        return;
+    }
     const auto size = S.shape(0);
     if (!size || S.shape(1) != size || F.shape() != S.shape()
         || D_occ.shape() != S.shape()
@@ -34,7 +47,7 @@ RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
     RealMatrix local;
     RealMatrix& sd = scratch ? *scratch : local;
     sd.resize(S.shape());
-    RealMatrix out = RealMatrix::from_shape(F.shape());
+    out.resize(F.shape());
     const int n = static_cast<int>(S.shape(0));
     // hf.level_shift: reduce(lib.dot,(S,D_occ,S)), same association.
     linalg::internal::cdiis_product('N', 'N', n, n, n, S.data(), n,
@@ -43,7 +56,6 @@ RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
                                     n, out.data(), n);
     for (std::size_t i = 0; i < out.size(); ++i)
         out.data()[i] = F.data()[i] + lambda * (S.data()[i] - out.data()[i]);
-    return out;
 }
 
 } // namespace internal

@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ediis_adiis.h"
+#include "atomiverse/cpu/scf/internal/level_shift.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
 namespace ATV {
@@ -126,7 +127,9 @@ class MixStage : public cpu::Component {
         err_alpha_.resize({X_.shape(1), X_.shape(1)});
         if (!restricted_)
             err_beta_.resize(err_alpha_.shape());
-        if (std::abs(level_shift_) * (restricted_ ? 1. : 2.) > 1e-4) {
+        if (std::abs(level_shift_) * (restricted_ ? 1. : 2.)
+            > internal::kLevelShiftSkipThreshold) {
+            shift_output_.resize(S_.shape());
             shift_product_.resize(S_.shape());
             if (restricted_)
                 shift_density_.resize(S_.shape());
@@ -175,6 +178,7 @@ class MixStage : public cpu::Component {
     linalg::internal::DIISMixer diis_; ///< Private CDIIS subspace history.
     internal::EDIISMixer ediis_;       ///< Far-field EDIIS history (F, D, E).
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
+    RealMatrix shift_output_;          ///< Exchanged with each shifted Fock.
     RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
     RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
     bool switched_ = false;    ///< Permanent EDIIS/ADIIS→CDIIS latch.
