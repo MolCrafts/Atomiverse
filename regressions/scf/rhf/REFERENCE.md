@@ -1349,3 +1349,30 @@ at k = 5 for start 1 (0.001915 Ha separation) and k = 8 for start 4
 (0.00002834 Ha separation). Each exceeds ten times the energy bound.
 Restoring the stale stage reset makes both changed-control cases in
 `test_rhf_run_refreshes_diis_controls` fail.
+
+### Direct RHF with CDIIS
+
+For a larger replay, use `water_chain16` from `benchmarks/systems/hf.json`
+with the same spherical def2-SVP settings, depth 8, start 1 and 4000 MB
+per solver. The 48 atoms give 384 spherical AOs and 400 Cartesian AOs.
+Compare converged totals within 1e-8 Ha. PySCF uses
+`scf/hf.py:get_veff` and the direct contraction in `lib/vhf/nr_direct.c`.
+The public adapters in `benchmarks/scf/hf.py` use fresh methods per call.
+
+When the full eightfold tensor exceeds the budget, ExactJK still contracts
+density differences. It retains Cartesian integrals for the largest prefix
+of Schwarz-ranked shell pairs that fits the remaining allowance. For pair
+widths $w_i$ (products of Cartesian shell sizes), the triangle holds
+$\sum_i w_i \sum_{j\le i}w_j$ doubles and one ready byte per quartet.
+Grouping the prefix by tile preserves this size. Each quartet has a single
+task and orientation for the lifetime of the geometry. Every step screens
+the current density before consulting the stored value. A miss evaluates
+the same integral, including range separation when requested. Preparing
+a new geometry or operator releases all rows. A zero budget streams all
+integrals.
+
+With $C$ the Cartesian-to-spherical transform, the input is $C P C^T$
+and each output is $C^T M C$ for $M$ equal to Cartesian J or K. Two
+column-major matrix products per transform take cubic work and quadratic
+scratch. Reusing integrals saves their evaluation cost on subsequent
+steps without changing the contraction or its worst-case quartic work.
