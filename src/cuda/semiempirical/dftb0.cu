@@ -10,6 +10,7 @@
 #include <cooperative_groups.h>
 #include <cub/cub.cuh>
 #include <cusolverDn.h>
+#include <math_constants.h>
 #include <stdexcept>
 #include <thrust/device_vector.h>
 
@@ -338,11 +339,10 @@ __global__ void order_eigenpairs(int n, const double* a, const double* vectors,
     __shared__ Sum::TempStorage temp;
     __shared__ int dest;
     int i = blockIdx.x;
-    double e = fmin(a[i * (n + 1)], std::numeric_limits<double>::infinity());
+    double e = fmin(a[i * (n + 1)], CUDART_INF);
     int rank = 0;
     for (int j = threadIdx.x; j < n; j += threads) {
-        double other =
-            fmin(a[j * (n + 1)], std::numeric_limits<double>::infinity());
+        double other = fmin(a[j * (n + 1)], CUDART_INF);
         rank += other < e || (other == e && j < i);
     }
     int total = Sum(temp).Sum(rank);
