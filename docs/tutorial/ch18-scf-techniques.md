@@ -131,10 +131,17 @@ frame.box = molpy.Box.cube(40.0)
 
 method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
 method.init_guess = "minao"
+alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
+print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
 method.damping = 0.0
 method.run(frame)
 print(method.energy())  # about -161.78346344 Ha for neutral Na
 ```
+
+By default, `alpha, beta = method.initial_density(frame)` returns two
+independent arrays in native AO order. Add `with_overlap=True` to get
+the metric for electron counts. This cold start ignores previous densities
+and leaves the Frame and any previous SCF result unchanged.
 
 MINAO projects occupied ANO-RCC orbitals onto a full-rank Cartesian
 all-electron basis. Each populated UHF spin channel starts with half the

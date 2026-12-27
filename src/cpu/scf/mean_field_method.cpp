@@ -1076,16 +1076,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (driver_built_ && (solvent_active || had_pcm))
         reset_built_driver_();
 
-    // Wire stages after pcm_ is ready so FockStage's non-owning pointer is
-    // live for the whole SCF loop.
-    ensure_driver_built_();
-
-    if (requested_threads_ > 0)
-        cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
-
-    fock_stage_->max_memory_mb_ = max_memory_mb;
-    fock_stage_->mpi_ = mpi;
-
     // n-dimensional Hcore (with environment) kept for the GHF n-dim aufbau
     // seed below; the loop members may then be spinor-embedded.
     const RealMatrix& H_ao = ints_Hcore_;
@@ -1193,9 +1183,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_alpha_ = xt::zeros<double>({2 * n});
         eig_beta_ = eig_alpha_;
     } else {
-        // Initial guess, reusing diagonalize + density once.
-        auto [eig0, C0] = diagonalize(Hcore_);
-
         RealMatrix P_alpha, P_beta;
         const bool valid_guess_alpha =
             guess && guess->has_alpha && guess->P_alpha.dimension() == 2
@@ -1215,6 +1202,13 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_minao = build_minao_density(ints);
         else if (missing_z)
             ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
+
+        // A projected density needs no Hcore orbitals for inspection.
+        // The SCF loop still initializes its orbital buffers as before.
+        RealVector eig0;
+        RealMatrix C0;
+        if (!opts.seed_only || !want_minao)
+            std::tie(eig0, C0) = diagonalize(Hcore_);
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
@@ -1289,6 +1283,19 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_alpha_ = eig0;
         eig_beta_ = eig0;
     } // end !generalized guess flow
+
+    if (opts.seed_only)
+        return;
+
+    // Wire stages after pcm_ is ready so FockStage's non-owning pointer is
+    // live for the whole SCF loop.
+    ensure_driver_built_();
+
+    if (requested_threads_ > 0)
+        cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
+
+    fock_stage_->max_memory_mb_ = max_memory_mb;
+    fock_stage_->mpi_ = mpi;
 
     mix_stage_->reset();
     converged_stage_->reset();

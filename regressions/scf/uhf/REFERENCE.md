@@ -52,7 +52,10 @@ undamped iteration within 1e-9 Ha. For example Na and Na⁺ both give
 −161.78346344062143 Ha with Tr(PS) = 10.99943909491162. Check the
 unmixed Hcore value for polarized systems. At equal spin populations
 the native Hcore start mixes frontier orbitals, so use it only to detect
-fallback. Passing `--force-hcore` must fail the MINAO energy comparison.
+fallback. The replay reads both spin matrices and the AO metric with
+`UHF.initial_density(frame, with_overlap=True)` and checks the entries
+and traces at the limits below. Passing `--force-hcore` must fail the
+MINAO seed comparison before the energy check.
 The live `guess` benchmark compares one native iteration with PySCF
 `max_cycle=0` on the same initial density. The Hcore row uses only polarized
 atoms to match the unmixed PySCF control. Neither is a converged solve.

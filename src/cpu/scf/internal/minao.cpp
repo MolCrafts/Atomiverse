@@ -147,8 +147,11 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
     RealMatrix S_cross = xt::zeros<double>({n_target, n_minao});
-    for (int i = 0; i < n_target; ++i) {
-        for (int j = 0; j < n_minao; ++j) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int j = 0; j < n_minao; ++j) {
+        for (int i = 0; i < n_target; ++i) {
             S_cross(i, j) =
                 native::overlap(target_shells[i], minao_aos[j].shell);
         }

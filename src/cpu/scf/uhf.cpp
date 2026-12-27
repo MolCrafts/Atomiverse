@@ -35,6 +35,31 @@ void UHF::resolve_occupation(int) {
     n_beta_ = n_beta;
 }
 
+SCFInitialGuess UHF::initial_density(const Frame& frame,
+                                     RealMatrix* overlap) const {
+    // Isolate the cold start from determinant, predictor and driver state.
+    UHF start{basis, n_alpha, n_beta, charge};
+    start.init_guess = init_guess;
+    start.ghost_atoms = ghost_atoms;
+    start.ecp = ecp;
+    start.x2c = x2c;
+    start.lindep_threshold = lindep_threshold;
+    start.point_charges = point_charges;
+    start.external_field = external_field;
+    start.embed_self_energy = embed_self_energy;
+    start.grid_level = grid_level;
+    start.n_radial = n_radial;
+    start.n_angular = n_angular;
+    DriveOpts opts;
+    opts.unwrap = false;
+    opts.seed_only = true;
+    // Same read-only Frame contract as run(const Frame&).
+    start.drive_scf_core_(const_cast<Frame&>(frame), nullptr, opts);
+    if (overlap)
+        *overlap = std::move(start.S_);
+    return {start.P_alpha_, start.P_beta_, true, true};
+}
+
 DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
                               const SCFInitialGuess* guess) {
     *has_result_sp_ = false;

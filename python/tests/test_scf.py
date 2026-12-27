@@ -271,6 +271,24 @@ class TestUHF:
         assert method.iterations() == 1
         assert method.energy() == pytest.approx(energy, abs=1e-9, rel=0)
 
+    def test_initial_density_owned_cold_start(self):
+        frame = _make_frame([11], [22.99], [(0.0, 0.0, 0.0)])
+        method = UHF("6-31G", 6, 5, max_iter=1)
+        alpha, beta = method.initial_density(frame)
+        assert alpha.shape == beta.shape == (13, 13)
+        assert not np.allclose(alpha, beta)
+        method.run(frame)
+        energy = method.energy()
+        method.init_guess = "minao"
+        a, b, overlap = method.initial_density(frame, with_overlap=True)
+        np.testing.assert_array_equal(a, b)
+        assert not np.shares_memory(a, b)
+        assert np.trace((a + b) @ overlap) == pytest.approx(
+            10.99943909491162, abs=1e-9, rel=0
+        )
+        assert method.energy() == energy
+        assert method.iterations() == 1
+
     @pytest.fixture(scope="class")
     @staticmethod
     def uhf_n2_cation() -> "UHF":
