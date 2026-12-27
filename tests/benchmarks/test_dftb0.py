@@ -1,11 +1,9 @@
 """DFTB0 catalogue, pin format and component gates."""
 
-import tomllib
-
 import numpy as np
 import pytest
 
-from benchmarks.__main__ import ROOT, catalog_check, methods
+from benchmarks.__main__ import catalog_check, methods
 from benchmarks.framework.comparison import compare_values
 from benchmarks.semiempirical.bench_dftb0 import SPEC, check_net_force
 from tools.tb_oracle.dftb0 import checked_release, transcript
@@ -26,11 +24,7 @@ Total Forces
 def test_catalog_maps_each_observable():
     specs = methods()
     assert [m for m in specs if m.id == "dftb0"] == [SPEC]
-    # The unsplit catalogue lacks mappings for unrelated plane-wave rows.
-    legacy = ROOT / "benchmarks/roadmap.toml"
-    catalog = (
-        tomllib.loads(legacy.read_text()) if legacy.exists() else catalog_check(specs)
-    )
+    catalog = catalog_check(specs)
     mappings = {c["id"]: c["rows"] for c in catalog["capabilities"]}
     for row in SPEC.rows:
         assert mappings[row.capability] == [row.id]
