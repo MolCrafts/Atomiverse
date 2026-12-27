@@ -8,8 +8,10 @@
 /// `kAtom_charge`. Not a Driver category and not part of `KSpace*`.
 #pragma once
 
+#include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -94,6 +96,24 @@ class ConstPotBO : public cpu::Component {
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
+    /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// @param eta Default electrode width [1/Å].
+    /// @param alpha Ewald split [1/Å].
+    /// @param cutoff Minimum image-sum radius [Å].
+    /// @param accuracy Dimensionless Gaussian tail threshold.
+    ConstPotBO(double eta, double alpha, double cutoff, double accuracy);
+    /// @brief Inspect the last slab elastance in ascending tag order.
+    /// @return Row-major matrix in run energy per charge squared.
+    const std::vector<double>& last_matrix() const { return A_; }
+    /// @brief Inspect the common neutrality shift.
+    /// @return Mean AQ+b-Psi in run energy per charge.
+    double potential_offset() const { return offset_; }
+    /// @brief Inspect the projected slab solve error.
+    /// @return Maximum absolute potential error after removing the shift.
+    double constrained_residual() const { return projected_error_; }
+    /// @brief Inspect the ionic contribution in electrode tag order.
+    /// @return Slab potentials in run energy per charge.
+    const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
     ///        the shared Gaussian width `eta`.
@@ -268,6 +288,19 @@ class ConstPotBO : public cpu::Component {
 
   private:
     friend class cpu::ElastanceObserver;
+    double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0,
+           projected_error_ = 0;
+    using Kernel = electrodes::internal::GaussianEwald2D;
+    std::optional<Kernel> slab_;
+    std::vector<Kernel::Position> positions_, cached_sites_;
+    std::vector<double> widths_;
+    std::vector<electrodes::internal::SlabPair> site_pairs_;
+    double lx_ = 0, ly_ = 0;
+    void prepare_slab_(const Frame&);
+    void refresh_slab_(const Frame&);
+    void project_slab_(double* matrix, double* scratch) const;
+    void launch_slab_(const LaunchContext&);
+    void reflect_(double* x) const;
     std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;

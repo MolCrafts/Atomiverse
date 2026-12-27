@@ -176,7 +176,10 @@ void ConstPotBO::build(const BuildContext& ctx) {
             "ConstPotBO: exactly one of site_density [1/Å³] or per-site "
             "site_volume [Å³] must be set when l_tf > 0");
     collect_electrodes_(ctx.frame);
-    build_matrix_(ctx.frame);
+    if (alpha_)
+        prepare_slab_(ctx.frame);
+    else
+        build_matrix_(ctx.frame);
     matrix_ready_ = true;
     total_Q_.assign(groups_.size(), 0.0);
     aspc_.prepare_(static_cast<int>(elec_atoms_.size()));
@@ -187,6 +190,10 @@ void ConstPotBO::build(const BuildContext& ctx) {
 
 void ConstPotBO::launch(const LaunchContext& ctx) {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
+    if (alpha_) {
+        launch_slab_(ctx);
+        return;
+    }
     const bool changed_projection =
         constrained_.empty() && (electroneutrality != !multipliers_.empty());
     if (!matrix_ready_ || rebuild_matrix_every_step || changed_projection
@@ -217,8 +224,12 @@ void ConstPotBO::destroy(const DestroyContext&) {
     responses_.clear();
     schur_.clear();
     schur_.shrink_to_fit();
-    A_.clear();
-    A_.shrink_to_fit();
+    if (!alpha_) {
+        A_.clear();
+        A_.shrink_to_fit();
+    }
+    slab_.reset();
+    decltype(site_pairs_){}.swap(site_pairs_);
     aspc_.reset();
     last_iters_ = 0;
     last_used_predictor_ = false;
