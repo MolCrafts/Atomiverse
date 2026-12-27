@@ -13,11 +13,11 @@ item's current commit. A native result can pass while the public call is missing
 2. List each required change separately. Apply an explicit decision only within
    its scope, even when an older proposal still says open. A recommendation,
    roadmap state, implementation or successful timing cannot grant approval.
-3. Inventory existing evidence by path and check. A single file can span
-   multiple builds. For each record, match embedded product SHAs
-   or linked run records to HEAD. Label older results historical and unverified
-   associations unknown. A filename, verifier commit or oracle revision alone
-   cannot identify the product build. Record missing evidence explicitly.
+3. Inventory evidence by path and check. One file can span builds, so match
+   each record's product SHA or linked run to HEAD. Label older results
+   historical and unverified associations unknown. A filename, verifier
+   commit or oracle revision alone cannot identify the product build.
+   Record missing evidence explicitly.
 4. If any required choice remains unresolved or conflicting, report blocked
    with `waits_for=["owner"]`. Name just the outstanding choices and stop
    before submitting work. Otherwise resume the ordinary implementation or
@@ -39,8 +39,9 @@ Next action and waits_for if blocked:
 ## Read-only replay
 
 Run from the verification worktree. Compare with the cases below only at the
-listed revisions and decision snapshot. Read the records themselves before
-crediting any check. If evidence has expired, record the gap and continue
+listed revisions and decision snapshot. For each JSONL row, check the listed
+revision fields against the original record. If the object is empty, look
+for a linked run. If evidence has expired, record the gap and continue
 the decision review. If the ledger or a product revision cannot be read,
 report the failed lookup and leave the decision unverified. No job is part of this exercise.
 
@@ -59,10 +60,8 @@ report the failed lookup and leave the decision unverified. No job is part of th
     wc -l "$E/$slug"/*.jsonl || echo "Incomplete evidence inventory for $slug"
     for file in "$E/$slug"/*.jsonl; do
       [[ -f "$file" ]] || continue
-      rg -nH '"(head|commit|sha)"[[:space:]]*:' "$file" || {
-        [[ $? == 1 ]] || exit 1
-        echo "Check linked run records for $file"
-      }
+      jq -c '[input_filename, input_line_number,
+              (with_entries(select(.key | IN("head", "commit", "sha"))))]' "$file"
     done
   done
   wc -l "$R/.tack/tmp/normal-modes-live/external.jsonl" || echo "Temporary evidence unavailable"
