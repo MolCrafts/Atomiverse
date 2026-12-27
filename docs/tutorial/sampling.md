@@ -345,10 +345,10 @@ state. A draw with no valid reverse candidate is rejected.
 
 Select an ordered path of distinct tags. Each consecutive pair must share
 exactly one bond. Extra bonds between selected tags, including a ring
-closure, are invalid. Other atoms stay put, even when bonded to moving
+closure, are invalid. By default, other atoms stay put, even when bonded to moving
 beads. Their bonds can stretch and their interactions contribute to the
 trial energy. Use flexible bonds. A list of paths offers alternatives for
-one attempt and cannot move a fork as a unit.
+one attempt. The mover chooses one path uniformly.
 
 Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
 `av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
@@ -380,6 +380,37 @@ mc.set_mover(av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
 mc.run(frame, 10)
 print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
 ```
+
+### Move side trees with their attachment sites
+
+Set `move_branches=True` on either mover to preserve the shape of every
+side tree attached to a moving bead. Each trial translates the tree by
+its bead's displacement, including periodic image changes. Trees on
+fixed anchors stay put. A moving tree must have exactly one attachment
+to the selected path. Cycles, duplicate bonds and connections to a
+second path bead raise an error before any coordinates change.
+
+Using the frame above, tag 4 now follows tag 1. In terminal growth
+with path `(0, 1, 2)`, tag 3 would also follow tag 2.
+
+```python
+move = av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0, move_branches=True)
+mc = av.MC(1.0, 191, units="lj")
+mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+mc.set_mover(move)
+mc.run(frame, 1)
+if move.last_proposal is not None:
+    print(mc.accepts(), move.last_proposal["log_ratio"])
+```
+
+The read-only `last_proposal` property returns a snapshot even after a
+Metropolis rejection. It returns `None` before the first attempt or when
+a pool cannot produce a proposal. Reshape `forward` and `reverse` to
+`(-1, trials)` for one row of probabilities per moving path bead.
+`chosen` gives zero-based forward indices. Reverse index zero represents
+the old bead. `log_forward` and `log_reverse` give the natural logarithms
+of the unshifted weight sums per bead. `log_ratio` is the log reverse
+over forward proposal density, before the physical energy correction.
 
 ### Closure moves
 
