@@ -796,7 +796,7 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Indices 0..Ltot and 0..max(Lx,Ly,Lz). pVp's nuclear gradient reaches
     // Ltot = (l+2)+(l+1) = 2*l+3 (9 for an f shell).
-    constexpr int kRDim = 2 * kMaxLOrbital + 4; // 10
+    constexpr int kRDim = 2 * kMaxLOrbital + 4;
 
     if (Ltot >= kRDim || Lx >= kRDim || Ly >= kRDim || Lz >= kRDim)
         throw std::runtime_error(
@@ -827,7 +827,10 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Build R^0_{t,u,v} by recurrence. Table up to (Lx, Ly, Lz).
     //   R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
-    double R_tab[kRDim][kRDim][kRDim][kRDim] = {};
+    // Each order writes every entry with t+u+v <= Ltot-m inside the
+    // axis bounds. Its reads at m+1 lower the degree by at least one,
+    // so only the origins need seeding. Avoid clearing the entire table.
+    double R_tab[kRDim][kRDim][kRDim][kRDim];
 
     // Initialize: R^m_{0,0,0}
     for (int m = 0; m <= Ltot; ++m)
