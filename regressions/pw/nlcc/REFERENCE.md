@@ -141,3 +141,14 @@ only predict a density for the next Hamiltonian. Before accepting a density
 the solver restores independent seeds and applies the final residual target.
 The frozen-band calculation uses the same compact grid criterion and
 certifies the final residuals independently.
+
+For each Davidson expansion the CPU solver projects the normalized
+preconditioned residuals as a block D. With V the fixed orthonormal basis,
+it applies D ← D − V(V†D) twice, then removes the preceding accepted
+corrections from each column in band order, also twice. The two subspaces
+are orthogonal, so their projectors commute in exact arithmetic. The
+fallback for a null direction projects the original residual against the
+entire current basis. For G plane waves, m old vectors and b corrections,
+the cost remains O(Gmb + Gb²), but matrix multiplication reuses V across
+columns at the cost of O(Gb + mb) scratch space. The Ritz problem and
+residual thresholds are unchanged.
