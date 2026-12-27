@@ -108,6 +108,7 @@ class RhfScfCycle {
 
     /// @brief Device SCF workspace (after `build()`).
     SCFWorkspace& workspace() { return workspace_; }
+    const SCFWorkspace& workspace() const { return workspace_; }
 
     /// @brief True on the device s/p integral path (no host ERI).
     bool device_integrals() const { return path_ == Path::RHFDeviceIntegrals; }

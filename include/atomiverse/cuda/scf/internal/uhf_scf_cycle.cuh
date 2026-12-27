@@ -82,6 +82,7 @@ class UhfScfCycle {
     void destroy(void* stream, cuda::Frame& frame);
 
     SCFWorkspace& workspace() { return workspace_; }
+    const SCFWorkspace& workspace() const { return workspace_; }
     const UhfBeta& beta() const { return beta_; }
     /// @brief True — this cycle has no host-ERI path.
     bool device_integrals() const { return true; }

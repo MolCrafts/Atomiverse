@@ -202,7 +202,7 @@ void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
         }
         const int n = ws.n;
         auto* status = graph.progress->info + offset;
-        if (step == 0 || n <= EigenSolver::library_limit) {
+        if (step == 0 || n <= linalg::EigenSolver::library_limit) {
             eigen_->launch(ctx, ws, status);
             return;
         }
