@@ -11,7 +11,7 @@
 /// nothing and reporting NaN.
 ///
 /// The surface is the C++ one, member for member: construct `PW` from its
-/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`), set the knob
+/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`, `dispersion`), set the knob
 /// members (there is no `PWConfig` bag and no factory), `build(frame)` once,
 /// then ask for what you need at a geometry —
 ///
@@ -43,6 +43,8 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -53,6 +55,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -351,6 +354,39 @@ void bind_pw(nb::module_& m) {
         m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 
+    using ATV::pw::D2;
+    using Elements = std::map<int, std::pair<double, double>>;
+    nb::class_<D2>(
+        m, "D2",
+        "Periodic Grimme D2. Pass as PW(dispersion=...). PW validates the "
+        "scale, cutoff and overrides at construction.")
+        .def(
+            "__init__",
+            [](D2* self, double scale, double cutoff_bohr,
+               const Elements& elements) {
+                D2 model{scale, cutoff_bohr, {}};
+                for (const auto& [z, pair] : elements)
+                    model.elements.try_emplace(z, pair.first, pair.second);
+                new (self) D2(std::move(model));
+            },
+            nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
+            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
+            nb::arg("elements") = Elements{})
+        .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
+        .def_ro("cutoff_bohr", &D2::cutoff_bohr,
+                "Inclusive image cutoff [Bohr].")
+        .def_prop_ro(
+            "elements",
+            [](const D2& model) {
+                Elements pairs;
+                for (const auto& [z, element] : model.elements)
+                    pairs.emplace(
+                        z, std::pair{element.c6_ry_bohr6, element.radius_bohr});
+                return pairs;
+            },
+            "Copy of overrides keyed by atomic number (1..86), each a pair "
+            "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
+
     nb::class_<PW>(
         m, "PW",
         "Plane-wave density-functional theory (DFT) for a periodic cell: the "
@@ -367,15 +403,25 @@ void bind_pw(nb::module_& m) {
             [](PW* self,
                std::vector<std::shared_ptr<const NormConservingPotential>>
                    potentials,
-               double ecut_ry, int k_mesh, const std::string& xc) {
-                new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc));
+               double ecut_ry, int k_mesh, const std::string& xc,
+               const D2* dispersion) {
+                new (self)
+                    PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc),
+                       dispersion ? ATV::pw::Dispersion{*dispersion}
+                                  : ATV::pw::Dispersion{});
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+            nb::arg("dispersion") = nb::none(),
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2 "
+            "or leave it None to omit dispersion. For Slater exchange, select "
+            "xc='PZ81' "
             "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
+        .def_prop_ro(
+            "dispersion",
+            [](const PW& pw) { return std::get_if<D2>(&pw.dispersion); },
+            "Periodic D2 model or None.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")

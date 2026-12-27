@@ -7,6 +7,8 @@
 #include "atomiverse/cpu/driver/dof.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -241,5 +243,43 @@ TEST(NoseHooverNH, LaunchConstrainsScaledDriftAcrossPeriodicFace) {
         EXPECT_NEAR(dx * dx + dy * dy, 1, shake.default_tolerance());
         shake.destroy({ctx, frame});
         EXPECT_EQ(ctx.md.shake, nullptr);
+    }
+}
+
+namespace {
+
+/// Largest change of `kConserved` over two time units of an ideal gas (no
+/// forces, so the virial stays zero) under fix npt with a barostat chain.
+double conserved_drift(double dt, std::array<bool, 3> axes) {
+    ATV::cpu::Context context;
+    ATV::cpu::Frame frame = moving_pair(context, 2);
+    ATV::cpu::md::NoseHooverNH npt(1, 1, 0.01, 1, dt, 0, 3, 3, axes);
+    npt.build({context, frame});
+    double first = 0, drift = 0;
+    const int steps = static_cast<int>(std::lround(2 / dt));
+    for (int step = 0; step < steps; ++step) {
+        for (auto phase :
+             {ATV::md::Phase::initial_integrate,
+              ATV::md::Phase::final_integrate, ATV::md::Phase::end_of_step})
+            npt.launch({context, frame, ATV::slot_of(phase), step});
+        const double now = frame.meta.get(ATV::kConserved);
+        if (step == 0)
+            first = now;
+        drift = std::max(drift, std::abs(now - first));
+    }
+    npt.destroy({context, frame});
+    return drift;
+}
+
+} // namespace
+
+TEST(NoseHooverNH, LaunchConservesTheExtendedEnergyToSecondOrder) {
+    for (const std::array<bool, 3> axes :
+         {std::array{true, true, true}, std::array{true, true, false},
+          std::array{false, true, false}}) {
+        SCOPED_TRACE(axes[0] + axes[1] + axes[2]);
+        const double coarse = conserved_drift(0.02, axes);
+        EXPECT_LT(coarse, 1e-2);
+        EXPECT_NEAR(coarse / conserved_drift(0.01, axes), 4, 0.2);
     }
 }
