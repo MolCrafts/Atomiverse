@@ -10,6 +10,49 @@ reciprocal solver carries the public member `cpu::KSpaceEwald::slab_factor`,
 which switches on the Yeh–Berkowitz quasi-2D correction (LAMMPS
 `kspace_modify slab f`); `slab_factor ≤ 1` (default `0`) keeps pure 3D Ewald.
 
+## A periodic single point in Python
+
+Use the same inverse length `alpha` in both evaluators. The neighbor list
+must cover the real-space cutoff. This example uses reduced LJ units and
+a neutral pair in a cube with periodic boundaries in all three directions.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.longrange import CoulLong, KSpaceEwald
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([1.0, 4.0]))
+atoms.insert("y", np.array([2.0, 3.0]))
+atoms.insert("z", np.array([3.0, 4.0]))
+frame["atoms"] = atoms
+
+alpha, cutoff = 1.0, 5.0
+sim = Evaluate(device="cpu", units="lj")
+sim.set_neighbor(NeighborList(cutoff, 0.3))
+sim.set_evaluator(CoulLong(alpha, cutoff))
+sim.set_evaluator(KSpaceEwald(alpha, accuracy=1e-12))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+`accuracy` sets the reciprocal Gaussian cutoff. Check convergence separately
+with respect to this value and the real-space cutoff. The six stress entries
+are extensive virials in xx, yy, zz, xy, xz, yz order. A net charge Q adds
+a uniform background energy −πQ²/(2α²V) in these units and the same value
+to each diagonal virial. Include that term when comparing with the raw
+LAMMPS Ewald virial for a charged box.
+
+## Archived slab calculation
+
 The page documents the CPU slab section. The case also registers the CUDA
 sections `cuda-ewald-nacl`, `cuda-pme-nacl` and `cuda-pme-half-spectrum` (see
 `case.cmake`).
