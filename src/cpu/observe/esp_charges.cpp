@@ -224,11 +224,8 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
             const int n = internal::mk_count(density_per_ang2, r);
             for (int k = 0; k < n; ++k) {
                 const auto dir = internal::mk_direction(k, n);
-                const auto& c = sites.pos_ang[a];
-                const std::array<double, 3> p = {
-                    std::fma(r * dir.rho, dir.cosine, c[0]),
-                    std::fma(r * dir.rho, dir.sine, c[1]),
-                    std::fma(r, dir.z, c[2])};
+                std::array<double, 3> p;
+                dir.project(r, sites.pos_ang[a].data(), p.data());
                 bool keep = true;
                 for (int b = 0; b < natm && keep; ++b) {
                     if (b == a)

@@ -70,9 +70,7 @@ __global__ void candidates(const Site* sites, int atoms, Lattice box,
         Surface s = shells[lo];
         auto dir = directions[s.first + (i - offsets[lo])];
         scale = s.scale;
-        const auto& c = sites[owner];
-        p = {{fma(s.r * dir.rho, dir.cosine, c.x[0]),
-              fma(s.r * dir.rho, dir.sine, c.x[1]), fma(s.r, dir.z, c.x[2])}};
+        dir.project(s.r, sites[owner].x, p.x);
     } else {
         int k = i;
         for (int d = 2; d >= 0; --d) {

@@ -97,6 +97,16 @@ inline int mk_count(double density, double r) {
 }
 struct MkDirection {
     double rho, cosine, sine, z;
+
+#if defined(__CUDACC__) || defined(__HIPCC__)
+    __host__ __device__
+#endif
+        void project(double radius, const double* center, double* point) const {
+        const double radial = radius * rho;
+        point[0] = std::fma(radial, cosine, center[0]);
+        point[1] = std::fma(radial, sine, center[1]);
+        point[2] = std::fma(radius, z, center[2]);
+    }
 };
 // Compile the spiral once so host contraction flags in CUDA translation
 // units cannot change the last bit of the radial component.

@@ -7,10 +7,11 @@
 /// on a deterministic grid and solve the Lagrange-constrained least squares
 ///   min Σ_k (V_k − Σ_A q_A/|r_k−R_A|)²   s.t.   Σ_A q_A = q_tot
 /// (KKT linear system; SVD minimum-norm fallback when the system is
-/// degenerate — buried / coincident atoms must not diverge). The electron
-/// term reuses `native::nuclear_block` with a unit point charge placed at
-/// each grid point; spherical-convention packs sandwich with the handle's
-/// `c2s`.
+/// degenerate — buried / coincident atoms must not diverge).
+/// The electronic term transforms spherical densities to Cartesian form
+/// once, contracts the density with primitive-pair Hermite coefficients,
+/// then evaluates the potential in tiles of grid points.
+///
 ///
 /// GRID CONVENTIONS (deterministic; Atomiverse's own, replicated verbatim
 /// by the external pinning script `tools/pin_charges_oracle.py` — grids are

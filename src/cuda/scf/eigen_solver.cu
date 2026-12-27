@@ -393,8 +393,14 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
         }
     } else {
         void* args[] = {&ws.H, &d_work_, &ws.C, &ws.eig, &n_, &status};
+#ifdef ATV_GPU_HIP
+        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+            reinterpret_cast<const void*>(cyclic_jacobi_kernel), jacobi_blocks_,
+            kThreads, args, 0, stream));
+#else
         ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
             cyclic_jacobi_kernel, jacobi_blocks_, kThreads, args, 0, stream));
+#endif
     }
 }
 
