@@ -1,5 +1,6 @@
 """Replay the periodic OpenMM pins through public Evaluate and Minimize in metal units."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -63,15 +64,27 @@ def check(start, pin, h, xyz, w, budget):
         q[active] = rotation * np.sign(np.diag(r))
     compare(pin["vectors_A"], np.triu(q.T @ h).T)
     compare(pin["xyz_A"], xyz @ q)
-    frame = geometry(pin)
-    Evaluate(units="metal").set_evaluator(
-        Harmonic([pin["K_eV_A2"]], [pin["r0_A"]])
-    ).run(frame)
-    compare(frame.meta["energy"], pin["energy_eV"])
-    compare(
-        np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]), pin["force_eV_A"]
-    )
-    compare(frame.meta["stress"], (q.T @ w @ q)[VOIGT], 1e-8)
+    results = []
+    for device in devices:
+        frame = geometry(pin)
+        Evaluate(device=device, units="metal").set_evaluator(
+            Harmonic([pin["K_eV_A2"]], [pin["r0_A"]])
+        ).run(frame)
+        atoms = frame["atoms"]
+        order = np.argsort(atoms["tag"])
+        assert_array_equal(atoms["tag"][order], np.arange(1, len(order) + 1))
+        compare(frame.box.matrix, np.array(pin["vectors_A"]).T)
+        compare(np.column_stack([atoms[k] for k in "xyz"])[order], pin["xyz_A"])
+        energy = frame.meta["energy"]
+        forces = np.column_stack([atoms["f" + k] for k in "xyz"])[order]
+        stress = np.array(frame.meta["stress"])
+        compare(energy, pin["energy_eV"])
+        compare(forces, pin["force_eV_A"])
+        compare(stress, (q.T @ w @ q)[VOIGT], 1e-8)
+        results.append((energy, forces, stress))
+    if len(results) == 2:
+        for cpu, cuda in zip(*results, strict=True):
+            compare(cuda, cpu)
 
     frame = geometry(start)
     opt = Minimize(units="metal")
@@ -101,6 +114,7 @@ def check(start, pin, h, xyz, w, budget):
         json.dumps(
             dict(
                 case=pin["case"],
+                devices=devices,
                 openmm=pin["openmm"],
                 budget=budget,
                 iterations=result.iterations,
@@ -112,12 +126,16 @@ def check(start, pin, h, xyz, w, budget):
     )
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--cuda", action="store_true", help="also replay Evaluate on CUDA")
+devices = ("cpu", "cuda") if parser.parse_args().cuda else ("cpu",)
 pins = {
     (p["case"], p["step"]): p
     for p in map(
         json.loads, Path(__file__).with_name("openmm.jsonl").read_text().splitlines()
     )
 }
+assert len(pins) == 21
 for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "capped"]:
     start = pins[name, 0]
     h = np.array(start["vectors_A"]).T

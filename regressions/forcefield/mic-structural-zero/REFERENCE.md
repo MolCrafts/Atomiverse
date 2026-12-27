@@ -92,3 +92,26 @@ the lattice and the orthogonal QR transform preserves lengths. A certified
 seed still uses the usual Cartesian reconstruction for nonzero shifts.
 Outside the certified regions the existing sphere search tracks the winning shift
 using the seed plus the enumerated offset, with constant extra storage.
+
+## CUDA single-point replay
+
+With an FP64 CUDA build, run from the repository root:
+
+```bash
+python -B regressions/forcefield/mic-structural-zero/check.py --cuda
+```
+
+This evaluates fresh copies of each prescribed geometry on both devices.
+The replay checks positions and cell, compares energy and each force to
+OpenMM at relative tolerance $10^{-9}$, and checks the analytic virial at
+$10^{-8}$. The direct CPU–CUDA comparison uses $10^{-9}$ for energy,
+each force and all six virial entries. Absolute tolerance is zero throughout.
+The optimization budgets still exercise CPU Minimize only.
+
+CUDA selects $n=\operatorname{nearbyint}(H^{-1}d)$ componentwise and
+returns $d$ when $n=0$, otherwise $d-Hn$. This constant-cost lattice
+translation avoids a floating-point round trip through fractional space.
+It preserves unchanged Cartesian components without clipping small values.
+The device test covers signed faces, combined shifts and ties to even.
+Fractional rounding agrees with the prescribed images here. It need
+not select the shortest image in an arbitrary skew lattice.
