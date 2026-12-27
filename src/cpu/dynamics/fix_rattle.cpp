@@ -687,7 +687,10 @@ DistanceConstraints::project_cluster_(int begin, int end, bool position,
         && local_path_start_[begin] >= 0) {
         // LDL^T of J M^-1 J^T. Geometry stays fixed during refinement.
         auto* path = path_rows_.data() + local_path_start_[begin];
-        constexpr double failure = std::numeric_limits<double>::infinity();
+        const auto failure = [&] {
+            iter = max_iter_;
+            return std::numeric_limits<double>::infinity();
+        };
         double worst = 0;
         const int n = end - begin;
         for (iter = 0; iter < max_iter_; ++iter) {
@@ -698,7 +701,7 @@ DistanceConstraints::project_cluster_(int begin, int end, bool position,
                 const int k = begin + a.offset;
                 const auto row = equation(k);
                 if (!std::isfinite(row.error))
-                    return failure;
+                    return failure();
                 worst = std::max(worst, row.error);
                 if (iter == 0) {
                     a.pivot = shared_mass(k, k) * row.coefficient(row);
@@ -710,7 +713,7 @@ DistanceConstraints::project_cluster_(int begin, int end, bool position,
                         a.pivot -= off * a.lower;
                     }
                     if (!(a.pivot > 0) || !std::isfinite(a.pivot))
-                        return failure;
+                        return failure();
                     previous = row;
                 }
                 a.rhs = row.rhs;
@@ -725,7 +728,7 @@ DistanceConstraints::project_cluster_(int begin, int end, bool position,
                 if (t + 1 < n)
                     a.rhs -= path[t + 1].lower * path[t + 1].rhs;
                 if (!std::isfinite(a.rhs))
-                    return failure;
+                    return failure();
             }
             for (int t = 0; t < n; ++t) {
                 const int k = begin + path[t].offset;
