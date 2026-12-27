@@ -174,12 +174,20 @@ TEST(DFTB2, LaunchTracksSpinBasisAfterRowReorder) {
             method->scc_tol = 1e-10;
         }
         mounted.build_on(runtime);
+        const auto capacity = mounted.last_mulliken_spin().capacity();
+        if (resolved)
+            ASSERT_GE(capacity, 3u);
         const TagInt order[] = {2, 3, 1};
         ASSERT_TRUE(frame.restore_import_order(order, 3));
         mounted.launch({runtime.context(), frame, 0, 0, false, false});
         fresh.run(frame);
         EXPECT_NEAR(mounted.last_energy(), fresh.last_energy(), 1e-10);
         EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
+        if (resolved) {
+            mounted.launch({runtime.context(), frame, 1, 0, false, false});
+            EXPECT_EQ(mounted.last_mulliken_spin().capacity(), capacity);
+            EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
+        }
         mounted.destroy_on(runtime);
         runtime.destroy_components();
     }

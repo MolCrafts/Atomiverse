@@ -1973,6 +1973,7 @@ struct DFTB2::Workspace {
         for (int a = 0; a < n; ++a)
             shells->append(species[a], element_row(species[a]).n_ao,
                            owner->spin_w_ha);
+        owner->last_spin_.reserve(n);
         shell_in.resize(shells->shift.size());
         shell_out.resize(shell_in.size());
         accepted_shell_spin.resize(shell_in.size());
@@ -2524,12 +2525,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
     out.residual = residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
-    if (shells) {
-        out.spin.resize(n);
-        for (int a = 0; a < n_at; ++a)
-            for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
-                out.spin[a] += mspin[i];
-    } else
+    if (!shells)
         out.spin = std::move(mspin);
     out.Ca = &CA;
     out.Cb = &CB;
@@ -2881,7 +2877,16 @@ double DFTB2::Workspace::launch_mio(
                          scc_tol, max_scc, mix_beta, dq_guess, spin_guess,
                          k_mesh, k_time_reversal, spin_w_ev, host);
     out_dq = res.dq;
-    out_spin = res.spin;
+    if (!shells)
+        out_spin = res.spin;
+    else if (!positions) {
+        // Displaced +U probes need only charges. Sum the accepted shell
+        // populations directly into the atomic output reserved at setup.
+        out_spin.assign(n_at, 0.0);
+        for (int a = 0; a < n_at; ++a)
+            for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
+                out_spin[a] += shell_in[i];
+    }
     out_residual = res.residual;
     out_iterations = res.iterations;
     out_terms = {res.e_band, res.e_scc, res.e_rep};
@@ -2924,7 +2929,7 @@ double DFTB2::Workspace::launch_mio(
     double stress_buf[6] = {0, 0, 0, 0, 0, 0};
     if (occ.unrestricted)
         analytic_forces_stress(n_at, n_ao, res.n_alpha, res.n_beta, el, ao0,
-                               type, x, y, z, f.box, gam, res.dq, res.spin,
+                               type, x, y, z, f.box, gam, res.dq, out_spin,
                                spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
                                *res.eps_b, fx, fy, fz, with_forces,
                                with_stress ? stress_buf : nullptr, P, Pb,
