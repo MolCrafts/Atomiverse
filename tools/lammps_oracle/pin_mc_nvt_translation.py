@@ -19,4 +19,8 @@ if __name__ == "__main__":
             raise RuntimeError(f"Expected LAMMPS 20250722, got {version}")
         for state, end in TRIALS.items():
             values = run(sim, PAIR, end, origin=1.25)
-            print(json.dumps(dict(LAMMPS=version, state=state, values=values), allow_nan=False))
+            print(
+                json.dumps(
+                    dict(LAMMPS=version, state=state, values=values), allow_nan=False
+                )
+            )

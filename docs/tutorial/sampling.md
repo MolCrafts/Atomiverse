@@ -34,6 +34,43 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Continuing a canonical chain
+
+Use zero trials to score the initial state. The first call reads the Frame.
+Later calls write results into the supplied Frame and continue from the
+last accepted state, even if you edit or replace the Frame. Construct a
+fresh MC handle to start from new coordinates.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7, 31], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for axis, values in zip("xyz", ([1.25, 0.25], [4., 4.5], [4., 4.25])):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+mc = av.MC(0.5, 290417, units="lj")
+mc.set_neighbor(av.NeighborList(3, 0.3))
+mc.set_evaluator(av.PairLJCut(1, 1, 3, energy_shift=True))
+mc.set_mover(av.TranslateMove(2))
+for trials in (0, 1, 1):
+    mc.run(frame, trials)
+    print(mc.attempts(), mc.accepts(), mc.current_energy(), frame["atoms"]["ix"])
+```
+
+A rejected translation increments attempts and restores the coordinates
+and periodic images. To measure forces and virial, use Evaluate on a
+copy of the resolved state. MC requests energy only.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
