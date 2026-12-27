@@ -3,19 +3,21 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "atomiverse/cpu/device/team.h"
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
+#include <exception>
 #include <limits>
-#include <queue>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
-
-#include <xtensor/generators/xbuilder.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -171,23 +173,23 @@ Column::Column(ColumnSpec spec, int rows) : spec_(spec) {
     switch (spec.dtype) {
     case ColDType::Storage:
         storage_.emplace<0>(ColumnBuffer<StorageReal, ColDType::Storage>{
-            xt::zeros<StorageReal>({n, c})});
+            xt::xtensor<StorageReal, 2>({n, c}, StorageReal{})});
         break;
     case ColDType::Acc:
-        storage_.emplace<1>(
-            ColumnBuffer<AccReal, ColDType::Acc>{xt::zeros<AccReal>({n, c})});
+        storage_.emplace<1>(ColumnBuffer<AccReal, ColDType::Acc>{
+            xt::xtensor<AccReal, 2>({n, c}, AccReal{})});
         break;
     case ColDType::Tag:
-        storage_.emplace<2>(
-            ColumnBuffer<TagInt, ColDType::Tag>{xt::zeros<TagInt>({n, c})});
+        storage_.emplace<2>(ColumnBuffer<TagInt, ColDType::Tag>{
+            xt::xtensor<TagInt, 2>({n, c}, TagInt{})});
         break;
     case ColDType::Int:
-        storage_.emplace<3>(
-            ColumnBuffer<int, ColDType::Int>{xt::zeros<int>({n, c})});
+        storage_.emplace<3>(ColumnBuffer<int, ColDType::Int>{
+            xt::xtensor<int, 2>({n, c}, int{})});
         break;
     case ColDType::Image:
         storage_.emplace<4>(ColumnBuffer<ImageInt, ColDType::Image>{
-            xt::zeros<ImageInt>({n, c})});
+            xt::xtensor<ImageInt, 2>({n, c}, ImageInt{})});
         break;
     }
     if ((spec_.flags & kColIdentityTail) && spec_.cols == 1) {
@@ -223,8 +225,9 @@ void Column::resize_rows(int old_rows, int new_rows) {
             using T = typename std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
-            Tensor fresh = xt::zeros<T>({static_cast<std::size_t>(new_rows),
-                                         static_cast<std::size_t>(spec_.cols)});
+            Tensor fresh({static_cast<std::size_t>(new_rows),
+                          static_cast<std::size_t>(spec_.cols)},
+                         T{});
             const int keep = std::min(old_rows, new_rows);
             const std::size_t bytes = static_cast<std::size_t>(keep)
                                       * static_cast<std::size_t>(spec_.cols)
@@ -251,8 +254,9 @@ void Column::restride(int rows, int new_cols) {
             using T = typename std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
-            Tensor fresh = xt::zeros<T>({static_cast<std::size_t>(rows),
-                                         static_cast<std::size_t>(new_cols)});
+            Tensor fresh({static_cast<std::size_t>(rows),
+                          static_cast<std::size_t>(new_cols)},
+                         T{});
             const int keep_cols = std::min(old_cols, new_cols);
             for (int row = 0; row < rows; ++row) {
                 if (keep_cols != 0)
@@ -579,13 +583,38 @@ Frame::Frame(int n_atoms) {
     meta.insert(kStressKinetic, MetaF64x6{});
     meta.insert(kTagIndex, TagIndex{});
 
-    auto [it, inserted] = blocks.emplace("atoms", Block(n_atoms));
+    // Register the schema serially. For large Frames, let independent
+    // workers allocate and first-touch the column buffers. No map entries
+    // are inserted or erased while the workers hold pointers into it.
+    const int team = device::team_for(n_atoms, 4096);
+    auto [it, inserted] =
+        blocks.emplace("atoms", Block(team > 1 ? 0 : n_atoms));
     (void)inserted;
     for (const FieldSpec& field : kAtomFieldSpecs) {
         it->second.insert(field.key,
                           ColumnSpec{field.dtype, cols_for_(field, meta),
                                      field.group, field.epi, field.flags,
                                      field.wire_id});
+    }
+    if (team > 1) {
+        auto& atoms = it->second;
+        std::array<Column*, kAtomFieldCount> columns;
+        int count = 0;
+        for (auto& [key, column] : atoms.columns_)
+            columns[count++] = &column;
+        std::array<std::exception_ptr, kAtomFieldCount> errors;
+#pragma omp parallel for schedule(static, 1) num_threads(team)
+        for (int i = 0; i < count; ++i) {
+            try {
+                *columns[i] = Column(columns[i]->spec(), n_atoms);
+            } catch (...) {
+                errors[i] = std::current_exception();
+            }
+        }
+        for (const auto& error : errors)
+            if (error)
+                std::rethrow_exception(error);
+        atoms.rows_ = n_atoms;
     }
     bind_resolution_state_();
 }
@@ -978,12 +1007,15 @@ void Frame::build_special_list() {
     const int n = nlocal();
     if (!has_bonded() || n == 0)
         return;
-    const TagInt* tags = span(kAtom_tag).data();
     const int* num_bond = span(kAtom_num_bond).data();
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    std::vector<std::vector<int>> adjacency(static_cast<std::size_t>(n));
+    // Resolve each tag once. Store both directions in contiguous rows to
+    // avoid allocating a separate neighbor vector for every bonded atom.
+    std::vector<std::size_t> offsets(static_cast<std::size_t>(n) + 1);
+    std::vector<int> partners;
+    partners.reserve(std::accumulate(num_bond, num_bond + n, std::size_t{0}));
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
@@ -993,62 +1025,94 @@ void Frame::build_special_list() {
                     + std::to_string(bonds(row, b))
                     + "; build shells on the complete graph before "
                       "distribution");
-            adjacency[static_cast<std::size_t>(row)].push_back(it->second);
-            adjacency[static_cast<std::size_t>(it->second)].push_back(row);
+            partners.push_back(it->second);
+            ++offsets[row];
+            ++offsets[it->second];
+        }
+    }
+    // Inclusive sums give row ends. Filling backwards leaves row starts
+    // and the final sentinel. Shells are sorted independently below.
+    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+    std::vector<int> adjacency(offsets.back());
+    std::size_t edge = 0;
+    for (int row = 0; row < n; ++row) {
+        for (int b = 0; b < num_bond[row]; ++b) {
+            const int other = partners[edge++];
+            adjacency[--offsets[row]] = other;
+            adjacency[--offsets[other]] = row;
         }
     }
 
-    struct SpecialRow {
-        std::vector<TagInt> values;
-        int n12 = 0;
-        int n13 = 0;
-        int n14 = 0;
+    // Roots are independent. Each chunk packs its shells into a private
+    // queue, with one visited bit per atom cleared only for reached rows.
+    // Keep the queue local during growth to avoid sharing vector metadata.
+    const int team = device::team_for(n, 1024);
+    const auto boundary = [=](int chunk) {
+        return static_cast<int>(static_cast<std::int64_t>(n) * chunk / team);
     };
-    std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
+    std::vector<std::vector<int>> queues(team);
+    std::vector<std::exception_ptr> errors(team);
+    std::vector<std::array<int, 3>> counts(n);
     int widest = 0;
-    for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
+    reduction(max : widest)
+    for (int chunk = 0; chunk < team; ++chunk) {
+        try {
+            std::vector<bool> seen(n);
+            std::vector<int> reached;
+            const int first = boundary(chunk);
+            const int last = boundary(chunk + 1);
+            reached.reserve(last - first + offsets[last] - offsets[first]);
+            for (int root = first; root < last; ++root) {
+                const auto start = reached.size();
+                reached.push_back(root);
+                seen[root] = true;
+                auto begin = start;
+                for (int& count : counts[root]) {
+                    const auto end = reached.size();
+                    for (; begin < end; ++begin) {
+                        const int row = reached[begin];
+                        for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
+                            const int next = adjacency[j];
+                            if (seen[next])
+                                continue;
+                            seen[next] = true;
+                            reached.push_back(next);
+                        }
+                    }
+                    // Row order within each shell is independent of tags
+                    // and of the order in which bonds were added.
+                    std::sort(reached.begin() + end, reached.end());
+                    count = static_cast<int>(reached.size() - start - 1);
+                }
+                widest = std::max(widest, counts[root].back());
+                for (auto i = start; i < reached.size(); ++i)
+                    seen[reached[i]] = false;
             }
+            queues[chunk] = std::move(reached);
+        } catch (...) {
+            errors[chunk] = std::current_exception();
         }
-        auto& out = rows[static_cast<std::size_t>(root)];
-        for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
-            if (depth == 1)
-                out.n12 = static_cast<int>(out.values.size());
-            else if (depth == 2)
-                out.n13 = static_cast<int>(out.values.size());
-            else
-                out.n14 = static_cast<int>(out.values.size());
-        }
-        widest = std::max(widest, static_cast<int>(out.values.size()));
     }
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
 
     grow_maxspecial(widest);
-    auto counts = span(kAtom_nspecial);
+    const TagInt* tags = span(kAtom_tag).data();
+    auto nspecial = span(kAtom_nspecial);
     auto values = span(kAtom_special);
-    for (int row = 0; row < n; ++row) {
-        const auto& src = rows[static_cast<std::size_t>(row)];
-        counts(row, 0) = src.n12;
-        counts(row, 1) = src.n13;
-        counts(row, 2) = src.n14;
-        for (std::size_t i = 0; i < src.values.size(); ++i)
-            values(row, static_cast<int>(i)) = src.values[i];
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
+    for (int chunk = 0; chunk < team; ++chunk) {
+        const auto& reached = queues[chunk];
+        std::size_t pos = 0;
+        for (int row = boundary(chunk); row < boundary(chunk + 1); ++row) {
+            ++pos; // skip the root
+            for (int depth = 0; depth < 3; ++depth)
+                nspecial(row, depth) = counts[row][depth];
+            for (int i = 0; i < counts[row].back(); ++i)
+                values(row, i) = tags[reached[pos++]];
+        }
     }
 }
 

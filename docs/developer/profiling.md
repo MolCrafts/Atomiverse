@@ -180,8 +180,9 @@ scope sites stay rank-local.
 category, then Loop), the load-balance line, a per-component table (max over
 ranks), the scope table (rank 0) and the memory breakdown
 (`reduce_memory` / `emit_memory_table`, bucketed by declared category).
-Replica drivers (`Pimd`, `Remd`, `Hremd`) set their inner MDs to `off`:
-each inner run is one exchange interval.
+`Remd`, `Hremd` and `Pimd` with a custom program builder disable profiling
+on the inner MDs. Free and harmonically trapped `Pimd` without a builder
+rotates normal modes directly and has no inner MD profile.
 
 ## CUDA
 
@@ -326,8 +327,7 @@ spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
 the `md.multi-gpu-nve` case of `atv_perf` (`python -m benchmarks profile nsys --case md.multi-gpu-nve`) shows no synchronize and no blocking `cudaMemcpy`
-inside `multi_gpu/run` (iron law 10). The former `AV_MG_PROFILE` environment switch, which
-synchronized every device around each phase, is gone.
+inside `multi_gpu/run` (iron law 10).
 
 ## Workflow
 

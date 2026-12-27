@@ -3,6 +3,7 @@
 ///
 /// Built only when ATV_BUILD_KSPACE is defined (links FFTW3).
 #include "atomiverse/cpu/longrange/pme.h"
+#include "internal/periodicity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -150,6 +151,7 @@ void KSpacePME::ensure_atom_capacity(int required, bool initial_build) {
 }
 
 void KSpacePME::build(const BuildContext& ctx) {
+    longrange::internal::require_periodicity(ctx.frame.box);
     note_build();
     ensure_grid(ctx.frame, true);
     ensure_atom_capacity(ctx.frame.capacity(), true);

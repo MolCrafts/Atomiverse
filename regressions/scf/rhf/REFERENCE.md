@@ -1238,3 +1238,178 @@ its trace. This scales the objective cᵀBc by a positive constant and
 leaves the constraint Σcᵢ = 1 unchanged. It prevents uniformly small
 residuals from triggering the absolute singular-pivot guard. Forming
 the scale and applying it cost O(m²) for m history vectors.
+
+## Real RHF stability from PySCF 2.15.1 operators
+
+Run from the repository root with the oracle and public Python environments
+respectively. The pin script contains all hydrogen coordinates in Å. The
+JSON Lines file records the raw Davidson roots, normalized spectra, residuals,
+lowest eigenspaces, overlap, canonical orbitals and PySCF alpha seeds.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_stability.py --output regressions/scf/rhf/rhf_stability_pyscf.jsonl
+python -B regressions/scf/rhf/check_stability.py
+```
+
+PySCF 2.15.1, Cartesian basis, symmetry disabled, core guess, RHF energy
+tolerance 1e-12 Ha, gradient tolerance 1e-8, one Davidson root at 1e-12.
+
+| System | Basis | Singlet (Ha) | Triplet (Ha) |
+| --- | --- | ---: | ---: |
+| H₂ 0.735 Å | STO-3G | 1.13517704074235 | 0.41145224160543 |
+| H₂ 1.5 Å | STO-3G | 0.70889658137357 | −0.20924716286524 |
+| H₂ 1.5 Å | 6-31G | 0.46850356815582 | −0.11593538857710 |
+| H₄ asymmetric | STO-3G | 0.47644925818662 | −0.24026085332236 |
+| H₄ rectangle | STO-3G | 0.21184086859728 | −0.29907870835569 |
+
+The pin observes the three calls to `lib.davidson` in
+`scf/stability.py:rhf_stability`. Each minimum is certified by diagonalizing
+columns of that native operator. The real-to-complex check is recorded
+separately. `soscf/newton_ah.py:gen_g_hop_rhf` and `rhf_internal` each
+multiply by two. Dividing the singlet by four recovers the $A+B$ convention,
+checked against `tdscf/rhf.py:get_ab`. The RHF-to-UHF triplet requires no
+rescaling. Require absolute errors at most 1e-6 Ha and exact flags outside
+both zero guards. PySCF uses −1e-5 on raw roots and Atomiverse uses −1e-8 Ha
+on normalized roots.
+
+The replay checks $C'^T S C'=I$ and the stable occupied space within 1e-7.
+For an unstable seed, form $Y=C^T S C'_{occ}$ and take the SVD of
+$Y_v Y_o^{-1}$. Replacing the singular values by their arctangents recovers
+the rotation tangent independently of the occupied gauge. Its normalized
+component outside the lowest PySCF triplet eigenspace must have norm at most
+1e-5. Orthogonal directions must fail wherever the complement is nonempty.
+
+### Large rotation spaces
+
+Above 512 rotations the analysis uses the AO response of PySCF
+`scf/_response_functions.py:_gen_rhf_response` and
+`scf/stability.py:_gen_hop_rhf_external`. For trial $X_{ai}$ set
+$D=C_v X C_o^T$ and $P=D+D^T$. The product is
+$\Delta_{ai}X_{ai}+[C_v^T(2J(P)-K(P))C_o]_{ai}$ for a singlet.
+Omit $J$ for the triplet. The two density terms yield the two exchange
+permutations and four times the Coulomb integral in the singlet.
+Each product costs at most $O(N^4)$ for exact J/K and $O(N^3)$ for
+projections. The solver reuses the RHF integral cache when available and
+keeps an 80-vector Davidson space with cached products. It retains the
+lowest quarter of the Ritz space on restart to separate clustered roots.
+A deterministic inverse-gap seed breaks ties across symmetry sectors.
+
+The `rhf_stability` benchmark measures fresh RHF and both real channels.
+The component calls in `benchmarks/scf/bench_rhf_stability.py` isolate the
+analysis on the converged reference. The 16-water chain has 112 AOs and
+2,560 rotations. The performance tier extends it to 32 waters, 224 AOs and
+10,240 rotations at the same 4 Å spacing. The PySCF participant uses the native one-root Davidson
+solver with an expanded subspace and checks normalized residuals at 1e-7 Ha.
+
+## RHF history size and activation cycle
+
+Use the neutral singlet `water` geometry in `benchmarks/systems/hf.json`
+(O at 0, 0, 0.1173 Å and H at 0, ±0.7572, −0.4692 Å), spherical def2-SVP,
+exact J/K, core guess, zero damping and level shift. Run from the repository
+root with PySCF 2.15.1 and one thread.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_rhf_diis.py --system water --basis def2-SVP \
+  --guess hcore --spaces 2 8 --starts 1 4 --conv-tol 1e-12 \
+  --conv-tol-grad 1e-8 --max-cycle 200 --trajectory
+```
+
+The complete printed records are in `rhf_diis_pyscf.jsonl`. PySCF
+`scf/hf.py:get_fock` activates `scf/diis.py:CDIIS.update` at the selected
+cycle. `lib/diis.py:DIIS.extrapolate` solves the constrained residual
+minimization. The callback in `scf/hf.py:kernel` observes the updated
+density. The final energy includes PySCF's extra check (`conv_check=True`).
+
+| Space | Start | PySCF cycles | PySCF energy (Ha) | RHF energy (Ha) | Largest principal-angle sine |
+|---|---|---|---|---|---|
+| 2 | 1 | 21 | -75.96098398708 | -75.96098398708010 | 0 |
+| 2 | 4 | 22 | -75.96098398708003 | -75.96098398708007 | 1.49e-8 |
+| 8 | 1 | 13 | -75.96098398708003 | -75.96098398708007 | 2.11e-8 |
+| 8 | 4 | 15 | -75.96098398708003 | -75.96098398708010 | 0 |
+
+Compile `rhf_diis.cpp` as a C++20 client linked to the HF-enabled
+`atomiverse` target. With the matching Python extension installed, run
+`./rhf_diis | python regressions/scf/rhf/check_diis.py`. Each grid point starts
+from a fresh RHF method. The checker requires the same occupations
+(five doubly occupied orbitals) and convergence within 200 cycles. Both
+use normalized spherical AOs in the printed label order, with p functions
+x, y, z and d functions xy, yz, z², xz, x²−y² (see
+`src/cpu/scf/internal/cart2sph.cpp`). Check orthonormality in the pinned
+overlap S to 1e-10. The smallest singular value of C_ATV,occᵀ S C_PySCF,occ
+is the cosine of the largest principal angle. Require its sine ≤ 1e-6
+independently of orbital signs and occupied rotations.
+
+Every total must agree within 1e-8 Ha. The energy at budget 1 is the
+initial density energy (−68.93305086811662 Ha). At budget k the method
+evaluates the input density, corresponding to PySCF callback k−2.
+Require exactly k iterations and no convergence at k = 1, 4, 5 and 8.
+At k = 4 the starts separate by 2.417 Ha. Depth 2 first evicts a pair
+at k = 5 for start 1 (0.001915 Ha separation) and k = 8 for start 4
+(0.00002834 Ha separation). Each exceeds ten times the energy bound.
+Restoring the stale stage reset makes both changed-control cases in
+`test_rhf_run_refreshes_diis_controls` fail.
+
+### Direct RHF with CDIIS
+
+For a larger replay, use `water_chain16` from `benchmarks/systems/hf.json`
+with the same spherical def2-SVP settings, depth 8, start 1 and 4000 MB
+per solver. The 48 atoms give 384 spherical AOs and 400 Cartesian AOs.
+Compare converged totals within 1e-8 Ha. PySCF uses
+`scf/hf.py:get_veff` and the direct contraction in `lib/vhf/nr_direct.c`.
+The public adapters in `benchmarks/scf/hf.py` use fresh methods per call.
+
+When the full eightfold tensor exceeds the budget, ExactJK still contracts
+density differences. It retains Cartesian integrals for the largest prefix
+of Schwarz-ranked shell pairs that fits the remaining allowance. For pair
+widths $w_i$ (products of Cartesian shell sizes), the triangle holds
+$\sum_i w_i \sum_{j\le i}w_j$ doubles and one ready byte per quartet.
+Grouping the prefix by tile preserves this size. Each quartet has a single
+task and orientation for the lifetime of the geometry. Every step screens
+the current density before consulting the stored value. A miss evaluates
+the same integral, including range separation when requested. Preparing
+a new geometry or operator releases all rows. A zero budget streams all
+integrals.
+
+With $C$ the Cartesian-to-spherical transform, the input is $C P C^T$
+and each output is $C^T M C$ for $M$ equal to Cartesian J or K. Two
+column-major products skip exact zeros in the shell-local map, taking
+$O((n_{cart}+n_{sph})\,\mathrm{nnz}(C))$ work and quadratic scratch. Reusing integrals saves their evaluation cost on subsequent
+steps without changing the contraction or its worst-case quartic work.
+
+## RHF virtual level shift
+
+Reproduce the external records with PySCF 2.15.1 from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_level_shift.py > regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+python -m pytest python/tests/test_hf_bindings.py -k level_shift
+```
+
+Each JSON line gives source hashes, geometry in Å, charge, spin, Cartesian
+basis, controls, AO matrices, energy in Ha and cycle count. Lines 1–3 are
+HeH⁺/STO-3G, 4–6 water/STO-3G and 7–9 water/6-31G, each in order of
+0, 0.5 and 2 Ha shift. All start with a fresh one-electron density, zero
+damping, CDIIS space 8 starting at cycle 1, no SOSCF, 200 cycles maximum,
+energy threshold 1e-12 Ha and gradient setting 1e-8.
+
+PySCF `scf/hf.py` (`get_fock`, `level_shift`, `kernel`) supplies both the
+physical $F=H+J[P]-K[P]/2$ and the shifted operator. After mixing, RHF
+adds $\lambda(S-(S(P/2))S)$ for $|\lambda|>10^{-4}$ Ha. Two dense
+products cost $O(n^3)$ with $O(n^2)$ reusable storage. For an occupied
+projector the correction annihilates occupied vectors. Exact displacement
+of virtual eigenvalues requires an invariant occupied space. The HeH⁺
+core guess is nonstationary. `MixStage.LaunchMatchesRestrictedPyScfCoreGuessUpdate`
+checks every entry of both Fock channels and the physical AO error from
+`scf.diis.get_err_vec` to 1e-10 Ha. The independent spectral and threshold
+checks live in `tests/cpu/scf/internal/test_level_shift.cpp`.
+
+The PySCF cycle-zero callback records the updated density and its physical
+energy. Atomiverse evaluates the input density first, so the corresponding
+public result uses two iterations. On water/6-31G the printed first energies
+are −70.82779716915411, −73.53958112325125 and −74.98557329804144 Ha.
+All three converge to −75.983974472722 Ha. The Python checks require
+absolute agreement within 1e-8 Ha for both water bases at both stages,
+converged energy spread below 1e-9 Ha, and rejection of the zero-shift
+update against the 2 Ha pin. The live `rhf_level_shift` benchmark uses
+the same energy tolerance and includes chains of 16 and 32 waters.

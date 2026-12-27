@@ -13,8 +13,8 @@ if __name__ == "__main__":
     oracle = next(p for p in row.participants if p.id == "pyscf.cpu")
     water = row.systems[0]
     cases = [(row, system) for system in row.systems]
-    for basis in ("STO-3G", "6-31G*"):
-        model = {**row.model, "basis": basis, "frozen": 1}
+    for basis, frozen in (("STO-3G", 1), ("6-31G*", 1), ("6-31G*", 0)):
+        model = {**row.model, "basis": basis, "frozen": frozen}
         cases.append((row.model_copy(update={"model": model, "systems": [water]}), water))
 
     for case, system in cases:

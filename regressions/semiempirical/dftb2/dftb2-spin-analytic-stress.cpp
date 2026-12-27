@@ -119,6 +119,7 @@ int check_case(const char* label, int z1, double r_ang, int multiplicity) {
     auto frame = make_tilted_diatomic(z1, r_ang);
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                    /*charge=*/0, multiplicity};
     // Isolated molecule in an isolation box — the DFTB+ twin is a `C`

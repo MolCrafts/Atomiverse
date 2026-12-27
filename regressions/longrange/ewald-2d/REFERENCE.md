@@ -151,3 +151,24 @@ use the initial Parry forces in Z(t+dt) = Z(t) + v dt + F dt²/(2m).
 Regenerate [the MD records](md-pins.jsonl) with the same command above,
 substituting `parry_2d_md_cases.json` for `parry_2d_cases.json`.
 Apply the same tolerances to energy, forces and all six virials.
+
+## Python replay
+
+With an FP64 extension built with POTENTIALS, NEIGHBOR, EVALUATE and MD,
+run the [public Python client](ewald-2d.py) from the repository root.
+
+```sh
+OMP_NUM_THREADS=2 python regressions/longrange/ewald-2d/ewald-2d.py
+```
+
+Each JSON record gives the case, maximum relative error on nonzero
+components and values in pin order. Storage order is reversed before
+evaluation. Both vacuum heights are checked against the same pin.
+The client reads the extensive configurational virial from
+`frame.meta["stress"]` directly. It also checks the reconstructed height
+before and after passing each crossing frame to a fresh `Evaluate`.
+
+All 25 static, four MD and two crossing reevaluations passed the bounds
+above. The largest relative error was 3.12 × 10⁻¹². The final control for
+the short cell clears `iz` and requires the energy to miss the crossing
+pin. It gave −0.48624 instead of 4.35828 in reduced units.

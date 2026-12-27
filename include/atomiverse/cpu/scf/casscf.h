@@ -4,7 +4,7 @@
 ///
 /// Closed-shell CASSCF on a converged RHF reference: frozen core is doubly
 /// occupied; full CI is solved in the active spatial orbitals; orbitals are
-/// optimized (Newton on the orbital gradient from spin-summed RDMs) until the
+/// optimized (quasi-Newton on the orbital gradient from spin-summed RDMs) until the
 /// generalized Fock is symmetric to tolerance. Matches PySCF
 /// `mcscf.CASSCF(mf, ncas, nelecas)` for the same closed-shell foothold.
 ///
@@ -40,7 +40,7 @@ struct CASSCFResult {
     bool converged = false;
 };
 
-// Pack-based entry is private — see internal/casscf_pack.h (NEVPT2).
+// SC-NEVPT2 reuses the orbital driver with a private BFGS update.
 // Public: CASSCF<RHF> (post_hf.h), `Driver<mc::Phase>`, closed-shell RHF.
 
 } // namespace scf

@@ -1,0 +1,15 @@
+{
+  "samples": 4096, "seed": 62537, "rtol": 1e-9,
+  "x": [1.25, -0.7, 0.0], "v": [0.25, 0.5, 0.0],
+  "displacement": 0.4, "impulse": -0.35,
+  "units": {
+    "lj": {"boltz": 1, "h": 1, "mvv2e": 1},
+    "metal": {"boltz": 8.617333262145179e-5, "h": 0.004135667696923859, "mvv2e": 0.00010364269656262175}
+  },
+  "cases": [
+    {"p": 2, "mass": 1, "temperature": 0.75, "trap": 0, "units": "lj", "dt": 0.007},
+    {"p": 3, "mass": 2, "temperature": 1.5, "trap": 3, "units": "lj", "dt": 0.003},
+    {"p": 4, "mass": 4, "temperature": 300, "trap": 0.7, "units": "metal", "dt": 0.0004},
+    {"p": 5, "mass": 2, "temperature": 150, "trap": 0, "units": "metal", "dt": 0.0007}
+  ]
+}

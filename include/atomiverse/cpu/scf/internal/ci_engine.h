@@ -44,7 +44,7 @@ std::vector<std::uint64_t> enumerate_strings(int n_mo, int n_elec);
 /// @brief Occupied spatial-orbital indices in a bitstring, ascending.
 /// @param s Occupation bitstring (dimensionless).
 /// @return Occupied spatial-orbital indices (dimensionless), ascending.
-std::vector<int> occ_list(std::uint64_t s);
+xt::svector<int, 64> occ_list(std::uint64_t s);
 
 /// @brief Jordan–Wigner parity sign for moving one electron p->q within a
 ///        single spin string. Counts occupied orbitals strictly between p, q.
@@ -148,6 +148,20 @@ struct CiDiagnostics {
                                  long long dimension, int occupied,
                                  double energy, double reference) const;
 };
+
+namespace internal {
+/// Fixed determinant sector and LAPACK storage for repeated CI solves.
+struct DenseCiWorkspace {
+    void prepare(int orbitals, int alpha, int beta);
+    void assemble(const xt::xtensor<double, 2>& h,
+                  const xt::xtensor<double, 4>& g, double shift);
+    void diagonalize();
+    CiSolution ground;
+    xt::xtensor<double, 2> matrix;
+    std::vector<double> eigenvalues, work;
+    std::vector<int> iwork;
+};
+} // namespace internal
 
 /// @brief Build the dense CI matrix from active-space h, g and a constant shift
 ///        (V_nuc + frozen-core energy) and diagonalize for the ground state.

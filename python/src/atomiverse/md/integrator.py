@@ -17,6 +17,12 @@ from atomiverse._binding import _cpp, backend_type
 #: Symplectic velocity-Verlet integrator — ``cpu::md::VelocityVerlet(dt [time])``.
 VelocityVerlet = _cpp.VelocityVerlet
 
+#: Overdamped position integrator in run units.
+Brownian = _cpp.Brownian
+
+#: Displacement-limited Verlet for initial relaxation, in run-style units.
+NVELimit = _cpp.NVELimit
+
 #: LAMMPS FixNH with a barostat: ``fix npt`` (``tau_T > 0``) or ``fix nph``
 #: (``tau_T = 0``, no atom thermostat) — ``cpu::md::NoseHooverNH(T_target [temperature], tau_T [time],
 #: P_target [pressure], tau_P [time], dt [time], drag = 0, mtchain = 3,
@@ -64,6 +70,8 @@ def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
 
 __all__ = [
     "VelocityVerlet",
+    "Brownian",
+    "NVELimit",
     "NoseHooverNH",
     "ParrinelloRahmanNPT",
     "NvtSllod",

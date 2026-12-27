@@ -27,6 +27,10 @@
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#ifdef ATV_HAS_MOLPY
+#include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/molpy.hpp"
+#endif
 #endif
 #if defined(ATV_HAS_IO) && defined(ATV_HAS_MINIMIZER)                          \
     && defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
@@ -324,5 +328,75 @@ TEST(Evaluate, RunWritesItsStateAsStepZero) {
                 1e-7 * std::abs(mo::energy_after(0)));
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+#endif
+
+#if defined(ATV_HAS_MOLPY) && defined(ATV_HAS_POTENTIALS)                      \
+    && defined(ATV_HAS_NEIGHBOR)
+
+TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort) {
+    auto frame = molrs::frame_new();
+    molrs::KeyedMetaValue units{};
+    units.key = "units_style";
+    units.dtype = molrs::MetaType::String;
+    units.string_value = "real";
+    molrs::frame_set_meta(*frame, std::move(units));
+    const double box[]{30, 0, 0, 0, 30, 0, 0, 0, 30}, origin[3]{};
+    const bool periodic[]{true, true, true};
+    molrs::frame_set_box(*frame, {box, 9}, {origin, 3}, {periodic, 3});
+    const double xyz[]{24, 2, 6}, q[]{0.1, -0.2, 0.3};
+    const std::int32_t tags[]{17, 91, 4};
+    const std::uint64_t types[]{1, 0, 1};
+    for (auto axis : {"x", "y", "z"})
+        molrs::frame_set_column_f64(*frame, "atoms", axis, {xyz, 3});
+    molrs::frame_set_column_f64(*frame, "atoms", "charge", {q, 3});
+    molrs::frame_set_column_i32(*frame, "atoms", "tag", {tags, 3});
+    molrs::frame_set_column_u64(*frame, "atoms", "type_id", {types, 3});
+    cpu::GbObc2 gb({1.5, 1.7}, {0.8, 0.9}, cpu::GbObc2::Mode::CutoffPeriodic,
+                   8);
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_neighbor(cpu::md::NeighborList<>{8, 0.5});
+    eval.set_evaluator_ref(gb);
+    eval.build();
+    for (int pass = 0; pass < 2; ++pass) {
+        eval.run(*frame);
+        if (pass == 0)
+            EXPECT_FALSE(std::ranges::equal(gb.radius_tags(), tags));
+        EXPECT_TRUE(std::ranges::equal(
+            molrs::frame_column_i32(*frame, "atoms", "tag"), tags));
+        EXPECT_TRUE(std::ranges::equal(
+            molrs::frame_column_u64(*frame, "atoms", "type_id"), types));
+        EXPECT_TRUE(std::ranges::equal(
+            molrs::frame_column_f64(*frame, "atoms", "x"), xyz));
+    }
+}
+
+TEST(Evaluate, RunRejectsChangedMolpyIdentityBeforeWriteback) {
+    struct Retag final : cpu::Potential {
+        std::string name() const override { return "retag"; }
+        void launch(const cpu::LaunchContext& ctx) override {
+            ctx.frame.span(kAtom_tag)[0] = 42;
+        }
+    };
+    const double xyz[]{1, 2};
+    const std::int32_t tags[]{17, 42};
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_evaluator(Retag{});
+    eval.build();
+    for (std::size_t count : {1, 2}) {
+        auto frame = molrs::frame_new();
+        molrs::KeyedMetaValue units{};
+        units.key = "units_style";
+        units.dtype = molrs::MetaType::String;
+        units.string_value = "real";
+        molrs::frame_set_meta(*frame, std::move(units));
+        for (auto axis : {"x", "y", "z"})
+            molrs::frame_set_column_f64(*frame, "atoms", axis, {xyz, count});
+        molrs::frame_set_column_i32(*frame, "atoms", "tag", {tags, count});
+        EXPECT_THROW(eval.run(*frame), std::runtime_error);
+        EXPECT_EQ(molrs::frame_column_i32(*frame, "atoms", "tag")[0], 17);
+    }
 }
 #endif

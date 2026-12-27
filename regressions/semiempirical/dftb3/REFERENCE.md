@@ -1,6 +1,70 @@
 # semiempirical/dftb3
 
-One case; every section below is run by `atv_regressions --case semiempirical/dftb3` and keeps its own oracle record.
+## Molecular DFTB3 with 3ob-3-1 and DampXH
+
+```text
+oracle: dftb+
+oracle_version: 26.1 (conda build nompi 101)
+```
+
+The five GenFormat inputs in `tools/tb_oracle/inputs/dftbplus/dftb3-dampxh`
+use the DFTB.org 3ob-3-1 tables (CC-BY-SA 4.0, Gaus, Goez and Elstner,
+JCTC 9, 338–354, 2013). The cluster is the DFTB0 chno128 geometry. Urea
+is its first molecule, also tested in reversed atom order. Water and its
+hydrogen-bonded dimer are displaced. The executable reports a relatively
+robust solver and Broyden mixing. Both programs start neutral, use a
+maximum SCC error of 1e-10 e and allow 200 iterations. The deck requests
+0 K. DFTB+ prints its internal 1e-8 Ha temperature floor.
+
+With the DFTB+ executable on PATH and the two SK directory variables set
+as described in `tools/tb_oracle/setup_dftbplus_env.sh`, run from the root
+
+```bash
+python tools/gen_dftb_3ob_tables.py --check --sk-dir "$ATV_DFTBPLUS_SK_3OB" \
+    --out include/atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h
+for c in water urea permuted water-dimer chno128; do
+    echo "CASE $c"
+    bash tools/tb_oracle/run_dftbplus_pin.sh "tools/tb_oracle/inputs/dftbplus/dftb3-dampxh/$c" 3ob
+done
+python regressions/semiempirical/dftb3/dampxh.py
+```
+
+`dampxh.tag` retains the banner, solver, total energy line and unrounded
+`results.tag` entries for zero-temperature Mermin energy (Ha), signed
+forces (Ha/Bohr) and gross charges (e). The public Python client matches
+Bohr geometries using DFTB+'s 0.529177249 Å/Bohr and Atomiverse's
+1.8897261245650618 Bohr/Å. It converts with 27.211386245988 eV/Ha.
+Absolute bounds are 1e-6 eV total, 1e-7 e per atom and 1e-5 eV/Å per
+Cartesian component including zeros. Net charge and each net force
+component have separate 1e-10 bounds in those units.
+
+### Kernel and gradient
+
+The numerical reference is DFTB+ tag 26.1 under `src/dftbp/dftb/`,
+particularly `slakoeqgrid.F90` (interNew), `shortgammafuncs.F90`
+(expGammaCutoff, expGammaDamped) and `thirdorder.F90` (gamma2pU,
+gamma2pUpR and getShifts). For excess populations \(q_A\), the molecular
+implementation caches \(\gamma=1/R-gh\) and directed
+\(\Gamma_{AB}=-D_A(g_{U_A}h+gh_{U_A})\), with \(g\) the Elstner
+exponential, \(h=\exp[-((U_A+U_B)/2)^4 R^2]\) for H pairs and one
+otherwise. The derivatives of both kernels follow the product rule.
+For equal exponents at distinct sites, DFTB+ `shortpT_2` differentiates
+the common exponent in \(g\), while \(h\) uses the single-site derivative.
+On site \(\Gamma_{AA}=D_A/2\). The molecular pin rejects both omitted
+damping and a full on-site derivative.
+
+The SCC energy is \(\sum_{AB}(\gamma_{AB}q_Aq_B/2+
+\Gamma_{AB}q_A^2q_B/3)\). Its charge derivative shifts the overlap
+in the generalized eigenproblem and in the force contraction. A single
+row walk accumulates both directed contributions in quadratic time.
+The same ordered eight-point interpolation supplies each s–p value and
+its derivative. Each unordered bond contributes the derivative of
+repulsion, the fixed-charge energy derivative and
+\(2[P_{AB}(H^0_{AB}{}'+(V_A+V_B)S_{AB}'/2)-W_{AB}S_{AB}']\)
+summed over orbital pairs. The converged density and occupied
+energy-weighted density avoid displaced SCC solves. The dense
+eigensolve and occupied density build cost cubic time in the AO count.
+The mixed-set records below retain their historical classification.
 
 
 ## H2O SCC-DFTB3 (mio SK + 3ob \(U^{\mathrm d}\), mixed set)
@@ -22,10 +86,7 @@ named blockers:
    The engine `ATV_WARN`s (`[dftb3] … 3ob supersedes the MIO parameter set`).
    This is a user-declared mixed-set pairing, **not** a DFTB+-reproducible
    Hamiltonian. 3ob-3-1 README: 3ob "supersedes the MIO parameter set".
-2. **Missing \(\gamma^h\) X–H damping (\(\zeta=4.00\)).** DFTB3/3ob is
-   undefined without DFTB+ `DampXHExponent`. Follow-on slug:
-   `dftb-gamma-h-damping` (includes wiring `DftbSkSet::ThreeOb` into
-   `dftb3.cpp`).
+2. **Undamped MioSketch.** This historical pairing omits DampXH.
 
 The absolute energy below is an **ATV twin snapshot** of that mixed-set
 Hamiltonian, not an oracle pin. The real gates are (i) the homonuclear
@@ -99,8 +160,7 @@ Gated by `tests/cpu/semiempirical/test_dftb3.cpp::ReducesToDftb2ForHomonuclearH2
 ### Perf
 
 `perf_exempt: true` — mixed-set DFTB3 has no matched DFTB+ Hamiltonian to
-wall against. Revisit when `dftb-gamma-h-damping` lands a 3ob + \(\zeta=4.00\)
-path.
+wall against. The molecular 3ob case above is timed separately.
 
 
 ## Reference — DFTB3 analytic nuclear forces (H2O)
@@ -120,8 +180,7 @@ named blockers:
    mio-1-1 SK/repulsive (`src/cpu/semiempirical/dftb3.cpp`) with 3ob-class
    Hubbard derivatives (`hubbard_du_ha = basis_data::k3obHubbardDerivsHa`).
    The engine `ATV_WARN`s. This is not a DFTB+-reproducible Hamiltonian.
-2. **Missing \(\gamma^h\) X–H damping (\(\zeta=4.00\)).** Follow-on slug:
-   `dftb-gamma-h-damping`.
+2. **Undamped MioSketch.** This historical pairing omits DampXH.
 
 The absolute \(E\)/\(F\) numbers below are an **ATV twin snapshot** of that
 mixed-set Hamiltonian, not an oracle pin. The real gate is analytic vs
@@ -224,8 +283,7 @@ named blockers:
    mio-1-1 SK/repulsive (`src/cpu/semiempirical/dftb3.cpp`) with 3ob-class
    Hubbard derivatives (`hubbard_du_ha = basis_data::k3obHubbardDerivsHa`).
    The engine `ATV_WARN`s. This is not a DFTB+-reproducible Hamiltonian.
-2. **Missing \(\gamma^h\) X–H damping (\(\zeta=4.00\)).** Follow-on slug:
-   `dftb-gamma-h-damping`.
+2. **Undamped MioSketch.** This historical pairing omits DampXH.
 
 The absolute energy below is an **ATV twin snapshot**, not an oracle pin.
 The real gate is analytic nuclear forces vs re-SCC central FD of the
