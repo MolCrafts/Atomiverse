@@ -1066,3 +1066,6 @@ def test_esp_grid_rejects_invalid_sites(name):
         model.grid(molpy.Frame())
     with pytest.raises(RuntimeError, match=r"atoms\.x.*missing or empty"):
         model.grid(_make_frame([], [], []))
+    for xyz in [(np.nan, 0, 0), (0, np.inf, 0), (0, 0, -np.inf)]:
+        with pytest.raises(ValueError, match="coordinates must be finite"):
+            model.grid(_make_frame([1], [1.008], [xyz]))

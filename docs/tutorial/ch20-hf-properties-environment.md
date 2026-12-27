@@ -217,7 +217,8 @@ The two lines give 364 and 8,485 probes, respectively, followed by the
 oxygen and two hydrogen charges in Frame order. With electronic units,
 `grid(frame)` returns coordinates in Å and `fit(rhf, frame)` returns charges
 in e. Both use the Frame's units. Grid generation needs no RHF result.
-Elements without a tabulated Bondi radius raise `ValueError`.
+Both methods raise `ValueError` for nonfinite coordinates or elements
+without a tabulated Bondi radius.
 
 Keep the geometry, species and atom order unchanged between the solve
 and the fit. The fit does not check that they match the density. Rerun RHF

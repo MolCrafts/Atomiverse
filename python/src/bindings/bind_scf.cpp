@@ -595,7 +595,8 @@ void bind_scf(nb::module_& m) {
                 },
                 nb::arg("frame"),
                 "Return ordered probe triples in Frame length units. "
-                "Elements without a Bondi radius raise ValueError.")
+                "Nonfinite coordinates or missing Bondi radii raise "
+                "ValueError.")
             .def(
                 "fit",
                 [](const Model& model, const MethodHandle<RHF>& rhf,

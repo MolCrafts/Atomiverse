@@ -82,8 +82,12 @@ struct Sites {
         pos_ang.resize(static_cast<std::size_t>(natm));
         z.resize(static_cast<std::size_t>(natm));
         for (int i = 0; i < natm; ++i) {
-            pos_ang[static_cast<std::size_t>(i)] = {length(x[i]), length(y[i]),
-                                                    length(zc[i])};
+            auto& position = pos_ang[static_cast<std::size_t>(i)];
+            position = {length(x[i]), length(y[i]), length(zc[i])};
+            for (double coordinate : position)
+                if (!std::isfinite(coordinate))
+                    throw std::invalid_argument(
+                        "esp_charges: coordinates must be finite");
             z[static_cast<std::size_t>(i)] = static_cast<int>(type[i]);
         }
     }
