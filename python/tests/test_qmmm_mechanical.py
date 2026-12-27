@@ -7,12 +7,9 @@ import numpy as np
 import pytest
 
 import atomiverse as av
-from atomiverse._binding import _cpp, extension_available
+from _domains import needs
 
-pytestmark = pytest.mark.skipif(
-    not extension_available() or not hasattr(_cpp, "QmmmMechanical"),
-    reason="requires the mechanical RHF binding",
-)
+pytestmark = needs("ATV_BUILD_HF", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")
 
 
 def helium(mask):

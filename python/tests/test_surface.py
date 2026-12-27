@@ -66,7 +66,7 @@ import molpy
 
 import atomiverse as av
 from atomiverse._binding import _cpp, extension_available
-from _domains import needs
+from _domains import built, needs
 from _public_names import PUBLIC_NAMES
 
 # Capability probes are short-circuited on ``extension_available()``: the
@@ -93,7 +93,7 @@ _SCF_METHODS: tuple[str, ...] = tuple(
     name
     for name in _names_of("atomiverse.scf")
     if name not in _CUDA_SCF_METHODS
-    and (name != "QmmmMechanical" or (_HAS_HF and hasattr(_cpp, name)))
+    and built(*PUBLIC_NAMES[name][2:])
 )
 
 # ── Shared surface definitions ──────────────────────────────────────

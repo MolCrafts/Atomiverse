@@ -10,8 +10,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -229,17 +231,54 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             std::optional<std::string_view> run_profile,
                             bool qm_mask) try {
     const auto columns = validate_exchange_schema(src, qm_mask);
-    // Release each bridge-owned buffer before importing the next axis.
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-        const auto values = require_f64(src, columns, key.key, empty_host);
-        if (values.size() != count)
-            throw std::runtime_error("cpu::from_molpy: required atom columns "
-                                     "have inconsistent rows");
-        std::copy_n(values.data(), n, frame.span(key).data());
+
+    // Resolve spans serially before sharing the read-only molpy handle.
+    // Each worker holds just one bridge-owned column at a time. Report
+    // failures in schema order after joining, even for a bad Rust dtype.
+    constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
+    constexpr std::array optional{kAtom_vx, kAtom_vy, kAtom_vz, kAtom_mass,
+                                  kAtom_charge};
+    constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
+    const auto destinations = [&frame](auto keys) {
+        std::array<decltype(frame.span(keys[0])), keys.size()> spans;
+        for (std::size_t i = 0; i < keys.size(); ++i)
+            spans[i] = frame.span(keys[i]);
+        return spans;
+    };
+    const auto xyz = destinations(positions);
+    const auto state = destinations(optional);
+    const auto force = destinations(forces);
+    constexpr int fields = positions.size() + optional.size() + forces.size();
+    std::array<std::exception_ptr, fields> errors;
+    const int readers = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static, 1)                                   \
+    num_threads(readers) if (readers > 1)
+    for (int i = 0; i < fields; ++i) {
+        try {
+            if (i < std::ssize(positions)) {
+                const auto values =
+                    require_f64(src, columns, positions[i].key, empty_host);
+                if (values.size() != count)
+                    throw std::runtime_error("cpu::from_molpy: required atom "
+                                             "columns have inconsistent rows");
+                std::copy_n(values.data(), n, xyz[i].data());
+            } else if (i < std::ssize(positions) + std::ssize(optional)) {
+                const auto j = i - positions.size();
+                copy_optional_f64(src, columns, optional[j].key, state[j], n);
+            } else {
+                const auto j = i - positions.size() - optional.size();
+                copy_optional_f64(src, columns, forces[j].key, force[j], n);
+            }
+        } catch (...) {
+            errors[i] = std::current_exception();
+        }
     }
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -263,15 +302,6 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                                                0, kColNone, kDynamicFieldId});
         copy_identity(src, columns, "qm", 1, frame.span(kAtomQm), n);
     }
-
-    copy_optional_f64(src, columns, "vx", frame.span(kAtom_vx), n);
-    copy_optional_f64(src, columns, "vy", frame.span(kAtom_vy), n);
-    copy_optional_f64(src, columns, "vz", frame.span(kAtom_vz), n);
-    copy_optional_f64(src, columns, "fx", frame.span(kAtom_fx), n);
-    copy_optional_f64(src, columns, "fy", frame.span(kAtom_fy), n);
-    copy_optional_f64(src, columns, "fz", frame.span(kAtom_fz), n);
-    copy_optional_f64(src, columns, "mass", frame.span(kAtom_mass), n);
-    copy_optional_f64(src, columns, "charge", frame.span(kAtom_charge), n);
 
     if (has_column(columns, "tag")) {
         auto tags = molrs::frame_column_i32(src, "atoms", "tag");
