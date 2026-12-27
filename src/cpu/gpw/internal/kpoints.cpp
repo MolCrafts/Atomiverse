@@ -956,18 +956,18 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
     }
 }
 
-template <class ConsumeRow>
-static void projector_force_rows(
+template <class Matrix>
+void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, double screen, std::size_t nk_density,
-    double eps_default, ConsumeRow consume) {
+    std::span<const int> owner, std::span<const Matrix> density, double screen,
+    std::vector<std::array<double, 3>>& force, double eps_default) {
     const OrbitalSupport support(geometry.ao.basis, eps_default);
     const auto& ao = geometry.ao;
     // Real Γ geometries have no Bloch grid. Their single phase is unity.
     static const std::vector<KPoint> gamma{KPoint{}};
     const auto& kpts = geometry.kpoints.empty() ? gamma : geometry.kpoints;
-    if (nk_density != kpts.size())
+    if (density.size() != kpts.size())
         throw std::invalid_argument(
             "GPW projector forces require one density per k-point");
     const auto* cell = geometry.cell.data();
@@ -995,62 +995,28 @@ static void projector_force_rows(
                 const auto atom = static_cast<std::size_t>(owner[u]);
                 if (atom == A || !deriv.active[u])
                     continue;
-                consume(atom, A, axis, mu, [&](auto term) {
-                    for (std::size_t k = 0; k < kpts.size(); ++k) {
-                        const auto* dO = deriv.overlaps[k].data() + u * nslot;
-                        for (int nu = 0; nu < ao.nb(); ++nu) {
-                            const auto v = static_cast<std::size_t>(nu);
-                            if (!projectors.active[v])
-                                continue;
-                            const auto* hO = coupled[k].data() + v * nslot;
-                            Cplx dV = 0;
-                            for (std::size_t slot = 0; slot < nslot; ++slot)
-                                dV += std::conj(dO[slot]) * hO[slot];
-                            term(k, nu, kpts[k].weight, dV);
-                        }
+                double gradient = 0;
+                for (std::size_t k = 0; k < kpts.size(); ++k) {
+                    const auto* dO = deriv.overlaps[k].data() + u * nslot;
+                    for (int nu = 0; nu < ao.nb(); ++nu) {
+                        const auto v = static_cast<std::size_t>(nu);
+                        if (!projectors.active[v])
+                            continue;
+                        const auto* hO = coupled[k].data() + v * nslot;
+                        Cplx dV = 0;
+                        for (std::size_t slot = 0; slot < nslot; ++slot)
+                            dV += std::conj(dO[slot]) * hO[slot];
+                        gradient +=
+                            2 * kpts[k].weight
+                            * std::real(std::conj(density[k](mu, nu)) * dV);
                     }
-                });
+                }
+                // Translating the projector reverses the AO-center derivative.
+                force[atom][axis] -= gradient;
+                force[A][axis] += gradient;
             }
         }
     }
-}
-
-template <class Matrix>
-void add_nonlocal_kb_k_forces(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, std::span<const Matrix> density, double screen,
-    std::vector<std::array<double, 3>>& force, double eps_default) {
-    projector_force_rows(
-        geometry, derivatives, owner, screen, density.size(), eps_default,
-        [&](int atom, int A, int axis, int mu, auto visit) {
-            double gradient = 0;
-            visit([&](std::size_t k, int nu, double weight, Cplx dV) {
-                gradient +=
-                    2 * weight * std::real(std::conj(density[k](mu, nu)) * dV);
-            });
-            // Translating the projector reverses the AO-center derivative.
-            force[atom][axis] -= gradient;
-            force[A][axis] += gradient;
-        });
-}
-
-void gamma_projector_force_terms(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, double screen,
-    const std::function<void(int, int, int, int, double)>& emit) {
-    projector_force_rows(
-        geometry, derivatives, owner, screen, 1, 0,
-        [&](int atom, int A, int axis, int mu, auto visit) {
-            visit([&](std::size_t, int nu, double weight, Cplx dV) {
-                const double coefficient = 2 * weight * dV.real();
-                if (coefficient != 0) {
-                    emit(atom, axis, mu, nu, -coefficient);
-                    emit(A, axis, mu, nu, coefficient);
-                }
-            });
-        });
 }
 
 template void add_nonlocal_kb_k_forces(

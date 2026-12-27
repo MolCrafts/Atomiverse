@@ -233,15 +233,6 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const int mimg[3], double screen,
                        const std::vector<KPoint>& kpts, double eps_default = 0);
 
-/// Stream Γ force coefficients in atomic units before the density is known.
-/// The callback receives atom, Cartesian axis, AO row, AO column and the
-/// multiplier of P(row,column), including both symmetric derivatives.
-void gamma_projector_force_terms(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, double screen,
-    const std::function<void(int, int, int, int, double)>& emit);
-
 /// Contract the derivative of the same separable Bloch operator with P_k.
 template <class Matrix>
 void add_nonlocal_kb_k_forces(

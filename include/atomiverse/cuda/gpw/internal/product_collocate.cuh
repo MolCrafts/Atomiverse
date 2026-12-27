@@ -80,11 +80,9 @@ struct DeviceProduct {
 /// @param nprod   Number of products.
 /// @param d_rho   Device density buffer, length grid.npts() [e/Bohr³].
 /// @param stream  CUDA stream (default stream if null).
-/// @param fraction Optional zeroed residual words, one per output lane.
 void collocate_products(const CollocateGridDesc& grid,
                         const DeviceProduct* d_prods, int nprod, double* d_rho,
-                        cudaStream_t stream = nullptr,
-                        unsigned long long* fraction = nullptr);
+                        cudaStream_t stream = nullptr);
 
 /// @brief Collocate a single product (convenience wrapper).
 ///
