@@ -84,6 +84,7 @@ void ramps() {
                                     : md::TemperatureBias::None);
                     bath.set_T_stop(cooling ? .5 : 2.).set_run_span(0, 16);
                     sim.set_thermostat(std::move(bath));
+                    sim.build();
                 };
                 cpu::Frame whole = f;
                 Driver split, single;
@@ -125,6 +126,7 @@ void strong() {
     sim.set_integrator(cpu::md::VelocityVerlet{1.});
     sim.set_thermostat(
         cpu::md::FixCSVR{.8, .1, 1., 99u, {2}, md::TemperatureBias::Com});
+    sim.build();
     double first = 0, second = 0;
     for (int i = 0; i < 40000; ++i) {
         if (sim.run(f, 1) != 1)
