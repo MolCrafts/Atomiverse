@@ -115,7 +115,9 @@ GLIBC_TUNABLES=glibc.malloc.hugetlb=1 python -m benchmarks run \
 ```
 
 `--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
-STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
+STO-3G via `scf.CCSD` and `scf.CudaCCSD` against PySCF for He, H₂,
+water and the 16-water chain. Each participant runs its own RHF once
+per sample. Use the FP64 build for CPU and CUDA comparisons. Jacobi and
 DIIS each check reference, correlation and total energies to 1e-6 Ha.
 The empty virtual space gives zero correlation analytically. Both solvers
 use an amplitude tolerance of 1e-10. Atomiverse checks the largest unmixed

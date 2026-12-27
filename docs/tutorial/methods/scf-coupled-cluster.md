@@ -59,6 +59,24 @@ The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
 
+For a device calculation, reuse the H₂ Frame above with an unshifted
+`CudaRHF` reference and CUDA 12.4 or newer for conditional graphs.
+
+```python
+rhf = scf.CudaRHF("STO-3G", tol=1e-12)
+method = scf.CudaCCSD(rhf, diis=False)
+result = method.run(frame)
+assert rhf.last_scf_on_device() and result.converged
+print(rhf.energy(), result.e_corr, result.e_tot)
+```
+
+`CudaCCSD` retains the reference and computes standalone energies only.
+It accepts no frozen core. The dense integral tensor needs device memory
+proportional to the fourth power of the basis size, with at most 215
+orbitals for indexable contractions. A failed RHF solve raises
+`RuntimeError`. Neither reference nor amplitude failure replaces the
+Frame energy. Check `method.converged()` for the last solve status.
+
 ### Call
 
 `cpu::scf::CCSD<RHF>` is `cpu::Driver<cc::Phase>`, the same preset shape as

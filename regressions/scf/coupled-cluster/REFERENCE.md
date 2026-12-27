@@ -19,6 +19,16 @@ and fail one iteration earlier. He/STO-3G has exactly zero correlation
 and zero amplitude iterations. The C++ client also checks the const Frame
 sentinel.
 
+Append `--cuda` to run both public Python pairs in the same process.
+The replay requires `CudaCCSD` and a device RHF solve. It compares all
+three FP64 energies with CPU to 1e-9 relative, requiring exact zeros.
+For each backend independently the final allowed update must reproduce
+the total within 1e-12 Ha. One fewer update must leave RHF converged
+and CCSD unconverged. PySCF 2.15.1 dispatches real, conventional RHF via
+`cc/__init__.py::RCCSD` to `cc/ccsd.py::CCSD`. Its `kernel` tests the
+packed increment norm and energy change. The Atomiverse cap check uses
+the maximum unmixed increment, so iteration counts can differ.
+
 ### CUDA energy comparison
 
 With CUDA enabled compile the same client as CUDA C++20. The paired check

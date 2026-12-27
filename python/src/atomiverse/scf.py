@@ -240,6 +240,14 @@ Constructors
     orbitals and an even electron count. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
 
+``CCSD(rhf)`` / ``CudaCCSD(rhf)``
+    Supply RHF or CudaRHF respectively. The method retains the reference.
+    Call ``run(frame)`` for fresh all-electron RHF and CCSD energies.
+    The returned CCSDResult reports e_corr and e_tot in Hartree, and the
+    Frame receives the total in run units. Set diis=False for Jacobi.
+    Exceeding max_iter before the maximum unmixed increment falls below
+    tol raises ValueError.
+
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaFCI`` requires ``CudaRHF``. Both keep the reference alive.

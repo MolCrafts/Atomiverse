@@ -1342,8 +1342,13 @@ def test_ea_adc2_rejects_invalid_root_count():
             adc.ea_adc2(count)
 
 
-def test_cpu_ccsd_keeps_reference_alive_and_publishes_total():
-    method = scf.CCSD(scf.RHF("STO-3G", tol=1e-12))
+@pytest.mark.parametrize("prefix", ["", "Cuda"] if _HAS_CUDA else [""])
+def test_ccsd_keeps_reference_alive_and_publishes_total(prefix):
+    ccsd = getattr(scf, prefix + "CCSD")
+    rhf = getattr(scf, prefix + "RHF")
+    method = ccsd(rhf("STO-3G", tol=1e-12))
+    with pytest.raises(RuntimeError, match="molpy.Frame"):
+        method.run(object())
     gc.collect()
     assert (method.diis, method.tol, method.max_iter) == (True, 1e-10, 100)
     frame = h2_frame()
@@ -1359,19 +1364,45 @@ def test_cpu_ccsd_keeps_reference_alive_and_publishes_total():
                 setattr(obj, field, getattr(obj, field))
 
 
-def test_cpu_ccsd_requires_all_electron_rhf():
+@pytest.mark.parametrize("prefix", ["", "Cuda"] if _HAS_CUDA else [""])
+def test_ccsd_requires_all_electron_rhf(prefix):
+    ccsd = getattr(scf, prefix + "CCSD")
+    rhf = getattr(scf, prefix + "RHF")
     with pytest.raises(TypeError):
-        scf.CCSD(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+        ccsd(getattr(scf, prefix + "UHF")("STO-3G", n_alpha=1, n_beta=1))
     with pytest.raises(TypeError):
-        scf.CCSD(scf.RHF("STO-3G"), frozen=1)
+        ccsd(rhf("STO-3G"), frozen=1)
 
 
-def test_cpu_ccsd_reports_amplitude_failure():
-    method = scf.CCSD(scf.RHF("STO-3G"), diis=False, tol=1e-11, max_iter=1)
+@pytest.mark.parametrize("prefix", ["", "Cuda"] if _HAS_CUDA else [""])
+def test_ccsd_reports_amplitude_failure(prefix):
+    ccsd = getattr(scf, prefix + "CCSD")
+    rhf = getattr(scf, prefix + "RHF")
+    method = ccsd(rhf("STO-3G"), diis=False, tol=1e-11, max_iter=1)
     assert (method.diis, method.tol, method.max_iter) == (False, 1e-11, 1)
+    frame = h2_frame()
     with pytest.raises(ValueError, match="amplitudes did not converge"):
-        method.run(h2_frame())
+        method.run(frame)
     assert not method.converged()
+    assert frame.meta["energy"] == -314.15
+    helium = diatomic_frame(2.0, element=2, mass=4.003)
+    assert method.run(helium).iterations == 0
+    assert method.converged()
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_ccsd_requires_device_reference_and_propagates_rhf_failure():
+    with pytest.raises(TypeError):
+        scf.CudaCCSD(scf.RHF("STO-3G"))
+    with pytest.raises(TypeError):
+        scf.CCSD(scf.CudaRHF("STO-3G"))
+    method = scf.CudaCCSD(scf.CudaRHF("STO-3G", max_iter=1))
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    with pytest.raises(RuntimeError, match="SCF did not converge"):
+        method.run(frame)
+    assert not method.converged()
+    assert frame.meta["energy"] == -314.15
 
 
 def test_casci_keeps_reference_alive_and_preserves_rhf_frame_energy():
