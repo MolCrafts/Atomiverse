@@ -27,11 +27,20 @@ struct OverlapSet {
                 b[i + 1] = i % 2 == 0 ? 2.0 / (i + 1) : 0.0;
         } else if (fabs(beta) <= 0.5) {
             constexpr double fact[7] = {1, 1, 2, 6, 24, 120, 720};
-            for (int i = 0; i <= k; ++i) {
+            // All five overlap moments use the same powers and derivatives.
+            Scalar powers[7];
+#pragma unroll
+            for (int m = 0; m <= 6; ++m)
+                powers[m] = pow(-beta, m);
+#pragma unroll
+            for (int i = 0; i <= 4; ++i) {
+                if (i > k)
+                    break;
                 Scalar sum = 0;
+#pragma unroll
                 for (int m = 0; m <= 6; ++m)
                     if ((m + i) % 2 == 0)
-                        sum += pow(-beta, m) * 2.0 / (fact[m] * (m + i + 1));
+                        sum += powers[m] * 2.0 / (fact[m] * (m + i + 1));
                 b[i + 1] = sum;
             }
         } else {

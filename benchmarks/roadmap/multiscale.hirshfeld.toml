@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "Hirshfeld charges with Gaussian proatoms"
+scope = "Public C++ molecular density grid partition with user-supplied Gaussian exponents by atomic number."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."

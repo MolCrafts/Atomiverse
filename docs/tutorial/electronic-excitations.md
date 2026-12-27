@@ -85,6 +85,48 @@ auto tda  = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(3);
 auto tdhf = cpu::scf::TDHF<cpu::scf::RHF>{rhf}.run(3);
 ```
 
+### Run a closed-shell response on the GPU
+
+Compile this CUDA translation unit with HF and CUDA enabled and link it
+against `atomiverse`. It prints the first singlet energy (eV), its
+dimensionless oscillator strength and the first triplet energy (eV).
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/scf/tdhf.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(30);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0.74 * i;
+    }
+    cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
+    mf.with_gradient(false);
+    mf.run(frame);
+    cuda::scf::TDHF<cuda::scf::RHF> response{mf};
+    const auto s = response.run(1);
+    const auto t = response.run(1, cpu::scf::ExcitationChannel::triplet);
+    std::cout << s.energy_ev[0] << ' ' << s.oscillator_strength[0]
+              << ' ' << t.energy_ev[0] << '\n';
+}
+```
+
+Keep the standalone RHF object alive. Each response uses its latest
+converged Cartesian reference. Singlet transition moments include all 15
+Cartesian g components for bases such as `BasisSet::Def2TZVPPDCartesian`.
+Request between one and the number of
+occupied–virtual pairs. The molecular limit is 215 basis functions and
+the response needs device memory quadratic in the pair count even for
+one root. An unstable reference or failed solve raises an exception.
+The rows of `transition_dipole_au` give x, y and z in e·Bohr. Triplets
+have zero electric dipole and oscillator strength. Use debug logging to
+inspect the normalization and coupled residuals.
+
 ### Python example
 
 Use one converged reference for both spin channels. For H₂ in STO-3G there
@@ -114,9 +156,20 @@ singlet = cis.run(1)
 triplet = cis.run(1, av.ExcitationChannel.triplet)
 print(singlet.energy_ev, singlet.oscillator_strength, singlet.transition_dipole_au)
 print(triplet.energy_ev)
+print(cis.forces(frame, state=0))  # total singlet forces in eV/Å
+
+response = av.TDHF(rhf)
+full = response.run(1)
+print("CIS and TDHF singlet energies (eV)", singlet.energy_ev, full.energy_ev)
+print("TDHF triplet (eV)", response.run(1, av.ExcitationChannel.triplet).energy_ev)
 ```
 
-`TDA` keeps the reference alive and reads its latest solve. Request between
+Both `TDA` and `TDHF` keep the RHF reference alive and read its latest solve.
+Full TDHF includes de-excitations and returns `tda=False` and `alda=False`.
+If the selected channel has an unstable A+B block, `TDHF.run` raises
+`RuntimeError`. Check the reference with `av.Stability(rhf).run()`.
+
+Request between
 one and the number of occupied times virtual orbitals. Larger spaces use
 Davidson, which can raise `RuntimeError` if its subspace fills before convergence.
 Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energies
@@ -124,6 +177,24 @@ Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energie
 row per root). Triplet strengths and dipoles vanish exactly. A dipole can
 change sign with the eigenvector. For degenerate roots compare the summed
 strength and `M.T @ M` for the group's dipole rows `M`.
+
+### Forces on an excited state
+
+For a stable, closed-shell molecule, `cis.forces(frame, state=0)` gives
+$-\nabla(E_{\rm RHF}+\omega_0)$ on the **first excited singlet**.
+Use `state=1` for the second singlet when there are at least two roots.
+Check the nearby excitation energies and transition character first.
+Root indices follow energy order, so they can switch at crossings.
+Use isolated roots only.
+
+The method runs fresh all-electron RHF in vacuum and returns an independent
+NumPy array of shape `(N, 3)`. It leaves Frame energy and force columns
+unchanged. The `electronic` style uses eV/Å and `electron` uses Ha/Bohr.
+The analytic path needs memory for packed integrals and the occupied–virtual
+response blocks. For a numerical check use
+`cis.forces(frame, analytic=False, h=1e-4)`. The displacement uses Frame
+length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
+SCF error.
 
 ### Results
 
@@ -140,6 +211,43 @@ Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\). Regression:
 spectroscopic standards.
 
 ---
+
+## Direct RPA correlation energy
+
+Direct RPA keeps only the Coulomb response of a closed-shell RHF reference.
+The ordered singlet roots give the correlation energy through
+\(E_c=(\sum_s\Omega_s-\mathrm{Tr}\,A)/2\).
+The result includes these roots (`omega_ha`), the trace (`tr_A`), `e_corr` and
+the total energy (`e_tot`), all in Hartree. For H₂ at 0.74 Å with Cartesian
+STO-3G, expect about −0.02063307 Ha of correlation.
+
+For a standalone CUDA calculation, compile this example as a CUDA C++20
+translation unit and link the HF-enabled Atomiverse library. Keep the RHF
+object alive for every response call. A failed RHF run invalidates its
+previous orbitals. The full spectrum requires dense storage for the AO
+integrals and the occupied–virtual response matrix.
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/scf/rpa.cuh"
+#include <cstdio>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame h2(2);
+    h2.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 2; ++i) {
+        h2.span(kAtom_atomic_number)[i] = 1;
+        h2.span(kAtom_x)[i] = h2.span(kAtom_y)[i] = 0.;
+        h2.span(kAtom_z)[i] = 0.74 * i;
+    }
+    ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+    hf.with_gradient(false).run(h2);
+    const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
+    const auto result = response.run();
+    std::printf("Ec = %.12f Ha\n", result.e_corr);
+}
+```
 
 ## Further reading
 

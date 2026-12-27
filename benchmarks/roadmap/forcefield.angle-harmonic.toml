@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Typed harmonic angles"
+scope = "Python Evaluate and zero-step MD with sparse raw IDs, periodic legs and a 0.001 sine floor."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/harmonic-angle-proof."

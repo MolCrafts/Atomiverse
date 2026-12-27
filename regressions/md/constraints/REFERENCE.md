@@ -1,6 +1,6 @@
 # md/constraints
 
-One case; every section below is run by `atv_regressions --case md/constraints` and keeps its own oracle record.
+Each section archives its own reference data and reproduction instructions.
 
 
 ## Reference — RATTLE rigid water: rigidity and equipartition

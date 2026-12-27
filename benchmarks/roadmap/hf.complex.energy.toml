@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Complex spinor HF / X2C"
+scope = "Public complex-spinor oracle/engine adapters remain to be migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Public complex-spinor oracle/engine adapters remain to be migrated."

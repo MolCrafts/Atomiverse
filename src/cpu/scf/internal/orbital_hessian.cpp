@@ -8,13 +8,17 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
-#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/rpa.h"
 
 namespace ATV {
 namespace cpu {
@@ -27,16 +31,11 @@ namespace {
 double coulomb_weight(Channel ch) {
     return (ch == Channel::singlet) ? 4.0 : 0.0;
 }
-
-/// (A−B) positivity floor [Hartree] — shared by the pre-refactor rpa.cpp /
-/// g0w0.cpp file-local sym_power copies (both 1e-10, verified identical).
-constexpr double kAmBFloor = 1e-10;
-/// |ω²| zero / instability guard [Hartree²] — identical in rpa.cpp/g0w0.cpp.
-constexpr double kOmega2Tol = 1e-10;
 } // namespace
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
-                               const xt::xtensor<double, 4>& eri_ao) {
+                               const xt::xtensor<double, 4>& eri_ao,
+                               const ExactJK* cache) {
     if (!det.restricted())
         throw std::invalid_argument(
             "OrbitalHessian: requires a restricted (closed-shell RHF) "
@@ -78,10 +77,16 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
             + ", n_virt=0) — there are no occ→virt rotations, the orbital "
               "Hessian is undefined (e.g. He/STO-3G: one basis function, "
               "one doubly occupied orbital)");
-    if (static_cast<int>(eri_ao.shape()[0]) != n
-        || static_cast<int>(eri_ao.shape()[1]) != n
-        || static_cast<int>(eri_ao.shape()[2]) != n
-        || static_cast<int>(eri_ao.shape()[3]) != n)
+    if (cache) {
+        const std::size_t pairs = std::size_t(n) * (n + 1) / 2;
+        if (!cache->coulomb_cache_screening_bound()
+            || cache->cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
+            throw std::invalid_argument(
+                "OrbitalHessian: expected bare AO cache matching determinant");
+    } else if (static_cast<int>(eri_ao.shape()[0]) != n
+               || static_cast<int>(eri_ao.shape()[1]) != n
+               || static_cast<int>(eri_ao.shape()[2]) != n
+               || static_cast<int>(eri_ao.shape()[3]) != n)
         throw std::invalid_argument(
             "OrbitalHessian: AO ERI dimension "
             + std::to_string(eri_ao.shape()[0]) + " != determinant AO "
@@ -90,7 +95,7 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
               "spherical count for spherical-convention bases)");
 
     // Occupied / virtual coefficient blocks (row-major working copies for
-    // the reshape-based quarter transform) + the matching energies.
+    // the quarter transform) + the matching energies.
     xt::xtensor<double, 2> Co = xt::zeros<double>({n, no_});
     xt::xtensor<double, 2> Cv = xt::zeros<double>({n, nv_});
     eps_occ_ = xt::zeros<double>({static_cast<std::size_t>(no_)});
@@ -107,6 +112,11 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     }
 
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
+    if (cache) {
+        ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
+        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        return;
+    }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
     oovv_ = transform_block_(eri_ao, Co, Co, Cv, Cv);
 }
@@ -115,21 +125,48 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Four rounds, each transforming the (current) last axis and rotating it
-    // to the front: after transforming with C3, C2, C1, C0 the axis order is
-    // back to chemist [p, q, r, s]. Same reshape/dot pattern as the
-    // Cartesian→spherical ERI sandwich in integrals.cpp.
-    xt::xtensor<double, 4> cur = eri_ao;
-    const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round) {
-        const auto sh = cur.shape();
-        auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
+    // Read the row-major tensors as column-major (last axis, other axes).
+    // GEMM writes (other axes, transformed axis), placing the new axis
+    // first in row-major storage. Four rotations restore chemist order.
+    xt::xtensor<double, 4> cur;
+    for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
+        const auto& src = cur.size() == 0 ? eri_ao : cur;
+        const auto& sh = src.shape();
+        const auto cols = coeff->shape()[1];
+        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
+        const int k = static_cast<int>(sh[3]);
+        auto next =
+            xt::xtensor<double, 4>::from_shape({cols, sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', rows, static_cast<int>(cols), k, 1,
+                               src.data(), k, coeff->data(),
+                               static_cast<int>(cols), 0, next.data(), rows);
+        cur = std::move(next);
     }
     return cur;
+}
+
+RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
+                                   double alpha_hf) const {
+    if (static_cast<int>(v.size()) != n_ov())
+        throw std::invalid_argument(
+            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
+    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
+    const double coul = 0.5 * coulomb_weight(ch);
+    RealVector y = xt::empty<double>({v.size()});
+#pragma omp parallel for collapse(2) schedule(static)
+    for (int a = 0; a < nv_; ++a) {
+        for (int i = 0; i < no_; ++i) {
+            const int p = a * no_ + i;
+            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
+            for (int b = 0; b < nv_; ++b)
+                for (int j = 0; j < no_; ++j)
+                    acc += (coul * ovov_(a, i, b, j)
+                            - alpha_hf * oovv_(i, j, a, b))
+                           * v(b * no_ + j);
+            y(p) = acc;
+        }
+    }
+    return y;
 }
 
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
@@ -285,7 +322,19 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
         tr_A += A(i, i);
 
     const RealMatrix Mp = A + B;
-    const RealMatrix Mm = A - B;
+    RealMatrix Mm = A - B;
+    // For direct response A-B is exactly the gap diagonal. Subtracting
+    // the Coulomb terms can round a boundary gap above the stability floor.
+    if (alpha_hf == 0.0)
+        for (int a = 0; a < nv_; ++a)
+            for (int i = 0; i < no_; ++i) {
+                const int p = a * no_ + i;
+                Mm(p, p) = eps_virt_(a) - eps_occ_(i);
+            }
+    for (std::size_t p = 0; p < Mp.size(); ++p)
+        if (!std::isfinite(Mp.data()[p]) || !std::isfinite(Mm.data()[p]))
+            throw std::runtime_error(
+                "OrbitalHessian::direct_rpa: nonfinite response");
 
     // Positive-definiteness guard preserved from the rpa.cpp / g0w0.cpp
     // file-local sym_power copies: they THREW when λ_min(A−B) ≤ kAmBFloor,
@@ -295,7 +344,7 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
     {
         auto [s, U] = xt::linalg::eigh(Mm);
         (void)U;
-        if (s(0) <= kAmBFloor)
+        if (!std::isfinite(s(0)) || s(0) <= kAmBFloor)
             throw std::runtime_error(
                 "OrbitalHessian::direct_rpa: (A - B) is not positive definite "
                 "(lowest eigenvalue = "
@@ -321,18 +370,18 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
     out.omega = xt::zeros<double>({n});
     out.X = xt::zeros<double>({n, n});
     out.Y = xt::zeros<double>({n, n});
-    double sum_om = 0.0;
+    long double sum_om = 0.0L;
     for (std::size_t s = 0; s < n; ++s) {
         if (w2(s) < -kOmega2Tol)
             throw std::runtime_error(
                 "OrbitalHessian::direct_rpa: dRPA omega^2 = "
                 + std::to_string(w2(s)) + " Ha^2 (root " + std::to_string(s)
                 + ") is negative — imaginary excitation (no fallback)");
-        if (w2(s) <= kOmega2Tol)
+        if (!std::isfinite(w2(s)) || w2(s) <= kOmega2Tol)
             throw std::runtime_error(
                 "OrbitalHessian::direct_rpa: dRPA omega^2 = "
                 + std::to_string(w2(s)) + " Ha^2 (root " + std::to_string(s)
-                + ") is numerically zero (no fallback)");
+                + ") is nonfinite or numerically zero (no fallback)");
         const double w = std::sqrt(w2(s));
         out.omega(s) = w;
         sum_om += w;
@@ -350,7 +399,7 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
         }
     }
     // Furche plasmon formula (closed-shell spin-adapted singlet dRPA).
-    out.e_c = 0.5 * (sum_om - tr_A);
+    out.e_c = 0.5 * (static_cast<double>(sum_om) - tr_A);
     return out;
 }
 
