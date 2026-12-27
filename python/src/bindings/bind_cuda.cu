@@ -466,8 +466,8 @@ struct CudaMdHandle {
                     "ElectrodeChargeObserver requires atoms.charge. Add "
                     "charges in the Frame's source units before run(), "
                     "including explicit zeros.");
-        }
-        if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+        } else if (requires_charge
+                   && !has_molpy_column(*frame, "atoms", "charge"))
             throw std::runtime_error("Coulomb evaluation requires a charge "
                                      "column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());

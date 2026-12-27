@@ -1,4 +1,5 @@
 /// @brief Ordered charge reduction over the owned rows.
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cuda/device/compat/thrust/copy.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -55,7 +56,12 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types)
             "ElectrodeChargeObserver requires distinct electrode types");
 }
 
-void ElectrodeChargeObserver::build(const BuildContext&) {
+void ElectrodeChargeObserver::build(const BuildContext& ctx) {
+    if (ctx.frame.n_local() && !ctx.frame.atoms.type)
+        throw std::invalid_argument(
+            std::string("cuda::ElectrodeChargeObserver requires atom types. ")
+            + atom_field_how_to("type"));
+
     std::vector<int2> entries;
     for (int i = 0; i < static_cast<int>(types_.size()); ++i)
         entries.push_back({types_[i], i});
