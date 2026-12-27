@@ -33,6 +33,14 @@ def compare(row, system, threads, repeats):
         "oracle_s": [],
         "reference_iterations": [],
     }
+    pins = None
+    if system.id in {"water", "o2_triplet"}:
+        directory = (
+            Path(__file__).resolve().parents[2]
+            / "regressions/scf"
+            / row.model["method"].lower()
+        )
+        pins = json.loads((directory / "hessian_2.14.0.json").read_text())
     for index in range(repeats):
         start = perf_counter()
         native = cpu()
@@ -62,13 +70,7 @@ def compare(row, system, threads, repeats):
             record["oracle"] = expected
             if compare_values(-h, expected["hessian_ev_a2"], 0.02, 0)["pass"]:
                 raise ValueError("Wrong-sign control passed")
-        if system.id in {"water", "o2_triplet"}:
-            directory = (
-                Path(__file__).resolve().parents[2]
-                / "regressions/scf"
-                / row.model["method"].lower()
-            )
-            pins = json.loads((directory / "hessian_2.14.0.json").read_text())
+        if pins is not None:
             if abs(actual["energy_hartree"] - pins["energy_hartree"]) >= 1e-6:
                 raise ValueError("Archived reference energy mismatch")
             for i, j, value in pins["components"]:

@@ -379,10 +379,10 @@ struct KsHessian {
     }
 };
 
-/// Quadrature policy shared by the two Python Kohn–Sham methods.
+/// Named quadrature policy shared by the two Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
-void bind_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
+void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
     using Handle = MethodHandle<Method>;
     using ATV::cpu::scf::GridLevel;
     cls.def_prop_rw(
@@ -929,7 +929,7 @@ void bind_scf(nb::module_& m) {
             },
             "Integrated semilocal XC energy [Hartree].");
     bind_single_point(rks);
-    bind_ks(rks);
+    bind_ks_grid(rks);
 
     using Response = ATV::cpu::scf::TDDFT<RKS>;
     nb::class_<Response>(
@@ -995,7 +995,7 @@ void bind_scf(nb::module_& m) {
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
     bind_single_point(uks);
-    bind_ks(uks);
+    bind_ks_grid(uks);
 
     nb::class_<KsHessian>(m, "ScfHessian",
                           "Cartesian energy Hessian of an RKS or UKS "

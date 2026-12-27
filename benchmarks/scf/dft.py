@@ -424,10 +424,11 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
-            if row.task == "hessian":
-                finite_diff = importlib.import_module("pyscf.tools.finite_diff")
+            if row.task in {"forces", "hessian"}:
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]
+            if row.task == "hessian":
+                finite_diff = importlib.import_module("pyscf.tools.finite_diff")
                 tensor = finite_diff.kernel(
                     gradient, displacement=row.model["step_bohr"]
                 )
@@ -448,8 +449,6 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     grid_electrons=float(count), grid_xc_hartree=float(exc)
                 )
             if row.task == "forces":
-                gradient = solver.nuc_grad_method()
-                gradient.grid_response = row.model["grid_response"]
                 forces = -np.asarray(gradient.kernel(), dtype=np.float64)
                 del gradient
                 if (
