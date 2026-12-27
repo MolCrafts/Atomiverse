@@ -12,7 +12,8 @@ Shares one SCF solver with [Kohn–Sham DFT](dft.md): the 2×2 product
 
 The eight-thread x86_64 campaign compared energies and analytic gradients
 with PySCF 2.15.1 across 23 workloads. The four CPU marks below use its
-verified build receipt. See the [inputs and tolerances](../../regressions/scf/hf-clean/REFERENCE.md).
+verified build receipt. See the
+[inputs and tolerances](https://github.com/MolCrafts/Atomiverse/blob/420973073ca8031378cf09f992ca9ef8cb28af84/regressions/scf/hf-clean/REFERENCE.md).
 The CUDA marks remain partial. Their numerical evidence comes from the
 separate GH200 campaign described below.
 
