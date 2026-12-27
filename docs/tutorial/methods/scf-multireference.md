@@ -135,6 +135,36 @@ the limit to 50 macroiterations. Supply both to change them, for example
 named `rhf`. Invalid dimensions or exhaustion of the macroiteration
 budget raise `ValueError` and leave the Python Frame unchanged.
 
+### State-averaged CASSCF
+
+Use the same water Frame and RHF object from the Python example above to
+optimize one set of orbitals for two states.
+
+```python
+sa = scf.CASSCF(rhf, 2, 2, weights=[0.75, 0.25], orb_tol=1e-8, max_macro=500)
+ensemble = sa.run(frame)
+print(ensemble.root_energies)  # total energies in Hartree, lowest first
+print(ensemble.e_casscf, ensemble.orbital_gradient_norm)
+```
+
+The C++ overload is `CASSCF{rhf, 2, 2, std::vector<double>{0.75, 0.25}}`.
+The length of the weight list selects the lowest roots with equal alpha and
+beta electron counts. These can include different total spins. Roots are
+ordered by energy at each orbital step, without tracking state character
+through crossings. Supply one finite nonnegative weight per root, summing
+to one within 1e-12. Zero weights and a single weight of one are valid.
+The number of roots cannot exceed the number of active determinants.
+
+The objective is \(\bar E=\sum_r w_r E_r\). The same weights combine
+the individual density matrices. `e_casscf` and the Frame energy report
+the weighted total in Hartree and Frame units respectively. `e_corr` is
+the weighted total minus RHF in Hartree. `density` includes the common core.
+The weighted overload defaults to 500 macroiterations and a packed
+antisymmetric Fock norm below 1e-8 Ha. It also requires an energy change
+below 1e-12 Ha and density change below three times the orbital tolerance.
+The optimizer retries uphill steps with a smaller rotation. Omitting
+`weights` keeps the single-state algorithm and its original defaults.
+
 ### Call
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as

@@ -1081,3 +1081,34 @@ For a full active space these changes vanish by construction. PySCF
 The rotation derivative includes both bra and ket and equals twice that
 quantity up to orientation. For a one-electron coupling h to a virtual
 orbital from an orbital of occupation n these magnitudes are n|h| and 2n|h|.
+
+Generate and replay the [PySCF 2.15.1 records](sa-casscf.jsonl) from the
+repository root with one thread in each environment.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_sa_casscf.py > regressions/scf/multireference/sa-casscf.jsonl
+python regressions/scf/multireference/sa-casscf.py
+```
+
+The input uses Cartesian STO-3G, the one-electron guess and no symmetry.
+The first H of water and of the four-water chain moves +0.18 Å along y.
+PySCF `mcscf.addons.state_average_` wraps `direct_spin1` before
+`mc1step.kernel`. The roots have spin squared near 0 and 2.
+The inner augmented-Hessian Davidson solve uses `ah_lindep=1e-24` and
+`ah_conv_tol=1e-22` (residual target 1e-11). A trial with 1e-14 for
+the latter left a 3.79e-8 density error on the equal-weight chain even
+though both gradients passed. The outer tolerances are unchanged.
+
+For determinant dimension D, one dense O(D³) diagonalization returns all
+eigenvectors. Accumulate the spin-summed one- and two-body RDMs of the
+requested eigenvectors separately with their weights. This costs one RDM
+contraction per populated root and only one extra set of scratch matrices.
+Stationarity of each CI solution removes its coefficient derivative, so
+one generalized Fock contraction with the averaged RDMs gives the weighted
+orbital gradient. A bounded inverse BFGS step uses the weighted energy to
+reject uphill trials. For the density check, add twice the Frobenius norm
+of the accepted rotation generator to the active density change. This
+bounds orbital motion since the eigenvalues of the one-body density lie
+between zero and two. The live benchmark extends the displaced chain to
+16 waters and checks both root energies as well as the weighted total.

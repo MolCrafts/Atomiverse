@@ -387,7 +387,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise NotConverged("CASSCF orbital optimization failed")
             elif correlation_method == "CASSCF":
                 ncas, nelecas = row.model["ncas"], row.model["nelecas"]
-                correlation = post_hf_cls(solver, ncas, nelecas, row.model["orb_tol"], row.model["max_macro"])
+                options = {key: row.model[key] for key in ("orb_tol", "max_macro", "weights") if key in row.model}
+                correlation = post_hf_cls(solver, ncas, nelecas, **options)
                 result = correlation.run(frame)
                 if not result.converged or not 1 <= result.iterations <= row.model["max_macro"]:
                     raise NotConverged("CASSCF did not converge within its macroiteration budget")
@@ -457,6 +458,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
             if correlation_method == "CASSCF":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr, accounting_atol=1e-12)
+                if "weights" in row.model:
+                    observables["root_energies_hartree"] = result.root_energies
             elif correlation_method == "NEVPT2":
                 observables = _correlation_observables(
                     hf_energy, result.e_nevpt2, result.e_nevpt2 - hf_energy,
@@ -613,6 +616,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     cc = importlib.import_module("pyscf.cc") if correlation_method == "CCSD" else None
+    spin1 = importlib.import_module("pyscf.fci.direct_spin1") if correlation_method == "CASSCF" and "weights" in row.model else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
     mcscf = importlib.import_module("pyscf.mcscf") if correlation_method in ("CASSCF", "NEVPT2") else None
     sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
@@ -795,6 +799,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 correlation.conv_tol = row.model["conv_tol"]
                 correlation.conv_tol_grad = row.model["orb_tol"]
                 correlation.max_cycle_macro = row.model["max_macro"]
+                if spin1 is not None:
+                    correlation.fcisolver = spin1.FCI(mol)
+                    correlation.fcisolver.conv_tol = 1e-13
+                    correlation.fcisolver.conv_tol_residual = 1e-11
+                    correlation.fcisolver.lindep = 1e-24
+                    correlation.ah_lindep = 1e-24
+                    correlation.ah_conv_tol = 1e-22
+                    correlation.state_average_(row.model["weights"])
                 macroiterations = 0
 
                 def record_macro(env):
@@ -806,6 +818,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if not correlation.converged:
                     raise NotConverged("PySCF CASSCF failed to converge")
                 observables = _correlation_totals(energy, total, total - energy)
+                if spin1 is not None:
+                    if not np.all(correlation.fcisolver.converged):
+                        raise NotConverged("PySCF state-averaged CI failed to converge")
+                    observables["root_energies_hartree"] = list(correlation.e_states)
             elif cc is not None:
                 controls = row.model["ccsd"]
                 if mol.nao == mol.nelec[0]:

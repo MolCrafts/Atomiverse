@@ -1,0 +1,22 @@
+"""State-averaged CASSCF constructor and owned result fields."""
+import pytest
+
+from test_hf_bindings import h2_frame, scf
+
+
+@pytest.mark.parametrize("weights", [[], [0.9], [1.2, -0.2], [float("nan")], [float("inf")]])
+def test_constructor_rejects_invalid_weights(weights):
+    with pytest.raises(ValueError, match="weights"):
+        scf.CASSCF(scf.RHF("STO-3G"), 2, 2, weights=weights)
+
+
+def test_run_returns_read_only_root_energies_and_gradient():
+    method = scf.CASSCF(scf.RHF("STO-3G"), 2, 2, weights=[1.0, 0.0])
+    result = method.run(h2_frame())
+    assert result.e_casscf == result.root_energies[0] < result.root_energies[1]
+    assert result.orbital_gradient_norm == 0
+    for field in ("orbital_gradient_norm", "root_energies"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, getattr(result, field))
+    with pytest.raises(ValueError, match="determinants"):
+        scf.CASSCF(scf.RHF("STO-3G"), 1, 2, weights=[0.5, 0.5]).run(h2_frame())
