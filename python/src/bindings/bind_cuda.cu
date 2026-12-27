@@ -68,6 +68,7 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/observe/classical_polarization.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
@@ -628,6 +629,17 @@ void bind_cuda_nemd(nb::module_& m) {
         .def_prop_ro("total_charges", &Charge::total_charges)
         .def("electrode_type", &Charge::electrode_type, nb::arg("e"))
         .def("total_charge", &Charge::total_charge, nb::arg("e"));
+    using Polarization = cuda::md::ClassicalPolarization;
+    nb::class_<Polarization, cuda::Component>(
+        m, "_CudaClassicalPolarization",
+        "Sample the unwrapped dipole and polarization at the end of each step.")
+        .def(nb::init<>())
+        .def_prop_ro("dipole", &Polarization::dipole)
+        .def_prop_ro("polarization", &Polarization::P)
+        .def_prop_ro("px", &Polarization::Px)
+        .def_prop_ro("py", &Polarization::Py)
+        .def_prop_ro("pz", &Polarization::Pz);
+
     using Observer = cuda::ConfigurationalTemperature;
     nb::class_<Observer, cuda::Component>(
         m, "_CudaConfigurationalTemperature",
@@ -1024,6 +1036,14 @@ void bind_cuda(nb::module_& m) {
                         "ElectrodeChargeObserver already registered");
                 self.driver.set_observer_ref(observer);
                 self.electrodes.push_back(&observer);
+            },
+            nb::arg("observer"), nb::keep_alive<1, 2>())
+        .def(
+            "set_observer",
+            [](CudaMdHandle& self, cuda::md::ClassicalPolarization& observer) {
+                self.require_configurable();
+                self.driver.set_observer_ref(observer);
+                self.requires_charge = true;
             },
             nb::arg("observer"), nb::keep_alive<1, 2>())
         .def(

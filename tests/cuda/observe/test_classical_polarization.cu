@@ -133,6 +133,19 @@ TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce) {
 TEST_F(ClassicalPolarization, BuildRejectsInvalidCell) {
     runtime.host_box.cell[0] = 0;
     EXPECT_THROW(observer.build({runtime, empty}), std::runtime_error);
-    runtime.host_box.ortho = false;
-    EXPECT_THROW(observer.build({runtime, empty}), std::runtime_error);
+}
+
+TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages) {
+    const ATV::cuda::geom_t cell[] = {8, 2, -1, 0, 12, 2, 0, 0, 16};
+    runtime.host_box.assign_cell(cell);
+    observer.build({runtime, device});
+    observer.launch({runtime, device, 0, 0});
+    observer.launch({runtime, device, 0, 1});
+    observer.on_retrieve({runtime, device});
+    // Net charge 129, mean image (-1, 0, 1), wrapped position (1, 2, 3).
+    constexpr double position[] = {-8, 4, 19};
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_EQ(observer.dipole()[d], 129 * position[d]);
+        EXPECT_DOUBLE_EQ(observer.P()[d], 129 * position[d] / 1536);
+    }
 }

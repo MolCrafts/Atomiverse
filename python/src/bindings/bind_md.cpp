@@ -1168,7 +1168,7 @@ void bind_md(nb::module_& m) {
     nb::class_<ClassicalPolarization, cpu::Component>(
         m, "ClassicalPolarization",
         "Sample the unwrapped charge moment after each MD step. Requires "
-        "atoms.charge and an orthorhombic box. Results use the run units.")
+        "atoms.charge and a positive cell volume. Results use the run units.")
         .def(nb::init<>())
         .def_prop_ro("dipole", &ClassicalPolarization::dipole,
                      "Last dipole (x, y, z) [charge times length].")
