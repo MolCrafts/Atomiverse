@@ -8,6 +8,8 @@ environment and the second with Atomiverse and molpy installed.
 ```sh
 python tools/lammps_oracle/pin_bond_morse.py > regressions/forcefield/bond-morse/lammps-20250722.jsonl
 python regressions/forcefield/bond-morse/proof.py
+# With a double precision CUDA build
+python regressions/forcefield/bond-morse/proof.py --cuda
 ```
 
 The pin expands `tools/lammps_oracle/inputs/bond_morse/in.single`.
@@ -40,7 +42,20 @@ stretched oblique dimers, axial equilibrium, a periodic crossing, a
 two-type chain and overlap. A nine-bond chain combines overlap, equilibrium
 and oblique displacements across vector batches and a scalar remainder. Each energy, force and virial component
 must be finite and within 1e-8 relative error, with exact zeros.
-Doubling only the second depth must fail the mixed-chain energy check.
+The CUDA replay also checks each component against CPU at 1e-9 relative
+with exact zeros. Removing the second type must raise an error. Doubling
+only its depth must fail the mixed-chain energy check on each device.
+
+The CUDA kernel assigns one thread to each resolved bond and uses the
+same minimum-image displacement and exponential for every requested
+quantity. Equal and opposite fixed-point atomics handle shared endpoints.
+A CUB block reduction combines energy and the six virials when stress is
+requested. Energy alone uses a scalar reduction. Inactive lanes supply
+zeros. This takes linear work and no per-bond scratch allocation.
+
+Run `OMP_NUM_THREADS=1 python benchmarks/compare/bond-morse/compare.py`
+for five alternating CPU and LAMMPS runs. Append `--cuda` to alternate CPU
+and CUDA with the same input without loading LAMMPS.
 
 For the chain melt in `benchmarks/compare/bond-morse/compare.py`,
 `MD.run` includes Frame topology setup. For each root atom, the special

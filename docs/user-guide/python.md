@@ -156,7 +156,7 @@ Current surface:
   `BerendsenBarostat`, `NeighborList`, `Thermo`, `XYZ`, `MrecRecorder`.
 - **Real-space force field** — the plural `set_evaluator` menu. Pair styles
   `PairLJCut`, `PairMorse`, `PairBuck`, `PairBorn`, `PairYukawa`, `PairWCA`
-  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `BondFeneExpand`, `AngleHarmonic`,
+  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `BondFeneExpand`, `BondMorse`, `AngleHarmonic`,
   `AngleCosine`, `AngleCosineSquared`, `DihedralMultiHarmonic`, `DihedralCharmm` and
   `ImproperHarmonic`; the uniform field `FixEfield` (`atomiverse.md`). A
   real-space style has no build flag of its own, so all of them are in every
@@ -2936,7 +2936,11 @@ range. Correct the topology before retrying.
 If a topology change adds more bonds than the
 run reserved at setup, start a new run with the expanded Frame.
 
-The example stretches a bond from 1.25 Å to 1.5 Å.
+The example stretches a bond from 1.25 Å to 1.5 Å. Select the device
+on the driver. For a CUDA build, use `device="cuda"` in the same example.
+Upload checks the bond counts before resolving partner tags. Supply a
+coefficient for every bond type. An invalid type on the device raises
+`RuntimeError` when the driver retrieves the results.
 
 ```python
 import atomiverse as av

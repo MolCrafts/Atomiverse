@@ -4,6 +4,7 @@ Run with OMP_NUM_THREADS=1, a single MPI rank and both Python modules
 available. The temporary LAMMPS data file is written before timing.
 """
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,6 @@ from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Morse
 from atomiverse.potentials.pair import LJCut
-from lammps import lammps
 
 WIDTH = 37
 N = WIDTH**3
@@ -36,7 +36,7 @@ first = np.arange(N, dtype=np.uint64).reshape(-1, WIDTH)[:, :-1].ravel()
 kind = first % 2
 
 
-def cpu_run():
+def md_run(device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(SIDE)
@@ -53,7 +53,7 @@ def cpu_run():
     bonds.insert("atomj", first + 1)
     bonds.insert("type_id", kind.copy())
     frame["bonds"] = bonds
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.enable_profiling("off")
     md.set_integrator(VelocityVerlet(DT))
     md.set_neighbor(NeighborList(CUTOFF, SKIN))
@@ -97,6 +97,43 @@ thermo_modify norm no
 if __name__ == "__main__":
     if os.environ.get("OMP_NUM_THREADS") != "1":
         raise RuntimeError("Set OMP_NUM_THREADS=1 for both engines")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cuda", action="store_true", help="alternate CPU and CUDA without LAMMPS"
+    )
+    args = parser.parse_args()
+    info = {
+        "atoms": N,
+        "bonds": len(first),
+        "steps": STEPS,
+        "threads": 1,
+        "dt": DT,
+        "skin": SKIN,
+        "cutoff": CUTOFF,
+        "load_before": os.getloadavg(),
+    }
+    if args.cuda:
+        for trial in range(5):
+            for device in ("cpu", "cuda"):
+                elapsed, energy, bond = md_run(device)
+                print(
+                    json.dumps(
+                        dict(
+                            **info,
+                            trial=trial,
+                            device=device,
+                            t_s=elapsed,
+                            energies=[energy, bond],
+                            load_after=os.getloadavg(),
+                        ),
+                        allow_nan=False,
+                    ),
+                    flush=True,
+                )
+        raise SystemExit
+
+    from lammps import lammps
+
     with (
         TemporaryDirectory() as folder,
         lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim,
@@ -130,20 +167,10 @@ if __name__ == "__main__":
                 ),
                 fmt="%d",
             )
-        info = {
-            "atoms": N,
-            "bonds": len(first),
-            "steps": STEPS,
-            "threads": 1,
-            "lammps": sim.version(),
-            "dt": DT,
-            "skin": SKIN,
-            "cutoff": CUTOFF,
-            "load_before": os.getloadavg(),
-        }
+        info["lammps"] = sim.version()
         times = []
         for trial in range(5):
-            cpu = cpu_run()
+            cpu = md_run("cpu")
             ref = oracle_run(sim, path)
             print(
                 json.dumps(
