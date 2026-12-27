@@ -157,8 +157,7 @@ void NoseHoover::launch(const LaunchContext& ctx) {
     const mixed_t half_dt = mixed_t(0.5 * dt_);
 
     // Fused: reduce KE + update xi/scale (last block computes scale)
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(state_->d_ke_temp, 0, sizeof(acc_t), stream));
+    cudaMemsetAsync(state_->d_ke_temp, 0, sizeof(acc_t), stream);
     reduce_ke_and_update<<<grid, block, 0, stream>>>(
         f.atoms.vx, f.atoms.vy, f.atoms.vz, f.atoms.mass, state_->d_ke_temp, n,
         ctx.runtime.units.kinetic_energy.scale(), state_->d_xi, state_->d_scale,

@@ -1,6 +1,6 @@
 /// @file cpu/dynamics/configurational_temperature.h
-/// @brief First-order configurational temperature \(T_{C1}\) and its
-///        gradient (CPU): the assembly `CurvatureAssembly` and the observer
+/// @brief First-order configurational temperature \(T_{C1}\) (CPU): the
+///        assembly `CurvatureAssembly` and the observer
 ///        `ConfigurationalTemperature`.
 ///
 /// J. Petravic and J. Delhommelle, J. Chem. Phys. 118, 7477 (2003), eq. (7):
@@ -10,13 +10,10 @@
 /// \]
 /// \(F_i\) the force of the interaction potential \(U\) alone: every
 /// `ExternalDrive` (e.g. `FixEfield`) is subtracted from the frame forces
-/// first. Its gradient, which the configurational thermostat feeds back into
-/// the positions (eq. 12a), is
-/// \[
-///   \frac{\partial T_{C1}}{\partial r_i}
-///   = -\frac{2 (H F)_i\, D + N\, \nabla_i D}{k_B D^2},
-/// \]
-/// \(H = \nabla\nabla U\) (\(\partial N/\partial r_i = -2(HF)_i\)).
+/// first. `GearPC`'s configurational thermostat feeds \(N\) and \(D\)
+/// back separately (Braga & Travis 2005, `ConfigurationalThermostat`); the
+/// per-atom \(H F\) (\(H = \nabla\nabla U\)) and \(\nabla_i D\) are
+/// published with the sample.
 ///
 /// **Electrostatics.** The paper drops the Coulomb terms because
 /// \(\nabla^2 (1/r) = 0\). Under Ewald summation that is not true term by
@@ -67,14 +64,11 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker {
 
     /// @brief Evaluate at the frame's positions and forces.
     /// @return \(N\), \(D\) and \(T_{C1}\) (meaningful only for
-    ///         \(D > 0\); a lone Coulomb system has \(D < 0\)).
+    ///         \(D > 0\); a lone Coulomb system has \(D < 0\), and one
+    ///         configuration of any system may).
     /// @throws std::runtime_error under spatial decomposition or without
     ///         sources.
     ConfigurationalSample evaluate(const LaunchContext& ctx);
-
-    /// @brief \(\partial T_{C1}/\partial r_i\) of the last `evaluate` for
-    ///        owned row i and axis d [K/length], layout `d·n + i`.
-    void temperature_gradient(double kB, std::vector<double>& out) const;
 
     /// @brief Owned-row results of the last `evaluate` (layout `d·n + i`
     ///        for the vectors): the interaction force, \(HF\),

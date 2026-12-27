@@ -198,7 +198,9 @@ class MultiGpu {
     /// subdomain's pair style. The exclusion lists are rebuilt on the device
     /// with the bonded tuples, from the frame's special list (required:
     /// `cpu::Frame::build_special_list`), so excluded partners resolve to
-    /// local OR ghost rows. Call after `setup_bonded`. Setup: synchronizes.
+    /// local OR ghost rows, and each ghost row lists its owned partners (a
+    /// cluster tile holds a pair once, in the row of the lower cluster, which
+    /// may be the ghost's). Call after `setup_bonded`. Setup: synchronizes.
     void enable_special_bonds();
 
     /// Combined per-step force: zero the force rows, pair (owned rows, full,
@@ -442,6 +444,7 @@ class MultiGpu {
     // Special-bonds exclusion lists, fixed stride maxspecial per row.
     std::vector<int*> excl_offsets_;  ///< [capacity + 1] i * maxspecial
     std::vector<int*> excl_partners_; ///< [capacity * maxspecial] row or -1
+    std::vector<int*> excl_fill_;     ///< [capacity] ghost-row list lengths
 
     // Cross-GPU bonded force engine (one component per subdomain per type).
     std::vector<std::unique_ptr<cuda::Bond>> bond_;

@@ -27,6 +27,8 @@ pinned scientific checks live in `regressions/`.
 | 09 | [`09_pw.cpp`](cpp/09_pw.cpp) | Plane-wave DFT for a periodic crystal (silicon) | PW, EVALUATE |
 | 10 | [`10_gpw.cpp`](cpp/10_gpw.cpp) | Gaussian-and-plane-waves DFT (water) | GPW, EVALUATE |
 | 11 | [`11_am1.cpp`](cpp/11_am1.cpp) | Semiempirical AM1: energy, ΔHf, forces, minimization | SEMIEMPIRICAL, MINIMIZER, EVALUATE |
+| 12 | [`12_continuum_1d.cpp`](cpp/12_continuum_1d.cpp) | `ContinuumTie` and `ElasticSolid`: a chain of atoms tied to an elastic bar, against the exact motion | MD, POTENTIALS, FEM |
+| 13 | [`13_continuum_3d.cpp`](cpp/13_continuum_3d.cpp) | The same in 3D: a crystal on a block whose mesh does not match its atoms | MD, POTENTIALS, FEM |
 
 `cpp/molecules.h` builds the small molecules the examples share. Build one
 example with `cmake --build build --target 01_rhf` and run
@@ -38,6 +40,7 @@ example with `cmake --build build --target 01_rhf` and run
 |--------|---------|
 | [`md_lj_argon.py`](python/md_lj_argon.py) | Classical MD from Python (same system as `cli/in.lj`) |
 | [`minimize_lj_dimer.py`](python/minimize_lj_dimer.py) | Geometry minimization from Python |
+| [`cantilever.py`](python/cantilever.py) | Static finite elements: a cantilever against beam theory |
 | [`am1_ch4.py`](python/am1_ch4.py) | AM1 single point and Mulliken charges |
 | [`gaff_parameterize.py`](python/gaff_parameterize.py) | GAFF2 typing with molpy + AM1-BCC charges from Atomiverse |
 
@@ -47,6 +50,8 @@ example with `cmake --build build --target 01_rhf` and run
   functional plugged into RKS/UKS.
 - [`nc/`](extensions/nc/README.md): a user-defined norm-conserving
   pseudopotential plugged into plane-wave DFT.
+- [`continuum_coupling/`](extensions/continuum_coupling/README.md): atoms tied
+  to a solid that another program solves.
 
 Copy one outside the checkout and build it against an installed Atomiverse.
 

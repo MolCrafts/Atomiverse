@@ -1,19 +1,10 @@
 /// @brief Shared CPU half-list walk and special-tier cache for screened LJ styles.
 #pragma once
-#include "atomiverse/core/lj_type_table.h"
+#include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 namespace ATV::cpu::internal {
-/// GROMACS force-switch polynomial of one type pair, summed over the r⁻¹²
-/// and r⁻⁶ terms (all zero: no LJ site). Between the switch radius r₁ and the
-/// pair cutoff the force gains A (r − r₁)² + B (r − r₁)³; the energy gains the
-/// matching integral, and `energy_offset` makes it vanish at the cutoff.
-struct LJForceSwitch {
-    /// −C of GROMACS, added everywhere inside the cutoff [eV].
-    double energy_offset = 0;
-    double quadratic_force = 0; ///< A [eV/Å³].
-    double cubic_force = 0;     ///< B [eV/Å⁴].
-};
+using ATV::internal::LJForceSwitch;
 
 class ScreenedLJWalk {
   public:

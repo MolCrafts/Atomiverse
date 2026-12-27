@@ -7,7 +7,9 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -35,7 +37,8 @@ void UHF::resolve_occupation(int) {
 
 DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
                               const SCFInitialGuess* guess) {
-    if (style == MomStyle::Off)
+    *has_result_sp_ = false;
+    if (style != MomStyle::MOM && style != MomStyle::IMOM)
         throw std::invalid_argument(
             "UHF::delta_scf: style must be MomStyle::MOM or MomStyle::IMOM "
             "(Off is plain Aufbau and collapses non-Aufbau seeds)");
@@ -46,36 +49,52 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + ")");
 
     using Spin = SlaterDeterminant::Spin;
-    const MomStyle saved_mom = mom;
+    struct RestoreState {
+        UHF& method;
+        MomStyle style;
+        RealMatrix alpha, beta;
+        Frame& frame;
+        double energy = frame.meta.get(kEnergy);
+        double electronic = frame.meta.get(kEnergyElectronic);
+        bool accepted = false;
+        ~RestoreState() {
+            if (!accepted) {
+                *method.has_result_sp_ = false;
+                frame.meta.get(kEnergy) = energy;
+                frame.meta.get(kEnergyElectronic) = electronic;
+            }
+            method.mom = style;
+            method.mom_ref_C_alpha_ = std::move(alpha);
+            method.mom_ref_C_beta_ = std::move(beta);
+        }
+    } restore{*this, mom, std::move(mom_ref_C_alpha_),
+              std::move(mom_ref_C_beta_), frame};
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
-    // ground state lands on the RHF solution (PySCF pin path). Open-shell
-    // keeps the caller guess / UHF defaults.
-    SCFInitialGuess rhf_seed;
-    const SCFInitialGuess* gs_guess = guess;
+    // ground state lands on the RHF solution (PySCF pin path). For open
+    // shells an explicit empty seed selects the configured initial guess
+    // without warm-starting from a previous excited determinant.
+    SCFInitialGuess ground_seed;
     if (!guess && n_alpha == n_beta) {
         RHF rhf{basis, charge, tol, max_iter};
         rhf.ghost_atoms = ghost_atoms;
         rhf.ecp = ecp;
-        rhf.run(frame);
+        rhf.run(std::as_const(frame));
         if (!rhf.converged()) {
-            mom = saved_mom;
             throw std::runtime_error(
                 "UHF::delta_scf: closed-shell RHF warm-start did not converge ("
                 + rhf.stop_reason() + ")");
         }
         const RealMatrix Pa = rhf.determinant().density(Spin::alpha);
-        rhf_seed.P_alpha = Pa;
-        rhf_seed.P_beta = Pa;
-        rhf_seed.has_alpha = true;
-        rhf_seed.has_beta = true;
-        gs_guess = &rhf_seed;
+        ground_seed.P_alpha = Pa;
+        ground_seed.P_beta = Pa;
+        ground_seed.has_alpha = true;
+        ground_seed.has_beta = true;
     }
 
-    run(frame, gs_guess);
+    run(std::as_const(frame), guess ? guess : &ground_seed);
     if (!converged()) {
-        mom = saved_mom;
         throw std::runtime_error(
             "UHF::delta_scf: ground-state SCF did not converge ("
             + stop_reason() + ")");
@@ -93,7 +112,6 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     set_mom_reference(det_ex);
     mom = style;
     run(frame, &seed);
-    mom = saved_mom;
     if (!converged())
         throw std::runtime_error(
             "UHF::delta_scf: excited-state MOM/IMOM SCF did not converge ("
@@ -105,6 +123,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     out.delta_e_ev = (out.e_excited - out.e_ground) * units::kHartreeInEv;
     out.converged = true;
     out.iterations = iterations();
+    restore.accepted = true;
     return out;
 }
 

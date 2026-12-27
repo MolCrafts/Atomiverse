@@ -11,6 +11,40 @@
 
 using namespace ATV;
 
+TEST(DynamicsMath, NhDriftPreservesTranslationOnFixedAxis) {
+    // The rounded product alone would cancel x exactly.
+    const double v = -std::nextafter(1., 0.);
+    const double dt = std::nextafter(1., 2.);
+    EXPECT_EQ(md::internal::nh_drift(1., v, 0., dt), -0x1p-53 + 0x1p-105);
+}
+
+TEST(DynamicsMath, NhDriftCombinesSubUlpRemapAndTranslation) {
+    // The half-dilation rounds to one and the translation alone ties down.
+    EXPECT_EQ(md::internal::nh_drift(1., 0x1p-53, std::expm1(0x1p-54), 1.),
+              std::nextafter(1., 2.));
+}
+
+TEST(DynamicsMath, ShakePredictRetainsSubUlpDisplacements) {
+    // Both terms are below half a spacing at x, but together round up.
+    constexpr double x = 16.0;
+    EXPECT_EQ(md::internal::shake_predict(x, 0x1p-50, 0x1p-50, 1.0, 1.5),
+              std::nextafter(x, 17.0));
+}
+
+TEST(DynamicsMath, ShakeUpdateRetainsRadialIncrementAtLargeOrigin) {
+    // Two equal masses share the excess length equally. Forming the
+    // separation at the box origin loses part of the radial increment.
+    const double ref[] = {1, 0, 0}, u[] = {1.e-5, 0, 0};
+    double xi[] = {24 + u[0], 0, 0}, xj[] = {23, 0, 0};
+    const double r[] = {xi[0] - xj[0], 0, 0};
+    double lambda = 0;
+    const double error = md::internal::shake_update(
+        xi, xj, r, ref, 1., 1., 1., 1.e-10, true, lambda, u, 72.);
+    EXPECT_GT(error, 1.e-10);
+    EXPECT_NEAR(lambda, -u[0] / 2, 2.e-20);
+    EXPECT_NEAR(xi[0] - xj[0], 1, 4.e-15);
+}
+
 TEST(DynamicsMath,
      IsotropicPressureIncludesKineticAndVolumeWithCompressiveSign) {
     const double virial[6]{6, 12, 18};
@@ -52,4 +86,25 @@ TEST(DynamicsMath, NhcHalfStepSingleLinkMatchesSymmetricThermostatEquations) {
     EXPECT_DOUBLE_EQ(position, 0.2 + middle * h);
     EXPECT_DOUBLE_EQ(ke, final_ke);
     EXPECT_DOUBLE_EQ(velocity, final_velocity);
+}
+
+TEST(DynamicsMath, NhcHalfStepPropagatesStoredAccelerationAcrossThreeLinks) {
+    // The physical reservoir is at target, so link zero stays stationary.
+    // The outer link's incoming acceleration sets both exponential factors
+    // on the middle link before the return sweep refreshes the accelerations.
+    double x[3]{}, v[3]{}, a[]{0., -1., -0.5};
+    const double mass[]{3., 1., 1.};
+    double kinetic = 1.5;
+    constexpr double h = 0.2, kick = h / 2;
+    const double outer = -0.5 * kick;
+    const double factor = std::exp(-outer * h / 4);
+    const double middle = -kick * factor;
+    const double final_middle = (middle * factor - kick) * factor;
+    EXPECT_DOUBLE_EQ(md::nhc_half_step(x, v, mass, 3, kinetic, 3, 1, h, 1, a),
+                     1.);
+    EXPECT_DOUBLE_EQ(x[1], h * middle);
+    EXPECT_DOUBLE_EQ(x[2], h * outer);
+    EXPECT_DOUBLE_EQ(v[1], final_middle);
+    EXPECT_DOUBLE_EQ(a[2], final_middle * final_middle - 1.);
+    EXPECT_DOUBLE_EQ(v[2], outer + kick * a[2]);
 }

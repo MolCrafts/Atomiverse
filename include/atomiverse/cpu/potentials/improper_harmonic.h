@@ -1,5 +1,5 @@
 /// @file cpu/potentials/improper_harmonic.h
-/// @brief LAMMPS-style ImproperHarmonic — V = K(χ − χ₀)² (CPU).
+/// @brief Signed ImproperHarmonic — V = K(χ − χ₀)² (CPU).
 ///
 /// χ is the improper torsion angle (same plane-normal geometry as a proper
 /// dihedral). Topology lives in the improper per-atom columns; energy goes to
@@ -19,11 +19,13 @@ namespace cpu {
 
 /// @brief Harmonic improper torsion.
 ///
-/// Per type: V = K (χ − χ₀)² with K [eV/rad²], χ₀ [rad]. Matches LAMMPS
-/// `improper_style harmonic` (angle between the two planes of the 4-tuple).
+/// V = K (χ − χ₀)² uses the signed angle χ in [−π, π] and leaves the
+/// displacement unwrapped. LAMMPS `improper_style harmonic` uses an unsigned
+/// angle, so nonzero equilibrium angles require care when comparing results.
 class ImproperHarmonic : public Improper {
   public:
-    /// @param K     Force constants per improper type [eV/rad²].
+    /// @brief Construct from coefficients indexed by improper type.
+    /// @param K     Force constants per improper type [run energy units/rad²].
     /// @param chi0  Equilibrium improper angles per type [radians].
     ImproperHarmonic(std::vector<double> K, std::vector<double> chi0);
 

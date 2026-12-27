@@ -221,3 +221,47 @@ cuda_bonded_27589 27589.mrec rows.txt full.stdout
 ```
 
 Each style runs alone on CUDA and on the CPU with the same rows. All [16 comparisons](cuda-bonded-comparison.md) pass on one GH200 at the bonded gates (relative 10⁻⁹). CUDA agrees with the CPU to 1×10⁻¹¹ kcal/mol in energy, 2×10⁻¹² kcal/mol/Å in force (all 15,588 components, matched by tag) and 2×10⁻¹¹ kcal/mol in virial. Each CUDA term energy agrees with the LAMMPS label single point to 4×10⁻¹¹ kcal/mol. The CPU forces were already matched against LAMMPS term by term, so the CUDA forces inherit that check. LAMMPS warns about torsions with a projected cos φ beyond 1.05; the CPU style repeats that warning, and the CUDA style clamps without warning.
+
+## Four-atom screened walk
+
+This independent case needs no 27589 files. From the repository root, run
+`python -B tools/lammps_oracle/pin_screened_walk.py` with LAMMPS 20250722
+and compare stdout with [screened_walk.json](screened_walk.json).
+The [deck](../../../tools/lammps_oracle/inputs/screened_walk/screened_walk.in)
+and [chain](../../../tools/lammps_oracle/inputs/screened_walk/screened_walk.data)
+use reduced LJ units, a periodic cube of side 16, ε = σ = 1, cutoff 7,
+zero bond energy, no shift or tail and no Coulomb table. The ordinary
+replay sets all weights to one. The scaled replay uses LJ weights
+(0.25, 0.5, 0.75) and Coulomb weights (0.875, 0.625, 0.375) for bond
+distances one through three.
+
+| LAMMPS style | Ordinary pe | Scaled pe | Scaled − ordinary pe |
+| --- | ---: | ---: | ---: |
+| lj/class2/coul/long | -1.2908222035600074 | -0.3268692857393198 | 0.9639529178206876 |
+| lj/cut/coul/long | -1.891101368160131 | -0.4784902695298476 | 1.4126110986302833 |
+
+The JSON records extensive energies (evdwl, ecoul, elong, pe), xyz forces
+in ascending tag order and configurational pressure times volume in
+xx, yy, zz, xy, xz, yz order. Both differences have Δecoul =
+1.3442298077374684e-6 and Δelong = 0. The small charges keep the
+table-off polynomial error below the tolerance on the total observables.
+Subtracting at fixed geometry cancels the reciprocal sum and the erfc
+approximation, isolating the weighted LJ change and plain Coulomb correction.
+
+LAMMPS stable_22Jul2025 reads both weights from each packed neighbor in
+[PairLJClass2CoulLong::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/CLASS2/pair_lj_class2_coul_long.cpp#L114-L116)
+and [PairLJCutCoulLong::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/KSPACE/pair_lj_cut_coul_long.cpp#L120-L122).
+The CPU walk uses the published CSR entry to index a parallel tier byte.
+It visits each listed pair once, scaling LJ by its weight and subtracting
+(1 − w) qᵢqⱼ/r from screened Coulomb for Coulomb weight w.
+
+Compile [screened_walk.cpp](screened_walk.cpp) against Atomiverse with
+CLASS2 enabled as C++20 for CPU or CUDA C++20 with `SCREENED_CUDA` for
+CUDA. Run without arguments. Each public `Evaluate::run` uses a covering
+neighbor list and direct Ewald with α = 0.32. LAMMPS fixes kmax at 8
+on each axis. Atomiverse uses exp(−64.5(π/(16α))²) so the spherical
+cutoff includes exactly the nonzero integer modes with squared norm ≤ 64.
+Compare the first value (pe), twelve force components and six virials
+individually, both directly and after subtracting ordinary from scaled.
+Relative tolerances are 1e-8 against LAMMPS and 1e-9 for CUDA against CPU
+in double precision.

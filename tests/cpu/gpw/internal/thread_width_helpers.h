@@ -31,9 +31,7 @@
 #include <cstddef>
 #include <vector>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
@@ -43,17 +41,9 @@ namespace gpw {
 /// Thread counts every kernel must agree on, bitwise.
 inline const std::vector<int> kWidths = {1, 2, 4, 8, 16};
 
-/// Set the OpenMP width for the next kernel call. Returns false when the build
-/// has no OpenMP, in which case there is nothing to compare.
-inline bool set_width(int n) {
-#ifdef _OPENMP
-    omp_set_num_threads(n);
-    return true;
-#else
-    (void)n;
-    return false;
-#endif
-}
+/// Set the OpenMP width for the next kernel call. Every GPW build has OpenMP:
+/// ATV_BUILD_GPW requires ATV_BUILD_HF, which requires OpenMP.
+inline void set_width(int n) { omp_set_num_threads(n); }
 
 /// A 4x4x4 lattice of narrow s-Gaussians in a 10 Bohr cube: 64 basis functions,
 /// enough that a `schedule(dynamic, 8)` loop splits across threads, with tails

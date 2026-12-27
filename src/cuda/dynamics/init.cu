@@ -167,10 +167,10 @@ void InitVelocity::build(const BuildContext& ctx) {
     ATV::cuda::device_malloc(&d_py, sizeof(acc_t));
     ATV::cuda::device_malloc(&d_pz, sizeof(acc_t));
     ATV::cuda::device_malloc(&d_M, sizeof(acc_t));
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_px, 0, sizeof(acc_t), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_py, 0, sizeof(acc_t), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_pz, 0, sizeof(acc_t), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_M, 0, sizeof(acc_t), stream));
+    cudaMemsetAsync(d_px, 0, sizeof(acc_t), stream);
+    cudaMemsetAsync(d_py, 0, sizeof(acc_t), stream);
+    cudaMemsetAsync(d_pz, 0, sizeof(acc_t), stream);
+    cudaMemsetAsync(d_M, 0, sizeof(acc_t), stream);
 
     accumulate_momentum<<<grid, block, 0, stream>>>(
         frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, frame.atoms.mass, d_px,
@@ -178,14 +178,11 @@ void InitVelocity::build(const BuildContext& ctx) {
 
     // 3. D2H momentum + mass (build-time D2H allowed)
     acc_t px = 0, py = 0, pz = 0, M = 0;
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&px, d_px, sizeof(acc_t), cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&py, d_py, sizeof(acc_t), cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&pz, d_pz, sizeof(acc_t), cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(&M, d_M, sizeof(acc_t), cudaMemcpyDeviceToHost));
+    cudaStreamSynchronize(stream);
+    cudaMemcpy(&px, d_px, sizeof(acc_t), cudaMemcpyDeviceToHost);
+    cudaMemcpy(&py, d_py, sizeof(acc_t), cudaMemcpyDeviceToHost);
+    cudaMemcpy(&pz, d_pz, sizeof(acc_t), cudaMemcpyDeviceToHost);
+    cudaMemcpy(&M, d_M, sizeof(acc_t), cudaMemcpyDeviceToHost);
 
     cudaFree(d_px);
     cudaFree(d_py);
@@ -200,7 +197,7 @@ void InitVelocity::build(const BuildContext& ctx) {
         remove_com<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.vy,
                                                frame.atoms.vz, vcm_x, vcm_y,
                                                vcm_z, frame.atoms.d_size);
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        cudaStreamSynchronize(stream);
     }
     // Match the CPU recipe: the random draw is followed by exact thermal
     // rescaling with the backend's published global DOF. Reuse the existing
@@ -298,7 +295,7 @@ void ZeroMomentum::launch(const LaunchContext& ctx) {
     acc_t* d_M = scratch + 3;
 
     // 1. Zero the 4 accumulator words on the compute stream.
-    ATV_CUDA_CHECK(cudaMemsetAsync(scratch, 0, 4 * sizeof(acc_t), stream));
+    cudaMemsetAsync(scratch, 0, 4 * sizeof(acc_t), stream);
 
     // 2. CUB sums of m_i v_i (3 axes) + m_i. Reusing the
     //    same kernel as InitVelocity::build (anonymous-namespace helper

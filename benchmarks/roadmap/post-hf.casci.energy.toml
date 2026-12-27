@@ -1,0 +1,7 @@
+chapter = "post-hf.md"
+label = "Closed-shell CASCI energy"
+scope = "Fixed RHF orbitals with up to 14 active orbitals and 2000 determinants. Active, total and correlation energies for H2 and water in Cartesian STO-3G."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python replay in regressions/scf/multireference/casci.py checks PySCF 2.15.1 to 1e-8 Ha."

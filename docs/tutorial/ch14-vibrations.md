@@ -128,11 +128,9 @@ and the central difference of the force gives one row of the Hessian. For $N$
 atoms that is $6N$ force evaluations plus one reference — a fixed budget with
 no convergence loop.
 
-That fixed-budget, no-early-stop structure is what
-[`cpu::vib::Hessiancpu::Driver<vib::Phase>`), like
-`MD` and `Minimize`, but with its own phase enum and **no termination
-criterion at all** — the displacement schedule *is* the budget, and there is
-nothing to converge. Its phase order —
+`cpu::vib::Hessian` derives from `cpu::Driver<vib::Phase>`. Its displacement
+schedule fixes the number of steps, so it needs no termination criterion.
+The phases run in this order.
 
 ```text
 setup → displace → force → accumulate → diagonalize → thermochem → end_of_step
@@ -146,6 +144,41 @@ the ±h shifts, `HessianAccumulator` builds the rows, `Symmetrize`,
 writes the `kAtom_fx/fy/fz` columns; everything else the driver supplies. On return
 the frame carries the equilibrium geometry again — the displacements are
 transparent to the caller.
+
+## Using a supplied Cartesian Hessian
+
+Consider a spring with stiffness 4 eV/Å² joining H and O at equilibrium
+along x. Its energy depends on the difference of the two x displacements,
+so its curvature is the outer product of the stretch vector times 4.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 1.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([1, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(50.0)
+
+stretch = np.array([1., 0., 0., -1., 0., 0.])
+h = 4.0 * np.outer(stretch, stretch)
+result = av.Hessian().run_from_cartesian(frame, h)
+print(result.frequencies)  # about [1071.01917] cm⁻¹
+print(result.normal_modes.shape)  # (6, 1)
+```
+
+Supply a finite symmetric float64 matrix in eV/Å² with xyz coordinates
+grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
+(H through Ar) and projects out rigid motions. Divide each atom's three
+rows of a mass-weighted mode by the square root of its mass in amu to get
+Cartesian displacements. This path skips force evaluation and RRHO.
+The zero thermochemistry fields are placeholders.
 
 ## Computing water vibrations
 
@@ -205,7 +238,7 @@ Thermochemistry runs automatically as one of the driver's own phases
 ```cpp
 cpu::vib::Hessian driver{
     /*temperature=*/     298.15,    // K
-    /*pressure=*/        101325.0,  // Pa
+    /*pressure=*/        1.01325,   // bar in metal units (1 atm)
     /*multiplicity=*/    1,         // 2S+1; 1 for a closed-shell singlet
     /*symmetry_number=*/ 2};        // rotational σ, per molecule (H2O: 2)
 
@@ -229,6 +262,37 @@ constructor uses standard conditions (298.15 K, 1 atm, closed-shell singlet,
 spin multiplicity, and the rotational symmetry number. Note that σ is **supplied**, not auto-detected —
 you provide the molecule's point-group rotational symmetry number (2 for
 water, 3 for ammonia, 12 for methane).
+
+Pressure follows the run units. In metal units, pass 1.01325 bar for
+one atmosphere. Each successful call replaces `driver.last_result()`.
+Copy the returned result to keep an earlier spectrum and its corrections.
+
+### Replaying the oxygen spring example
+
+For a fixed-geometry check, use the [standalone Hessian client](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds)
+built as `fd_gpu`. It calls `ATV::cuda::vib::Hessian(350, 2.5, 3, 2)` for
+triplet oxygen at 350 K and 2.5 bar. The two sites are 1.25 Å apart.
+The zero-rest-length spring has curvature 4 eV/Å².
+
+The CUDA Hessian accepts `BondHarmonic` in metal units and uses a displacement
+of 0.001 Å. Dense matrix indexing limits the input to 1 through 15,446 atoms.
+Available device memory can lower that limit because matrix storage grows
+quadratically with the atom count.
+
+```bash
+./fd_gpu --rrho <<'EOF'
+2 1 4 0
+8 0 0 0
+8 0 0 1.25
+0 1
+350 2.5 3 2
+EOF
+```
+
+The second line gives the stretch frequency (368.747133 cm⁻¹).
+The last value on the third line is `g_thermal` (−0.022573196 Eh).
+A negative frequency counts as an imaginary mode and contributes
+nothing to the oscillator sums.
 
 **The electronic energy $E_0$ is carried as zero** inside the port
 ([`thermochem.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/src/cpu/vibration/thermochem.cpp)):
@@ -254,7 +318,7 @@ spelling that both Recorders honour, which is what the Python binding
 (`atomiverse.vibration.Hessian`) passes by default:
 
 ```cpp
-cpu::vib::Hessian quiet{298.15, 101325.0, 1, 2, /*frequency_tsv=*/"",
+cpu::vib::Hessian quiet{298.15, 1.01325, 1, 2, /*frequency_tsv=*/"",
                         /*mode_xyz_prefix=*/""};   // no files at all
 ```
 
@@ -278,12 +342,13 @@ drivers*:
 ```cpp
 // 1. Optimize
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");  // Match the Hessian default (Å, eV).
 opt.set_optimizer(cpu::minimizer::LBFGS{/* ... */});
 opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 opt.build();  opt.run(frame, 100);
 
 // 2. Characterize at the optimized geometry — same method, same basis
-cpu::vib::Hessian vib{298.15, 101325.0, /*multiplicity=*/1, /*sigma=*/2};
+cpu::vib::Hessian vib{298.15, 1.01325, /*multiplicity=*/1, /*sigma=*/2};
 vib.on(ATV::vib::Phase::force).add(cpu::scf::RHF{basis});
 vib.build();  auto H = vib.run(frame);
 ```
@@ -381,14 +446,11 @@ frequency claim:
   diatomic — a bit-precise property no tolerance applies to), and the stretch
   is real. The absolute wavenumber is not pinned there.
 
-**Thermochemistry has no in-tree oracle pin.** The RRHO port is a faithful
-transcription of PySCF `thermo()`, but nothing in the repository currently
-compares `g_thermal` or `s_tot` against a PySCF run; the closest live check is
-the Python suite's closed-form zero-point energy on an LJ dimer
-([`python/tests/test_vib.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_vib.py),
-`0.5 h c ν̃` to 1e-9 Hartree), which validates the constant set rather than the
-statistical mechanics. Treat the thermochemistry as unpinned until that
-regression exists.
+**RRHO thermochemistry.** Five fixed-geometry models check the signed
+frequencies, each entropy contribution and the thermal corrections against
+PySCF 2.15.1. The unstable stretch contributes neither zero-point energy
+nor vibrational entropy. The isolated atom retains its translational
+contribution even with no internal modes.
 
 ## Reference provenance
 
@@ -400,10 +462,7 @@ regression exists.
 | CH₄ IPEA FD Hessian of analytic \(G\) vs xtb 6.7.1 IPEA `--hess` | `ipea-xtb-analytic-hessian` | ω pin; see REFERENCE |
 | Ar₂ stretch vs the closed-form LJ well curvature, and the ZPE closed form | [`python/tests/test_vib.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_vib.py) | 1e-3 relative; 1e-9 Hartree |
 | Force-accumulator zeroing across the 6N displacement passes (unit) | [`tests/cpu/vibration/test_hessian_zeroing.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/vibration/test_hessian_zeroing.cpp) | exact |
-
-Pin provenance for the PySCF wavenumbers is recorded in the regression's
-pin notes. The RRHO thermochemistry is not pinned against an external
-code anywhere in the tree — see the note at the end of "The Validation".
+| [RRHO corrections on quadratic springs](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#rrho-corrections-on-quadratic-springs) vs PySCF 2.15.1 | `check_rrho.py` | 1e-9 relative, exact zeros |
 
 ## Questions for reflection
 

@@ -10,10 +10,6 @@
 /// keeps the integrated KS matrix the exact gradient of the collocated energy
 /// across the level transfer, so a multigrid SCF stays variational/convergent.
 ///
-/// This file is its own executable: with ATV_BUILD_PW it links `fftw3_stub`
-/// and is compiled with ATV_GPW_HAS_FFT, which enables the spectral-transfer
-/// tests (`prolong_fft` / `restrict_fft` and the multi-level MAIN path).
-///
 /// `CollocateProductsIsThreadIndependent` / `IntegrateProductsIsThreadIndependent`
 /// assert bitwise equality across OpenMP widths; see thread_width_helpers.h
 /// for why `==` on doubles is deliberate.
@@ -174,7 +170,6 @@ struct KpointPhaseCase {
     }
 };
 
-#ifdef ATV_GPW_HAS_FFT
 /// @brief sin(2π·7·z/n_z) sampled on a grid: the highest sine mode of an odd
 ///        15-point coarse axis.
 std::vector<double> highest_sine_mode(const UniformGrid& grid) {
@@ -183,7 +178,6 @@ std::vector<double> highest_sine_mode(const UniformGrid& grid) {
         values[i] = std::sin(2 * M_PI * 7 * (i % grid.n[2]) / grid.n[2]);
     return values;
 }
-#endif
 } // namespace
 
 namespace thr = atv_test::gpw;
@@ -445,7 +439,6 @@ TEST(Multigrid, ProlongTrilinearReproducesConstantField) {
         EXPECT_NEAR(v, 2.5, 1e-10);
 }
 
-#ifdef ATV_GPW_HAS_FFT
 #include <cmath>
 using ATV::cpu::gpw::prolong_fft;
 using ATV::cpu::gpw::restrict_fft;
@@ -566,7 +559,6 @@ TEST(Multigrid, RestrictFftRetainsHighestSineModeOfOddCoarseGrid) {
         down_error = std::max(down_error, std::abs(down[i] - coarse_values[i]));
     EXPECT_LT(down_error, 1e-12);
 }
-#endif // ATV_GPW_HAS_FFT
 
 // ── Bloch image-cell product machinery (multi-k multigrid) ──────────────────
 
@@ -819,14 +811,10 @@ TEST(Multigrid, MultigridCollocateRhoMatchesManualLevelLoop) {
         if (l == 0) {
             rho_manual = std::move(rho_l);
         } else {
-#ifdef ATV_GPW_HAS_FFT
             const std::vector<double> up =
                 prolong_fft(mg.levels[l], mg.levels[0], rho_l, true);
             for (std::size_t g = 0; g < rho_manual.size(); ++g)
                 rho_manual[g] += up[g];
-#else
-            GTEST_SKIP() << "FFT required for multi-level spectral transfer";
-#endif
         }
     }
     const auto rho = multigrid_collocate_rho(mg, ps, nb, P, 1e-12);
@@ -854,11 +842,7 @@ TEST(Multigrid, MultigridIntegrateVeffMatchesManualLevelLoop) {
         if (l == 0) {
             V_l = V_r;
         } else {
-#ifdef ATV_GPW_HAS_FFT
             V_l = restrict_fft(mg.levels[0], mg.levels[l], V_r, true);
-#else
-            GTEST_SKIP() << "FFT required for multi-level spectral transfer";
-#endif
         }
         const auto Vl = integrate_products(mg.levels[l], ps.by_level[l],
                                            ps.tasks_by_level[l], ps.prims,
@@ -875,9 +859,6 @@ TEST(Multigrid, MultigridIntegrateVeffMatchesManualLevelLoop) {
 // Multi-level integrate is the exact adjoint of multi-level collocate (MAIN
 // path variational property across spectral prolong/restrict).
 TEST(Multigrid, MultigridIntegrateVeffIsAdjointOfMultigridCollocateRho) {
-#ifndef ATV_GPW_HAS_FFT
-    GTEST_SKIP() << "FFT required for multi-level spectral transfer";
-#else
     const CellsToyCase t;
     const auto& mg = t.mg;
     const auto& ps = t.ps;
@@ -897,14 +878,10 @@ TEST(Multigrid, MultigridIntegrateVeffIsAdjointOfMultigridCollocateRho) {
         rhs += P[e] * Vks[e];
     EXPECT_NEAR(lhs, rhs, 1e-9 * (std::abs(lhs) + 1.0))
         << "MAIN multigrid integrate is not the adjoint of collocate";
-#endif
 }
 
 // Cells path with uniform D-stack must match Γ path (fine-grid total).
 TEST(Multigrid, MultigridCollocateRhoCellsWithUniformStackMatchesGamma) {
-#ifndef ATV_GPW_HAS_FFT
-    GTEST_SKIP() << "FFT required for multi-level spectral transfer";
-#else
     const CellsToyCase t;
     const auto& mg = t.mg;
     const auto& ps = t.ps;
@@ -916,14 +893,10 @@ TEST(Multigrid, MultigridCollocateRhoCellsWithUniformStackMatchesGamma) {
     ASSERT_EQ(rho_c.size(), rho.size());
     for (std::size_t g = 0; g < rho.size(); ++g)
         EXPECT_NEAR(rho_c[g], rho[g], 1e-12 * (std::abs(rho[g]) + 1.0));
-#endif
 }
 
 // The cell-summed multi-level integration must match the Γ path.
 TEST(Multigrid, MultigridIntegrateVeffCellsSummedOverCellsMatchesGamma) {
-#ifndef ATV_GPW_HAS_FFT
-    GTEST_SKIP() << "FFT required for multi-level spectral transfer";
-#else
     const CellsToyCase t;
     const auto& mg = t.mg;
     const auto& ps = t.ps;
@@ -938,7 +911,6 @@ TEST(Multigrid, MultigridIntegrateVeffCellsSummedOverCellsMatchesGamma) {
             s += Vc[e];
         EXPECT_NEAR(s, Vks[e], 1e-12 * (std::abs(Vks[e]) + 1.0));
     }
-#endif
 }
 
 // ── Thread reproducibility of the product path ──────────────────────────────
@@ -946,8 +918,6 @@ TEST(Multigrid, MultigridIntegrateVeffCellsSummedOverCellsMatchesGamma) {
 // scatter and the KS integration reduce over it.
 
 TEST(Multigrid, CollocateProductsIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const double L[3] = {10.0, 10.0, 10.0};
     const MultiGrid mg = make_multigrid(L, /*cutoff_ry*/ 60.0, /*ngrids*/ 2);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
@@ -978,8 +948,6 @@ TEST(Multigrid, CollocateProductsIsThreadIndependent) {
 }
 
 TEST(Multigrid, IntegrateProductsIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const double L[3] = {10.0, 10.0, 10.0};
     const MultiGrid mg = make_multigrid(L, /*cutoff_ry*/ 60.0, /*ngrids*/ 2);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();

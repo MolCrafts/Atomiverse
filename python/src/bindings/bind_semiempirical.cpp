@@ -44,11 +44,17 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
+
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/semiempirical/am1_bcc_charges.h"
+#endif
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -108,74 +114,12 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     return to_force_array(flat);
 }
 
-} // namespace
-
-void bind_semiempirical(nb::module_& m) {
+template <class AM1BCCCharges>
+void bind_bcc(nb::module_& m, const char* name) {
     using cpu::semiempirical::AM1;
-    using cpu::semiempirical::AM1BCCCharges;
-    using cpu::semiempirical::AM1Result;
-    using cpu::semiempirical::DFTB0;
-    using cpu::semiempirical::DFTB2;
-    using cpu::semiempirical::DftbBoundary;
-    using cpu::semiempirical::DftbSkSet;
-    using cpu::semiempirical::basis_data::DftbSpinConstant;
-
-    bind_nddo_method<AM1>(m, "AM1", "cpu", true);
-    bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
-    bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
-    bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
-
-    // ── AM1Result (= NDDOResult) ──
-    nb::class_<AM1Result>(m, "AM1Result",
-                          "Converged AM1 solve results (read-only).")
-        .def_ro("converged", &AM1Result::converged,
-                "True only when both density_tol and energy_tol are met. "
-                "Failed calculations clear convergence and do not publish "
-                "Frame results.")
-        .def_ro("iterations", &AM1Result::iterations,
-                "SCF iterations performed.")
-        .def_ro("electronic_energy_hartree",
-                &AM1Result::electronic_energy_hartree,
-                "Total energy [Hartree] — electrons plus core-core "
-                "repulsion, i.e. the SAME quantity as total_energy_ev in the "
-                "atomic unit of energy (1 Hartree = 27.211386 eV). The field "
-                "name says 'electronic' for historical reasons; it is not an "
-                "electrons-only energy.")
-        .def_ro("heat_of_formation_kcal_mol",
-                &AM1Result::heat_of_formation_kcal_mol,
-                "Heat of formation [kcal/mol]: the energy released or "
-                "consumed in forming this molecule from its elements in "
-                "their standard states — the quantity AM1 was parameterized "
-                "against, built here from the total energy by the MOPAC "
-                "recipe (subtract the tabulated isolated-atom energies, add "
-                "the experimental atomic heats of formation).")
-        .def_ro("total_energy_ev", &AM1Result::total_energy_ev,
-                "Total energy [eV] — the number AM1 writes to "
-                "frame.meta['energy'].")
-        .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
-                "Per-atom partial charges [e] by Mulliken population "
-                "analysis — each electron's population is split among the "
-                "atomic orbitals it occupies and summed per atom, then "
-                "subtracted from the atom's valence-electron count. Always "
-                "double precision, unlike the frame's charge column.")
-        .def_ro("forces_ev_a", &AM1Result::forces_ev_a,
-                "Nuclear forces [eV/A], flat (fx0, fy0, fz0, fx1, ...) over "
-                "3 * n_atoms. Empty until a force evaluation ran on THIS "
-                "object: AM1.forces(frame), or single_point(frame, method) — "
-                "the Evaluate pass requests gradients, so it fills this too. "
-                "Energy-only run() clears this channel. Native borrowed "
-                "driver mounts retain results on the original method object.")
-        .def_ro("reference", &AM1Result::reference,
-                "Literature reference for the parameterization.");
-
-    // Both method aliases refer to the one canonical NDDOResult C++ type.
-    m.attr("RM1Result") = m.attr("AM1Result");
-    m.attr("MNDOResult") = m.attr("AM1Result");
-    m.attr("PM3Result") = m.attr("AM1Result");
-
     // Molecular charge models accept the chemical graph, not a compute Frame.
     nb::class_<AM1BCCCharges>(
-        m, "AM1BCCCharges",
+        m, name,
         "AM1-BCC or ABCG2 charges at the molecule's current geometry. "
         "assign(molecule) returns an owned float64 array in graph atom order "
         "without modifying the input molpy.Atomistic. Geometry optimization "
@@ -251,6 +195,78 @@ void bind_semiempirical(nb::module_& m) {
              "AM1 result before equivalencing and correction; borrowed.")
         .def_prop_ro("correction", &AM1BCCCharges::correction)
         .def("needs_equivalencing", &AM1BCCCharges::needs_equivalencing);
+}
+
+} // namespace
+
+void bind_semiempirical(nb::module_& m) {
+    using cpu::semiempirical::AM1;
+    using cpu::semiempirical::AM1BCCCharges;
+    using cpu::semiempirical::AM1Result;
+    using cpu::semiempirical::DFTB0;
+    using cpu::semiempirical::DFTB2;
+    using cpu::semiempirical::DftbBoundary;
+    using cpu::semiempirical::DftbSkSet;
+    using cpu::semiempirical::GFN0;
+    using cpu::semiempirical::basis_data::DftbSpinConstant;
+
+    bind_nddo_method<AM1>(m, "AM1", "cpu", true);
+    bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
+    bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
+    bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
+
+    // ── AM1Result (= NDDOResult) ──
+    nb::class_<AM1Result>(m, "AM1Result",
+                          "Converged AM1 solve results (read-only).")
+        .def_ro("converged", &AM1Result::converged,
+                "True only when both density_tol and energy_tol are met. "
+                "Failed calculations clear convergence and do not publish "
+                "Frame results.")
+        .def_ro("iterations", &AM1Result::iterations,
+                "SCF iterations performed.")
+        .def_ro("electronic_energy_hartree",
+                &AM1Result::electronic_energy_hartree,
+                "Total energy [Hartree] — electrons plus core-core "
+                "repulsion, i.e. the SAME quantity as total_energy_ev in the "
+                "atomic unit of energy (1 Hartree = 27.211386 eV). The field "
+                "name says 'electronic' for historical reasons; it is not an "
+                "electrons-only energy.")
+        .def_ro("heat_of_formation_kcal_mol",
+                &AM1Result::heat_of_formation_kcal_mol,
+                "Heat of formation [kcal/mol]: the energy released or "
+                "consumed in forming this molecule from its elements in "
+                "their standard states — the quantity AM1 was parameterized "
+                "against, built here from the total energy by the MOPAC "
+                "recipe (subtract the tabulated isolated-atom energies, add "
+                "the experimental atomic heats of formation).")
+        .def_ro("total_energy_ev", &AM1Result::total_energy_ev,
+                "Total energy [eV] — the number AM1 writes to "
+                "frame.meta['energy'].")
+        .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
+                "Per-atom partial charges [e] by Mulliken population "
+                "analysis — each electron's population is split among the "
+                "atomic orbitals it occupies and summed per atom, then "
+                "subtracted from the atom's valence-electron count. Always "
+                "double precision, unlike the frame's charge column.")
+        .def_ro("forces_ev_a", &AM1Result::forces_ev_a,
+                "Nuclear forces [eV/A], flat (fx0, fy0, fz0, fx1, ...) over "
+                "3 * n_atoms. Empty until a force evaluation ran on THIS "
+                "object: AM1.forces(frame), or single_point(frame, method) — "
+                "the Evaluate pass requests gradients, so it fills this too. "
+                "Energy-only run() clears this channel. Native borrowed "
+                "driver mounts retain results on the original method object.")
+        .def_ro("reference", &AM1Result::reference,
+                "Literature reference for the parameterization.");
+
+    // Both method aliases refer to the one canonical NDDOResult C++ type.
+    m.attr("RM1Result") = m.attr("AM1Result");
+    m.attr("MNDOResult") = m.attr("AM1Result");
+    m.attr("PM3Result") = m.attr("AM1Result");
+
+    bind_bcc<AM1BCCCharges>(m, "AM1BCCCharges");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
+#endif
 
     // ── single_point: one Evaluate pass over a borrowed molpy.Frame ──
     m.def(
@@ -310,6 +326,44 @@ void bind_semiempirical(nb::module_& m) {
         "Hartree / kcal-mol detail (serial path only — under the MPI "
         "launcher the solve runs on the worker ranks and only the Frame "
         "comes back).");
+
+    nb::class_<GFN0, cpu::Component>(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
+        "integer occupations. Pass the net charge in e. Evaluate in metal "
+        "units writes energy (eV) and replaces atom charges with Hamiltonian "
+        "EEQ charges (e) on every call.")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_rw("with_forces", &GFN0::with_forces,
+                "Include analytic forces (eV/Å). Default is False.")
+        .def("last_energy", &GFN0::last_energy, "Last total energy (eV).");
+
+    using cpu::semiempirical::IPEA;
+    nb::class_<IPEA, cpu::Component>(
+        m, "IPEA",
+        "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
+        "Set with_forces for analytic forces, compute_vip or compute_vea "
+        "for vertical ionization energy or electron affinity (eV).")
+        .def(nb::init<int, int>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1)
+        .def_ro("charge", &IPEA::charge)
+        .def_ro("multiplicity", &IPEA::multiplicity)
+        .def_rw("with_forces", &IPEA::with_forces)
+        .def_rw("compute_vip", &IPEA::compute_vip)
+        .def_rw("compute_vea", &IPEA::compute_vea)
+        .def_rw("scc_tol", &IPEA::scc_tol)
+        .def_rw("max_scc", &IPEA::max_scc)
+        .def_rw("mix_beta", &IPEA::mix_beta)
+        .def("last_energy", &IPEA::last_energy)
+        .def("last_vip", &IPEA::last_vip)
+        .def("last_vea", &IPEA::last_vea)
+        .def("last_scc_residual", &IPEA::last_scc_residual)
+        .def("last_scc_iterations", &IPEA::last_scc_iterations);
 
     nb::class_<DFTB0, cpu::Component>(m, "DFTB0",
                                       "Non-SCC mio-1-1 tight binding for "
@@ -515,7 +569,8 @@ void bind_semiempirical(nb::module_& m) {
             },
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress [eV/A^3].")
+            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+            "Multi-k shear components are tensor entries.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,

@@ -12,6 +12,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -93,9 +95,8 @@ cpu::md::mpi::GatheredFrame gather_frame(cpu::Frame& frame) {
 
 // ── gather_to_root ─────────────────────────────────────────────────────────
 
-TEST(Gather, GatherToRootCopiesOwnersOnSingleRank) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "single-rank guard";
+TEST(Gather, GatherToRootCopiesOwnersOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     auto frame = make_grid_frame(30.0, 3); // 27 atoms
     const auto g = gather_frame(frame);
@@ -113,9 +114,8 @@ TEST(Gather, GatherToRootCopiesOwnersOnSingleRank) {
     }
 }
 
-TEST(Gather, GatherToRootSortsByTagOnMultiRank) {
-    if (world_size() <= 1)
-        GTEST_SKIP() << "multi-rank test";
+TEST(Gather, GatherToRootSortsByTagOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     auto frame = make_grid_frame(30.0, 3); // 27 atoms
     const auto g = gather_frame(frame);
@@ -141,9 +141,8 @@ TEST(Gather, GatherToRootSortsByTagOnMultiRank) {
 }
 
 // An identity column the Frame does not carry is not gathered.
-TEST(Gather, GatherToRootSkipsAbsentIdentityColumn) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "single-rank guard";
+TEST(Gather, GatherToRootSkipsAbsentIdentityColumnOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     auto frame = make_grid_frame(30.0, 3);
     frame.block("atoms").erase(ATV::kAtom_atomic_number.key);
@@ -170,9 +169,8 @@ TEST(Gather, ToFrameRestoresExchangedColumnInTagOrder) {
 
 // The rebuilt Frame leaves an ungathered identity column out instead of
 // zero-filling it.
-TEST(Gather, ToFrameLeavesAbsentIdentityColumnOut) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "single-rank guard";
+TEST(Gather, ToFrameLeavesAbsentIdentityColumnOutOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     auto frame = make_grid_frame(30.0, 3);
     frame.block("atoms").erase(ATV::kAtom_atomic_number.key);

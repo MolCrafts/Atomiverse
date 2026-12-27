@@ -1,12 +1,12 @@
 /// @file cuda/scf/uhf_scf_cycle.cu
 /// @brief One-stage UHF helpers. The loop is cuda::scf::UHF.
 
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
+#include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "atomiverse/cuda/scf/internal/diis_mixer.cuh"
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_density.cuh"
@@ -137,9 +137,10 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
 
 UhfScfCycle::~UhfScfCycle() = default;
 
-void UhfScfCycle::build(void* stream, cuda::Frame& frame) {
+void UhfScfCycle::build(void* stream, cuda::Frame& frame,
+                        const double* positions_bohr) {
     SolverContext ctx{stream, frame, 0};
-    fock_->build(ctx, workspace_, beta_);
+    fock_->build(ctx, workspace_, beta_, positions_bohr);
     diis_alpha_->build(ctx, workspace_);
     {
         BetaGuard guard(workspace_, beta_);
@@ -167,15 +168,23 @@ void UhfScfCycle::begin(void* stream) {
     const size_t bytes =
         static_cast<size_t>(workspace_.n * workspace_.n) * sizeof(prec_t);
     if (workspace_.P)
-        ATV_CUDA_CHECK(cudaMemsetAsync(workspace_.P, 0, bytes, cu));
+        cudaMemsetAsync(workspace_.P, 0, bytes, cu);
     if (beta_.P)
-        ATV_CUDA_CHECK(cudaMemsetAsync(beta_.P, 0, bytes, cu));
+        cudaMemsetAsync(beta_.P, 0, bytes, cu);
     if (diis_alpha_)
         diis_alpha_->reset();
     if (diis_beta_)
         diis_beta_->reset();
     convergence_->reset(stream);
     guess_->seed(workspace_, beta_.P, cu);
+}
+
+void UhfScfCycle::promote(void* stream, int from, int to) {
+    diis_alpha_->reset();
+    diis_beta_->reset();
+    convergence_->reset(stream);
+    delta->promote(static_cast<cublasHandle_t>(density_->handle()), workspace_,
+                   beta_, from, to);
 }
 
 void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
@@ -185,37 +194,49 @@ void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    if (polishing_)
+    auto other = workspace_;
+    auto beta_view = beta_;
+    swap_beta(other, beta_view);
+    if (delta) {
+        delta->mix(*diis_alpha_, *diis_beta_, ctx, workspace_, other);
+    } else if (polishing_) {
         diis_alpha_->canonicalize(ctx, workspace_);
-    else
-        diis_alpha_->step(ctx, workspace_);
-    BetaGuard guard(workspace_, beta_);
-    if (polishing_)
-        diis_beta_->canonicalize(ctx, workspace_);
-    else
-        diis_beta_->step(ctx, workspace_);
+        diis_beta_->canonicalize(ctx, other);
+    } else {
+        // Both Focks contain J[P_alpha + P_beta]. Extrapolate the pair
+        // with one set of weights so they retain the same Coulomb field.
+        diis_alpha_->step(ctx, workspace_, diis_beta_.get(), &other);
+    }
 }
 
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    eigen_->step(ctx, workspace_);
+    auto solve = [&] {
+        if (delta)
+            delta->diagonalize(*eigen_, ctx, workspace_);
+        else
+            eigen_->step(ctx, workspace_);
+    };
+    solve();
     BetaGuard guard(workspace_, beta_);
-    eigen_->step(ctx, workspace_);
+    solve();
 }
 
 void UhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    density_->step(ctx, workspace_, beta_);
+    density_->step(ctx, workspace_, beta_, delta);
 }
 
 void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
     convergence_->step_hf(ctx, workspace_, diis_alpha_->error(),
                           diis_beta_->error(), beta_.P, beta_.P_old);
+    if (delta)
+        delta->check(ctx, workspace_, beta_);
 }
 
 bool UhfScfCycle::poll_converged(void* stream, int step) {
-    ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(stream)));
+    cudaStreamSynchronize(static_cast<cudaStream_t>(stream));
     const bool accepted =
         workspace_.h_converged_mapped && *workspace_.h_converged_mapped != 0;
     if (accepted && !polishing_) {

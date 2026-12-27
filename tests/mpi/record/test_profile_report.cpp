@@ -9,6 +9,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <stdexcept>
 #include <string>
 
@@ -70,10 +72,9 @@ TEST(ProfileReport, ReduceSkipsCommunicatorWithoutDomain) {
     EXPECT_EQ(reduced.ranks()->ranks, 1);
 }
 
-TEST(ProfileReport, ReduceThrowsOnSiteMismatch) {
+TEST(ProfileReport, ReduceThrowsOnSiteMismatchOnTwoRanks) {
     WorldContext world;
-    if (world.context.mpi_size < 2)
-        GTEST_SKIP() << "a site mismatch needs two ranks";
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     const Profile local =
         one_site(world.context.mpi_rank == 0 ? "lj_cut" : "coul_long", 1.0);
     EXPECT_THROW(cpu::reduce_profile(local, world.context), std::runtime_error);

@@ -17,7 +17,7 @@ function(atv_install_headers target)
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_MC)
-        list(APPEND excluded "^cpu/montecarlo/")
+        list(APPEND excluded "^(cpu|cuda)/montecarlo/")
     endif()
     if(NOT ATV_BUILD_MINIMIZER)
         list(APPEND excluded "^(cpu|cuda)/minimize/"
@@ -26,19 +26,23 @@ function(atv_install_headers target)
     if(NOT ATV_BUILD_VIB)
         list(APPEND excluded "^cpu/vibration/")
     endif()
+    if(NOT ATV_BUILD_FEM)
+        list(APPEND excluded "^cpu/finite_element/")
+    endif()
     if(NOT ATV_BUILD_PATH)
-        list(APPEND excluded "^(cpu|cuda)/(path|replica|bias)/")
+        list(APPEND excluded "^core/path/" "^(cpu|cuda)/(path|replica|bias)/")
     endif()
     if(NOT ATV_BUILD_HF AND NOT ATV_BUILD_PW)
         list(APPEND excluded "^electronic/xc_functional\\.h$")
     endif()
     if(NOT ATV_BUILD_HF)
         list(APPEND excluded "^(cpu|cuda)/scf/"
-            "^cpu/observe/(multipole|lowdin|esp_charges|mulliken|density)\\.h$"
+            "^cpu/observe/(multipole|lowdin|esp_charges|resp_charges|mulliken|density|hirshfeld)\\.h$"
+            "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
             "^cpu/multiscale/qmmm_electrostatic\\.h$"
             "^cpu/electronic/cpmd\\.h$"
-            "^cuda/observe/mulliken\\.cuh$")
+            "^cuda/observe/(mulliken|lowdin|esp_charges|hirshfeld)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_PW)
         list(APPEND excluded "^(cpu|cuda)/planewave/" "^electronic/norm_conserving_potential\\.h$")
@@ -66,11 +70,14 @@ function(atv_install_headers target)
         list(APPEND excluded "^(cpu|cuda)/evaluate/")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL)
-        list(APPEND excluded "^(cpu/|cuda/)?semiempirical/"
+        list(APPEND excluded "^(cpu/|cuda/|core/)?semiempirical/"
             "^cpu/multiscale/qmmm_(mechanical|oniom)\\.h$")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL OR NOT ATV_BUILD_HF)
         list(APPEND excluded "^cpu/multiscale/qmmm_polarizable\\.h$")
+    endif()
+    if(NOT ATV_BUILD_FEM OR NOT ATV_BUILD_MD)
+        list(APPEND excluded "^cpu/multiscale/(continuum_tie|elastic_solid|molpy_exchange)\\.h$")
     endif()
     if(NOT ATV_BUILD_ANALYSIS)
         list(APPEND excluded
@@ -85,7 +92,7 @@ function(atv_install_headers target)
             "^cpu/minimize/(trajectory_writer|final_geometry)\\.h$")
     endif()
     if(NOT ATV_BUILD_MOLPY)
-        list(APPEND excluded "^(cpu|cuda)/frame/molpy_exchange\\.(h|cuh)$"
+        list(APPEND excluded "^(cpu|cuda)/(frame|finite_element|multiscale)/molpy_exchange\\.(h|cuh)$"
             "^cpu/task/" "^cpu/multiscale/internal/classical_nonbonded\\.h$"
             "^cpu/potentials/(eam|eam_potential|sw)\\.h$" "^molpy\\.hpp$")
     endif()
@@ -97,6 +104,7 @@ function(atv_install_headers target)
         "^cuda/(component/(component|context)\\.cuh|device/timer\\.h|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
         "^cpu/montecarlo/transaction\\.h$"
         "^cpu/neighbor/pair_list\\.h$"
+        "^cpu/potentials/force_scratch\\.h$"
         "^cpu/potentials/lj_type_coeff\\.h$")
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")

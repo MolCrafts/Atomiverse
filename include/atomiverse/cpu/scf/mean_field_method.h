@@ -80,7 +80,11 @@ namespace scf {
 
 namespace internal {
 class Pcm; // continuum solvent private workspace (pcm.h)
-}
+
+// Pack occupied MOs in determinant order for MOM references and spin analysis.
+RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
+                                   SlaterDeterminant::Spin spin);
+} // namespace internal
 
 // Post-HF, solvent, and response are friends so they can read the converged
 // reference. They are not methods of this class (PySCF: MP2(mf),
@@ -93,6 +97,7 @@ template <typename Method>
 class MP4;
 template <typename Method>
 class FCI;
+class SelectedCI;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -203,12 +208,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class ATV::cpu::electronic::XlBomdMethod;
     template <typename Method>
     friend class MP2;
+    friend class RKS;
     template <typename Method>
     friend class MP3;
     template <typename Method>
     friend class MP4;
     template <typename Method>
     friend class FCI;
+    friend class SelectedCI;
     template <typename Method>
     friend class CASCI;
     template <typename Method>
@@ -223,6 +230,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class WithSolvent;
     template <typename Method>
     friend class Hessian;
+    friend class TkatchenkoScheffler;
     template <typename Method>
     friend class Polarizability;
     template <typename Method>
@@ -426,7 +434,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        each spin channel into the private reference buffers used by
     ///        the density stage. No-op side effect on the determinant.
     /// @param det Seed wavefunction; occupations select the columns.
-    /// @throws std::invalid_argument on empty occupation or dimension
+    /// @throws std::invalid_argument on empty alpha occupation or dimension
     ///         mismatch with a subsequent `run` basis.
     void set_mom_reference(const SlaterDeterminant& det);
 
@@ -643,6 +651,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void run(const Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
+    /// RHF with Cartesian g shells caps the DIIS residual tolerance at
+    /// 1e-11 for forces, preserving tighter user settings.
     /// @param frame  Geometry; forces written to fx/fy/fz and energy to meta.
     /// @param guess  Optional density-matrix guess for the SCF (needed for
     ///               multi-minima / continuous FD paths such as ROHF Hessian).
@@ -742,8 +752,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Materialize working-basis ERIs only for a post-HF consumer.
     void materialize_eri_();
-    /// Borrow the current molecular RHF Coulomb cache after convergence.
+    /// Borrow the current molecular RHF or UHF Coulomb cache after convergence.
     [[nodiscard]] const internal::ExactJK* post_hf_coulomb_cache_() const;
+    [[nodiscard]] const RealMatrix& post_hf_fitted_pairs_() const;
 
     /// @brief Non-owning view of this method's private integral **members**
     ///        (shells, S, c2s, dense ERI when materialized) for derived
@@ -834,6 +845,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    friend class UHF; // Scope temporary reference columns to delta_scf.
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when
     /// `mom == Off`. Updated in-place by DensityStage under MomStyle::MOM.
     RealMatrix mom_ref_C_alpha_;

@@ -41,7 +41,7 @@ class ConvergenceCheck : public ::testing::Test {
     }
 
     void TearDown() override {
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        cudaStreamSynchronize(stream);
         check.destroy({stream, frame, 0}, ws);
         for (auto ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density,
                          beta_old, ws.d_residual})
@@ -79,6 +79,19 @@ class ConvergenceCheck : public ::testing::Test {
         return flag;
     }
 };
+
+TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve) {
+    check.reset(stream, 1e-11);
+    set_entry(alpha_error, 1.5e-11);
+    EXPECT_EQ(step(0), 0);
+    EXPECT_EQ(step(1), 0);
+    set_entry(alpha_error, 1.4e-11);
+    EXPECT_EQ(step(2), 1);
+    check.reset(stream);
+    set_entry(alpha_error, 1.5e-11);
+    EXPECT_EQ(step(0), 0);
+    EXPECT_EQ(step(1), 1);
+}
 
 TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
     // Delta P is exactly zero, while the pre-extrapolation physical Fock

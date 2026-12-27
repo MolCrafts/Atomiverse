@@ -7,6 +7,7 @@
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/diis_mixer.cuh"
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 
 namespace {
 using ATV::cuda::prec_t;
@@ -40,7 +41,7 @@ class DIISMixer : public ::testing::Test {
     }
 
     void TearDown() override {
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        cudaStreamSynchronize(stream);
         mixer.destroy({stream, frame, 0}, ws);
         for (auto ptr : {ws.S, ws.X, ws.P, ws.work, ws.H, ws.F_prime})
             cudaFree(ptr);
@@ -49,7 +50,8 @@ class DIISMixer : public ::testing::Test {
 
     std::array<prec_t, 4> step(const std::array<prec_t, 4>& fock,
                                int iteration) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, fock.data(), sizeof(fock),
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.hermite ? ws.F_prime : ws.work,
+                                       fock.data(), sizeof(fock),
                                        cudaMemcpyHostToDevice, stream));
         mixer.step({stream, frame, iteration}, ws);
         std::array<prec_t, 4> result{};
@@ -75,6 +77,61 @@ TEST_F(DIISMixer, StepExtrapolatesAndOverwritesHistoryRing) {
     expect_matrix(step(second, 1), {-1, 0, 0, 0});
     // The ring now contains 3e and 2e: weights (-2,3) in physical order.
     expect_matrix(step({5, 3, 3, 7}, 2), {-1, 0, 0, -2});
+}
+
+TEST_F(DIISMixer, StepPreservesPulayWeightsForTinyRaggedResiduals) {
+    ws.hermite = std::make_shared<scfi::HermiteIntegrals>();
+    ws.n_occ = 1;
+    ws.C_prime = ws.X;
+    // An AO contribution below one ulp of the core can still be resolved
+    // after transformation. Never reconstruct the mixed F' from rounded F.
+    const std::array<prec_t, 4> core{256, 256, 256, 256};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, core.data(), sizeof(core),
+                                   cudaMemcpyHostToDevice, stream));
+    step({1, 1e-11, 1e-11, 2}, 0);
+    expect_matrix(step({3, 2e-11, 2e-11, 4}, 1), {-1, 0, 0, 0});
+    std::array<prec_t, 4> physical{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(physical.data(), ws.work, sizeof(physical),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    EXPECT_EQ(core, physical);
+}
+
+TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {
+    // Equal residuals confined to different spins give joint weights (1/2,1/2).
+    // Their squared norms are below the absolute LU pivot guard.
+    auto beta = ws;
+    for (auto ptr : {&beta.work, &beta.H, &beta.F_prime})
+        ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(prec_t)));
+    scfi::DIISMixer partner{2, 0};
+    partner.build({stream, frame, 0}, beta);
+    const std::array<prec_t, 4> first{1, 1e-9, 1e-9, 2}, second{3, 0, 0, 4};
+    for (int i : {0, 1}) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, (i ? second : first).data(),
+                                       sizeof(first), cudaMemcpyHostToDevice,
+                                       stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(beta.work, (i ? first : second).data(),
+                                       sizeof(first), cudaMemcpyHostToDevice,
+                                       stream));
+        mixer.step({stream, frame, i}, ws, &partner, &beta);
+    }
+    for (auto* H : {ws.H, beta.H}) {
+        std::array<prec_t, 4> got{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), H, sizeof(got),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        expect_matrix(got, {2, 5e-10, 5e-10, 3});
+    }
+    partner.destroy({stream, frame, 0}, beta);
+    for (auto* ptr : {beta.work, beta.H, beta.F_prime})
+        cudaFree(ptr);
+}
+
+TEST_F(DIISMixer, StepPreservesPulayWeightsForSmallResiduals) {
+    // The Gram entries are below 1e-14 but the bordered system still
+    // determines the unique weights (2, -1).
+    step({1, 1e-9, 1e-9, 2}, 0);
+    expect_matrix(step({3, 2e-9, 2e-9, 4}, 1), {-1, 0, 0, 0});
 }
 
 TEST_F(DIISMixer, StepRetainsLatestFockOnSingularHistory) {

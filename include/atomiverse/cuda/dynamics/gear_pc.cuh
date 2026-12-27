@@ -2,14 +2,17 @@
 /// @brief Fifth-order Gear predictor–corrector with the Gaussian and
 ///        configurational thermostats — the CUDA twin of
 ///        `cpu/dynamics/gear_pc.h` (Petravic & Delhommelle, J. Chem. Phys.
-///        118, 7477 (2003)).
+///        118, 7477 (2003); configurational thermostat of Braga & Travis,
+///        J. Chem. Phys. 123, 134101 (2005)).
 ///
 /// The equations of motion are integrated as the first-order system
 /// \f[
-///   \dot r_i = v_i + \frac{\xi}{T_0}\frac{\partial T_{C1}}{\partial r_i},
+///   \dot r_i = v_i + \xi F^U_i,
 ///   \qquad \dot v_i = \frac{F_i}{m_i} - \alpha\,w_i, \qquad
-///   \dot\xi = -Q\,\frac{T_{C1}-T_0}{T_0}
+///   \dot\xi = \frac{1}{Q}\Bigl(\sum_i |F^U_i|^2
+///               - k_B T_0 \sum_i \nabla_i^2 U\Bigr)
 /// \f]
+/// (\(F^U\) the interaction force, external drives removed)
 /// with the six-value Nordsieck history of `core/gear_pc.h` per variable,
 /// kept on the device. \(\alpha\) is the Gauss multiplier that holds
 /// \(\sum_i m_i w_i^2\) of the peculiar velocities \(w\) fixed (kinetic,
@@ -20,10 +23,9 @@
 /// Every step launch only enqueues kernels: the multiplier, the projection
 /// scale and \(\xi\) are device scalars (iron law 10). The Nordsieck start
 /// runs at the backend's initial force evaluation, so a run on unchanged
-/// inputs continues the history and \(\xi\) of the run before it (the
-/// backend's continued-run rule; the CPU twin restarts at every run) and an
-/// input edit restarts them. The diagnostics are read back when the run
-/// returns.
+/// inputs continues the history and \(\xi\) of the previous run on both
+/// backends. An input edit restarts them. Diagnostics are read back when
+/// the run returns.
 #pragma once
 
 #include <cstdint>
@@ -56,9 +58,9 @@ class GearPC : public cuda::Integrator,
     /// @param dt Time step (> 0).
     /// @param thermostat Constrained temperature definition and target.
     GearPC(double dt, cpu::md::GaussThermostat thermostat);
-    /// @brief Configurational (Braga–Travis / Petravic) thermostat.
+    /// @brief Configurational (Braga–Travis) thermostat.
     /// @param dt Time step (> 0).
-    /// @param thermostat Target temperature and feedback constant.
+    /// @param thermostat Target temperature and thermostat mass.
     GearPC(double dt, cpu::md::ConfigurationalThermostat thermostat);
     ~GearPC() override;
     GearPC(GearPC&&) noexcept;
@@ -92,7 +94,7 @@ class GearPC : public cuda::Integrator,
     /// @brief Start the Nordsieck history from the frame's state and the
     ///        initial forces (first run, or after an input edit).
     /// @throws std::runtime_error when the constrained kinetic energy is
-    ///         zero or the Laplacian of the potential is not positive.
+    ///         zero for a Gaussian thermostat.
     void initialize_forces(const LaunchContext& ctx) override;
     /// @brief Read the diagnostics back; reports a thermostat fault.
     void on_retrieve(const BuildContext& ctx) override;
@@ -104,7 +106,8 @@ class GearPC : public cuda::Integrator,
     double constraint_drift() const { return drift_; }
     /// @brief Gauss multiplier \(\alpha\) of the last step [1/time].
     double gauss_multiplier() const { return alpha_; }
-    /// @brief Configurational thermostat variable \(\xi\).
+    /// @brief Configurational thermostat variable \(\xi\)
+    ///        [length²/(energy·time)].
     double xi() const { return xi_; }
     /// @brief \(T_{C1}\) of the last corrector evaluation [K].
     double configurational_temperature() const { return t_c1_; }
@@ -113,7 +116,7 @@ class GearPC : public cuda::Integrator,
     void start_(const LaunchContext& ctx);
     void measure_(const LaunchContext& ctx, bool with_force, bool projection);
     void project_(const LaunchContext& ctx);
-    void throw_on_fault_(int status, double laplacian) const;
+    void throw_on_fault_(int status) const;
 
     double dt_;
     std::optional<cpu::md::GaussThermostat> gauss_;

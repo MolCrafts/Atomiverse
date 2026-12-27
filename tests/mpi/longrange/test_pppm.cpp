@@ -41,6 +41,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -234,20 +236,15 @@ int world_rank() {
     return r;
 }
 
-/// @brief Skip unless this launch has `want` ranks and multi-rank FFT is built.
-/// @return true when the caller should keep running.
-bool arm_case_enabled(int want) { return world_size() == want; }
-
 } // namespace
 
 // ── brick PPPM vs Madelung ─────────────────────────────────────────────────
 
-TEST(KSpacePPPM, ComputeMatchesMadelungWithZeroForcesOnBrickRanks) {
+TEST(KSpacePPPM, ComputeMatchesMadelungWithZeroForcesOnOneOrTwoRanks) {
     int world_size = 0, rank = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    if (world_size != 1 && world_size != 2)
-        GTEST_SKIP() << "1- or 2-rank specific; got world_size=" << world_size;
+    ASSERT_TRUE(atv_test::world_size_is({1, 2}));
 
     auto frame = nacl::make_nacl();
     cpu::md::MD sim;
@@ -291,9 +288,8 @@ TEST(KSpacePPPM, ComputeMatchesMadelungWithZeroForcesOnBrickRanks) {
 
 // ── mesh-arm selection ─────────────────────────────────────────────────────
 
-TEST(KSpacePPPM, ComputeSelectsReplicatedArmOnSingleRank) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "1-rank specific; got world_size=" << world_size();
+TEST(KSpacePPPM, ComputeSelectsReplicatedArmOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     const ArmRun run = run_arm(/*fft_ranks=*/0);
     EXPECT_EQ(run.arm, cpu::PppmMeshArm::Replicated)
@@ -307,9 +303,8 @@ TEST(KSpacePPPM, ComputeSelectsReplicatedArmOnSingleRank) {
         << "the resolved FFT group was never published after compute()";
 }
 
-TEST(KSpacePPPM, ComputeWithExplicitFftRanksOneIsBitwiseIdenticalOnSingleRank) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "1-rank specific; got world_size=" << world_size();
+TEST(KSpacePPPM, ComputeWithExplicitFftRanksOneIsBitwiseIdenticalOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     const ArmRun derived = run_arm(/*fft_ranks=*/0);
     const ArmRun pinned = run_arm(/*fft_ranks=*/1);
@@ -324,10 +319,8 @@ TEST(KSpacePPPM, ComputeWithExplicitFftRanksOneIsBitwiseIdenticalOnSingleRank) {
 
 // The default group is every rank: at world 2 and 4 it must alias the world
 // (BrickWorld with `world` pencil ranks), not split it.
-TEST(KSpacePPPM, ComputeDefaultsToBrickWorldArmOnMultiRank) {
-    if (!arm_case_enabled(2) && !arm_case_enabled(4))
-        GTEST_SKIP() << "2- or 4-rank specific; got world_size="
-                     << world_size();
+TEST(KSpacePPPM, ComputeDefaultsToBrickWorldArmOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     ASSERT_EQ(resolved_k0(), kExpectedK0)
         << "geometry premise broken: L/spacing must resolve to K0=6";
 
@@ -338,9 +331,8 @@ TEST(KSpacePPPM, ComputeDefaultsToBrickWorldArmOnMultiRank) {
         << "the default group is every rank, got " << arm_label(run.arm);
 }
 
-TEST(KSpacePPPM, ComputeSelectsBrickSubgroupArmWithFewerFftRanks) {
-    if (!arm_case_enabled(4))
-        GTEST_SKIP() << "4-rank specific; got world_size=" << world_size();
+TEST(KSpacePPPM, ComputeSelectsBrickSubgroupArmWithFewerFftRanksOnFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({4}));
 
     const ArmRun run = run_arm(/*fft_ranks=*/3);
     EXPECT_EQ(run.fft_ranks, 3);
@@ -354,10 +346,8 @@ TEST(KSpacePPPM, ComputeSelectsBrickSubgroupArmWithFewerFftRanks) {
 // Every rank — at world 4 including the one without pencils (fft_ranks 3) —
 // must see the same reduced energy. Reduce before any EXPECT so a one-rank
 // failure cannot strand the others in a collective.
-TEST(KSpacePPPM, ComputeLeavesSameReducedEnergyOnEveryRank) {
-    if (!arm_case_enabled(2) && !arm_case_enabled(4))
-        GTEST_SKIP() << "2- or 4-rank specific; got world_size="
-                     << world_size();
+TEST(KSpacePPPM, ComputeLeavesSameReducedEnergyEverywhereOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
 
     const bool subgroup = world_size() == 4;
     const ArmRun run = run_arm(/*fft_ranks=*/subgroup ? 3 : 0);
@@ -373,9 +363,8 @@ TEST(KSpacePPPM, ComputeLeavesSameReducedEnergyOnEveryRank) {
            "or non-member rank left out?)";
 }
 
-TEST(KSpacePPPM, ComputeSubgroupArmEnergyMatchesWorldArm) {
-    if (!arm_case_enabled(4))
-        GTEST_SKIP() << "4-rank specific; got world_size=" << world_size();
+TEST(KSpacePPPM, ComputeSubgroupArmEnergyMatchesWorldArmOnFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({4}));
 
     const ArmRun subgroup = run_arm(/*fft_ranks=*/3);
     // Energy is a functional of the Hamiltonian, so only the summation
@@ -395,9 +384,8 @@ TEST(KSpacePPPM, ComputeSubgroupArmEnergyMatchesWorldArm) {
         << "pinned fft_ranks=4 is not the world arm: " << arm_label(world.arm);
 }
 
-TEST(KSpacePPPM, ComputeSubgroupArmForcesMatchWorldArm) {
-    if (!arm_case_enabled(4))
-        GTEST_SKIP() << "4-rank specific; got world_size=" << world_size();
+TEST(KSpacePPPM, ComputeSubgroupArmForcesMatchWorldArmOnFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({4}));
 
     const ArmRun subgroup = run_arm(/*fft_ranks=*/3);
     const ArmRun world = run_arm(/*fft_ranks=*/4);
@@ -439,11 +427,9 @@ TEST(KSpacePPPM, ComputeSubgroupArmForcesMatchWorldArm) {
 
 // ── brick arms against the replicated arm, odd and even orders ─────────────
 
-TEST(KSpacePPPM, ComputeBrickArmsMatchReplicatedForOddAndEvenOrders) {
-    if (!arm_case_enabled(2) && !arm_case_enabled(4))
-        GTEST_SKIP() << "2- or 4-rank specific; got "
-                        "world_size="
-                     << world_size();
+TEST(KSpacePPPM,
+     ComputeBrickArmsMatchReplicatedForOddAndEvenOrdersOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     struct AllreduceEnv {
         bool present = std::getenv("ATV_PPPM_ALLREDUCE") != nullptr;
         std::string value = present ? std::getenv("ATV_PPPM_ALLREDUCE") : "";
@@ -560,11 +546,9 @@ int cut_axis() {
 
 } // namespace
 
-TEST(KSpacePPPM, ComputeUsesSkinGhostsForAtomDriftingPastItsCut) {
-    if (!arm_case_enabled(2) && !arm_case_enabled(4))
-        GTEST_SKIP() << "2- or 4-rank specific; got "
-                        "world_size="
-                     << world_size();
+TEST(KSpacePPPM,
+     ComputeUsesSkinGhostsForAtomDriftingPastItsCutOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     const int axis = cut_axis();
     ASSERT_GE(axis, 0) << "no cut axis in a multi-rank decomposition";
     // The first cut of 2 or 4 ranks sits at kBoxL/2 on that axis.
@@ -619,11 +603,8 @@ TEST(KSpacePPPM, ComputeUsesSkinGhostsForAtomDriftingPastItsCut) {
     }
 }
 
-TEST(KSpacePPPM, ComputeThrowsOnEveryRankForOutOfRangeAtom) {
-    if (!arm_case_enabled(2) && !arm_case_enabled(4))
-        GTEST_SKIP() << "2- or 4-rank specific; got "
-                        "world_size="
-                     << world_size();
+TEST(KSpacePPPM, ComputeThrowsEverywhereForOutOfRangeAtomOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     const int axis = cut_axis();
     ASSERT_GE(axis, 0) << "no cut axis in a multi-rank decomposition";
     // A 0.2 Å skin gives 0.1 Å of ghost cells beyond the cut, and the

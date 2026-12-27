@@ -55,14 +55,15 @@ class HRemd {
     int steps_per_exchange = 10;
     /// @brief Master seed.
     std::uint64_t seed = 1;
-    /// @brief CSVR coupling time [fs] for the per-replica thermostat.
+    /// @brief CSVR coupling time [style time] for the per-replica thermostat.
     ///        Must be > 0; the canonical ensemble every replica has to sample
     ///        for the exchange rule to mean anything depends on it.
     double thermostat_tau = 100.0;
 
+    /// @brief Construct a fixed-temperature ladder.
     /// @param lambdas Distinct λ values, size ≥ 2.
     /// @param temperature Fixed T [K] (> 0).
-    /// @param dt Nested MD timestep [fs].
+    /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
     explicit HRemd(std::vector<double> lambdas, double temperature = 300.0,
@@ -71,23 +72,36 @@ class HRemd {
 
     /// @brief Program builder: register forces for one λ (e.g. PairLJSoft).
     using ProgramBuilder = void (*)(cpu::md::MD& md, double lambda, void* user);
+    /// @brief Install the per-slot program before the first run.
+    /// @param builder Registers the Hamiltonian for the supplied λ.
+    /// @param user Borrowed callback data.
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
-    /// @brief Optional energy evaluator for dual U(λ) on a foreign frame.
+    /// @brief Required potential U(λ) on any replica in run energy units.
     using EnergyFn = double (*)(const cpu::Frame& frame, double lambda,
                                 void* user);
+    /// @brief Supply the same Hamiltonian as the program builder.
+    /// @param fn Evaluator for both local and exchanged coordinates.
+    /// @param user Borrowed callback data, valid throughout all runs.
     void set_energy_fn(EnergyFn fn, void* user = nullptr);
 
+    /// @brief Propagate replicas and attempt alternating adjacent exchanges.
+    /// @param frame Initial state with finite positive masses for every atom.
+    /// Continuation requires the same atom count and tags in any order.
+    /// Incompatible output is rejected before any replica advances.
+    /// Receives slot-zero coordinates in caller tag
+    /// order and their potential under lambdas[0] in kEnergy (run units).
+    /// @param n_exchanges Number of rounds, starting on even edges.
     void run(cpu::Frame& frame, int n_exchanges);
 
+    /// @return Cumulative number of attempted pair exchanges.
     int exchange_attempts() const { return attempts_; }
+    /// @return Cumulative number of accepted pair exchanges.
     int exchange_accepts() const { return accepts_; }
 
   private:
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
-    void exchange_round_(bool even_edges);
-    double energy_at_(const cpu::Frame& frame, double lambda);
 
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;

@@ -63,6 +63,7 @@ struct GraphKey {
     double s_excl = 1.0;
     std::uint64_t hooks = 0;
     unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
+    const int* enabled = nullptr;
     bool operator==(const GraphKey&) const = default;
 };
 
@@ -188,8 +189,10 @@ void NeighborList::build(const BuildContext& ctx) {
                              + (4.0 / 3.0) * kPi * rs * rs * rs;
         const double per_cluster =
             std::max(128.0, swept * density / double(kClusterSize));
-        cluster_cap_ll = std::max(
-            cluster_cap_ll, static_cast<long long>(double(nc) * per_cluster));
+        cluster_cap_ll = std::max(cluster_cap_ll,
+                                  static_cast<long long>(std::min(
+                                      double(std::numeric_limits<int>::max()),
+                                      std::ceil(double(nc) * per_cluster))));
     }
     cluster_cap_ll =
         std::min(cluster_cap_ll,
@@ -289,6 +292,8 @@ void NeighborList::build(const BuildContext& ctx) {
 
     // Publish OpenMM cluster CSR (force source of truth). Contents filled on
     // first rebuild in launch(); addresses stable for the run.
+    pairs_.cutoff = cutoff_;
+    pairs_.skin = skin_;
     pairs_.cl_row_ptr = s.buf.row_ptr.data();
     pairs_.cl_col_idx = s.buf.col_idx.data();
     pairs_.cl_orig_index = s.buf.original_index.data();
@@ -301,17 +306,21 @@ void NeighborList::build(const BuildContext& ctx) {
     pairs_.cluster_pair_capacity = s.pair_capacity;
     pairs_.rebuilt = &s.control.data()->rebuilt;
     pairs_.generation = &s.control.data()->generation;
+    hooks_.recover = [this](long long required) {
+        return grow_reserve(required);
+    };
     pairs_.hooks = &hooks_;
     ++s.epoch;
 
     // Publish the pair list to the execution context for downstream pair
     // mirroring cpu::md::NeighborList.
     ctx.runtime.md.pair_list = &pairs_;
+    ctx.runtime.md.neighbor_cutoff = cutoff_;
     ctx.runtime.md.exclusions_baked = false;
 }
 
 // ============================================================================
-// set_active_count() — reuse build()-time buffers for a different atom count
+// invalidate_inputs() — reuse build()-time buffers for a different atom count
 // ============================================================================
 //
 // A geometry or cell input change resets the active atom/cluster count (<= the
@@ -320,19 +329,15 @@ void NeighborList::build(const BuildContext& ctx) {
 // reservation here; `Frame::row_counts` bounds every rebuild instead.)
 void NeighborList::invalidate_inputs(InputChange changes,
                                      const BuildContext& ctx) {
-    if (has_input_change(changes, InputChange::Geometry)
-        || has_input_change(changes, InputChange::Cell))
-        set_active_count(ctx.frame.n_atoms());
-}
-
-void NeighborList::set_active_count(int n_active) {
+    if (!has_input_change(changes, InputChange::Geometry)
+        && !has_input_change(changes, InputChange::Cell))
+        return;
     auto& s = *state_;
-    if (n_active < 0)
-        n_active = 0;
+    const int n_active = ctx.frame.n_atoms();
     if (n_active > s.max_atoms)
-        throw std::runtime_error(
-            "NeighborList::set_active_count: " + std::to_string(n_active)
-            + " exceeds build capacity " + std::to_string(s.max_atoms));
+        throw std::runtime_error("NeighborList: " + std::to_string(n_active)
+                                 + " atoms exceed the build capacity "
+                                 + std::to_string(s.max_atoms));
     s.num_atoms = n_active;
     s.num_clusters = (n_active + kClusterSize - 1) / kClusterSize;
     s.first_launch = true; // the atom SET changed — skin-gate cannot be trusted
@@ -368,8 +373,10 @@ const int* live_rows(const Frame& frame) {
 }
 
 // The slot-ordered live state the gate reads and publishes.
-ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff) {
+ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff,
+                           const int* enabled = nullptr) {
     ClusterSlots slots;
+    slots.enabled = enabled;
     slots.orig_index = b.original_index.data();
     slots.num_slots = nc * kClusterSize;
     slots.ref_x = b.ref_x.data();
@@ -485,7 +492,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     auto& frame = ctx.frame;
 
     // Re-publish the pair list (address is stable across the run). num_clusters
-    // can change between intervals via set_active_count(), so republish it too
+    // can change between runs via invalidate_inputs(), so republish it too
     // (the force kernel sizes its grid from pairs_.num_clusters).
     ctx.runtime.md.pair_list = &pairs_;
     const int n = s.num_atoms;
@@ -506,7 +513,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     }
 
     // Multi-GPU owns the cadence: rebuilds are issued explicitly; a launch
-    // only republishes (a set_active_count without an issued rebuild still
+    // only republishes (an input change without an issued rebuild still
     // rebuilds once, on that loop's host path).
     if (rebuild_on_request_) {
         if (s.first_launch) {
@@ -539,10 +546,10 @@ void NeighborList::launch(const LaunchContext& ctx) {
     if (s.first_launch)
         ATV_CUDA_CHECK(
             cudaMemsetAsync(&s.control.data()->force, 1, sizeof(int), stream));
-    launch_hip_skin_gate(cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                         frame.atoms.y, frame.atoms.z, skin_,
-                         ctx.runtime.host_box, s.reference_box.data(),
-                         s.control.data(), stream);
+    launch_hip_skin_gate(
+        cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+        frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
+        ctx.runtime.host_box, s.reference_box.data(), s.control.data(), stream);
     const int* rebuild_gate = &s.control.data()->rebuilt;
     enqueue_hierarchy(args, ctx, stream, rebuild_gate);
     s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
@@ -557,15 +564,16 @@ void NeighborList::launch(const LaunchContext& ctx) {
     // device time on GH200). The forced first rebuild never gets here
     // (graph_capturable() is false until it ran).
     if (graph_capture::active(stream)) {
-        graph_capture::splice_if(
-            stream, s.capture_stream,
+        graph_capture::splice_conditional(
+            stream, s.capture_stream, cudaGraphCondTypeIf,
             [&](cudaGraphConditionalHandle handle) {
                 launch_skin_gate<force_t>(
-                    cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                    frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
-                    s.reference_box.data(), s.control.data(), handle, stream);
+                    cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+                    frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
+                    ctx.runtime.host_box, s.reference_box.data(),
+                    s.control.data(), handle, stream);
             },
-            [&](cudaStream_t body) {
+            [&](cudaStream_t body, cudaGraphConditionalHandle) {
                 enqueue_hierarchy(args, ctx, body);
                 s.exclusions_baked = enqueue_csr(args, ctx, body);
                 run_hooks(hooks_, body);
@@ -588,7 +596,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
                        ctx.runtime.md.excl_partners,
                        ctx.runtime.md.s_excl,
                        hooks_.version,
-                       rebuilds};
+                       rebuilds,
+                       ctx.runtime.opt.enabled};
     if (!s.step_graph.ready() || !(s.key == key)) {
         s.release_graph();
         const auto cs = s.capture_stream;
@@ -609,8 +618,9 @@ void NeighborList::launch(const LaunchContext& ctx) {
                             "capture gate");
                 try {
                     launch_skin_gate<force_t>(
-                        cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                        frame.atoms.y, frame.atoms.z, skin_,
+                        cluster_slots(s.buf, nc, cutoff_,
+                                      ctx.runtime.opt.enabled),
+                        frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
                         ctx.runtime.host_box, s.reference_box.data(),
                         s.control.data(), handle, cs);
                 } catch (...) {
@@ -718,8 +728,10 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx) {
 // ============================================================================
 
 void NeighborList::destroy(const DestroyContext& ctx) {
+    hooks_.recover = {};
     pairs_ = {};
     ctx.runtime.md.pair_list = nullptr;
+    ctx.runtime.md.neighbor_cutoff = 0;
     ctx.runtime.md.exclusions_baked = false;
     // Graph, capture stream, pinned scratch and DeviceVectors are released by
     // the State destructor.
@@ -755,15 +767,14 @@ bool NeighborList::grow_reserve(long long required) {
     const long long max_clusters =
         (static_cast<long long>(s.max_atoms) + kClusterSize - 1) / kClusterSize;
     const long long dense_limit = max_clusters * max_clusters;
+    if (required <= s.pair_capacity || required > dense_limit
+        || required > std::numeric_limits<int>::max())
+        throw std::overflow_error("NeighborList: invalid required CSR size");
     // A quarter of headroom so a slowly growing list does not fault again a
     // few rebuilds later; never beyond the full list.
     const long long grown = std::min(
         {dense_limit, static_cast<long long>(std::numeric_limits<int>::max()),
          required + required / 4 + 1});
-    if (grown < required)
-        throw std::overflow_error(
-            "NeighborList: " + std::to_string(required)
-            + " cluster-pair entries exceed int CSR indexing");
     grown_capacity_ = std::max(grown_capacity_, grown);
     s.pair_capacity = static_cast<int>(grown);
     s.buf.resize_pairs(s.pair_capacity);

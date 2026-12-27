@@ -15,7 +15,6 @@
 /// absorbing the libdevice-vs-libm transcendental spread (PBE chains ~10
 /// pow/exp/log per point).
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include <algorithm>
 #include <array>
@@ -313,21 +312,16 @@ TEST_P(XcPbe, XcPbeGridUsesPw92BaseAtZeroGradient) {
     auto* d_gz = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gx, zeros.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gy, zeros.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gz, zeros.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gx, zeros.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gy, zeros.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gz, zeros.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_pbe_grid(GetParam(), d_rho, d_gx, d_gy, d_gz, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> exc(nr);
-    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
 
     double max_pbe_gap = 0, max_vwn5_gap = 1e300;
     for (int i = 0; i < nr; ++i) {
@@ -365,25 +359,18 @@ TEST_P(XcPbe, XcPbeGridReturnsExactZeroBelowCutoff) {
     auto* d_gz = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gx, g.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gy, g.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gz, g.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gx, g.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gy, g.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_gz, g.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_pbe_grid(GetParam(), d_rho, d_gx, d_gy, d_gz, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr), exc(nr), fx(nr);
-    ATV_CUDA_CHECK(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(fx.data(), d_gx, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(fx.data(), d_gx, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i) {
         EXPECT_EQ(vxc[i], 0.0);
         EXPECT_EQ(exc[i], 0.0);

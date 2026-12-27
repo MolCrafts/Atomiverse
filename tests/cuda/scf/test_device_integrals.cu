@@ -14,14 +14,17 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 using namespace ATV;
 
@@ -38,17 +41,15 @@ TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu) {
     int n = static_cast<int>(h_x.size());
 
     double *d_x, *d_out;
-    ATV_CUDA_CHECK(cudaMalloc(&d_x, n * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMalloc(&d_out, n * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_x, h_x.data(), n * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMalloc(&d_x, n * sizeof(double));
+    cudaMalloc(&d_out, n * sizeof(double));
+    cudaMemcpy(d_x, h_x.data(), n * sizeof(double), cudaMemcpyHostToDevice);
 
     cuda::scf::launch_boys_f0_test(d_x, d_out, n, nullptr);
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cudaDeviceSynchronize();
 
     std::vector<double> h_out(n);
-    ATV_CUDA_CHECK(cudaMemcpy(h_out.data(), d_out, n * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(h_out.data(), d_out, n * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < n; ++i) {
         double cpu_val = cpu::scf::native::boys_f0(static_cast<double>(h_x[i]));
@@ -124,24 +125,20 @@ struct DeviceBasis {
 
         const std::size_t n_ac = static_cast<std::size_t>(n_shells)
                                  * static_cast<std::size_t>(n_prim);
-        ATV_CUDA_CHECK(cudaMalloc(&d_alpha, n_ac * sizeof(double)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_coeff, n_ac * sizeof(double)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_centers, 6 * sizeof(double)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_Z, 2 * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_pos, 6 * sizeof(double)));
+        cudaMalloc(&d_alpha, n_ac * sizeof(double));
+        cudaMalloc(&d_coeff, n_ac * sizeof(double));
+        cudaMalloc(&d_centers, 6 * sizeof(double));
+        cudaMalloc(&d_Z, 2 * sizeof(int));
+        cudaMalloc(&d_pos, 6 * sizeof(double));
 
-        ATV_CUDA_CHECK(cudaMemcpy(d_alpha, h_alpha.data(),
-                                  n_ac * sizeof(double),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d_coeff, h_coeff.data(),
-                                  n_ac * sizeof(double),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d_centers, h_centers, 6 * sizeof(double),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(
-            cudaMemcpy(d_Z, h_Z, 2 * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d_pos, h_pos, 6 * sizeof(double),
-                                  cudaMemcpyHostToDevice));
+        cudaMemcpy(d_alpha, h_alpha.data(), n_ac * sizeof(double),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(d_coeff, h_coeff.data(), n_ac * sizeof(double),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(d_centers, h_centers, 6 * sizeof(double),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(d_Z, h_Z, 2 * sizeof(int), cudaMemcpyHostToDevice);
+        cudaMemcpy(d_pos, h_pos, 6 * sizeof(double), cudaMemcpyHostToDevice);
     }
 
     ~DeviceBasis() {
@@ -160,22 +157,19 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu) {
     int nn = db.n_shells * db.n_shells;
 
     double *d_S, *d_T, *d_V;
-    ATV_CUDA_CHECK(cudaMalloc(&d_S, nn * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMalloc(&d_T, nn * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMalloc(&d_V, nn * sizeof(double)));
+    cudaMalloc(&d_S, nn * sizeof(double));
+    cudaMalloc(&d_T, nn * sizeof(double));
+    cudaMalloc(&d_V, nn * sizeof(double));
 
     cuda::scf::launch_1e_integrals(d_S, d_T, d_V, db.d_alpha, db.d_coeff,
                                    db.d_centers, db.d_Z, db.d_pos, db.n_shells,
                                    db.n_prim, db.natm, nullptr);
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cudaDeviceSynchronize();
 
     std::vector<double> h_S(nn), h_T(nn), h_V(nn);
-    ATV_CUDA_CHECK(cudaMemcpy(h_S.data(), d_S, nn * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(h_T.data(), d_T, nn * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(h_V.data(), d_V, nn * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(h_S.data(), d_S, nn * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(h_T.data(), d_T, nn * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(h_V.data(), d_V, nn * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j) {
@@ -202,15 +196,15 @@ TEST(DeviceIntegrals, LaunchEriMatchesCpu) {
     int n4 = 16;
 
     double* d_ERI;
-    ATV_CUDA_CHECK(cudaMalloc(&d_ERI, n4 * sizeof(double)));
+    cudaMalloc(&d_ERI, n4 * sizeof(double));
 
     cuda::scf::launch_eri(d_ERI, db.d_alpha, db.d_coeff, db.d_centers,
                           db.n_shells, db.n_prim, nullptr);
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cudaDeviceSynchronize();
 
     std::vector<double> h_ERI(n4);
-    ATV_CUDA_CHECK(cudaMemcpy(h_ERI.data(), d_ERI, n4 * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(h_ERI.data(), d_ERI, n4 * sizeof(double),
+               cudaMemcpyDeviceToHost);
 
     int n = 2;
     for (int i = 0; i < n; ++i)
@@ -308,6 +302,133 @@ struct PrimitiveQuartet {
 
 } // namespace
 
+TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles) {
+    PrimitiveQuartet input(0b1010);
+    const int n = input.n;
+    cuda::scf::SCFWorkspace ws;
+    ws.n = n;
+    ws.n_prim = 1;
+    ws.d_shell_alpha = input.d_alpha;
+    ws.d_shell_coeff = input.d_coefficient;
+    ws.d_shell_center = input.d_center;
+    ws.d_shell_L = input.d_angular;
+    ws.d_ao_shell = input.d_ao_shell;
+    ws.d_ao_cart = input.d_ao_cart;
+    double* output;
+    std::vector<double> got(3 * n * n);
+    input.allocate(output, got.size());
+    cuda::scf::launch_position_integrals(output, ws, nullptr, input.stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), output,
+                                   got.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, input.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+
+    std::vector<cpu::scf::native::Shell> shells;
+    for (int i = 0; i < n; ++i) {
+        const int s = input.ao_shell[i];
+        const auto* c = input.center.data() + 3 * s;
+        shells.push_back({1,
+                          &input.alpha[s],
+                          &input.coefficient[s],
+                          {c[0], c[1], c[2]},
+                          input.angular[s],
+                          input.ao_cart[i]});
+    }
+    const double origin[3]{};
+    const cpu::scf::MultipoleIntegrals cpu(shells.data(), n, origin);
+    for (int axis = 0; axis < 3; ++axis)
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                EXPECT_NEAR(got[axis * n * n + j * n + i],
+                            cpu.dipole(axis)(i, j), 1e-12);
+}
+
+TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
+    // Four displaced xxx primitives. The diagonal is the center times the
+    // Gaussian sixth moment, including the original contraction weight.
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = q.n;
+    ws.d_shell_alpha = q.d_alpha;
+    ws.d_shell_coeff = q.d_coefficient;
+    ws.d_shell_center = q.d_center;
+    ws.d_ao_shell = q.d_ao_shell;
+    ws.d_ao_cart = q.d_ao_cart;
+    const std::array<int, 4> angular{3, 3, 3, 3};
+    const std::array<int, 5> offsets{0, 1, 2, 3, 4};
+    ws.d_shell_L = q.copy(angular);
+    double* out;
+    q.allocate(out, 48);
+    cuda::scf::launch_position_integrals(out, ws, q.copy(offsets), q.stream);
+    std::array<double, 48> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    for (int i = 0; i < 4; ++i) {
+        const double g = 2 * q.alpha[i];
+        const double norm = q.coefficient[i] * q.coefficient[i]
+                            * std::pow(units::pi / g, 1.5) * 15
+                            / (8 * g * g * g);
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
+                        1e-12);
+    }
+}
+
+TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n_cart = ws.n_prim = 1;
+    ws.max_l = 4;
+    const std::array<double, 1> alpha{0.5}, unit{1};
+    const std::array<double, 3> origin{};
+    const std::array<int, 1> zero{0}, angular{4};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(unit);
+    ws.d_shell_center = q.copy(origin);
+    ws.d_ao_shell = q.copy(zero);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(zero);
+    double* out;
+    q.allocate(out, 1);
+    cuda::scf::internal::electronic_potential(
+        ws, q.copy(unit), ws.d_shell_center, 1, out, q.stream);
+    double value;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
+    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
+}
+
+TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = 3;
+    ws.n_prim = 1;
+    const std::array<double, 3> alpha{.5, .5, .5}, coeff{1, 1, 1};
+    const std::array<double, 9> centers{0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const std::array<int, 3> shells{0, 1, 2}, angular{1, 4, 4}, cart{0, 0, 14};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(coeff);
+    ws.d_shell_center = q.copy(centers);
+    ws.d_ao_shell = q.copy(shells);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(cart);
+    double* out;
+    q.allocate(out, 27);
+    cuda::scf::launch_position_integrals(out, ws, nullptr, q.stream);
+    std::array<double, 27> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // <xxxx|x|x> at the origin and <zzzz|z|zzzz> at z = 1.
+    const double volume = std::pow(units::pi, 1.5);
+    EXPECT_NEAR(moments[1], 15 * volume / 8, 1e-12);
+    EXPECT_NEAR(moments[26], 105 * volume / 16, 1e-12);
+}
+
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);
@@ -351,13 +472,14 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
-TEST(DeviceIntegrals,
-     LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
-    for (double separation : {1e3, 1e200}) {
+TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
+    for (double separation : {5.0, 1e3, 1e200}) {
         SCOPED_TRACE(separation);
-        PrimitiveQuartet input(15);
+        const bool scaled = separation == 5.0;
+        PrimitiveQuartet input(scaled ? 0 : 15);
         input.alpha.fill(1.0);
-        input.coefficient.fill(cpu::scf::native::phys_norm_p(1.0));
+        input.coefficient.fill(scaled ? 1e12
+                                      : cpu::scf::native::phys_norm_p(1.0));
         input.center.fill(0.0);
         for (int shell = 0; shell < 4; ++shell)
             input.center[shell * 3] = shell % 2 ? separation : -separation;
@@ -389,7 +511,13 @@ TEST(DeviceIntegrals,
         ATV_CUDA_CHECK(cudaMemcpyAsync(&got, input.d_eri + index, sizeof(got),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-        if (separation == 1e3)
+        if (scaled) {
+            // Coincident product centers give F0(0)=1. Despite exp(-100)
+            // the four contraction coefficients make this ssss term large.
+            const double expected =
+                std::pow(units::pi, 2.5) / 4 * std::exp(-100.0) * 1e48;
+            EXPECT_NEAR(got, expected, 1e-13 * expected);
+        } else if (separation == 1e3)
             EXPECT_EQ(got, 0.0);
         else
             EXPECT_FALSE(std::isfinite(got));

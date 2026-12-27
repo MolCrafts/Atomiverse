@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,335 +18,65 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
-#include "atomiverse/cpu/semiempirical/basis_data/gfn0_tables.h"
+#include "gfn0_basis.h"
 
 namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace {
 
+using internal::AO;
+using internal::build_basis;
+using internal::dshell_poly;
+using internal::pauling_en;
+using internal::primitive_overlap;
+using internal::primitive_overlap_grad;
+
 using basis_data::Gfn0Element;
-using basis_data::kGfn0AutoAA;
 using basis_data::kGfn0D4a1;
 using basis_data::kGfn0D4a2;
 using basis_data::kGfn0D4s8;
-using basis_data::kGfn0Elements;
-using basis_data::kGfn0EnScale4;
-using basis_data::kGfn0EnScaleP;
-using basis_data::kGfn0EnScaleS;
 using basis_data::kGfn0EvToAu;
-using basis_data::kGfn0Kdiff;
-using basis_data::kGfn0Kpp;
-using basis_data::kGfn0Kss;
-using basis_data::kGfn0NElements;
 using basis_data::kGfn0RepEnScale;
-using basis_data::kGfn0SrbEnScale;
 using basis_data::kGfn0SrbPrefactor;
 using basis_data::kGfn0SrbShift;
-using basis_data::kGfn0SrbSteepness;
 
-constexpr double kPi = 3.14159265358979323846;
 constexpr double kSqrtPi = 1.7724538509055160273;
-constexpr double kAatoau = 1.0 / kGfn0AutoAA;
+// Match the XYZ coordinates in the xTB 6.8.0 gradient file. The fitted
+// Hamiltonian still uses its own kGfn0EvToAu energy scale.
+constexpr double kAatoau = units::kAngstromInBohr;
 
 using Grad3 = std::array<double, 3>;
 
-const Gfn0Element& element_row(int z) {
-    for (std::size_t i = 0; i < kGfn0NElements; ++i)
-        if (kGfn0Elements[i].z == z)
-            return kGfn0Elements[i];
-    throw std::runtime_error(
-        "GFN0: unsupported element Z=" + std::to_string(z)
-        + " (static tables cover H/C/N/O only; add a transcribed row to "
-          "basis_data/gfn0_tables.h)");
-}
-
-int ncore(int z) {
-    if (z <= 2)
-        return 0;
-    if (z <= 10)
-        return 2;
-    throw std::runtime_error("GFN0: ncore only tabulated for Z<=10");
-}
-
-double k_scale(int li, int lj) {
-    const double ki = (li == 0) ? kGfn0Kss : kGfn0Kpp;
-    const double kj = (lj == 0) ? kGfn0Kss : kGfn0Kpp;
-    return 0.5 * (ki + kj);
-}
-
-double en_scale(int li, int lj) {
-    const double ei = (li == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
-    const double ej = (lj == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
-    return 0.005 * (ei + ej);
-}
-
-double pauling_en(int z) {
-    switch (z) {
-    case 1:
-        return 2.20;
-    case 6:
-        return 2.55;
-    case 7:
-        return 3.04;
-    case 8:
-        return 3.44;
-    default:
-        throw std::runtime_error("GFN0: Pauling EN missing for Z="
-                                 + std::to_string(z));
-    }
-}
-
-// Stewart 1970 STO-nG (zeta=1); alpha is then * zeta^2.
-void slater_to_gauss(int ng, int n, int l, double zeta, double* alpha,
-                     double* coeff) {
-    // ityp: 1s=1, 2s=2, 2p=6
-    if (ng == 3 && n == 1 && l == 0) {
-        alpha[0] = 2.227660584;
-        alpha[1] = 4.057711562e-1;
-        alpha[2] = 1.098175104e-1;
-        coeff[0] = 1.543289673e-1;
-        coeff[1] = 5.353281423e-1;
-        coeff[2] = 4.446345422e-1;
-    } else if (ng == 2 && n == 2 && l == 0) {
-        alpha[0] = 1.292278611e-1;
-        alpha[1] = 4.908584205e-2;
-        coeff[0] = 7.470867124e-1;
-        coeff[1] = 2.855980556e-1;
-    } else if (ng == 4 && n == 2 && l == 0) {
-        alpha[0] = 1.161525551e+1;
-        alpha[1] = 2.000243111e+0;
-        alpha[2] = 1.607280687e-1;
-        alpha[3] = 6.125744532e-2;
-        coeff[0] = -1.198411747e-2;
-        coeff[1] = -5.472052539e-2;
-        coeff[2] = 5.805587176e-1;
-        coeff[3] = 4.770079976e-1;
-    } else if (ng == 3 && n == 2 && l == 1) {
-        alpha[0] = 9.192379002e-1;
-        alpha[1] = 2.359194503e-1;
-        alpha[2] = 8.009805746e-2;
-        coeff[0] = 1.623948553e-1;
-        coeff[1] = 5.661708862e-1;
-        coeff[2] = 4.223071752e-1;
-    } else {
-        throw std::runtime_error("GFN0: STO-nG expansion not tabulated");
-    }
-    const double z2 = zeta * zeta;
-    const double df = 1.0; // (2l-1)!! for l=0,1
-    for (int i = 0; i < ng; ++i) {
-        alpha[i] *= z2;
-        const double a = alpha[i];
-        coeff[i] *= std::pow(2.0 * a / kPi, 0.75)
-                    * std::pow(std::sqrt(4.0 * a), l) / std::sqrt(df);
-    }
-}
-
-double primitive_overlap(double a, const double A[3], int la, double b,
-                         const double B[3], int lb) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        const double d = A[k] - B[k];
-        R2 += d * d;
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-    if (la == 0 && lb == 0)
-        return S00;
-    if (la == 0) {
-        const int ib = lb - 1;
-        return (P[ib] - B[ib]) * S00;
-    }
-    if (lb == 0) {
-        const int ia = la - 1;
-        return (P[ia] - A[ia]) * S00;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    double s = (P[ia] - A[ia]) * (P[ib] - B[ib]) * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    return s;
-}
-
-// dS/dA of a Cartesian s/p primitive pair. dS/dB = -dS/dA by translation.
-void primitive_overlap_grad(double a, const double A[3], int la, double b,
-                            const double B[3], int lb, double& s,
-                            double ds_dA[3]) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-
-    if (la == 0 && lb == 0) {
-        s = S00;
-        for (int k = 0; k < 3; ++k)
-            ds_dA[k] = dS00[k];
-        return;
-    }
-    if (la == 0) {
-        const int ib = lb - 1;
-        const double dlt = P[ib] - B[ib];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ib) ? (a / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    if (lb == 0) {
-        const int ia = la - 1;
-        const double dlt = P[ia] - A[ia];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ia) ? (-b / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    const double dA = P[ia] - A[ia];
-    const double dB = P[ib] - B[ib];
-    s = dA * dB * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    for (int k = 0; k < 3; ++k) {
-        const double ddA = (k == ia) ? (-b / gamma) : 0.0;
-        const double ddB = (k == ib) ? (a / gamma) : 0.0;
-        ds_dA[k] = (ddA * dB + dA * ddB) * S00 + dA * dB * dS00[k];
-        if (ia == ib)
-            ds_dA[k] += dS00[k] / (2.0 * gamma);
-    }
-}
-
-double contracted_s_overlap(const double* aa, const double* ca, int na,
-                            const double* ab, const double* cb, int nb) {
-    double s = 0;
-    const double Z[3] = {0, 0, 0};
-    for (int i = 0; i < na; ++i)
-        for (int j = 0; j < nb; ++j)
-            s += ca[i] * cb[j] * primitive_overlap(aa[i], Z, 0, ab[j], Z, 0);
-    return s;
-}
-
-struct AO {
-    int atom = 0;
-    int shell = 0;
-    int L = 0; // 0=s, 1=px, 2=py, 3=pz
-    int ang = 0;
-    int valence = 1;
-    double zeta = 0;
-    std::vector<double> alp;
-    std::vector<double> cont;
-};
-
-void build_basis(const std::vector<const Gfn0Element*>& el, int n_at,
-                 std::vector<AO>& aos, std::vector<int>& ao0) {
-    aos.clear();
-    ao0.assign(static_cast<std::size_t>(n_at) + 1, 0);
-    for (int a = 0; a < n_at; ++a) {
-        const auto& e = *el[static_cast<std::size_t>(a)];
-        double val_s_a[8] = {};
-        double val_s_c[8] = {};
-        int val_s_n = 0;
-        for (int sh = 0; sh < e.n_shell; ++sh) {
-            const int ng = e.nprim[sh];
-            double al[8] = {};
-            double co[8] = {};
-            slater_to_gauss(ng, e.pqn[sh], e.ang[sh], e.zeta[sh], al, co);
-            if (e.ang[sh] == 0 && e.valence[sh] != 0) {
-                val_s_n = ng;
-                for (int i = 0; i < ng; ++i) {
-                    val_s_a[i] = al[i];
-                    val_s_c[i] = co[i];
-                }
-            }
-            std::vector<double> alp(al, al + ng);
-            std::vector<double> cont(co, co + ng);
-            if (e.ang[sh] == 0 && e.valence[sh] == 0) {
-                // Polarisation s: orthogonalise against valence s.
-                const double ss =
-                    contracted_s_overlap(al, co, ng, val_s_a, val_s_c, val_s_n);
-                alp.resize(static_cast<std::size_t>(ng + val_s_n));
-                cont.resize(static_cast<std::size_t>(ng + val_s_n));
-                for (int i = 0; i < ng; ++i) {
-                    alp[static_cast<std::size_t>(i)] = al[i];
-                    cont[static_cast<std::size_t>(i)] = co[i];
-                }
-                for (int i = 0; i < val_s_n; ++i) {
-                    alp[static_cast<std::size_t>(ng + i)] = val_s_a[i];
-                    cont[static_cast<std::size_t>(ng + i)] = -ss * val_s_c[i];
-                }
-                const double nrm =
-                    contracted_s_overlap(alp.data(), cont.data(), ng + val_s_n,
-                                         alp.data(), cont.data(), ng + val_s_n);
-                const double inv = 1.0 / std::sqrt(nrm);
-                for (double& c : cont)
-                    c *= inv;
-            }
-            const int ncart = (e.ang[sh] == 0) ? 1 : 3;
-            for (int c = 0; c < ncart; ++c) {
-                AO ao;
-                ao.atom = a;
-                ao.shell = sh;
-                ao.ang = e.ang[sh];
-                ao.L = (e.ang[sh] == 0) ? 0 : (c + 1);
-                ao.valence = e.valence[sh];
-                ao.zeta = e.zeta[sh];
-                ao.alp = alp;
-                ao.cont = cont;
-                aos.push_back(std::move(ao));
-            }
-        }
-        ao0[static_cast<std::size_t>(a) + 1] = static_cast<int>(aos.size());
-    }
-}
+// The s/p overlap and its first derivative contain at most a cubic
+// polynomial times exp(-ab R²/(a+b)). At exponent 80 the Gaussian is
+// below 2e-35. Screen both contractions with the same exponent bound.
+constexpr double kOverlapExponent = 80.0;
 
 double ao_overlap(const AO& u, const double Ru[3], const AO& v,
-                  const double Rv[3]) {
+                  const double Rv[3], double r2, Grad3* derivative = nullptr) {
     double s = 0;
-    for (std::size_t i = 0; i < u.alp.size(); ++i)
-        for (std::size_t j = 0; j < v.alp.size(); ++j)
-            s += u.cont[i] * v.cont[j]
-                 * primitive_overlap(u.alp[i], Ru, u.L, v.alp[j], Rv, v.L);
-    return s;
-}
-
-void ao_overlap_grad(const AO& u, const double Ru[3], const AO& v,
-                     const double Rv[3], double& s, double ds_dRu[3]) {
-    s = 0;
-    ds_dRu[0] = ds_dRu[1] = ds_dRu[2] = 0;
     for (std::size_t i = 0; i < u.alp.size(); ++i) {
         for (std::size_t j = 0; j < v.alp.size(); ++j) {
-            double sp = 0;
-            double dsp[3];
-            primitive_overlap_grad(u.alp[i], Ru, u.L, v.alp[j], Rv, v.L, sp,
-                                   dsp);
+            const double a = u.alp[i], b = v.alp[j];
+            if (a * b * r2 > kOverlapExponent * (a + b))
+                continue;
             const double c = u.cont[i] * v.cont[j];
-            s += c * sp;
-            ds_dRu[0] += c * dsp[0];
-            ds_dRu[1] += c * dsp[1];
-            ds_dRu[2] += c * dsp[2];
+            if (derivative) {
+                double sp, dsp[3];
+                primitive_overlap_grad(a, Ru, u.L, b, Rv, v.L, sp, dsp);
+                s += c * sp;
+                for (int k = 0; k < 3; ++k)
+                    (*derivative)[k] += c * dsp[k];
+            } else {
+                s += c * primitive_overlap(a, Ru, u.L, b, Rv, v.L);
+            }
         }
     }
+    return s;
 }
 
 // dcndr[moved * n_at + cn_atom][xyz] = d CN_{cn_atom} / d R_{moved,xyz}
@@ -422,11 +154,18 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el,
     }
 }
 
+struct Workspace {
+    std::span<double> lu;
+    std::span<int> pivots;
+    std::span<Grad3> residual_derivative;
+    std::span<double> extent, gradient, cn_gradient, lambda;
+};
+
 void eeq_charges(const std::vector<const Gfn0Element*>& el,
                  const std::vector<Grad3>& xyz, int n_at, int chrg,
                  const std::vector<double>& cn, std::vector<double>& qat,
                  double& e_ies, bool want_grad, const std::vector<Grad3>& dcndr,
-                 std::vector<Grad3>& g, std::vector<Grad3>& dqdr) {
+                 std::vector<Grad3>& g, const Workspace& work) {
     const int ndim = n_at + 1;
     linalg::RealMatrix J = xt::zeros<double>({ndim, ndim});
     linalg::RealVector x = xt::zeros<double>({ndim});
@@ -462,8 +201,12 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     }
     x(n_at) = static_cast<double>(chrg);
     J(n_at, n_at) = 0.0;
-    linalg::RealMatrix Jwork = J;
-    linalg::RealVector q = xt::linalg::solve(Jwork, x);
+    std::copy_n(J.data(), J.size(), work.lu.data());
+    linalg::RealVector q = x;
+    if (cxxlapack::gesv(ndim, 1, work.lu.data(), ndim, work.pivots.data(),
+                        q.data(), ndim)
+        != 0)
+        throw std::runtime_error("GFN0: singular EEQ matrix");
     qat.resize(static_cast<std::size_t>(n_at));
     for (int i = 0; i < n_at; ++i)
         qat[static_cast<std::size_t>(i)] = q(i);
@@ -474,10 +217,10 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     if (!want_grad)
         return;
 
-    // djdr[moved][col][xyz]; col in 0..ndim-1 (Lagrange unused).
-    std::vector<std::vector<Grad3>> djdr(
-        static_cast<std::size_t>(n_at),
-        std::vector<Grad3>(static_cast<std::size_t>(ndim), Grad3{0, 0, 0}));
+    // Same [moved * n_at + atom] layout as dcndr. The charge constraint
+    // is independent of geometry, so it needs no derivative column.
+    auto& djdr = work.residual_derivative;
+    std::fill_n(djdr.begin(), dcndr.size(), Grad3{});
     std::vector<Grad3> djdtr(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
     for (int i = 0; i < n_at; ++i) {
         const auto& ei = *el[static_cast<std::size_t>(i)];
@@ -503,9 +246,9 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
             const double qi = q(i);
             const double qj = q(j);
             for (int k = 0; k < 3; ++k) {
-                djdr[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
+                djdr[static_cast<std::size_t>(i * n_at + j)]
                     [static_cast<std::size_t>(k)] -= dG[k] * qi;
-                djdr[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)]
+                djdr[static_cast<std::size_t>(j * n_at + i)]
                     [static_cast<std::size_t>(k)] += dG[k] * qj;
                 djdtr[static_cast<std::size_t>(j)]
                      [static_cast<std::size_t>(k)] += dG[k] * qi;
@@ -517,49 +260,24 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     for (int iat = 0; iat < n_at; ++iat) {
         const double dx = dxdcn[static_cast<std::size_t>(iat)];
         for (int moved = 0; moved < n_at; ++moved) {
-            const auto& dcn =
-                dcndr[static_cast<std::size_t>(moved * n_at + iat)];
-            for (int k = 0; k < 3; ++k)
-                djdr[static_cast<std::size_t>(moved)][static_cast<std::size_t>(
-                    iat)][static_cast<std::size_t>(k)] -=
-                    dx * dcn[static_cast<std::size_t>(k)];
+            const auto index = static_cast<std::size_t>(moved * n_at + iat);
+            for (std::size_t k = 0; k < 3; ++k)
+                djdr[index][k] -= dx * dcndr[index][k];
         }
     }
     for (int moved = 0; moved < n_at; ++moved) {
-        for (int col = 0; col < ndim; ++col) {
-            const double qc = q(col);
-            for (int k = 0; k < 3; ++k)
-                g[static_cast<std::size_t>(moved)]
-                 [static_cast<std::size_t>(k)] +=
-                    djdr[static_cast<std::size_t>(moved)]
-                        [static_cast<std::size_t>(col)]
-                        [static_cast<std::size_t>(k)]
-                    * qc;
+        for (int col = 0; col < n_at; ++col) {
+            const auto& dr = djdr[static_cast<std::size_t>(moved * n_at + col)];
+            for (std::size_t k = 0; k < 3; ++k)
+                g[static_cast<std::size_t>(moved)][k] += dr[k] * q(col);
         }
     }
     for (int iat = 0; iat < n_at; ++iat) {
         for (int k = 0; k < 3; ++k)
-            djdr[static_cast<std::size_t>(iat)][static_cast<std::size_t>(iat)]
+            djdr[static_cast<std::size_t>(iat * n_at + iat)]
                 [static_cast<std::size_t>(k)] +=
                 djdtr[static_cast<std::size_t>(iat)]
                      [static_cast<std::size_t>(k)];
-    }
-    linalg::RealMatrix Jinv = xt::linalg::inv(J);
-    dqdr.assign(static_cast<std::size_t>(n_at) * static_cast<std::size_t>(n_at),
-                Grad3{0, 0, 0});
-    for (int moved = 0; moved < n_at; ++moved) {
-        for (int a = 0; a < n_at; ++a) {
-            Grad3 acc{0, 0, 0};
-            for (int col = 0; col < ndim; ++col) {
-                const double invca = Jinv(col, a);
-                const auto& djc = djdr[static_cast<std::size_t>(moved)]
-                                      [static_cast<std::size_t>(col)];
-                acc[0] -= djc[0] * invca;
-                acc[1] -= djc[1] * invca;
-                acc[2] -= djc[2] * invca;
-            }
-            dqdr[static_cast<std::size_t>(moved * n_at + a)] = acc;
-        }
     }
 }
 
@@ -610,36 +328,18 @@ double repulsion_energy(const std::vector<const Gfn0Element*>& el,
     return erep;
 }
 
-int srb_row(int z) {
-    if (z >= 1 && z <= 2)
-        return 0;
-    if (z <= 10)
-        return 1;
-    if (z <= 18)
-        return 2;
-    return 3;
-}
-
 double srb_energy(const std::vector<const Gfn0Element*>& el,
                   const std::vector<Grad3>& xyz, int n_at,
                   const std::vector<double>& cn, bool want_grad,
                   const std::vector<Grad3>& dcndr, std::vector<Grad3>& g) {
-    constexpr double p[4][2] = {
-        {29.84522887, -8.87843763},
-        {-1.70549806, 2.10878369},
-        {6.54013762, 0.08009374},
-        {6.39169003, -0.85808076},
-    };
     double esrb = 0;
     for (int i = 0; i < n_at; ++i) {
         const int zi = el[static_cast<std::size_t>(i)]->z;
-        if (zi < 5 || zi > 9)
+        if (!internal::srb_element(zi))
             continue;
         for (int j = i + 1; j < n_at; ++j) {
             const int zj = el[static_cast<std::size_t>(j)]->z;
-            if (zj < 5 || zj > 9)
-                continue;
-            if (zi == zj)
+            if (!internal::srb_pair(zi, zj))
                 continue;
             double rij[3];
             double r2 = 0;
@@ -654,24 +354,18 @@ double srb_energy(const std::vector<const Gfn0Element*>& el,
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(i)];
             const auto& ej = *el[static_cast<std::size_t>(j)];
-            const int ir = srb_row(zi);
-            const int jr = srb_row(zj);
             const double ra = ei.srb_r0
                               + ei.srb_cnfak * cn[static_cast<std::size_t>(i)]
                               + kGfn0SrbShift;
             const double rb = ej.srb_r0
                               + ej.srb_cnfak * cn[static_cast<std::size_t>(j)]
                               + kGfn0SrbShift;
-            const double den_srb = std::fabs(ei.srb_en - ej.srb_en);
-            const double k1 = 0.005 * (p[ir][0] + p[jr][0]);
-            const double k2 = 0.005 * (p[ir][1] + p[jr][1]);
-            const double ff = 1.0 - k1 * den_srb - k2 * den_srb * den_srb;
+            const double ff = internal::srb_scale(ei.srb_en, ej.srb_en);
             const double rab0 = (ra + rb) * ff;
             const double rab = std::sqrt(r2);
             const double dr = rab - rab0;
-            const double den = pauling_en(zi) - pauling_en(zj);
             const double pre =
-                kGfn0SrbSteepness * (1.0 + kGfn0SrbEnScale * den * den);
+                internal::srb_steepness(pauling_en(zi), pauling_en(zj));
             const double expterm = kGfn0SrbPrefactor * std::exp(-pre * dr * dr);
             esrb += expterm;
             if (want_grad) {
@@ -735,30 +429,6 @@ void self_energies(const std::vector<const Gfn0Element*>& el, int n_at,
     }
 }
 
-void dshell_poly(double iPoly, double jPoly, double iRad, double jRad,
-                 const double ri[3], const double rj[3], double& shpoly,
-                 double dxyz[3]) {
-    constexpr double aexp = 0.5;
-    double rij[3];
-    double rab2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        rij[k] = ri[k] - rj[k];
-        rab2 += rij[k] * rij[k];
-    }
-    const double rab = std::sqrt(rab2);
-    const double rr = iRad + jRad;
-    const double t14 = std::pow(rab / rr, aexp);
-    const double k1 = iPoly * 0.01;
-    const double k2 = jPoly * 0.01;
-    const double t15 = k1 * t14;
-    const double t23 = k2 * t14;
-    shpoly = (1.0 + t15) * (1.0 + t23);
-    const double fac = (t15 * (1.0 + t23) + (1.0 + t15) * t23) * aexp / rab2;
-    dxyz[0] = fac * rij[0];
-    dxyz[1] = fac * rij[1];
-    dxyz[2] = fac * rij[2];
-}
-
 double eht_energy(const std::vector<const Gfn0Element*>& el,
                   const std::vector<Grad3>& xyz, int n_at,
                   const std::vector<AO>& aos,
@@ -766,15 +436,28 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                   bool want_grad,
                   const std::vector<std::array<double, 2>>& dSEdcn,
                   const std::vector<std::array<double, 2>>& dSEdq,
-                  const std::vector<Grad3>& dcndr,
-                  const std::vector<Grad3>& dqdr, std::vector<Grad3>& g) {
+                  const std::vector<Grad3>& dcndr, const Workspace& work,
+                  std::vector<Grad3>& g) {
     const int nao = static_cast<int>(aos.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
     linalg::RealMatrix S = xt::zeros<double>({nao, nao});
-    std::vector<Grad3> R(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a)
-        R[static_cast<std::size_t>(a)] = xyz[static_cast<std::size_t>(a)];
-
+    // R² > 80/min(a) + 80/min(b) excludes every primitive pair.
+    const auto extent = work.extent.first(aos.size());
+    std::transform(aos.begin(), aos.end(), extent.begin(), [](const AO& ao) {
+        return kOverlapExponent
+               / *std::min_element(ao.alp.begin(), ao.alp.end());
+    });
+    const auto distance_squared = [](const double* Ri, const double* Rj) {
+        double r2 = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double d = Ri[k] - Rj[k];
+            r2 += d * d;
+        }
+        return r2;
+    };
+    // Each AO pair owns both symmetric entries. Distribute the triangular
+    // rows cyclically to balance the number of overlap integrals.
+#pragma omp parallel for schedule(static, 1) if (nao > 64)
     for (int mu = 0; mu < nao; ++mu) {
         const auto& u = aos[static_cast<std::size_t>(mu)];
         const double hii = se[static_cast<std::size_t>(u.atom)]
@@ -787,29 +470,15 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(u.atom)];
             const auto& ej = *el[static_cast<std::size_t>(v.atom)];
-            const double* Ri = R[static_cast<std::size_t>(u.atom)].data();
-            const double* Rj = R[static_cast<std::size_t>(v.atom)].data();
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k) {
-                const double d = Ri[k] - Rj[k];
-                r2 += d * d;
-            }
+            const double* Ri = xyz[static_cast<std::size_t>(u.atom)].data();
+            const double* Rj = xyz[static_cast<std::size_t>(v.atom)].data();
+            const double r2 = distance_squared(Ri, Rj);
+            if (r2 > extent[mu] + extent[nu])
+                continue;
             const double r = std::sqrt(r2);
-            const double sij = ao_overlap(u, Ri, v, Rj);
-            const double den = ei.en_ham - ej.en_ham;
-            const double den2 = den * den;
-            const double den4 = den2 * den2;
-            const double ens = en_scale(v.ang, u.ang);
-            const double enpoly = 1.0 + ens * den2 + kGfn0EnScale4 * ens * den4;
-            const double zetaij =
-                2.0 * std::sqrt(u.zeta * v.zeta) / (u.zeta + v.zeta);
-            double km = k_scale(v.ang, u.ang) * zetaij * enpoly;
-            const bool vali = u.valence != 0;
-            const bool valj = v.valence != 0;
-            if (!vali && !valj)
-                km = 0.0;
-            else if (!vali || !valj)
-                km *= kGfn0Kdiff;
+            const double sij = ao_overlap(u, Ri, v, Rj, r2);
+            const double km =
+                internal::hamiltonian_scale(u, v, ei.en_ham - ej.en_ham);
             const double hjj = se[static_cast<std::size_t>(v.atom)]
                                  [static_cast<std::size_t>(v.shell)];
             const double hav = 0.5 * km * (hii + hjj);
@@ -824,9 +493,10 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             H(mu, nu) = H(nu, mu) = hav * shpoly * sij;
         }
     }
-    auto sol = linalg::diagonalize_fock_generalized(H, S);
-    const auto& eps = sol.first;
-    const auto& C = sol.second;
+    linalg::GeneralizedEigenSolver solver(nao);
+    solver.solve(H, S);
+    const auto& eps = solver.eigenvalues();
+    const auto& C = solver.eigenvectors();
     double e_ev = 0;
     for (int o = 0; o < n_occ; ++o)
         e_ev += 2.0 * eps(o);
@@ -834,23 +504,36 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     if (!want_grad)
         return e_ha;
 
-    linalg::RealMatrix P = xt::zeros<double>({nao, nao});
-    linalg::RealMatrix W = xt::zeros<double>({nao, nao});
+    // H and S are dead after diagonalization. Reuse their storage for
+    // 2 C_occ diag(eps in Hartree) and its product W with C_occ^T.
+    auto& weighted = H;
+    auto& W = S;
     for (int o = 0; o < n_occ; ++o) {
-        const double wfac = 2.0 * eps(o) * kGfn0EvToAu;
-        for (int mu = 0; mu < nao; ++mu) {
-            const double cmu = C(mu, o);
-            for (int nu = 0; nu < nao; ++nu) {
-                const double cc = cmu * C(nu, o);
-                P(mu, nu) += 2.0 * cc;
-                W(mu, nu) += wfac * cc;
-            }
-        }
+        const double weight = 2.0 * eps(o) * kGfn0EvToAu;
+        for (int mu = 0; mu < nao; ++mu)
+            weighted(mu, o) = weight * C(mu, o);
     }
+    linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao,
+                           C.data(), nao, 0.0, W.data(), nao);
+    // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
+    // overwrite the weighted coefficients with that triangle of 2 Cocc Cocc^T.
+    auto& P = H;
+    linalg::internal::syrk_lower('N', nao, n_occ, 2.0, C.data(), nao, 0.0,
+                                 P.data(), nao);
 
-    std::vector<double> dHdcn(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> dHdq(static_cast<std::size_t>(n_at), 0.0);
-
+    // Each pair contributes to both atoms. Reduce the Cartesian, CN and
+    // charge derivatives together before the single EEQ adjoint solve.
+    const auto n = static_cast<std::size_t>(n_at);
+    double* direct = work.gradient.data();
+    double* dHdcn = work.cn_gradient.data();
+    double* dHdq = work.lambda.data();
+    std::fill_n(direct, 3 * n, 0.0);
+    std::fill_n(dHdcn, n, 0.0);
+    std::fill_n(dHdq, n + 1, 0.0);
+#if defined(_OPENMP) && _OPENMP >= 201511
+#pragma omp parallel for schedule(static, 1) if (nao > 64)                     \
+    reduction(+ : direct[ : 3 * n_at], dHdcn[ : n_at], dHdq[ : n_at])
+#endif
     for (int mu = 0; mu < nao; ++mu) {
         const auto& u = aos[static_cast<std::size_t>(mu)];
         const int iat = u.atom;
@@ -865,29 +548,20 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                    [static_cast<std::size_t>(u.shell)];
         const double hii = se[static_cast<std::size_t>(iat)]
                              [static_cast<std::size_t>(u.shell)];
-        for (int nu = 0; nu < nao; ++nu) {
+        for (int nu = 0; nu < mu; ++nu) {
             const auto& v = aos[static_cast<std::size_t>(nu)];
             const int jat = v.atom;
-            if (jat >= iat)
+            if (jat == iat)
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(iat)];
             const auto& ej = *el[static_cast<std::size_t>(jat)];
-            const double* Ri = R[static_cast<std::size_t>(iat)].data();
-            const double* Rj = R[static_cast<std::size_t>(jat)].data();
-            const double den = ei.en_ham - ej.en_ham;
-            const double den2 = den * den;
-            const double den4 = den2 * den2;
-            const double ens = en_scale(v.ang, u.ang);
-            const double enpoly = 1.0 + ens * den2 + kGfn0EnScale4 * ens * den4;
-            const double zetaij =
-                2.0 * std::sqrt(u.zeta * v.zeta) / (u.zeta + v.zeta);
-            double km = k_scale(v.ang, u.ang) * zetaij * enpoly;
-            const bool vali = u.valence != 0;
-            const bool valj = v.valence != 0;
-            if (!vali && !valj)
-                km = 0.0;
-            else if (!vali || !valj)
-                km *= kGfn0Kdiff;
+            const double* Ri = xyz[static_cast<std::size_t>(iat)].data();
+            const double* Rj = xyz[static_cast<std::size_t>(jat)].data();
+            const double r2 = distance_squared(Ri, Rj);
+            if (r2 > extent[mu] + extent[nu])
+                continue;
+            const double km =
+                internal::hamiltonian_scale(u, v, ei.en_ham - ej.en_ham);
             const double hjj = se[static_cast<std::size_t>(jat)]
                                  [static_cast<std::size_t>(v.shell)];
             const double hav = 0.5 * km * (hii + hjj);
@@ -896,22 +570,18 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             dshell_poly(ei.shell_poly[u.ang], ej.shell_poly[v.ang],
                         ei.rad_ang * kAatoau, ej.rad_ang * kAatoau, Ri, Rj,
                         shpoly, dsh);
-            double sij = 0;
-            double ds[3];
-            ao_overlap_grad(u, Ri, v, Rj, sij, ds);
-            const double Pij = P(nu, mu) * kGfn0EvToAu;
+            Grad3 ds{};
+            const double sij = ao_overlap(u, Ri, v, Rj, r2, &ds);
+            const double Pij = P(mu, nu) * kGfn0EvToAu;
             const double Hij = hav * shpoly;
             const double HPij = Hij * Pij;
             const double stmp = 2.0 * (HPij - W(nu, mu));
-            const double H0sr = 2.0 * HPij * sij;
-            double gxyz[3];
-            for (int k = 0; k < 3; ++k)
-                gxyz[k] = stmp * ds[k] + H0sr * dsh[k] / shpoly;
+            // Differentiate the polynomial directly, including at its zeros.
+            const double H0sr = 2.0 * hav * Pij * sij;
             for (int k = 0; k < 3; ++k) {
-                g[static_cast<std::size_t>(iat)][static_cast<std::size_t>(k)] +=
-                    gxyz[k];
-                g[static_cast<std::size_t>(jat)][static_cast<std::size_t>(k)] -=
-                    gxyz[k];
+                const double component = stmp * ds[k] + H0sr * dsh[k];
+                direct[3 * iat + k] += component;
+                direct[3 * jat + k] -= component;
             }
             const double HPkm = km * shpoly * Pij * sij;
             dHdcn[static_cast<std::size_t>(iat)] +=
@@ -932,37 +602,45 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                        [static_cast<std::size_t>(v.shell)];
         }
     }
+    // J q = x, so dE/dq · dq = -lambda^T (dJ q - dx). The constraint
+    // multiplier has zero energy sensitivity. Reuse the charge solve's LU.
+    const int ndim = n_at + 1;
+    if (cxxlapack::getrs('T', ndim, 1, work.lu.data(), ndim, work.pivots.data(),
+                         dHdq, ndim)
+        != 0)
+        throw std::runtime_error("GFN0: EEQ adjoint solve failed");
     for (int moved = 0; moved < n_at; ++moved) {
+        for (int k = 0; k < 3; ++k)
+            g[static_cast<std::size_t>(moved)][static_cast<std::size_t>(k)] +=
+                direct[3 * moved + k];
         for (int a = 0; a < n_at; ++a) {
-            const auto& dcn = dcndr[static_cast<std::size_t>(moved * n_at + a)];
-            const auto& dq = dqdr[static_cast<std::size_t>(moved * n_at + a)];
-            const double dcnE = dHdcn[static_cast<std::size_t>(a)];
-            const double dqE = dHdq[static_cast<std::size_t>(a)];
-            for (int k = 0; k < 3; ++k) {
-                g[static_cast<std::size_t>(moved)]
-                 [static_cast<std::size_t>(k)] +=
-                    dcn[static_cast<std::size_t>(k)] * dcnE
-                    + dq[static_cast<std::size_t>(k)] * dqE;
-            }
+            const auto index = static_cast<std::size_t>(moved * n_at + a);
+            const auto& dr = work.residual_derivative[index];
+            for (std::size_t k = 0; k < 3; ++k)
+                g[static_cast<std::size_t>(moved)][k] +=
+                    dcndr[index][k] * dHdcn[a] - dr[k] * dHdq[a];
         }
     }
     return e_ha;
 }
 
-double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
-                   const StorageReal* z, const int* type, int n_at, int chrg,
-                   bool want_grad, std::vector<Grad3>* grad_ha_bohr) {
-    std::vector<const Gfn0Element*> el(static_cast<std::size_t>(n_at));
-    double n_elec = -static_cast<double>(chrg);
-    for (int a = 0; a < n_at; ++a) {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += static_cast<double>(type[a] - ncore(type[a]));
-    }
-    if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
+                   const StorageReal* y, const StorageReal* z, const int* type,
+                   int n_at, int chrg, bool want_grad, std::vector<Grad3>& g,
+                   const Workspace& work) {
+    std::vector<const Gfn0Element*> el;
+    const auto n_elec = internal::resolve_elements(
+        {type, static_cast<std::size_t>(n_at)}, chrg, el);
+    if (n_elec <= 0 || n_elec % 2 != 0)
         throw std::runtime_error(
-            "GFN0: odd/non-integer valence electron count not supported");
-    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+            "GFN0: nonpositive or odd valence electron count not supported");
+
+    std::vector<AO> aos;
+    build_basis(el, n_at, aos);
+    if (n_elec / 2 > static_cast<std::int64_t>(aos.size()))
+        throw std::runtime_error(
+            "GFN0: occupied orbital count exceeds basis size");
+    const int n_occ = static_cast<int>(n_elec / 2);
 
     std::vector<Grad3> xyz(static_cast<std::size_t>(n_at));
     for (int a = 0; a < n_at; ++a) {
@@ -972,14 +650,13 @@ double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
                                                 * kAatoau};
     }
 
-    std::vector<Grad3> g(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
+    if (want_grad)
+        g.assign(static_cast<std::size_t>(n_at), Grad3{});
     std::vector<double> cn;
     std::vector<Grad3> dcndr;
     coordination_numbers(el, xyz, n_at, cn, want_grad, dcndr);
-    std::vector<double> qat;
-    std::vector<Grad3> dqdr;
     double e_ies = 0;
-    eeq_charges(el, xyz, n_at, chrg, cn, qat, e_ies, want_grad, dcndr, g, dqdr);
+    eeq_charges(el, xyz, n_at, chrg, cn, qat, e_ies, want_grad, dcndr, g, work);
     const double e_rep = repulsion_energy(el, xyz, n_at, want_grad, g);
     const double e_srb = srb_energy(el, xyz, n_at, cn, want_grad, dcndr, g);
 
@@ -1011,22 +688,27 @@ double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
             /*s9=*/0.0);
     }
 
-    std::vector<AO> aos;
-    std::vector<int> ao0;
-    build_basis(el, n_at, aos, ao0);
     std::vector<std::array<double, 2>> se, dSEdcn, dSEdq;
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
     const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad,
-                                   dSEdcn, dSEdq, dcndr, dqdr, g);
-    (void)f;
-    if (want_grad && grad_ha_bohr)
-        *grad_ha_bohr = std::move(g);
+                                   dSEdcn, dSEdq, dcndr, work, g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
 }
 
 } // namespace
 
-void GFN0::build(const BuildContext& /*ctx*/) {}
+void GFN0::build(const BuildContext& ctx) {
+    const auto n = static_cast<std::size_t>(ctx.frame.nlocal());
+    eeq_lu_.resize((n + 1) * (n + 1));
+    eeq_pivots_.resize(n + 1);
+    residual_derivative_.resize(n * n);
+    // H has two s functions, C/N/O have one s and three p functions.
+    extent_.resize(4 * n);
+    // Forces can be enabled between launches without rebuilding.
+    gradient_.resize(3 * n);
+    cn_gradient_.resize(n);
+    lambda_.resize(n + 1);
+}
 
 void GFN0::launch(const LaunchContext& ctx) {
     if (units::needs_conversion(ctx.frame, "electronic")) {
@@ -1045,6 +727,9 @@ void GFN0::launch(const LaunchContext& ctx) {
     if (n_at < 1)
         throw std::invalid_argument("GFN0: empty frame");
 
+    if (static_cast<std::size_t>(n_at) > cn_gradient_.size())
+        throw std::logic_error("GFN0: rebuild after increasing the atom count");
+
     const auto type = f.span(kAtom_atomic_number);
     StorageReal* x = f.span(kAtom_x);
     StorageReal* y = f.span(kAtom_y);
@@ -1056,8 +741,12 @@ void GFN0::launch(const LaunchContext& ctx) {
 
     const bool do_f = with_forces && ctx.forces_requested;
     std::vector<Grad3> grad;
-    const double e_ha = energy_gfn0(f, x, y, z, type, n_at, charge, do_f,
-                                    do_f ? &grad : nullptr);
+    std::vector<double> qat;
+    const double e_ha =
+        energy_gfn0(qat, x, y, z, type, n_at, charge, do_f, grad,
+                    {eeq_lu_, eeq_pivots_, residual_derivative_, extent_,
+                     gradient_, cn_gradient_, lambda_});
+    std::copy(qat.begin(), qat.end(), f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;
     energy_meta += energy_;
 

@@ -49,12 +49,16 @@ namespace md {
 /// step also moves the initial velocities onto the constraint surface.
 ///
 /// With a `ConfigurationalThermostat` the multiplier enters the POSITION
-/// equation (eqs. 12a–c): \(\dot r = v + (\xi/T_0)\,\partial T_{C1}/
-/// \partial r\), \(\dot\xi = -Q (T_{C1} - T_0)/T_0\), with \(T_{C1}\) and
-/// its gradient from `CurvatureAssembly` at the predicted positions (every
-/// force term of the run must be a `CurvatureSource` or an
-/// `ExternalDrive`). \(\xi\) starts at 0 and is integrated by the same
-/// Gear law.
+/// equation, the configurational Nosé–Hoover thermostat of C. Braga and
+/// K. P. Travis, J. Chem. Phys. 123, 134101 (2005):
+/// \(\dot r_i = v_i + \xi F_i\),
+/// \(\dot\xi = (\sum_i |F_i|^2 - k_B T_0 \sum_i \nabla_i^2 U)/Q\), with
+/// \(F_i = -\nabla_i U\) the interaction force and the Laplacian from
+/// `CurvatureAssembly` at the predicted positions (every force term of the
+/// run must be a `CurvatureSource` or an `ExternalDrive`). \(\xi\)
+/// starts at 0 and is integrated by the same Gear law. Only the sums enter
+/// \(\dot\xi\), never their ratio, so an instantaneous \(\sum\nabla^2 U
+/// \le 0\) is an ordinary state of the run (see `ConfigurationalThermostat`).
 ///
 /// **Start-up.** The first launch after `build()` (or after the caller
 /// changed positions, velocities or the cell between runs) sets
@@ -133,8 +137,8 @@ class GearPC : public cpu::Integrator,
     /// @brief Gaussian multiplier \(\alpha\) [1/time] at the last corrector.
     double gauss_multiplier() const { return alpha_; }
 
-    /// @brief Configurational thermostat variable \(\xi\) [length²/time]
-    ///        after the last corrector.
+    /// @brief Configurational thermostat variable \(\xi\)
+    ///        [length²/(energy·time)] after the last corrector.
     double xi() const { return xi_[0]; }
 
     /// @brief \(T_{C1}\) [K] at the last evaluated (predicted) state.
@@ -161,7 +165,6 @@ class GearPC : public cpu::Integrator,
     double xi_[6] = {0, 0, 0, 0, 0, 0}; ///< Nordsieck vector of ξ
     double xi_rate_ = 0.0;              ///< ξ̇ at the last evaluation
     double t_c1_ = 0.0;
-    std::vector<double> grad_t_; ///< ∂T_C1/∂r, 3·n
 
     bool started_ = false;
     int n_ = 0;

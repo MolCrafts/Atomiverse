@@ -15,6 +15,11 @@ Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
 `rsh_exchange_params`.
 
+In each molecular RKS or UKS iteration, the energy change used for convergence
+compares two complete energy evaluations. Each uses the same density for the
+core Hamiltonian trace, Coulomb energy, exchange and correlation. The density
+from diagonalization enters the next iteration.
+
 All sections run on CPU. Besides the three documented below, the case carries
 `b3lyp-fused-jk-h2o` (B3LYP / def2-SVP H₂O through the restricted-hybrid
 Fock build) and `cam-b3lyp-h2-sto3g` (H₂ CAM-B3LYP range-separated hybrid),
@@ -22,6 +27,44 @@ whose oracle records live in the case `REFERENCE.md`. Background:
 [Ch. 5](../ch05-kohn-sham-dft.md), [Ch. 6](../ch06-hybrid-dft.md).
 
 Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/rks/`](../../../regressions/scf/rks/). One section of the case per `##` heading below: `atv_regressions --case scf/rks --section <name>`.
+
+## Semilocal optB88 for asymmetric water
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`MatchPySCF` explicitly for the level-3 grid.
+
+The SCF energy change compares successive energies evaluated with a
+consistent density for the core, Coulomb and exchange-correlation terms.
+Both the energy and orbital-gradient criteria must pass for convergence.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.2, -0.1, 0.3], [0.97, 0.36, -0.14], [-0.31, 0.64, -0.37]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
+method.grid = "MatchPySCF"
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_space = 8
+method.diis_start_cycle = 1
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.run(frame)` and read `method.energy()`.
 
 ## Common setup and oracle
 
@@ -369,3 +412,41 @@ comparison is informative only. Twin command:
   **220**, 377 (1994) — analytic DFT second derivatives (target closed form;
   this path ships FD of analytic forces).
 - PySCF `hessian.rks` / `grad.rks` — external oracle engines.
+
+## Molecular PW86PBE
+
+Choose `PW86PBE` for original Perdew–Wang 1986 exchange (LibXC 108)
+and PBE correlation (130). This pure GGA uses no exact exchange.
+Refitted PW86 (144) describes a different functional. On the molecular
+grid, the derivative with respect to the squared gradient retains its
+analytic limit at zero gradient. The plane-wave mask does not apply.
+
+This example evaluates water with the matched level-3 quadrature.
+The analytic forces include the response of the moving grid and its weights.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.conv_tol_grad = 1e-8
+forces = ks.forces(frame)
+print(ks.xc, ks.energy())  # Hartree
+print(forces)             # eV/Å
+```
+
+For an open shell, pass the same functional name to `UKS` and specify
+the two spin populations. The [DFT roadmap](../../roadmap/dft.md)
+links the water, triplet oxygen and one-electron hydrogen ion references.

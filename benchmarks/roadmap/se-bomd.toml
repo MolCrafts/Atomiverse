@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Molecular SCC-DFTB2 NVE"
+scope = "Neutral closed-shell mio-1-1 water trajectories against DFTB+ 26.1 at three time steps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay in regressions/semiempirical/dftb2 and cluster comparison in benchmarks/compare/dftb2-bomd-dftbplus."

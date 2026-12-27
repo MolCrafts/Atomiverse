@@ -11,17 +11,13 @@
 ///          verdicts in `poll_criteria_`;
 ///        - `unfix`;
 ///        - borrowed execution of a nested CUDA driver
-///          (`build_borrowed_` / `step_borrowed_` / `destroy_borrowed_`);
-///        - device-decided loops (`run_device_loop_`): the device verdict
-///          ends the loop, the graph is re-keyed by graph epochs, host-only
-///          criteria and uncapturable stages are refused.
+///          (`build_borrowed_` / `step_borrowed_` / `destroy_borrowed_`).
 ///
 /// Apart from the borrowed-execution tests (which need a `cuda::Backend`),
 /// these tests stop at `build()` / `unfix` and perform no device work.
 
 #include <gtest/gtest.h>
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -39,7 +35,6 @@
 #include "atomiverse/cuda/component/integrator.cuh"
 #include "atomiverse/cuda/component/optimizer.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
@@ -277,69 +272,11 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>,
     void validate_components() const override {}
 };
 
-// ── Device-decided loop probes ──────────────────────────────────────────────
-
-__global__ void bump_counter(int* counter) { ++*counter; }
-__global__ void vote_counter(const int* counter, int at, int* vote) {
-    *vote = *counter >= at ? static_cast<int>(Verdict::Converged)
-                           : static_cast<int>(Verdict::Continue);
-}
-
-/// One loop stage: increments a device counter.
-class CounterStage : public cuda::Component {
-  public:
-    std::string name() const override { return "counter_stage"; }
-    bool graph_capturable() const override { return capturable; }
-    void launch(const cuda::LaunchContext& ctx) override {
-        bump_counter<<<1, 1, 0,
-                       static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            counter);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
-    int* counter = nullptr;
-    bool capturable = true;
-};
-
-/// Converged on the device once the counter reaches `at` (baked into the
-/// loop graph, hence part of the graph epoch).
-class CounterConverged : public cuda::Criterion {
-  public:
-    std::string name() const override { return "counter_converged"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const cuda::LoopState&) override {
-        throw std::logic_error("host verdict asked of a device criterion");
-    }
-    bool judges_on_device() const override { return true; }
-    void enqueue_verdict(const cuda::LaunchContext& ctx, int* vote) override {
-        vote_counter<<<1, 1, 0,
-                       static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            counter, at, vote);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
-    void conclude(const cuda::LoopState& state) override {
-        concluded = state.iteration;
-    }
-    std::uint64_t graph_epoch() const override {
-        return static_cast<std::uint64_t>(at);
-    }
-    const int* counter = nullptr;
-    int at = 0;
-    BigInt concluded = -1;
-};
-
 // Declare after probes/nodes: cleanup must run while their borrowed addresses live.
 struct Session {
     cuda::Backend backend;
     Session() { backend.init(); }
     ~Session() { backend.shutdown(); }
-};
-
-/// A borrowed node that runs its plan as a device-decided loop.
-class LoopNode : public BorrowedNode {
-  public:
-    BigInt loop(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) {
-        return run_device_loop_(ctx, frame, budget);
-    }
 };
 
 #if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)                     \
@@ -927,83 +864,4 @@ TEST(Driver, StepBorrowedRestoresMutationLockAfterException) {
     child.unfix("probe");
     EXPECT_EQ(probe.destroys, 1);
     child.destroy_on(ctx, frame);
-}
-
-// ── run_device_loop_ ────────────────────────────────────────────────────────
-
-TEST(Driver, RunDeviceLoopEndsOnTheDeviceVerdict) {
-    int* counter = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&counter, sizeof(int)));
-    ATV_CUDA_CHECK(cudaMemset(counter, 0, sizeof(int)));
-    {
-        CounterStage stage;
-        stage.counter = counter;
-        CounterConverged converged;
-        converged.counter = counter;
-        converged.at = 3;
-        LoopNode child;
-        child.on(evaluate::Phase::evaluate).add_ref(stage);
-        child.add_criterion_ref(converged);
-        Session session;
-        auto& ctx = session.backend.context();
-        auto& frame = session.backend.frame();
-        child.build_on(ctx, frame);
-        EXPECT_EQ(child.loop(ctx, frame, 10), 3);
-        EXPECT_TRUE(child.converged());
-        EXPECT_EQ(converged.concluded, 2);
-        // The cached graph replays: the counter already passed 3.
-        EXPECT_EQ(child.loop(ctx, frame, 10), 1);
-        EXPECT_TRUE(child.converged());
-        // A new epoch re-captures; the budget ends the loop unconverged.
-        converged.at = 1000;
-        EXPECT_EQ(child.loop(ctx, frame, 5), 5);
-        EXPECT_FALSE(child.converged());
-        int host = 0;
-        ATV_CUDA_CHECK(
-            cudaMemcpy(&host, counter, sizeof(int), cudaMemcpyDeviceToHost));
-        EXPECT_EQ(host, 9);
-        child.destroy_on(ctx, frame);
-    }
-    cudaFree(counter);
-}
-
-TEST(Driver, RunDeviceLoopRefusesHostCriteriaAndUncapturableStages) {
-    int* counter = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&counter, sizeof(int)));
-    ATV_CUDA_CHECK(cudaMemset(counter, 0, sizeof(int)));
-    {
-        CounterStage stage;
-        stage.counter = counter;
-        Requirement host(Verdict::Continue);
-        LoopNode child;
-        child.on(evaluate::Phase::evaluate).add_ref(stage);
-        child.add_criterion_ref(host);
-        Session session;
-        auto& ctx = session.backend.context();
-        auto& frame = session.backend.frame();
-        child.build_on(ctx, frame);
-        EXPECT_THROW(child.loop(ctx, frame, 4), std::logic_error);
-        child.destroy_on(ctx, frame);
-    }
-    {
-        CounterStage stage;
-        stage.counter = counter;
-        stage.capturable = false;
-        CounterConverged converged;
-        converged.counter = counter;
-        converged.at = 1;
-        LoopNode child;
-        child.on(evaluate::Phase::evaluate).add_ref(stage);
-        child.add_criterion_ref(converged);
-        Session session;
-        auto& ctx = session.backend.context();
-        auto& frame = session.backend.frame();
-        child.build_on(ctx, frame);
-        EXPECT_THROW(child.loop(ctx, frame, 4), std::logic_error);
-        // The failed capture left the stream usable.
-        stage.capturable = true;
-        EXPECT_EQ(child.loop(ctx, frame, 4), 1);
-        child.destroy_on(ctx, frame);
-    }
-    cudaFree(counter);
 }

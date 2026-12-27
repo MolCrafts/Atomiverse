@@ -58,13 +58,13 @@ struct CartComp {
 };
 
 // Root-budget gate shared by the plain and derivative public wrappers.
-// g shells (l = 4) are supported for the 2-/3-center density-fitting
-// paths, whose heaviest case is Ltot = 10 (6 roots); a 4-center quartet
-// that pushes past the 7-root budget (e.g. (gg|gg)) throws instead of
-// silently producing garbage roots.
 static void check_root_budget(const ShellBlock& A, const ShellBlock& B,
                               const ShellBlock& C, const ShellBlock& D,
                               int extra_l) {
+    for (const auto* shell : {&A, &B, &C, &D})
+        if (shell->l < 0 || shell->l > kRysMaxL)
+            throw std::invalid_argument(
+                "rys_eri_block: unsupported angular momentum");
     const int ltot = A.l + B.l + C.l + D.l + extra_l;
     const int nroots = ltot / 2 + 1;
     if (nroots > kRysMaxRoots) {
@@ -72,9 +72,7 @@ static void check_root_budget(const ShellBlock& A, const ShellBlock& B,
             "rys_eri_block: shell quartet (l = " + std::to_string(A.l) + ","
             + std::to_string(B.l) + "|" + std::to_string(C.l) + ","
             + std::to_string(D.l) + ") needs " + std::to_string(nroots)
-            + " Rys roots (budget " + std::to_string(kRysMaxRoots)
-            + "). l = 4 (g) shells are supported only on the 2-/3-center "
-              "auxiliary-basis paths; the orbital basis is capped at f.");
+            + " Rys roots (budget " + std::to_string(kRysMaxRoots) + ")");
     }
 }
 
@@ -409,8 +407,8 @@ static thread_local std::vector<double> tls_g_buf;
 
 // Each index is an absolute offset in the three-axis recurrence buffer.
 // Bound all supported layouts, including the uncached f/g-shell fallback.
-constexpr int kMaxRysAxisWidth = 2 * kRysMaxL + 1;
-constexpr int kMaxRysShiftWidth = kRysMaxL + 1;
+constexpr int kMaxRysAxisWidth = 2 * kRysMaxL + 2;
+constexpr int kMaxRysShiftWidth = kRysMaxL + 2;
 static_assert(3 * kRysMaxRoots * kMaxRysAxisWidth * kMaxRysAxisWidth
                   * kMaxRysShiftWidth * kMaxRysShiftWidth
               <= std::numeric_limits<std::uint32_t>::max());
@@ -926,10 +924,15 @@ struct DerivLayout {
         }
     }
 };
+constexpr int kShellKinds = kRysMaxL + 1;
+constexpr int kPairKinds = kShellKinds * kShellKinds;
+constexpr int kDerivativeShapes = 4 * kPairKinds * kPairKinds;
 static size_t derivative_shape(const ShellBlock& a, const ShellBlock& b,
                                const ShellBlock& c, const ShellBlock& d,
                                int center) {
-    return ((((a.l * 5 + b.l) * 5 + c.l) * 5 + d.l) * 4 + center);
+    return (((a.l * kShellKinds + b.l) * kShellKinds + c.l) * kShellKinds + d.l)
+               * 4
+           + center;
 }
 // ── Canonical-order derivative kernel ────────────────────────────────
 // Requires A.l >= B.l (i_base) and C.l >= D.l (k_base). The outer
@@ -1505,10 +1508,6 @@ static void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B,
                                    const ShellBlock& C, const ShellBlock& D,
                                    int deriv_center, double omega,
                                    double* out_axes) {
-    for (const auto* shell : {&A, &B, &C, &D})
-        if (shell->l < 0 || shell->l > kRysMaxL)
-            throw std::invalid_argument(
-                "rys_eri_block_deriv: unsupported angular momentum");
     check_root_budget(A, B, C, D, /*extra_l=*/1);
     const bool swap_ab = A.l < B.l;
     const bool swap_cd = C.l < D.l;
@@ -1526,7 +1525,9 @@ static void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B,
     prepare_derivative_pairs(Ae, Be, bra_pairs);
     prepare_derivative_pairs(Ce, De, ket_pairs);
     // Finite angular-shape cache; coordinates and coefficients never key it.
-    static thread_local std::array<std::unique_ptr<DerivLayout>, 2500> layouts;
+    static thread_local std::array<std::unique_ptr<DerivLayout>,
+                                   kDerivativeShapes>
+        layouts;
     auto& cached_layout = layouts[derivative_shape(Ae, Be, Ce, De, dc_kernel)];
     if (!cached_layout)
         cached_layout =
@@ -1770,7 +1771,7 @@ struct ERIDerivatives::Impl {
     std::vector<Shell> shells;
     std::vector<int> cs{0}, ws{0};
     std::vector<Pair> pairs;
-    std::array<std::unique_ptr<Layout>, 2500> layouts;
+    std::array<std::unique_ptr<Layout>, native::kDerivativeShapes> layouts;
     std::vector<Scratch> scratch;
     std::vector<double> pa, pb, result;
     std::vector<std::uint64_t> prefix;
@@ -1786,10 +1787,11 @@ struct ERIDerivatives::Impl {
         shells.reserve(input.size());
         CartToSph table;
         for (const auto& sh : input) {
-            if (sh.l < 0 || sh.l > 3 || sh.n_cart != (sh.l + 1) * (sh.l + 2) / 2
-                || sh.n_prim <= 0 || !sh.alpha || !sh.coeff)
+            if (sh.l < 0 || sh.l > kMaxLOrbital
+                || sh.n_cart != (sh.l + 1) * (sh.l + 2) / 2 || sh.n_prim <= 0
+                || !sh.alpha || !sh.coeff)
                 throw std::invalid_argument(
-                    "ERIDerivatives: requires contracted s/p/d/f shells");
+                    "ERIDerivatives: requires contracted s/p/d/f/g shells");
             for (int d = 0; d < 3; ++d)
                 if (!std::isfinite(sh.center[d]))
                     throw std::invalid_argument(
@@ -1830,14 +1832,15 @@ struct ERIDerivatives::Impl {
                                                      pair.reversed_primitives);
                 pairs.push_back(std::move(pair));
             }
-// Identical conservative derivative triangle used by the retained
-// 50b537466 CPU reference. In particular ff squared-derivative bounds
-// need eight roots: infinity keeps every such quartet evaluated.
+        // A squared derivative bound raises both copies of a shell.
+        // Keep the quartet if this would require h or ten roots (gg).
 #pragma omp parallel for schedule(dynamic)
         for (size_t at = 0; at < pairs.size(); ++at) {
             auto& p = pairs[at];
             auto a = shells[std::max(p.a, p.b)], b = shells[std::min(p.a, p.b)];
-            if (a.l + b.l == 6) {
+            // Retain the existing unscreened ff contract as well.
+            if (std::max(a.l, b.l) == kMaxL || (a.l == 3 && b.l == 3)
+                || a.l + b.l + 2 > native::kRysMaxRoots) {
                 p.bound = std::numeric_limits<double>::infinity();
                 continue;
             }
@@ -1881,9 +1884,9 @@ struct ERIDerivatives::Impl {
             [](const Pair& a, const Pair& b) { return a.bound > b.bound; });
         // Generate only angular shapes present in the geometry, once. No
         // angular-index allocation or pair preparation in the direct loop.
-        std::array<const Pair*, 25> shapes{};
+        std::array<const Pair*, native::kPairKinds> shapes{};
         for (const auto& p : pairs)
-            shapes[shells[p.a].l * 5 + shells[p.b].l] = &p;
+            shapes[shells[p.a].l * native::kShellKinds + shells[p.b].l] = &p;
         for (const auto* ab : shapes)
             if (ab)
                 for (const auto* cd : shapes)

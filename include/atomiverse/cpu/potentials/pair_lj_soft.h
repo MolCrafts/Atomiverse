@@ -7,7 +7,7 @@
 ///   F_r = λ F_LJ(r_λ) (r / r_λ)^5
 ///
 /// Cutoff is on the raw distance r (PairLJCut convention). V_shift is the
-/// hard LJ value at r_c so λ=1 matches shifted PairLJCut bit-for-bit.
+/// hard LJ value at r_c so λ=1 has the shifted PairLJCut limit.
 ///
 /// This is **not** LAMMPS `lj/cut/soft` algebra (different soft-core map).
 ///
@@ -15,9 +15,10 @@
 ///       GROMACS free-energy interactions (one-leg soft-core).
 #pragma once
 
+#include <bit>
 #include <string>
-#include <vector>
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
@@ -34,6 +35,12 @@ class PairLJSoft : public Pair {
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard LJ limit.
     double lambda = 1.0;
 
+    /// @brief Invalidate the initial force when the coupling changes.
+    /// @return The bit representation of the dimensionless coupling.
+    std::uint64_t force_revision() const override {
+        return std::bit_cast<std::uint64_t>(lambda);
+    }
+
     /// @param epsilon Well depth [eV].
     /// @param sigma   Length scale [Å].
     /// @param cutoff  Interaction cutoff on raw r [Å].
@@ -46,7 +53,6 @@ class PairLJSoft : public Pair {
     std::string name() const override { return "lj/soft"; }
 
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext& ctx) override;
 
     /// @brief Analytic ∂U/∂λ [eV] from the last compute() (fixed geometry).
     double dU_dlambda() const { return dU_dlambda_; }
@@ -55,13 +61,7 @@ class PairLJSoft : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double epsilon_ = 0;
-    double sigma_ = 0;
-    double alpha_ = 0.5;
-    double p_ = 1.0;
-    double sigma6_ = 0;
-    double cutoff_sq_ = 0;
-    double v_shift_ = 0; ///< Hard LJ at raw rc [eV].
+    potentials::internal::LJSoftCoefficients coeffs_;
     double dU_dlambda_ = 0;
 
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

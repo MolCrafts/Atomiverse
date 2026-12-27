@@ -34,6 +34,12 @@ double morse_v(double D, double alpha, double r0, double r) {
 
 } // namespace
 
+TEST(PairMorse, ConstructorRejectsNonpositiveCutoff) {
+    for (double cutoff : {0.0, -3.0})
+        EXPECT_THROW(ATV::cpu::PairMorse(1.0, 2.0, 1.2, cutoff),
+                     std::invalid_argument);
+}
+
 TEST(PairMorse, LaunchGivesOnlyShiftAndNoForceAtEquilibrium) {
     const double D = 0.5;
     const double alpha = 1.5;
@@ -124,9 +130,7 @@ TEST(PairMorse, LaunchMatchesAnalyticShiftedEnergyAtDisplacement) {
 }
 
 TEST(PairMorse, AsNeighborConsumerIsNull) {
-    // The O(N²) all-pairs demo style opts out of the neighbor-list gate:
-    // as_neighbor_consumer() must return nullptr even though its
-    // PairEvaluator base opts in (opt-out overrides opt-in).
+    // The covering half list is optional on one rank.
     ATV::cpu::PairMorse morse(1.0, 2.0, 1.2, /*cutoff=*/6.0);
     EXPECT_EQ(morse.as_neighbor_consumer(), nullptr);
 }

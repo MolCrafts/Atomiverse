@@ -3,7 +3,6 @@
 ///        streams, and P2P peer-access enable.
 
 #include "atomiverse/cuda/device/device_manager.cuh"
-#include "atomiverse/cuda/device/error.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -61,7 +60,7 @@ DeviceManager::DeviceManager(int n_requested)
             if (a == b)
                 continue;
             int can = 0;
-            ATV_CUDA_CHECK(cudaDeviceCanAccessPeer(&can, s.ids[a], s.ids[b]));
+            cudaDeviceCanAccessPeer(&can, s.ids[a], s.ids[b]);
             if (!can)
                 continue;
             cudaError_t e = cudaDeviceEnablePeerAccess(s.ids[b], 0);

@@ -43,10 +43,8 @@ struct Control {
 
 /// @brief Frozen per-frame scalars at the head of every slot.
 struct SlotHeader {
+    bool valid = true;
     long long step = 0;
-    /// The state was frozen by a device fault when captured: the frame is
-    /// void and its consumers skip it (a recovered step is captured again).
-    int frozen = 0;
     double cell[9] = {};
     SystemScalars scalars{};
 };
@@ -118,17 +116,21 @@ __global__ void acquire_k(Control* c, const long long* step, long long offset,
 __global__ void pack_k(const Control* __restrict__ c,
                        unsigned char* __restrict__ buffer, Layout L,
                        Frame::Atoms a, const geom_t* __restrict__ cell,
-                       const SystemScalars* __restrict__ scalars,
-                       const ForceFault* __restrict__ fault, int n) {
+                       const SystemScalars* __restrict__ scalars, int n,
+                       const int* enabled, const ForceFault* fault) {
     if (!c->fresh)
         return;
     unsigned char* base = buffer + static_cast<std::size_t>(c->slot) * L.bytes;
     const auto un = static_cast<std::size_t>(n);
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    auto* h = reinterpret_cast<SlotHeader*>(base);
+    const bool valid = (!enabled || *enabled) && !state_frozen(fault);
+    if (i == 0)
+        h->valid = valid;
+    if (!valid)
+        return;
     if (i == 0) {
-        auto* h = reinterpret_cast<SlotHeader*>(base);
         h->step = c->last;
-        h->frozen = state_frozen(fault) ? 1 : 0;
 #pragma unroll
         for (int k = 0; k < 9; ++k)
             h->cell[k] = static_cast<double>(cell[k]);
@@ -405,6 +407,15 @@ void CaptureBuffer::ensure(const BuildContext& ctx) {
     dirty_ = false;
 }
 
+void CaptureBuffer::discard_frozen() {
+    ledger_.drain(true);
+    // The ledger sealed the last ticket. Reopening its label on replay
+    // must also allocate a fresh device slot, keeping both counters aligned.
+    if (impl_->control)
+        ATV_CUDA_CHECK(cudaMemsetAsync(&impl_->control->last, 0xff,
+                                       sizeof(long long), impl_->compute));
+}
+
 CaptureLedger::Join CaptureBuffer::join(AsyncConsumer& consumer, long long step,
                                         CaptureKind kind) {
     return ledger_.join(consumer, step, kind);
@@ -421,11 +432,16 @@ void CaptureBuffer::launch(AsyncConsumer& consumer, const LaunchContext& ctx,
         throw std::logic_error("cuda::CaptureBuffer: " + consumer.capture_name()
                                + " is not subscribed");
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    acquire_k<<<1, 1, 0, stream>>>(s.control, step, offset, force ? 1 : 0,
-                                   s.capacity);
+    // Tickets still advance after a terminal vote freezes the device step.
+    // Each speculative label needs its own invalid slot, shared by observers.
+    const bool speculative = step && ctx.runtime.opt.batch;
+    acquire_k<<<1, 1, 0, stream>>>(s.control, speculative ? nullptr : step,
+                                   speculative ? ctx.step + offset : offset,
+                                   force ? 1 : 0, s.capacity);
     pack_k<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
         s.control, s.buffer_dev, s.layout, ctx.frame.atoms, ctx.frame.box,
-        ctx.frame.scalars, ctx.frame.force_fault, s.n);
+        ctx.frame.scalars, s.n, step ? ctx.runtime.opt.enabled : nullptr,
+        ctx.frame.force_fault);
     const auto uid = static_cast<std::size_t>(id);
     if (s.payload_bytes[uid] > 0) {
         const void* src = consumer.payload_source(ctx);
@@ -453,9 +469,10 @@ CaptureView CaptureBuffer::view(const AsyncConsumer& consumer,
     const auto* h = reinterpret_cast<const SlotHeader*>(base);
     const auto un = static_cast<std::size_t>(s.n);
     CaptureView v;
+    if (!h->valid)
+        return v;
     v.step = ticket.step;
     v.kind = ticket.kind;
-    v.frozen = h->frozen != 0;
     v.n_atoms = s.n;
     v.cell = h->cell;
     v.scalars = &h->scalars;
@@ -507,7 +524,7 @@ void AsyncConsumer::build(const BuildContext& ctx) {
         throw std::logic_error(capture_name()
                                + ": the backend publishes no device step");
     buffer_->subscribe(*this);
-    last_step_ = -1;
+    last_step_ = delivered_ = -1;
     admitted_ = false;
     on_build(ctx);
 }
@@ -525,7 +542,8 @@ void AsyncConsumer::before_launch(const LaunchContext& ctx) {
         return;
     const BigInt step = ctx.step + 1;
     buffer_->join(*this, static_cast<long long>(step), CaptureKind::step);
-    last_step_ = step;
+    if (!ctx.runtime.opt.batch)
+        last_step_ = step;
     admitted_ = true;
 }
 
@@ -565,6 +583,10 @@ void AsyncConsumer::setup_output(const LaunchContext& ctx) {
 void AsyncConsumer::final_output(const LaunchContext& ctx) {
     // LAMMPS src/min.cpp Min::run, e8c4c278a8: the final state of a
     // minimization stopped early, unless already written.
+    // Bounded submission drains the ledger before this call, so the
+    // worker's last valid delivery is visible even after invalid tickets.
+    if (ctx.runtime.opt.batch)
+        last_step_ = delivered_;
     if (ctx.step == last_step_)
         return;
     capture_now(ctx, ctx.step, CaptureKind::final_state);
@@ -583,12 +605,11 @@ void AsyncConsumer::destroy(const DestroyContext& ctx) {
 }
 
 void AsyncConsumer::consume_capture(const CaptureTicket& ticket) {
-    const CaptureView view = buffer_->view(*this, ticket);
-    // A frame captured while a device fault froze the state is void: the
-    // run either reports the fault or recovers and captures the step again.
-    if (view.frozen)
+    const auto view = buffer_->view(*this, ticket);
+    if (!view.scalars)
         return;
     consume(view);
+    delivered_ = ticket.step;
 }
 
 } // namespace cuda

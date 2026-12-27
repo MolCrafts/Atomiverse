@@ -1,0 +1,123 @@
+"""Replay the Parry pins through the local Python drivers."""
+
+import json
+from pathlib import Path
+
+import atomiverse as av
+import molpy
+import numpy as np
+
+HERE = Path(__file__).parent
+PINS = {
+    row["name"]: np.array(row["values"], dtype=float)
+    for file in ("pins.jsonl", "md-pins.jsonl")
+    for row in map(json.loads, (HERE / file).read_text().splitlines())
+}
+
+
+def slab(rows, units, height, speed=0.0):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = units
+    frame.box = molpy.Box.from_lengths_tilts([12, 10, height], [0, 0, 0])
+    atoms = molpy.Block()
+    n = len(rows)
+    # Reverse storage order so the comparison must follow tags.
+    atoms.insert("tag", np.arange(n, 0, -1, dtype=np.int32))
+    atoms.insert("mass", np.ones(n))
+    atoms.insert("type_id", np.zeros(n, dtype=np.uint64))
+    atoms.insert("charge", rows[::-1, 3].copy())
+    for i, axis in enumerate("xyz"):
+        atoms.insert(axis, rows[::-1, i].copy())
+        atoms.insert("v" + axis, np.full(n, speed if axis == "z" else 0.0))
+        atoms.insert("i" + axis, np.zeros(n, dtype=np.int32))
+    frame["atoms"] = atoms
+    return frame
+
+
+def run(frame, alpha, cutoff, accuracy, steps=None):
+    units = frame.meta["units_style"]
+    sim = av.Evaluate(units=units) if steps is None else av.MD(units=units)
+    sim.set_neighbor(av.NeighborList(cutoff, 0.2))
+    sim.set_evaluator(av.Ewald2D(alpha, cutoff, accuracy))
+    if steps is None:
+        sim.run(frame)
+    else:
+        sim.set_integrator(av.VelocityVerlet(0.001))
+        sim.set_thermo(1)
+        sim.run(frame, steps)
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    np.testing.assert_array_equal(
+        np.asarray(atoms["tag"])[order], np.arange(1, len(order) + 1)
+    )
+    forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[order]
+    return np.r_[frame.meta["energy"], forces.ravel(), frame.meta["stress"]]
+
+
+def check(label, values):
+    name = label.split("-")[0]
+    ref = PINS[name]
+    np.testing.assert_equal(values.shape, ref.shape)
+    # Reflections in x and y forbid planar forces and all shears.
+    zero = np.zeros(ref.size, dtype=bool)
+    if name in {"planes", "far", "far80", "md1", "cross"}:
+        zero[1:-6].reshape(-1, 3)[:, :2] = True
+        zero[-3:] = True
+    assert np.all(np.abs(ref[zero]) < 1e-18)
+    np.testing.assert_allclose(values[zero], 0, atol=1e-12)
+    rel = np.abs((values[~zero] - ref[~zero]) / ref[~zero])
+    assert np.all(rel <= 1e-9), (label, rel)
+    np.testing.assert_allclose(values[1:-6].reshape(-1, 3).sum(axis=0), 0, atol=1e-12)
+    np.testing.assert_allclose(values[-6:-3].sum(), values[0], rtol=1e-9, atol=0)
+    print(
+        json.dumps(
+            {"case": label, "max_relative": float(rel.max()), "values": values.tolist()}
+        ),
+        flush=True,
+    )
+
+
+def crossing(rows, height, split):
+    frame = slab(rows, "lj", height, 2000.0)
+    for suffix, steps in (("", 1), ("-evaluate", None)):
+        check(f"cross-{height}{suffix}", run(frame, *split, steps=steps))
+        atoms = frame["atoms"]
+        second = np.argmax(atoms["tag"])
+        image = atoms["iz"][second]
+        assert image == int(height == 92)
+        assert abs(atoms["z"][second] + height * image - 93) < 1e-7
+    if height == 92:
+        frame["atoms"]["iz"] = np.zeros(2, dtype=np.int32)
+        wrong = run(frame, *split)
+        assert np.isfinite(wrong[0])
+        assert abs(wrong[0] / PINS["cross"][0] - 1) > 1e-9
+        print(json.dumps({"case": "cleared-iz", "energy": float(wrong[0])}))
+
+
+def main():
+    seen = set()
+    with (HERE / "input.txt").open() as deck:
+        for line in deck:
+            label, units, height, alpha, cutoff, accuracy, count = line.split()
+            split = tuple(map(float, (alpha, cutoff, accuracy)))
+            rows = np.array(
+                [next(deck).split() for _ in range(int(count))], dtype=float
+            )
+            frame = slab(rows, units, float(height))
+            check(label, run(frame, *split))
+            seen.add(label)
+            if label == "far-base":
+                for steps, name in enumerate(("far", "md1")):
+                    check(name, run(slab(rows, units, 92), *split, steps=steps))
+                for length in (92, 120):
+                    crossing(rows, length, split)
+
+    assert seen == {
+        f"{name}-{variant}"
+        for name in PINS.keys() - {"cross", "md1"}
+        for variant in ("base", "vacuum", "translate", "image", "tail")
+    }
+
+
+if __name__ == "__main__":
+    main()

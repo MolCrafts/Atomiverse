@@ -8,7 +8,6 @@
 ///
 /// The suite is `NlistImpl`: the header declares free functions.
 
-#include "atomiverse/cuda/device/error.cuh"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -52,12 +51,10 @@ struct WideClusterBounds {
                                       host.begin() + (axis + 3) * count + end);
             }
         }
-        ATV_CUDA_CHECK(cudaMemcpy(atoms.data(), host.data(),
-                                  host.size() * sizeof(force_t),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(large.data(), coarse.data(),
-                                  coarse.size() * sizeof(force_t),
-                                  cudaMemcpyHostToDevice));
+        cudaMemcpy(atoms.data(), host.data(), host.size() * sizeof(force_t),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(large.data(), coarse.data(), coarse.size() * sizeof(force_t),
+                   cudaMemcpyHostToDevice);
         box.ortho = true;
     }
 
@@ -91,25 +88,21 @@ struct ExclusionMaskInput {
         const int host_slots[] = {1, 3, 0, 2};
         for (int i = 0; i < 4; ++i)
             initial[i] &= ~(1u << i);
-        ATV_CUDA_CHECK(cudaMemcpy(slots.data(), host_slots, sizeof(host_slots),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(rows.data(), host_rows, sizeof(host_rows),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(columns.data(), host_columns,
-                                  sizeof(host_columns),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(index.data(), host_index.data(),
-                                  host_index.size() * sizeof(int),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(offsets.data(), host_offsets,
-                                  sizeof(host_offsets),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(partners.data(), host_partners,
-                                  sizeof(host_partners),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(masks.data(), initial.data(),
-                                  initial.size() * sizeof(std::uint32_t),
-                                  cudaMemcpyHostToDevice));
+        cudaMemcpy(slots.data(), host_slots, sizeof(host_slots),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(rows.data(), host_rows, sizeof(host_rows),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(columns.data(), host_columns, sizeof(host_columns),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(index.data(), host_index.data(),
+                   host_index.size() * sizeof(int), cudaMemcpyHostToDevice);
+        cudaMemcpy(offsets.data(), host_offsets, sizeof(host_offsets),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(partners.data(), host_partners, sizeof(host_partners),
+                   cudaMemcpyHostToDevice);
+        cudaMemcpy(masks.data(), initial.data(),
+                   initial.size() * sizeof(std::uint32_t),
+                   cudaMemcpyHostToDevice);
     }
 };
 
@@ -160,9 +153,8 @@ TEST(NlistImpl, LaunchFillClusterPairsMatchesExactOffsets) {
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
     DeviceVector<int> device_rows(rows.size()), columns(rows.back());
-    ATV_CUDA_CHECK(cudaMemcpy(device_rows.data(), rows.data(),
-                              rows.size() * sizeof(int),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int),
+               cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 0, sizeof(int)));
     launch_fill_cluster_pairs<ATV::cuda::force_t>(
@@ -188,9 +180,8 @@ TEST(NlistImpl, LaunchFillClusterPairsEmptiesCsrOnOverflow) {
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
     DeviceVector<int> device_rows(rows.size()), columns(rows.back());
-    ATV_CUDA_CHECK(cudaMemcpy(device_rows.data(), rows.data(),
-                              rows.size() * sizeof(int),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int),
+               cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     // An outgrown reserve empties the CSR instead of writing past it.
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 1, sizeof(int)));

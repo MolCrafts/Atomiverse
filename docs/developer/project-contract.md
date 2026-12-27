@@ -8,7 +8,8 @@ are archived evidence, not runnable checks.
 
 - Engine for multiscale, multiphysics atomistic simulation: classical MD, MC,
   geometry optimization, vibration, electronic structure (Gaussian SCF,
-  plane-wave DFT, GPW, NDDO/AM1, DFTB). C++20, namespace `ATV::`.
+  plane-wave DFT, GPW, NDDO/AM1, DFTB), and static finite elements on a mesh.
+  C++20, namespace `ATV::`.
 - Two backends (CPU, CUDA) behind one Driver/Component/Frame API; where they
   still diverge is listed under **Known debt**.
 - Develop on **`dev`**; worktrees branch off `dev` explicitly. `master` is the
@@ -50,11 +51,9 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 
 ## Build & test
 
-Git hooks are molcrafts-ci's `molci-commit` / `molci-push`, pinned at `CI_REF`
-in `.pre-commit-config.yaml`; install them once per clone with
-`molci doctor --install-hooks` (a bare `prek install` drops the pre-push ref
-capture molci needs). CI
-(`.github/workflows/test.yml`) checks CPU units and Python distributions.
+Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
+its own files; a push runs the checks of `.github/ci.toml` that it affects, through
+`tools/check.py`; `master` runs all of them on every platform.
 Beyond that, build and test with the recipes below against a local MolPy
 checkout; CUDA and MPI run on the GH200 node.
 
@@ -88,8 +87,8 @@ bash -lc '
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together. CI checks molpy out at `MOLPY_REF` from
-  `.github/partners.env`.
+  wheel together. CI checks molpy out at `MOLPY_COMMIT` from
+  `.github/ci.toml`.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
@@ -231,20 +230,17 @@ asynchronously — pinned `cudaMemcpyAsync`, non-blocking `cudaEventQuery`,
 off-thread workers — and the device state freezes at the deciding step so a
 late host is never wrong. Only setup, the end-of-run retrieve and the error
 path may synchronize. A "small" sync is still a violation; there is no hybrid
-exception. The one sanctioned wait is lossless capture backpressure: every
+exception. Host condition variables may apply backpressure for lossless
+capture and bounded submission. A full submission window waits for a
+stream callback to retire a completed chunk. The host may stop submitting
+on a published terminal flag. It never evaluates the current move.
+For capture, every
 asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's
 byte budget is exhausted the stepping thread waits on a host condition
 variable (no CUDA sync call) in `Component::before_launch`, before enqueueing
-the step, until a consumer frees space — output is never dropped. An inner
-iterative loop (an SCF) whose termination is a convergence verdict runs as a
-**device-decided loop** (`cuda::Driver::run_device_loop_`: one iteration
-captured into a CUDA graph WHILE node, criteria vote on the device through
-`Criterion::enqueue_verdict`) with one readback after the loop. A growable
-device reserve that overflows (the neighbor CSR) freezes the state like any
-fault; the error path regrows it and finishes the faulting step from the
-frozen state (`Backend::recover_capacity_fault` / `resume_step`); frames
-captured while frozen are void and never consumed. Detail and open violations:
+the step, until a consumer frees space — output is never dropped. Detail and
+open violations:
 [cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cuda-only-no-dh.md).
 
 ## Design defaults
@@ -284,7 +280,7 @@ feature lives in the same directory on every backend.
   dynamics/ minimize/ scf/ planewave/ gpw/  method domains on both backends
   longrange/ potentials/ observe/ record/   (CUDA gpw = method over internal stages)
   io/ linalg/ electronic/ montecarlo/ replica/ path/ semiempirical/ xc/
-  vibration/ bias/ multiscale/ electrodes/ task/                 CPU only
+  vibration/ finite_element/ bias/ multiscale/ electrodes/ task/  CPU only
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.
@@ -484,8 +480,12 @@ rhf.run(frame);        // Frame in / Frame out; workspace private
 
 - **Role is a bitset**: `FrameImmutable` (does not modify x/v/f/box/topology),
   `Deferred` (optional; unset ⇒ main-loop required), `ExternalIO`. Outputs are
-  Frame keys (no `Capability` set). Validation: `Evaluate` ≥1 energy source,
-  `MD` ≥1 `Integrator`, `Minimize` ≥1 `Optimizer`, `MC` ≥1 `Mover`.
+  Frame keys (no `Capability` set).
+- **Validation** requires at least one energy source, force source or charge
+  updater for `Evaluate`. A standalone `GasteigerCharges` evaluator satisfies
+  this rule by writing atomic charges to the Frame without computing energy
+  or forces. `MD` requires at least one `Integrator`, `Minimize` at least one
+  `Optimizer` and `MC` at least one `Mover`.
 - **Kinds**: one class per header under `component/`, depth ≤ 2. Pipeline glue
   (`NeighborList`, `Zero*`, `Reduce`) inherits `Component` directly; no
   `Infrastructure` kind.
@@ -572,7 +572,8 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   OpenMM mixed strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
   `pos_t` coordinates (+ FP32 correction column in mixed mode), `mixed_t`
   integration state, `geom_t` cell (FP64), `acc_t` reductions (FP64),
-  `fixed_t` 64-bit fixed-point forces. Integrators reconstruct/split
+  `fixed_t` fixed-point forces (a 64-bit coarse sum plus a 64-bit residual in
+  double mode, the coarse sum alone otherwise). Integrators reconstruct/split
   coordinates (`precision.cuh`) and refuse a faulted force (`ForceFault`;
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.
@@ -776,55 +777,17 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   the changed fields; PME/Ewald charge and identity changes currently reject.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
-- **CUDA minimizer host waits.** At `src/cuda/minimize/lbfgs.cu:623`, each
-  Armijo trial waits for the device verdict (stream synchronization on CUDA,
-  verdict polling on HIP at :610) before the host replays forces. At
-  `src/cuda/minimize/conv_check.cu:137`, each iteration waits for the metrics
-  the host `ForceConverged` judges, and `trace_` keeps a host `OptRecord`
-  per iteration. Removing them needs (1) the force phase graph-capturable in
-  the minimizer plan (it runs eager today: `gate_evaluation_` is MD-only),
-  (2) the Armijo trial loop as a nested WHILE node (body: force phase,
-  `line_judge`, `line_move`; failure verdicts raised as a frozen fault),
-  (3) `ForceConverged` voting on the device (`Criterion::enqueue_verdict`)
-  and the outer iteration gated like an MD step past a device `done` flag,
-  observed late through the fault ring, and (4) the per-iteration trace and
-  recorder labels taken on the device (frames past `done` void, as frozen
-  MD frames are). `run_device_loop_` alone is not enough: the capture
-  ledger admits one capture per host step.
-- **CUDA Gaussian/PW SCF host waits.** RHF/UHF poll a mapped convergence
-  flag after a stream synchronization every iteration
-  (`src/cuda/scf/rhf_scf_cycle.cu:258`, `uhf_scf_cycle.cu:218`, metrics at
-  `convergence_check.cu:214`); `rhf.cu:309,384` / `uhf.cu:271,340` sync to
-  pull energies; KRHF syncs per iteration (`krhf.cu:478,695,764`); the
-  PW and GPW solvers fence the parent geometry once per solve
-  (`pw_solver.cu:164`, `gpw_solver.cu:762`). The
-  NDDO pattern (`run_device_loop_`) applies once their eigen solves are
-  capturable: `cusolverDnDsyevd` / `syevj` synchronize internally (CUDA
-  13.0), `cusolverDnXsyevBatched` captures only up to n = 512, and the RHF
-  "polishing" extra iteration must become a device-side second exit test.
-- **CUDA NDDO per-solve waits.** The SCF iterations are device-decided (one
-  WHILE-graph launch, one verdict readback at `driver.cuh`
-  `run_device_loop_`), but each resident solve still waits on the device five
-  more times: the identity check in `NddoWorkspace::ensure`
-  (`src/cuda/semiempirical/nddo_workspace.cu:248`), Hcore validation (`:398`)
-  and initial-Fock validation (`:420`) in `prepare`, the force pair-error
-  check in `compute_forces` (`:494`) and the post-publish wait plus
-  force-fault check in `solve_` (`<method>_solver.cu:237`). Measured on
-  `semiempirical.nddo-forces.resident` (RTX 5090, nsys): 8
-  `cudaStreamSynchronize` per Evaluate step, including the outer Evaluate's
-  own. Fix: raise these validations as device faults (`ForceFault`) read at
-  the Evaluate's sanctioned end-of-step check.
-- **CUDA scalar reductions are order-dependent.** Forces and the PME mesh
-  accumulate in 64-bit fixed point, so an NVE trajectory is bitwise
-  reproducible on one GPU and build. Block partials of scalars are still
-  added with double `atomicAdd`, whose arrival order varies: thermostat and
-  barostat inputs (`src/cuda/dynamics/kinetic_energy.cu:81`,
-  `nose_hoover.cu:88`, `nose_hoover_nh.cu:278`, `fix_csvr.cu:91`,
-  `nvt_sllod.cu:187`, `gear_pc.cu:149`), the velocity-init momentum
-  (`init.cu:65`) and virial pieces (`pme.cu:250,364,514`,
-  `fix_rattle.cu:193`). Runs using them agree to the last bits of those sums,
-  not bitwise. Fix: per-launch partial arrays reduced in block order by the
-  last block (or fixed-point scalar accumulators).
+- **CUDA minimizer host waits.** With device policies and predicate-aware
+  components, `Minimize::run` allows two outstanding chunks of up to 32
+  moves. Device predicates gate Armijo trials and freeze the first terminal
+  state. The trace callback also retires the chunk using an asynchronous
+  pinned copy of the enable flag. FIRE transfers only that flag. Delivery
+  errors close admission and propagate at retrieval. The final state
+  supplies the verdict, metrics and exact move count. A host-only
+  criterion or a component without predicate support selects the synchronous
+  path for the whole run. On that path `ConvCheck::measure` waits for metrics
+  each iteration and L-BFGS waits for each Armijo verdict before replaying
+  forces.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
   (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,
@@ -838,3 +801,20 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   [es-architecture-debt.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/es-architecture-debt.md).
 - Namespaces are not aligned to directories; aligning them is a deliberate
   follow-up, not a drive-by.
+
+### CUDA recovery and numerical boundaries
+
+Single-level MD can repair a directed cluster-list overflow after the
+integrator freezes the device state. Recovery drains invalid capture tickets,
+resizes the list and its packed consumers, invalidates captured addresses and
+resumes at the neighbor phase. It must never repeat the initial half kick.
+This does not provide rollback for rRESPA or arbitrary stateful plugins.
+
+PME and PPPM deposit rounded multiples of 2⁻⁴⁴ elementary charges. A conversion
+or signed sum outside the 64-bit range raises an accumulation fault. The
+integer mesh is independent of deposit order within range. FFTs, interpolation
+and reductions retain their floating-point tolerances.
+
+Closed-shell NDDO uses the device iteration count and both SCF thresholds.
+The graph uses stable density storage. Trial publication copies to a separate
+plane so acceptance can rotate the history without changing the graph.

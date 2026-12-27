@@ -3,9 +3,11 @@
 ///        KUHF iteration is `cpu::scf::KUHF`; this file only steps one cycle.
 
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
+#include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -13,8 +15,12 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <omp.h>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 namespace ATV {
 namespace cpu {
@@ -93,32 +99,15 @@ struct CMat {
     }
 };
 
-void dft_1d(std::complex<double>* v, int n, int stride, bool inverse) {
-    std::vector<std::complex<double>> in(static_cast<std::size_t>(n));
-    for (int j = 0; j < n; ++j)
-        in[static_cast<std::size_t>(j)] = v[j * stride];
-    const double sign = inverse ? 1.0 : -1.0;
-    const double inv = inverse ? 1.0 / static_cast<double>(n) : 1.0;
-    for (int k = 0; k < n; ++k) {
-        std::complex<double> s{0.0, 0.0};
-        for (int j = 0; j < n; ++j) {
-            const double ang =
-                sign * 2.0 * kPi * static_cast<double>(k * j) / n;
-            s += in[static_cast<std::size_t>(j)]
-                 * std::complex<double>(std::cos(ang), std::sin(ang));
-        }
-        v[k * stride] = s * inv;
-    }
-}
-
-std::vector<std::array<double, 3>> image_vectors(const double L[3],
-                                                 double rcut) {
+std::vector<std::array<double, 3>>
+image_vectors(const double L[3], double rcut,
+              const std::array<double, 3>& reach) {
     int m[3];
     for (int d = 0; d < 3; ++d) {
         if (!(L[d] > 0.0))
             throw std::runtime_error(
                 "k-point HF: orthorhombic edge must be positive");
-        m[d] = static_cast<int>(std::ceil(rcut / L[d]));
+        m[d] = static_cast<int>(std::ceil((rcut + reach[d]) / L[d]));
     }
     std::vector<std::array<double, 3>> ts;
     ts.reserve(static_cast<std::size_t>((2 * m[0] + 1) * (2 * m[1] + 1)
@@ -127,9 +116,15 @@ std::vector<std::array<double, 3>> image_vectors(const double L[3],
         for (int iy = -m[1]; iy <= m[1]; ++iy)
             for (int iz = -m[2]; iz <= m[2]; ++iz) {
                 const double t[3] = {ix * L[0], iy * L[1], iz * L[2]};
-                const double r =
-                    std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-                if (r <= rcut + 1e-12)
+                // PySCF pbc.tools.pbc.get_lattice_Ls accounts for the
+                // extent of the cell. Bound the distance to any relevant
+                // pair by the distance to its displacement box.
+                double r2 = 0;
+                for (int d = 0; d < 3; ++d) {
+                    const double gap = std::max(0.0, std::abs(t[d]) - reach[d]);
+                    r2 += gap * gap;
+                }
+                if (std::sqrt(r2) <= rcut + 1e-12)
                     ts.push_back({t[0], t[1], t[2]});
             }
     if (ts.empty())
@@ -208,24 +203,27 @@ void eval_ao_s(const std::vector<native::Shell>& shells,
     ao.assign(static_cast<std::size_t>(ngrids * nao), {0.0, 0.0});
     for (int mu = 0; mu < nao; ++mu) {
         const native::Shell& sh = shells[static_cast<std::size_t>(mu)];
-        if (sh.l != 0)
-            throw std::runtime_error("KRHF: l>0 collocation is not implemented "
-                                     "(missing kernel krhf_ao_lgt0)");
-        for (const auto& T : images) {
-            const std::complex<double> phase = std::exp(std::complex<double>(
-                0.0, kpt[0] * T[0] + kpt[1] * T[1] + kpt[2] * T[2]));
-            const double cx = sh.center[0] + T[0];
-            const double cy = sh.center[1] + T[1];
-            const double cz = sh.center[2] + T[2];
-            for (int g = 0; g < ngrids; ++g) {
-                const double dx = coords[g * 3] - cx;
-                const double dy = coords[g * 3 + 1] - cy;
-                const double dz = coords[g * 3 + 2] - cz;
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                double val = 0.0;
-                for (int p = 0; p < sh.n_prim; ++p)
-                    val += sh.coeff[p] * std::exp(-sh.alpha[p] * r2);
-                ao[static_cast<std::size_t>(g * nao + mu)] += phase * val;
+        // setup_krhf has already validated s shells. Each tile owns its
+        // grid points for the entire image sum.
+#pragma omp parallel for schedule(static)
+        for (int start = 0; start < ngrids; start += 512) {
+            for (const auto& T : images) {
+                const std::complex<double> phase =
+                    std::exp(std::complex<double>(
+                        0.0, kpt[0] * T[0] + kpt[1] * T[1] + kpt[2] * T[2]));
+                const double cx = sh.center[0] + T[0];
+                const double cy = sh.center[1] + T[1];
+                const double cz = sh.center[2] + T[2];
+                for (int g = start; g < std::min(start + 512, ngrids); ++g) {
+                    const double dx = coords[g * 3] - cx;
+                    const double dy = coords[g * 3 + 1] - cy;
+                    const double dz = coords[g * 3 + 2] - cz;
+                    const double r2 = dx * dx + dy * dy + dz * dz;
+                    double val = 0.0;
+                    for (int p = 0; p < sh.n_prim; ++p)
+                        val += sh.coeff[p] * std::exp(-sh.alpha[p] * r2);
+                    ao[static_cast<std::size_t>(g * nao + mu)] += phase * val;
+                }
             }
         }
     }
@@ -314,13 +312,10 @@ void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps,
                 s += std::conj(orth.X(k, i)) * Fm(k, j);
             Hp(i, j) = s;
         }
-    std::vector<double> ev;
     linalg::CplxMatrix Cp;
-    linalg::eigh_hermitian(Hp, ev, Cp);
-    eps.assign(static_cast<std::size_t>(n), 1.0e8);
-    C = xt::zeros<std::complex<double>>({n, n});
+    linalg::eigh_hermitian(Hp, eps, Cp);
+    C = xt::zeros<std::complex<double>>({n, m});
     for (int j = 0; j < m; ++j) {
-        eps[static_cast<std::size_t>(j)] = ev[static_cast<std::size_t>(j)];
         for (int i = 0; i < n; ++i) {
             std::complex<double> s{0.0, 0.0};
             for (int k = 0; k < m; ++k)
@@ -330,10 +325,11 @@ void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps,
     }
 }
 
-CMat make_rdm1(const linalg::CplxMatrix& C, const std::vector<double>& occ) {
-    const int n = static_cast<int>(occ.size());
-    CMat dm = CMat::zeros(n);
-    for (int a = 0; a < n; ++a) {
+void make_rdm1(const linalg::CplxMatrix& C, const std::vector<double>& occ,
+               CMat& dm) {
+    const int n = static_cast<int>(C.shape()[0]);
+    std::fill(dm.a.begin(), dm.a.end(), 0.0);
+    for (int a = 0; a < static_cast<int>(occ.size()); ++a) {
         if (!(occ[static_cast<std::size_t>(a)] > 0.0))
             continue;
         const double o = occ[static_cast<std::size_t>(a)];
@@ -342,19 +338,15 @@ CMat make_rdm1(const linalg::CplxMatrix& C, const std::vector<double>& occ) {
                 dm(i, j) += C(i, a) * o * std::conj(C(j, a));
     }
     dm.hermitize();
-    return dm;
 }
 
+// k and band break ties in the original traversal order, without the
+// temporary buffer of stable_sort.
+using Band = std::tuple<double, int, int>;
+
 void occupy(const std::vector<std::vector<double>>& eps, int nocc, double fill,
-            std::vector<std::vector<double>>& occ) {
-    // khf.get_occ / kuhf.get_occ: lowest `nocc` orbitals across k.
-    // Restricted fill is 2; unrestricted fill is 1.
-    struct Item {
-        double e;
-        int k;
-        int a;
-    };
-    std::vector<Item> all;
+            std::vector<std::vector<double>>& occ, std::vector<Band>& all) {
+    all.clear();
     const int nk = static_cast<int>(eps.size());
     for (int k = 0; k < nk; ++k)
         for (int a = 0; a < static_cast<int>(eps[k].size()); ++a)
@@ -364,15 +356,13 @@ void occupy(const std::vector<std::vector<double>>& eps, int nocc, double fill,
     if (nocc < 0 || nocc > static_cast<int>(all.size()))
         throw std::runtime_error("k-point HF: occupied count exceeds the basis "
                                  "(pyscf.pbc.scf.khf.get_occ / kuhf.get_occ)");
-    std::stable_sort(all.begin(), all.end(),
-                     [](const Item& x, const Item& y) { return x.e < y.e; });
-    occ.assign(static_cast<std::size_t>(nk), {});
+    std::sort(all.begin(), all.end());
+    occ.resize(nk);
     for (int k = 0; k < nk; ++k)
-        occ[static_cast<std::size_t>(k)].assign(eps[k].size(), 0.0);
+        occ[k].assign(eps[k].size(), 0.0);
     for (int i = 0; i < nocc; ++i) {
-        const Item& it = all[static_cast<std::size_t>(i)];
-        occ[static_cast<std::size_t>(it.k)][static_cast<std::size_t>(it.a)] =
-            fill;
+        const auto& [energy, k, a] = all[i];
+        occ[k][a] = fill;
     }
 }
 
@@ -427,7 +417,15 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm,
     // pyscf get_ewald_params, dimension 3: eta = vol^{-1/6}.
     const double eta = 1.0 / std::pow(vol, 1.0 / 6.0);
     const double ew_cut = estimate_rcut_one(eta * eta, 0, 1.0, precision);
-    const auto images = image_vectors(L_bohr, ew_cut);
+    std::array<double, 3> span{};
+    for (int d = 0; d < 3; ++d) {
+        const auto [lo, hi] =
+            std::minmax_element(R, R + natm, [d](const auto& a, const auto& b) {
+                return a[d] < b[d];
+            });
+        span[d] = (*hi)[d] - (*lo)[d];
+    }
+    const auto images = image_vectors(L_bohr, ew_cut, span);
 
     double ewovrl = 0.0;
     for (const auto& T : images) {
@@ -504,37 +502,85 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
             }
 }
 
-void fft3(std::vector<std::complex<double>>& data, int nx, int ny, int nz,
-          bool inverse) {
-    const int ng = nx * ny * nz;
-    if (static_cast<int>(data.size()) < ng)
+KpointFft::KpointFft(std::array<int, 3> mesh)
+    : mesh_(mesh),
+      scratch_(static_cast<std::size_t>(mesh[0]) * mesh[1] * mesh[2]) {
+    for (int d = 0; d < 3; ++d) {
+        const int n = mesh[d];
+        for (auto& table : phase_[d])
+            table.resize(static_cast<std::size_t>(n) * n);
+        for (int k = 0; k < n; ++k)
+            for (int j = 0; j < n; ++j) {
+                const double angle = -2. * kPi * k * j / n;
+                const std::complex<double> z{std::cos(angle), std::sin(angle)};
+                phase_[d][0][k * n + j] = z;
+                phase_[d][1][k * n + j] = std::conj(z);
+            }
+    }
+}
+
+void KpointFft::transform(std::span<std::complex<double>> data, bool inverse) {
+    transform(data, scratch_, inverse);
+    std::copy(scratch_.begin(), scratch_.end(), data.begin());
+}
+
+void KpointFft::transform(std::span<std::complex<double>> input,
+                          std::span<std::complex<double>> output,
+                          bool inverse) const {
+    const auto ng = scratch_.size();
+    if (input.size() < ng || output.size() < ng)
         throw std::runtime_error("fft3: buffer shorter than the mesh");
-    // z contiguous.
-    for (int ix = 0; ix < nx; ++ix)
-        for (int iy = 0; iy < ny; ++iy)
-            dft_1d(&data[static_cast<std::size_t>(nz * (iy + ny * ix))], nz, 1,
-                   inverse);
-    for (int ix = 0; ix < nx; ++ix)
-        for (int iz = 0; iz < nz; ++iz)
-            dft_1d(&data[static_cast<std::size_t>(iz + nz * ny * ix)], ny, nz,
-                   inverse);
-    for (int iy = 0; iy < ny; ++iy)
-        for (int iz = 0; iz < nz; ++iz)
-            dft_1d(&data[static_cast<std::size_t>(iz + nz * iy)], nx, ny * nz,
-                   inverse);
+    // In column-major order each grid is n x lines. Compute X^T F for
+    // symmetric Fourier matrix F, rotating the contiguous axis to the end.
+    // Three rotations restore C order and leave the result in output.
+    const double beta[2]{};
+    for (int d = 2; d >= 0; --d) {
+        const int n = mesh_[d];
+        const int lines = static_cast<int>(ng / n);
+        const double alpha[2]{inverse ? 1. / n : 1., 0.};
+        zgemm_("T", "N", &lines, &n, &n, alpha,
+               reinterpret_cast<const double*>(input.data()), &n,
+               reinterpret_cast<const double*>(phase_[d][inverse].data()), &n,
+               beta, reinterpret_cast<double*>(output.data()), &lines);
+        std::swap(input, output);
+    }
 }
 
 namespace {
 
-std::vector<CMat>
-build_j(const std::vector<std::vector<std::complex<double>>>& ao,
-        const std::vector<CMat>& dm, const std::vector<double>& coul,
-        const int mesh[3], double vol) {
+struct FockWorkspace {
+    std::vector<CMat> vj, vhf;
+    std::vector<std::vector<CMat>> vk;
+    std::vector<std::vector<std::complex<double>>> aodm;
+    std::vector<std::complex<double>> rho, rho1, vrdm;
+
+    int workers = 1;
+    std::vector<std::complex<double>> transformed;
+
+    void prepare(int nk, int nao, std::size_t ng, int spins) {
+        vj.assign(nk, CMat::zeros(nao));
+        vhf = vj;
+        vk.assign(spins, vj);
+        aodm.resize(spins);
+        for (auto& spin : aodm)
+            spin.resize(ng * nao);
+        rho.resize(ng);
+        workers = std::min(omp_get_max_threads(), nao);
+        transformed.resize(ng * workers);
+        rho1.resize(ng * workers);
+        vrdm.resize(ng * workers * spins);
+    }
+};
+
+void build_j(const std::vector<std::vector<std::complex<double>>>& ao,
+             const std::vector<CMat>& dm, const std::vector<double>& coul,
+             const int mesh[3], double vol, KpointFft& fft,
+             FockWorkspace& work) {
     const int nk = static_cast<int>(dm.size());
     const int nao = dm[0].n;
     const int ng = mesh[0] * mesh[1] * mesh[2];
-    std::vector<std::complex<double>> rho(static_cast<std::size_t>(ng),
-                                          {0.0, 0.0});
+    auto& rho = work.rho;
+    std::fill(rho.begin(), rho.end(), 0.0);
     for (int k = 0; k < nk; ++k) {
         const auto& aok = ao[static_cast<std::size_t>(k)];
         for (int g = 0; g < ng; ++g) {
@@ -554,12 +600,14 @@ build_j(const std::vector<std::vector<std::complex<double>>>& ao,
     for (int g = 0; g < ng; ++g)
         rho[static_cast<std::size_t>(g)] =
             rho[static_cast<std::size_t>(g)].real() * inv_nk;
-    fft3(rho, mesh[0], mesh[1], mesh[2], false);
+    fft.transform(rho, false);
     for (int g = 0; g < ng; ++g)
         rho[static_cast<std::size_t>(g)] *= coul[static_cast<std::size_t>(g)];
-    fft3(rho, mesh[0], mesh[1], mesh[2], true);
+    fft.transform(rho, true);
     const double w = vol / static_cast<double>(ng);
-    std::vector<CMat> vj(static_cast<std::size_t>(nk), CMat::zeros(nao));
+    auto& vj = work.vj;
+    for (auto& m : vj)
+        std::fill(m.a.begin(), m.a.end(), 0.0);
     for (int k = 0; k < nk; ++k) {
         const auto& aok = ao[static_cast<std::size_t>(k)];
         for (int g = 0; g < ng; ++g) {
@@ -574,38 +622,43 @@ build_j(const std::vector<std::vector<std::complex<double>>>& ao,
         }
         vj[static_cast<std::size_t>(k)].hermitize();
     }
-    return vj;
 }
 
-std::vector<CMat>
-build_k(const std::vector<std::vector<std::complex<double>>>& ao,
-        const std::vector<CMat>& dm, const std::vector<double>& coords,
-        const std::vector<std::array<double, 3>>& kpts,
-        const std::vector<double>& coul_k, const int mesh[3], double vol) {
+void build_k(const std::vector<std::vector<std::complex<double>>>& ao,
+             std::span<const std::vector<CMat>> dm,
+             const std::vector<double>& coords,
+             const std::vector<std::array<double, 3>>& kpts,
+             const std::vector<double>& coul_k, const int mesh[3], double vol,
+             KpointFft& fft, FockWorkspace& work) {
     // fft_jk.get_k_kpts, exxdiv='ewald', kpts_band = kpts.
-    const int nk = static_cast<int>(dm.size());
-    const int nao = dm[0].n;
+    const int nk = static_cast<int>(dm.front().size());
+    const int nao = dm.front()[0].n;
     const int ng = mesh[0] * mesh[1] * mesh[2];
     const double weight =
         (1.0 / static_cast<double>(nk)) * (vol / static_cast<double>(ng));
-    std::vector<CMat> vk(static_cast<std::size_t>(nk), CMat::zeros(nao));
-    std::vector<std::complex<double>> rho1(
-        static_cast<std::size_t>(nao * nao * ng));
-    std::vector<std::complex<double>> vrdm(static_cast<std::size_t>(nao * ng));
+    auto& vk = work.vk;
+    auto& aodm = work.aodm;
+    auto& rho1 = work.rho1;
+    auto& vrdm = work.vrdm;
+    for (auto& spin : vk)
+        for (auto& m : spin)
+            std::fill(m.a.begin(), m.a.end(), 0.0);
     for (int k2 = 0; k2 < nk; ++k2) {
         const auto& ao2 = ao[static_cast<std::size_t>(k2)];
-        std::vector<std::complex<double>> aodm(
-            static_cast<std::size_t>(nao * ng), {0.0, 0.0});
-        for (int g = 0; g < ng; ++g) {
-            for (int mu = 0; mu < nao; ++mu) {
-                std::complex<double> s{0.0, 0.0};
-                for (int nu = 0; nu < nao; ++nu)
-                    s += dm[static_cast<std::size_t>(k2)](mu, nu)
-                         * std::conj(
-                             ao2[static_cast<std::size_t>(g * nao + nu)]);
-                aodm[static_cast<std::size_t>(mu * ng + g)] = s;
+        for (std::size_t sp = 0; sp < dm.size(); ++sp) {
+            for (int g = 0; g < ng; ++g) {
+                for (int mu = 0; mu < nao; ++mu) {
+                    std::complex<double> s{0.0, 0.0};
+                    for (int nu = 0; nu < nao; ++nu)
+                        s += dm[sp][static_cast<std::size_t>(k2)](mu, nu)
+                             * std::conj(
+                                 ao2[static_cast<std::size_t>(g * nao + nu)]);
+                    aodm[sp][static_cast<std::size_t>(mu * ng + g)] = s;
+                }
             }
         }
+        // The convolved AO pair is spin independent. Reuse it for both
+        // unrestricted densities before advancing to the next k pair.
         for (int k1 = 0; k1 < nk; ++k1) {
             const auto& ao1 = ao[static_cast<std::size_t>(k1)];
             const double kd[3] = {kpts[k2][0] - kpts[k1][0],
@@ -615,7 +668,18 @@ build_k(const std::vector<std::vector<std::complex<double>>>& ao,
                 std::abs(kd[0]) + std::abs(kd[1]) + std::abs(kd[2]) < 1e-9;
             const double* coul =
                 coul_k.data() + static_cast<std::size_t>((k2 * nk + k1) * ng);
+            // A worker owns one exchange row. Contract each transformed
+            // pair into every spin before recycling its two grid buffers.
+#pragma omp parallel for schedule(static) num_threads(work.workers)
             for (int i = 0; i < nao; ++i) {
+                const auto offset =
+                    static_cast<std::size_t>(omp_get_thread_num()) * ng;
+                auto slice = std::span(rho1).subspan(offset, ng);
+                auto reciprocal =
+                    std::span(work.transformed).subspan(offset, ng);
+                auto row =
+                    std::span(vrdm).subspan(offset * dm.size(), ng * dm.size());
+                std::fill(row.begin(), row.end(), 0.);
                 for (int j = 0; j < nao; ++j) {
                     for (int g = 0; g < ng; ++g) {
                         std::complex<double> phase{1.0, 0.0};
@@ -626,56 +690,49 @@ build_k(const std::vector<std::vector<std::complex<double>>>& ao,
                             phase = std::complex<double>(std::cos(-dot),
                                                          std::sin(-dot));
                         }
-                        rho1[static_cast<std::size_t>((i * nao + j) * ng + g)] =
+                        slice[g] =
                             std::conj(
                                 ao1[static_cast<std::size_t>(g * nao + i)])
                             * phase
                             * ao2[static_cast<std::size_t>(g * nao + j)];
                     }
-                }
-            }
-            for (int ij = 0; ij < nao * nao; ++ij) {
-                std::vector<std::complex<double>> slice(
-                    rho1.begin() + static_cast<std::ptrdiff_t>(ij * ng),
-                    rho1.begin() + static_cast<std::ptrdiff_t>((ij + 1) * ng));
-                fft3(slice, mesh[0], mesh[1], mesh[2], false);
-                for (int g = 0; g < ng; ++g)
-                    slice[static_cast<std::size_t>(g)] *=
-                        coul[static_cast<std::size_t>(g)];
-                fft3(slice, mesh[0], mesh[1], mesh[2], true);
-                std::copy(slice.begin(), slice.end(),
-                          rho1.begin() + static_cast<std::ptrdiff_t>(ij * ng));
-            }
-            std::fill(vrdm.begin(), vrdm.end(), std::complex<double>{0.0, 0.0});
-            for (int i = 0; i < nao; ++i) {
-                for (int g = 0; g < ng; ++g) {
-                    std::complex<double> s{0.0, 0.0};
-                    for (int j = 0; j < nao; ++j)
-                        s += rho1[static_cast<std::size_t>((i * nao + j) * ng
-                                                           + g)]
-                             * aodm[static_cast<std::size_t>(j * ng + g)];
-                    if (!zero) {
-                        const double dot = coords[g * 3] * kd[0]
-                                           + coords[g * 3 + 1] * kd[1]
-                                           + coords[g * 3 + 2] * kd[2];
-                        s *= std::complex<double>(std::cos(dot), std::sin(dot));
-                    }
-                    vrdm[static_cast<std::size_t>(i * ng + g)] = s;
-                }
-            }
-            for (int i = 0; i < nao; ++i)
-                for (int p = 0; p < nao; ++p) {
-                    std::complex<double> s{0.0, 0.0};
+                    fft.transform(slice, reciprocal, false);
                     for (int g = 0; g < ng; ++g)
-                        s += vrdm[static_cast<std::size_t>(i * ng + g)]
-                             * ao1[static_cast<std::size_t>(g * nao + p)];
-                    vk[static_cast<std::size_t>(k1)](i, p) += weight * s;
+                        reciprocal[g] *= coul[g];
+                    fft.transform(reciprocal, slice, true);
+                    for (std::size_t sp = 0; sp < dm.size(); ++sp) {
+                        const auto* source =
+                            aodm[sp].data() + static_cast<std::size_t>(j) * ng;
+                        for (int g = 0; g < ng; ++g)
+                            row[sp * ng + g] += slice[g] * source[g];
+                    }
                 }
+                for (std::size_t sp = 0; sp < dm.size(); ++sp) {
+                    auto contracted = row.subspan(sp * ng, ng);
+                    if (!zero) {
+                        for (int g = 0; g < ng; ++g) {
+                            const double dot = coords[g * 3] * kd[0]
+                                               + coords[g * 3 + 1] * kd[1]
+                                               + coords[g * 3 + 2] * kd[2];
+                            contracted[g] *= std::complex<double>(
+                                std::cos(dot), std::sin(dot));
+                        }
+                    }
+                    for (int p = 0; p < nao; ++p) {
+                        std::complex<double> s{0.0, 0.0};
+                        for (int g = 0; g < ng; ++g)
+                            s += contracted[g]
+                                 * ao1[static_cast<std::size_t>(g * nao + p)];
+                        vk[sp][static_cast<std::size_t>(k1)](i, p) +=
+                            weight * s;
+                    }
+                }
+            }
         }
     }
-    for (int k = 0; k < nk; ++k)
-        vk[static_cast<std::size_t>(k)].hermitize();
-    return vk;
+    for (auto& spin : vk)
+        for (auto& matrix : spin)
+            matrix.hermitize();
 }
 
 double energy_elec(const std::vector<CMat>& dm, const std::vector<CMat>& H,
@@ -697,6 +754,7 @@ double energy_elec(const std::vector<CMat>& dm, const std::vector<CMat>& H,
 } // namespace
 
 struct Setup {
+    std::optional<KpointFft> fft;
     int mesh[3]{};
     int nk = 0, nao = 0, ng = 0, nocc = 0, ne_total = 0;
     double vol = 0, enuc = 0;
@@ -708,7 +766,8 @@ struct Setup {
 };
 
 Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
-                 int charge, const char* tag = "KRHF", bool restricted = true) {
+                 int charge, const char* tag = "KRHF", bool restricted = true,
+                 KrhfGrid* grid = nullptr) {
     if (!frame.box.is_orthorhombic())
         throw std::runtime_error(
             std::string(tag)
@@ -752,7 +811,21 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         L, prims.data(), static_cast<int>(prims.size()), kPrecision);
     const double rcut =
         lattice_rcut(prims.data(), static_cast<int>(prims.size()), kPrecision);
-    const auto images = image_vectors(L, rcut);
+    // Bloch integrals pair two shell centers. Collocation pairs a shell
+    // with a point on the origin-centered FFT grid, including negative bins.
+    std::array<double, 3> reach{};
+    for (int d = 0; d < 3; ++d) {
+        const auto [lo, hi] =
+            std::minmax_element(shells.shells.begin(), shells.shells.end(),
+                                [d](const auto& a, const auto& b) {
+                                    return a.center[d] < b.center[d];
+                                });
+        reach[d] = std::max(
+            hi->center[d] - lo->center[d],
+            0.5 * L[d]
+                + std::max(std::abs(lo->center[d]), std::abs(hi->center[d])));
+    }
+    const auto images = image_vectors(L, rcut, reach);
 
     std::vector<std::array<double, 3>> kpts;
     monkhorst_kpts(k_mesh, L, kpts);
@@ -774,8 +847,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
                      "(pyscf.pbc.gto.cell.tot_electrons)"));
     const int nocc = restricted ? ne_total / 2 : 0;
 
-    std::vector<double> coords, gv;
-    grid_geometry(L, mesh.data(), coords, gv);
     const int ng = mesh[0] * mesh[1] * mesh[2];
 
     // Probe-charge Madelung on the Monkhorst–Pack supercell (tools.madelung).
@@ -785,6 +856,49 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     const double madelung =
         -2.0 * ewald_nuclear(&zprobe, rprobe, 1, Ls, kPrecision);
 
+    std::vector<double> Z(static_cast<std::size_t>(atoms.atoms.size()));
+    std::vector<std::array<double, 3>> Rarr(atoms.atoms.size());
+    for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
+        Z[static_cast<std::size_t>(a)] = static_cast<double>(atoms.atoms[a].Z);
+        Rarr[static_cast<std::size_t>(a)] = {atoms.atoms[a].pos[0],
+                                             atoms.atoms[a].pos[1],
+                                             atoms.atoms[a].pos[2]};
+    }
+    const double enuc = ewald_nuclear(
+        Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
+        static_cast<int>(atoms.atoms.size()), L, kPrecision);
+
+    Setup out;
+    out.mesh[0] = mesh[0];
+    out.mesh[1] = mesh[1];
+    out.mesh[2] = mesh[2];
+    out.nk = nk;
+    out.nao = nao;
+    out.ng = ng;
+    out.nocc = nocc;
+    out.ne_total = ne_total;
+    out.vol = vol;
+    out.enuc = enuc;
+    if (grid) {
+        grid->positions = std::move(Rarr);
+        grid->charges = std::move(Z);
+        grid->madelung = madelung;
+        grid->lengths = {L[0], L[1], L[2]};
+        grid->images = images;
+        grid->offsets.push_back(0);
+        for (const auto& sh : shells.shells) {
+            grid->centers.push_back({sh.center[0], sh.center[1], sh.center[2]});
+            grid->alpha.insert(grid->alpha.end(), sh.alpha,
+                               sh.alpha + sh.n_prim);
+            grid->coeff.insert(grid->coeff.end(), sh.coeff,
+                               sh.coeff + sh.n_prim);
+            grid->offsets.push_back(static_cast<int>(grid->alpha.size()));
+        }
+        out.kpts = std::move(kpts);
+        return out;
+    }
+    std::vector<double> coords, gv;
+    grid_geometry(L, mesh.data(), coords, gv);
     const double k0[3] = {0.0, 0.0, 0.0};
     const std::vector<double> coul_j =
         coulomb_kernel(L, mesh.data(), gv.data(), k0, false, nk, madelung, vol);
@@ -803,18 +917,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         }
     }
 
-    std::vector<double> Z(static_cast<std::size_t>(atoms.atoms.size()));
-    std::vector<std::array<double, 3>> Rarr(atoms.atoms.size());
-    for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
-        Z[static_cast<std::size_t>(a)] = static_cast<double>(atoms.atoms[a].Z);
-        Rarr[static_cast<std::size_t>(a)] = {atoms.atoms[a].pos[0],
-                                             atoms.atoms[a].pos[1],
-                                             atoms.atoms[a].pos[2]};
-    }
-    const double enuc = ewald_nuclear(
-        Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
-        static_cast<int>(atoms.atoms.size()), L, kPrecision);
-
     // Nuclear attraction, fft.get_nuc: charge = -Z, no quadrature weight.
     std::vector<std::complex<double>> vnuc_g(static_cast<std::size_t>(ng),
                                              {0.0, 0.0});
@@ -831,7 +933,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         vnuc_g[static_cast<std::size_t>(g)] =
             si_dot * coul_j[static_cast<std::size_t>(g)];
     }
-    fft3(vnuc_g, mesh[0], mesh[1], mesh[2], true);
+    out.fft.emplace(mesh).transform(vnuc_g, true);
 
     std::vector<std::vector<std::complex<double>>> ao(
         static_cast<std::size_t>(nk));
@@ -866,17 +968,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
             canonical_x(S[static_cast<std::size_t>(k)]);
     }
 
-    Setup out;
-    out.mesh[0] = mesh[0];
-    out.mesh[1] = mesh[1];
-    out.mesh[2] = mesh[2];
-    out.nk = nk;
-    out.nao = nao;
-    out.ng = ng;
-    out.nocc = nocc;
-    out.ne_total = ne_total;
-    out.vol = vol;
-    out.enuc = enuc;
     out.kpts = std::move(kpts);
     out.coords = std::move(coords);
     out.coul_j = std::move(coul_j);
@@ -887,9 +978,26 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     return out;
 }
 
-KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int charge) {
-    const Setup s = setup_krhf(frame, basis, k_mesh, charge);
+Setup setup_kuhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
+                 int n_alpha, int n_beta, int charge) {
+    Setup s = setup_krhf(frame, basis, k_mesh, charge, "KUHF", false);
+    if (n_alpha < 0 || n_beta < 0 || n_alpha != s.ne_total - n_beta)
+        throw std::runtime_error(
+            "KUHF: n_alpha + n_beta must equal tot_electrons(nk) = "
+            "(sum Z)*nk - charge (pyscf.pbc.scf.kuhf.KUHF.nelec). "
+            "cell.spin = n_alpha - n_beta is the mesh total and is not "
+            "multiplied by nk; got n_alpha="
+            + std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta)
+            + " ne=" + std::to_string(s.ne_total));
+    int capacity = 0;
+    for (const auto& orth : s.orth)
+        capacity += orth.nmo;
+    if (std::max(n_alpha, n_beta) > capacity)
+        throw std::runtime_error("KUHF: occupied count exceeds the basis rank");
+    return s;
+}
+
+KrhfStatic pack_static(Setup s) {
     KrhfStatic o;
     o.mesh[0] = s.mesh[0];
     o.mesh[1] = s.mesh[1];
@@ -900,12 +1008,15 @@ KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
     o.nocc = s.nocc;
     o.vol = s.vol;
     o.enuc = s.enuc;
-    o.kpts = s.kpts;
-    o.coords = s.coords;
-    o.coul_j = s.coul_j;
-    o.coul_k = s.coul_k;
+    o.kpts = std::move(s.kpts);
+    o.coords = std::move(s.coords);
+    o.coul_j = std::move(s.coul_j);
+    o.coul_k = std::move(s.coul_k);
+    if (s.ao.empty())
+        return o;
     o.nmo = std::vector<int>(static_cast<std::size_t>(s.nk));
-    o.ao.resize(static_cast<std::size_t>(s.nk * s.ng * s.nao));
+    if (!s.ao.front().empty())
+        o.ao.resize(static_cast<std::size_t>(s.nk * s.ng * s.nao));
     o.H.resize(static_cast<std::size_t>(s.nk * s.nao * s.nao));
     o.X.resize(static_cast<std::size_t>(s.nk * s.nao * s.nao));
     for (int k = 0; k < s.nk; ++k) {
@@ -928,6 +1039,21 @@ KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
     return o;
 }
 
+KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
+                         const int k_mesh[3], int charge, KrhfGrid* grid) {
+    if (grid)
+        *grid = {};
+    return pack_static(
+        setup_krhf(frame, basis, k_mesh, charge, "KRHF", true, grid));
+}
+
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
+                         const int k_mesh[3], int n_alpha, int n_beta,
+                         int charge) {
+    return pack_static(
+        setup_kuhf(frame, basis, k_mesh, n_alpha, n_beta, charge));
+}
+
 void eigh_all(const Setup& s, const std::vector<CMat>& f,
               std::vector<std::vector<double>>& eps,
               std::vector<linalg::CplxMatrix>& cmo) {
@@ -940,18 +1066,6 @@ void eigh_all(const Setup& s, const std::vector<CMat>& f,
             eps[static_cast<std::size_t>(k)], cmo[static_cast<std::size_t>(k)]);
 }
 
-void dm_from_eps(const std::vector<std::vector<double>>& eps,
-                 const std::vector<linalg::CplxMatrix>& cmo, int nocc,
-                 double fill, std::vector<CMat>& dm) {
-    std::vector<std::vector<double>> occ;
-    occupy(eps, nocc, fill, occ);
-    const int nk = static_cast<int>(eps.size());
-    dm.resize(static_cast<std::size_t>(nk));
-    for (int k = 0; k < nk; ++k)
-        dm[static_cast<std::size_t>(k)] = make_rdm1(
-            cmo[static_cast<std::size_t>(k)], occ[static_cast<std::size_t>(k)]);
-}
-
 namespace {
 
 /// vhf = J + k_coeff*K, F = H + vhf. Both matrices are Hermitian.
@@ -961,8 +1075,6 @@ void assemble_vhf_fock(const std::vector<CMat>& H, const std::vector<CMat>& vj,
                        std::vector<CMat>& fock, std::vector<CMat>& vhf) {
     const int nk = static_cast<int>(H.size());
     const int nao = nk == 0 ? 0 : H[0].n;
-    vhf.assign(static_cast<std::size_t>(nk), CMat::zeros(nao));
-    fock.assign(static_cast<std::size_t>(nk), CMat::zeros(nao));
     for (int k = 0; k < nk; ++k) {
         const auto ik = static_cast<std::size_t>(k);
         for (int i = 0; i < nao; ++i)
@@ -990,6 +1102,11 @@ double energy_step(double energy, double& previous, bool& have_previous) {
 
 struct KrhfCycle {
     Setup setup;
+    FockWorkspace work;
+    std::vector<Band> bands;
+    double sigma = 0;
+    std::vector<double> spectrum;
+    KrhfFilling current, evaluated;
     std::vector<CMat> dm;
     std::vector<CMat> fock;
     std::vector<std::vector<double>> eps;
@@ -1002,13 +1119,19 @@ struct KrhfCycle {
 void krhf_cycle_delete(KrhfCycle* cycle) { delete cycle; }
 
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int charge) {
+                               const int k_mesh[3], int charge, double sigma) {
     KrhfCycleOwner own(new KrhfCycle, &krhf_cycle_delete);
+    own->sigma = sigma;
     own->setup = setup_krhf(frame, basis, k_mesh, charge);
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
-    own->fock = own->setup.H;
+    const auto& s = own->setup;
+    own->work.prepare(s.nk, s.nao, s.ng, 1);
+    own->dm = own->work.vj;
+    own->fock = s.H;
     krhf_cycle_diagonalize(*own);
     krhf_cycle_density(*own);
+    // Reserve both occupation buffers before the first density update.
+    own->evaluated.occupations = own->current.occupations;
     return own;
 }
 
@@ -1016,12 +1139,13 @@ void krhf_cycle_fock(KrhfCycle& c) {
     // KSCF.get_fock with diis=None: F = H + J[dm] − ½ K[dm].
     // energy_elec is the symmetric trace of that density, not the next one.
     const Setup& s = c.setup;
-    const auto vj = build_j(s.ao, c.dm, s.coul_j, s.mesh, s.vol);
-    const auto vk =
-        build_k(s.ao, c.dm, s.coords, s.kpts, s.coul_k, s.mesh, s.vol);
-    std::vector<CMat> vhf;
-    assemble_vhf_fock(s.H, vj, vk, -0.5, c.fock, vhf);
-    c.energy = energy_elec(c.dm, s.H, vhf) + s.enuc;
+    build_j(s.ao, c.dm, s.coul_j, s.mesh, s.vol, *c.setup.fft, c.work);
+    build_k(s.ao, {&c.dm, 1}, s.coords, s.kpts, s.coul_k, s.mesh, s.vol,
+            *c.setup.fft, c.work);
+    assemble_vhf_fock(s.H, c.work.vj, c.work.vk.front(), -0.5, c.fock,
+                      c.work.vhf);
+    std::swap(c.current, c.evaluated);
+    c.energy = energy_elec(c.dm, s.H, c.work.vhf) + s.enuc;
 }
 
 void krhf_cycle_diagonalize(KrhfCycle& c) {
@@ -1029,20 +1153,50 @@ void krhf_cycle_diagonalize(KrhfCycle& c) {
 }
 
 void krhf_cycle_density(KrhfCycle& c) {
-    // khf.get_occ (fill 2) then make_rdm1.
-    dm_from_eps(c.eps, c.cmo, c.setup.nocc, 2.0, c.dm);
+    auto& occ = c.current.occupations;
+    if (c.sigma == 0) {
+        occupy(c.eps, c.setup.nocc, 2.0, occ, c.bands);
+        c.current.electrons = 2.0 * c.setup.nocc / c.setup.nk;
+    } else {
+        krhf_fermi(c.eps, c.setup.nocc, c.sigma, c.spectrum, c.current);
+    }
+    for (std::size_t k = 0; k < occ.size(); ++k)
+        make_rdm1(c.cmo[k], occ[k], c.dm[k]);
+}
+
+const KrhfFilling& krhf_cycle_filling(const KrhfCycle& c) {
+    return c.evaluated;
+}
+
+double krhf_cycle_residual(const KrhfCycle& c) {
+    double change = 0;
+    if (c.sigma > 0) {
+        const auto& occ = c.current.occupations;
+        for (std::size_t k = 0; k < occ.size(); ++k)
+            for (std::size_t a = 0; a < occ[k].size(); ++a)
+                change =
+                    std::max(change, std::abs(occ[k][a]
+                                              - c.evaluated.occupations[k][a]));
+    }
+    return change;
 }
 
 double krhf_cycle_energy(const KrhfCycle& c) { return c.energy; }
 
 double krhf_cycle_delta(KrhfCycle& c) {
-    return energy_step(c.energy, c.previous, c.have_previous);
+    return energy_step(c.energy - c.sigma * c.evaluated.entropy, c.previous,
+                       c.have_previous);
 }
 
 struct KuhfCycle {
     Setup setup;
+    FockWorkspace work;
+    std::vector<Band> bands;
     int n_alpha = 0;
     int n_beta = 0;
+    KuhfOccupations occupations;
+    KuhfOccupations evaluated;
+    double electronic_energy = 0.0;
     std::vector<CMat> dm[2];
     std::vector<CMat> fock[2];
     std::vector<std::vector<double>> eps[2];
@@ -1063,26 +1217,25 @@ void kuhf_cycle_diagonalize(KuhfCycle& c) {
 void kuhf_cycle_density(KuhfCycle& c) {
     // kuhf.get_occ (fill 1) then make_rdm1, each spin.
     const int nocc[2] = {c.n_alpha, c.n_beta};
-    for (int sp = 0; sp < 2; ++sp)
-        dm_from_eps(c.eps[sp], c.cmo[sp], nocc[sp], 1.0, c.dm[sp]);
+    for (int sp = 0; sp < 2; ++sp) {
+        occupy(c.eps[sp], nocc[sp], 1.0, c.occupations[sp], c.bands);
+        for (int k = 0; k < c.setup.nk; ++k)
+            make_rdm1(c.cmo[sp][k], c.occupations[sp][k], c.dm[sp][k]);
+    }
 }
 
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis,
                                const int k_mesh[3], int n_alpha, int n_beta,
                                int charge) {
     KuhfCycleOwner own(new KuhfCycle, &kuhf_cycle_delete);
-    own->setup = setup_krhf(frame, basis, k_mesh, charge, "KUHF", false);
-    if (n_alpha < 0 || n_beta < 0 || n_alpha + n_beta != own->setup.ne_total)
-        throw std::runtime_error(
-            "KUHF: n_alpha + n_beta must equal tot_electrons(nk) = "
-            "(sum Z)*nk - charge (pyscf.pbc.scf.kuhf.KUHF.nelec). "
-            "cell.spin = n_alpha - n_beta is the mesh total and is not "
-            "multiplied by nk; got n_alpha="
-            + std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta)
-            + " ne=" + std::to_string(own->setup.ne_total));
+    own->setup = setup_kuhf(frame, basis, k_mesh, n_alpha, n_beta, charge);
     own->n_alpha = n_alpha;
     own->n_beta = n_beta;
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
+    const auto& s = own->setup;
+    own->work.prepare(s.nk, s.nao, s.ng, 2);
+    for (auto& spin : own->dm)
+        spin = own->work.vj;
     own->fock[0] = own->setup.H;
     own->fock[1] = own->setup.H;
     kuhf_cycle_diagonalize(*own);
@@ -1097,24 +1250,34 @@ void kuhf_cycle_fock(KuhfCycle& c) {
     const Setup& s = c.setup;
     const int nk = s.nk;
     const int nao = s.nao;
-    std::vector<CMat> dm_j(static_cast<std::size_t>(nk));
+    auto& dm_j = c.work.vhf;
     for (int k = 0; k < nk; ++k) {
         const auto ik = static_cast<std::size_t>(k);
-        dm_j[ik] = CMat::zeros(nao);
         for (int i = 0; i < nao; ++i)
             for (int j = 0; j < nao; ++j)
                 dm_j[ik](i, j) = c.dm[0][ik](i, j) + c.dm[1][ik](i, j);
     }
-    const auto vj = build_j(s.ao, dm_j, s.coul_j, s.mesh, s.vol);
+    build_j(s.ao, dm_j, s.coul_j, s.mesh, s.vol, *c.setup.fft, c.work);
+    build_k(s.ao, c.dm, s.coords, s.kpts, s.coul_k, s.mesh, s.vol, *c.setup.fft,
+            c.work);
     double e_elec = 0.0;
     for (int sp = 0; sp < 2; ++sp) {
-        const auto vk =
-            build_k(s.ao, c.dm[sp], s.coords, s.kpts, s.coul_k, s.mesh, s.vol);
-        std::vector<CMat> vhf;
-        assemble_vhf_fock(s.H, vj, vk, -1.0, c.fock[sp], vhf);
+        auto& vhf = c.work.vhf;
+        assemble_vhf_fock(s.H, c.work.vj, c.work.vk[sp], -1.0, c.fock[sp], vhf);
         e_elec += energy_elec(c.dm[sp], s.H, vhf);
     }
+    // Density runs again before the criterion reads this Fock energy.
+    c.evaluated = c.occupations;
+    c.electronic_energy = e_elec;
     c.energy = e_elec + s.enuc;
+}
+
+double kuhf_cycle_electronic_energy(const KuhfCycle& c) {
+    return c.electronic_energy;
+}
+
+const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& c) {
+    return c.evaluated;
 }
 
 double kuhf_cycle_energy(const KuhfCycle& c) { return c.energy; }

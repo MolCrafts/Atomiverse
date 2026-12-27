@@ -1,0 +1,109 @@
+"""Compare local public Evaluate and MD step zero with the LAMMPS pins."""
+
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.md import MD
+from atomiverse.potentials.angle import CosineSquared
+
+
+def evaluate(case, driver, scale=1.0):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = case["units"]
+    frame.box = molpy.Box.cube(float(case["side"]))
+    atoms = molpy.Block()
+    for axis, values in zip(
+        "xyz", np.asarray(case["positions"], dtype=float).T, strict=True
+    ):
+        atoms.insert(axis, values.copy())
+    atoms.insert("tag", np.asarray(case["tags"], dtype=np.int32))
+    atoms.insert("type_id", np.asarray(case["types"], dtype=np.uint64))
+    atoms.insert("mass", np.ones(len(case["tags"])))
+    frame["atoms"] = atoms
+    angles = molpy.Block()
+    rows = np.arange(len(case["tags"]) - 2, dtype=np.uint64)
+    for i, key in enumerate(("atomi", "atomj", "atomk")):
+        angles.insert(key, rows + i)
+    angles.insert("type_id", rows)
+    frame["angles"] = angles
+
+    stiffness, degrees = np.atleast_2d(case["params"]).T
+    sim = driver(device="cpu", units="metal")
+    sim.set_evaluator(
+        CosineSquared((scale * stiffness).tolist(), np.deg2rad(degrees).tolist())
+    )
+    if driver is MD:
+        from atomiverse.md.integrator import VelocityVerlet
+
+        sim.set_integrator(VelocityVerlet(0.001))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+    atoms = frame["atoms"]
+    tags = np.asarray(atoms["tag"])
+    order = np.argsort(tags)
+    np.testing.assert_array_equal(tags[order], case["tags"])
+    return {
+        "energy": float(frame.meta["energy"]),
+        "forces": np.column_stack(
+            [np.asarray(atoms[k])[order] for k in ("fx", "fy", "fz")]
+        ).tolist(),
+        "virial": np.asarray(frame.meta["stress"]).tolist(),
+    }
+
+
+def compare(case, result):
+    for key, value in result.items():
+        ref = np.asarray(case[key])
+        got = np.asarray(value)
+        if (
+            got.shape != ref.shape
+            or not np.isfinite(got).all()
+            or not np.isfinite(ref).all()
+        ):
+            raise AssertionError((case["id"], key, got, ref))
+        tolerance = np.where(ref == 0, 1e-12, 1e-8 * np.abs(ref))
+        if np.any(np.abs(got - ref) > tolerance):
+            raise AssertionError((case["id"], key, got, ref))
+
+
+if __name__ == "__main__":
+    cases = [
+        json.loads(line)
+        for line in Path(__file__)
+        .with_name("lammps-20250722.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    if len(cases) != 9 or len({case["id"] for case in cases}) != 9:
+        raise ValueError("Expected nine distinct cases")
+    for case in cases:
+        if case["version"] != 20250722 or case["units"] != "metal":
+            raise ValueError(case["id"])
+        if case["id"] == "cosine/squared-equilibrium":
+            np.testing.assert_equal(case["energy"], 0.0)
+        for driver in (Evaluate, MD):
+            result = evaluate(case, driver)
+            print(
+                json.dumps(
+                    {
+                        "id": case["id"],
+                        "driver": driver.__name__,
+                        "oracle": case["version"],
+                        **result,
+                    }
+                ),
+                flush=True,
+            )
+            compare(case, result)
+    acute = next(c for c in cases if c["id"] == "cosine/squared-acute")
+    wrong = evaluate(acute, Evaluate, scale=2)
+    try:
+        compare(acute, wrong)
+    except AssertionError:
+        print(json.dumps({"negative_control": "double K rejected"}))
+    else:
+        raise AssertionError("Comparison accepted twice the stiffness")

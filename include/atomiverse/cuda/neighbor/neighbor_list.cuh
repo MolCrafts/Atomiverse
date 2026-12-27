@@ -79,6 +79,7 @@ struct RebuildHooks {
     /// Host work after the list's CSR reserve grew (the stream is
     /// synchronized): resize what the consumer sized from
     /// `PairList::cluster_pair_capacity`.
+    std::function<bool(long long)> recover;
     using Regrow = std::function<void()>;
     struct Hook {
         const void* owner;
@@ -99,6 +100,8 @@ struct RebuildHooks {
 
 /// The cluster coordinate copies keep the stored coordinate type `pos_t`.
 struct PairList {
+    double cutoff = 0; ///< Physical interaction radius in run length units.
+    double skin = 0; ///< Resolved additional search radius in run length units.
     // ── OpenMM cluster neighbor CSR (CUDA MD force source of truth) ──────
     // FULL neighbor: every neighboring cluster in both directions. Force
     // kernels (tile / cluster) consume these only — not vl_*. Addresses are
@@ -205,20 +208,18 @@ class NeighborList : public Component, public NeighborProvider {
     void launch(const LaunchContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 
-    /// @brief Reset the active atom count to reuse build()-time buffers for a
-    ///        different (smaller-or-equal) atom count, forcing a full rebuild
-    ///        on the next launch() — no reallocation.
+    /// @brief A geometry or cell change between runs: take the frame's atom
+    ///        count (<= the build-time capacity; the buffers are reused, no
+    ///        reallocation) and force a full rebuild on the next launch().
     ///
-    /// Called on a geometry or cell input change. (A frame whose live row
-    /// count the device decides, `Frame::row_counts`, keeps the build-time
-    /// count here and bounds every rebuild by that device word instead.)
-    /// @param n_active Current active atom count (<= build-time capacity).
-    void set_active_count(int n_active);
+    /// (A frame whose live row count the device decides,
+    /// `Frame::row_counts`, keeps the build-time count here and bounds every
+    /// rebuild by that device word instead.)
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;
 
     /// @brief Rebuild the list ONLY on explicit request (first launch after a
-    ///        set_active_count), never via the per-step Verlet-skin auto-gate.
+    ///        an input change), never via the per-step Verlet-skin auto-gate.
     ///
     /// The multi-GPU driver reneighbors on a fixed cadence (every N steps) and
     /// owns the rebuild trigger, so the skin auto-gate is redundant — and it
@@ -271,6 +272,7 @@ class NeighborList : public Component, public NeighborProvider {
     bool graph_capturable() const override;
     std::uint64_t graph_epoch() const override;
 
+  private:
     /// @brief Grow the CSR reserve in place after a rebuild outgrew it
     ///        (`ForceFault::kCapacity`): at least @p required entries plus a
     ///        quarter of headroom, capped by the full nc*nc list. Reallocates
@@ -282,9 +284,7 @@ class NeighborList : public Component, public NeighborProvider {
     /// @param required Entries the overflowing rebuild needed [count].
     /// @return False when this list did not overflow (the fault is another
     ///         component's) or the list is not built.
-    bool grow_reserve(long long required) override;
-
-  private:
+    bool grow_reserve(long long required);
     double cutoff_;                 ///< Interaction cutoff [Angstrom].
     double skin_;                   ///< Verlet skin width [length].
     bool skin_explicit_;            ///< Constructed with a skin >= 0.

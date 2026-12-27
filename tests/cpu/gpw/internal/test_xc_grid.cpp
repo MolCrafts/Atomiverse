@@ -92,8 +92,6 @@ TEST(XcGrid, XcGridPadeEnergyMatchesWeightedSumOnCollocatedDensity) {
 // E_xc: an OpenMP `reduction(+ : e)` merges its partials in thread-completion
 // order, so this differed run to run even at one fixed width.
 TEST(XcGrid, XcGridPadeEnergyIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(48);
     const long ng = grid.npts();
     std::vector<double> rho(static_cast<std::size_t>(ng));
@@ -119,8 +117,6 @@ TEST(XcGrid, XcGridPadeEnergyIsThreadIndependent) {
 // hit under threading (~3e-5) before 0f78ff6d. XcOnGridSpin exposes only e_xc
 // (no separate e_x / e_c), so the energy compare is on that single double.
 TEST(XcGrid, XcGridPadeLsdEnergyIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(48);
     const long ng = grid.npts();
     // Unequal spin channels so the path is not a collapse of xc_grid_pade.

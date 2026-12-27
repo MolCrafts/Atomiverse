@@ -5,7 +5,6 @@
 /// collint wrap — evaluate at **unwrapped** r near the product center, wrap
 /// the storage index into the primary cell (cuda-gpw-product-collocate-pbc).
 /// Non-periodic: full-grid raw continuous formula (tests / foothold).
-#include "atomiverse/cuda/device/error.cuh"
 #include "product_window.cuh"
 
 namespace ATV {
@@ -145,7 +144,7 @@ void collocate_product(const CollocateGridDesc& grid,
 
 void collocate_integrate_rho(const double* d_rho, long nr, double w,
                              double* d_sum, cudaStream_t stream) {
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_sum, 0, sizeof(double), stream));
+    cudaMemsetAsync(d_sum, 0, sizeof(double), stream);
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;

@@ -1,0 +1,16 @@
+#include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "internal/gb_obc.h"
+
+namespace ATV::cpu {
+GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
+               double cutoff, double solute, double solvent, double gamma)
+    : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent,
+             gamma) {}
+
+void GbObc2::build(const BuildContext& ctx) {
+    internal::ObcWalk::build(*this, "GbObc2", ctx);
+}
+void GbObc2::launch(const LaunchContext& ctx) {
+    internal::ObcWalk::launch<false>(*this, ctx);
+}
+} // namespace ATV::cpu

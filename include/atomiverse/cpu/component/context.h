@@ -41,6 +41,7 @@ class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 
 namespace md {
+class DistanceConstraints;
 struct AtomSortState;
 struct PairList;
 class ChunkForces;
@@ -171,6 +172,14 @@ struct DynamicsServices {
     const BigInt* n_constraints_by_type = nullptr;
     int n_constraint_types = 0;
     bool constraints_by_type_known = false;
+    /// SHAKE solvers borrowing the integrator's final drift, linked at build.
+    md::DistanceConstraints* shake = nullptr;
+
+    /// RATTLE observers whose connected clusters must remain disjoint.
+    md::DistanceConstraints* rattle = nullptr;
+
+    /// True at component build when the initial MD call requests zero steps.
+    bool setup_only = false;
 
     /// @brief True only while the final step of the current `run(n_steps)`
     /// call is executing. Set by the Dynamics driver loop before the last

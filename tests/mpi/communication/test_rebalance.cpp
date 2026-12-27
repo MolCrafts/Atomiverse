@@ -15,6 +15,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -51,11 +53,10 @@ cpu::Frame make_skewed_frame(double box_len, int n_atoms) {
 
 } // namespace
 
-TEST(Rebalance, LaunchIsNoOpOnSingleRank) {
+TEST(Rebalance, LaunchIsNoOpOnOneRank) {
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
-    if (world_size != 1)
-        GTEST_SKIP() << "single-rank guard";
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     auto frame = make_skewed_frame(20.0, 64);
     cpu::Runtime backend;
@@ -81,11 +82,10 @@ TEST(Rebalance, LaunchIsNoOpOnSingleRank) {
     backend.shutdown();
 }
 
-TEST(Rebalance, LaunchRebalancesSkewedDistribution) {
+TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
-    if (world_size != 8)
-        GTEST_SKIP() << "8-rank specific";
+    ASSERT_TRUE(atv_test::world_size_is({8}));
 
     auto frame = make_skewed_frame(20.0, 512);
     cpu::Runtime backend;
@@ -170,11 +170,10 @@ TEST(Rebalance, LaunchRebalancesSkewedDistribution) {
     backend.shutdown();
 }
 
-TEST(Rebalance, LaunchKeepsFractionalCutsUnderTriclinicShear) {
+TEST(Rebalance, LaunchKeepsFractionalCutsUnderTriclinicShearOnEightRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 8)
-        GTEST_SKIP() << "eight-rank rebalance";
+    ASSERT_TRUE(atv_test::world_size_is({8}));
     cpu::Frame frame(512);
     frame.box = cpu::Box::cubic(20.0);
     for (int i = 0; i < 512; ++i) {

@@ -127,7 +127,7 @@ option(ATV_BUILD_XC_ORACLE
        "Build libxc-backed XC oracle (test-only scaffolding; deletable after native parity is locked in)"
        OFF)
 # The local MolCrafts/molpy checkout (sibling ../molpy); CI checks it out at
-# MOLPY_REF from .github/partners.env.
+# MOLPY_COMMIT from .github/ci.toml.
 set(_atv_molpy_default "${CMAKE_SOURCE_DIR}/../molpy")
 if(DEFINED ENV{ATV_MOLPY_PATH})
     set(_atv_molpy_default "$ENV{ATV_MOLPY_PATH}")
@@ -371,6 +371,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1_solver.cpp
         src/cpu/semiempirical/mndo_solver.cpp
         src/cpu/semiempirical/pm3_solver.cpp
@@ -439,10 +440,14 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_spring_self.cpp
+        src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_dfield.cpp
+        src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
+        src/cpu/dynamics/fix_wall_lj.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/fix_rattle.cpp
@@ -491,12 +496,39 @@ if(ATV_BUILD_VIB)
     )
 endif()
 
+if(ATV_BUILD_FEM)
+    list(APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/sparse_matrix.cpp
+        src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/assembly.cpp
+        src/cpu/finite_element/static_problem.cpp
+    )
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/continuum_tie.cpp
+            src/cpu/multiscale/elastic_solid.cpp)
+    endif()
+    if(ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/finite_element/molpy_exchange.cpp)
+    endif()
+    if(ATV_BUILD_MD AND ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/multiscale/molpy_exchange.cpp)
+    endif()
+endif()
+
 if(ATV_BUILD_MINIMIZER)
     list(APPEND ATOMIVERSE_SRCS
+        src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/projected_gradient.cpp
+        src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
+        src/cpu/minimize/sd.cpp
         src/cpu/minimize/cell_relax.cpp
         src/cpu/minimize/anisotropic_cell_relax.cpp
         src/cpu/minimize/triclinic_cell_relax.cpp
@@ -516,12 +548,17 @@ if(ATV_BUILD_MINIMIZER AND ATV_BUILD_IO)
 endif()
 
 if(ATV_BUILD_PATH)
+    if(ATV_BUILD_CUDA)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
+    endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/replica/replica_expansion.cpp
         src/cpu/path/neb.cpp
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/local_pile.cpp
+        src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
         src/cpu/path/string_method.cpp
@@ -529,6 +566,7 @@ if(ATV_BUILD_PATH)
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
+        src/cpu/bias/rmsd_cv.cpp
         src/cpu/bias/harmonic_bias.cpp
         src/cpu/bias/metadynamics_1d.cpp
         src/cpu/bias/metadynamics.cpp
@@ -559,6 +597,11 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
+    # Preserve the separate products and sums in the CVFF bond projection.
+    set_property(SOURCE src/cpu/potentials/periodic_torsion.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+    set_property(SOURCE src/cuda/potentials/periodic_torsion.cu APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
     file(GLOB CPU_POTENTIALS_SRCS CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/src/cpu/potentials/*.cpp"
     )
@@ -583,6 +626,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/pme.cpp
         src/cpu/longrange/grid_remap.cpp # LAMMPS remap_3d port (MPI)
         src/cpu/longrange/pencil_fft.cpp # LAMMPS fft_3d port (MPI)
+        src/cpu/longrange/lj_pme.cpp
         src/cpu/longrange/pppm.cpp) # true Hockney–Eastwood PPPM (r2c + HE green)
 
 endif()
@@ -596,7 +640,6 @@ if(ATV_BUILD_GPU)
         src/cuda/frame/transfer.cu
         src/cuda/units/electronic_frame.cu
         src/cuda/device/event_ring.cu
-        src/cuda/driver/device_loop.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
     )
@@ -610,10 +653,23 @@ if(ATV_BUILD_GPU)
             src/cuda/scf/scf_evaluator.cu)
     endif()
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
+    if(ATV_BUILD_MC)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
+    endif()
+    if(ATV_BUILD_PATH)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+        endif()
+    endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
     if(ATV_BUILD_MD)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/const_pot_bo.cu
+                src/cuda/electrodes/charging_work.cu)
+        endif()
         # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
         # must stay under MD (MD=OFF was a silent link hole vs nve_limit).
         list(APPEND ATOMIVERSE_SRCS
@@ -623,8 +679,15 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_langevin.cu
             src/cuda/dynamics/fix_csvr.cu
             src/cuda/dynamics/fix_rattle.cu
+            src/cuda/dynamics/fix_freeze.cu
             src/cuda/dynamics/fix_settle.cu
+            src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
+            src/cuda/dynamics/qeq.cu
+            src/cuda/dynamics/fix_addforce.cu
+            src/cuda/dynamics/fix_move.cu
+            src/cuda/dynamics/fix_wall_lj1043.cu
+            src/cuda/dynamics/fix_wall_lj.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
@@ -654,7 +717,11 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu
@@ -664,11 +731,20 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/rm1_solver.cu
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/dftb0.cu)
+        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
+            src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/projected_gradient.cu
+            src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
+            src/cuda/minimize/internal_coordinates.cu
+            src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
             src/cuda/minimize/conv_check.cu
         )
@@ -695,6 +771,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_KSPACE)
         list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/pme.cu)
+        if(ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/lj_pme.cu)
+        endif()
     endif()
 endif()
 
@@ -722,7 +801,9 @@ if(ATV_BUILD_HF)
         src/cpu/observe/multipole.cpp
         src/cpu/scf/wannier.cpp
         src/cpu/observe/lowdin.cpp
+        src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
+        src/cpu/observe/resp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
         src/cpu/scf/internal/hueckel_guess.cpp
@@ -733,6 +814,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
+        src/cpu/scf/internal/krhf_fermi.cpp
         src/cpu/scf/internal/cfmm_j.cpp
         src/cpu/scf/internal/density_fitting.cpp
         src/cpu/scf/internal/xc_response_kernel.cpp
@@ -743,6 +825,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/eom_ccsd_common.cpp
         src/cpu/scf/internal/cc_diis.cpp
         src/cpu/scf/internal/ci_engine.cpp
+        src/cpu/scf/internal/selected_ci.cpp
         src/cpu/scf/internal/external_field.cpp
         src/cpu/scf/internal/level_shift.cpp
         src/cpu/scf/internal/point_charges.cpp
@@ -760,6 +843,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/post_hf.cpp
         src/cpu/scf/nuclear_hessian.cpp
         src/cpu/scf/response.cpp
+        src/cpu/scf/tkatchenko_scheffler.cpp
+        src/cpu/scf/internal/ts_grid.cpp
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
@@ -786,6 +871,9 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/minao.cpp
         src/cpu/scf/grid.cpp
         src/cpu/scf/internal/integral_derivatives.cpp
+        src/cpu/scf/internal/two_electron_gradient.cpp
+        src/cpu/scf/internal/two_electron_fock_derivative.cpp
+        src/cpu/scf/internal/two_electron_hessian.cpp
         src/cpu/scf/internal/cphf_pack.cpp
         src/cpu/scf/internal/ucphf_pack.cpp
         src/cpu/scf/internal/gradient.cpp
@@ -794,6 +882,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
+        src/cpu/scf/internal/uccsd_cycle.cpp
         src/cpu/scf/ccsd_spatial.cpp
         src/cpu/scf/eom_ee_ccsd.cpp
         src/cpu/scf/eom_ea_ccsd.cpp
@@ -818,6 +907,8 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/mbd_dispersion.cpp
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
+        src/cpu/scf/d3_zero.cpp
+        src/cpu/scf/xdm.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -834,22 +925,50 @@ if(ATV_BUILD_HF)
     )
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
+            src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
+            src/cuda/observe/esp_charges.cu
+            src/cuda/scf/rks.cu
+            src/cuda/scf/lsda_grid.cu
+            src/cuda/scf/lowdin.cu
+            src/cuda/scf/d3_zero.cu
+            src/cuda/scf/internal/ts_pairs.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_grid.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
+            src/cuda/scf/adc.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
             src/cuda/linalg/pulay.cu
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
+            src/cuda/scf/hermite_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/tdhf.cu
+            src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
             src/cuda/scf/uhf_scf_cycle.cu
             src/cuda/scf/uhf_fock.cu
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
+            src/cuda/scf/internal/krhf_fermi.cu
         )
+        if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_sources(atomiverse PRIVATE src/cuda/scf/xdm.cu)
+            target_sources(atomiverse PRIVATE src/cuda/scf/fci.cu)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
     # Preserve PySCF's separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
@@ -860,6 +979,10 @@ endif()
 # Semilocal XC is shared by Gaussian SCF and plane waves; a PW-only
 # product must not depend on enabling the Gaussian method domain.
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
+    if(ATV_BUILD_GPU)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_lsda.cu)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_cam.cu)
+    endif()
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
         src/cpu/xc/wb97m/kernel.cpp
@@ -930,7 +1053,6 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/g0w0.cpp
             src/cpu/gpw/gpw_evaluator.cpp
         )
-        target_compile_definitions(atomiverse PUBLIC ATV_GPW_HAS_FFT)
         # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
         # + product ρ collocate / V·shape integrate + composed KS chain
         # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
@@ -1056,7 +1178,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/fft.cu
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
-            src/cuda/xc/xc_lsda.cu
             src/cuda/xc/xc_pbe.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu
@@ -1164,20 +1285,21 @@ endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 
-if(ATV_BUILD_HF)
-    # FindBLAS supplies the library but no CBLAS header usage requirement.
-    # Gaussian CDIIS and density products use the vendor C API.
-    set(_atv_cblas_hints)
-    foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
-        if(IS_ABSOLUTE "${_atv_blas_library}")
-            get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
-            list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
-        endif()
-    endforeach()
-    find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
-        HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
-        PATH_SUFFIXES openblas REQUIRED)
-endif()
+# FindBLAS supplies the library but no CBLAS header usage requirement.
+# Gaussian CDIIS and density products use the vendor C API.
+set(_atv_cblas_hints)
+foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
+    if(_atv_blas_library MATCHES "\\.framework$")
+        list(APPEND _atv_cblas_hints
+            "${_atv_blas_library}/Frameworks/vecLib.framework/Headers")
+    elseif(IS_ABSOLUTE "${_atv_blas_library}")
+        get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
+        list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
+    endif()
+endforeach()
+find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
+    HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
+    PATH_SUFFIXES openblas REQUIRED)
 
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
 #
@@ -1231,10 +1353,7 @@ include(GNUInstallDirs)
 target_include_directories(atomiverse PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-if(ATV_BUILD_HF)
-    target_include_directories(atomiverse PUBLIC
-        $<BUILD_INTERFACE:${ATV_CBLAS_INCLUDE_DIR}>)
-endif()
+target_include_directories(atomiverse PRIVATE ${ATV_CBLAS_INCLUDE_DIR})
 target_compile_features(atomiverse PUBLIC cxx_std_20)
 target_link_libraries(atomiverse PUBLIC xtensor xtensor-blas xsimd spdlog::spdlog
     LAPACK::LAPACK BLAS::BLAS)
@@ -1316,11 +1435,17 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
+        target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
+    endif()
     # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
     # directory and loads its tool with dlopen.
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
         ${CMAKE_DL_LIBS})
-    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+    # Resolve the library device code here so client kernels can load without
+    # JIT-compiling the entire engine on a newer GPU.
+    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON
+        CUDA_RESOLVE_DEVICE_SYMBOLS ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)
     find_package(hip REQUIRED)
@@ -1433,6 +1558,11 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_MD)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_md.cpp)
+        if(ATV_BUILD_PATH)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
+        endif()
     endif()
     if(ATV_BUILD_MC)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_mc.cpp)
@@ -1440,8 +1570,21 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_MINIMIZER)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_minimizer.cpp)
     endif()
+    if(ATV_BUILD_PATH)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_path.cpp)
+    endif()
     if(ATV_BUILD_VIB)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp
+            python/src/bindings/bind_phonon.cpp)
+    endif()
+    if(ATV_BUILD_FEM)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+        if(ATV_BUILD_MD)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_continuum.cpp)
+        endif()
+    endif()
+    if(ATV_BUILD_GPW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_gpw.cpp)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
@@ -1536,7 +1679,7 @@ if(ATV_BUILD_PYTHON)
     set(_atv_build_info "")
     foreach(_atv_key IN ITEMS
             ATV_BUILD_MD ATV_BUILD_MINIMIZER ATV_BUILD_MC
-            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_PATH ATV_BUILD_HF
+            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_FEM ATV_BUILD_PATH ATV_BUILD_HF
             ATV_BUILD_PW ATV_BUILD_GPW ATV_BUILD_SEMIEMPIRICAL
             ATV_BUILD_CUDA ATV_BUILD_HIP ATV_BUILD_KSPACE ATV_BUILD_CLASS2 ATV_BUILD_POTENTIALS
             ATV_BUILD_NEIGHBOR ATV_USE_MPI ATV_REAL_STORAGE ATV_REAL_WORK

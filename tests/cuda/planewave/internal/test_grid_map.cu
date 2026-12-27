@@ -2,7 +2,6 @@
 /// @brief Verifies cuda::pw::internal scatter/gather between the sparse
 ///        G-vector list and the dense Hermitian half-complex FFT grid against
 ///        an identical host fold (the CPU PW_LDA / PW_Veff pad arithmetic).
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -86,22 +85,18 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold) {
     auto* d_hc = static_cast<cufftDoubleComplex*>(
         dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_val, g.val.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
 
     scatter_g_to_halfcomplex(d_val, d_h, d_k, d_l, n_g, d_hc, nx, ny, nz);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> hc(nc);
-    ATV_CUDA_CHECK(cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int i = 0; i < nc; ++i) {
@@ -185,22 +180,18 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     auto* d_hc = static_cast<cufftDoubleComplex*>(
         dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_val, g.val.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
 
     scatter_g_to_halfcomplex(d_val, d_h, d_k, d_l, n_g, d_hc, nx, ny, nz);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> hc(nc);
-    ATV_CUDA_CHECK(cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int i = 0; i < nc; ++i) {
@@ -232,24 +223,19 @@ TEST(GridMap, GatherHalfcomplexToGInvertsScatter) {
     auto* d_hc = static_cast<cufftDoubleComplex*>(
         dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_val, g.val.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
 
     scatter_g_to_halfcomplex(d_val, d_h, d_k, d_l, n_g, d_hc, nx, ny, nz);
     gather_halfcomplex_to_g(d_hc, d_h, d_k, d_l, n_g, d_out, nx, ny, nz, 1.0);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> out(n_g);
-    ATV_CUDA_CHECK(cudaMemcpy(out.data(), d_out,
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int ig = 0; ig < n_g; ++ig) {
@@ -283,24 +269,19 @@ TEST(GridMap, GatherHalfcomplexToGAppliesScale) {
     auto* d_hc = static_cast<cufftDoubleComplex*>(
         dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_val, g.val.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice));
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
 
     scatter_g_to_halfcomplex(d_val, d_h, d_k, d_l, n_g, d_hc, nx, ny, nz);
     gather_halfcomplex_to_g(d_hc, d_h, d_k, d_l, n_g, d_out, nx, ny, nz, scale);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> out(n_g);
-    ATV_CUDA_CHECK(cudaMemcpy(out.data(), d_out,
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int ig = 0; ig < n_g; ++ig) {

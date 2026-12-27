@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "Molecular direct RPA"
+scope = "All-electron closed-shell RHF, exact Coulomb integrals, correlation and total energies, trace and full singlet spectrum on Cartesian STO-3G H2 and water."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU Python and native C++ replays and PySCF response and quadrature pins in regressions/scf/green-function. No live accuracy row."

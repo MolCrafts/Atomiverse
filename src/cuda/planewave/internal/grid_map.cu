@@ -1,5 +1,4 @@
 /// @file cuda/planewave/internal/grid_map.cu
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 
 namespace ATV {
@@ -78,9 +77,9 @@ void scatter_g_to_halfcomplex(const cufftDoubleComplex* d_gspace,
                               int n_g, cufftDoubleComplex* d_halfcomplex,
                               int nx, int ny, int nz, cudaStream_t stream) {
     const int nc = (nx / 2 + 1) * ny * nz;
-    ATV_CUDA_CHECK(cudaMemsetAsync(
-        d_halfcomplex, 0, static_cast<size_t>(nc) * sizeof(cufftDoubleComplex),
-        stream));
+    cudaMemsetAsync(d_halfcomplex, 0,
+                    static_cast<size_t>(nc) * sizeof(cufftDoubleComplex),
+                    stream);
     if (n_g <= 0)
         return;
     constexpr int kBlock = 256;

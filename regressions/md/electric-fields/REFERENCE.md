@@ -1,7 +1,88 @@
 # md/electric-fields
 
-One case; every section below is run by `atv_regressions --case md/electric-fields` and keeps its own oracle record.
+## Uniform fields through public MD
 
+The standalone [replay](efield.cpp) calls `MD::run(Frame&, steps)`. Link it
+against Atomiverse as C++20, or compile it as CUDA C++20 with `EFIELD_CUDA`
+defined for the device driver. The default invocation prints tag-ordered JSON
+records. The optional `bench` argument times 200 steps after 20 warmup steps
+on 32,768 alternating unit charges.
+
+### External reference
+
+LAMMPS stable 22 Jul 2025 (20250722), one rank. Run
+`python tools/lammps_oracle/pin_efield.py` from the repository root with
+that LAMMPS Python module. The script fills the field, box, units and
+integrator in [in.efield](../../../tools/lammps_oracle/inputs/efield/in.efield).
+The [26 printed records](lammps.jsonl) include the version, fix scalar,
+potential energy, forces, positions, signed images and all six virials.
+For example, `ac/1` prints `"field": -6.235319914671564` eV and
+`"pe": -6.235319914671564` eV. With zero pair energy, compare the retrieved
+Frame energy independently to both quantities.
+
+In LAMMPS `src/verlet.cpp`, setup evaluates the current step and
+`Verlet::run` increments it before integration. Atomiverse increments after
+dispatch, so force and post-force after drift use the next index. For
+\(E(n)=A\cos(2\pi n\,dt/T+\phi)\), the equal-style variables in
+`FixEfield::update_efield_variables` give the same scalar multiplier on
+all axes. Evaluate it once per launch or once per block using the device
+step during graph replay. This keeps the charge loop linear in atom count
+and requires no per-atom potential array. The constant specialization
+omits the cosine. Following `src/fix_efield.cpp`, `FixEfield::post_force`
+adds \(F_i=q_i\,\mathrm{qe2f}\,E\) and
+\(U=-\sum_i F_i\cdot(r_i+H m_i)\) with signed image vectors \(m_i\).
+The variable path explicitly supplies the potential using unwrapped
+`xu yu zu` from `compute property/atom`. Field virial is disabled.
+For real units, scale the input amplitudes by 23.060549 divided by the
+native electric field conversion to match `Update::set_units` exactly.
+Unit tests separately check the native factor without normalization.
+
+Compare the 33 observations by case, step and observation type, including
+repeat zero-step calls, the continuous step 17 and split runs. The clock
+change holds coordinates fixed, removes and remounts the field at step 1
+and evaluates again with doubled dt. The moving replay below checks
+in-place changes independently of this remount control. The tilted cell is static.
+Compare the sampled constant limit (period equal to dt and zero phase)
+also to the literal field trajectory. Require complete finite arrays,
+exact images, absolute error at most \(10^{-12}\) at zero, and componentwise
+relative error at most \(10^{-8}\) against LAMMPS and \(10^{-9}\) for
+FP64 device versus host. The historical cases below retain their own gates.
+
+### Moving field edits at step 3
+
+Run `python tools/lammps_oracle/pin_efield.py --continuation` with single-rank
+LAMMPS 20250722 to reproduce [25 records](continuation-lammps.jsonl).
+Compile [continuation.cpp](continuation.cpp) as C++20 against Atomiverse
+with MD enabled and run `./continuation`. The first 42 records use the force
+slot and the next 42 use post-force. Each group tests edits to each amplitude,
+period, phase, timestep and all six together, plus an unchanged schedule.
+Match by case and observation. Compare `repeat` with `boundary` and both
+`remount` and the corrected invalid-period `retry` with `direct`.
+
+In LAMMPS `src/run.cpp`, `Run::command` defaults to `pre yes`. In
+`src/verlet.cpp`, `Verlet::setup` calls `FixEfield::setup`, which samples
+the new equal-style variables at the completed step. The boundary pin uses
+`run 0 pre yes` then `run 1 pre no`. The direct pin uses `run 1 pre yes`
+from an independent three-step prefix. The uninterrupted control takes
+four steps. In `src/fix_nve.cpp`, `FixNVE::reset_dt` sets the same step
+length \(h\) for drift and both kicks. With \(c=h\,\mathrm{ftm2v}/(2m)\),
+
+\[
+v_{1/2}=v_3+c F_{\rm new}(3),\quad x_4=x_3+h v_{1/2},\quad
+v_4=v_{1/2}+c F_{\rm new}(4).
+\]
+
+A stale first force adds \(c(F_{\rm old}(3)-F_{\rm new}(3))\) to velocity
+and \(h\) times that error to position. Comparing two exact triples of
+schedule arguments costs constant time at each run boundary. An edit
+invalidates the entire force assembly, leaving the linear field loop
+unchanged. Reject an invalid schedule before clearing forces.
+
+Apply the finite, image and LAMMPS gates above to all arrays, including
+velocities. Require absolute error at most \(10^{-12}\) against remounted
+controls and the analytic kick and drift using the run's native conversion.
+In particular, the direct step must pass without first refreshing via
+`run(frame, 0)`.
 
 ## Reference — external uniform E-field on MD charges
 

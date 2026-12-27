@@ -36,6 +36,7 @@ class NDDODensityBuilder {
                       std::vector<double>& packed_density);
 
   private:
+    friend class NDDOSolver;
     std::vector<double> dense_;
 };
 

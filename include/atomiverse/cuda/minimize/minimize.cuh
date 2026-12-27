@@ -35,6 +35,7 @@
 /// @see minimizer::Phase for the minimizer phase sequence
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,10 +45,15 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cuda/component/zero.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/cell_relax.cuh"
+#include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -94,59 +100,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     ///        on the device, retrieved D2H, updated in place.
     /// @param max_iter Iteration budget [dimensionless iteration count].
     /// @return Number of iterations actually executed (≤ `max_iter`).
-    BigInt run(cpu::Frame& frame, BigInt max_iter) {
-        if (max_iter < 0)
-            throw std::invalid_argument(
-                "Minimize iteration budget must be nonnegative");
-        try {
-            setup_pass(frame);
-            this->backend_->prepare_run();
-            // Enqueue only: the caller (the L-BFGS line search) judges the
-            // trial on the device, the force fault included.
-            this->backend_->context().opt.reeval_forces = [this](bool) {
-                const int phase = slot_of(ATV::minimizer::Phase::force);
-                this->backend_->execute_phases(0, phase, phase + 1);
-            };
-            // LAMMPS src/min.cpp Min::setup → Output::setup, e8c4c278a8
-            // (Copyright (2003) Sandia Corporation, GPL-2.0-only): the
-            // initial state is written as step 0; iteration s ends at
-            // completed iteration s + 1 (`++update->ntimestep`). The
-            // budget's last iteration is `update->laststep`: thermo prints
-            // it whatever the cadence (`samples_final_step`).
-            this->backend_->setup_output(0);
-            this->backend_->set_report_step(max_iter - 1);
-            BigInt iters = 0;
-            bool stopped = false;
-            for (BigInt s = 0; s < max_iter; ++s) {
-                this->mutable_outer_status().reset();
-                step_once(s);
-                ++iters;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
-                    stopped = true;
-                    break;
-                }
-            }
-            this->backend_->set_report_step(-1);
-            // LAMMPS Min::run: a stop before MAXITER forces output of the
-            // final state (dumps and thermo, each unless already written).
-            // The verdict is host-side already; this enqueues device work
-            // and reads nothing back.
-            if (stopped)
-                this->backend_->final_output(iters);
-            teardown_pass(frame);
-            return iters;
-        } catch (...) {
-            // The backend ledger owns partial builds and reverse destruction.
-            if (this->backend_) {
-                try {
-                    this->backend_->shutdown();
-                } catch (...) {
-                }
-            }
-            this->built_plugins_.clear();
-            throw;
-        }
-    }
+    BigInt run(cpu::Frame& frame, BigInt max_iter);
 
     /// set_evaluator / set_neighbor / set_observer / set_record come from
     /// cuda::Driver.

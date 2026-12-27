@@ -244,17 +244,39 @@ Cross-check: \(E_{\mathrm{corr}}^{\mathrm{SCS}} = \tfrac13 E_{\mathrm{SS}} + 1.2
 recovers the pin to machine precision; SCS is more negative than plain RMP2
 on this system by \(\sim 5.3\,\mathrm{mHa}\) (OS up-weighted, SS down-weighted).
 
+### Python spin scaling
+
+Regenerate [the PySCF 2.15.1 records](spin-scaling.jsonl) from the same
+water geometry above with Cartesian STO-3G and no frozen orbitals.
+
+```sh
+for method in mp2 scs-mp2 sos-mp2; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom water --basis sto-3g --cart --conv-tol 1e-12 || exit 1
+done | jq -c . > regressions/scf/mp2/spin-scaling.jsonl
+```
+
+PySCF `mp/mp2.py:kernel` contracts the occupied–virtual integrals with
+the doubles amplitudes. Opposite spin is the direct sum D and same spin
+is D minus the exchange sum. For `scf.MP2(rhf, os_scale=a, ss_scale=b)`,
+compare the unchanged channels and the correlation a OS + b SS.
+The correlated total is `e_tot_mp2_ha`. The pin's `e_tot_ha` is RHF.
+Jung SOS uses (1.3, 0). Weighting the SCS record's raw channels by
+(0.25, 1.75) and (0, 1) gives -0.011931160254477 and
+-0.002029831561832 Ha. Add `e_hf_ha` to each for the total.
+The Python water gate is absolute 1e-8 Ha for every energy and
+1e-8 eV for conversion of the computed total to Frame units.
+
 ### Notes
 
 - Product regression `reg_scs-mp2-h2o-sto3g.cpp` asserts the hard-coded
   SCS \(E_{\mathrm{corr}}\) (and \(E_{\mathrm{tot}}\)) pins — no live PySCF, no
   reading this file at ctest time. Public path:
   ```cpp
-  rhf.mp2_os_scale = 1.2;
-  rhf.mp2_ss_scale = 1.0 / 3.0;
-  auto r = rhf.mp2(frame);   // r.e_corr is SCS; r.e_corr_os/ss unscaled
+  ATV::cpu::scf::MP2 mp(rhf);
+  mp.os_scale = 1.2;
+  mp.ss_scale = 1.0 / 3.0;
+  auto r = mp.run(frame);
   ```
-  Members, not a Config bag (iron law).
 - Grimme, S. *J. Chem. Phys.* **118**, 9095 (2003). Scales match PySCF’s
   `emp2_scs` property (`e_corr_ss/3 + e_corr_os*1.2`).
 - Domain path under `regressions/scf/` matches other Gaussian post-HF cases
@@ -338,6 +360,156 @@ digits; ⟨S²⟩ − 2 ≈ 3.410858×10⁻³ (same contamination).
 - Domain path under `regressions/scf/` matches other Gaussian post-HF cases
   (`posthf-eri-block-mp2`, `frozen-core-mp2-h2o`); slug = queue id `ump2-o2-sto3g`.
 
+
+## Open-shell UMP2 spin channels
+
+[Standalone C++ case](ump2-open-shell.cpp), linked against `atomiverse` with HF
+enabled. The reference is PySCF 2.15.1, Cartesian STO-3G, all electrons
+correlated, unscaled. All three UHF calculations printed `converged: true`.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py ump2 --geom o2 --basis sto-3g --charge 0 --spin 2 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom oh --basis sto-3g --charge 0 --spin 1 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom water --basis sto-3g --charge 1 --spin 1 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.6339467854502 | -74.3626332768421 | -74.65589871362084 |
+| `e_corr_ss_ha` | -0.045877590878761185 | 0.0 | -0.0016351229571212123 |
+| `e_corr_os_ha` | -0.050515553251017656 | -0.015799144730521106 | -0.026030203117600275 |
+| `e_corr_ha` | -0.09639314412977884 | -0.015799144730521106 | -0.027665326074721486 |
+| `e_tot_mp2_ha` | -147.73033992958 | -74.37843242157263 | -74.68356403969557 |
+
+PySCF's `pyscf/mp/ump2.py` (`_make_eris`, `kernel`) transforms the αα, αβ
+and ββ occupied–virtual blocks. With \(G=(ia|jb)\), \(X=(ib|ja)\) and
+\(\Delta=\epsilon_i+\epsilon_j-\epsilon_a-\epsilon_b\), the opposite-spin sum
+uses \(G^2/\Delta\) once. For each same-spin block the CPU sums
+\((G-X)^2/(4\Delta)\). Swapping the two virtual indices preserves the
+denominator, so this equals the summed PySCF expression
+\(G(G-X)/(2\Delta)\). The dense four-step transform costs \(O(N^5)\)
+time and \(O(N^4)\) storage.
+
+The client seeds O₂ with converged ROHF densities to select the same UHF
+root. For OH it prepares a common π density with CPU UHF (energy tolerance
+1e-12 Ha, gradient tolerance 1e-13, 200 iterations). H₂O⁺ uses the default
+guess. Only the initial spin densities are shared. Each backend solves UHF
+independently and uses its own orbitals and energies for MP2.
+The client requires UHF convergence and absolute error below 1e-8 Ha on
+`uhf.energy()` before comparing the two channels, correlation and total
+at 1e-6 Ha each against the original records. CPU and FP64 CUDA also require
+all five energies to agree with the tight records below to 1e-9 relative,
+without a floor for nonzero values. A zero pin always uses 1e-12 Ha
+absolute. Channel and total additivity and the Frame total converted
+from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
+is nonempty even though its same-spin pin vanishes by symmetry.
+
+With HF and CUDA enabled, compile the same client as CUDA C++20 and link
+against `atomiverse`. It passes identical geometries, occupations and initial
+guesses to `MP2<UHF>{uhf}.run(frame, guess)` and
+`cuda::scf::MP2{cuda_uhf}.run(frame, guess)`. Both use an SCF tolerance of
+1e-12 and a 200-iteration cap. CPU UHF also uses the tight PySCF orbital
+gradient threshold of 1e-11. Both must match the PySCF pins above. The
+five energies must also agree between backends to 1e-9 relative in FP64.
+For the symmetry zero in OH, use 1e-12 Ha absolute. In single mode the
+Frame stores coordinates in FP32 without a correction column. Round the
+input coordinates once to FP32 before both solves so both Hamiltonians
+use the same geometry. Keep the original PySCF pins and tolerances.
+
+For a convergence diagnostic, repeat the OH input with PySCF 2.15.1,
+setting `mf.conv_tol_grad = 1e-11`, `mf.diis_space = 12` and
+`mf.max_cycle = 200` before `mf.kernel()`. At unchanged `conv_tol = 1e-12`
+this gives `e_corr_ha = -0.015799144746820207`. The orbital-gradient norm
+drops from 1.818e-9 to 6.598e-12. The two PySCF correlation energies differ
+by 1.032e-9 relative. The original OH OS and correlation
+errors were 1.061e-9 relative on CPU and 1.037e-9 on CUDA.
+
+### Tight UHF orbital gradients
+
+All three PySCF 2.15.1 runs printed `converged: true` with the same Cartesian
+basis, occupations and geometries as above.
+
+```bash
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+common=(tools/pyscf_oracle/pin_scf.py ump2 --basis sto-3g --cart --conv-tol 1e-12 --conv-tol-grad 1e-11 --max-cycle 200 --diis-space 12)
+python "${common[@]}" --geom o2 --charge 0 --spin 2
+python "${common[@]}" --geom oh --charge 0 --spin 1
+python "${common[@]}" --geom water --charge 1 --spin 1
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.63394678545026 | -74.3626332768421 | -74.65589871362087 |
+| `e_corr_ss_ha` | -0.045877590878163024 | 0.0 | -0.0016351229574226352 |
+| `e_corr_os_ha` | -0.05051555324335851 | -0.01579914474682017 | -0.02603020312376542 |
+| `e_corr_ha` | -0.09639314412152153 | -0.01579914474682017 | -0.027665326081188053 |
+| `e_tot_mp2_ha` | -147.73033992957178 | -74.37843242158893 | -74.68356403970206 |
+
+### CPU transform and cache error
+
+For spin \(s\), put \(P_s=o_s v_s\). Like PySCF 2.15.1
+(`pyscf/ao2mo/incore.py`, `general` and `half_e1`), the CPU first rotates
+one symmetric AO pair into occupied–virtual products. It reuses the
+\(P_\alpha\) rows for both αα and αβ, then replaces them with the β rows
+for ββ. Each second rotation unpacks one symmetric matrix and computes
+\(C_o^T A C_v\) with two BLAS products. The dense path instead contracts
+the leading AO indices in panels of occupied orbitals. Both paths take
+\(O(N^5)\) time and \(O(N^4)\) peak storage, with one spin block at a time
+and no amplitude tensor. Empty excitation spaces contribute zero.
+
+Let \(q\) bound each omitted Cartesian integral. If \(N_\mathrm{cart}^2 q\)
+exceeds 1e-12 Ha, a private copy of the packed UHF cache fills only newly
+admitted quartets at Schwarz cutoff \(10^{-13}/N_\mathrm{cart}^2\).
+This leaves the converged reference unchanged. With the resulting bound
+\(q'\), the denominator-weighted perturbation for spin pair \(st\) is at most
+
+\[
+\delta = \frac{N_\mathrm{cart}^2 q'}{\sqrt{\min(-\Delta)}}
+ \|C_o^s\|_2\|C_v^s\|_2\|C_o^t\|_2\|C_v^t\|_2 .
+\]
+
+For spherical bases use Cartesian coefficients after applying the basis
+map. The same-spin projection \((G-X)/2\) cannot increase this norm.
+Each channel error is bounded by \(\delta(2\sqrt{|E|}+\delta)\).
+Sum the two same-spin bounds and use absolute scale factors for correlation
+and total. If any bound exceeds half the 1e-9 relative tolerance on its
+computed energy, recompute with dense integrals. A computed zero therefore
+requires a zero bound or dense evaluation.
+
+### Water-chain timing
+
+Build `atv_perf` with HF and benchmarks enabled. From the repository root,
+with PySCF 2.15.1 installed and the build in `build/hf`, run
+
+~~~bash
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python benchmarks/perf/scf/time_ump2.py build/hf/bin/atv_perf --size 13 --threads 2
+~~~
+
+The cation has 39 atoms, 91 AOs and 65α/64β electrons, the largest chain
+within the paired case's 4 GiB workspace estimate. PySCF starts from its
+`1e` guess. Both timed calls start from the resulting spin densities, in
+the same normalized STO-3G AO order. Both use energy tolerance 1e-12 Ha,
+gradient tolerance 1e-10, no separate density test and at most 200 cycles.
+Discard sample zero and compare the best of five alternating complete
+UHF + UMP2 calls. Each pair checks all five energies at 1e-9 relative
+(1e-12 Ha for zero). The `seeded` benchmark variant reads the two row-major
+density matrices from standard input, α first.
+
+### Device transform
+
+The device transform keeps the UHF AO integrals and spin orbitals resident.
+For a panel of \(B\) occupied columns, cuBLAS multiplies
+\((C_i^s)^T\) by the AO tensor viewed as an \(N\times N^3\) matrix.
+Batched products with \(C_v^s\) over the remaining AO pairs produce
+\([B,v_s,N,N]\) in column-major order. Both αα and αβ reuse this half.
+For right spin \(t\), batch the \(C_o^t\) contraction over the last AO
+index and multiply by \(C_v^t\). The two outputs share the first buffer
+because \(B v_s o_t(N+v_t)\le B N^3\). CUB reads each integral at
+\(i+B(a+v_s(j+o_t b))\) with panel-local \(i\), swapping \(a,b\) for
+equal-spin exchange. It uses the CPU channel expressions above.
+Transform work is \(O(N^5)\) with \(O(BN^3)\) extra storage. The
+device combines the two reduced channels with the requested scale factors
+and writes the correlated total to the Frame in eV.
 
 ## Reference — O₂ UMP2/STO-3G analytic nuclear gradient
 
@@ -832,3 +1004,47 @@ python tools/pyscf_oracle/fair_bench.py --method mp4 --geom h2 --basis sto-3g \
 | within_10x | **true** |
 | perf_exempt | false |
 | Fair-bench date | 2026-07-23 |
+
+## Public canonical RMP2 energy components
+
+Run `python -m tools.pyscf_oracle.pin_rmp2` with PySCF 2.15.1 and eight
+threads. The input is the neutral singlet water and eight-water chain
+specified above (use w=0 for water). Both use Cartesian STO-3G. Repeat
+water with one frozen occupied orbital in STO-3G and Cartesian 6-31G*.
+Use the RHF controls above with `conv_tol_grad=1e-8`, then PySCF
+`mp/mp2.py` (`MP2Base.kernel`, `RMP2.ao2mo`, `kernel`) with
+`with_t2=False`. Freezing excludes orbitals only from correlation.
+
+Compare each printed energy in Hartree with an absolute tolerance of
+1e-6 Ha. For FP64 CUDA against CPU require relative error at most 1e-9
+for each component, with exact equality at zero.
+
+| PySCF | System | Basis | Frozen | RHF | Total | Correlation | Opposite spin | Same spin |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.15.1 | water | STO-3G | 0 | -74.96302313846287 | -74.99856879013433 | -0.03554565167145611 | -0.033515820108336945 | -0.0020298315631191656 |
+| 2.15.1 | water_chain8 | STO-3G | 0 | -599.6949297548852 | -599.9800849170757 | -0.2851551621905644 | -0.2688466879657287 | -0.016308474224835705 |
+| 2.15.1 | water | STO-3G | 1 | -74.96302313846294 | -74.99846907968485 | -0.03544594122190882 | -0.03342671149347248 | -0.0020192297284363364 |
+| 2.15.1 | water | 6-31G* | 1 | -76.01050498825711 | -76.19662452851072 | -0.18611954025360813 | -0.1384888817393655 | -0.04763065851424264 |
+
+### CUDA primitive screening for s/p integrals
+
+For each Cartesian Gaussian of exponent \(a\), reserve \(a/16\) to
+bound the angular factor. Its absolute value times the reserved Gaussian
+is at most \(h=1\) for s or \(h=\sqrt{8/a}\) for p, by maximizing
+\(r\exp(-ar^2/16)\). The positive Coulomb kernel then permits an ssss
+bound with exponents scaled by \(15/16\). Since \(F_0\le1\), applying
+the arithmetic–geometric mean inequality to the two pair sums and their
+total bounds the prefactor constant by
+\(2\pi^{5/2}(16/15)^{5/2}/8 < 6\).
+
+Write \(u=ab|A-B|^2/(a+b)+cd|C-D|^2/(c+d)\). For a quartet of
+contracted shells compute
+\(B=6\prod_{S}\sum_{i\in S}|c_i|h_i a_i^{-5/8}\).
+Omit primitive terms only when \(B\exp(-15u/16)<10^{-29}\) Ha.
+The product of sums already covers all omitted terms together, leaving
+a factor of ten margin below \(10^{-28}\) Ha per AO integral.
+The kernel computes the bound in linear time in the contraction length,
+then visits at most the original fourth power of that length. Lanes share
+a ket pair and traverse bra diagonals to group similar distances. Extreme
+inputs retain the unscreened recurrence. No UHF cache or channel error
+check changes.

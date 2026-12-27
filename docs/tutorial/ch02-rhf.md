@@ -187,11 +187,17 @@ most of practice: damping, DIIS, and the level shift.
 
 **Damping** mixes the new density with the old one,
 $P \leftarrow (1-\alpha) P_\mathrm{new} + \alpha P_\mathrm{old}$, trading
-speed for stability. One engine-specific convention to note: Atomiverse damps
-the **density after diagonalization** (`RHF::damping_factor` = fraction
-of *old* density retained), whereas PySCF damps the **Fock matrix before
-DIIS**. Both act only while DIIS is inactive; the difference is deliberate
-and documented on the method.
+speed for stability. Atomiverse applies this mix after diagonalization
+until DIIS has two vectors. In Python, `rhf.damping = 0.4` sets the old
+density fraction (`RHF::damping_factor` in C++). The energy uses the
+incoming density, so this change first affects the second reported energy.
+
+PySCF 2.15.1 mixes the current and previous Fock matrices before
+diagonalization. With `diis_start_cycle = 5` and damping 0.4 it mixes on
+zero-based cycles 1 through 3. Cycle 0 has no previous Fock. With a start
+cycle of 1 the mixing window is empty. Compare converged energies for the
+same state across programs. Intermediate energies and iteration counts
+can differ.
 
 **DIIS** (Pulay's Direct Inversion in the Iterative Subspace) extrapolates
 the Fock matrix from its recent history, choosing the combination that
@@ -208,9 +214,8 @@ $$ F' = F + \lambda\,(S - S\,D_\mathrm{occ}\,S), \qquad
 
 raises every **virtual** orbital eigenvalue by exactly $\lambda$ (Hartree)
 while leaving the occupied ones untouched — the widened gap suppresses
-occupied/virtual swapping. Atomiverse applies it with PySCF `get_fock`
-ordering parity: damping → DIIS extrapolation of the *unshifted* Fock →
-level shift → diagonalize. Two consequences follow. The converged **energy**
+occupied/virtual swapping. Atomiverse extrapolates the *unshifted* Fock with DIIS,
+then applies the level shift before diagonalization. Two consequences follow. The converged **energy**
 is $\lambda$-invariant (measured $|E_{\lambda=0.5} - E_{\lambda=0}| <
 10^{-9}$ Hartree on H₂O/6-31G; PySCF itself shows $2.8\times10^{-14}$), and
 after convergence one extra $\lambda = 0$ diagonalization removes the $+
@@ -326,6 +331,47 @@ cpu::scf::ExcitedStatesResult ex = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(1);
 cpu::scf::EOMEECCSDResult eom =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.eom_ee_ccsd(frame, /*n_states=*/1);
 ```
+
+## Check whether a converged RHF state is stable
+
+Stretching H₂ can make a converged RHF solution unstable to spin separation.
+This example uses a bond length of 1.5 Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.5]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = av.RHF("STO-3G", tol=1e-12)
+rhf.run(frame)
+result = av.Stability(rhf).run()
+print(result.internal_stable, result.external_stable)  # True False
+print(result.internal_eigenvalue, result.external_eigenvalue)  # Hartree
+```
+
+`Stability` reads the latest converged determinant without repeating SCF or
+writing the Frame. It requires real closed-shell RHF with integer occupations
+and at least one occupied and one virtual orbital. The lowest singlet and
+triplet $A+B$ eigenvalues measure stability within RHF and toward UHF,
+respectively. A value below −1e−8 Ha signals instability. This analysis
+excludes complex orbital rotations.
+
+`result.rotated_C` returns an independent NumPy matrix with AO rows and MO
+columns. For an external instability it gives an alpha orbital seed for UHF.
+The largest generator component has magnitude 20 degrees. Keep the original
+beta orbitals. For an externally stable state the matrix contains the
+original RHF coefficients. The mode sign is arbitrary.
 
 ## TDHF, CIS(D), and G0W0
 

@@ -1,9 +1,9 @@
 /// @file tests/cpu/scf/stages/test_density_stage.cpp
 /// @brief Unit tests of `cpu::scf::DensityStage`
 ///        (cpu/scf/stages/density_stage.h): density build + damping and the
-///        four energy branches (restricted / unrestricted × HF old-density /
-///        KS new-density), bit-identical to `internal::DensityBuilder` and the
-///        solver's energy contraction.
+///        four energy branches (restricted / unrestricted × HF/KS)
+///        at the Fock input density, bit-identical to `internal::DensityBuilder`
+///        and the solver's energy contraction.
 
 #ifdef ATV_HAS_HF
 
@@ -140,7 +140,7 @@ TEST(DensityStage, LaunchSkipsDampingWhileDiisActive) {
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
 }
 
-TEST(DensityStage, LaunchUsesNewDensityEnergyForRestrictedKs) {
+TEST(DensityStage, LaunchUsesInputDensityEnergyForRestrictedKs) {
     RealMatrix C = sym2(0.8, 0.6, -0.8);
     RealMatrix Hcore = sym2(-1.2, 0.1, -0.9);
     RealMatrix F = sym2(-1.0, 0.4, -0.6); // unused by KS energy
@@ -155,8 +155,8 @@ TEST(DensityStage, LaunchUsesNewDensityEnergyForRestrictedKs) {
 
     DensityBuilder db;
     RealMatrix P_new = db.step(C, 1, 2, 2.0);
-    double e_one = frob_dot(Hcore, P_new); // NEW P
-    double e_coulomb = 0.5 * frob_dot(J, P_new);
+    double e_one = frob_dot(Hcore, P_old);
+    double e_coulomb = 0.5 * frob_dot(J, P_old);
     double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
@@ -196,7 +196,7 @@ TEST(DensityStage, LaunchUsesOldDensityEnergyForUnrestrictedHf) {
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
 }
 
-TEST(DensityStage, LaunchUsesNewDensityEnergyForUnrestrictedKs) {
+TEST(DensityStage, LaunchUsesInputDensityEnergyForUnrestrictedKs) {
     RealMatrix Ca = sym2(0.8, 0.6, -0.8);
     RealMatrix Cb = sym2(0.6, 0.8, -0.6);
     RealMatrix Hcore = sym2(-1.2, 0.1, -0.9);
@@ -215,8 +215,8 @@ TEST(DensityStage, LaunchUsesNewDensityEnergyForUnrestrictedKs) {
     DensityBuilder db;
     RealMatrix Pa_new = db.step(Ca, 1, 2);
     RealMatrix Pb_new = db.step(Cb, 1, 2);
-    RealMatrix P_total = Pa_new + Pb_new;
-    double e_one = frob_dot(Hcore, Pa_new) + frob_dot(Hcore, Pb_new);
+    RealMatrix P_total = Pa_old + Pb_old;
+    double e_one = frob_dot(Hcore, Pa_old) + frob_dot(Hcore, Pb_old);
     double e_coulomb = 0.5 * frob_dot(J, P_total);
     double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
 
@@ -225,6 +225,35 @@ TEST(DensityStage, LaunchUsesNewDensityEnergyForUnrestrictedKs) {
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
     EXPECT_TRUE(ScalarBitEqual(got.e_coulomb, e_coulomb));
     EXPECT_TRUE(ScalarBitEqual(got.e_total, e_total));
+}
+
+TEST(DensityStage, LaunchTracksOnlyLiveReferenceAcrossTwoRotations) {
+    using cpu::scf::MomStyle;
+    // S^(1/2) C rotates by ~37 then ~74 degrees. Only live MOM follows
+    // column zero through the second rotation. Beta has no electrons.
+    const RealMatrix S = sym2(4, 0, 1), zero = sym2(0, 0, 0);
+    const int na = 1, nb = 0, n = 2;
+    const bool diis = true;
+    const double z = 0;
+    for (auto style : {MomStyle::MOM, MomStyle::IMOM}) {
+        RealMatrix C = {{0.4, -0.3}, {0.6, 0.8}};
+        RealMatrix ref = {{0.5}, {0.0}}, empty;
+        RealMatrix Pa = zero, Pb = zero;
+        double total, one, coulomb;
+        cpu::scf::DensityStage stage(
+            false, true, z, C, C, zero, zero, zero, zero, na, nb, n, diis, z, z,
+            z, Pa, Pb, total, one, coulomb, false, z, z, S, style, ref, empty);
+        cpu::Context rt;
+        cpu::Frame frame = atv_test::make_trivial_frame();
+        stage.build(cpu::BuildContext{rt, frame});
+        auto ctx = at_stage(rt, frame, scf::Phase::density);
+        stage.launch(ctx);
+        EXPECT_NEAR(Pa(0, 1), 0.24, 1e-14);
+        C = {{0.14, -0.48}, {0.96, 0.28}};
+        stage.launch(ctx);
+        EXPECT_NEAR(Pa(0, 1), style == MomStyle::MOM ? 0.1344 : -0.1344, 1e-14);
+        EXPECT_TRUE(MatBitEqual(Pb, zero));
+    }
 }
 
 #endif // ATV_HAS_HF

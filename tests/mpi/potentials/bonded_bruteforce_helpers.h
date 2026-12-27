@@ -32,6 +32,8 @@
 #include <gtest/gtest.h>
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -267,9 +269,7 @@ void expect_bonded_term_matches_brute_force(Potential potential, const Key& key,
                                             const char* name) {
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
-    if (world_size != 1 && world_size != 8) {
-        GTEST_SKIP() << "1- or 8-rank specific; got world_size=" << world_size;
-    }
+    ASSERT_TRUE(atv_test::world_size_is({1, 8}));
 
     const double box_len = 24.0; // 8-rank slab = 12 Å ≫ halo cutoff 6 Å
     const double cutoff = 6.0;

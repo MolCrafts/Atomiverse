@@ -111,7 +111,8 @@ void GearPC::load_state_(const cpu::LaunchContext& ctx) {
 }
 
 // Right-hand side at the state in `state_` and the frame's forces:
-// ṙ = v + (ξ/T0) ∂T_C1/∂r, v̇ = F/m − α w, ξ̇ = −Q (T_C1 − T0)/T0.
+// ṙ = v + ξ F_U, v̇ = F/m − α w, ξ̇ = (Σ|F_U|² − k_B T0 Σ∇²U)/Q (F_U the
+// interaction force, without external drives).
 void GearPC::rates_(const cpu::LaunchContext& ctx) {
     const Frame& f = ctx.frame;
     const AccReal* force[3] = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(),
@@ -125,19 +126,14 @@ void GearPC::rates_(const cpu::LaunchContext& ctx) {
     if (configurational_) {
         ATV_PROFILE_SCOPE(ctx, kCurvatureScope);
         const ConfigurationalSample sample = assembly_.evaluate(ctx);
-        if (!(sample.laplacian > 0.0))
-            throw std::runtime_error(
-                "GearPC: the configurational thermostat needs a positive "
-                "Laplacian of the potential energy, got "
-                + std::to_string(sample.laplacian));
         t_c1_ = sample.temperature;
-        const double t0 = configurational_->temperature;
-        assembly_.temperature_gradient(ctx.runtime.units.boltzmann_constant(),
-                                       grad_t_);
-        const double gain = xi_[0] / t0;
+        const double kT0 = ctx.runtime.units.boltzmann_constant()
+                           * configurational_->temperature;
+        const std::vector<double>& force = assembly_.force();
         for (int k = 0; k < 3 * n_; ++k)
-            rate_[k] += gain * grad_t_[k];
-        xi_rate_ = -configurational_->Q * (t_c1_ - t0) / t0;
+            rate_[k] += xi_[0] * force[k];
+        xi_rate_ =
+            (sample.force_sq - kT0 * sample.laplacian) / configurational_->Q;
     }
     if (!gauss_)
         return;
@@ -207,8 +203,8 @@ void GearPC::start_(const cpu::LaunchContext& ctx) {
     for (double& z : xi_)
         z = 0.0;
     rates_(ctx);
-    // z1 = h ẏ; z2 = h²/2 r̈ for positions, r̈ = v̇ + (ξ̇/T0) ∂T_C1/∂r at
-    // ξ = 0; higher ones zero.
+    // z1 = h ẏ; z2 = h²/2 r̈ for positions, r̈ = v̇ + ξ̇ F_U at ξ = 0; higher
+    // ones zero.
     for (int var = 0; var < kVars; ++var)
         for (int i = 0; i < n_; ++i)
             hist_(var, 1)[i] = dt_ * rate_[var * n_ + i];
@@ -217,10 +213,11 @@ void GearPC::start_(const cpu::LaunchContext& ctx) {
             hist_(d, 2)[i] = 0.5 * dt_ * hist_(3 + d, 1)[i];
     if (configurational_) {
         xi_[1] = dt_ * xi_rate_;
-        const double kick = 0.5 * dt_ * xi_[1] / configurational_->temperature;
+        const double kick = 0.5 * dt_ * xi_[1];
+        const std::vector<double>& force = assembly_.force();
         for (int d = 0; d < 3; ++d)
             for (int i = 0; i < n_; ++i)
-                hist_(d, 2)[i] += kick * grad_t_[d * n_ + i];
+                hist_(d, 2)[i] += kick * force[d * n_ + i];
     }
     started_ = true;
 }

@@ -13,12 +13,11 @@
 ///    reciprocal sphere |k| ≤ 6·2π/L (accuracy e^{−100/9}), skin 2 Å.
 ///    `accuracy`: cutoff 8 Å, α = 3/8 Å⁻¹, accuracy 1e-6, skin 0.5 Å (the
 ///    reciprocal sphere then grows with the volume).
-///  - `-config`: the configurational Nosé–Hoover thermostat (eqs. 12a–c,
-///    Q = 100 Å²/ps²) instead of the Gauss isokinetic one (eq. 9). It needs
-///    ∇²U > 0, which the lattice start has in `liquid` only.
+///  - `-config`: the configurational Nosé–Hoover thermostat of Braga &
+///    Travis (J. Chem. Phys. 123, 134101 (2005); Q = 20 eV³ps²/Å⁴, a ξ
+///    period of about 0.3 ps) instead of the Gauss isokinetic one (eq. 9).
 ///
-/// One warm-up run and one sample are --steps steps (default 200; 50 for
-/// -config, whose trajectories stop after ~460 steps) on one
+/// One warm-up run and one sample are --steps steps (default 200) on one
 /// continuing trajectory. With --timing scopes the per-step component
 /// buckets are metrics (pair, kspace, integrate, thermostat, neigh, other
 /// [ms/step]); `thermostat` is the Gauss multiplier and projection, or the
@@ -268,10 +267,7 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
         variant.substr(dash + 1, (config ? variant.size() - 7 : variant.size())
                                      - dash - 1),
         sp.length);
-    // The configurational variants stop after ~460 steps from the lattice
-    // (GearPC finds a negative ∇²U; see README.md): 50 steps per run keeps
-    // the default warm-up and samples below that.
-    const BigInt steps = s.steps(config ? 50 : 200);
+    const BigInt steps = s.steps(200);
 
     cpu::Frame frame = rock_salt(sp, 20031);
     s.artifact("data", [&](std::ostream& out) { write_data(out, frame, sp); });
@@ -303,7 +299,7 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     sim.set_evaluator(cpu::KSpaceEwald{es.alpha, es.accuracy});
     if (config)
         sim.set_integrator(cpu::md::GearPC{
-            sp.dt, cpu::md::ConfigurationalThermostat{sp.temperature, 100.0}});
+            sp.dt, cpu::md::ConfigurationalThermostat{sp.temperature, 20.0}});
     else
         sim.set_integrator(cpu::md::GearPC{
             sp.dt, cpu::md::GaussThermostat{cpu::md::GaussKind::Kinetic,

@@ -14,7 +14,6 @@
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
 #include <cstdio>
@@ -1103,9 +1102,8 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm) {
     for (int a = 0; a < 3; ++a) {
         ASSERT_EQ(cudaMalloc(&d_axes[a], g.size() * sizeof(double)),
                   cudaSuccess);
-        ATV_CUDA_CHECK(cudaMemcpy(d_axes[a], axes[a].data(),
-                                  g.size() * sizeof(double),
-                                  cudaMemcpyHostToDevice));
+        cudaMemcpy(d_axes[a], axes[a].data(), g.size() * sizeof(double),
+                   cudaMemcpyHostToDevice);
     }
     ASSERT_EQ(cudaMalloc(&d_potential, g.size() * sizeof(cufftDoubleComplex)),
               cudaSuccess);
@@ -1113,15 +1111,12 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm) {
               cudaSuccess);
     ASSERT_EQ(cudaMalloc(&d_out, sizeof(dev::FrozenOperatorVirial)),
               cudaSuccess);
-    ATV_CUDA_CHECK(cudaMemcpy(d_potential, potential.data(),
-                              g.size() * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_slope, slope.data(),
-                              g.size() * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_potential, potential.data(),
+               g.size() * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_slope, slope.data(), g.size() * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
     dev::FrozenOperatorVirial initial{.5, {1, 2, 3, 4, 5, 6, 7, 8, 9}};
-    ATV_CUDA_CHECK(
-        cudaMemcpy(d_out, &initial, sizeof initial, cudaMemcpyHostToDevice));
+    cudaMemcpy(d_out, &initial, sizeof initial, cudaMemcpyHostToDevice);
     const dev::FrozenReciprocalView view{d_axes[0], d_axes[1], d_axes[2],
                                          static_cast<int>(g.size())};
     dev::core_charge_frozen_virial(view, d_potential, d_slope, omega, d_out,

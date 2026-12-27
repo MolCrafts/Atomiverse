@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,8 +45,8 @@ namespace cuda {
 /// 2. materialize() -- transfer Frame to device (DeviceFrame)
 /// 3. build_components() -- one-time resource allocation
 /// 4. run() / step() -- per-step kernel dispatch
-/// 5. destroy_components() -- release build-time resources (reverse order)
-/// 6. retrieve() -- transfer results back to host
+/// 5. retrieve() -- transfer results while component resources are live
+/// 6. destroy_components() -- release build-time resources (reverse order)
 /// 7. shutdown() -- free all device memory and streams
 ///
 /// @see Driver::run() which orchestrates this full sequence
@@ -106,22 +107,6 @@ class Backend {
     void execute_phases(const Plan<Component>& plan, BigInt step_idx,
                         int first_phase, int end_phase);
 
-    /// @brief Record a child schedule into the capture running on the
-    ///        compute stream (the body of a device-decided loop).
-    ///
-    /// Every op must be graph-capturable and scheduled on the compute
-    /// stream; requests and frequencies match `execute_phases`. No profile
-    /// interval is recorded per op: the loop is timed as one launch inside
-    /// its parent's interval.
-    /// @param plan Child plan.
-    /// @param step_idx Step passed to the components (baked into the graph).
-    /// @param first_phase First included phase index [dimensionless].
-    /// @param end_phase First excluded phase index [dimensionless].
-    /// @throws std::logic_error If the stream is not capturing or an op
-    ///         cannot be captured.
-    void capture_phases(const Plan<Component>& plan, BigInt step_idx,
-                        int first_phase, int end_phase);
-
     /// Stable mutation lock borrowed by mounted child drivers.
     const bool* mutation_lock() const { return &dispatching_; }
 
@@ -161,7 +146,7 @@ class Backend {
     ///
     /// The error path (a sanctioned wait): synchronizes, reads the fault
     /// record and, when its only kind is `ForceFault::kCapacity` stamped at
-    /// an MD step, asks every component to `grow_reserve` to the entries
+    /// an MD step, asks the active list to grow to the entries
     /// the fault required. When one grew, the fault is cleared, every
     /// captured graph is forgotten (re-keyed at the next capture) and the
     /// faulting step is returned: the device state is frozen just before
@@ -170,7 +155,7 @@ class Backend {
     /// exactly. rRESPA runs and other fault kinds are not recovered.
     /// @return The faulting step, or -1 when the fault is not recoverable
     ///         (`retrieve()` then reports it).
-    BigInt recover_capacity_fault();
+    BigInt recover_capacity_fault(BigInt first, BigInt end);
 
     /// @brief Finish step @p step_idx from its neighbor phase (after
     ///        `recover_capacity_fault` returned it): the phases
@@ -349,7 +334,7 @@ class Backend {
     bool identity_dirty_ = false;
     bool forces_ready_ = false;
     bool dispatching_ = false;
-    std::vector<std::pair<int, Component*>> force_bindings_;
+    std::vector<std::tuple<int, Component*, std::uint64_t>> force_bindings_;
     cuda::Context context_{}; ///< CUDA stream handles.
     /// Every asynchronous consumer's frames (published on context_.capture).
     CaptureBuffer capture_;

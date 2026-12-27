@@ -9,6 +9,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/communication/reduce.h"
@@ -74,10 +76,8 @@ int world_size() {
 
 // Cadence counts completed steps (LAMMPS `update->ntimestep`): the end of
 // step index 7 completes step 8, not a multiple of 5 — no reduce.
-TEST(Reduce, LaunchSkipsReductionOffCadence) {
-    if (world_size() < 2)
-        GTEST_SKIP()
-            << "requires multiple ranks to distinguish local from global";
+TEST(Reduce, LaunchSkipsReductionOffCadenceOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     ReduceSetup s;
     s.reset_partials();
     s.reduce.launch({s.context, s.frame, 0, 7});
@@ -86,10 +86,8 @@ TEST(Reduce, LaunchSkipsReductionOffCadence) {
 
 // The end of step index 9 completes step 10: on cadence, reduced — the step
 // a thermo / recorder of cadence 5 writes.
-TEST(Reduce, LaunchReducesOnCompletedCadenceStep) {
-    if (world_size() < 2)
-        GTEST_SKIP()
-            << "requires multiple ranks to distinguish local from global";
+TEST(Reduce, LaunchReducesOnCompletedCadenceStepOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     ReduceSetup s;
     s.context.exec.initializing_forces = false;
     s.reset_partials();
@@ -98,10 +96,8 @@ TEST(Reduce, LaunchReducesOnCompletedCadenceStep) {
 }
 
 // Force initialization (setup) reduces regardless of the cadence.
-TEST(Reduce, InitializeForcesReducesOffCadence) {
-    if (world_size() < 2)
-        GTEST_SKIP()
-            << "requires multiple ranks to distinguish local from global";
+TEST(Reduce, InitializeForcesReducesOffCadenceOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     ReduceSetup s;
     s.reset_partials();
     s.context.exec.initializing_forces = true;

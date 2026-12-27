@@ -26,6 +26,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <cmath>
 #include <vector>
 
@@ -125,12 +127,10 @@ double brute_force_lj_energy(const cpu::Frame& frame, double eps, double sigma,
 
 // ── Absolute LJ energy matches brute force at 1 and 8 ranks ─────────────
 
-TEST(PairLJCut, ComputeMatchesBruteForceEnergyAcrossRanks) {
+TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks) {
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
-    if (world_size != 1 && world_size != 8) {
-        GTEST_SKIP() << "1- or 8-rank specific; got world_size=" << world_size;
-    }
+    ASSERT_TRUE(atv_test::world_size_is({1, 8}));
 
     // Box = 8 * 5.3 = 42.4 Å. At 8 ranks (2×2×2) each slab is 21.2 Å; with
     // r_cut+skin ≈ 5.2 Å that is ~6 cells/axis ≥ 3 → half-stencil active.

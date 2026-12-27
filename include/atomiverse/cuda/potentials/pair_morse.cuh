@@ -1,0 +1,36 @@
+/// @file cuda/potentials/pair_morse.cuh
+#pragma once
+
+#include "atomiverse/cuda/potentials/pair.cuh"
+#include <memory>
+#include <string>
+
+namespace ATV::cuda {
+
+/// @brief Shifted Morse on the neighbor list's cluster tiles.
+class PairMorse : public Pair {
+  public:
+    /// @brief Construct with parameters in the run's units.
+    /// @param D       Well depth [eV].
+    /// @param alpha   Width parameter [Å⁻¹].
+    /// @param r0      Equilibrium bond length [Å].
+    /// @param cutoff  Pair cutoff [Å].
+    PairMorse(double D, double alpha, double r0, double cutoff);
+    ~PairMorse() override;
+    PairMorse(PairMorse&&) noexcept;
+    PairMorse& operator=(PairMorse&&) noexcept;
+
+    std::string name() const override { return "morse"; }
+    bool graph_capturable() const override { return true; }
+    void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext&) override;
+
+  protected:
+    void compute(const LaunchContext& ctx) override;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+} // namespace ATV::cuda

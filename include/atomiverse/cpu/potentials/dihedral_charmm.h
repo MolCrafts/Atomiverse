@@ -1,10 +1,8 @@
 /// @file cpu/potentials/dihedral_charmm.h
 /// @brief LAMMPS-style CHARMM periodic dihedral — V = K(1 + cos(nφ − δ)).
 ///
-/// Functional form matches LAMMPS `dihedral_style charmm` **without** the
-/// optional 1–4 LJ/Coulomb weight factors (those stay on Pair styles via
-/// `special_bonds`). Topology is the existing per-atom dihedral columns;
-/// energy accumulates into `kEnergy` / `kEnergyDihedral`.
+/// Angular energy goes to kEnergyDihedral. Positive endpoint weights
+/// require ordinary 1–4 exclusions and contribute to kEnergyPair.
 #pragma once
 
 #include <string>
@@ -29,6 +27,26 @@ class DihedralCharmm : public Dihedral {
     /// @throws std::invalid_argument on size mismatch, K finite check, or n < 1.
     DihedralCharmm(std::vector<double> K, std::vector<int> n,
                    std::vector<double> delta);
+    /// @brief Add cutoff-free LJ and Coulomb energies to the pair tally.
+    /// @param K Angular amplitudes [energy].
+    /// @param n Multiplicities [dimensionless].
+    /// @param delta Phases [rad].
+    /// @param weights Endpoint fractions per dihedral type [0,1].
+    /// @param lj14 Symmetric LJ rows [energy, length], without cutoffs.
+    DihedralCharmm(std::vector<double> K, std::vector<int> n,
+                   std::vector<double> delta, std::vector<double> weights,
+                   std::vector<LJTypeCoeff> lj14);
+    bool requires_full_frame() const override {
+        return !set_.endpoint_.weight.empty();
+    }
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr std::array fields = {
+            GhostField::read_stable(kAtom_charge, "DihedralCharmm"),
+            GhostField::read_stable(kAtom_type, "DihedralCharmm")};
+        if (requires_full_frame())
+            return fields;
+        return {};
+    }
 
     std::string name() const override { return "charmm_dihedral"; }
 
@@ -50,6 +68,10 @@ class DihedralCharmm : public Dihedral {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend struct ATV::internal::Charmm14;
+    static void
+    check_endpoints(const Frame& frame,
+                    const std::vector<const ATV::internal::Charmm14*>& terms);
     md::PeriodicTorsionSet set_;
 };
 

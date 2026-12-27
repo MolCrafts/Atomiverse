@@ -25,6 +25,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/record/thermo.h"
@@ -417,6 +419,50 @@ TEST(Minimize, RunStopsAfterTheIterationThatConverges) {
     EXPECT_EQ(converge.launch_count, 4);
 }
 
+TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse) {
+    struct Guard : cpu::Criterion {
+        BigInt polls = 0;
+        void launch(const cpu::LaunchContext&) override {}
+        std::string name() const override { return "cancel"; }
+        Verdict verdict(const cpu::LoopState& state) override {
+            EXPECT_EQ(state.iteration, polls);
+            ++polls;
+            return state.metrics.max_force == 0 ? Verdict::Stop
+                                                : Verdict::Continue;
+        }
+    } guard;
+    StubOptimizer optimizer;
+    StubEnergyEvaluator energy;
+    ConvergeAtStep converge{1};
+    cpu::minimizer::Minimize opt;
+    opt.on(ATV::minimizer::Phase::search_direction).add_ref(optimizer);
+    opt.on(ATV::minimizer::Phase::force).add_ref(energy);
+    opt.on(ATV::minimizer::Phase::convergence_check).add_ref(converge);
+    opt.add_criterion(cpu::ForceConverged{});
+    opt.add_criterion_ref(guard);
+    opt.build();
+
+    auto frame = make_trivial_frame();
+    // The guard and the convergence requirement vote on the same move.
+    EXPECT_EQ(opt.run(frame, BigInt{1} << 40), 2);
+    EXPECT_EQ(guard.polls, 2);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_EQ(opt.stop_reason(), "cancel");
+
+    guard.polls = 0;
+    EXPECT_EQ(opt.run(frame, 0), 0);
+    EXPECT_EQ(guard.polls, 0);
+    EXPECT_EQ(optimizer.step_count, 2);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_TRUE(opt.stop_reason().empty());
+
+    EXPECT_EQ(opt.run(frame, 1), 1);
+    EXPECT_EQ(guard.polls, 1);
+    EXPECT_EQ(optimizer.step_count, 3);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_TRUE(opt.stop_reason().empty());
+}
+
 TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged) {
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
@@ -579,4 +625,70 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep) {
         }
         EXPECT_EQ(steps, c.want);
     }
+}
+
+TEST(Minimize, RunRejectsMalformedFixedMaskBeforeEvaluation) {
+    for (auto [dtype, width, value] : {std::tuple{ColDType::Int, 1, -1},
+                                       {ColDType::Int, 1, 2},
+                                       {ColDType::Int, 2, 0},
+                                       {ColDType::Storage, 1, 0}}) {
+        auto f = make_trivial_frame();
+        f.block("atoms").insert("fixed", {dtype, width, ColGroup::Core, 0,
+                                          kColNone, kDynamicFieldId});
+        if (value)
+            f.span(minimizer::kAtomFixed)[0] = value;
+        cpu::minimizer::Minimize opt;
+        opt.set_optimizer(cpu::minimizer::CG{});
+        StubForceEvaluator force;
+        opt.on(minimizer::Phase::force).add_ref(force);
+        opt.build();
+        EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
+    }
+}
+
+TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(40);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = 1;
+    f.span(kAtom_x)[0] = 41;
+    cpu::minimizer::Minimize opt;
+    opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
+    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_optimizer(cpu::minimizer::LBFGS{});
+    opt.build();
+    EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
+    EXPECT_EQ(f.span(kAtom_x)[0], 41);
+    EXPECT_EQ(f.span(kAtom_image)(0, 0), 0);
+}
+
+TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(16);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_x)[i] = i ? 15.5 : 0.5;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = 1;
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 2);
+    f.add_bond(1, 2, 1);
+    f.build_special_list();
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    opt.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    opt.set_optimizer(cpu::minimizer::ProjectedGradient({{1, 1}}, 0.1));
+    opt.add_criterion(cpu::minimizer::DistanceConverged(1e-10));
+    opt.build();
+    opt.run(f, 0);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, 1e-10);
+        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24,
+                    1e-10);
+        EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
+    }
+    EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);
 }

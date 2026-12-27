@@ -4,7 +4,6 @@
 ///        `evaluate_xc(XCType::PADE)`, and the `xc_energy` / `xc_energy_lsd`
 ///        reductions against a host Kahan sum.
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
 #include <algorithm>
@@ -123,21 +122,16 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd) {
     auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_ra, ra.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rb, rb.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> va(nr), vb(nr), exc(nr);
-    ATV_CUDA_CHECK(cudaMemcpy(va.data(), d_va, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(vb.data(), d_vb, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < nr; ++i) {
         const auto ref = evaluate_xc(XCType::PADE, ra[i], rb[i]);
@@ -175,16 +169,14 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum) {
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_E = static_cast<double*>(dmalloc(sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_lda_grid(d_rho, d_vxc, d_exc, nr);
     xc_energy(d_rho, d_exc, nr, w, d_E);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     double E_dev = 0;
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost));
+    cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
 
     double sum = 0, c = 0;
     for (int i = 0; i < nr; ++i) {
@@ -223,18 +215,15 @@ TEST(XcPade, XcEnergyLsdMatchesHostKahanSum) {
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_E = static_cast<double*>(dmalloc(sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_ra, ra.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rb, rb.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
     xc_energy_lsd(d_ra, d_rb, d_exc, nr, w, d_E);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     double E_dev = 0;
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost));
+    cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
 
     double sum = 0, c = 0;
     for (int i = 0; i < nr; ++i) {
@@ -262,17 +251,14 @@ TEST(XcPade, XcLdaGridReturnsExactZeroBelowCutoff) {
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_lda_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr), exc(nr);
-    ATV_CUDA_CHECK(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i) {
         EXPECT_EQ(vxc[i], 0.0);
         EXPECT_EQ(exc[i], 0.0);
@@ -292,19 +278,15 @@ TEST(XcPade, XcLdaGridLsdGivesEqualSpinPotentialsForEqualSpinDensities) {
     auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_ra, ra.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_rb, rb.data(), nr * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
     xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> va(nr), vb(nr);
-    ATV_CUDA_CHECK(cudaMemcpy(va.data(), d_va, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(vb.data(), d_vb, nr * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i)
         EXPECT_DOUBLE_EQ(va[i], vb[i]);
 

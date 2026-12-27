@@ -16,7 +16,7 @@
 /// by the single knob `-DATV_CUDA_PREC_MODE=double|mixed|single` and modelled
 /// on OpenMM's mixed precision: force math `force_t`, stored coordinate
 /// `pos_t` (+ correction in mixed), integration state `mixed_t`, geometry
-/// `geom_t`, reductions `acc_t` (always double) and 64-bit fixed-point force
+/// `geom_t`, reductions `acc_t` (always double) and fixed-point force
 /// accumulation `fixed_t`.
 ///
 /// | tier            | role                                   | default | may lower? |

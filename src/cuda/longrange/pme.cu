@@ -44,6 +44,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
+#include "pme_stencil.cuh"
 
 namespace ATV {
 
@@ -70,67 +71,6 @@ struct PmeTables {
 
 namespace kernels {
 
-// Canonical Essmann/Amber fill_bspline on device. theta[k]=M_n(frac+n-1-k),
-// dtheta[k]=dM/d(frac). order n ≤ 12.
-template <int Order>
-__device__ __forceinline__ void pme_bspline(force_t frac, int runtime_order,
-                                            force_t* theta, force_t* dtheta) {
-    const int n = Order > 0 ? Order : runtime_order;
-    theta[n - 1] = force_t(0);
-    theta[1] = frac;
-    theta[0] = force_t(1) - frac;
-    for (int k = 3; k < n; ++k) {
-        const force_t div = force_t(1) / (k - 1);
-        theta[k - 1] = div * frac * theta[k - 2];
-        for (int j = 1; j < k - 1; ++j)
-            theta[k - 1 - j] = div
-                               * ((frac + j) * theta[k - 2 - j]
-                                  + (k - j - frac) * theta[k - 1 - j]);
-        theta[0] = div * (force_t(1) - frac) * theta[0];
-    }
-    dtheta[0] = -theta[0];
-    for (int j = 1; j < n; ++j)
-        dtheta[j] = theta[j - 1] - theta[j];
-    const force_t div = force_t(1) / (n - 1);
-    theta[n - 1] = div * frac * theta[n - 2];
-    for (int j = 1; j < n - 1; ++j)
-        theta[n - 1 - j] = div
-                           * ((frac + j) * theta[n - 2 - j]
-                              + (n - j - frac) * theta[n - 1 - j]);
-    theta[0] = div * (force_t(1) - frac) * theta[0];
-}
-
-// Each grid dimension is at least order+1 and every stencil index lies in
-// [-(order-1), K + order/2] (SPME: [⌊u⌋-(order-1), ⌊u⌋]; PPPM: nx + nlower …
-// nx + nupper, nx ≤ K). One adjustment suffices, including the rounded u==K
-// edge.
-__device__ __forceinline__ int wrap_idx(int v, int K) {
-    if (v < 0)
-        v += K;
-    if (v >= K)
-        v -= K;
-    return v;
-}
-
-/// @brief B-spline weights of one axis and the first grid point they belong to.
-///
-/// Pppm: LAMMPS centred stencil — θ[a] at nx + nlower + a (core/pppm_ik.h).
-/// Otherwise the Essmann one-sided stencil — θ[a] at ⌊u⌋ − (n−1) + a.
-template <int Order, bool Pppm>
-__device__ __forceinline__ int mesh_stencil(double u, int n, force_t* theta,
-                                            force_t* dtheta) {
-    if constexpr (Pppm) {
-        double frac = 0.0;
-        const int nx = longrange::pppm_particle_map(u, n, frac);
-        pme_bspline<Order>(force_t(frac), n, theta, dtheta);
-        return nx + longrange::pppm_stencil_lower(n);
-    } else {
-        const int u0 = int(floor(u));
-        pme_bspline<Order>(force_t(u - u0), n, theta, dtheta);
-        return u0 - (n - 1);
-    }
-}
-
 /// @brief theta[k] without an indexed load, so the spline stays in registers.
 template <int Extent>
 __device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k) {
@@ -144,15 +84,9 @@ __device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k) {
 
 /// @brief Fixed-point charge-mesh scale [1 / e]: 2^44.
 ///
-/// The spread accumulates in 64-bit two's-complement integers, as OpenMM's
-/// PME does, so the mesh (and every force and energy derived from it) is
-/// independent of the order in which threads land their atomics: CUDA MD is
-/// bitwise reproducible run to run for a fixed binary and launch shape. A
-/// mesh point holds at most the summed |q| of the atoms whose stencil covers
-/// it, so 2^63 / 2^44 = 2^19 e is never reached by a physical system; a
-/// contribution or sum that would wrap raises `ForceFault::kAccumulation`.
-/// The resolution 2^-44 e (5.7e-14 e) is far below FP64 PME's own
-/// discretization error.
+/// Integer addition makes the deposited mesh independent of atomic order
+/// within range. Subsequent FFT and reductions retain floating-point error.
+/// Each rounded contribution differs by at most 2^-45 elementary charges.
 constexpr double kMeshFixedScale = 17592186044416.0; // 2^44
 
 /// @brief Encode one mesh contribution and add it to the fixed-point mesh.
@@ -160,7 +94,7 @@ __device__ __forceinline__ void add_to_mesh(unsigned long long* site,
                                             double value, ForceFault* fault,
                                             int row) {
     const double scaled = value * kMeshFixedScale;
-    if (!(scaled < 9.2e18 && scaled > -9.2e18)) {
+    if (!(scaled < 0x1p63 && scaled >= -0x1p63)) {
         raise_force_fault(fault, ForceFault::kAccumulation, row);
         return;
     }

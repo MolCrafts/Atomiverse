@@ -2,7 +2,6 @@
 /// @brief internal::Hamiltonian: allocate SCF workspace + build H = H0 + alpha * P.
 
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/hamiltonian.cuh"
 #include "cublas_dispatch.cuh"
@@ -67,8 +66,8 @@ void Hamiltonian::build(const SolverContext& ctx, SCFWorkspace& ws) {
     ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
 
     // Zero-initialize P
-    ATV_CUDA_CHECK(cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream));
+    cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
+    cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
 
     // Initialize H0
     int threads = cuda::kDefaultBlock;
@@ -93,8 +92,8 @@ void Hamiltonian::step(const SolverContext& ctx, SCFWorkspace& ws) {
     int nn = n * n;
 
     // H = H0 (copy)
-    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.H, scf.H0, nn * sizeof(prec_t),
-                                   cudaMemcpyDeviceToDevice, stream));
+    cudaMemcpyAsync(scf.H, scf.H0, nn * sizeof(prec_t),
+                    cudaMemcpyDeviceToDevice, stream);
 
     // H += alpha * P
     prec_t alpha = static_cast<prec_t>(alpha_);

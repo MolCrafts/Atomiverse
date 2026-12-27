@@ -4,7 +4,7 @@
 /// Implements host<->device conversion through the CUDA precision contract
 /// (cuda/frame/types.cuh): coordinates are split into primary + correction,
 /// velocities and masses stay in integration precision, charges in force
-/// precision, and forces are encoded as 64-bit fixed point. The host cpu::Frame is
+/// precision, and forces are encoded as fixed point. The host cpu::Frame is
 /// blocks+meta+box: per-atom columns are read via span(kAtom_*), the
 /// per-frame scalars are gathered from / scattered to typed meta through the
 /// device-resident SystemScalars bundle, and the cell is frame.box.
@@ -170,6 +170,7 @@ SystemScalars gather_scalars(const cpu::Frame& f) {
     sc.energy_angle = meta_or_zero(f, kEnergyAngle);
     sc.energy_dihedral = meta_or_zero(f, kEnergyDihedral);
     sc.energy_improper = meta_or_zero(f, kEnergyImproper);
+    sc.energy_charging_work = meta_or_zero(f, kEnergyChargingWork);
     sc.kinetic = meta_or_zero(f, kKinetic);
     sc.conserved = meta_or_zero(f, kConserved);
     sc.thermostat_energy = meta_or_zero(f, kThermostatEnergy);
@@ -194,6 +195,7 @@ void scatter_scalars(cpu::Frame& f, const SystemScalars& sc) {
     meta_put(f, kEnergyAngle, sc.energy_angle);
     meta_put(f, kEnergyDihedral, sc.energy_dihedral);
     meta_put(f, kEnergyImproper, sc.energy_improper);
+    meta_put(f, kEnergyChargingWork, sc.energy_charging_work);
     meta_put(f, kKinetic, sc.kinetic);
     meta_put(f, kConserved, sc.conserved);
     meta_put(f, kThermostatEnergy, sc.thermostat_energy);
@@ -460,7 +462,17 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     // Whole-frame shells are built on the complete bond graph, including
     // 1-4 paths without a dihedral. Shell partners remain tags.
     if (frame.has_bonded()) {
-        const int MS = stride_or_zero(frame, kMaxSpecial);
+        int MS = stride_or_zero(frame, kMaxSpecial);
+        // reserve_topology can allocate shell storage before any graph walk.
+        // Do not publish those empty rows as a resolved special list.
+        if (MS > 0) {
+            const auto counts = frame.span(kAtom_nspecial);
+            for (int row : flat_bond_i)
+                if (counts(row, 0) == 0) {
+                    MS = 0;
+                    break;
+                }
+        }
         d.atoms.maxspecial = MS;
         if (MS > 0 && n > 0) {
             const std::size_t ns_n = static_cast<std::size_t>(cap) * 3;
@@ -538,7 +550,11 @@ void throw_if_force_fault(const Frame& d) {
         what = "a force is NaN/Inf or exceeds the fixed-point range";
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
-                + "a fixed-point force sum wrapped";
+                + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kMolecule)
+        what += std::string(what.empty() ? "" : "; ")
+                + "D3Zero requires Z=1..103, distinct finite positions and "
+                  "an isolated padded box";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";
@@ -553,13 +569,9 @@ void throw_if_force_fault(const Frame& d) {
                                      + std::to_string(fault.step) + ")"
                                : std::string())
             + ". The device state is frozen at that step.");
-    if (fault.kinds & ForceFault::kHalo)
-        throw std::runtime_error(
-            "CUDA multi-GPU fault: a bonded partner of local row "
-            + std::to_string(fault.row)
-            + " is missing from its subdomain's owned and ghost rows; check "
-              "the global tags and widen the halo (cutoff + skin) past the "
-              "longest bonded interaction. The device state is frozen.");
+    // A reserve overflow drops rows (unsent migrants, unlanded ghosts), so a
+    // missing bonded partner recorded after it is its consequence: report
+    // the cause.
     if (fault.kinds & ForceFault::kDomainReserve)
         throw std::runtime_error(
             "CUDA multi-GPU fault: a halo or migration reserve is too small ("
@@ -571,6 +583,13 @@ void throw_if_force_fault(const Frame& d) {
                                      + std::to_string(fault.step) + ")"
                                : std::string())
             + ". The device state is frozen at that step.");
+    if (fault.kinds & ForceFault::kHalo)
+        throw std::runtime_error(
+            "CUDA multi-GPU fault: a bonded partner of local row "
+            + std::to_string(fault.row)
+            + " is missing from its subdomain's owned and ghost rows; check "
+              "the global tags and widen the halo (cutoff + skin) past the "
+              "longest bonded interaction. The device state is frozen.");
     if (fault.kinds & ForceFault::kConstraint)
         throw std::runtime_error(
             "CUDA constraint fault: a SETTLE/RATTLE constraint could not be "
@@ -585,7 +604,7 @@ void throw_if_force_fault(const Frame& d) {
     throw std::runtime_error(
         "CUDA force fault: " + what + " (|F| must stay below "
         + std::to_string(kFixedLimit * kForceFixedResolution)
-        + " eV/Angstrom); atom tag " + std::to_string(tag)
+        + " in run force units); atom tag " + std::to_string(tag)
         + (fault.step >= 0
                ? ", integration refused at step " + std::to_string(fault.step)
                : std::string(", detected after force evaluation"))
@@ -650,7 +669,9 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
         copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
 
     // Per-atom partial charge (mutable: charge-equilibration methods)
-    if (d.atoms.charge)
+    if (d.atoms.charge_result)
+        copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
+    else if (d.atoms.charge)
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge, n);
 
     // Per-atom PBC image counts (mutable: updated as atoms cross box faces)
@@ -715,7 +736,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
             return;
         }
         ATV::cuda::device_malloc(&p, rows * sizeof(int));
-        ATV_CUDA_CHECK(cudaMemset(p, 0, rows * sizeof(int)));
+        cudaMemset(p, 0, rows * sizeof(int));
     };
     auto alloc_t = [](std::int64_t*& p, std::size_t rows) {
         if (rows == 0) {
@@ -723,7 +744,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
             return;
         }
         ATV::cuda::device_malloc(&p, rows * sizeof(std::int64_t));
-        ATV_CUDA_CHECK(cudaMemset(p, 0, rows * sizeof(std::int64_t)));
+        cudaMemset(p, 0, rows * sizeof(std::int64_t));
     };
     // Allocate to capacity (+ zero) so ghost/headroom rows are inert (num_*=0)
     // until a halo/migrate fills them. Per-atom storage is row-major [cap, cols].
@@ -754,8 +775,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
     // (num_*=0), so the GPU never reads them — handled by the guard above.
     const std::size_t un = static_cast<std::size_t>(n);
     auto h2d_i = [](int* dst, const int* s, std::size_t cnt) {
-        ATV_CUDA_CHECK(
-            cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice));
+        cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice);
     };
     auto h2d_t = [](std::int64_t* dst, const TagInt* s, std::size_t cnt) {
         if (cnt)

@@ -6,7 +6,6 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cstddef>
-#include <cstdint>
 #include <vector>
 
 #include "atomiverse/cuda/component/criterion.cuh"
@@ -19,16 +18,14 @@ namespace ATV::cuda::semiempirical::internal {
 struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
-    double density_tol = 0, energy_tol = 0; ///< This solve's controls.
-    int pair_error = 0, eigen_info = 0, identity_changed = 0;
+    // Independent primitive outputs. The criterion owns the convergence flag.
+    double trial_delta, spectral_bound[2];
+    int spin_info[2], failed, converged;
+    int core_error = 0, pair_error = 0, eigen_info = 0, identity_changed = 0;
+    int iterations = 0;
 };
 
-/// Largest AO count the captured eigen solve handles: cuSOLVER's
-/// `cusolverDnXsyevBatched` (batch 1) is stream-capturable up to n = 512 and
-/// fails capture above (measured: CUDA 13.0, cuSOLVER 12.0.4, RTX 5090),
-/// while `cusolverDnDsyevd` synchronizes internally at every size.
-inline constexpr int kDeviceEigenOrderLimit = 512;
-
+void check_solver(cusolverStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next,
@@ -44,10 +41,6 @@ class NddoStep final : public cuda::Component {
         : work_(work), phase_(phase) {}
     std::string name() const override;
     void launch(const cuda::LaunchContext& ctx) override;
-    /// The SCF iteration is replayed by the device loop's WHILE graph.
-    bool graph_capturable() const override { return true; }
-    /// Changes when the workspace reallocates (pointers baked in the graph).
-    std::uint64_t graph_epoch() const override;
 
   private:
     NddoWorkspace& work_;
@@ -60,16 +53,8 @@ class NddoConverged final : public cuda::Criterion {
     explicit NddoConverged(NddoWorkspace& work) : work_(work) {}
     std::string name() const override { return "nddo_converged"; }
     bool contributes_to_convergence() const override { return true; }
-    /// The NDDO SCF is device-decided only (`run_device_loop_`).
-    /// @throws std::logic_error Always.
+    void judge_spins(cudaStream_t stream) const;
     Verdict verdict(const cuda::LoopState& state) override;
-    bool judges_on_device() const override { return true; }
-    /// Converged when the density and energy residuals of the device metrics
-    /// are inside tolerance; Stop on a pair, eigen or nonfinite failure.
-    void enqueue_verdict(const cuda::LaunchContext& ctx, int* vote) override;
-    void enqueue_retrieve(const cuda::Context& ctx) override;
-    /// Publishes iterations, energies and loop metrics of the last iteration.
-    void conclude(const cuda::LoopState& state) override;
     double density_tol = 1e-8, energy_tol = 1e-10;
 
   private:
@@ -79,7 +64,11 @@ class NddoConverged final : public cuda::Criterion {
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
 struct NddoWorkspace {
-    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method);
+    // Larger batches can trigger host norm reads inside cuSOLVER.
+    static constexpr int kMaxUhfOrbitals = 32;
+
+    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method,
+                           int charge = 0);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
@@ -88,12 +77,12 @@ struct NddoWorkspace {
                 bool trial_evaluation = false);
     void prepare(const cuda::Frame& frame, cudaStream_t stream);
     void diagonalize(cudaStream_t stream);
+    void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
     void fock(const cuda::Frame& frame, cudaStream_t stream);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
-    /// Copy the solved density into the pending buffer (device copy on
-    /// @p stream: `p` keeps its address, which the SCF loop graph bakes).
+    void record_energy(double energy);
     void stage(cudaStream_t stream);
     void commit() noexcept;
     void discard() noexcept { pending = false; }
@@ -105,12 +94,29 @@ struct NddoWorkspace {
     std::array<NddoStep, 4> stages;
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
+    const int charge;
+    bool projectors_ready = false;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
+    int unpaired = 0, beta_occupied = 0;
+#ifdef ATV_GPU_HIP
+    syevjInfo_t jacobi = nullptr;
+#else
+    cudaGraphExec_t closed_exec = nullptr;
+    cudaStream_t captured_stream = nullptr;
+    int captured_cap = 0;
+    double captured_density = 0, captured_energy = 0;
+    cusolverDnParams_t spin_params = nullptr;
+    std::size_t spin_bytes = 0;
+#endif
+    double* spin_history = nullptr;
+    double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;
     double sum_eisol = 0, sum_atomic_heat = 0;
-    // Seven dense matrices: H, F, C, P, Pnext, Paccepted, Ppending.
+    // UHF doubles F/C/next and keeps total, alpha, beta together in
+    // each current, accepted and pending density allocation.
     double* matrices = nullptr;
+    double* pair_tiles = nullptr; // Geometry cache stored in matrices.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
     double* pending_p = nullptr;
@@ -123,11 +129,7 @@ struct NddoWorkspace {
     std::size_t scratch_bytes = 0;
     cublasHandle_t blas = nullptr;
     cusolverDnHandle_t solver = nullptr;
-    void* eigen_params = nullptr; ///< `cusolverDnParams_t` (CUDA only).
-    void* eigen_work = nullptr;
-    std::size_t eigen_work_bytes = 0;
-    std::vector<unsigned char> eigen_host_work;
-    /// Bumps at every reallocation; keys the captured SCF loop graph.
-    std::uint64_t generation = 0;
+    double* eigen_work = nullptr;
+    int eigen_work_size = 0;
 };
 } // namespace ATV::cuda::semiempirical::internal

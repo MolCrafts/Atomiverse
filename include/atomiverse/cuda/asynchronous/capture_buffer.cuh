@@ -60,8 +60,6 @@ struct LaunchContext;
 struct CaptureView {
     long long step = 0;                   ///< [completed steps]
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
-    /// Captured while a device fault froze the state: void, never consumed.
-    bool frozen = false;
     int n_atoms = 0;
     const double* cell = nullptr; ///< 3×3 row-major [run length].
     const SystemScalars* scalars = nullptr;
@@ -141,6 +139,7 @@ class CaptureBuffer {
     void check() { ledger_.check(); }
     /// @brief Every capture consumed (precondition: the compute stream was
     ///        synchronized); @p raise throws an unseen failure once.
+    void discard_frozen();
     void drain(bool raise) { ledger_.drain(raise); }
     /// @brief Drain quietly (stream synchronized first), join the workers.
     void stop() noexcept;

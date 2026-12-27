@@ -99,13 +99,43 @@ DFTB/xTB stay out of the NDDO family by design.
 
 ## Backend and method boundaries
 
-CPU AM1/RM1 solve closed-shell molecules; open-shell requests throw. CPU retains
-its existing parameter coverage and closed-shell charged calculations. RM1's
+AM1 defaults to a singlet. For an isolated radical, pass the spin multiplicity
+$2S+1$ to standalone AM1. The electron count after subtracting the charge must
+allow integer alpha and beta occupations within the valence basis. For example,
+a hydrogen atom has one alpha electron and an empty beta space.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in ("x", "y", "z"):
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "electronic"
+method = av.AM1(multiplicity=2, energy_tol=1e-12)
+method.run(frame)
+print(method.last_result().total_energy_ev)  # -11.396427 eV
+print(method.forces(frame))  # eV/Å
+```
+
+The second call reuses the converged spin densities. Both spins and the total
+density must meet the requested tolerance or 1e-13, whichever is tighter.
+If the SCF runs out of iterations, raise `method.max_iter` and retry.
+A failed trial never supplies a new warm start. Use `device="cuda"` for
+neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
+Keep open shells on the standalone AM1 entry points.
+
+CPU AM1 also accepts charged molecules. RM1's
 shipped table covers H/C/N/O/P/S; a parameter row is not evidence that every
 chemical environment has been externally validated. The independent complete
 force fixtures currently cover CHNO. A wrapping box can be used to unwrap one
 isolated CPU fragment; it does not introduce periodic electronic interactions.
-There is no NDDO lattice stress, solvent model or UHF implementation.
+There is no NDDO lattice stress or solvent model.
 
 The C++ CUDA types are `cuda::semiempirical::AM1` and `RM1`. They provide total
 energy, Mulliken charges, heat of formation and analytic forces for **neutral
@@ -113,7 +143,7 @@ closed-shell CHNO isolated molecules in FP64**. `run(frame)` writes energy and c
 preserving existing forces. `run(const frame)` updates only the method result.
 `forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve can download charges and requested forces.
-Stress, non-CHNO species, nonzero charge, open shells and periodic cells are
+Stress, non-CHNO species, nonzero charge and periodic cells are
 rejected. CUDA Evaluate mounts the method directly and accumulates requested
 energy/force contributions; its results and failure/retry behavior are checked
 against standalone calls. Both CUDA methods pass initial-force preparation,
@@ -253,3 +283,11 @@ validation status in the roadmap before relying on a backend.
 ## Questions for reflection
 
 Which atomic reference terms cancel between isomers of the same composition? Why should an inexpensive optimized geometry be checked before using it in a different electronic method?
+
+### Reading a closed-shell convergence result
+
+After `method.run(frame)`, use `method.last_result().iterations` to read the
+number of completed density updates. The first energy change is infinite, so
+a one-iteration budget cannot establish convergence. Both thresholds must
+hold on the same update. A rejected trial leaves the last accepted density
+available for the next warm start.

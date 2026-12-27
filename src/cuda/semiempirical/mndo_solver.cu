@@ -4,8 +4,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
-#include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
+#include "nddo_loop.cuh"
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -225,9 +225,18 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
-    // The device repeats the SCF iteration and judges convergence itself;
-    // the host reads the verdict once, after the loop (iron law 10).
-    this->run_device_loop_(ctx, frame, cap);
+#ifdef ATV_GPU_HIP
+    for (int i = 0; i < cap; ++i) {
+        this->step_borrowed_(ctx, frame, i);
+        const auto verdict = this->poll_criteria_(i, frame, ctx);
+        if (verdict != Verdict::Continue)
+            break;
+    }
+#else
+    internal::launch_scf(*workspace_, stream, cap,
+                         [&] { this->step_borrowed_(ctx, frame, 0); });
+    this->poll_criteria_(0, frame, ctx);
+#endif
     if (!this->converged())
         throw std::runtime_error(
             "CUDA MNDO SCF failed or exhausted its iteration budget");

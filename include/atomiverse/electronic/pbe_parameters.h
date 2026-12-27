@@ -48,7 +48,8 @@ inline constexpr double kSpinExchangeDensityFloor = 0.5e-12;
 // Exchange of one spin channel for every enhancement law of `params`
 // (rational, exponential, PW86), with rho13 supplied by the caller so the
 // CPU can reuse the cube root from correlation. Differentiate in t = s²,
-// never in |∇ρ|.
+// never in |∇ρ|. Molecular batches retain the analytic PW86 derivative.
+template <bool qe_mask = true>
 #ifdef __CUDACC__
 __host__ __device__
 #endif
@@ -72,7 +73,7 @@ __host__ __device__
     if (params.enhancement == ExchangeEnhancement::PW86) {
         // QE 7.6 XClib/qe_funct_exch_gga.f90, PW86. gcx_spin masks
         // only the gradient correction, keeping Slater exchange.
-        if (rho <= 1e-10 || sigma <= 1e-20) {
+        if (qe_mask && (rho <= 1e-10 || sigma <= 1e-20)) {
             value = 1.0;
             derivative = 0.0;
         } else {

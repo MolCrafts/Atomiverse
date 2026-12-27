@@ -47,6 +47,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -306,9 +308,8 @@ TEST(WorkerLoop, ConstructorRejectsRankZeroAndNullCommunicator) {
         << "WorkerLoop with a null communicator must throw";
 }
 
-TEST(TaskDispatcher, ConstructorRejectsWorkerRank) {
-    if (world_size() == 1)
-        GTEST_SKIP() << "no worker rank at world size 1";
+TEST(TaskDispatcher, ConstructorRejectsWorkerRankOnTwoOrFourRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     if (world_rank() != 0) {
         EXPECT_THROW(TaskDispatcher(MPI_COMM_WORLD), std::runtime_error)
             << "TaskDispatcher off rank 0 must throw";

@@ -44,7 +44,7 @@ TEST(Pimd, FreeParticleRg2AnalyticMatchesClosedForm) {
     const double m_eff = units::UnitSystem::lj().kinetic_energy.scale() * 1.0;
     const double P = 4.0;
     const double expect =
-        (hbar * beta) * (hbar * beta) / (4.0 * m_eff) * (1.0 - 1.0 / (P * P));
+        hbar * hbar * beta / (4.0 * m_eff) * (1.0 - 1.0 / (P * P));
     EXPECT_NEAR(rg2_an, expect, 1e-12);
 }
 
@@ -54,4 +54,70 @@ TEST(Pimd, RunMeasuresPositiveRadiusOfGyrationSq) {
 
     pimd.run(f, 2);
     EXPECT_GT(pimd.radius_of_gyration_sq(), 0.0);
+}
+
+TEST(Pimd, ConstructorRejectsInvalidParameters) {
+    EXPECT_THROW(cpu::path::Pimd(1), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, INFINITY), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, NAN), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, 1, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, 1, 1, 1, -1), std::invalid_argument);
+}
+
+TEST(Pimd, RunRejectsInvalidMassOrChangedFrame) {
+    cpu::path::Pimd pimd;
+    cpu::Frame empty, pair(2);
+    EXPECT_THROW(pimd.run(empty, 1), std::invalid_argument);
+    pair.span(kAtom_mass)[0] = 1;
+    for (double mass : {0., -1., 2., std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN()}) {
+        pair.span(kAtom_mass)[1] = mass;
+        EXPECT_THROW(pimd.run(pair, 1), std::invalid_argument);
+    }
+    auto f = free_particle();
+    pimd.run(f, 1);
+    auto other = f;
+    EXPECT_THROW(pimd.run(other, 1), std::invalid_argument);
+    f.span(kAtom_tag)[0]++;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+}
+
+TEST(Pimd, SetLocalPileRejectsInvalidTimeOrCustomPrograms) {
+    cpu::path::Pimd pimd;
+    auto builder = [](cpu::md::MD&, int, void*) {};
+    pimd.set_program_builder(builder);
+    EXPECT_THROW(pimd.set_local_pile(1), std::invalid_argument);
+    pimd.set_program_builder(nullptr);
+    EXPECT_THROW(pimd.set_local_pile(0), std::invalid_argument);
+    pimd.set_local_pile(1);
+    EXPECT_THROW(pimd.set_program_builder(builder), std::invalid_argument);
+    auto f = free_particle();
+    pimd.run(f, 1);
+    EXPECT_THROW(pimd.set_local_pile(2), std::logic_error);
+}
+
+TEST(Pimd, RunRejectsChangedPileStepOrSeed) {
+    cpu::path::Pimd pimd(3, 1, .01);
+    pimd.set_local_pile(.1);
+    auto f = free_particle();
+    pimd.run(f, 1);
+    pimd.dt = .02;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+    pimd.dt = .01;
+    ++pimd.seed;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+}
+
+TEST(Pimd, RunPreservesPileTrajectoryAcrossBlockBoundaries) {
+    auto whole = free_particle();
+    auto split = whole;
+    cpu::path::Pimd a(5, .75, .007, 3, 42), b(5, .75, .007, 1, 42);
+    a.set_local_pile(.04);
+    b.set_local_pile(.04);
+    a.run(whole, 2);
+    b.run(split, 1);
+    b.run(split, 5);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        EXPECT_EQ(whole.span(key)[0], split.span(key)[0]);
+    EXPECT_EQ(a.radius_of_gyration_sq(), b.radius_of_gyration_sq());
 }

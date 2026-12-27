@@ -181,6 +181,23 @@ TEST(Collocate, BasisFunctionRadiusOfCenterDerivativeExceedsFunctionRadius) {
     }
 }
 
+TEST(Collocate, BuildCompactBasisGridSkipsEmptyRowsAndKeepsBasisIndices) {
+    UniformGrid grid;
+    grid.n[0] = 5;
+    grid.n[1] = grid.n[2] = 1;
+    grid.L[0] = 5;
+    grid.L[1] = grid.L[2] = 1;
+    const std::vector<GridBasisFunction> basis{{{30, {3, 0, 0}, {0, 0, 0}, 2}},
+                                               {{30, {8, 0, 0}, {0, 0, 0}, 1}},
+                                               {{30, {1, 0, 0}, {0, 0, 0}, -3}},
+                                               {{30, {3, 0, 0}, {0, 0, 0}, 4}}};
+    const auto compact = build_compact_basis_grid(grid, basis, false, 1e-10);
+    EXPECT_EQ(compact.gidx, (std::vector<long>{1, 3}));
+    EXPECT_EQ(compact.off, (std::vector<std::size_t>{0, 1, 3}));
+    EXPECT_EQ(compact.fu, (std::vector<int>{2, 0, 3}));
+    EXPECT_EQ(compact.fv, (std::vector<double>{-3, 2, 4}));
+}
+
 TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues) {
     // The derivative windows exceed the box and centers are unwrapped.
     // Grouping functions in batches must preserve every image sum and the
@@ -221,8 +238,6 @@ TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues) {
 // contraction built on it, so a thread-dependent layout is a thread-dependent
 // Hamiltonian even when every kernel reading it is itself deterministic.
 TEST(Collocate, BuildCompactBasisGridLayoutIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
 
@@ -244,8 +259,6 @@ TEST(Collocate, BuildCompactBasisGridLayoutIsThreadIndependent) {
 
 // ρ(r) from the compact grid.
 TEST(Collocate, CollocateDensityIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     const int nb = static_cast<int>(basis.size());
@@ -264,8 +277,6 @@ TEST(Collocate, CollocateDensityIsThreadIndependent) {
 
 // The KS grid block: the reduction that carried the OT defect.
 TEST(Collocate, IntegratePotentialIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     const int nb = static_cast<int>(basis.size());
@@ -285,4 +296,67 @@ TEST(Collocate, IntegratePotentialIsThreadIndependent) {
     for (int rep = 0; rep < 4; ++rep)
         EXPECT_EQ(integrate_potential(cbg, nb, V_r), ref) << "repeat " << rep;
     thr::set_width(1);
+}
+
+TEST(Collocate, PeriodicBasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
+    const UniformGrid grid{{7, 5, 11}, {6, 4, 8}};
+    const std::vector<GridBasisFunction> basis{
+        {{0.4, {-1, 2, 3}, {1, 0, 0}, 0.8}, {0.7, {-1, 2, 3}, {1, 0, 0}, -0.3}},
+        {{6, {5, 1, 7}, {0, 1, 1}, 1}},
+        {{4, {2, 0, 1}, {0, 0, 0}, 1}}};
+    const std::vector<double> P{1, 0.2, -0.4, 0.2, 0.8, 0.3, -0.4, 0.3, 1.2};
+    const auto csr = build_compact_basis_grid(grid, basis, true, 1e-10);
+    const auto panels =
+        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, 1e-10);
+    const auto ref = collocate_density(csr, 3, P);
+    const auto rho = collocate_density(panels, 3, P);
+    for (long i = 0; i < grid.npts(); ++i)
+        EXPECT_NEAR(rho[i], ref[i], 1e-13);
+    const auto V = integrate_potential(panels, 3, ref);
+    const auto expected = integrate_potential(csr, 3, ref);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(V[i], expected[i], 1e-13);
+}
+
+TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
+    const UniformGrid grid{{3, 3, 5}, {6, 6, 10}};
+    constexpr int n = 103;
+    std::vector<GridBasisFunction> basis;
+    for (int j = 0; j < n; ++j)
+        basis.push_back({{1.0 + 0.01 * j, {2, 2, 4}, {0, 0, 0}, 1}});
+    std::vector<double> potential(grid.npts());
+    for (long i = 0; i < grid.npts(); ++i)
+        potential[i] = (i % 5) - 1.5;
+    const auto csr = build_compact_basis_grid(grid, basis, true, 1e-10);
+    const auto panels =
+        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, 1e-10);
+    const auto expected = integrate_potential(csr, n, potential);
+    const auto actual = integrate_potential(panels, n, potential);
+    for (int i = 0; i < n * n; ++i)
+        EXPECT_NEAR(actual[i], expected[i], 1e-13);
+}
+
+TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
+    // At x=4, exp(-16) is screened but 8 exp(-16) survives.
+    const UniformGrid grid{{16, 1, 1}, {16, 16, 16}};
+    const std::vector<GridBasisFunction> basis{{{1, {0, 0, 0}, {0, 0, 0}, 1}},
+                                               {{1, {4, 0, 0}, {0, 0, 0}, 1}}};
+    constexpr double eps = 5e-7;
+    const auto panels =
+        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, eps);
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(2);
+    for (int u = 0; u < 2; ++u)
+        for (int d = 0; d < 3; ++d) {
+            auto p = basis[u][0];
+            p.l[d] = 1;
+            p.coeff = 2;
+            derivatives[u][d] = {p};
+        }
+    std::vector<double> potential(grid.npts());
+    potential[4] = 1;
+    const auto forces = ATV::cpu::gpw::internal::panel_forces(
+        grid, panels, derivatives, {1, 0.5, 0.5, 1}, potential, eps);
+    EXPECT_NEAR(forces[0][0], -8 * grid.weight() * std::exp(-16.), 1e-15);
+    EXPECT_DOUBLE_EQ(forces[0][1], 0.);
+    EXPECT_DOUBLE_EQ(forces[0][2], 0.);
 }

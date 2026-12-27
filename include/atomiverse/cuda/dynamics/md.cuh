@@ -203,14 +203,18 @@ class MD : public cuda::Driver<ATV::md::Phase> {
                 // regrown and its step finished from the frozen state (the
                 // steps issued since are issued again); any other fault is
                 // reported by retrieve().
-                if (this->backend_->fault_observed()) {
-                    const BigInt k = this->backend_->recover_capacity_fault();
-                    if (k < first_step || k >= step_counter_)
+                if (iterations == n_steps || this->backend_->fault_observed()) {
+                    const BigInt k = this->backend_->recover_capacity_fault(
+                        first_step, step_counter_);
+                    if (k >= first_step) {
+                        typename cuda::Driver<ATV::md::Phase>::DispatchGuard
+                            guard{*this};
+                        this->backend_->resume_step(k);
+                        step_counter_ = k + 1;
+                        iterations = step_counter_ - first_step;
+                        s = iterations - 1;
+                    } else if (this->backend_->fault_observed())
                         break;
-                    this->resume_once(k);
-                    step_counter_ = k + 1;
-                    iterations = step_counter_ - first_step;
-                    s = iterations - 1;
                 }
                 if (this->poll_criteria_(s) != Verdict::Continue) {
                     early = s + 1 < n_steps;

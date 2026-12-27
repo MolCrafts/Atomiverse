@@ -1,4 +1,25 @@
 {
+  "ar": {
+    "id": "ar",
+    "label": "Argon",
+    "atomic_numbers": [18],
+    "positions_angstrom": [[0, 0, 0]],
+    "tiers": ["acceptance"]
+  },
+  "hcl": {
+    "id": "hcl",
+    "label": "Stretched HCl, 1.35 Angstrom",
+    "atomic_numbers": [17, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 1.35]],
+    "tiers": ["acceptance"]
+  },
+  "he": {
+    "id": "he",
+    "label": "Helium",
+    "atomic_numbers": [2],
+    "positions_angstrom": [[0, 0, 0]],
+    "tiers": ["smoke", "acceptance"]
+  },
   "h2": {
     "id": "h2",
     "label": "H2, 0.74 Angstrom",
@@ -23,6 +44,21 @@
       "acceptance",
       "performance"
     ]
+  },
+  "h2_broken": {
+    "id": "h2_broken",
+    "label": "H2, 1.50 Angstrom, broken symmetry",
+    "atomic_numbers": [1, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 1.5]],
+    "tiers": ["smoke", "acceptance"]
+  },
+  "oh": {
+    "id": "oh",
+    "label": "OH doublet, 0.96966 Angstrom",
+    "atomic_numbers": [8, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 0.96966]],
+    "spin": 1,
+    "tiers": ["smoke", "acceptance"]
   },
   "h2_stretched": {
     "id": "h2_stretched",
@@ -455,6 +491,155 @@
         60.0,
         -0.7572,
         -0.4692
+      ]
+    ],
+    "tiers": [
+      "performance"
+    ]
+  },
+  "znh_plus": {
+    "id": "znh_plus",
+    "label": "ZnH+",
+    "atomic_numbers": [
+      30,
+      1
+    ],
+    "positions_angstrom": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1.3229430273,
+        0.5979702483396,
+        -0.48155126193720005
+      ]
+    ],
+    "charge": 1,
+    "tiers": [
+      "acceptance"
+    ]
+  },
+  "znh2": {
+    "id": "znh2",
+    "label": "Asymmetric ZnH2",
+    "atomic_numbers": [
+      30,
+      1,
+      1
+    ],
+    "positions_angstrom": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1.3229430273,
+        0.5979702483396,
+        -0.48155126193720005
+      ],
+      [
+        -1.2647335340988002,
+        -0.4550924013912,
+        0.6667632857592001
+      ]
+    ],
+    "charge": 0,
+    "tiers": [
+      "acceptance"
+    ]
+  },
+  "H14": {
+    "id": "H14",
+    "label": "Asymmetric H14",
+    "atomic_numbers": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "positions_angstrom": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0.74
+      ],
+      [
+        0.3,
+        0.1,
+        2
+      ],
+      [
+        0.4,
+        0.2,
+        2.81
+      ],
+      [
+        0.12,
+        0.34,
+        4.21
+      ],
+      [
+        0.24,
+        0.3,
+        4.98
+      ],
+      [
+        0.53,
+        -0.16,
+        6.03
+      ],
+      [
+        0.7,
+        -0.2,
+        6.86
+      ],
+      [
+        0.04,
+        0.5,
+        8.1
+      ],
+      [
+        0.14,
+        0.6,
+        8.88
+      ],
+      [
+        0.8,
+        0.4,
+        10.0
+      ],
+      [
+        0.9,
+        0.4,
+        10.74
+      ],
+      [
+        0.3,
+        0.6,
+        12.1
+      ],
+      [
+        0.4,
+        0.5,
+        12.88
       ]
     ],
     "tiers": [

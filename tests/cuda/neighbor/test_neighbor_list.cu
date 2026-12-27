@@ -616,7 +616,7 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
     backend.shutdown();
 }
 
-TEST(NeighborList, GrowReserveRegrowsAnOverflowedListInPlace) {
+TEST(NeighborList, BuildRegistersRecoveryForAnOverflowedList) {
     auto frame = make_frozen_lattice(4, 1.5);
     cuda::Backend backend;
     backend.init();
@@ -636,11 +636,11 @@ TEST(NeighborList, GrowReserveRegrowsAnOverflowedListInPlace) {
                                       sizeof(fault), cudaMemcpyDeviceToHost));
     ASSERT_NE(fault.kinds & cuda::ForceFault::kCapacity, 0u);
     const auto epoch = nl.graph_epoch();
-    ASSERT_TRUE(nl.grow_reserve(fault.required));
+    ASSERT_TRUE(nl.pairs().hooks->recover(fault.required));
     EXPECT_NE(nl.graph_epoch(), epoch);
     EXPECT_GE(nl.pairs().cluster_pair_capacity, fault.required);
     EXPECT_FALSE(nl.graph_capturable()) << "the regrown list must rebuild";
-    EXPECT_FALSE(nl.grow_reserve(fault.required))
+    EXPECT_FALSE(nl.pairs().hooks->recover(fault.required))
         << "a list that has not overflowed since has nothing to regrow";
 
     const cuda::ForceFault clean{};

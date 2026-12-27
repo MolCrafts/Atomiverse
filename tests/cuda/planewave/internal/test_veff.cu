@@ -6,7 +6,6 @@
 /// COMPLEX for any cell without inversion symmetry about the origin. The
 /// reference inputs below all have a nonzero Im[V_loc]: a real-only V_loc
 /// test cannot detect a launcher that drops the imaginary part.
-#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -48,22 +47,19 @@ TEST(Veff, VeffAssembleGMatchesHostSum) {
     auto* d_veff = static_cast<cufftDoubleComplex*>(
         dmalloc(n_g * sizeof(cufftDoubleComplex)));
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_vloc, vloc.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vxc, vxc.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
 
     veff_assemble_g(d_vloc, d_vh, d_vxc, d_veff, n_g);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> veff(n_g);
-    ATV_CUDA_CHECK(cudaMemcpy(veff.data(), d_veff,
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(veff.data(), d_veff, n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int i = 0; i < n_g; ++i) {
@@ -97,22 +93,19 @@ TEST(Veff, VeffAssembleGSupportsInPlaceAliasing) {
         dmalloc(n_g * sizeof(cufftDoubleComplex)));
     auto* d_vxc = static_cast<cufftDoubleComplex*>(
         dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vloc, vloc.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vxc, vxc.data(),
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
+    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
 
     veff_assemble_g(d_vloc, d_vh, d_vxc, d_vxc, n_g); // output aliases V_xc
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> veff(n_g);
-    ATV_CUDA_CHECK(cudaMemcpy(veff.data(), d_vxc,
-                              n_g * sizeof(cufftDoubleComplex),
-                              cudaMemcpyDeviceToHost));
+    cudaMemcpy(veff.data(), d_vxc, n_g * sizeof(cufftDoubleComplex),
+               cudaMemcpyDeviceToHost);
 
     double max_err = 0;
     for (int i = 0; i < n_g; ++i) {

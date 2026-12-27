@@ -172,6 +172,9 @@ class Component {
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.
     virtual bool provides_energy() const { return false; }
+    /// @brief Does this component publish per-atom charges?
+    /// @return True for a charge updater.
+    virtual bool updates_owned_charges() const { return false; }
     /// @brief True when this plugin contributes a force / gradient term.
     /// @return Dimensionless predicate. Default false; force kinds override.
     virtual bool provides_force() const { return false; }
@@ -289,18 +292,6 @@ class Component {
     ///        respa_level`; the rule is `ATV::md::respa_op_levels`.
     /// @return True when the component implements the required level hooks.
     virtual bool supports_respa() const { return false; }
-
-    /// @brief Accept a `ForceFault::kCapacity` fault this component's device
-    ///        reserve raised: remember a reserve of at least @p required
-    ///        entries for its next `build()`. The backend then rebuilds it
-    ///        (and its neighbor consumers) at the fault's recovery boundary
-    ///        and replays the faulting step from the frozen state.
-    /// @param required Entries the outgrown rebuild needed [count].
-    /// @return True when the next build reserves at least @p required.
-    virtual bool grow_reserve(long long required) {
-        (void)required;
-        return false;
-    }
 
     /// @brief Changes whenever state baked into a captured launch changes
     ///        (active count, attached hooks). Part of the step-graph key.

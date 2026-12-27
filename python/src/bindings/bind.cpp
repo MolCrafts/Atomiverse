@@ -14,6 +14,27 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#ifdef ATV_HAS_NEIGHBOR
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/electrodes/charging_work.h"
+#endif
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/pme.h"
+#include "atomiverse/cpu/longrange/pppm.h"
+#endif
+#include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/task/internal/potential_builders.h"
+#include "damped_coulomb_setters.h"
+#include "frame_guards.h"
+#include "potential_headers.h"
+#include "radial_setters.h"
+#include "torsion_setters.h"
+#endif
 #include "atv_source_stamp.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
@@ -23,6 +44,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -35,6 +57,11 @@ void bind_potentials(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
+#ifdef ATV_HAS_PATH
+void bind_hremd(nb::module_& m);
+void bind_remd(nb::module_& m);
+void bind_pimd(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_MC
 void bind_mc(nb::module_& m);
@@ -42,8 +69,20 @@ void bind_mc(nb::module_& m);
 #ifdef ATV_HAS_MINIMIZER
 void bind_minimizer(nb::module_& m);
 #endif
+#ifdef ATV_HAS_PATH
+void bind_path(nb::module_& m);
+#endif
 #ifdef ATV_HAS_VIB
 void bind_vib(nb::module_& m);
+#endif
+#ifdef ATV_HAS_FEM
+void bind_fem(nb::module_& m);
+#endif
+#ifdef ATV_HAS_GPW
+void bind_gpw(nb::module_& m);
+#endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+void bind_continuum(nb::module_& m);
 #endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
@@ -171,83 +210,326 @@ NB_MODULE(_atomiverse, m) {
               ATV::cpu::to_molpy(work, *frame);
           });
 
-    nb::class_<ATV::cpu::Evaluate> evaluate(m, "_Evaluate");
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
+#endif
+    struct EvaluateHandle {
+#ifdef ATV_HAS_POTENTIALS
+        double energy_a = 0;
+        ATV::python::SoftTerms soft_terms;
+        bool requires_charge = false;
+#endif
+#ifdef ATV_HAS_MD
+        bool charging_work = false;
+#endif
+        ATV::cpu::Evaluate driver;
+    };
+    nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate,
-        [](ATV::cpu::Evaluate& d) -> ATV::cpu::Evaluate& { return d; },
-        [](const ATV::cpu::Evaluate&, const char*) {});
+        [](EvaluateHandle& d) -> ATV::cpu::Evaluate& { return d.driver; },
+        [](const EvaluateHandle&, const char*) {});
     evaluate
         .def(nb::init<>())
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        .def("set_gasteiger",
+             [](EvaluateHandle& self) {
+                 self.driver.set_evaluator(
+                     ATV::cpu::semiempirical::GasteigerCharges{});
+             })
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::AM1& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::AM1& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::RM1& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::RM1& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self,
-               ATV::cpu::semiempirical::MNDO& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::MNDO& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::PM3& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::PM3& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self,
-               ATV::cpu::semiempirical::DFTB2& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB2& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
+#ifdef ATV_HAS_POTENTIALS
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::DriverNode& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::StillingerWeber& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::Component& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
-        .def("build", [](ATV::cpu::Evaluate& self) { self.build(); })
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, const ATV::cpu::PairGaussianCoul& method) {
+                self.driver.set_evaluator(ATV::cpu::PairGaussianCoul{
+                    method.pair_cutoff(), method.eta_by_type(),
+                    method.include_self()});
+                self.requires_charge = true;
+            },
+            nb::arg("method"))
+#endif
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::Component& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def("build", [](EvaluateHandle& self) { self.driver.build(); })
         .def(
             "run",
-            [](ATV::cpu::Evaluate& self, nb::object obj) {
+            [](EvaluateHandle& self, nb::object obj) {
+#ifdef ATV_HAS_POTENTIALS
+                ATV::python::SoftRun soft_run(self.soft_terms);
+#endif
                 if (ATV::cpu::task::LauncherGate{}.active())
                     throw std::runtime_error(
                         "Evaluate has no MPI task payload; run locally");
                 auto frame = borrow_molpy_frame(obj);
-                auto work =
-                    ATV::cpu::from_molpy_for_run(*frame, self.units().name());
-                {
-                    nb::gil_scoped_release release;
-                    self.run(work);
-                }
-                ATV::cpu::to_molpy(work, *frame);
+#ifdef ATV_HAS_POTENTIALS
+#ifdef ATV_HAS_MD
+                if (self.charging_work)
+                    require_charging_work_inputs(*frame,
+                                                 self.driver.units().name());
+#endif
+                if (self.requires_charge
+                    && !has_molpy_column(*frame, "atoms", "charge"))
+                    throw std::runtime_error("Coulomb evaluation requires a "
+                                             "charge column in frame['atoms']");
+#endif
+                ATV::cpu::internal::evaluate_molpy(
+                    *frame, self.driver.units().name(),
+                    [&](ATV::cpu::Frame& work) {
+                        nb::gil_scoped_release release;
+                        self.driver.run(work);
+                    });
+#ifdef ATV_HAS_POTENTIALS
+                soft_run.success = true;
+#endif
             },
             nb::arg("frame"));
 
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    // Local FEP only. Equal-order operations retain registration order, so
+    // both pairs see the same neighbor rows and only B reaches the Frame.
+    evaluate
+        .def("_separate_endpoints",
+             [](EvaluateHandle& self) {
+                 struct EndpointEnergy final : ATV::cpu::Component {
+                     double& energy;
+                     explicit EndpointEnergy(double& value) : energy(value) {}
+                     std::string name() const override {
+                         return "endpoint_energy";
+                     }
+                     void launch(const ATV::cpu::LaunchContext& ctx) override {
+                         energy = ctx.frame.meta.get(ATV::kEnergy);
+                     }
+                 };
+                 auto slot = self.driver.on(ATV::evaluate::Phase::evaluate);
+                 slot.add(EndpointEnergy{self.energy_a}, 0);
+                 slot.add(ATV::cpu::ZeroForces{}, 0);
+                 slot.add(ATV::cpu::ZeroEnergy{}, 0);
+                 slot.add(ATV::cpu::ZeroStress{}, 0);
+             })
+        .def_ro("_energy_a", &EvaluateHandle::energy_a);
+    auto install = [](EvaluateHandle& self, auto pair) {
+        self.driver.set_evaluator(std::move(pair));
+    };
+    ATV::python::bind_damped_pairs<true>(evaluate);
+    ATV::python::bind_torsions<
+        ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
+        ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
+    ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
+                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse,
+                                   ATV::cpu::PairDpd>(evaluate, install);
+    ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
+        evaluate, [](EvaluateHandle& self, auto& pair, bool coulomb) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge |= coulomb;
+        });
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_lj_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::PairCoulCutParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_coul_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::CoulLongParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
+            self.driver.set_evaluator_ref(slab);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::BondFeneParams& p) {
+            self.driver.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::PairBornParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_born(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self,
+           const ATV::cpu::task::PairLJCutCoulLongParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::BondHarmonicParams& p) {
+            self.driver.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::AngleHarmonicParams& p) {
+            self.driver.set_evaluator(ATV::cpu::AngleHarmonic{p.K, p.theta0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::AngleCosineParams& p) {
+            self.driver.set_evaluator(ATV::cpu::AngleCosine{p.K});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self,
+           const ATV::cpu::task::DihedralMultiHarmonicParams& p) {
+            self.driver.set_evaluator(ATV::cpu::DihedralMultiHarmonic{p.Cn});
+        },
+        nb::arg("evaluator"));
+#ifdef ATV_HAS_KSPACE
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpacePmeParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpacePppmParams& p) {
+            self.driver.set_evaluator(p.component<ATV::cpu::KSpacePPPM>());
+        },
+        nb::arg("evaluator"));
+#endif
+#ifdef ATV_HAS_NEIGHBOR
+    evaluate.def(
+        "set_neighbor",
+        [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
+            self.driver.set_neighbor(
+                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+        },
+        nb::arg("comp"));
+#endif
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+    auto bind_wall = [&]<typename Wall>() {
+        evaluate.def(
+            "set_evaluator",
+            [](EvaluateHandle& self, Wall& wall) {
+                self.driver.set_evaluator_ref(wall);
+            },
+            nb::arg("wall"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
+#ifdef ATV_HAS_PATH
+    bind_hremd(m);
+    bind_remd(m);
+    bind_pimd(m);
+#endif
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {
+            self.driver.set_evaluator_ref(work);
+            self.charging_work = true;
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::FixEfieldParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+        },
+        nb::arg("evaluator"));
 #endif
 #ifdef ATV_HAS_MC
     bind_mc(m);
@@ -255,8 +537,20 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MINIMIZER
     bind_minimizer(m);
 #endif
+#ifdef ATV_HAS_PATH
+    bind_path(m);
+#endif
 #ifdef ATV_HAS_VIB
     bind_vib(m);
+#endif
+#ifdef ATV_HAS_FEM
+    bind_fem(m);
+#endif
+#ifdef ATV_HAS_GPW
+    bind_gpw(m);
+#endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+    bind_continuum(m);
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);

@@ -2,7 +2,7 @@
 
 Adapter factories import and fingerprint runtimes only. Each measured call
 constructs its own frame, molecule, integration grid and solver, then releases
-them. Gaussian CUDA KS is explicitly unavailable until a device method exists.
+them. CUDA participation requires the matching molecular method.
 """
 
 from __future__ import annotations
@@ -36,12 +36,16 @@ PYSCF_XC = {
     "PBEsol": "GGA_X_PBE_SOL,GGA_C_PBE_SOL",
     "RevPBE": "GGA_X_PBE_R,GGA_C_PBE",
     "RPBE": "GGA_X_RPBE,GGA_C_PBE",
+    "OptB88VdW": "GGA_X_OPTB88_VDW,LDA_C_PW",
+    "PW86PBE": "GGA_X_PW86,GGA_C_PBE",
     "PBE0": "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE",
     "BLYP": "GGA_X_B88,GGA_C_LYP",
     "B3LYP": "0.20*HF + 0.08*LDA_X + 0.72*GGA_X_B88,0.19*LDA_C_VWN_RPA + 0.81*GGA_C_LYP",
     # Standard libxc CAM includes attenuated B88 exchange and VWN5.
     # A custom B3LYP + long-range-HF composition is a different model.
     "CAMB3LYP": "HYB_GGA_XC_CAM_B3LYP",
+    # PySCF uses the -V name even when nlc=0 excludes VV10.
+    "WB97M": "wb97m-v",
 }
 
 
@@ -86,6 +90,8 @@ def row(
         "diis_space": 8,
         "diis_start_cycle": 1,
     }
+    if xc == "WB97M":
+        model.update(nlc=0, disp=None, alignment=1, sort_grids=False)
     checks = [
         Check(
             observable="energy_hartree",
@@ -101,6 +107,20 @@ def row(
                 unit="Ha/Bohr",
                 atol=1e-6,
                 justification="Every analytic force component against live PySCF with full moving-grid response.",
+            )
+        )
+    cuda_lsda = (method, xc, basis, task) == ("RKS", "LSDA", "STO-3G", "energy")
+    if cuda_lsda:
+        checks.extend(
+            Check(
+                observable=name,
+                unit=unit,
+                atol=1e-8,
+                justification="PySCF nr_rks on the converged density without grid removal.",
+            )
+            for name, unit in (
+                ("grid_electrons", "electrons"),
+                ("grid_xc_hartree", "Ha"),
             )
         )
     selected = systems(*names)
@@ -130,8 +150,10 @@ def row(
                 engine="atomiverse",
                 backend="cuda",
                 role="atv",
-                available=False,
-                unavailable_reason=f"Gaussian CUDA {method} is not implemented; CUDA PW/GPW are separate representations",
+                available=cuda_lsda,
+                unavailable_reason=None if cuda_lsda else (
+                    f"Gaussian CUDA {method} {xc}/{basis} {task} is not implemented"
+                ),
                 entrypoint="benchmarks.scf.dft:atv_adapter",
             ),
             Participant(
@@ -148,7 +170,7 @@ def row(
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
-    if not participant.available or participant.backend != "cpu":
+    if not participant.available or participant.backend not in {"cpu", "cuda"}:
         raise CapabilityUnavailable(
             participant.unavailable_reason or "Gaussian CUDA KS is not implemented"
         )
@@ -156,26 +178,27 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     molpy = importlib.import_module("molpy")
     scf = importlib.import_module("atomiverse.scf")
     threadpoolctl = importlib.import_module("threadpoolctl")
-    cls = getattr(scf, row.model["method"], None)
+    cuda = participant.backend == "cuda"
+    cls = getattr(scf, ("Cuda" if cuda else "") + row.model["method"], None)
     if cls is None or not hasattr(cls, "grid"):
         raise BindingMissing(
             "Public KS method with an explicit integration-grid control is required"
         )
     limits = threadpoolctl.threadpool_limits(limits=threads)
-    backend = scf.backend_info()
+    backend = scf.cuda_backend_info() if cuda else scf.backend_info()
     meta = _metadata(
         "atomiverse",
         importlib.import_module(cls.__module__),
         threadpoolctl,
         threads,
-        backend="cpu",
+        backend=participant.backend,
         backend_info=backend,
     )
     meta.update(
         requested_model=row.model,
         comparison_class="matched_accuracy",
         resource_mismatch=_thread_mismatch(meta["threadpools"], threads)
-        or backend.get("openmp_threads") != threads,
+        or (not cuda and backend.get("openmp_threads") != threads),
     )
 
     def run():
@@ -206,8 +229,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             )
         solver = cls(**kwargs)
         try:
-            solver.grid = row.model["grid"]
-            solver.max_memory_mb = participant.options["max_memory_mb"]
+            if not cuda:
+                solver.grid = row.model["grid"]
+                solver.max_memory_mb = participant.options["max_memory_mb"]
             for field in [
                 "init_guess",
                 "damping",
@@ -215,7 +239,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 "diis_space",
                 "diis_start_cycle",
             ]:
-                setattr(solver, field, row.model[field])
+                if cuda and field != "conv_tol_grad":
+                    if getattr(solver, field) != row.model[field]:
+                        raise ScientificFailure(f"CUDA RKS has a different {field}")
+                else:
+                    setattr(solver, field, row.model[field])
             if solver.grid != row.model["grid"] or solver.xc != row.model["xc"]:
                 raise ScientificFailure(
                     "Native KS grid or XC differs from the requested model"
@@ -241,6 +269,22 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                roots = row.model["n_states"]
+                result = scf.UKSTDDFT(solver).run(roots)
+                if result.tda or result.energy_ev.shape != (roots,):
+                    raise ScientificFailure("Incomplete UKS full-response spectrum")
+                observables["excitation_ev"] = result.energy_ev.tolist()
+            if row.id == "rks.lsda.sto3g.energy":
+                observables.update(
+                    grid_electrons=float(solver.grid_electrons()),
+                    grid_xc_hartree=float(solver.grid_xc_energy()),
+                )
+            if row.task == "tda":
+                td = scf.TDA(solver)
+                for channel in ("singlet", "triplet"):
+                    roots = td.run(row.model["n_states"], scf.ExcitationChannel[channel])
+                    observables[f"{channel}_energy_ev"] = roots.energy_ev.tolist()
             if forces is not None:
                 forces *= BOHR_IN_ANGSTROM / HARTREE_IN_EV
                 if (
@@ -256,6 +300,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Asymmetric water requires nine nonzero force components"
                     )
+                if (
+                    row.model["xc"] == "WB97M"
+                    and np.max(np.abs(forces.sum(axis=0))) > 1e-9
+                ):
+                    raise ScientificFailure("WB97M raw force sum exceeds 1e-9 Ha/Bohr")
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             resolved = {
                 field: getattr(solver, field)
@@ -266,7 +315,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "grid",
                     "tol",
                     "max_iter",
-                    "max_memory_mb",
+                    *([] if cuda else ["max_memory_mb"]),
                     "init_guess",
                     "damping",
                     "conv_tol_grad",
@@ -299,6 +348,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
     dft = importlib.import_module("pyscf.dft")
+    tdscf = importlib.import_module("pyscf.tdscf") if row.task == "tda" else None
     gen_grid = importlib.import_module("pyscf.dft.gen_grid")
     radi = importlib.import_module("pyscf.dft.radi")
     threadpoolctl = importlib.import_module("threadpoolctl")
@@ -356,10 +406,45 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             solver.diis_start_cycle = row.model["diis_start_cycle"]
             solver.damp = row.model["damping"]
             solver.init_guess = row.model["init_guess"]
+            if row.model["xc"] == "WB97M":
+                solver.nlc = row.model["nlc"]
+                solver.disp = row.model["disp"]
+                if solver.do_nlc():
+                    raise ScientificFailure("WB97M requires VV10 disabled")
+                solver.grids.alignment = row.model["alignment"]
+                solver.grids.build(sort_grids=row.model["sort_grids"])
             energy = float(solver.kernel())
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                td = importlib.import_module("pyscf.tdscf").TDDFT(solver)
+                td.nstates = row.model["n_states"]
+                td.conv_tol = row.model["td_conv_tol"]
+                td.kernel()
+                if len(td.e) != row.model["n_states"] or not np.all(td.converged):
+                    raise NotConverged("PySCF UKS response roots did not converge")
+                observables["excitation_ev"] = (td.e * HARTREE_IN_EV).tolist()
+            if row.id == "rks.lsda.sto3g.energy":
+                count, exc, _ = solver._numint.nr_rks(
+                    mol, solver.grids, solver.xc, solver.make_rdm1()
+                )
+                observables.update(
+                    grid_electrons=float(count), grid_xc_hartree=float(exc)
+                )
+            if tdscf is not None:
+                count = row.model["n_states"]
+                for channel in ("singlet", "triplet"):
+                    td = tdscf.TDA(solver)
+                    td.singlet = channel == "singlet"
+                    td.nstates = count
+                    td.conv_tol = row.model["td_conv_tol"]
+                    td.max_cycle = row.model["td_max_cycle"]
+                    td.lindep = row.model["td_lindep"]
+                    td.kernel()
+                    if len(td.converged) != count or not all(td.converged):
+                        raise NotConverged(f"PySCF {channel} TDA roots did not converge")
+                    observables[f"{channel}_energy_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.task == "forces":
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]
@@ -382,6 +467,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             resolved = {
                 "xc": solver.xc,
                 "grid_level": solver.grids.level,
+                "alignment": solver.grids.alignment,
+                "do_nlc": solver.do_nlc(),
+                "disp": solver.disp,
                 "grid_points": len(solver.grids.weights),
                 "radial": "treutler_ahlrichs",
                 "pruning": "nwchem_prune",
