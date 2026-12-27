@@ -33,6 +33,15 @@ MINAO, DIIS, 1e−12 Ha energy change, 1e−9 gradient residual, 100 cycles
 and no independent density stopping test. OpenMM CustomNonbondedForce
 and Context.getState supply the two classical observations.
 
+For the uncharged equal masks, the two-layer replay also uses the STO-3G
+middle observation (`electronic[1]`) as the high model with damping 0 and 0.1.
+The capped H₂ has atoms at (0, 0, 0) and (0.78, 0.26, 0.13) Å. Its energy
+is −1.1057376273113817 Ha. The first gradient component is
+−0.08676094356965053 Ha/Bohr. With zero low-model force, the projected
+first force is 0.65 × 0.08676094356965053 × 27.211386245988 / 0.52917721092
++ 3.74529376683523 / 964.8533212331002 = 2.9038093348173555 eV/Å.
+The direct relative gate applies to every component at both settings.
+
 From the repository root run
 
 ```sh
