@@ -1404,8 +1404,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             fock_stage_->build_physical_fock_();
             const auto e = internal::mean_field_energy_at_density(
                 restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
-                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
-                v_nuc_, e_solvent_, e_pcm_fock_half_);
+                P_beta_, e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_,
+                e_pcm_fock_half_);
             e_total_ = e.total;
             e_one_ = e.one_electron;
             e_coulomb_ = e.coulomb;
@@ -1847,8 +1847,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     // 5. The same four-branch functional the SCF loop evaluates, at a density
     //    that is both the Fock's input and this step's output.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
-        restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_a, P_b, P_a, P_b,
-        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
+        restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_a, P_b, e_xc_grid_,
+        e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
     e_total_ = e.total;
     e_one_ = e.one_electron;
     e_coulomb_ = e.coulomb;

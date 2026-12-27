@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Projected molecular normal modes"
+scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."

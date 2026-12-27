@@ -130,6 +130,21 @@ def test_rhf_x2c_rejects_iodine_ecp_before_frame_writeback():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
+def test_ghf_forces_publish_energy_forces_and_spin_density():
+    frame = h2_frame(0.90)
+    method = scf.GHF("STO-3G", n_electrons=2, spin_rotation=0.0)
+    forces = np.asarray(method.forces(frame))
+    assert method.converged() and method.iterations() > 0
+    assert np.isfinite(method.energy()) and np.isfinite(forces).all()
+    assert frame.meta["energy"] == pytest.approx(method.energy() * 27.211386245988, abs=1e-8)
+    columns = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(forces, columns, atol=1e-8, rtol=0)
+    ab = np.asarray(method.spin_density_block("alpha", "beta"))
+    ba = np.asarray(method.spin_density_block("beta", "alpha"))
+    np.testing.assert_allclose(ab, ba.T, atol=1e-14)
+    np.testing.assert_allclose(ab, 0, atol=1e-14)
+
+
 def test_ghf_density_requires_converged_result():
     method = scf.GHF("STO-3G", n_electrons=2, spin_rotation=0.0)
     assert method.spin_rotation == 0.0
@@ -613,3 +628,35 @@ def test_adc_rejects_invalid_projection_and_root_counts():
     for count in (0, 3):
         with pytest.raises(ValueError):
             adc.cvs_ip_adc2(1, count)
+
+
+def test_cpu_ccsd_keeps_reference_alive_and_publishes_total():
+    method = scf.CCSD(scf.RHF("STO-3G", tol=1e-12))
+    gc.collect()
+    assert (method.diis, method.tol, method.max_iter) == (True, 1e-10, 100)
+    frame = h2_frame()
+    result = method.run(frame)
+    assert isinstance(result, scf.CCSDResult)
+    assert result.converged and method.converged() and result.iterations > 0
+    assert result.e_corr < 0
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
+    for obj, fields in [(result, ("e_corr", "e_tot", "iterations", "converged")),
+                        (method, ("diis", "tol", "max_iter"))]:
+        for field in fields:
+            with pytest.raises(AttributeError):
+                setattr(obj, field, getattr(obj, field))
+
+
+def test_cpu_ccsd_requires_all_electron_rhf():
+    with pytest.raises(TypeError):
+        scf.CCSD(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    with pytest.raises(TypeError):
+        scf.CCSD(scf.RHF("STO-3G"), frozen=1)
+
+
+def test_cpu_ccsd_reports_amplitude_failure():
+    method = scf.CCSD(scf.RHF("STO-3G"), diis=False, tol=1e-11, max_iter=1)
+    assert (method.diis, method.tol, method.max_iter) == (False, 1e-11, 1)
+    with pytest.raises(ValueError, match="amplitudes did not converge"):
+        method.run(h2_frame())
+    assert not method.converged()
