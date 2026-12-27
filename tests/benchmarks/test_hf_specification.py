@@ -30,6 +30,32 @@ def checks(row):
     return {c.observable: c for c in row.checks}
 
 
+def test_correlation_totals_require_finite_consistent_energies():
+    assert hf._correlation_totals(-1, -1.25, -0.25) == {
+        "hf_energy_hartree": -1, "energy_hartree": -1.25, "correlation_energy_hartree": -0.25,
+    }
+    for total in (-1.25 + 2e-10, math.nan, math.inf):
+        with pytest.raises(hf.ScientificFailure):
+            hf._correlation_totals(-1, total, -0.25)
+
+
+@pytest.mark.parametrize("components", [
+    {"opposite_spin_energy_hartree": -0.2, "same_spin_energy_hartree": -0.05},
+    {"second_order_energy_hartree": -0.3, "third_order_energy_hartree": 0.05},
+])
+def test_correlation_observables_require_complete_consistent_components(components):
+    values = hf._correlation_observables(-1, -1.25, -0.25, **components)
+    assert components.items() <= values.items()
+    for invalid in (
+        {},
+        {next(iter(components)): -0.25},
+        dict.fromkeys(components, -0.2),
+        dict.fromkeys(components, math.nan),
+    ):
+        with pytest.raises(hf.ScientificFailure):
+            hf._correlation_observables(-1, -1.25, -0.25, **invalid)
+
+
 def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tmp_path):
     native = ["libcgto.so", "libcint.so.6", "libcgto.dylib"]
     for name in native + ["libcgto.c", "libcgto.so.a"]:
