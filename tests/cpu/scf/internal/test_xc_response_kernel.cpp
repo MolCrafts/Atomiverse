@@ -97,7 +97,9 @@ TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
             const RealVector Kv = K.apply(v);
             const RealVector Mv = xt::linalg::dot(M, v);
             for (int p = 0; p < 10; ++p)
-                EXPECT_NEAR(Kv(p), Mv(p), 1e-7);
+                // The GPW fit shifts molecular optB88 below the generic bound.
+                EXPECT_NEAR(Kv(p), Mv(p),
+                            type == cpu::xc::XCType::OptB88VdW ? 1e-9 : 1e-7);
         }
     }
 }
