@@ -1,4 +1,4 @@
-"""Print external OBC-II observations in nm, elementary charges and kJ/mol."""
+"""Print external OBC-I or OBC-II observations in nm, elementary charges and kJ/mol."""
 
 import argparse
 import json
@@ -10,10 +10,22 @@ import openmm as mm
 
 def observe(deck, case, charges, gamma, platform):
     system = mm.System()
-    force = mm.GBSAOBCForce()
-    force.setSoluteDielectric(deck["solute"])
-    force.setSolventDielectric(deck["solvent"])
-    force.setSurfaceAreaEnergy(gamma)
+    obc1 = "ace_coefficient" in deck
+    if obc1:
+        from openmm.app.internal.customgbforces import GBSAOBC1Force
+
+        force = GBSAOBC1Force(
+            solventDielectric=deck["solvent"],
+            soluteDielectric=deck["solute"],
+            SA="ACE" if gamma else None,
+            kappa=0,
+            cutoff=case.get("cutoff"),
+        )
+    else:
+        force = mm.GBSAOBCForce()
+        force.setSoluteDielectric(deck["solute"])
+        force.setSolventDielectric(deck["solvent"])
+        force.setSurfaceAreaEnergy(gamma)
     if "cutoff" in case:
         force.setCutoffDistance(case["cutoff"])
         force.setNonbondedMethod(
@@ -23,7 +35,13 @@ def observe(deck, case, charges, gamma, platform):
         system.setDefaultPeriodicBoxVectors(*(np.eye(3) * case["box"]))
     for (kind, *_), charge in zip(case["atoms"], charges, strict=True):
         system.addParticle(1)
-        force.addParticle(charge, *deck["types"][kind])
+        params = [float(charge), *deck["types"][kind]]
+        if obc1:
+            force.addParticle(params)
+        else:
+            force.addParticle(*params)
+    if obc1:
+        force.finalize()
     if case.get("bond"):
         bond = mm.HarmonicBondForce()
         bond.addBond(0, 1, 0.2, 0)
@@ -52,13 +70,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("deck", type=Path)
     parser.add_argument("--platform", choices=["Reference"], default="Reference")
+    parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
     args = parser.parse_args()
     deck = json.loads(args.deck.read_text())
+    metadata = {}
+    if args.model == "obc1":
+        extra = json.loads(args.deck.with_name("gb_obc1.json").read_text())
+        deck["cases"].extend(extra["cases"])
+        deck["ace_coefficient"] = extra["ace_coefficient"]
+        metadata = {
+            "model": "GBSAOBC1Force",
+            "ace_coefficient": deck["ace_coefficient"],
+        }
     platform = mm.Platform.getPlatformByName(args.platform)
     ion = next(c for c in deck["cases"] if c["name"] == "ion")
     calibration = observe(deck, ion, [1], 0, platform)["energy"]
     k = 2 * calibration * (deck["types"][ion["atoms"][0][0]][0] - 0.009)
     for case in deck["cases"]:
+        if args.model == "obc1":
+            metadata["method"] = "NoCutoff"
+            if "cutoff" in case:
+                metadata["method"] = (
+                    "CutoffPeriodic" if "box" in case else "CutoffNonPeriodic"
+                )
         charges = [atom[1] for atom in case["atoms"]]
         probes = [
             observe(deck, case, q, 0, platform)["energy"] for q in np.eye(len(charges))
@@ -66,6 +100,7 @@ def main():
         print(
             json.dumps(
                 {
+                    **metadata,
                     "version": mm.version.full_version,
                     "revision": mm.version.git_revision,
                     "platform": platform.getName(),

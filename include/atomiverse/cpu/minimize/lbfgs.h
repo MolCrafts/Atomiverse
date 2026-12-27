@@ -86,15 +86,22 @@ class LBFGS : public cpu::Optimizer {
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
-    /// In `StrongWolfe` (default) and `Armijo` modes, each optimization step
-    /// performs an in-step line search along the quasi-Newton direction
-    /// `p = -H g`: trial geometries `x_k + alpha p` are evaluated by replaying
+    /// In `StrongWolfe` (default) and `Armijo` modes, L-BFGS searches
+    /// along the quasi-Newton direction `p = -H g`. It evaluates trial
+    /// geometries `x_k + alpha p` by replaying
     /// the force phase through `Context::reeval_forces`, and `alpha` is the
     /// dimensionless multiplier on `p` (initial trial 1.0). `StrongWolfe`
     /// enforces N&W conditions 3.7a+3.7b (so `yᵀs > 0` is automatic and every
     /// stored curvature pair is valid); `Armijo` enforces only 3.6a (energy
     /// per trial, no gradient). `Fixed` reproduces the legacy step
     /// `x -= min(alpha0, cap)·(-p)` with no trial evaluation.
+    ///
+    /// In both search modes, if forces cancel to roundoff at the starting
+    /// geometry and the predicted energy drop is below floating-point
+    /// resolution, L-BFGS can skip trial evaluations for up to two initial
+    /// measurements at unchanged coordinates. This lets the convergence
+    /// criterion check the energy change. If the criterion asks to continue,
+    /// the usual line search resumes for a nonzero descent direction.
     ///
     /// Must be called before `opt.build()`.
     /// @param mode      Fixed / Armijo / StrongWolfe (default StrongWolfe).

@@ -11,7 +11,7 @@
 /// nothing and reporting NaN.
 ///
 /// The surface is the C++ one, member for member: construct `PW` from its
-/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`), set the knob
+/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`, `dispersion`), set the knob
 /// members (there is no `PWConfig` bag and no factory), `build(frame)` once,
 /// then ask for what you need at a geometry —
 ///
@@ -43,6 +43,8 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -53,6 +55,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -62,6 +65,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/berry_polarization.h"
+#include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -224,6 +229,54 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW
+    using ATV::cpu::pw::BerryPolarization;
+    using ATV::cpu::pw::BerryPolarizationResult;
+    nb::class_<BerryPolarizationResult>(
+        m, "BerryPolarizationResult",
+        "Owned Berry phases and polarization in the direct lattice basis.")
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
+                "Electronic phase [rad], averaged over spins.")
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
+                "Spin-summed electronic contribution [e].")
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
+                "Unreduced ionic sum in all directions [e].")
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
+                "Centered total [e], period 2 for restricted even valences, 1 "
+                "otherwise.")
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
+                "Cartesian dipole from selected directions [e Angstrom].")
+        .def_ro("computed", &BerryPolarizationResult::computed,
+                "Directions included in the total.")
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
+                "Whether the density converged.")
+        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
+                "SCF energy [Ry].");
+    nb::class_<BerryPolarization>(m, "BerryPolarization",
+                                  "Formal polarization for fixed-occupation "
+                                  "insulators. Requires a resolved gap across "
+                                  "the sampled strings and spins.")
+        .def(nb::init<>())
+        .def_rw("k_perp", &BerryPolarization::k_perp,
+                "Transverse mesh size per axis (>= 1).")
+        .def_rw("k_string", &BerryPolarization::k_string,
+                "Points per string excluding the repeated endpoint (>= 2).")
+        .def_rw("directions", &BerryPolarization::directions,
+                "Three lattice-axis flags. Omitted phases and totals are zero.")
+        .def(
+            "compute",
+            [](const BerryPolarization& berry, const PW& method,
+               nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return berry.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and frozen-potential strings without writing to the "
+            "periodic Frame. Restricted calculations require an even number "
+            "of valence electrons. Increase ecut_ry if the basis cannot fit "
+            "the SCF bands or an extra empty band on the strings.");
+
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
         .def_prop_ro(
@@ -291,6 +344,39 @@ void bind_pw(nb::module_& m) {
         m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 
+    using ATV::pw::D2;
+    using Elements = std::map<int, std::pair<double, double>>;
+    nb::class_<D2>(
+        m, "D2",
+        "Periodic Grimme D2. Pass as PW(dispersion=...). PW validates the "
+        "scale, cutoff and overrides at construction.")
+        .def(
+            "__init__",
+            [](D2* self, double scale, double cutoff_bohr,
+               const Elements& elements) {
+                D2 model{scale, cutoff_bohr, {}};
+                for (const auto& [z, pair] : elements)
+                    model.elements.try_emplace(z, pair.first, pair.second);
+                new (self) D2(std::move(model));
+            },
+            nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
+            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
+            nb::arg("elements") = Elements{})
+        .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
+        .def_ro("cutoff_bohr", &D2::cutoff_bohr,
+                "Inclusive image cutoff [Bohr].")
+        .def_prop_ro(
+            "elements",
+            [](const D2& model) {
+                Elements pairs;
+                for (const auto& [z, element] : model.elements)
+                    pairs.emplace(
+                        z, std::pair{element.c6_ry_bohr6, element.radius_bohr});
+                return pairs;
+            },
+            "Copy of overrides keyed by atomic number (1..86), each a pair "
+            "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
+
     nb::class_<PW>(
         m, "PW",
         "Plane-wave density-functional theory (DFT) for a periodic cell: the "
@@ -307,15 +393,25 @@ void bind_pw(nb::module_& m) {
             [](PW* self,
                std::vector<std::shared_ptr<const NormConservingPotential>>
                    potentials,
-               double ecut_ry, int k_mesh, const std::string& xc) {
-                new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc));
+               double ecut_ry, int k_mesh, const std::string& xc,
+               const D2* dispersion) {
+                new (self)
+                    PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc),
+                       dispersion ? ATV::pw::Dispersion{*dispersion}
+                                  : ATV::pw::Dispersion{});
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+            nb::arg("dispersion") = nb::none(),
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2 "
+            "or leave it None to omit dispersion. For Slater exchange, select "
+            "xc='PZ81' "
             "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
+        .def_prop_ro(
+            "dispersion",
+            [](const PW& pw) { return std::get_if<D2>(&pw.dispersion); },
+            "Periodic D2 model or None.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
@@ -385,8 +481,10 @@ void bind_pw(nb::module_& m) {
         .def_rw(
             "mp_order", &PW::mp_order,
             "Methfessel-Paxton expansion order N (default 1), read only "
-            "by the 'methfessel_paxton' smearing. Collinear LSDA at order 1 "
-            "clips the polarization and retains signed density weights.")
+            "by the 'methfessel_paxton' smearing. At order 1, collinear LSDA, "
+            "PBE, PBEsol, RevPBE and RPBE retain signed densities. "
+            "Local polarization is clipped. Gradient correlation vanishes "
+            "outside the physical polarization interval.")
         .def_rw("extra_bands", &PW::extra_bands,
                 "Empty bands beyond ceil(N_e/2) to solve for when smearing "
                 "is on (default 4, per spin channel when collinear). "
@@ -469,6 +567,83 @@ void bind_pw(nb::module_& m) {
             "converged "
             "False, iterations 0).");
 
+    using ATV::cpu::pw::DfptPhonon;
+    using ATV::cpu::pw::DfptPhononResult;
+    nb::class_<DfptPhononResult>(
+        m, "DfptPhononResult",
+        "Gamma phonons. Each array access returns an independent NumPy copy.")
+        .def_ro("n_atoms", &DfptPhononResult::n_atoms)
+        .def_ro("scf_converged", &DfptPhononResult::scf_converged)
+        .def_ro("response_converged", &DfptPhononResult::response_converged,
+                "True if the outer response density converged for all 3N "
+                "perturbations. Inner CG failures produce separate warnings. "
+                "Resolve them before interpreting the spectrum.")
+        .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
+                "Maximum half-difference from the transpose before "
+                "symmetrization [eV/Å²].")
+        .def_prop_ro(
+            "frequencies",
+            [](const DfptPhononResult& r) {
+                return to_vector_array(
+                    {r.frequencies.data(), r.frequencies.size()});
+            },
+            nb::rv_policy::move,
+            "Ascending 3N frequencies [cm⁻¹]. Negative values denote imaginary "
+            "modes.")
+        .def_prop_ro(
+            "force_constants",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            nb::rv_policy::move,
+            "Cartesian Hessian [eV/Å²], both axes indexed by 3*atom + axis.")
+        .def_prop_ro(
+            "force_constants_imag",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants_imag;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            nb::rv_policy::move,
+            "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
+
+    nb::class_<DfptPhonon>(
+        m, "DfptPhonon",
+        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+        .def(nb::init<>())
+        .def_rw("response_tol", &DfptPhonon::response_tol,
+                "Volume-weighted response density L2 tolerance.")
+        .def_rw("response_max_iter", &DfptPhonon::response_max_iter,
+                "Response iteration limit per perturbation.")
+        .def_rw("cg_tol", &DfptPhonon::cg_tol,
+                "Relative CG residual tolerance.")
+        .def_rw("cg_max_iter", &DfptPhonon::cg_max_iter, "CG iteration limit.")
+        .def_rw("mix_beta", &DfptPhonon::mix_beta,
+                "Response density mixing fraction in (0, 1].")
+        .def(
+            "compute",
+            [](const DfptPhonon& phonon, const PW& method,
+               nb::object frame_obj) {
+                if (method.smearing == Smearing::methfessel_paxton)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT does not support signed "
+                        "Methfessel-Paxton occupations. Use smearing='none'.");
+                if (method.smearing != Smearing::none)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT requires fixed occupations "
+                        "(smearing='none')");
+                auto fref = borrow_molpy_frame(frame_obj);
+                const auto work = periodic_frame(*fref);
+                nb::gil_scoped_release release;
+                return phonon.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run ground-state SCF and all Gamma responses without modifying "
+            "the periodic Frame. "
+            "No acoustic sum rule is imposed. Check both convergence flags "
+            "and the log for inner CG warnings.");
 #else
     (void)m;
 #endif

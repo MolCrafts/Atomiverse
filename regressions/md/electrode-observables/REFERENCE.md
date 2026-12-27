@@ -288,7 +288,7 @@ E_z = -\frac{\mathrm{d}\Psi}{\mathrm{d} z},
 \]
 
 with \(k_{\mathrm{e}} = 14.399645\,\mathrm{eV\cdot Å\cdot e^{-2}}\)
-(`units::coulomb`, LAMMPS metal `qqr2e`), \(\rho\) [e/Å³], \(E_z\) [V/Å],
+(archived rounded metal constant), \(\rho\) [e/Å³], \(E_z\) [V/Å],
 \(\Psi\) [V]. Gauge: \(\Psi(z_{\min})=0\), \(E_z(z_{\min})=0\).
 
 Ideal infinite parallel-plate capacitor with surface charge \(\pm\sigma\):
@@ -333,7 +333,7 @@ two sheets as uniform density in bins 5 and 14:
 | \(\rho\) bin 5 | \(0.01\) e/Å³ |
 | \(\rho\) bin 14 | \(-0.01\) e/Å³ |
 
-Recorded offline (Python, same \(k_{\mathrm{e}}\) / \(\pi\) as ATV):
+Recorded offline (Python, archived metal convention):
 
 ```text
 PIN_E_GAP           1.80951275785204
@@ -346,12 +346,47 @@ Continuum cross-check: mid-gap \(E\) matches \(4\pi k_{\mathrm{e}}\sigma\)
 exactly under this binning; potential drop equals \(E_{\mathrm{gap}}\) times
 center-to-center plate separation (\(9\) Å).
 
+### Independent all-bin pin for Python MD
+
+The archived C++ case `potential-profile-observer.cpp` runs in reduced
+`lj` units. The historical metal table above uses a rounded constant.
+For current `metal`, convert the SI Coulomb constant with the elementary
+charge and the ångström as in `core/unit_constants.h`. The public replay
+is `python/tests/test_potential_profile.py` with one stationary step and
+then reversed charges. Compare every center, density, field, potential
+and both copies of the edge drop with zero relative tolerance.
+
+For each uniform slab, C integrates its unit-width indicator and F integrates
+C. Subtract the two translated solutions at each center independently of
+the other bins. The field is half the gap field at both sheet centers.
+The edge drop is minus the gap field times the nine-unit separation.
+
+```bash
+python3 -B - <<'PY'
+import json, math, platform
+print(json.dumps({'oracle':'Jackson ch. 1, uniform planar slabs','python':platform.python_version()}))
+for style, ke in [('lj',1.0),('metal_archived',14.399645),('metal_SI',8.9875517923e9*1.602176634e-19/1e-10)]:
+    g=4*math.pi*ke*0.01
+    def C(x): return min(1.0,max(0.0,x))
+    def F(x): return (max(0.0,x)**2-max(0.0,x-1.0)**2)/2
+    z=[i+0.5 for i in range(20)]
+    print(json.dumps(dict(style=style,ke=ke,z=z,rho=[0.01*((i==5)-(i==14)) for i in range(20)],field=[g*(C(x-5)-C(x-14)) for x in z],psi=[-g*(F(x-5)-F(x-14)) for x in z],gap=g,potential_drop=-9*g,atol=1e-12,rtol=0)))
+PY
+```
+
+```jsonl
+{"oracle": "Jackson ch. 1, uniform planar slabs", "python": "3.12.16"}
+{"style": "lj", "ke": 1.0, "z": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5], "rho": [0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "field": [0.0, 0.0, 0.0, 0.0, 0.0, 0.06283185307179587, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.12566370614359174, 0.06283185307179587, 0.0, 0.0, 0.0, 0.0, 0.0], "psi": [-0.0, -0.0, -0.0, -0.0, -0.0, -0.015707963267948967, -0.12566370614359174, -0.25132741228718347, -0.3769911184307752, -0.5026548245743669, -0.6283185307179586, -0.7539822368615504, -0.8796459430051422, -1.0053096491487339, -1.1152653920243767, -1.1309733552923256, -1.1309733552923256, -1.1309733552923256, -1.1309733552923256, -1.1309733552923256], "gap": 0.12566370614359174, "potential_drop": -1.1309733552923256, "atol": 1e-12, "rtol": 0}
+{"style": "metal_archived", "ke": 14.399645, "z": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5], "rho": [0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "field": [0.0, 0.0, 0.0, 0.0, 0.0, 0.90475637892602, 1.80951275785204, 1.80951275785204, 1.80951275785204, 1.80951275785204, 1.80951275785204, 1.80951275785204, 1.80951275785204, 1.80951275785204, 0.90475637892602, 0.0, 0.0, 0.0, 0.0, 0.0], "psi": [-0.0, -0.0, -0.0, -0.0, -0.0, -0.226189094731505, -1.80951275785204, -3.61902551570408, -5.42853827355612, -7.23805103140816, -9.0475637892602, -10.85707654711224, -12.66658930496428, -14.47610206281632, -16.059425725936855, -16.28561482066836, -16.28561482066836, -16.28561482066836, -16.28561482066836, -16.28561482066836], "gap": 1.80951275785204, "potential_drop": -16.28561482066836, "atol": 1e-12, "rtol": 0}
+{"style": "metal_SI", "ke": 14.399645478487878, "z": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5], "rho": [0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "field": [0.0, 0.0, 0.0, 0.0, 0.0, 0.9047564089903, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 0.9047564089903, 0.0, 0.0, 0.0, 0.0, 0.0], "psi": [-0.0, -0.0, -0.0, -0.0, -0.0, -0.226189102247575, -1.8095128179806, -3.6190256359612, -5.428538453941799, -7.2380512719224, -9.047564089903, -10.857076907883599, -12.666589725864199, -14.4761025438448, -16.059426259577826, -16.2856153618254, -16.2856153618254, -16.2856153618254, -16.2856153618254, -16.2856153618254], "gap": 1.8095128179806, "potential_drop": -16.2856153618254, "atol": 1e-12, "rtol": 0}
+```
+
 ### Tolerances
 
 | Check | Tol | Rationale |
 | --- | ---: | --- |
 | \(E_{\mathrm{gap}}\), \(\Psi\) drop, \(\rho\) bins | \(1\times 10^{-12}\) absolute | Exact double arithmetic of discrete scheme |
-| Continuum \(E\) identity | \(1\times 10^{-12}\) | Algebraic identity with `units::coulomb` |
+| Continuum \(E\) identity | \(1\times 10^{-14}\) absolute | Gap field with the corresponding unit constant |
 
 ### Perf
 
@@ -428,4 +463,31 @@ ion stride step Q capacitance C0 C1 C2
 1 2 6 -0.09460361193082348 0.09460361193082348 0.0007775857521389114 -9.335181292803125e-08 -0.001166191924582511
 1 2 7 -0.07822338467625141 0.07822338467625141 0.0007775857521389114 -9.335181292803125e-08 -0.001166191924582511
 1 2 8 -0.06196077506458927 0.06196077506458927 0.0007292330754648425 -4.101826932816534e-08 -0.0010937675766586076
+```
+
+## Fixed-charge electrode totals through Python MD
+
+The independent closed form is \(Q_e = \sum_{i:\,t_i=T_e} q_i\) in elementary
+charges over owned atoms. For each distinct requested type the pin filters
+the input anew and uses Python `math.fsum`. The observer visits each atom
+once and stops at the first matching type. Both take at most \(O(NE)\) work
+for \(N\) atoms and \(E\) electrodes. Type 11 is electrolyte and type 13 is
+absent. The fourth record changes charges on the third record's Frame.
+Compare every total and each entry of the zero-padded first three totals
+with absolute tolerance \(10^{-12}\) e and zero relative tolerance.
+
+Run from the repository root with the package installed.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 regressions/md/electrode-observables/pin_electrode_charge.py |
+    python3 -B regressions/md/electrode-observables/check_electrode_charge.py
+```
+
+The pin printed these records.
+
+```jsonl
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [7], "totals": [0.19999999999999998], "prefix": [0.19999999999999998, 0.0, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [2, 7], "totals": [-0.5, 0.19999999999999998], "prefix": [-0.5, 0.19999999999999998, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
 ```

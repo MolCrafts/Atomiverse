@@ -66,7 +66,7 @@ void FockStage::build(const cpu::BuildContext& ctx) {
     // via HamiltonianBuilder's config-free entry.
     hamiltonian_.prepare(integrals_, is_hf_, grid_level_, n_radial_, n_angular_,
                          fixed_grid_, ri_, aux_basis_, coulomb_, cfmm_order_,
-                         cfmm_threshold_, max_memory_mb_, mpi_);
+                         cfmm_threshold_, max_memory_mb_, mpi_, restricted_);
 }
 
 void FockStage::launch(const cpu::LaunchContext& ctx) {
