@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 #include <typeinfo>
+#include <vector>
 
 #include "../../core/bias/geometry.h"
 #include "atomiverse/cpu/bias/angle_cv.h"
@@ -121,10 +122,47 @@ struct Tuple {
     }
 };
 
+// A halo rebuild can advance row_revision without changing any owned
+// tags. Compare the whole sequence once per revision across all tuple
+// sizes. Only tuples resolved at the matching predecessor can skip the
+// uniqueness scan. Revisions are process-unique, even across Frames.
+struct OwnedTagSnapshot {
+    std::vector<TagInt> tags;
+    std::uint64_t current = 0;
+    std::uint64_t identical_predecessor = 0;
+
+    bool unchanged(const Frame& frame, std::uint64_t previous) {
+        if (previous && current == frame.row_revision())
+            return previous == identical_predecessor;
+
+        const auto n = static_cast<std::size_t>(frame.nlocal());
+        // Allocate only at CV build. A larger Frame or a different
+        // execution thread can always use the ordinary resolution path.
+        if (previous && n > tags.capacity())
+            return false;
+        const auto* ids = frame.span(kAtom_tag).data();
+        if (previous && n == tags.size()
+            && std::equal(tags.begin(), tags.end(), ids)) {
+            identical_predecessor = current;
+        } else {
+            tags.assign(ids, ids + n);
+            identical_predecessor = 0;
+        }
+        current = frame.row_revision();
+        return previous && previous == identical_predecessor;
+    }
+};
+
+inline thread_local OwnedTagSnapshot owned_tags;
+
 template <int N>
 void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
              std::uint64_t& revision) {
-    const auto ids = frame.span(kAtom_tag);
+    if (owned_tags.unchanged(frame, revision)) {
+        revision = frame.row_revision();
+        return;
+    }
+    const auto* ids = frame.span(kAtom_tag).data();
     const int n = frame.nlocal();
     // Frame indices may be partial, stale or include ghosts. Even a valid
     // hit needs a uniqueness check: rebuild_tag_index uses emplace.
