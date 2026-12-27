@@ -77,6 +77,11 @@ thermo_modify norm no""")
             for key in ("x", "v")
         ]
     )
+    forces = np.column_stack([out[key] for key in ("fx", "fy", "fz")])
+    forces = forces[np.argsort(out["tag"])]
+    reference_f = np.ctypeslib.as_array(ref.gather_atoms("f", 1, 3)).reshape(-1, 3)
+    energy = frame.meta["energy"]
+    reference_e = ref.get_thermo("pe")
     delta = actual - expected
     delta[:, :2] -= LENGTH * np.rint(delta[:, :2] / LENGTH)
     assert ref.get_natoms() == COUNT and ref.get_thermo("step") == STEPS
@@ -92,6 +97,9 @@ thermo_modify norm no""")
                 cpu_s=middle - start,
                 oracle_s=end - middle,
                 normal_sign_changes=flips,
+                energy=energy,
+                reference_energy=reference_e,
+                max_abs_force=np.max(np.abs(forces - reference_f), axis=0).tolist(),
                 max_abs_x_v=np.max(np.abs(delta), axis=0).tolist(),
             )
         ),
@@ -99,6 +107,8 @@ thermo_modify norm no""")
     )
     ref.close()
     assert np.all(np.abs(delta) <= 1e-8 * np.abs(expected))
+    np.testing.assert_allclose(forces, reference_f, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(energy, reference_e, rtol=1e-8, atol=0)
     return middle - start, end - middle
 
 

@@ -378,8 +378,12 @@ Headers: `pair_lj_cut_tip4p_cut.h`, `evaluate.h`, `neighbor_list.h`.
 Add one `FixWallReflect(axis, side, wall_pos)` per face with
 `MD.set_observer`. Choose 0, 1 or 2 for x, y or z. A low face (−1) keeps
 particles above the plane and a high face (+1) keeps them below it.
-Give the plane coordinate in the run's length units and omit the Frame box.
-A defined cell is periodic in all directions and is rejected.
+Give the plane coordinate in the run's length units. Omit the box for free
+flight, or use a zero-origin orthorhombic box for a slab. In local MD,
+register at least one face on each nonperiodic axis and none on periodic
+axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
+before the first run below keeps y and z periodic. The x wall stays at 1.
+The Frame retains these boundary flags across runs.
 
 This particle lands exactly on the upper x face at the first step. Its
 velocity reverses only on the second step, when it crosses. MD needs a

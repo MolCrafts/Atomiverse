@@ -34,10 +34,16 @@ and triple impacts, stationary and tangential motion, exact contact followed
 by a crossing and repeated rebounds. The split trajectory at steps 0, 1,
 2, 9 and 17 must end exactly at the uninterrupted result. Omitting xlo
 must fail exactly tag 1's x and vx checks at step 1. Each periodic axis
-is rejected in LAMMPS and a defined Frame cell rejects each corresponding face.
+is rejected in LAMMPS and MD rejects a face on a periodic Frame axis.
 
 With both packages installed, run
 `OMP_NUM_THREADS=1 python benchmarks/compare/wall-reflect/compare.py`.
-The force-free gas has 37³ tagged particles at unit number density.
-After 32 warmup steps, five alternating intervals of 512 steps check
-all six components exactly and require velocity reversals on every axis.
+The slab contains 36³ tagged particles at LJ density 0.8. Both programs
+use unit masses, shifted lj/cut with unit parameters, cutoff 2.5, skin
+0.3, timestep 0.004 and NVE integration. The x and y axes are periodic.
+Numeric faces at zero and the box length reflect particles along z.
+Only periodic directions generate halo images. Five pairs of runs each
+start from the same seeded state and warm up with a zero-step evaluation.
+After 100 steps compare positions (modulo lateral translations), velocities,
+forces and potential energy by the same relative bound of 1e-8. Check
+particle count, confinement and changes of normal velocity sign.
