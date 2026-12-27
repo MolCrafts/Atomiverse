@@ -2809,7 +2809,8 @@ For a neutral closed-shell Γ calculation, pass a `pw.D2` to
 `dispersion` leaves the electronic calculation uncorrected. This standalone
 method requires an orthorhombic cell. Rebuild when the species change.
 The scaled pair coefficient and radius sum must fit in double precision.
-A nonfinite D2 energy, force or virial raises an error.
+GPW raises an error before publishing a D2 energy, force or virial that
+overflows in electronic Frame units (eV for energy and virial, eV/Å for force).
 
 ```python
 import molpy

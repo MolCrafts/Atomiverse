@@ -29,20 +29,19 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model) {
         for (int right = 0; right < count; ++right) {
             const auto& a = elements[left];
             const auto& b = elements[right];
-            // Avoid forming C6_i*C6_j. Apply the exponent only after
-            // scaling and conversion so only the final coefficient can
-            // overflow or round to zero.
-            const double mean =
-                a.c6_ry_bohr6 == b.c6_ry_bohr6
-                    ? a.c6_ry_bohr6
-                    : std::sqrt(a.c6_ry_bohr6) * std::sqrt(b.c6_ry_bohr6);
-            int exponent;
-            const double fraction = std::frexp(mean, &exponent);
+            // Keep the geometric mean normalized until scaling, even
+            // when both C6 inputs are subnormal. Split off an even
+            // power of two before taking the square root.
+            int ea, eb;
+            const double fa = std::frexp(a.c6_ry_bohr6, &ea);
+            const double fb = std::frexp(b.c6_ry_bohr6, &eb);
+            const int sum = ea + eb;
+            const double fraction = std::sqrt(std::ldexp(fa * fb, sum % 2));
             const double c6 =
                 std::ldexp(scale * fraction * qe_units::rydberg_to_hartree,
-                           scale_exponent + exponent);
+                           scale_exponent + sum / 2);
             const double radius = a.radius_bohr + b.radius_bohr;
-            if (!std::isfinite(c6) || (c6 == 0 && scale && mean)
+            if (!std::isfinite(c6) || (c6 == 0 && scale && fraction)
                 || !std::isfinite(radius))
                 throw std::invalid_argument(
                     "D2: unrepresentable pair coefficient or radius");

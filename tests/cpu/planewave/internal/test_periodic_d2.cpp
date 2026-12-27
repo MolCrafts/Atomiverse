@@ -59,6 +59,15 @@ TEST(D2Species, ConstructorMixesScaledParametersInHartree) {
     EXPECT_DOUBLE_EQ(oh.radius, ho.radius);
 }
 
+TEST(D2Species, ConstructorPreservesSubnormalHeteronuclearRatio) {
+    // 2^1023 times the smallest subnormal gives 2^-51 Ry for H.
+    const double c = 0x1p-1074;
+    const D2Species tables(skew_water(),
+                           {0x1p1023, 2, {{1, {c, .5}}, {8, {2 * c, .5}}}});
+    EXPECT_DOUBLE_EQ(tables.pairs[1].c6, std::sqrt(2.) * 0x1p-52);
+    EXPECT_EQ(tables.pairs[2].c6, tables.pairs[1].c6);
+}
+
 TEST(D2Species, ConstructorRejectsUnrepresentableScaledCoefficient) {
     for (double value : {1e200, 1e-200})
         EXPECT_THROW(D2Species(skew_water(), {value, 20, {{1, {value, 2}}}}),

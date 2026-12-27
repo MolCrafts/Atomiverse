@@ -60,3 +60,14 @@ TEST(PeriodicD2, PeriodicD2IncludesTranslatedCutoffPairsOnlyThroughBoundary) {
 TEST(PeriodicD2, PeriodicD2GpwRejectsNonfinitePair) {
     atv_test::check_d2_overflow(periodic_d2);
 }
+
+TEST(PeriodicD2, ValidateD2RejectsOverflowInElectronicFrameUnits) {
+    cpu::pw::internal::DispersionTerm term{};
+    term.forces_ha_bohr.resize(1);
+    for (double* component :
+         {&term.energy_ha, &term.virial_ha[5], &term.forces_ha_bohr[0][2]}) {
+        *component = -1e307;
+        EXPECT_THROW(cpu::gpw::internal::validate_d2(term), std::runtime_error);
+        *component = 0;
+    }
+}

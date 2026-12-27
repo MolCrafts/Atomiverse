@@ -85,13 +85,20 @@ D2Images::D2Images(const Frame& frame, double cutoff)
 }
 
 void validate_d2(const pw::internal::DispersionTerm& term) {
-    const auto finite = [](double x) { return std::isfinite(x); };
-    const auto all_finite = [&](const auto& row) {
-        return std::all_of(row.begin(), row.end(), finite);
+    // Finite atomic units can still overflow the electronic Frame.
+    const auto finite_ev = [](double x) {
+        return std::isfinite(x * units::kHartreeInEv);
     };
-    if (!finite(term.energy_ha) || !all_finite(term.virial_ha)
+    const auto finite_force = [](const auto& row) {
+        return std::all_of(row.begin(), row.end(), [](double x) {
+            return std::isfinite(
+                AccReal(x * units::kHartreePerBohrInEvPerAngstrom));
+        });
+    };
+    if (!finite_ev(term.energy_ha)
+        || !std::all_of(term.virial_ha.begin(), term.virial_ha.end(), finite_ev)
         || !std::all_of(term.forces_ha_bohr.begin(), term.forces_ha_bohr.end(),
-                        all_finite))
+                        finite_force))
         throw std::runtime_error("GPW D2: nonfinite energy, force or virial");
 }
 

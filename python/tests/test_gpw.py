@@ -200,6 +200,22 @@ def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
 @pytest.mark.parametrize(
     "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
 )
+def test_run_d2_rejects_frame_overflow(h, method_type):
+    from atomiverse.pw import D2
+
+    frame = hydrogen()
+    frame["atoms"]["x"][1] = 3.4
+    model = D2(scale=1, cutoff_bohr=3, elements={1: (1.6e308, 0.2)})
+    method = method_type([h], 80, "PBEsol", dispersion=model)
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="GPW D2"):
+        method.run(frame)
+    assert frame.meta["energy"] == 42.0
+
+
+@pytest.mark.parametrize(
+    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
+)
 def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     """CP2K 2026.2, regressions/gpw/d2 on and off, in atomic units."""
     from atomiverse.pw import D2
