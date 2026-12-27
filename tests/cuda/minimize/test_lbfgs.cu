@@ -351,3 +351,61 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin) {
         opt.destroy({dev.context, f});
     }
 }
+
+TEST(LBFGS, LaunchLimitsRoundoffHoldToTwoUnmovedMeasurements) {
+    namespace control = ATV::cuda::minimizer::internal;
+    struct Case {
+        int completed;
+        double displacement, force, energy;
+        bool hold;
+    };
+    for (const auto c :
+         {Case{0, 0, 1e-14, -1, true}, Case{1, 0, 1e-14, -1, true},
+          Case{1, 0.1, 1e-14, -1, false}, Case{2, 0, 1e-14, -1, false},
+          Case{0, 0, 1e-14, 0, false}, Case{0, 0, 1e-13, -1, false},
+          Case{0, 0, 2e-5, -1, false}, Case{0, 0, 1e-14, NAN, false}}) {
+        SCOPED_TRACE(c.completed);
+        auto host = edge_atom(9.95);
+        EdgeDevice dev(host);
+        dev.set_energy(c.energy);
+        auto& f = dev.frame;
+        cuda::fixed_t force{};
+        ASSERT_TRUE(cuda::encode_force(c.force, force));
+        ATV_CUDA_CHECK(cudaMemcpy(f.atoms.fx, &force, sizeof(force),
+                                  cudaMemcpyHostToDevice));
+        control::State state{};
+        state.completed = c.completed;
+        state.metrics.max_displacement = c.displacement;
+        control::Batch batch;
+        ATV_CUDA_CHECK(cudaMalloc(&batch.device, sizeof(state)));
+        ATV_CUDA_CHECK(cudaMemcpy(batch.device, &state, sizeof(state),
+                                  cudaMemcpyHostToDevice));
+        dev.context.opt.batch = &batch;
+        dev.context.opt.enabled = &batch.device->enabled;
+        cuda::minimizer::LBFGS opt(5, 1, 1);
+        opt.line_search();
+        opt.build({dev.context, f});
+        opt.launch(dev.at(minimizer::Phase::search_direction));
+        // Any active trial faults, exposing an accidental replay even if
+        // the trial coordinates round back to the origin.
+        dev.context.opt.reeval_forces = [&] {
+            simulate_trial<<<1, 1>>>(dev.context.opt.enabled, f.scalars,
+                                     f.atoms.fx, f.force_fault,
+                                     TrialCase::Fault, 0);
+        };
+        opt.launch(dev.at(minimizer::Phase::line_search));
+        ATV_CUDA_CHECK(cudaMemcpy(&state, batch.device, sizeof(state),
+                                  cudaMemcpyDeviceToHost));
+        // Reduced precision can encode a sub-tick input as exactly zero.
+        const bool held =
+            c.hold
+            || (std::isfinite(c.energy) && cuda::decode_force(force) == 0);
+        EXPECT_EQ(state.failure == 0, held);
+        EXPECT_EQ(state.enabled, int(held));
+        ImageInt image{};
+        ATV_CUDA_CHECK(cudaMemcpy(&image, f.atoms.image, sizeof(image),
+                                  cudaMemcpyDeviceToHost));
+        EXPECT_EQ(image, 127);
+        opt.destroy({dev.context, f});
+    }
+}

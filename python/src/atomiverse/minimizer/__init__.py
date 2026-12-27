@@ -239,6 +239,7 @@ class Minimize:
             if not isinstance(
                 component,
                 (
+                    _cpp.LBFGS,
                     _cpp.CG,
                     _cpp.FIRE,
                     _cpp._CudaSteepestDescent,
@@ -246,7 +247,7 @@ class Minimize:
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -280,7 +281,7 @@ class Minimize:
           frame.
         """
         if (
-            type(component) is not _cpp.BondHarmonic
+            type(component) not in (_cpp.BondHarmonic, _cpp.PairLJCut)
             and getattr(component, "device", "cpu") != self.device
         ):
             raise ValueError("Evaluator and driver must use the same device")
@@ -293,8 +294,6 @@ class Minimize:
 
     def set_neighbor(self, component: object) -> Minimize:
         """Install the neighbor list (``Driver::set_neighbor``)."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python set_neighbor is not implemented for this molecular slice")
         if type(component) is not _cpp.NeighborList:
             raise TypeError(
                 f"set_neighbor expects NeighborList, got {type(component).__name__}"
