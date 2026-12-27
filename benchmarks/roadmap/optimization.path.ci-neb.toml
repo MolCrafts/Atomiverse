@@ -3,5 +3,5 @@ label = "CI-NEB"
 scope = "Python NEB with tagged harmonic or Class2 bonds, Cartesian interpolation and band L-BFGS."
 rows = []
 cpu = "implemented"
-cuda = "partial"
-reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+cuda = "implemented"
+reason = "OpenMM bonds, analytic climbing barrier and FP64 trajectory parity in regressions/path/chain-of-states."

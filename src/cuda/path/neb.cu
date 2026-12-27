@@ -110,6 +110,10 @@ __global__ void weights(ReplicaBand band, Work w, const long long* step,
         return;
     double e = w.energy[j];
     band.frames[j].scalars->energy = e;
+    // Frozen endpoints still publish their physical virial.
+    for (double component : w.images[j].stress)
+        if (!isfinite(component))
+            atomicExch(&w.state->error, 2);
     if (!isfinite(e))
         atomicExch(&w.state->error, 2);
     if (!j)

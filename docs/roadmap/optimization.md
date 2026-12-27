@@ -38,7 +38,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Replica storage and expansion | ✓ | ✓ | Linear and identity bands preserve global tags, stop collectively and collapse to one image. CUDA replay supports harmonic bonds and graph-capturable band operations only. Analytic case in `regressions/path/replica-storage/` |
-| CI-NEB | ✓ | ◐ | [evidence](../../regressions/path/chain-of-states) |
+| CI-NEB | ✓ | ✓ | [evidence](../../regressions/path/chain-of-states) |
 | Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in `regressions/path/saddle-search`. |
 | Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
 | Fixed-image simplified string | ✓ | ○ | [evidence](../../regressions/path/chain-of-states) |
