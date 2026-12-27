@@ -8,7 +8,7 @@ convenience names keep the LAMMPS compound spelling
 
 Parameters use the run's LAMMPS units (kcal/mol under ``real``, eV under
 ``metal``, and Å for length in both). The ACE coefficient ``gamma`` of
-``GbObc2`` always uses kJ/mol/nm².
+``GbObc1`` and ``GbObc2`` always uses kJ/mol/nm².
 """
 
 from atomiverse._binding import _cpp, require_domain
@@ -17,6 +17,7 @@ require_domain(__name__, "potentials")
 
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
+GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
 
-__all__ = ["GbObc2", "angle", "bond", "dihedral", "improper", "pair"]
+__all__ = ["GbObc1", "GbObc2", "angle", "bond", "dihedral", "improper", "pair"]

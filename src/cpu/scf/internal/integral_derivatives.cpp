@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "nuclear_recurrence.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -185,14 +186,46 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3],
     }
 }
 
-namespace {
-
-/// Evaluate both Gaussian derivatives with one product center and prefactor.
-void nuclear_center_derivatives(const int a_ang[3], const int b_ang[3],
-                                double alpha_a, const double A[3],
-                                double alpha_b, const double B[3],
-                                const double C[3], double dV_dA[3],
-                                double dV_dB[3]) {
+/// @brief Derivative of nuclear attraction w.r.t. nuclear position C.
+///
+/// The nucleus C appears in the Coulomb potential |r-C|^{-1}.
+/// d/dC_d V(a,b;C) is computed by finite difference of the McMurchie-Davidson
+/// R integrals w.r.t. C. Equivalently:
+///   d/dC_d V = -d/dP_d V (for the P-C dependence only, keeping K_AB constant)
+///
+/// For the McMurchie-Davidson scheme:
+///   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}(P-C)
+///
+/// d/dC_d only affects R^0_{tuv} via its PC dependence:
+///   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d = -(R^0_{t+delta_dx, u+delta_dy, v+delta_dz})
+///     at next order = -R^0 with shifted index
+///
+/// Actually, the simplest correct approach: dV/dC_d = -dV/dP_d (for R dependence).
+/// But dV/dP_d acts on both E and R. For the nuclear derivative w.r.t. C:
+///   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * dR^0_{tuv}/dPC_d
+/// where dR^0_{tuv}/dPC_d = R^0_{t+delta_dx, u+delta_dy, v+delta_dz} (at the bumped index).
+///
+/// More precisely: R^0_{tuv} depends on PC, and the derivative is:
+///   dR^0_{0,0,0}/dPC_d = R^1_{1_d, 0, 0} (via the downward recurrence)
+///   But since we build R^0 from R^m, a cleaner way is:
+///     dR^0_{tuv}/dC_d = -R^0_{t+delta_d(x), u+delta_d(y), v+delta_d(z)}  -- NO, this is wrong.
+///
+/// The correct way: from dV_pq^C/dC_d, the result is:
+///   dV/dC_d = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * R^0_{t+delta_dx, u+delta_dy, v+delta_dz}
+/// where delta_dx = (d==0), etc. This comes from differentiating the Hermite Coulomb integral
+/// R^0_{tuv}(T) w.r.t. C_d.
+///
+/// Actually, the simplest and most correct formula uses translational invariance:
+/// For a two-center integral V^C_ab summed over C:
+///   d(total V)/dC_d = (contribution from C as a Gaussian center if C hosts a shell)
+///                   + (contribution from C as a nuclear charge center)
+///
+/// The nuclear contribution dV_pq^C/dC_d has already been derived. We compute it
+/// via a direct formula using Boys functions.
+void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
+                                    double alpha_a, const double A[3],
+                                    double alpha_b, const double B[3],
+                                    const double C[3], double dV_dC[3]) {
     const double gamma = alpha_a + alpha_b;
     const double mu = alpha_a * alpha_b / gamma;
     const double R2_AB = (A[0] - B[0]) * (A[0] - B[0])
@@ -208,7 +241,37 @@ void nuclear_center_derivatives(const int a_ang[3], const int b_ang[3],
         PC[dd] = P[dd] - C[dd];
     }
 
+    // The derivative dV/dC_d of the McMurchie-Davidson nuclear integral
+    // w.r.t. nuclear position C is obtained by differentiating R^0_{tuv}:
+    //   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d
+    // where dR^0_{tuv}/dPC_d involves the next-order R integrals.
+    //
+    // For the complete integral:
+    //   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}
+    //
+    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
+    //   where d_x = (d==0), d_y = (d==1), d_z = (d==2).
+    //
+    // This requires R^0 built to one higher order in direction d.
+    // We implement this by evaluating V with a bumped angular momentum
+    // on a fictitious direction, using the identity:
+    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
+    //
+    // This equals: -V_prim(a_ang, b_ang + delta_d) evaluated with
+    //   modified E coefficients for the b side... Actually this is not quite right.
+    //
+    // Simpler: just use the translational invariance of the total integral.
+    // For a given nucleus C:
+    //   d/dA_d V_C + d/dB_d V_C + d/dC_d V_C = 0  (translational invariance)
+    // so:
+    //   d/dC_d V_C = -(d/dA_d V_C + d/dB_d V_C)
+    //
+    // d/dA_d V_C uses angular momentum raising on center A.
+    // d/dB_d V_C uses angular momentum raising on center B.
+    // This is the cleanest approach.
+
     // Compute d/dA_d V_C (raising on center A)
+    double dV_dA[3];
     for (int d = 0; d < 3; ++d) {
         int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
         a_plus[d] += 1;
@@ -226,6 +289,7 @@ void nuclear_center_derivatives(const int a_ang[3], const int b_ang[3],
     }
 
     // Compute d/dB_d V_C (raising on center B)
+    double dV_dB[3];
     for (int d = 0; d < 3; ++d) {
         int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
         b_plus[d] += 1;
@@ -241,34 +305,7 @@ void nuclear_center_derivatives(const int a_ang[3], const int b_ang[3],
         }
         dV_dB[d] = result;
     }
-}
 
-/// @brief Add `coeff` times the nuclear derivatives of one ⟨a|1/r_C|b⟩ term.
-void accumulate_nuclear_term(const int a_ang[3], const int b_ang[3],
-                             double coeff, double aa, const double* A,
-                             double ab, const double* B, const double* C,
-                             double dA[3], double dB[3], double dC[3]) {
-    if (coeff == 0.0)
-        return;
-    double da[3], db[3];
-    nuclear_center_derivatives(a_ang, b_ang, aa, A, ab, B, C, da, db);
-    // Translating both Gaussians and the nucleus leaves the integral unchanged.
-    for (int k = 0; k < 3; ++k) {
-        dA[k] += coeff * da[k];
-        dB[k] += coeff * db[k];
-        dC[k] -= coeff * (da[k] + db[k]);
-    }
-}
-
-} // namespace
-
-void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
-                                    double alpha_a, const double A[3],
-                                    double alpha_b, const double B[3],
-                                    const double C[3], double dV_dC[3]) {
-    double dV_dA[3], dV_dB[3];
-    nuclear_center_derivatives(a_ang, b_ang, alpha_a, A, alpha_b, B, C, dV_dA,
-                               dV_dB);
     // Translational invariance: dV/dC = -(dV/dA + dV/dB)
     for (int d = 0; d < 3; ++d) {
         dV_dC[d] = -(dV_dA[d] + dV_dB[d]);
@@ -340,6 +377,58 @@ deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
 }
 
 // ── Main entry point ─────────────────────────────────────────────────
+
+namespace {
+// Nuclear derivatives of V or pVp, without -Z. Each spatial derivative
+// changes sign for a displacement of its Gaussian centre.
+template <bool Pvp>
+void attraction_deriv(const int i[3], const int j[3], double a, const double* A,
+                      double b, const double* B, const double* C, double da[3],
+                      double db[3], double dc[3]) {
+    using namespace internal::nuclear;
+    const double z = a + b;
+    double p[3], rr = 0;
+    int la = 0, lb = 0;
+    for (int t = 0; t < 3; ++t) {
+        p[t] = (a * A[t] + b * B[t]) / z;
+        rr += (A[t] - B[t]) * (A[t] - B[t]);
+        la += i[t];
+        lb += j[t];
+        da[t] = db[t] = 0;
+    }
+    const double factor = 2 * units::pi / z * std::exp(-a * b / z * rr);
+    integrate(lb + (Pvp ? 2 : 1), la + lb + (Pvp ? 3 : 1), z, p, A, B, C,
+              factor, [&](const Recurrence& root) {
+                  const auto v = root.moments(i, j);
+                  double mixed[3];
+                  if constexpr (Pvp)
+                      for (int t = 0; t < 3; ++t)
+                          mixed[t] = didj(root.g[t], i[t], j[t], a, b);
+                  for (int t = 0; t < 3; ++t) {
+                      const int y = (t + 1) % 3, w = (t + 2) % 3;
+                      const auto& h = root.g[t];
+                      const double va = di(h, i[t], j[t], a),
+                                   vb = dj(h, i[t], j[t], b);
+                      const double other = v[y] * v[w];
+                      if constexpr (Pvp) {
+                          // Differentiate the matching dot-product leg twice on one
+                          // centre, and the two transverse legs once on that centre.
+                          const double transverse =
+                              mixed[y] * v[w] + v[y] * mixed[w];
+                          da[t] -= dj_lapi(h, i[t], j[t], a, b) * other
+                                   + va * transverse;
+                          db[t] -= di_lapj(h, i[t], j[t], a, b) * other
+                                   + vb * transverse;
+                      } else {
+                          da[t] -= va * other;
+                          db[t] -= vb * other;
+                      }
+                  }
+              });
+    for (int t = 0; t < 3; ++t)
+        dc[t] = -(da[t] + db[t]);
+}
+} // namespace
 
 IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     const int natm = static_cast<int>(ipack.atoms.size());
@@ -426,19 +515,23 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
             // Nuclear attraction derivatives: contributions from each nucleus
             for (int c = 0; c < natm; ++c) {
-                double dV_center_i[3] = {0, 0, 0};
-                double dV_center_j[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
+                double dV_center_i[3] = {}, dV_center_j[3] = {},
+                       dV_nuc_c[3] = {};
                 for (int p = 0; p < shells[i].n_prim; ++p) {
                     for (int q = 0; q < shells[j].n_prim; ++q) {
-                        const double coeff = shells[i].coeff[p]
+                        double da[3], db[3], dc[3];
+                        attraction_deriv<false>(
+                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
+                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
+                            da, db, dc);
+                        const double scale = shells[i].coeff[p]
                                              * shells[j].coeff[q]
                                              * (-atoms[c].Z);
-                        accumulate_nuclear_term(
-                            a_ang, b_ang, coeff, shells[i].alpha[p],
-                            shells[i].center, shells[j].alpha[q],
-                            shells[j].center, atoms[c].pos, dV_center_i,
-                            dV_center_j, dV_nuc_c);
+                        for (int d = 0; d < 3; ++d) {
+                            dV_center_i[d] += scale * da[d];
+                            dV_center_j[d] += scale * db[d];
+                            dV_nuc_c[d] += scale * dc[d];
+                        }
                     }
                 }
 
@@ -493,52 +586,6 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     }
 }
 
-namespace {
-
-/// @brief Nuclear derivatives of Σ_d ⟨∂_d g_a | 1/r_C | ∂_d g_b⟩ (no −Z).
-///
-/// Same four-term Gaussian-derivative expansion as `pvp_prim_dir` in
-/// one_electron.cpp. Each term is a bare nuclear attraction of raised or
-/// lowered angular momentum, differentiated with the same center / nucleus
-/// kernels the non-relativistic dV path uses.
-void pvp_prim_deriv(const int a_ang[3], const int b_ang[3], double aa,
-                    const double* A, double ab, const double* B,
-                    const double* C, double dA[3], double dB[3], double dC[3]) {
-    for (int k = 0; k < 3; ++k)
-        dA[k] = dB[k] = dC[k] = 0.0;
-    for (int d = 0; d < 3; ++d) {
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-        a_plus[d] += 1;
-        b_plus[d] += 1;
-        accumulate_nuclear_term(a_plus, b_plus, 4.0 * aa * ab, aa, A, ab, B, C,
-                                dA, dB, dC);
-        if (b_ang[d] > 0) {
-            int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-            b_minus[d] -= 1;
-            accumulate_nuclear_term(a_plus, b_minus,
-                                    -2.0 * aa * static_cast<double>(b_ang[d]),
-                                    aa, A, ab, B, C, dA, dB, dC);
-        }
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            accumulate_nuclear_term(a_minus, b_plus,
-                                    -static_cast<double>(a_ang[d]) * 2.0 * ab,
-                                    aa, A, ab, B, C, dA, dB, dC);
-            if (b_ang[d] > 0) {
-                int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                b_minus[d] -= 1;
-                accumulate_nuclear_term(
-                    a_minus, b_minus, static_cast<double>(a_ang[d] * b_ang[d]),
-                    aa, A, ab, B, C, dA, dB, dC);
-            }
-        }
-    }
-}
-
-} // namespace
-
 xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     const int natm = static_cast<int>(ipack.atoms.size());
     const int n_cart = ipack.n_ao_cart();
@@ -554,6 +601,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     const std::vector<int> shell_to_atom =
         shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
 
+    // Each triangular row owns both (i,j) and (j,i) for all three centers.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
     for (int i = 0; i < n_cart; ++i) {
         const int atom_i = shell_to_atom[static_cast<std::size_t>(i)];
         int a_ang[3];
@@ -573,10 +624,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
                         if (atoms[static_cast<std::size_t>(c)].Z == 0)
                             continue;
                         double dA[3], dB[3], dC[3];
-                        pvp_prim_deriv(a_ang, b_ang, shi.alpha[p], shi.center,
-                                       shj.alpha[q], shj.center,
-                                       atoms[static_cast<std::size_t>(c)].pos,
-                                       dA, dB, dC);
+                        attraction_deriv<true>(
+                            a_ang, b_ang, shi.alpha[p], shi.center,
+                            shj.alpha[q], shj.center,
+                            atoms[static_cast<std::size_t>(c)].pos, dA, dB, dC);
                         const double mz = -static_cast<double>(
                             atoms[static_cast<std::size_t>(c)].Z);
                         for (int k = 0; k < 3; ++k) {
@@ -609,15 +660,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                       const SlaterDeterminant& det,
                                       MeanFieldType method, SpinType spin,
                                       xc::XCType xc_type) {
-    const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
-    // GHF (generalized): the spin-off-diagonal blocks P^{αβ}, P^{βα} are
-    // generally non-symmetric, so the UHF 8-fold density symmetrization
-    // ½[P_ik P_jl + P_jk P_il] does NOT recover Tr[K[D]E] = Σ (ij|kl) D_jk
-    // E_li. Contract the unsymmetrized form over the full ordered AO
-    // quartet sum (no mult). GHF already requires the stored dense ERI for
-    // the energy, so the N⁴ native derivative path is the matching force
-    // engine (H3/STO-3G is O(1); larger GHF jobs are rare).
     if (spin == SpinType::Generalized) {
         if (method != MeanFieldType::HF)
             throw std::runtime_error(
@@ -646,22 +689,13 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             Pc = to_cart(std::move(Pc));
         }
 
-        const ShellBlockPairList bpl{integrals, /*thr=*/1e-10};
-        const int n_blocks = static_cast<int>(bpl.blocks.size());
-        std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-        for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
-            const auto& Bl = bpl.blocks[b];
-            for (int a = 0; a < natm; ++a) {
-                const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
-                const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
-                const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-                if (dx * dx + dy * dy + dz * dz < 1e-20) {
-                    block_to_atom[b] = a;
-                    break;
-                }
-            }
-        }
-
+        // Include all four exchange blocks when scaling the pair cutoff.
+        double peak = 1.0;
+        for (const auto* density : {&Pc, &Paa, &Pab, &Pba, &Pbb})
+            for (double value : *density)
+                peak = std::max(peak, std::abs(value));
+        const ShellBlockPairList bpl{integrals, 1e-15 / (peak * peak)};
+        const int n_pairs = static_cast<int>(bpl.pairs.size());
         const int nT =
 #ifdef _OPENMP
             omp_get_max_threads();
@@ -672,83 +706,88 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             nT, xt::zeros<double>({static_cast<std::size_t>(natm),
                                    static_cast<std::size_t>(3)}));
 
-        // Full ordered block quartets — no 8-fold mult. Factor for d(ij|kl):
-        //   ½ Pc_ij Pc_kl − ½ Σ_{σσ'} P^{σσ'}_jk P^{σ'σ}_li
-        const long long n_quartets =
-            1LL * n_blocks * n_blocks * n_blocks * n_blocks;
+        // P(y,x) = P(x,y)^T in spin space. Averaging the ordered
+        // exchange trace over the eight ERI permutations therefore gives
+        // two Frobenius products with equal weights, even for Pab != Pba.
+        const auto product = [&](int i, int j, int k, int l) {
+            return Paa(i, j) * Paa(k, l) + Pbb(i, j) * Pbb(k, l)
+                   + Pab(i, j) * Pab(k, l) + Pba(i, j) * Pba(k, l);
+        };
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel
 #endif
-        for (long long q = 0; q < n_quartets; ++q) {
-            const int tid =
+        {
+            std::vector<double> deriv_A, deriv_B, deriv_C;
 #ifdef _OPENMP
-                omp_get_thread_num();
+            auto& Gl = grad_local[omp_get_thread_num()];
+#pragma omp for schedule(static, 1)
 #else
-                0;
+            auto& Gl = grad_local[0];
 #endif
-            auto& Gl = grad_local[tid];
-            long long t = q;
-            const int id = static_cast<int>(t % n_blocks);
-            t /= n_blocks;
-            const int ic = static_cast<int>(t % n_blocks);
-            t /= n_blocks;
-            const int ib = static_cast<int>(t % n_blocks);
-            const int ia = static_cast<int>(t / n_blocks);
+            for (int left = 0; left < n_pairs; ++left) {
+                const auto& bra = bpl.pairs[left];
+                const int ia = bra.si, ib = bra.sj;
+                for (int right = 0; right <= left; ++right) {
+                    const auto& ket = bpl.pairs[right];
+                    const int ic = ket.si, id = ket.sj;
+                    // All AO tuples remain inside each block, so only count
+                    // distinct permutations of the four block labels.
+                    const int mult = (ia == ib ? 1 : 2) * (ic == id ? 1 : 2)
+                                     * (left == right ? 1 : 2);
+                    const auto& Bsi = bpl.blocks[ia];
+                    const auto& Bsj = bpl.blocks[ib];
+                    const auto& Bsk = bpl.blocks[ic];
+                    const auto& Bsl = bpl.blocks[id];
+                    const int na = Bsi.n_cart, nb = Bsj.n_cart;
+                    const int nc = Bsk.n_cart, nd = Bsl.n_cart;
+                    const int i0 = Bsi.ao_start, j0 = Bsj.ao_start;
+                    const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
+                    const int atom_i = integrals.shell_atom.at(i0);
+                    const int atom_j = integrals.shell_atom.at(j0);
+                    const int atom_k = integrals.shell_atom.at(k0);
+                    const int atom_l = integrals.shell_atom.at(l0);
+                    const int block_n = na * nb * nc * nd;
 
-            const auto& Bsi = bpl.blocks[ia];
-            const auto& Bsj = bpl.blocks[ib];
-            const auto& Bsk = bpl.blocks[ic];
-            const auto& Bsl = bpl.blocks[id];
-            const int na = Bsi.n_cart, nb = Bsj.n_cart;
-            const int nc = Bsk.n_cart, nd = Bsl.n_cart;
-            const int i0 = Bsi.ao_start, j0 = Bsj.ao_start;
-            const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
-            const int atom_i = block_to_atom[ia];
-            const int atom_j = block_to_atom[ib];
-            const int atom_k = block_to_atom[ic];
-            const int atom_l = block_to_atom[id];
-            const int block_n = na * nb * nc * nd;
+                    deriv_A.assign(3 * block_n, 0.0);
+                    deriv_B.assign(3 * block_n, 0.0);
+                    deriv_C.assign(3 * block_n, 0.0);
+                    native::internal::rys_eri_block_deriv_abc(
+                        Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
+                        deriv_C.data());
 
-            std::vector<double> deriv_A(3 * block_n, 0.0);
-            std::vector<double> deriv_B(3 * block_n, 0.0);
-            std::vector<double> deriv_C(3 * block_n, 0.0);
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 0, deriv_A.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 1, deriv_B.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 2, deriv_C.data());
-
-            for (int ia_ao = 0; ia_ao < na; ++ia_ao) {
-                const int i = i0 + ia_ao;
-                for (int ib_ao = 0; ib_ao < nb; ++ib_ao) {
-                    const int j = j0 + ib_ao;
-                    for (int ic_ao = 0; ic_ao < nc; ++ic_ao) {
-                        const int k = k0 + ic_ao;
-                        for (int id_ao = 0; id_ao < nd; ++id_ao) {
-                            const int l = l0 + id_ao;
-                            const double factor_J = 0.5 * Pc(i, j) * Pc(k, l);
-                            // Unsymmetrized GHF exchange: −½ Σ D_jk E_li
-                            const double factor_K =
-                                -0.5
-                                * (Paa(j, k) * Paa(l, i) + Pbb(j, k) * Pbb(l, i)
-                                   + Pab(j, k) * Pba(l, i)
-                                   + Pba(j, k) * Pab(l, i));
-                            const double factor = factor_J + factor_K;
-                            if (std::abs(factor) < 1e-18)
-                                continue;
-                            const int ao_idx =
-                                ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd
-                                + id_ao;
-                            for (int axis = 0; axis < 3; ++axis) {
-                                const double dA =
-                                    deriv_A[axis * block_n + ao_idx];
-                                const double dB =
-                                    deriv_B[axis * block_n + ao_idx];
-                                const double dC =
-                                    deriv_C[axis * block_n + ao_idx];
-                                const double dD = -(dA + dB + dC);
-                                Gl(atom_i, axis) += factor * dA;
-                                Gl(atom_j, axis) += factor * dB;
-                                Gl(atom_k, axis) += factor * dC;
-                                Gl(atom_l, axis) += factor * dD;
+                    for (int ia_ao = 0; ia_ao < na; ++ia_ao) {
+                        const int i = i0 + ia_ao;
+                        for (int ib_ao = 0; ib_ao < nb; ++ib_ao) {
+                            const int j = j0 + ib_ao;
+                            for (int ic_ao = 0; ic_ao < nc; ++ic_ao) {
+                                const int k = k0 + ic_ao;
+                                for (int id_ao = 0; id_ao < nd; ++id_ao) {
+                                    const int l = l0 + id_ao;
+                                    const double factor =
+                                        0.5 * mult
+                                        * (Pc(i, j) * Pc(k, l)
+                                           - 0.5
+                                                 * (product(j, k, i, l)
+                                                    + product(i, k, j, l)));
+                                    if (std::abs(factor) < 1e-18)
+                                        continue;
+                                    const int ao_idx =
+                                        ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd
+                                        + id_ao;
+                                    for (int axis = 0; axis < 3; ++axis) {
+                                        const double dA =
+                                            deriv_A[axis * block_n + ao_idx];
+                                        const double dB =
+                                            deriv_B[axis * block_n + ao_idx];
+                                        const double dC =
+                                            deriv_C[axis * block_n + ao_idx];
+                                        const double dD = -(dA + dB + dC);
+                                        Gl(atom_i, axis) += factor * dA;
+                                        Gl(atom_j, axis) += factor * dB;
+                                        Gl(atom_k, axis) += factor * dC;
+                                        Gl(atom_l, axis) += factor * dD;
+                                    }
+                                }
                             }
                         }
                     }
@@ -757,8 +796,6 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         }
         for (const auto& Gl : grad_local)
             grad += Gl;
-        ATV_DEBUG("[gradient] two_e GHF full-sum done ms={:.1f}",
-                  elapsed_ms(t_total));
         return;
     }
 

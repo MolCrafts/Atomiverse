@@ -1,13 +1,19 @@
 ::: ATV::cpu::gpw::GpwDft
+::: ATV::cpu::gpw::GpwResult
+::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
+::: ATV::cpu::pw::DfptPhonon
+::: ATV::cpu::pw::DfptPhononResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet
+::: ATV::cpu::scf::CCSD
+::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::DirectRPA
@@ -37,6 +43,7 @@
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UKS
+::: ATV::cpu::scf::WithSolvent
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
