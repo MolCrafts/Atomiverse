@@ -447,6 +447,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp

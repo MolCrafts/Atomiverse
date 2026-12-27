@@ -911,6 +911,7 @@ _MD_EVALUATORS = (
     _cpp.FixLineForce,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
+    _cpp.FixSMD,
     _cpp.FixSpringSelf,
     _cpp.FixViscous,
     _cpp.FixWallLJ126,

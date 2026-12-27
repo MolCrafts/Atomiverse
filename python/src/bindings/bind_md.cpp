@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
@@ -248,10 +249,11 @@ struct MdHandle {
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
-        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>
+                      || std::is_same_v<Wall, cpu::md::FixSmdCvel>) {
             if (!attached_springs_.insert(&wall).second)
-                throw std::invalid_argument(
-                    "FixSpringSelf already attached to MD");
+                throw std::invalid_argument(wall.name()
+                                            + " already attached to MD");
             springs_.push_back(&wall);
         }
         driver.on(ATV::md::Phase::post_force)
@@ -289,8 +291,8 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
-    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
-    std::vector<const cpu::md::FixSpringSelf*> springs_;
+    inline static std::set<const cpu::Bias*> attached_springs_;
+    std::vector<const cpu::Bias*> springs_;
 
     ~MdHandle() {
         for (auto* spring : springs_)
@@ -1797,6 +1799,41 @@ void bind_md(nb::module_& m) {
              nb::arg("scales") = nb::dict())
         .def_prop_ro("device", [](const Viscous&) { return "cpu"; });
     md.def("set_evaluator", &MdHandle::set_wall<Viscous>, nb::arg("viscous"),
+           nb::keep_alive<1, 2>());
+    using Pull = cpu::md::FixSmdCvel;
+    nb::class_<Pull>(
+        m, "FixSMD",
+        "Steer the unwrapped center of mass in Verlet with mode='cvel'. "
+        "Use group_mask to match any shared bit in atoms.group_mask, "
+        "type_id for one type, or neither for all atoms. K is "
+        "energy/length², velocity is signed length/time and anchor "
+        "and r0 are lengths. None excludes an axis. Setup advances "
+        "the target once. Continued runs preserve accumulated work.")
+        .def(nb::init<double, double, std::array<std::optional<double>, 3>,
+                      double, std::optional<int>, std::optional<int>,
+                      const std::string&>(),
+             nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"),
+             nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
+             nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
+        .def_prop_ro("device", [](const Pull&) { return "cpu"; })
+        .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
+        .def_prop_ro("force", &Pull::force,
+                     "Total applied force [energy/length].")
+        .def_prop_ro(
+            "projected_force", &Pull::projected_force,
+            "Applied force along the initial direction [energy/length].")
+        .def_prop_ro("current_target", &Pull::current_target,
+                     "Target R used for this force [length].")
+        .def_prop_ro("next_target", &Pull::next_target,
+                     "Advanced target R [length].")
+        .def_prop_ro(
+            "distance", &Pull::distance,
+            "Full anchor distance with omitted coordinates zero [length].")
+        .def_prop_ro("last_energy", &Pull::last_energy,
+                     "Spring energy [energy].")
+        .def_prop_ro("accumulated_work", &Pull::accumulated_work,
+                     "Signed pulling work since setup [energy].");
+    md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"),
            nb::keep_alive<1, 2>());
     using Spring = cpu::md::FixSpringSelf;
     nb::class_<Spring>(
