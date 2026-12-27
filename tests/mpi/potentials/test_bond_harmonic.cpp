@@ -26,7 +26,7 @@ TEST(BondHarmonic, ComputeRejectsInvalidTypeOnOneOwnerOnEightRanks) {
     dd.cart_comm = MPI_COMM_WORLD;
     ctx.md.dd = &dd;
     auto f = jittered_chain(2, 1.0, 12.0);
-    dd.tag_to_local = f.meta.get(kTagIndex);
+    dd.tag_to_local = f.meta.get(cpu::kTagIndex);
     cpu::BondHarmonic bond({3}, {1});
     bond.build({ctx, f});
     bond.launch({ctx, f, 0, 0});
