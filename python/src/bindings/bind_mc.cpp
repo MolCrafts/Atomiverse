@@ -313,7 +313,7 @@ struct McHandle {
     }
 
     void write_connectivity_(nb::object& frame_obj) {
-        const auto& index = work_.meta.get(kTagIndex);
+        const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
         const auto target = work_.span(kAtom_bond_atom);
         std::vector<std::uint32_t> from;
