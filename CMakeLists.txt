@@ -866,6 +866,9 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/minao.cpp
         src/cpu/scf/grid.cpp
         src/cpu/scf/internal/integral_derivatives.cpp
+        src/cpu/scf/internal/two_electron_gradient.cpp
+        src/cpu/scf/internal/two_electron_fock_derivative.cpp
+        src/cpu/scf/internal/two_electron_hessian.cpp
         src/cpu/scf/internal/cphf_pack.cpp
         src/cpu/scf/internal/ucphf_pack.cpp
         src/cpu/scf/internal/gradient.cpp
