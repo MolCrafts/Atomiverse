@@ -79,25 +79,36 @@ __device__ double interaction(System s, const BoxGeometry<double>& box,
                    dy = a.y - b.y + y * box.length(1), dz = a.z - b.z;
             if (!s.images)
                 box.min_image(dx, dy, dz);
-            double r = sqrt(dx * dx + dy * dy + dz * dz);
-            if (r == 0) {
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (r2 == 0) {
                 if (distinct >= 0)
                     s.fail(1, distinct);
                 value += weight * C * eta;
                 continue;
             }
-            const double t = r * eta, u = t * t;
-            // As in PairGaussianCoul, beyond 27 the Gaussian correction
-            // to both the potential and the field is below FP64 precision.
-            const bool far = t > 27;
-            const double g = (far ? 1.0 : erf(t)) / r;
+            // Beyond eta*r = 27 both Gaussian corrections are below FP64
+            // precision. Reuse the Coulomb inverse distance for the field.
+            const double inv = rsqrt(r2);
+            if (eta > 27 * inv) {
+                const double potential = weight * inv;
+                value += potential;
+                if (field) {
+                    const double scale = potential * inv * inv;
+                    field->x += scale * dx;
+                    field->y += scale * dy;
+                    field->z += scale * dz;
+                }
+                continue;
+            }
+            const double r = sqrt(r2), t = r * eta, u = t * t;
+            const double g = erf(t) / r;
             value += weight * g;
             if (field) {
                 double scale =
                     t < 0.05
                         ? 2 * C * eta * eta * eta
                               * (1. / 3 - u * (1. / 5 - u * (1. / 14 - u / 54)))
-                        : (far ? g : g - C * eta * exp(-u)) / (r * r);
+                        : (g - C * eta * exp(-u)) / (r * r);
                 field->x += weight * scale * dx;
                 field->y += weight * scale * dy;
                 field->z += weight * scale * dz;
