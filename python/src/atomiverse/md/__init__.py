@@ -483,10 +483,12 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        Virtual sites and walls require a local CPU driver.
+
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
-        each step and publishes ``frame.meta["potential_drop"]``. Read
+        each step on either local device and publishes the last edge drop
+        in ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
-        These components require a local CPU driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -513,7 +515,6 @@ class MD:
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
-                _cpp.PotentialProfile,
                 _cpp.VirtualSites,
             ),
         )
@@ -529,6 +530,7 @@ class MD:
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
             _cpp.InitVelocity,
+            _cpp.PotentialProfile,
             _cpp.ZeroMomentum,
             _cpp.FixShake,
             _cpp.FixRattle,
