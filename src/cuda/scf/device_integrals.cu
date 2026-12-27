@@ -392,41 +392,42 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
     return prefactor * V;
 }
 
-/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+// A Gaussian product depends only on one side of the quartet.
+struct SpProduct {
+    work_t gamma, inv2g, attenuation;
+    work_t center[3], left[3], right[3];
+};
+
+__device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3],
+                                                work_t b, const work_t B[3]) {
+    SpProduct pair;
+    pair.gamma = a + b;
+    pair.inv2g = work_t(0.5) / pair.gamma;
+    const work_t mu = a * b / pair.gamma;
+    const work_t r2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    pair.attenuation = exp(-mu * r2);
+    for (int d = 0; d < 3; ++d) {
+        pair.center[d] = (a * A[d] + b * B[d]) / pair.gamma;
+        pair.left[d] = pair.center[d] - A[d];
+        pair.right[d] = pair.center[d] - B[d];
+    }
+    return pair;
+}
+
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
-                                     work_t alpha_a, const work_t A[3],
-                                     work_t alpha_b, const work_t B[3],
-                                     work_t alpha_c, const work_t C[3],
-                                     work_t alpha_d, const work_t D[3]) {
-    const work_t gamma1 = alpha_a + alpha_b;
-    const work_t gamma2 = alpha_c + alpha_d;
+                                     const SpProduct& ab, const SpProduct& cd) {
+    const work_t gamma1 = ab.gamma, gamma2 = cd.gamma;
     const work_t delta = gamma1 + gamma2;
-    const work_t mu1 = alpha_a * alpha_b / gamma1;
-    const work_t mu2 = alpha_c * alpha_d / gamma2;
     const work_t rho = gamma1 * gamma2 / delta;
-    const work_t inv2g1 = work_t(0.5) / gamma1;
-    const work_t inv2g2 = work_t(0.5) / gamma2;
-
-    work_t P[3], Q[3], PA[3], PB[3], QC[3], QD[3], PQ[3];
-    work_t R2_AB = work_t(0), R2_CD = work_t(0), PQ2 = work_t(0);
+    const work_t inv2g1 = ab.inv2g, inv2g2 = cd.inv2g;
+    const work_t *PA = ab.left, *PB = ab.right, *QC = cd.left, *QD = cd.right;
+    const work_t K_AB = ab.attenuation, K_CD = cd.attenuation;
+    work_t PQ[3], PQ2 = 0;
     for (int d = 0; d < 3; ++d) {
-        P[d] = (alpha_a * A[d] + alpha_b * B[d]) / gamma1;
-        Q[d] = (alpha_c * C[d] + alpha_d * D[d]) / gamma2;
-        PA[d] = P[d] - A[d];
-        PB[d] = P[d] - B[d];
-        QC[d] = Q[d] - C[d];
-        QD[d] = Q[d] - D[d];
-        PQ[d] = P[d] - Q[d];
-        work_t dAB = A[d] - B[d];
-        work_t dCD = C[d] - D[d];
-        R2_AB += dAB * dAB;
-        R2_CD += dCD * dCD;
+        PQ[d] = ab.center[d] - cd.center[d];
         PQ2 += PQ[d] * PQ[d];
     }
-
-    const work_t K_AB = exp(-mu1 * R2_AB);
-    const work_t K_CD = exp(-mu2 * R2_CD);
     const work_t Tval = rho * PQ2;
     const work_t pi = work_t(ATV::units::pi);
     // 2 * pi^{5/2} / (g1 g2 sqrt(delta)) * K_AB * K_CD
@@ -549,6 +550,18 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
         }
     }
     return prefactor * eri_val;
+}
+
+/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+__device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
+                                     const int c_ang[3], const int d_ang[3],
+                                     work_t alpha_a, const work_t A[3],
+                                     work_t alpha_b, const work_t B[3],
+                                     work_t alpha_c, const work_t C[3],
+                                     work_t alpha_d, const work_t D[3]) {
+    return eri_prim_md_device(a_ang, b_ang, c_ang, d_ang,
+                              sp_product(alpha_a, A, alpha_b, B),
+                              sp_product(alpha_c, C, alpha_d, D));
 }
 
 // ── Boys F0 test ──────────────────────────────────────────────────────
@@ -993,13 +1006,25 @@ __global__ void __launch_bounds__(256, 2)
     using Sort = cub::BlockRadixSort<unsigned, width, 1, int2>;
     __shared__ typename Sort::TempStorage storage;
     Sort(storage).Sort(key, indices, 0, 5);
+    // All bra lanes use the same ket. Fill one warp of primitive products
+    // before dropping padding lanes, including in a partial final block.
+    constexpr int capacity = 32;
+    __shared__ SpProduct products[capacity];
+    const int2 cd = decode(ket);
+    const int lam = cd.x, sig = cd.y;
+    const int sc = ao_shell[lam], sd = ao_shell[sig];
+    const auto ket_product = [&](int r, int s) {
+        return sp_product(shell_alpha[sc * n_prim + r], shell_centers + 3 * sc,
+                          shell_alpha[sd * n_prim + s], shell_centers + 3 * sd);
+    };
+    const int lane = threadIdx.x;
+    if (lane < capacity && lane < n_prim * n_prim)
+        products[lane] = ket_product(lane / n_prim, lane % n_prim);
+    __syncthreads();
     if (key[0] == 16)
         return;
     const int mu = indices[0].x, nu = indices[0].y;
-    const int2 cd = decode(ket);
-    const int lam = cd.x, sig = cd.y;
     const int sa = ao_shell[mu], sb = ao_shell[nu];
-    const int sc = ao_shell[lam], sd = ao_shell[sig];
     int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
     cart_ang_device(shell_L[sa], ao_cart[mu], a_ang);
     cart_ang_device(shell_L[sb], ao_cart[nu], b_ang);
@@ -1012,13 +1037,6 @@ __global__ void __launch_bounds__(256, 2)
     work_t B[3] = {static_cast<work_t>(shell_centers[sb * 3 + 0]),
                    static_cast<work_t>(shell_centers[sb * 3 + 1]),
                    static_cast<work_t>(shell_centers[sb * 3 + 2])};
-    work_t C[3] = {static_cast<work_t>(shell_centers[sc * 3 + 0]),
-                   static_cast<work_t>(shell_centers[sc * 3 + 1]),
-                   static_cast<work_t>(shell_centers[sc * 3 + 2])};
-    work_t D[3] = {static_cast<work_t>(shell_centers[sd * 3 + 0]),
-                   static_cast<work_t>(shell_centers[sd * 3 + 1]),
-                   static_cast<work_t>(shell_centers[sd * 3 + 2])};
-
     work_t result = 0;
     for (int p = 0; p < n_prim; ++p) {
         work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
@@ -1026,17 +1044,17 @@ __global__ void __launch_bounds__(256, 2)
         for (int qq = 0; qq < n_prim; ++qq) {
             work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
             work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
+            const auto ab = sp_product(ap, A, aq, B);
             for (int r = 0; r < n_prim; ++r) {
-                work_t ar = static_cast<work_t>(shell_alpha[sc * n_prim + r]);
-                work_t cr = static_cast<work_t>(shell_coeff[sc * n_prim + r]);
+                const work_t cr = shell_coeff[sc * n_prim + r];
                 for (int s = 0; s < n_prim; ++s) {
-                    work_t as =
-                        static_cast<work_t>(shell_alpha[sd * n_prim + s]);
-                    work_t cs =
-                        static_cast<work_t>(shell_coeff[sd * n_prim + s]);
+                    const work_t cs = shell_coeff[sd * n_prim + s];
+                    const int index = r * n_prim + s;
+                    const auto product =
+                        index < capacity ? products[index] : ket_product(r, s);
                     result += cp * cq * cr * cs
                               * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang,
-                                                   ap, A, aq, B, ar, C, as, D);
+                                                   ab, product);
                 }
             }
         }

@@ -418,6 +418,66 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
+TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
+    PrimitiveQuartet storage(0);
+    constexpr int shells = 10, n = 28, primitives = 2;
+    std::array<double, shells * primitives> alpha{}, coeff{};
+    std::array<double, shells * 3> center{};
+    std::array<int, shells> angular{}, start{};
+    std::vector<int> owner, cart;
+    for (int s = 0; s < shells; ++s) {
+        angular[s] = s == 0 ? 0 : 1;
+        start[s] = static_cast<int>(owner.size());
+        for (int c = 0; c < (angular[s] ? 3 : 1); ++c) {
+            owner.push_back(s);
+            cart.push_back(c);
+        }
+        center[3 * s] = 0.13 * s;
+        center[3 * s + 1] = 0.31 * (s % 3);
+        center[3 * s + 2] = -0.24 * (s % 4);
+        alpha[2 * s] = 0.41 + 0.02 * s;
+        alpha[2 * s + 1] = 1.15 + 0.03 * s;
+        coeff[2 * s] = 0.78;
+        coeff[2 * s + 1] = -0.23;
+    }
+    double* eri = nullptr;
+    std::vector<double> got(n * n * n * n);
+    storage.allocate(eri, got.size());
+    cuda::scf::launch_eri_sp(
+        eri, storage.copy(alpha), storage.copy(coeff), storage.copy(center),
+        storage.copy(angular), storage.copy(start), storage.copy(owner),
+        storage.copy(cart), shells, n, primitives, storage.stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), eri, got.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, storage.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(storage.stream));
+    const auto block = [&](int s) -> cpu::scf::native::ShellBlock {
+        return {primitives,
+                &alpha[2 * s],
+                &coeff[2 * s],
+                {center[3 * s], center[3 * s + 1], center[3 * s + 2]},
+                angular[s],
+                angular[s] ? 3 : 1,
+                start[s]};
+    };
+    // Both p pairs lie past triangular pair 255. Include an s/p pair
+    // in the first tile and check the reflected stores in both cases.
+    for (int a : {0, 7}) {
+        std::array<double, 81> ref{};
+        cpu::scf::native::eri_block(block(a), block(8), block(8), block(9),
+                                    ref.data());
+        int index = 0;
+        for (int i = start[a]; i < start[a + 1]; ++i)
+            for (int j = start[8]; j < start[9]; ++j)
+                for (int k = start[8]; k < start[9]; ++k)
+                    for (int l = start[9]; l < n; ++l) {
+                        const double value = got[i + n * (j + n * (k + n * l))];
+                        EXPECT_NEAR(value, ref[index++], 2e-12);
+                        EXPECT_EQ(value, got[l + n * (k + n * (j + n * i))]);
+                    }
+    }
+}
+
 TEST(DeviceIntegrals,
      LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
     for (double separation : {1e3, 1e200}) {

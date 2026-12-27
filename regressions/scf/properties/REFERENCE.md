@@ -230,6 +230,22 @@ and contraction lengths, setup and stored weights cost O(N²) for N Cartesian
 AOs. Evaluating G probes costs O(G N²) with O(G) output and fixed scratch
 per worker. The spherical transform adds O(N³) work.
 
+The constrained fit stores each design column contiguously. Workers own
+distinct rows of the lower triangle of DᵀD and the corresponding entries
+of DᵀV. Two adjacent dot products share a column read. Each product still
+accumulates in probe order in extended precision before conversion to
+double. For G probes and M sites the products cost O(G M²) time and
+the design occupies O(G M) space. The SVD cutoff and minimum-norm solve
+also apply to coincident sites.
+
+For uniform s/p contractions the CUDA RHF integral build shares the ket
+Gaussian products within each block of bra pairs. A product stores γ,
+1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each lane computes a bra
+product once per primitive pair and reuses it across ket primitives.
+Products beyond the shared tile are evaluated directly. This preserves
+the primitive sum order, Boys recurrence and eight ERI symmetries.
+With P primitives per shell, each quartet still costs O(P⁴) work.
+
 ### CUDA replay and density convergence
 
 For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
