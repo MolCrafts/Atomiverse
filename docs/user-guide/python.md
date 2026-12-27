@@ -451,12 +451,29 @@ atoms.insert("mass", np.ones(2))
 atoms.insert("charge", np.array([0.75, -0.5]))
 frame["atoms"] = atoms
 
+device = "cpu"  # Set to "cuda" for a GPU run.
 for pair in (av.PairCoulDSF, av.PairCoulWolf):
-    sim = av.Evaluate(device="cpu", units="lj")
+    sim = av.Evaluate(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(7, 0.5))
     sim.set_evaluator(pair(alpha=0.32, cutoff=7))
     sim.run(frame)
     print(pair.__name__, frame.meta["energy"], frame.meta["stress"])
+```
+
+For a zero-step force evaluation with the same Frame, use
+
+```python
+import os
+
+md = av.MD(device=device, units="lj")
+md.set_integrator(av.VelocityVerlet(0.001))
+md.set_neighbor(av.NeighborList(7, 0.5))
+md.set_evaluator(av.PairCoulWolf(0.32, 7))
+if device == "cuda":
+    # Request the virial without keeping a pressure file.
+    md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
+md.run(frame, 0)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
 Use finite `alpha >= 0` in inverse run length and a finite positive
