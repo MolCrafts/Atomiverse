@@ -123,6 +123,12 @@ deterministic trajectories between backends (1e-9 relative, same zero rule).
 The setpoint adjustment costs one bounded increment and leaves the random
 counter unchanged.
 
-The liquid benchmark ramps from 1 to 1.5 over each measured call.
-Use `bulk.py --save "$scratch/liquid.npz"` for the CPU and LAMMPS run,
-then `bulk.py --gpu "$scratch/liquid.npz"` for alternating CPU and CUDA calls.
+The liquid benchmark holds $T=1$ by default. To heat from 1 to 1.5 over
+each measured call, select `--ramp` in both comparisons. Both cases use
+the same constant-temperature equilibration, a zero-step setup energy
+check and five alternating 100-step pairs after warmup.
+
+```bash
+python benchmarks/compare/langevin/bulk.py --ramp --save "$scratch/liquid.npz"
+python benchmarks/compare/langevin/bulk.py --ramp --gpu "$scratch/liquid.npz"
+```

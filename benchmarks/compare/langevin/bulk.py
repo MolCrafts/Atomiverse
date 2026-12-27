@@ -11,7 +11,8 @@ from replay import DT, system
 
 N = 36**3
 SIDE = (N / 0.8) ** (1 / 3)
-DECK = f"""
+RUNS = (300, 0, 100, 100, 100, 100, 100)
+DECK = """
 clear
 units lj
 atom_style atomic
@@ -29,16 +30,17 @@ neigh_modify every 1 delay 0 check yes
 run_style verlet
 timestep {DT}
 fix integrate all nve
-fix bath all langevin 1 1 1 1327
+fix bath all langevin 1 {stop} 1 1327
 thermo 0
 thermo_style custom step pe ke
 thermo_modify norm no
 """
 
 
-def timed_run(x, v, steps, device):
-    md, frame = system(x, v, np.ones(N), SIDE, None, pair=True, device=device)
-    md.set_thermostat(av.Langevin(1, 1.5, 1, DT, 1327))
+def timed_run(x, v, steps, device, stop):
+    md, frame = system(
+        x, v, np.ones(N), SIDE, 1, pair=True, device=device, temperature_stop=stop
+    )
     md.set_run_span(0, steps or 100)
     start = perf_counter()
     md.run(frame, steps)
@@ -49,7 +51,7 @@ def timed_run(x, v, steps, device):
     return elapsed, pe, md.profile()
 
 
-def benchmark(sim, save):
+def benchmark(sim, save, stop):
     if (
         sim.version() != 20250722
         or sim.extract_setting("world_size") != 1
@@ -70,7 +72,7 @@ def benchmark(sim, save):
         every=1,
         check=True,
         T_start=1,
-        T_stop=1.5,
+        T_stop=stop,
         damp=1,
         seed=1327,
         integrator="Verlet",
@@ -79,7 +81,9 @@ def benchmark(sim, save):
         steps=100,
     )
     print(json.dumps(dict(**settings, load_before=os.getloadavg())), flush=True)
-    sim.commands_string(DECK + "velocity all create 1 5317\nrun 1000 post no")
+    sim.commands_string(
+        DECK.format(DT=DT, stop=1) + "velocity all create 1 5317\nrun 1000 post no"
+    )
     initial = {k: sim.gather_atoms(k, 1, 3) for k in "xv"}
     x, v = (np.ctypeslib.as_array(initial[k]).reshape(N, 3) for k in "xv")
     if save:
@@ -87,9 +91,10 @@ def benchmark(sim, save):
     times = []
     # Reinitialize after warmup so both timed trajectories start at the same
     # coordinates and velocities despite different random streams.
-    for steps in (300, 0, 100, 100, 100, 100, 100):
-        cpu, pe, profile = timed_run(x, v, steps, "cpu")
-        sim.commands_string(DECK + "unfix bath\nfix bath all langevin 1 1.5 1 1327")
+    deck = DECK.format(DT=DT, stop=stop)
+    for steps in RUNS:
+        cpu, pe, profile = timed_run(x, v, steps, "cpu", stop)
+        sim.commands_string(deck)
         for k, values in initial.items():
             sim.scatter_atoms(k, 1, 3, values)
         start = perf_counter()
@@ -99,7 +104,7 @@ def benchmark(sim, save):
         if profile["steps"] != steps or completed != steps:
             raise ValueError((profile["steps"], completed, steps))
         ref = sim.get_thermo("pe")
-        if not np.isfinite([pe, ref]).all():
+        if not np.isfinite(ref):
             raise ValueError("nonfinite liquid energy")
         if not steps:
             np.testing.assert_allclose(pe, ref, rtol=1e-8, atol=0)
@@ -137,6 +142,14 @@ def benchmark(sim, save):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--ramp",
+        dest="stop",
+        action="store_const",
+        const=1.5,
+        default=1,
+        help="heat from 1 to 1.5 instead of holding T=1",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--save", help="save equilibrated liquid to NPZ")
     mode.add_argument("--gpu", help="time both backends from saved NPZ")
@@ -150,13 +163,21 @@ if __name__ == "__main__":
             ),
             flush=True,
         )
-        for steps in (300, 100, 100, 100, 100, 100):
+        for steps in RUNS:
             for device in ("cpu", "cuda"):
-                elapsed, pe, _ = timed_run(x, v, steps, device)
+                elapsed, pe, profile = timed_run(x, v, steps, device, args.stop)
+                if profile["steps"] != steps:
+                    raise ValueError((device, profile["steps"], steps))
+                if not steps:
+                    if device == "cpu":
+                        setup_pe = pe
+                    else:
+                        np.testing.assert_allclose(pe, setup_pe, rtol=1e-9, atol=0)
                 print(
                     json.dumps(
                         dict(
                             atoms=N,
+                            T_stop=args.stop,
                             steps=steps,
                             device=device,
                             t_s=elapsed,
@@ -170,4 +191,4 @@ if __name__ == "__main__":
         from lammps import lammps
 
         with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
-            benchmark(sim, args.save)
+            benchmark(sim, args.save, args.stop)

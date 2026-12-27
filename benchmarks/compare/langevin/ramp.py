@@ -5,7 +5,6 @@ import json
 import subprocess
 from pathlib import Path
 
-import atomiverse as av
 import numpy as np
 from replay import DT, PINS, columns, compare, system
 
@@ -28,11 +27,16 @@ def replay(device, client):
             systems = []
             for first, last in ((start, stop), (1, 1)):
                 md, frame = system(
-                    x, np.zeros_like(x), np.ones(len(x)), 16.0, None, device=device
+                    x,
+                    np.zeros_like(x),
+                    np.ones(len(x)),
+                    16.0,
+                    first,
+                    device=device,
+                    temperature_stop=last,
                 )
                 if style == "respa":
                     md.set_respa([4])
-                md.set_thermostat(av.Langevin(first, last, 1, DT, 1327))
                 md.set_run_span(*pin["span"])
                 systems.append((md, frame))
         commands[-1] += f" {steps} {pin['target']}"

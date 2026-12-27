@@ -57,6 +57,7 @@ def system(
     units="lj",
     dt=DT,
     thermostat_dt=None,
+    temperature_stop=None,
 ):
     import atomiverse as av
     import molpy
@@ -79,7 +80,13 @@ def system(
         md.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=False))
     if temperature is not None:
         md.set_thermostat(
-            av.Langevin(temperature, temperature, damp, thermostat_dt or dt, seed)
+            av.Langevin(
+                temperature,
+                temperature if temperature_stop is None else temperature_stop,
+                damp,
+                thermostat_dt or dt,
+                seed,
+            )
         )
     return md, frame
 
