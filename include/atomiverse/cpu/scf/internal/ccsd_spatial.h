@@ -98,6 +98,8 @@ struct CcsdSpatialCycle {
     void update_cc2_doubles();
     void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv,
                              const xt::xtensor<double, 2>& Foo);
+    xt::xtensor<double, 4> direct_exchange_kcd, direct_exchange_kld;
+    xt::xtensor<double, 2> occupied_product, virtual_product;
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
