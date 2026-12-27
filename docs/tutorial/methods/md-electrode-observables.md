@@ -751,7 +751,9 @@ print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
 
 `total_charges` returns a snapshot of all `n_electrodes` totals. Indices
 start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
-the first three totals, padded with zeros for shorter lists.
+the first three totals, padded with zeros for shorter lists. A zero-step
+run takes no sample. If you register several observers, each keeps its
+own totals and the last one registered writes the shared Frame entry.
 
 Both getters use the driver's run units. Frame metadata uses the Frame's
 source units. Here both use `metal`, so all charges are in elementary

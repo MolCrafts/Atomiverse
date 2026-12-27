@@ -502,7 +502,8 @@ class MD:
         at step end, with or without a solver. Absent types give zero.
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
-        source units.
+        source units. A zero-step run takes no sample. When several charge
+        observers are registered, the last one supplies the Frame entry.
         These components require a local CPU driver and a charge column.
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
