@@ -60,7 +60,9 @@ def pin(case, accuracy=0.01):
         or sum(occ) != data["number of electrons"]
         or any(x not in (0, 2) for x in occ)
     ):
-        raise ValueError(f"{case}: invalid charges, gradient or non-closed-shell occupations")
+        raise ValueError(
+            f"{case}: invalid charges, gradient or non-closed-shell occupations"
+        )
     for atom, coord in zip(atoms, coords, strict=True):
         if (
             len(coord) != 4
@@ -73,17 +75,17 @@ def pin(case, accuracy=0.01):
             )
         ):
             raise ValueError(f"{case}: gradient geometry mismatch")
-    return dict(
-        case=case.name,
-        xtb=version[1],
-        accuracy=accuracy,
-        iterations=int(cycles[1]),
-        energy_Eh=float(energy[1]),
-        atoms=[a[0] for a in atoms],
-        xyz_bohr=[list(map(float, c[:3])) for c in coords],
-        charges_e=charges,
-        gradient_Eh_bohr=gradient,
-    )
+    return {
+        "case": case.name,
+        "xtb": version[1],
+        "accuracy": accuracy,
+        "iterations": int(cycles[1]),
+        "energy_Eh": float(energy[1]),
+        "atoms": [a[0] for a in atoms],
+        "xyz_bohr": [list(map(float, c[:3])) for c in coords],
+        "charges_e": charges,
+        "gradient_Eh_bohr": gradient,
+    }
 
 
 if __name__ == "__main__":

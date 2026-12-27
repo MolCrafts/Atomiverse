@@ -45,6 +45,10 @@ def check(pin):
     reference = -np.array(pin["gradient_Eh_bohr"]) * HARTREE_EV * ANGSTROM_BOHR
     if reference.shape != (len(pin["atoms"]), 3) or forces.shape != reference.shape:
         raise ValueError(f"{name}: incomplete force vector")
+    delta = np.abs(forces - reference)
+    de = abs(frame.meta["energy"] - pin["energy_Eh"] * HARTREE_EV)
+    if not de <= ENERGY_TOL_EV[name] or not np.all(delta <= 1e-3):
+        raise AssertionError(f"{name}: dE={de} eV, |dF|={delta} eV/Å")
     q = np.asarray(pin["charges_e"])
     if q.shape != (len(pin["atoms"]),):
         raise ValueError(f"{name}: incomplete Mulliken charges")
@@ -53,27 +57,25 @@ def check(pin):
         ("frame", frame["atoms"]["charge"]),
         ("method", method.last_mulliken_dq),
     ):
-        np.testing.assert_allclose(
-            values, q, atol=1e-5, rtol=0, equal_nan=False, err_msg=f"{name} {source}"
-        )
-        errors[source] = float(np.max(np.abs(values - q)))
-    delta = np.abs(forces - reference)
-    de = abs(frame.meta["energy"] - pin["energy_Eh"] * HARTREE_EV)
-    if not de <= ENERGY_TOL_EV[name] or not np.all(delta <= 1e-3):
-        raise AssertionError(f"{name}: dE={de} eV, |dF|={delta} eV/Å")
+        actual = np.asarray(values)
+        if actual.shape != q.shape:
+            raise ValueError(f"{name}: incomplete {source} charges")
+        errors[source] = float(np.max(np.abs(actual - q)))
     print(
         json.dumps(
-            dict(
-                case=name,
-                xtb=pin["xtb"],
-                iterations=method.last_scc_iterations,
-                abs_dE_eV=de,
-                max_dq_e=errors,
-                max_dF_eV_A=delta.max(),
-            ),
+            {
+                "case": name,
+                "xtb": pin["xtb"],
+                "iterations": method.last_scc_iterations,
+                "abs_dE_eV": de,
+                "max_dq_e": errors,
+                "max_dF_eV_A": delta.max(),
+            },
             allow_nan=False,
         )
     )
+    if not all(error <= 1e-5 for error in errors.values()):
+        raise AssertionError(f"{name}: maximum charge errors {errors} e")
 
 
 def check_invariants():
