@@ -46,6 +46,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/record/thermo.h"
@@ -660,4 +661,34 @@ TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor) {
     EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
     EXPECT_EQ(f.span(kAtom_x)[0], 41);
     EXPECT_EQ(f.span(kAtom_image)(0, 0), 0);
+}
+
+TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(16);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_x)[i] = i ? 15.5 : 0.5;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = 1;
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 2);
+    f.add_bond(1, 2, 1);
+    f.build_special_list();
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    opt.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    opt.set_optimizer(cpu::minimizer::ProjectedGradient({{1, 1}}, 0.1));
+    opt.add_criterion(cpu::minimizer::DistanceConverged(1e-10));
+    opt.build();
+    opt.run(f, 0);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, 1e-10);
+        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24,
+                    1e-10);
+        EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
+    }
+    EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);
 }

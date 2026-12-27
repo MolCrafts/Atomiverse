@@ -22,7 +22,7 @@ flag. Legend: [Roadmap index](index.md).
 | Internal / redundant internals | ✓ | ✓ | Single-rank, fixed-cell C++ `InternalCoordinates` with optional Cartesian anchors. Wilson matrix and OpenMM checks in `regressions/minimizer/internal-coordinates/`. |
 | Variable-cell (iso / aniso / joint atom+cell) | ✓ | ✓ | C++ Minimize on both backends, Python cell optimizers on CPU. Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. |
 | Variable-cell (triclinic) | ✓ | ○ | Zero-target symmetric strain with affine remapping. Public Python Minimize checked against OpenMM and analytic strain derivatives in `regressions/minimizer/triclinic-cell-relax/`. [evidence](../../regressions/minimizer/triclinic-cell-relax) |
-| Constrained opt | ○ | ○ | |
+| Constrained opt | ◐ | ◐ | Single-rank fixed-cell distance constraints by bond type with projected gradients. Analytic and OpenMM checks in `regressions/minimizer/distance-constraints-opt/`. |
 
 CPU PME/PPPM use `FFTW_ESTIMATE` plans, so a minimization or trajectory is
 bit-reproducible across processes for a given thread count (a timed
