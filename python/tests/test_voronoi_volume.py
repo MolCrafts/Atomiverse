@@ -109,7 +109,13 @@ def test_volumes_require_coordinates(method):
         method.volumes(snapshot([[1, 2]]))
 
 
-@pytest.mark.parametrize("distance", [0, 10, 5e-7])
+@pytest.mark.parametrize("distance", [1.0000000001e-6, -1.0000000001e-6])
+def test_volumes_split_sites_just_above_coincidence_cutoff(method, distance):
+    frame = snapshot([[0, 0, 0], [distance, 0, 0]])
+    np.testing.assert_allclose(method.volumes(frame), [80, 80], rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("distance", [0, 10, 5e-7, 0.9999999999e-6, -0.9999999999e-6])
 def test_volumes_reject_coincident_images(method, distance):
     with pytest.raises(RuntimeError, match=r"coincident sites \(rows 0, 1\)"):
         method.volumes(snapshot([[0, 0, 0], [distance, 0, 0]]))

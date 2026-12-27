@@ -26,6 +26,8 @@ struct Grid {
     int bins[3];
 
     __device__ int bin(double x, int d) const {
+        if (x < 0)
+            x += length.v[d];
         return min(bins[d] - 1, int(x / length.v[d] * bins[d]));
     }
 };
@@ -38,9 +40,9 @@ __global__ void index_sites(int n, Grid g, const StorageReal* xyz, Point* sites,
     int key = 0;
     for (int d = 0; d < 3; ++d) {
         double l = g.length.v[d], x = xyz[d * n + i];
+        // Only bin lookup needs [0,L). Keep the signed remainder so a
+        // small negative separation survives at the coincidence cutoff.
         x = fmod(x, l);
-        if (x < 0)
-            x += l;
         sites[i].v[d] = x;
         key = key * g.bins[d] + g.bin(x, d);
     }
@@ -181,12 +183,12 @@ __device__ void clip_cell(Grid g, double range, double diagonal,
         }
         for (int idx = lane; idx < total; idx += lanes) {
             int q = idx, key = 0;
-            Point shift;
+            int shift[3];
             for (int d = 0; d < 3; ++d) {
                 int bin = start[d] + q % width[d], n = g.bins[d];
                 q /= width[d];
                 int image = (bin >= n) - (bin < 0);
-                shift.v[d] = image * g.length.v[d];
+                shift[d] = image - (origin.v[d] < 0);
                 key = key * n + bin - image * n;
             }
             for (int pos = begin[key]; pos < end[key]; ++pos) {
@@ -196,7 +198,11 @@ __device__ void clip_cell(Grid g, double range, double diagonal,
                 Point a;
                 double r2 = 0;
                 for (int d = 0; d < 3; ++d) {
-                    double dx = sites[j].v[d] - origin.v[d] + shift.v[d];
+                    // Combine the bin image and both wraps in whole periods
+                    // before translating the relative coordinate.
+                    double x = sites[j].v[d];
+                    int periods = shift[d] + (x < 0);
+                    double dx = (x - origin.v[d]) + periods * g.length.v[d];
                     a.v[d] = dx;
                     r2 += dx * dx;
                 }
