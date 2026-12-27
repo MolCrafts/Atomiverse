@@ -239,43 +239,6 @@ not compared (histogram vs Gaussian).
 2. **DOS character:** multi-k payload (`n_kpts ≥ 2`), open gap ≥ 0.1 eV,
    \(D(E) \ge 0\) with a positive peak, occupied integral ≈ \(n_e\).
 
-### Unequal Si mesh weights and the VBM cutoff
-
-For four-atom Si at Γ and (¼,¼,¼), CP2K 2026.2 (9e9476c,
-Quickstep PBE, DZVP-MOLOPT-GTH, GTH-PBE-q4, 150 Ry, one grid)
-prints 16 electrons for all three meshes. In
-`qs_dos.F:calculate_dos_kp`, occupations accumulate in nearest bins.
-That sum includes every occupied state, even at the valence edge.
-
-To measure how much of the broadened spectrum lies below that edge, use
-the 16 frozen-density levels at each point printed by
-`qs_band_structure.F:do_calculate_band_structure`. Normalize the SCF
-weights in the order above. For \(V=\max_k\epsilon_{k,8}\) (one-based)
-and \(\sigma=0.025\) Ha, integrating each spin-paired Gaussian gives
-
-\[
- I(x)=\sum_{kn} w_k\,\operatorname{erfc}
- \left(\frac{\epsilon_{kn}-x}{\sqrt{2}\sigma}\right).
-\]
-
-The sum takes linear time in the number of levels. Keep repeated levels.
-Each level at \(V\) contributes \(w_k\), half its total weight.
-For the sampled window subtract \(I(E_{\min})\) at the first grid point.
-To isolate quadrature error, evaluate this difference with the same
-levels as the 400-bin trapezoid and subtract it from the raw integral.
-
-| Γ weight ratio | Occupied tails above V | Empty tails below V | CP2K levels, I(V) |
-| --- | ---: | ---: | ---: |
-| 3:1 | 2.197056 | 0.512971 | 14.315915 |
-| 1:3 | 0.718747 | 0.136154 | 15.417406 |
-| 2:3 | 1.145893 | 0.236998 | 15.091104 |
-
-All values are in electrons. At 3:1 the archived Atomiverse levels give
-14.313724 before subtracting 0.000048 below the grid. The trapezoid adds
-0.008974, giving **14.322650**. Refining the grid cannot restore the
-missing weight above the cutoff. The raw integral still fails the
-unchanged interval [14.5, 17.5].
-
 ### Perf gate
 
 | Side | Wall [s] | Notes |
@@ -636,24 +599,80 @@ The two curves have different normalization and cannot be compared binwise.
 For future FP64 backend comparisons require identical dimensions and spin
 labels and relative error at most 1e-9 with a 1e-12 absolute floor at zero.
 
-### Unequal Si weights
+### Unequal Si mesh weights and the VBM cutoff
 
-Use the occupations printed for each SCF mesh point and the normalized
-weights from the same solve. Require \(\sum_{kn}w_k f_{kn}=16\) within
-\(10^{-12}\) and independently sum the CP2K DOS occupation column.
-For a finite window from the first bin to the VBM, integrate each Gaussian
-analytically with the normal CDF. The reference is
-\(2\sum_{kn} w_k [\Phi((b-\epsilon_{nk})/\sigma)-\Phi((a-\epsilon_{nk})/\sigma)]\).
-For linear interpolation on a grid with maximum spacing \(h\), the
-integrated error kernel is at most \(h^2/8\), including a clipped final
-interval. Each normalized Gaussian has integrated absolute second derivative
-\(4\phi(1)/\sigma^2\), where \(\phi\) is the standard normal density.
-For each level, tighten the curvature bound to the variation of the
-Gaussian derivative up to the right edge of the last contributing interval.
-The only turning points are one standard deviation either side of the
-level. Sum with the same spin and mesh weights. The historical
-[14.5, 17.5] check remains visible separately. The 3:1 case gives about
-14.32 below the VBM versus 16 CP2K electrons over all occupied states.
+For four-atom Si at Γ and (¼,¼,¼), CP2K 2026.2 (9e9476c,
+Quickstep PBE, DZVP-MOLOPT-GTH, GTH-PBE-q4, 150 Ry, one grid)
+prints 16 electrons for all three meshes. In
+`qs_dos.F:calculate_dos_kp`, occupations accumulate in nearest bins.
+That sum includes every occupied state, even at the valence edge.
+
+To measure how much of the broadened spectrum lies below that edge, use
+the 16 frozen-density levels at each point printed by
+`qs_band_structure.F:do_calculate_band_structure`. Normalize the SCF
+weights in the order above. For \(V=\max_k\epsilon_{k,8}\) (one-based)
+and \(\sigma=0.025\) Ha, integrating each spin-paired Gaussian gives
+
+\[
+ I(x)=\sum_{kn} w_k\,\operatorname{erfc}
+ \left(\frac{\epsilon_{kn}-x}{\sqrt{2}\sigma}\right).
+\]
+
+The sum takes linear time in the number of levels. Keep repeated levels.
+Each level at \(V\) contributes \(w_k\), half its total weight.
+For the sampled window subtract \(I(E_{\min})\) at the first grid point.
+To isolate quadrature error, evaluate this difference with the same
+levels as the 400-bin trapezoid and subtract it from the raw integral.
+
+| Γ weight ratio | Occupied tails above V | Empty tails below V | CP2K levels, I(V) |
+| --- | ---: | ---: | ---: |
+| 3:1 | 2.197056 | 0.512971 | 14.315915 |
+| 1:3 | 0.718747 | 0.136154 | 15.417406 |
+| 2:3 | 1.145893 | 0.236998 | 15.091104 |
+
+All values are in electrons. At 3:1 the archived Atomiverse levels give
+14.313724 before subtracting 0.000048 below the grid. The trapezoid adds
+0.008974, giving **14.322650**. Refining the grid cannot restore the
+missing weight above the cutoff. The raw integral still fails the
+unchanged interval [14.5, 17.5].
+
+Run the unequal meshes through both public clients after regenerating the
+CP2K pins as above.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-weighted si-moderate si-changed > si.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python si-weighted si-moderate si-changed --cpu-records si.jsonl
+```
+
+Match the spin and fractional coordinates before comparing occupations.
+From `last_result`, divide the occupied coefficient length by the full
+AO row count at each point. Require eight columns each and
+\(2\sum_k w_k n_k=16\) within \(10^{-12}\). Independently apply the
+same bound to CP2K's weighted band occupations. Sum its already weighted
+histogram column directly within \(10^{-6}\). Verify the quadrature and
+uniform grid within \(10^{-12}\), including endpoints four σ beyond the
+spectrum. In JSON, `cp2k_to_vbm` is the table's cumulative area and
+`cp2k_window` subtracts the lower tail using CP2K's own levels. For each
+point, the omitted 36 sorted levels contribute at most
+\(72 w_k\Phi((V-\epsilon_{k,16})/\sigma)\) in total. Sum these bounds
+as `cp2k_tail_bound`. These analytic diagnostics leave the independent
+energy and level checks unchanged.
+
+For each grid panel starting at \(a\) with width \(h\), clip
+\(q=\min(h,\max(0,V-a))\). Integrating the interpolation error
+\(Mx(h-x)/2\) gives \(M(hq^2/4-q^3/6)\). Bound \(M\) by the sum
+of each Gaussian's maximum absolute curvature on the full panel,
+\(2w_k |z^2-1|\exp(-z^2/2)/(\sqrt{2\pi}\sigma^3)\) with
+\(z=(E-\epsilon)/\sigma\). Check both endpoints and enclosed
+\(0,\pm\sqrt{3}\). This costs one pass over contributing panels times
+levels. Allow eight FP64 rounding operations per level and bin scaled
+by the full spectral mass, \(8\epsilon_{64}(104+400)104\).
+Use the smaller of this summed bound and the original bound from
+integrated absolute curvature. The latter multiplies the variation of
+each weighted Gaussian derivative from minus infinity through the
+last panel's right edge by the squared maximum spacing divided by eight.
+Require the absolute `residual` between `integral` and `analytic`
+to stay within `bound`.
 
 ### Frozen path and parity checks
 
