@@ -61,7 +61,7 @@ TEST(Dftd4, FixedChargeDispersionSwitchesNeutralAtmEdges) {
             model, {6, 7, 8}, {{0, 0, 0}, {r, 0, 0}, {0.8 * r, 0.6 * r, 0}},
             {q, -q, 0}, 0, 0, 0.52, 5, 5, shift);
     };
-    constexpr double h = 1e-5;
+    constexpr double h = 5e-7;
     for (double r : {24.95, 24.975, 25.0}) {
         const auto result = triple(r, 0.2);
         EXPECT_EQ(result.energy, triple(r, 0).energy);
