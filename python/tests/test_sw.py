@@ -66,3 +66,16 @@ def test_run_rejects_cutoff_consuming_skin():
         driver.set_neighbor(av.NeighborList(sw.neighbor_cutoff - 0.01, 0.3)).run(
             _trimer()
         )
+
+
+def test_run_preserves_gan_atom_identity():
+    frame = _trimer([31, 7, 31])
+    frame["atoms"].insert("x", np.array([6.3, 4.0, 6.3]))
+    sw = StillingerWeber("GaN")
+    driver = av.Evaluate(units="metal").set_evaluator(sw)
+    driver.set_neighbor(av.NeighborList(sw.neighbor_cutoff, 0.3))
+    driver.run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["tag"], [0, 1, 2])
+    forces = np.array(frame["atoms"]["fx"])
+    driver.run(frame)
+    np.testing.assert_allclose(frame["atoms"]["fx"], forces, rtol=1e-12)
