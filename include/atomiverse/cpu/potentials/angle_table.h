@@ -1,0 +1,49 @@
+#pragma once
+#include "atomiverse/cpu/potentials/angle.h"
+#include "atomiverse/cpu/potentials/bonded_cache.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ATV::cpu {
+/// @brief Independently tabulated bending energy and signed angular force.
+class AngleTable final : public AnglePotential {
+  public:
+    /// @brief Resample one table per zero-based angle type with clamped splines.
+    /// @param angles_deg Increasing knots from 0 to 180 degrees inclusive.
+    /// @param energies Energy samples in run energy units.
+    /// @param forces_per_degree Signed angular forces [energy/degree].
+    /// @param points Uniform grid size including both endpoints (at least two).
+    /// @param interpolation Lookup mode, "linear" or "spline".
+    /// @param fp Optional force slopes at 0 and 180 [energy/degree²] per type.
+    /// Missing pairs use the end secants.
+    AngleTable(
+        const std::vector<std::vector<double>>& angles_deg,
+        const std::vector<std::vector<double>>& energies,
+        const std::vector<std::vector<double>>& forces_per_degree, int points,
+        const std::string& interpolation = "linear",
+        const std::vector<std::optional<std::array<double, 2>>>& fp = {});
+    /// @brief Identify the style.
+    /// @return Profiling label.
+    std::string name() const override { return "table_angle"; }
+    /// @brief Reserve topology and force storage.
+    /// @param ctx Build context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Release resolved rows.
+    /// @param ctx Teardown context.
+    void destroy(const DestroyContext& ctx) override;
+
+  private:
+    void compute(const LaunchContext& ctx) override;
+    struct Interval {
+        std::array<double, 4> energy, force;
+    };
+    std::vector<std::vector<Interval>> grids_;
+    double inv_step_;
+    bool spline_;
+    md::BondedTupleCache cache_;
+    md::DropTally drops_;
+};
+} // namespace ATV::cpu
