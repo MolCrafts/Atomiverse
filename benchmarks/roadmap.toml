@@ -1148,6 +1148,15 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. Native timing case only."
+[[capabilities]]
+id = "optimization.basin-hopping"
+chapter = "optimization.md"
+label = "Basin / minima hopping"
+scope = "Single-rank fixed-cell Metropolis basin hopping with a borrowed Minimize."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic double-well replay in regressions/minimizer/basin-hopping. No live benchmark row."
 
 [[capabilities]]
 id = "optimization.fr-cg-python"

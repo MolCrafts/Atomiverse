@@ -168,6 +168,8 @@ eval.run(f);
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::minimizer::BasinHopping
+
 ::: ATV::cpu::path::Dimer
 
 ::: ATV::cuda::path::Dimer
