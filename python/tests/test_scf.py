@@ -53,6 +53,7 @@ an extension without it ``atomiverse.scf`` does not import.
 from __future__ import annotations
 
 import gc
+import importlib
 import math
 
 import numpy as np
@@ -65,9 +66,9 @@ _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
     from atomiverse import TDDFT, UKSTDDFT, ExcitationChannel, ExcitedStatesResult
-    from atomiverse.scf import RHF, RKS, UHF, UKS, UKSTDA
+    from atomiverse.scf import RHF, RKS, ROKS, UHF, UKS, UKSTDA
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = UKSTDA = TDDFT = UKSTDDFT = None  # type: ignore[misc, assignment]
+    RHF = RKS = ROKS = UHF = UKS = UKSTDA = TDDFT = UKSTDDFT = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -253,12 +254,151 @@ class TestRHF:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestLowdin:
+    # PySCF 2.15.1 ordinary Löwdin pins in regressions/scf/properties/REFERENCE.md.
+    @pytest.mark.parametrize(
+        "basis, charge, spin",
+        [
+            ("STO-3G", [-0.253021726353, 0.126510863177, 0.126510863177], [0, 0, 0]),
+            ("6-31G", [-0.581565406663, 0.290782703331, 0.290782703331], [0, 0, 0]),
+            ("6-31G*", [-0.728401533746, 0.364200766873, 0.364200766873], [0, 0, 0]),
+            ("6-31+G*", [-0.840765782204, 0.420382891102, 0.420382891102], [0, 0, 0]),
+            ("STO-3G", [-0.109597147227, 0.109597147227], [1.055914870210, -0.055914870210]),
+        ],
+        ids=["water-minimal", "water-split", "water-polarized", "water-diffuse", "OH"],
+    )
+    def test_populations(self, basis, charge, spin):
+        if sum(spin):
+            frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+            solver = UHF(basis, 5, 4, tol=1e-12, max_iter=200)
+        else:
+            frame = _h2o_pyscf_frame()
+            solver = RHF(basis, tol=1e-12, max_iter=200)
+        solver.conv_tol_grad = 1e-12
+        solver.run(frame)
+        assert solver.converged()
+        energy = frame.meta["energy"]
+        atoms = frame["atoms"]
+        before = {key: np.array(atoms[key], copy=True) for key in atoms.keys()}
+        for observe, expected, total in (
+            (solver.lowdin_charge, charge, 0),
+            (solver.lowdin_spin, spin, sum(spin)),
+        ):
+            values = observe(frame)
+            assert values.shape == (len(expected),)
+            assert values.dtype == np.float64
+            assert np.isfinite(values).all()
+            np.testing.assert_allclose(values, expected, atol=1e-6, rtol=0)
+            assert abs(values.sum() - total) <= 1e-10
+            if not any(expected):
+                assert (values == 0).all()
+            again = observe(frame)
+            np.testing.assert_array_equal(values, again)
+            assert not np.shares_memory(values, again)
+        assert frame.meta["energy"] == energy
+        assert set(frame["atoms"].keys()) == set(before)
+        for key, column in before.items():
+            np.testing.assert_array_equal(frame["atoms"][key], column)
+
+    def test_metric_follows_latest_geometry(self):
+        solver = RHF("STO-3G", tol=1e-12)
+        solver.conv_tol_grad = 1e-12
+        solver.run(_h2o_pyscf_frame())
+        solver.lowdin_spin(_h2o_pyscf_frame())
+        frame = _h2o_libretexts_frame()
+        solver.run(frame)
+        fresh = RHF("STO-3G", tol=1e-12)
+        fresh.conv_tol_grad = 1e-12
+        fresh.run(frame)
+        np.testing.assert_allclose(
+            solver.lowdin_charge(frame), fresh.lowdin_charge(frame), atol=1e-10, rtol=0
+        )
+
+    def test_ecp_charge_uses_retained_solve(self):
+        frame = _make_frame([79, 1], [196.97, 1.008], [(0, 0, 0), (0, 0, 1.524)])
+        solver = RHF("def2-SVP", tol=1e-12, max_iter=200)
+        solver.ecp = "def2-ECP"
+        solver.run(frame)
+        assert solver.converged() and solver.electron_count == 20
+        solver.ecp = ""  # Only the next solve should change.
+        charge = solver.lowdin_charge(frame)
+        np.testing.assert_allclose(charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0)
+        assert abs(charge.sum()) <= 1e-10
+        assert (solver.lowdin_spin(frame) == 0).all()
+        np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [79, 1])
+
+    def test_result_lifetime(self):
+        frame = _h2o_pyscf_frame()
+        solver = RHF("STO-3G")
+
+        def check_unavailable():
+            for observe in (solver.lowdin_charge, solver.lowdin_spin):
+                with pytest.raises(RuntimeError, match="converged"):
+                    observe(frame)
+
+        check_unavailable()
+        for solve in (solver.run, solver.forces):
+            solve(frame)
+            for observe in (solver.lowdin_charge, solver.lowdin_spin):
+                assert observe(frame).shape == (3,)
+                with pytest.raises(RuntimeError, match="center matches no atom"):
+                    observe(_h2o_libretexts_frame())
+            with pytest.raises(RuntimeError, match="molpy.Frame"):
+                solve(object())
+            check_unavailable()
+
+    def test_nonconvergence(self):
+        solver = UHF("STO-3G", 9, 7, max_iter=1)
+        frame = _o2_frame()
+        solver.run(frame)
+        assert not solver.converged()
+        for observe in (solver.lowdin_charge, solver.lowdin_spin):
+            with pytest.raises(RuntimeError, match="converged"):
+                observe(frame)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestSpinSquare:
     @staticmethod
     def _assert_spin_unavailable(solver):
         for diagnostic in (solver.spin_square, solver.spin_contamination):
             with pytest.raises(RuntimeError, match="converged"):
                 diagnostic()
+
+    def test_uks_hessian_result_lifetime(self):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+        solver = UKS("STO-3G", 1, 1, "LSDA")
+        solver.level_shift = 0.2
+        solver.run(frame)
+        reference = solver.energy()
+        driver = Hessian(solver)
+        driver.run(frame)
+        assert solver.energy() == pytest.approx(reference, abs=1e-10)
+        # The two electrons share the same spatial orbital in singlet H2.
+        assert solver.spin_square() == pytest.approx(0.0, abs=1e-12)
+        assert solver.spin_contamination() == pytest.approx(0.0, abs=1e-12)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            driver.run(object())
+        self._assert_spin_unavailable(solver)
+
+    def test_delta_scf_spin_lifetime(self):
+        frame = _h2o_pyscf_frame()
+        solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+        solver.conv_tol_grad = 1e-9
+        solver.delta_scf(frame, 4, 5, lowdin=True)
+        # PySCF 2.15.1 water IMOM, delta-scf/lowdin.jsonl. S = 0.
+        assert solver.spin_square() == pytest.approx(1.026228586227, abs=1e-6)
+        assert solver.spin_contamination() == solver.spin_square()
+
+        # A reused solver can warm-start from the excited density.
+        solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+        solver.run(frame)
+        assert solver.spin_square() == pytest.approx(0.0, abs=1e-6)
+        with pytest.raises(ValueError):
+            solver.delta_scf(frame, 4, 3)
+        self._assert_spin_unavailable(solver)
 
     @pytest.mark.parametrize("method", [UHF, UKS])
     @pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
@@ -336,11 +476,86 @@ class TestUHF:
         )
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "cls, frame_factory, spin, energy, forces",
+    [
+        (
+            RKS,
+            _h2o_pyscf_frame,
+            {},
+            -75.24570061440456,
+            [
+                [0, 0, 0.09995115547451805],
+                [0, 0.042330916810204844, -0.04997557773726102],
+                [0, -0.04233091681020529, -0.049975577737260135],
+            ],
+        ),
+        (
+            UKS,
+            _o2_frame,
+            {"n_alpha": 9, "n_beta": 7},
+            -148.15250376379566,
+            [[0, 0, -0.13352876190430507], [0, 0, 0.1335287619043033]],
+        ),
+    ],
+)
+def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
+    """PySCF 2.15.1 STO-3G pins from regressions/scf/pbe0, with symmetry zeros."""
+    method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
+    method.grid = "MatchPySCF"
+    method.conv_tol_grad = 1e-8
+    assert method.xc == "PBE0"
+    actual = (
+        np.asarray(method.forces(frame_factory()))
+        / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    )
+    assert method.converged()
+    assert method.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+    np.testing.assert_allclose(actual, forces, atol=1e-6, rtol=0)
+
+
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_b2plyp_water(self) -> None:
+        frame = _h2o_pyscf_frame()
+        method = RKS("STO-3G", "B2PLYP", tol=1e-12)
+        result = method.b2plyp(frame)
+        assert method.converged()
+        assert result.frozen == 0 and not result.ri
+        # PySCF 2.15.1, regressions/scf/rks/REFERENCE.md
+        full = result.e_corr_os + result.e_corr_ss
+        assert method.energy() == pytest.approx(-75.198832360592, abs=1e-6, rel=0)
+        assert result.e_corr_os == pytest.approx(-0.042201144205, abs=1e-6, rel=0)
+        assert result.e_corr_ss == pytest.approx(-0.002525235581, abs=1e-6, rel=0)
+        assert full == pytest.approx(-0.044726379786, abs=1e-6, rel=0)
+        assert result.e_corr == pytest.approx(-0.012076122542, abs=1e-6, rel=0)
+        assert result.e_tot == pytest.approx(-75.210908483134, abs=1e-6, rel=0)
+        assert abs(result.e_corr - 0.27 * full) < 1e-12
+        assert abs(result.e_tot - method.energy() - result.e_corr) < 1e-12
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.e_tot) < 1e-12
+
+    def test_b2plyp_rejects_other_functionals(self) -> None:
+        with pytest.raises(ValueError, match="B2PLYP"):
+            RKS("STO-3G", "B3LYP").b2plyp(_h2o_pyscf_frame())
+
+    def test_b2plyp_requires_convergence(self) -> None:
+        frame = _h2o_pyscf_frame()
+        frame.meta["energy"] = 1.0
+        method = RKS("STO-3G", "B2PLYP", max_iter=1)
+        with pytest.raises(ValueError, match="did not converge"):
+            method.b2plyp(frame)
+        assert not method.converged()
+        assert frame.meta["energy"] == 1.0
+
+    def test_optb88_molecular_selector(self) -> None:
+        method = RKS(basis="STO-3G", xc="OptB88VdW")
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
 
@@ -377,6 +592,13 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
+        assert method.grid == "SG0"
+        method.grid = "MatchPySCF"
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         solver = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")
         assert solver.xc == "PW86PBE"
@@ -469,6 +691,54 @@ class TestUKS:
             result.energy_ev = []
         mu[:] = np.nan
         assert np.isfinite(result.transition_dipole_au).all()
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestROKS:
+    def test_constructor(self) -> None:
+        import atomiverse
+
+        assert atomiverse.ROKS is ROKS
+        method = ROKS("STO-3G", 9, 7)
+        assert (method.n_alpha, method.n_beta, method.xc) == (9, 7, "LSDA")
+        with pytest.raises(RuntimeError, match="converged result"):
+            method.spin_contamination()
+
+    @pytest.mark.parametrize(
+        "alpha,beta,message",
+        [(7, 9, "n_alpha.*< n_beta"), (9, 6, "inconsistent occupation")],
+    )
+    def test_run_rejects_invalid_counts(self, alpha: int, beta: int, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            ROKS("STO-3G", alpha, beta).run(_o2_frame())
+
+    @pytest.mark.parametrize("action", ["run", "forces"])
+    def test_spin_contamination_after_failed_solve(self, action: str) -> None:
+        method = ROKS("STO-3G", 9, 7)
+        frame = _o2_frame()
+        method.run(frame)
+        assert abs(method.spin_contamination()) <= 1e-10
+        frame["atoms"]["atomic_number"][:] = [7, 7]
+        with pytest.raises(ValueError, match="inconsistent occupation"):
+            getattr(method, action)(frame)
+        with pytest.raises(RuntimeError, match="converged result"):
+            method.spin_contamination()
+
+    def test_forces(self) -> None:
+        frame = _o2_frame()
+        method = ROKS("STO-3G", 9, 7)
+        forces = method.forces(frame)
+        assert method.converged()
+        assert abs(method.spin_contamination()) <= 1e-10
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(
+            method.energy(), abs=1e-10
+        )
+        assert forces.shape == (2, 3)
+        assert forces[0, 2] < 0 < forces[1, 2]
+        for axis, key in enumerate(("fx", "fy", "fz")):
+            np.testing.assert_allclose(
+                frame["atoms"][key], forces[:, axis], rtol=0, atol=1e-8
+            )
 
 
 # ── forces(): array out AND fx/fy/fz written back ───────────────────
@@ -586,6 +856,73 @@ class TestScfFailsLoud:
             method.n_alpha = 6
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="requires HF")
+@pytest.mark.parametrize(
+    "z,mass,basis,ecp,alpha",
+    [(3, 6.94, "STO-3G", "", 2), (37, 85.47, "def2-SVP", "def2-ECP", 5)],
+)
+def test_delta_scf_repeated_neutral_doublet(z, mass, basis, ecp, alpha):
+    frame = _make_frame([z], [mass], [(0, 0, 0)])
+    method = UHF(basis, alpha, alpha - 1, max_iter=200).with_lowdin()
+    method.ecp = ecp
+    first = method.delta_scf(frame, alpha - 1, alpha)
+    assert first.delta_e_ev > 0
+    np.testing.assert_allclose(method.lowdin_charge(frame), first.lowdin_charge, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(method.lowdin_spin(frame), first.lowdin_spin, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(first.lowdin_charge, [0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(first.lowdin_spin, [1], rtol=0, atol=1e-12)
+    repeat = method.delta_scf(frame, alpha - 1, alpha)
+    assert repeat.e_ground == pytest.approx(first.e_ground, rel=0, abs=1e-12)
+    assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, rel=0, abs=1e-10)
+    np.testing.assert_allclose(repeat.lowdin_charge, first.lowdin_charge, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(repeat.lowdin_spin, first.lowdin_spin, rtol=0, atol=1e-12)
+
+
+def test_delta_scf_optional_lowdin_and_result_lifetime():
+    if not _HAS_HF:
+        hint = "ATV_BUILD_HF" if extension_available() else "is not installed"
+        with pytest.raises(ImportError, match=hint):
+            importlib.import_module("atomiverse.scf")
+        return
+
+    from atomiverse.scf import DeltaScfResult, MomStyle
+
+    frame = _h2o_pyscf_frame()
+    method = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+    method.conv_tol_grad = 1e-9
+    plain = method.delta_scf(frame, 4, 5)
+    assert isinstance(plain, DeltaScfResult)
+    assert plain.lowdin_charge is None and plain.lowdin_spin is None
+    first = method.delta_scf(frame, 4, 5, MomStyle.IMOM, lowdin=True)
+    assert first.e_excited == pytest.approx(plain.e_excited, abs=1e-10)
+    assert method.with_lowdin() is method
+    disabled = method.delta_scf(frame, 4, 5, lowdin=False)
+    assert disabled.lowdin_charge is None and disabled.lowdin_spin is None
+    second = method.delta_scf(frame, 3, 5, "mom")
+    assert second.converged and second.iterations == method.iterations()
+    assert second.e_excited == method.energy()
+    assert second.delta_e_ev == pytest.approx(
+        (second.e_excited - second.e_ground) * _HARTREE_IN_EV
+    )
+    energy = frame.meta["energy"]
+    assert energy == pytest.approx(second.e_excited * _HARTREE_IN_EV)
+    with pytest.raises(ValueError):
+        method.delta_scf(frame, 4, 3, lowdin=True)
+    with pytest.raises(ValueError):
+        method.delta_scf(frame, 4, 5, "aufbau")
+    with pytest.raises(RuntimeError):
+        UHF("STO-3G", 5, 5, max_iter=1).delta_scf(frame, 4, 5, lowdin=True)
+    assert frame.meta["energy"] == energy
+    plain = method.with_lowdin(False).delta_scf(frame, 4, 5)
+    assert plain.lowdin_charge is None and plain.lowdin_spin is None
+    # PySCF 2.15.1, regressions/scf/uhf/delta-scf/lowdin.jsonl
+    for result, q, spin in [(first, .09148848491, -.81747774062),
+                            (second, .01226983667, -.57438544207)]:
+        assert result.lowdin_charge.shape == result.lowdin_spin.shape == (3,)
+        assert result.lowdin_charge[0] == pytest.approx(q, abs=1e-7)
+        assert result.lowdin_spin[0] == pytest.approx(spin, abs=1e-7)
+
+
 @pytest.mark.skipif(not _HAS_HF, reason="requires ATV_BUILD_HF")
 class TestEcp:
     def test_selector_validates_before_changing_family(self):
@@ -620,6 +957,31 @@ class TestEcp:
         assert frame.meta["energy"] == pytest.approx(
             method.energy() * _HARTREE_IN_EV, abs=1e-10
         )
+
+    @pytest.mark.parametrize("unrestricted", [False, True])
+    def test_ks_hessian_keeps_valence_count_at_each_displacement(
+        self, unrestricted, capfd
+    ):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([37], [85.47], [(0, 0, 0)])
+        method = (
+            UKS("def2-SVP", 4, 4, "LSDA", charge=1, max_iter=200)
+            if unrestricted
+            else RKS("def2-SVP", "LSDA", charge=1, max_iter=200)
+        )
+        method.ecp = "def2-ECP"
+        Hessian(method).run(frame)
+        assert method.electron_count == 8
+        # RKS can silently refill the core and still restore the right count.
+        log = capfd.readouterr()
+        solves = [
+            line
+            for line in (log.out + log.err).splitlines()
+            if "[integrals] start" in line
+        ]
+        assert len(solves) == 8  # Reference, six displacements, restored reference.
+        assert all("electrons=8 charge=1 ecp=def2-ECP " in line for line in solves)
 
     def test_run_rejects_missing_orbital_data(self):
         method = RHF("STO-3G")
@@ -822,3 +1184,152 @@ class TestTDDFT:
         assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
         assert e[0] > 0 and f[0] > 0
         assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestCPCM:
+    @pytest.mark.parametrize("field", ["eps", "radii_scale"])
+    @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
+    def test_invalid_solvent(self, field, value):
+        from atomiverse import CPCM
+
+        with pytest.raises(ValueError, match=field):
+            CPCM("STO-3G", **{field: value})
+
+    def test_run_updates_frame_and_solvent(self):
+        from atomiverse import CPCM, scf
+
+        assert scf.CPCM is CPCM
+        method = CPCM("6-31G*", tol=1e-10)
+        for _ in range(2):
+            frame = _h2o_pyscf_frame()
+            method.run(frame)
+            assert method.converged() and 0 < method.iterations() <= 100
+            assert math.isfinite(method.e_solvent()) and method.e_solvent() < 0
+            assert math.isfinite(method.energy())
+            assert frame.meta["energy"] == pytest.approx(
+                method.energy() * _HARTREE_IN_EV, abs=1e-9
+            )
+
+    def test_failed_run_invalidates_previous_result(self):
+        from atomiverse import CPCM
+
+        method = CPCM("STO-3G")
+        method.run(_h2o_pyscf_frame())
+        assert method.converged()
+        radical = _make_frame(
+            [7, 1, 1], [14.007, 1.008, 1.008], [(0, 0, 0), (0, 0, 1), (1, 0, 0)]
+        )
+        with pytest.raises(ValueError, match="occupation"):
+            method.run(radical)
+        assert not method.converged()
+        assert method.iterations() == 0
+        for read in (method.energy, method.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+        method.run(_h2o_pyscf_frame())
+        assert method.converged() and method.e_solvent() < 0
+
+    def test_unit_dielectric_recovers_gas_phase(self):
+        from atomiverse import CPCM
+
+        frame = _h2o_pyscf_frame()
+        gas = RHF("STO-3G")
+        vacuum = CPCM("STO-3G", eps=1)
+        gas.run(frame)
+        vacuum.run(frame)
+        assert gas.converged() and vacuum.converged()
+        assert vacuum.e_solvent() == 0
+        assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestD4:
+    def test_constructor(self):
+        import atomiverse as av
+        from atomiverse.scf import D4
+
+        assert av.D4 is D4
+        defaults = D4()
+        params = {
+            "s6": 1,
+            "s8": 0.95948085,
+            "a1": 0.38574991,
+            "a2": 4.80688534,
+            "ga": 3,
+            "gc": 2,
+            "wf": 6,
+            "charge": 0,
+            "s9": 0,
+        }
+        custom = D4(**{key: i for i, key in enumerate(params, 2)})
+        for i, (key, value) in enumerate(params.items(), 2):
+            assert getattr(defaults, key) == value
+            assert getattr(custom, key) == i
+            with pytest.raises(AttributeError):
+                setattr(custom, key, value)
+
+    def test_forces_preserve_geometry_and_outlive_frame(self):
+        from atomiverse.scf import D4
+
+        xyz = [(0, 0, 0), (0.76, 0, 0.59), (-0.75, 0, 0.58)]
+        frame = _make_frame([8, 1, 1], [16, 1, 1], xyz)
+        d4 = D4(s9=1)
+        assert d4.energy(frame) < 0
+        forces = d4.forces(frame)
+        assert forces.shape == (3, 3)
+        assert forces.dtype == np.float64
+        for i, axis in enumerate("xyz"):
+            np.testing.assert_array_equal(frame["atoms"][axis], np.asarray(xyz)[:, i])
+        assert "fx" not in frame["atoms"]
+        assert "energy" not in frame.meta
+        reverse = d4.forces(_make_frame([1, 1, 8], [1, 1, 16], xyz[::-1]))
+        del frame, d4
+        gc.collect()
+        assert np.any(forces)
+        np.testing.assert_allclose(forces, reverse[::-1], atol=1e-15, rtol=0)
+
+    def test_single_atom(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([1], [1], [(0, 0, 0)])
+        assert D4().energy(frame) == 0
+        np.testing.assert_array_equal(D4().forces(frame), np.zeros((1, 3)))
+
+    def test_coincident_atoms(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([1, 1, 8], [1, 1, 16], [(0, 0, 0), (0, 0, 0), (0, 1, 0)])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="D4: coincident atomic positions"):
+                method(frame)
+
+    def test_empty_frame_rejected_by_exchange(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([], [], [])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="atoms.x.*missing or empty"):
+                method(frame)
+
+    def test_frame_length_units(self):
+        from atomiverse.scf import D4
+
+        angstrom = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1, 0, 0)])
+        si = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1e-10, 0, 0)])
+        si.meta["units_style"] = "si"
+        d4 = D4()
+        assert d4.energy(si) == pytest.approx(d4.energy(angstrom), abs=1e-15)
+        np.testing.assert_allclose(d4.forces(si), d4.forces(angstrom), atol=1e-15, rtol=0)
+
+    @pytest.mark.parametrize("z", [0, 95])
+    def test_unsupported_species(self, z):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([z], [1], [(0, 0, 0)])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match=f"D4: element Z={z} "):
+                method(frame)

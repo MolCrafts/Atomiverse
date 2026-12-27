@@ -37,3 +37,14 @@ TEST(Dftb0Density, ContractKeepsSignedWeightedCorrection) {
     EXPECT_DOUBLE_EQ(p[1], 2e-18);
     EXPECT_DOUBLE_EQ(w[1], -4e-18);
 }
+
+TEST(Dftb0Density, CorrectionTileStraddlesOccupationBoundary) {
+    const double c[]{1, 2, 3, 4}, ct[]{1, 3, 2, 4}, eps[]{-2, 3};
+    const double sc[]{1, 0}, low[]{2e-17, 0}, r[]{1, 3};
+    double x[2], y[2];
+    Dftb0Density{2, 1, c, eps}.correction<2>(0, sc, low, r, x, y, ct);
+    EXPECT_DOUBLE_EQ(x[0], -1e-17);
+    EXPECT_DOUBLE_EQ(y[0], 7);
+    EXPECT_DOUBLE_EQ(x[1], -3);
+    EXPECT_DOUBLE_EQ(y[1], 6);
+}

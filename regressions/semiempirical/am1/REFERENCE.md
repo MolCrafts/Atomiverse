@@ -477,6 +477,156 @@ existing external full-force fixtures. Exactly constant sampled energy is
 rejected for this excited fixture, rather than presented as a zero refinement
 ratio. Drivers are destroyed before moving or destroying their bound Frames.
 
+## Unrestricted AM1 radicals (external)
+
+OpenMOPAC 23.2.5, source 052691223d19935a89f0fe18cd12301bd83e4201.
+See [decks and raw output](../../../tools/tb_oracle/inputs/mopac/uhf-23.2.5/).
+DISP TOTAL ENERGY in kcal/mol gives CH₂ triplet (4α,2β) −3505.37106,
+CH₃ doublet (4α,3β) −3871.38750 and NH₂ doublet (4α,3β) −5371.79070.
+AUX supplies HEAT_OF_FORMATION, ATOM_CHARGES, GRADIENTS and both density
+matrices. Divide the energy and negated gradients by 23.060547830619029.
+
+Fixed absolute limits including zeros are 1e-6 eV total, 1e-6 kcal/mol heat,
+1e-7 e per population and charge and 1e-5 eV/Å per Cartesian force.
+Require the integer occupations above and projector traces within 1e-10 e.
+Use 1e-10 density and 1e-12 eV energy convergence. FP64 backend comparisons
+require 1e-8 eV, 1e-8 e and 1e-7 eV/Å absolute caps and additionally 1e-9
+relative to each nonzero CPU energy and force component.
+
+In the orthogonal AO basis, OpenMOPAC SCF/iter.F90 uses fock2 and helect
+per spin with common P = Pα + Pβ, Fσ = H + J[P] − K[Pσ] and electronic
+energy ½ Σσ Tr[Pσ(H+Fσ)]. Stationarity eliminates orbital response. Summing
+the two orderings within each unique AO pair ab and cd gives the ERI
+derivative weight m_ab m_cd (P_ab P_cd − ½ Σσ (Pσ_ac Pσ_bd + Pσ_ad Pσ_bc)),
+with m = 1 on diagonal and 2 otherwise. Equal spin densities P/2 give
+the restricted exchange coefficient ¼. Add Tr[P dH] and the nuclear derivative
+once, then negate. This analytic contraction costs constant work per atom
+pair for the fixed s/p basis. OpenMOPAC forces/dcart.F90 instead differences
+fixed-density pair energies at ±5e-5 Å with PRECISE.
+
+Replay with `python regressions/semiempirical/am1/python_uhf.py --device cpu`.
+The two commutators are concatenated for a single Pulay Gram matrix, so the
+same coefficients mix both Focks. Only physical Focks enter the energy.
+
+The CUDA replay uses the same command with `--device cuda`. It also runs
+the CPU method on fresh copies of the inputs, with matching cold and
+warm starts, and checks both the absolute and relative limits above.
+
+CUDA forms the two occupied projectors directly by trace-correcting
+purification (Niklasson, Phys. Rev. B 66, 155115, 2002). For each symmetric
+spin Fock F, the largest absolute column sum b bounds every eigenvalue
+in [−b, b]. Start with X = (I − F/b)/2, or I/2 for zero F. This maps
+lower energies to larger eigenvalues without changing the eigenvectors.
+Apply X² when the trace exceeds the required occupation and 2X − X²
+otherwise. Both polynomials preserve the ordering on [0, 1] and fix 0
+and 1. Within 1e-12 of the target trace the polynomials alternate to
+control roundoff. Empty and full spins give zero and identity directly.
+
+Each warp reduces one lower-triangle entry and writes both symmetric positions.
+The seed and each square accumulate their updated diagonal entries atomically
+into separate spin traces in the idle eigensolver buffer. The next kernel
+reads the completed traces to choose the polynomial or check occupations. Up to forty dependent
+polynomial steps reuse the orbital and trial planes in O(n³) work and O(n²)
+storage. After 28 steps a device conditional skips the remaining twelve
+only when both spins pass the same checks used at step forty.
+The device accepts the result only if every entry of X² − X is within
+2e-15 of zero and each trace is within 1e-13 of its occupation. Otherwise,
+including for unresolved gaps, a conditional graph solves both original
+Focks with FP64 cuSOLVER XsyevBatched and forms Pσ = Cocc,σ Cocc,σᵀ by
+GEMM. The 32-AO limit keeps both solves on the small-matrix path.
+
+The density residual is the largest elementwise change across P,
+Pα and Pβ. For each spin a block reduces Σₖ(FᵢₖPₖⱼ − FⱼₖPₖᵢ)
+directly into the lower triangle of the Pulay history. This computes
+FP − (FP)ᵀ without storing FP. The one-center kernel initializes both
+Focks from H in one launch. For diagonal entries only diagonal density
+products contribute. For off-diagonal entries only the two orderings
+of the same orbital pair contribute by the s/p integral selection rules.
+This takes O(n²) work including the H copy. Block reductions accumulate just the new Gram row
+against the six stored error pairs in a circular history. A device pivot
+solve with one lane per bordered matrix column restarts from the newest Focks on
+singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction. Both spin planes contribute
+block sums to the idle spectrum buffer. A warp combines them before adding
+the nuclear term once, with O(n²) work for the two traces.
+Diagonalization and matrix products cost O(n³) per iteration for n AOs.
+History costs O(n²) space with fixed depth. For A atoms, CUDA UHF rotates the
+geometry-dependent integrals once per solve and stores 100 doubles per
+distinct atom pair. Each iteration contracts the same tiles with the new
+densities in O(A²) work. Even a warm start rebuilds the tiles since the
+coordinates can change between calls.
+
+The first iteration satisfying both thresholds freezes the densities,
+energy and iteration count. A CUDA conditional graph repeats the
+four Driver stages while the device reports neither convergence nor failure
+and the iteration count remains below the budget. Capture takes place once
+per solve because a successful commit rotates the density pointers.
+The solver needs no host scratch. Inactive steps supply identity matrices to the
+library operations. A sticky failure or an exhausted budget prevents
+publication and history commit. One warp differentiates each unique pair
+with the spin-resolved exchange weight above.
+
+The CUDA triplet constructor check applies to RM1 and to AM1 outside
+FP64. In FP64, neutral standalone AM1 must accept multiplicity 3 for
+the pinned CH₂ triplet. The constructor rejects charged triplets.
+Only the Frame supplies the electron count, so the replay checks that
+`run` rejects triplet H (too few electrons) and triplet CH₃ (odd electron
+count). It also checks that mounting the valid CH₂ triplet in
+`Evaluate` fails because unrestricted AM1 requires a standalone solve.
+
+The unrestricted replay is independent of the closed-shell cases in
+`python_nddo.py`. It checks both `forces()` and `run()` on fresh methods and
+Frames, then compares warm energies, warm forces and forces after recovery
+from a one-iteration failure. For every OpenMOPAC
+case, two iterations must fail from a cold start and suffice for both a
+warm energy and warm forces. Moving the first atom by +0.05 Å along x must
+exhaust the same budget. Restoring the original geometry must then recover
+the pinned forces within two iterations using the accepted spin densities.
+The backend comparison includes heat within 1e-6 kcal/mol and populations
+within 1e-8 e. A zero CPU force component requires an exact CUDA zero.
+
+For the H doublet and
+H₂ triplet (0.9 Å), α spans the whole basis and β is empty, so P = I and
+each H has population one within 1e-10 e. For isolated H, Coulomb and
+exchange cancel, leaving the AM1 hydrogen 1s parameter −11.396427 eV
+and zero force (absolute tolerances 1e-10 eV and 1e-10 eV/Å).
+
+The 13-atom aminoalkoxy doublet (28 AOs, 16α and 15β) gives
+−23528.03640 kcal/mol in OpenMOPAC 23.2.5. Its deck adds PULAY to the
+same SCF controls. Without PULAY the C atom at x = 3.756 Å has a z force
+that differs from the refined energy derivative by about 1.82e-5 eV/Å.
+With PULAY all 39 components agree with independently displaced,
+reconverged OpenMOPAC heats within 9.38e-8 eV/Å
+(see `gradient-qualification.json` beside the pins).
+
+For unrestricted calculations both backends cap the requested density
+tolerance at 1e-13. Near stationarity energy errors are quadratic in
+orbital rotations, while force errors remain first order. Resolving the
+projectors more tightly prevents a small energy change from ending the
+iteration while small force components still depend on the SCF history.
+
+The 14-atom aminoperoxy doublet in `inputs/aminoperoxy.mop` extends the
+aminoalkoxy deck by one oxygen at (6.096, 0.885, 0) Å. Its 32 orbitals
+hold 19 α and 18 β electrons. OpenMOPAC 23.2.5 prints −30841.40333 kcal/mol
+with the same PULAY controls. All 42 gradient components agree with
+Richardson extrapolation of the displaced heats within 2.13e-7 eV/Å.
+The displacements are ±0.001, ±0.0005 and ±0.00025 Å along each axis.
+
+Run the matching fresh and reused density benchmarks from a build with
+`ATV_BUILD_BENCHMARKS=ON`. Replace `.cpu` with `.cuda` for the device case.
+
+```sh
+bin/atv_perf run --case semiempirical.nddo-uhf.cpu --variant peroxy-cold --size 3 --threads 1
+bin/atv_perf run --case semiempirical.nddo-uhf.cpu --variant peroxy-warm --size 3 --threads 1
+```
+
+For an iteration audit, append `ITER PL` to the first line of a copy of
+the deck. Read `NO. OF ITERATIONS` in OUT. The AUX cycle count measures
+SCF calls. In OpenMOPAC `src/SCF/iter.F90`, unrestricted unequal occupations
+set PLTEST to 0.001 independently of SCFCRT. The energy test uses heat
+changes in kcal/mol with a rounding floor. These controls differ from
+Atomiverse's spin and total density tests and eV energy threshold, so
+the two timings cannot establish equal-threshold performance.
+
 ## Python AM1 NVE against OpenMOPAC 23.2.5
 
 Use OpenMOPAC for the native AM1 Hamiltonian. The comparison uses the

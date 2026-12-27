@@ -4,7 +4,7 @@ Guide: [Finite elements](../user-guide/finite-elements.md).
 
 `cpu::fem::StaticProblem` solves `K u = f` on a mesh held by a Frame. An
 element, a weak form and a linear solver are set separately. The domain is
-CPU-only and serial. Legend: [Roadmap index](index.md).
+CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 
 ## 1. Problems
 
@@ -15,7 +15,7 @@ CPU-only and serial. Legend: [Roadmap index](index.md).
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
 | Plasticity, large strain, contact | ○ | ○ | |
-| Dynamics, vibration modes | ○ | ○ | |
+| Dynamics, vibration modes | ◐ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes |
 | Stress and flux output | ○ | ○ | Only the unknowns are written back |
 
 ## 2. Elements
@@ -23,8 +23,11 @@ CPU-only and serial. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Quadratic tetrahedron (10 nodes) | ✓ | ○ | |
+| Quadratic hexahedron (20 nodes) | ✓ | ○ | 0.12 % from beam theory with ten elements [evidence](../../examples/python/cantilever.py) |
 | Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
-| Hexahedra, shells, beams | ○ | ○ | |
+| Linear segment (2 nodes) | ✓ | ○ | With `AxialBar`; stretch only [evidence](../../examples/cpp/12_continuum_1d.cpp) |
+| Linear hexahedron (8 nodes) | ◐ | ○ | Exact for uniform strain; too stiff in bending, 3 % in the finest cantilever mesh |
+| Shells, beams | ○ | ○ | |
 
 ## 3. Linear solvers
 

@@ -285,7 +285,7 @@ H₂/STO-3G is startup-dominated; ATV is faster than PySCF on this foothold
 
 Closed-shell **strongly contracted NEVPT2** on a full-valence CASSCF(2,2)
 reference for H₂ / STO-3G. Product API:
-`RHF::nevpt2(frame, /*ncas=*/2, /*nelecas=*/2)` (drives RHF → CASSCF → SC-NEVPT2).
+`NEVPT2<RHF>{rhf}.run(frame, /*ncas=*/2, /*nelecas=*/2)` (drives RHF → CASSCF → SC-NEVPT2).
 
 Literature / theory:
 
@@ -571,3 +571,179 @@ visits every pair once in O(D³) work. A sweep without a pivot exceeding
 1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
 The minimum diagonal selects the column of V for the independent residual
 and population checks above. No determinant is discarded.
+
+## SC-NEVPT2 through Python with and without external orbitals
+
+External oracle PySCF 2.15.1, neutral singlets, Cartesian STO-3G, CAS(2,2).
+The input geometries in Å are `h2` and `water` in
+`tools/pyscf_oracle/pin_scf.py` and `benchmarks/systems/hf.json`.
+[nevpt2.jsonl](nevpt2.jsonl) contains both complete output records.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for geom in h2 water; do
+    python tools/pyscf_oracle/pin_scf.py nevpt2 --geom "$geom" --basis sto-3g --cart --ncas 2 --nelecas 2 --conv-tol 1e-12
+done
+PYTHONPATH=. python regressions/scf/multireference/nevpt2.py
+```
+
+The last command uses the installed Python package and the public
+`scf.NEVPT2(rhf).run(frame, 2, 2)` benchmark participant. Require absolute
+errors below 1e-8 Ha independently for the PT2 correction and total.
+H₂ has exactly zero correction and the identity with CASSCF holds within
+1e-10 Ha. Water has four core orbitals and one external virtual. PySCF
+prints −0.03271671780405728 Ha for PT2 and −74.99699348841582 Ha for the
+total. The earlier water CASSCF correlation measures a different difference.
+
+### Degenerate external orbitals in acetylene–CO
+
+Use one thread and Cartesian 6-31G*, neutral singlet CAS(4,4), with 12 core
+and 48 external orbitals. Replay from the repository root with both packages
+available and the thread settings above.
+
+```python
+import pyscf
+from benchmarks.framework.specification import System
+from benchmarks.scf.bench_nevpt2 import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0].model_copy(deep=True)
+row.model.update(ncas=4, nelecas=4, basis="6-31G*", init_guess="minao")
+system = System(id="HCCH_CO", label="HCCH_CO", atomic_numbers=[1, 6, 6, 1, 6, 8],
+                positions_angstrom=[[0, 0, z] for z in (-1.665, -.60, .60, 1.665, 7., 8.128)])
+values = [adapter(row, system, participant, 1)()["observables"]
+          for adapter, participant in zip((atv_adapter, pyscf_adapter), row.participants)]
+print(pyscf.__version__, values[1])
+for check in row.checks:
+    assert abs(values[0][check.observable] - values[1][check.observable]) < check.atol
+```
+
+PySCF 2.15.1 prints PT2 −0.5229377185299993 Ha and total
+−190.07759548498893 Ha using the common axes. The absolute limit remains
+1e-8 Ha for each. With arbitrary eigensolver axes, the original PySCF run
+printed −0.5229364986196101 Ha and −190.07759426507855 Ha. The difference
+comes from Srs, where a rotation changes how the norm and moment are
+partitioned among pairs before division.
+
+For each core or virtual eigenvalue cluster spanning at most 1e-10 Ha,
+take the first AO coefficient row with at least half the maximum row norm
+in the remaining subspace. Align one orbital to this row and repeat in its
+orthogonal complement. Row norms are invariant under orthogonal changes of
+basis. The projected direction is unique up to sign, which cancels in the
+quadratic forms below. Atomiverse uses Householder reflections and PySCF
+uses NumPy QR on its own coefficients after `NEVPT.canonicalize`. Neither
+program reads the other's orbitals. For a block of size n and cluster of
+size d, repeated AO projections cost O(n_AO n d²).
+
+### Determinant evaluation of the eight classes
+
+PySCF `pyscf/mrpt/nevpt2.py` uses `NEVPT.kernel`, `_ERIS`, `_contract4pdm`
+and `_norm_to_energy`. The dense determinant implementation evaluates the
+same projectors directly. The orbital loop uses a BFGS inverse Hessian
+update on the independent rotations, with a maximum rotation of 0.2 rad
+per pair. Only the leading index of (pk|ij) needs virtuals in the gradient,
+so three AO indices contract into the core and active space first. For Cartesian
+orbitals, expand the RHF Coulomb cache and evaluate only the missing
+quartets (a discarded shell pair or a Schwarz product below the cutoff).
+This visits O(shell pairs²) bounds and restores all eight ERI permutations
+without repeating retained integrals. Store (ab|cd) with c ≥ d through
+the first two contractions, using n² n(n+1)/2 values for n AOs. Restore
+the symmetric pair for the next contraction. In PT2 both the Fock and
+canonical orbital transformations unpack one symmetric (ib|cd) matrix
+at a time. For m core and active orbitals this takes O(m n³) work per
+pass and O(n²) extra space instead of O(m n³). A screened spherical cache still
+requires the full working-basis transform.
+
+The generalized Fock contraction reads the last transform directly as
+\(I_{strp}=(pr|st)\). Each nonzero \(\Gamma_{rqst}\) adds
+\(I_{strp}\Gamma_{rqst}\) to \(F_{pq}\) for every p. This preserves the
+sum over r, s and t and needs no transposed copy. For m core plus active
+orbitals, n molecular orbitals and z nonzero pair density entries, the
+two-electron term takes \(O(m^4 + nz)\) work. Only exact zeros are skipped.
+
+After convergence, diagonalize the inactive and external Fock blocks
+separately using the spin-summed CAS density. A complete active space is
+invariant under rotations within it, so keep its orbitals and CI vector
+together. For each spatial multiset of holes and particles form
+\(v=P H\Psi_{CAS}\) with Slater–Condon elements. For each external spin
+assignment the remaining active populations fix a dense CI sector.
+Keeping all core orbitals occupied in that sector's Hamiltonian supplies
+the core potential and constant. Sum \(N=v^T v\) and
+\(M=v^T(H_{CAS}-E_{CAS})v\) across spin assignments before division.
+The energy is \(-N/(\sum_r\epsilon_r-\sum_i\epsilon_i+M/N)\)
+for \(N>10^{-14}\). These projectors cover Sr, Si, Sij, Srs, Sir, Sijr
+and Srsi. Sijrs preserves the active state, so its ordered pair sum uses
+\((ir|js)[2(ir|js)-(is|jr)]\) over the negative external gap.
+
+For D reference determinants and d determinants in a target sector,
+screen the Dd pairs once per sector. The excitation rank is the number of
+active spin orbitals occupied only in the bra plus the external particle
+count. Core holes remove occupations shared with every ket. The two-body
+Hamiltonian connects only ranks up to two, so the same list of L surviving
+pairs applies to all spatial patterns and spin assignments in this sector.
+For Sijr and Srsi exactly one active electron is created or removed.
+For each spin sector let column u of B be the resulting active vector
+from orbital u, including its fermionic sign. Project both the identity
+and the shifted sector Hamiltonian A once to obtain \(B^T B\) and
+\(B^T A B\). For either matrix Q the spin sum per spatial pattern is
+\(D^T Q D + X^T Q X + (D-X)^T Q (D-X)\), where D and X are the direct
+and exchanged integral vectors over active orbitals. The first two terms
+are opposite-spin assignments and the last accounts for equal spins.
+A repeated pair allows only one opposite-spin assignment, giving just
+\(D^T Q D\). With k active orbitals, projection costs O(d²k + dk²) per
+sector and evaluation costs O(k²) per pattern.
+
+For the remaining classes each assignment costs O(L + d²) per pattern. Batches share the O(L + d)
+list storage and the d² Hamiltonian. The last CASCI step leaves \((i b|c d)\) with
+\(i\) in the core or active space and \(b,c,d\) in the AO basis. With
+\(W=C D\) for the spin-summed MO density, accumulate
+\(J_{cd}=\sum_{ib}W_{bi}(i b|c d)\) and
+\(K_{bd}=\sum_{ic}W_{ci}(i b|c d)\) before diagonalizing the Fock blocks.
+Both annihilations in \(H\Psi_{CAS}\) act on core or active orbitals,
+so only \((p i|q j)\) is needed with unrestricted \(p,q\). Transform
+\(c,d,b\) with the canonical coefficients and rotate the remaining
+\(i\) within the core. With m core plus active orbitals and n AO basis
+functions this costs O(m² n³) time and O(m² n²) additional storage.
+No four-particle density is materialized.
+
+## Public Python CASCI on fixed RHF orbitals
+
+Run `python regressions/scf/multireference/casci.py`. The absolute bound is
+1e-8 Ha per energy. The internal H₂ FCI versus CASCI bound stays 1e-12 Ha.
+Both inputs are neutral singlets in Cartesian STO-3G with coordinates in Å.
+H₂ lies on z at 0 and 0.74. Water has O at (0, 0, 0.1173) and H at
+(0, ±0.7572, −0.4692). Freeze zero and four spatial orbitals respectively.
+Water excludes one virtual orbital.
+
+Reproduce the pins with PySCF 2.15.1 from the repository root.
+
+```bash
+for geom in h2 water; do
+  python -B tools/pyscf_oracle/pin_scf.py casci --geom "$geom" --basis sto-3g --cart --charge 0 --spin 0 --ncas 2 --nelecas 2 --conv-tol 1e-12
+done
+python -B tools/pyscf_oracle/pin_scf.py fci --geom h2 --basis sto-3g --cart --charge 0 --spin 0 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 (Ha) | e_hf_ha | e_cas_ha | e_casci_ha | e_corr_ha |
+|---|---:|---:|---:|---:|
+| h2 | -1.1167593073964253 | -1.852388173569584 | -1.1372838344885028 | -0.020524527092077527 |
+| water | -74.96302313846287 | -1.6638811684638029 | -74.96427167302302 | -0.0012485345601476183 |
+
+H₂ FCI gave `e_fci_ha = -1.1372838344885028` in the four-determinant
+(1, 1) sector with residual 6.823133296902813e-16 Ha. Both RHF references
+and FCI converged.
+
+PySCF's `mcscf/casci.py` uses `h1e_for_cas` and `CASCI.get_h2eff` to
+separate the frozen shift from the active Hamiltonian. Atomiverse transforms
+only the first m = ncore + ncas columns. All core and active indices lie
+below m, so omitting the external virtuals preserves every term and reduces
+the final MO integral storage from nmo⁴ to m⁴ doubles. The shift includes
+nuclear repulsion. Subtracting it from the total gives the PySCF active
+energy. The Python replay checks RHF, active, total and correlation energies.
+
+When the RHF calculation retains its bare Coulomb cache, CASCI reads its
+canonical AO pair rows with the same Schwarz screening as RHF (1e-13).
+The two successive pair transforms contract each AO index with the retained
+coefficients. Pair symmetry avoids recomputing the other permutations.
+This avoids rebuilding the dense AO tensor. A calculation without a cache
+uses the materialized integrals instead.

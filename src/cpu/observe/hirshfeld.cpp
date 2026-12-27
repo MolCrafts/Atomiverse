@@ -97,7 +97,11 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g,
                                      std::span<const double> beta) {
     const internal::HirshfeldGrid grid(frame, g, beta);
     const auto& atoms = grid.atoms;
-    const auto& [origin, step, volume, ny, nz] = grid.geometry;
+    // Plain names: Apple clang cannot capture a structured binding in OpenMP.
+    const auto& origin = grid.geometry.origin;
+    const auto& step = grid.geometry.step;
+    const double volume = grid.geometry.volume;
+    const int ny = grid.geometry.ny, nz = grid.geometry.nz;
     const auto n = atoms.size();
     const auto rows = g.rho.size() / nz;
     const int workers =

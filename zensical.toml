@@ -57,6 +57,7 @@ nav = [
     ] },
     { "Density-functional theory" = [
       "tutorial/ch05-kohn-sham-dft.md",
+      "tutorial/methods/scf-roks.md",
       "tutorial/ch06-hybrid-dft.md",
       "tutorial/ch08-plane-wave.md",
       "tutorial/ch09-gpw.md",
@@ -87,6 +88,7 @@ nav = [
       "tutorial/methods/README.md",
       "tutorial/methods/catalog.md",
       "tutorial/methods/md-manybody-potentials.md",
+      "tutorial/methods/scf-mp2.md",
       "tutorial/methods/pw-collinear-spin.md",
       "tutorial/methods/pw-smearing.md",
       "tutorial/methods/semiempirical-gfn0-xtb.md",

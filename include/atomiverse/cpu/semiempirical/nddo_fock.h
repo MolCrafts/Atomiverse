@@ -2,6 +2,7 @@
 /// @brief NDDO reference-shaped one-center Fock and electronic energy helpers.
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
@@ -87,6 +88,28 @@ class NDDOFockBuilder {
                                      const std::vector<double>& spin_density);
 
   private:
+    friend class NDDOSolver;
+    void build_into_(const NDDOSystem& system, const StorageReal* sp_x,
+                     const StorageReal* sp_y, const StorageReal* sp_z,
+                     const std::vector<double>& packed_hcore,
+                     const std::vector<double>& total_density,
+                     const std::vector<double>& spin_density,
+                     std::vector<double>& fock,
+                     std::span<const NDDOOneCenterIntegrals> integrals);
+    void one_center_into_(
+        const NDDOSystem& system, const std::vector<double>& packed_hcore,
+        const std::vector<double>& total_density,
+        const std::vector<double>& spin_density, std::vector<double>& fock,
+        std::span<const NDDOOneCenterIntegrals> integrals) const;
+    void accumulate_direct_(const NDDOSystem& system, const StorageReal* sp_x,
+                            const StorageReal* sp_y, const StorageReal* sp_z,
+                            const std::vector<double>& total_density,
+                            const std::vector<double>& spin_density,
+                            std::vector<double>& fock);
+    void accumulate_cached_(const NDDOSystem& system,
+                            const std::vector<double>& total_density,
+                            const std::vector<double>& spin_density,
+                            std::vector<double>& fock);
     template <typename BlockFn>
     void accumulate_pairs_(const NDDOSystem& system,
                            const std::vector<double>& total_density,

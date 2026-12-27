@@ -36,6 +36,18 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 
 <!-- benchmark-evidence:end -->
 
+### Molecular ROHF on CPU
+
+The CPU checkmarks for ROHF molecular energy (`hf.rohf.energy`) and analytic
+gradient (`hf.rohf.gradient`) come from campaign
+`d71a0d1461c146fea6e011d39267cd0e` (profile `linux-x86_64-cpu1-acceptance`).
+It used commit `840d153e9` with `dirty=false` and `build_verified=true`.
+
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
+| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+
 ### GH200 acceptance and other HF evidence
 
 Campaign `2f1b284cb0b74db1b52b9b82e632d6ec` used the
@@ -51,14 +63,14 @@ separately reported checks.
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
-| `hf.rohf.energy` | ROHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.rohf.gradient` | ROHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.complex.energy` | Complex spinor HF / X2C | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public complex-spinor oracle/engine adapters remain to be migrated. |
 | `hf.dhf.energy` | Dirac Coulomb HF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic molecular rows not migrated. |
 | `hf.delta_scf` | Delta-SCF / MOM / IMOM | ◐ | ◐ | CPU and CUDA STO-3G energies, spin occupations and densities checked against PySCF 2.15.1 for N₂ and water. Live benchmark migration pending. |
+| `hf.delta_scf.lowdin` | Excited UHF Löwdin charge and spin | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; PySCF 2.15.1 populations in regressions/scf/uhf/delta-scf/lowdin.jsonl await live benchmark migration. |
 | `hf.rhf.hessian` | RHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
+|  | RHF dipole and traceless quadrupole via Python Evaluate | ✓ | ○ | MultipoleObserver at the nuclear charge centre, PySCF 2.15.1 [evidence](../../regressions/scf/properties) |
 | `hf.uhf.hessian` | UHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 | `hf.rohf.hessian` | ROHF finite-difference Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows. |
 | `hf.polarizability` | RHF static polarizability | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Response rows not migrated. |
@@ -67,7 +79,7 @@ separately reported checks.
 | `hf.periodic.krhf` | k-point RHF | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Standalone Fermi filling has a paired PySCF 2.15.1 client. Nested CUDA smearing and benchmark qualification remain open. |
 | `hf.periodic.kuhf` | k-point UHF | ◐ | ◐ | Standalone CPU and CUDA Frame runs checked on three H₂/STO-3G cases against PySCF 2.15.1. Benchmark migration remains open. |
 | `hf.diis` | DIIS | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Using DIIS in molecular rows does not validate its full independent capability envelope. |
-| `hf.damping` | Linear damping | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Damping control-grid rows not migrated. |
+| `hf.damping` | Linear damping | ✓ | ○ | RHF density damping with PySCF energy checks on water and a 16-water chain. [evidence](../../regressions/scf/rhf/damping) |
 | `hf.level_shift` | Level shift | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Shifted-SCF branch and matched oracle not migrated. |
 | `hf.soscf` | SOSCF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Second-order convergence rows not migrated. |
 | `hf.orthogonalization` | Canonical orthogonalization | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Linear-dependence threshold/canonical pruning rows not migrated. |

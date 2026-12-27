@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#include "internal/pw_test_helpers.h"
 
 using ATV::cpu::pw::GthPseudopotential;
 using ATV::cpu::pw::PW;
@@ -87,4 +88,12 @@ TEST(PW, ConstructorRejectsInvalidD2) {
     EXPECT_THROW(PW(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::PBE,
                     ATV::pw::D2{-1, 10, {}}),
                  std::invalid_argument);
+}
+
+TEST(PW, ConstructorRetainsExternalProvider) {
+    atv_test::planewave::check_provider_lifetime<PW>();
+}
+
+TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
+    atv_test::planewave::check_invalid_providers<PW>();
 }
