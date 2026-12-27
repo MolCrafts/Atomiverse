@@ -6,17 +6,16 @@
 namespace ATV::cpu::semiempirical::internal {
 // Evaluate clears accumulators and can report SCC failure during retrieval.
 // Publish only the requested outputs after the backend accepts the density.
-template <class Evaluate>
-void gfn1_single_point(Frame& frame, bool& with_forces, bool gradient,
-                       Evaluate evaluate) {
+template <class Method>
+void gfn1_single_point(Frame& frame, Method& method, bool gradient) {
     auto staged = frame;
     struct Restore {
         bool& setting;
         bool previous;
         ~Restore() { setting = previous; }
-    } restore{with_forces, with_forces};
-    with_forces = gradient;
-    evaluate(staged);
+    } restore{method.with_forces, method.with_forces};
+    method.with_forces = gradient;
+    single_point(staged, method);
     frame.meta.get(kEnergy) = staged.meta.get(kEnergy);
     frame.meta.get(kEnergyElectronic) = staged.meta.get(kEnergy);
     if (gradient)

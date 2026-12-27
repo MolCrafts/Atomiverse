@@ -41,17 +41,14 @@ using basis_data::kGfn1GExp;
 using basis_data::kGfn1RepKExp;
 using internal::Gfn1System;
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kA2Bohr = units::kAngstromInBohr;
-constexpr double kHa2eV = units::kHartreeInEv;
-
 using internal::basis::cart_pow;
 using internal::basis::d3_rcov_bohr;
 using internal::basis::element_row;
 using internal::basis::fill_shell_prims;
 using internal::basis::hscale_pair;
+using internal::basis::kA2Bohr;
+using internal::basis::kPi;
 using internal::basis::ov3d;
-using internal::basis::Prim;
 using internal::basis::Shell;
 void ov1d_grad(int la, int lb, double alpha, double beta, double Aa, double Ba,
                double& I, double& dI_dA) {
@@ -134,6 +131,28 @@ double d3_cn(double r, double rcovab) {
         return 0;
     const double ee = std::exp(-kGfn1D3k1 * (rcovab / r - 1.0));
     return 1.0 / (1.0 + ee);
+}
+
+double pair_hscale(const Gfn1System& sys, int i, int j) {
+    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
+    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
+    if (si.atom == sj.atom)
+        return 1.0;
+    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
+    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
+    const double dx = Ai[0] - Bj[0];
+    const double dy = Ai[1] - Bj[1];
+    const double dz = Ai[2] - Bj[2];
+    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+    // tblite get_hamiltonian uses Pyykkö radii in Bohr.
+    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
+    const double pi = 1.0 + si.shpoly * rr;
+    const double pj = 1.0 + sj.shpoly * rr;
+    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
+    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
+    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
+    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
+    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
 }
 
 } // namespace
@@ -239,26 +258,7 @@ void update_geometry(Gfn1System& sys, const StorageReal* x,
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double* Bj =
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
-            double hij = 0.5 * (si.h + sj.h);
-            if (si.atom != sj.atom) {
-                const double dx = Ai[0] - Bj[0];
-                const double dy = Ai[1] - Bj[1];
-                const double dz = Ai[2] - Bj[2];
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                const double r = std::sqrt(r2);
-                // tblite get_hamiltonian: rr = sqrt(rab / (rad_i+rad_j))
-                // with Pyykkö radii in Bohr (get_atomic_rad).
-                const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-                const double pi = 1.0 + si.shpoly * rr;
-                const double pj = 1.0 + sj.shpoly * rr;
-                const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-                const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-                const int ish =
-                    i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-                const int jsh =
-                    j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-                hij *= hscale_pair(ea, ish, eb, jsh) * pi * pj;
-            }
+            const double hij = 0.5 * (si.h + sj.h) * pair_hscale(sys, i, j);
             add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
         }
     }
@@ -513,27 +513,6 @@ struct ThermalScc {
     }
 };
 
-double pair_hscale(const Gfn1System& sys, int i, int j) {
-    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-    if (si.atom == sj.atom)
-        return 1.0;
-    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
-    const double dx = Ai[0] - Bj[0];
-    const double dy = Ai[1] - Bj[1];
-    const double dz = Ai[2] - Bj[2];
-    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-    const double pi = 1.0 + si.shpoly * rr;
-    const double pj = 1.0 + sj.shpoly * rr;
-    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
-}
-
 double dgamma_ko_dr(double r, double eta_a, double eta_b) {
     if (r < 1e-14)
         return 0;
@@ -770,7 +749,7 @@ struct GFN1::Workspace {
                 symmetry.project(group, sys.xyz[a].data(),
                                  grad_ha_bohr[a].data());
         }
-        return (thermal.out.energy_eh + e_rep + e_disp) * kHa2eV;
+        return (thermal.out.energy_eh + e_rep + e_disp) * units::kHartreeInEv;
     }
 };
 
@@ -781,15 +760,11 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
 }
 
 void GFN1::run(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(
-        frame, with_forces, false,
-        [this](cpu::Frame& staged) { cpu::single_point(staged, *this); });
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, false);
 }
 
 void GFN1::forces(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(
-        frame, with_forces, true,
-        [this](cpu::Frame& staged) { cpu::single_point(staged, *this); });
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, true);
 }
 
 void GFN1::build(const BuildContext& ctx) {

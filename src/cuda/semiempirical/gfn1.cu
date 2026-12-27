@@ -763,15 +763,11 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
 void GFN1::run(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(
-        frame, with_forces, false,
-        [this](cpu::Frame& staged) { cuda::single_point(staged, *this); });
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, false);
 }
 
 void GFN1::forces(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(
-        frame, with_forces, true,
-        [this](cpu::Frame& staged) { cuda::single_point(staged, *this); });
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, true);
 }
 
 void GFN1::build(const BuildContext& ctx) {
