@@ -1,13 +1,31 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
+#include "atomiverse/cuda/vibration/internal/hessian.cuh"
+#ifdef ATV_HAS_NEIGHBOR
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#endif
 #include <gtest/gtest.h>
 
 namespace {
 using namespace ATV;
+TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation) {
+    ATV::cuda::vib::Hessian unsupported;
+    unsupported.set_evaluator(ATV::cuda::BondFene{{1}, {2}});
+    EXPECT_THROW(unsupported.build(), std::invalid_argument);
+
+    ATV::cuda::vib::Hessian early;
+    early.on(vib::Phase::force).add(ATV::cuda::BondHarmonic{{1}, {2}}, -999);
+    EXPECT_THROW(early.build(), std::invalid_argument);
+}
+
 TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);
@@ -56,6 +74,45 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
         }
 }
 
+TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks) {
+    using thrust::raw_pointer_cast;
+    namespace nist = cpu::vib::nist;
+    constexpr int n = 36;
+    constexpr double k = 0x1p-32;
+    constexpr double unit = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
+    // Each 2x2 block has diagonal 1 + delta and off-diagonal -1.
+    // Equal displacements cancel the stiff term across two row blocks.
+    thrust::device_vector<double> h(n * n), modes(3 * n), inv(n / 3, 0.5),
+        values(3), scratch(n * n);
+    for (int i = 0; i < 2; ++i) {
+        const int j = n - 3 + i;
+        const double delta = (i + 1) * k;
+        h[i * n + i] = h[j * n + j] = 1 + delta;
+        h[i * n + j] = h[j * n + i] = -1;
+        modes[i * n + i] = modes[i * n + j] = 1;
+        values[i] = delta * unit * 0.26;
+    }
+    modes[2 * n] = 1;
+    modes[2 * n + n - 3] = -1;
+    // A stiff estimate must be left untouched, even with a small offset.
+    const double stiff = (2 + 2 * k) * unit / 4;
+    values[2] = stiff;
+
+    ATV::cuda::vib::internal::refine_soft_modes(
+        raw_pointer_cast(h.data()), raw_pointer_cast(modes.data()),
+        raw_pointer_cast(inv.data()), raw_pointer_cast(values.data()), n, 3,
+        raw_pointer_cast(scratch.data()), nullptr);
+    for (int i = 0; i < 2; ++i) {
+        const double expected =
+            nist::au2wavenumber() * std::sqrt((i + 1) * k * unit / 4);
+        const double actual = values[i];
+        ASSERT_GT(actual, 0);
+        EXPECT_NEAR(nist::au2wavenumber() * std::sqrt(actual), expected,
+                    1e-9 * expected);
+    }
+    EXPECT_EQ(static_cast<double>(values[2]), stiff);
+}
+
 TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);
@@ -86,4 +143,19 @@ TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
         EXPECT_NEAR(actual.*field, expected.*field,
                     rel * std::abs(expected.*field));
 }
+
+#ifdef ATV_HAS_NEIGHBOR
+TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList) {
+    ATV::cuda::vib::Hessian missing;
+    missing.set_evaluator(ATV::cuda::PairLJCut{0.03, 1.85, 6});
+    EXPECT_THROW(missing.build(), std::runtime_error);
+
+    // The list must cover the largest cutoff even when it is added first.
+    ATV::cuda::vib::Hessian short_list;
+    short_list.set_evaluator(ATV::cuda::PairLJCut{0.02, 1.85, 7});
+    short_list.set_neighbor(ATV::cuda::NeighborList{6, 0.0005});
+    short_list.set_evaluator(ATV::cuda::PairLJCut{0.03, 1.85, 6});
+    EXPECT_THROW(short_list.build(), std::invalid_argument);
+}
+#endif
 } // namespace
