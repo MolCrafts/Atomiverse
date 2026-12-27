@@ -1,6 +1,83 @@
 # Electrode observables
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+## Measure the response of two plates
+
+Use a separate `ConstPotBO` for each live MD driver. Register it first,
+then register each observer instance once. Distinct observers can read
+the same solution. Each electrode selects a unique Frame `type_id` at an
+applied voltage. The run raises an error if any selected type is absent.
+Supply a `charge` column in e even for initially uncharged
+plates. In this vacuum example the zero field leaves the two sites at rest.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import units
+from atomiverse.md import (
+    MD, ChargeChargeAutocorr, ConstPotBO, ElastanceObserver, FixEfield,
+)
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+bo = ConstPotBO(eta=1.0)  # inverse angstroms
+bo.add_electrode(1, 0.0).add_electrode(2, 1.0, eta=1.5)
+corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
+response = ElastanceObserver(bo)
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.1))  # ps
+sim.set_evaluator(FixEfield(0, 0, 0))
+sim.set_observer(bo).set_observer(corr).set_observer(response)
+sim.run(frame, 0)
+sim.run(frame, 7)
+print(bo.total_charge(0), response.last_capacitance)  # about -0.04646 e, 0.04646 e/V
+print(bo.matrix_condition, response.last_condition)  # 1.5, about 1.94409
+print(corr.n_samples, corr.C0, corr.C_lag(1))  # 3, zero variance and covariance
+```
+
+Keep the electrode geometry fixed. Configure all groups and neutrality
+before running. By default the electrode charges sum to zero. With
+`bo.global_electroneutrality = True` the sum also includes electrolyte
+charges. Set `bo.electroneutrality = False` to disable projection.
+The driver retains the live components locally. They cannot be serialized
+into an MPI task.
+
+Initialization solves the charges without sampling. Continued runs on the
+same Frame keep the step index and history. Group zero is the first plate.
+Sampling occurs at zero-based indices divisible by `every`.
+Here indices 2, 4 and 6 remain after index 0 leaves the window.
+For the retained \(n\) samples (at most `max_lag + 1`) with mean \(\bar Q\),
+the covariance is
+
+\[
+C(\ell)=\frac{1}{n-\ell}\sum_{i=0}^{n-\ell-1}(Q_i-\bar Q)(Q_{i+\ell}-\bar Q).
+\]
+
+`C0` is the population variance in e². `C_lag` takes a delay in samples
+and returns zero for negative or unavailable lags. Both constructor
+parameters must be positive integers.
+
+`last_condition` is the largest eigenvalue divided by the smallest for
+the positive definite elastance matrix, including mutual coupling.
+`matrix_condition` uses only the extreme diagonal entries. For two plates
+`last_capacitance` reports the magnitude of the last plate's charge divided
+by the absolute voltage difference (zero for zero difference). A moving
+ion can change this ratio at fixed voltage. Differential capacitance
+requires a separate measurement.
+
+## Other electrode observables
+
+> The archived regression commands below are historical.
 
 Analysis and bookkeeping Components for classical constant-potential electrode
 cells. They never solve electrode charges: they read whatever `kAtom_charge`
@@ -20,7 +97,7 @@ no `*Config` bag and no factory.
 
 Pass only imposed potentials to `ChargingWork`. Omit groups whose total charge
 is prescribed, as in [mixed control](md-constant-potential.md#mixed-control).
-The case also registers the section
+The archived case also includes the section
 `thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
 has no section on this page.
 

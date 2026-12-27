@@ -247,7 +247,7 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
     psi_vec_.clear();
     eta_vec_.clear();
     column_.clear();
-    ATV::internal::electrode_sites(
+    ATV::internal::electrode_sites<std::runtime_error>(
         groups_, frame.span(kAtom_type), ElectrodeRows::owned_by_tag(frame),
         electroneutrality, constrained_, [&](int row, int g, int column) {
             const auto& group = groups_[g];
@@ -283,6 +283,7 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
 }
 
 void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
+    ++matrix_generation_;
     const int m = static_cast<int>(elec_atoms_.size());
     if (m == 0)
         return;

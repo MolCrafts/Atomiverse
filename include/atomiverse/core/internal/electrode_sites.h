@@ -8,7 +8,8 @@ namespace ATV::internal {
 
 // Visit sites in tag order. Prescribed group charges take precedence over
 // neutrality and occupy Schur columns in registration order.
-template <class Group, class Types, class Visit>
+template <class MissingTypeError = std::invalid_argument, class Group,
+          class Types, class Visit>
 void electrode_sites(const std::vector<Group>& groups, const Types& types,
                      const std::vector<int>& order, bool neutral,
                      std::vector<int>& prescribed, Visit visit) {
@@ -30,11 +31,19 @@ void electrode_sites(const std::vector<Group>& groups, const Types& types,
             break;
         }
     }
-    // First match wins, so a duplicate type also leaves an empty group.
-    for (std::size_t g = 0; g < groups.size(); ++g)
-        if (!matched[g])
-            throw std::invalid_argument(
-                "ConstPotBO: duplicate or unmatched electrode type "
-                + std::to_string(groups[g].type));
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+        if (matched[g])
+            continue;
+        // First match wins. A repeated registration is an argument error.
+        for (std::size_t i = 0; i < g; ++i)
+            if (groups[i].type == groups[g].type)
+                throw std::invalid_argument(
+                    "ConstPotBO: duplicate electrode type "
+                    + std::to_string(groups[g].type));
+        throw MissingTypeError(
+            "ConstPotBO: no atoms assigned to electrode type "
+            + std::to_string(groups[g].type)
+            + ". Check Frame type_id and register each type once.");
+    }
 }
 } // namespace ATV::internal

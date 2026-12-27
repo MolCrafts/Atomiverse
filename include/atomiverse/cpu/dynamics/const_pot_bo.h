@@ -10,7 +10,6 @@
 
 #include <array>
 #include <cstddef>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -22,6 +21,7 @@
 
 namespace ATV {
 namespace cpu {
+class ElastanceObserver;
 namespace md {
 
 /// @brief One electrode group: all atoms of a given type, controlled either
@@ -267,6 +267,8 @@ class ConstPotBO : public cpu::Component {
     std::vector<double> site_volume;
 
   private:
+    friend class cpu::ElastanceObserver;
+    std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().

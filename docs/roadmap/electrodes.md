@@ -44,7 +44,8 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM + XL dipoles | ✓ | ○ | |
+| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
+| XL dipoles | ✓ | ○ | |
 | Dipole ⊕ electrode joint SCF | ✓ | ○ | No Ewald yet |
 | AIM / DAIM | ○ | ○ | Blocked |
 
@@ -56,7 +57,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
 | Potential profile Ψ(z) | ✓ | ○ | |
 | Voronoi volume / classical P | ✓ | ○ | |
-| C_QQ(τ) / elastance | ◐ | ○ | No standing regression; self-consistency cases removed |
+| C_QQ(τ) / elastance | ✓ | ○ | Local Python MD with ConstPotBO, retained group-zero charge covariance, spectral condition and integral capacitance [evidence](../../regressions/md/electrode-observables) |
 
 ## Gaps / out of scope
 
