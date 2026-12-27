@@ -123,9 +123,9 @@ def replay(pin, experiment):
         result, decision, error = trial(pin, seed, order, bending)
         accepted += decision
         max_energy = max(max_energy, error)
-        if bending:
+        if not decision:
             continue
-        if seed == first:
+        if not bending and seed == first:
             other, _, _ = trial(pin, seed, alternate, bending)
             np.testing.assert_allclose(other, result, atol=pin["geometry_atol"], rtol=0)
         p, a, b, c = result[1:5]
@@ -140,6 +140,8 @@ def replay(pin, experiment):
         ]
         assert np.max(errors) <= pin["geometry_atol"], (seed, errors)
         max_geometry = max(max_geometry, *errors)
+        if bending:
+            continue
         changed += int(np.any(result // pin["box_A"] != initial // pin["box_A"]))
         moved += int(np.max(np.abs(result - initial)) > pin["geometry_atol"])
         axis = principal_axis(r, pin["identity_atol"])
@@ -156,6 +158,7 @@ def replay(pin, experiment):
         trials=n,
         accepted=accepted,
         max_energy_error_eV=max_energy,
+        max_geometry_error=max_geometry,
     )
     if bending:
         assert 0 < accepted < n
@@ -167,7 +170,6 @@ def replay(pin, experiment):
             identities=identities,
             image_changes=changed,
             moved=moved,
-            max_geometry_error=max_geometry,
         )
     for key, total in totals.items():
         target = pin["targets"][key]

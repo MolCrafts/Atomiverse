@@ -73,7 +73,10 @@ $$
 Use all 20,000 decisions. For each statistic in either experiment
 the absolute bound is $5\sqrt{\mathrm{Var}/20000}$. The acceptance variance
 is p(1−p). Check energy from the measured angle within 1e-12 eV and
-require exact agreement between driver and Frame. On rejection compare
+require exact agreement between driver and Frame. For each accepted move,
+repeat the rigid rotation and distance checks above. Only the bond-only
+experiment contributes to the axis statistics because acceptance depends
+on the axis. On rejection compare
 the zero-trial snapshot including all block columns, box, energies and
 any published force or virial fields exactly. The replay uses constant
 storage with respect to the trial count.
