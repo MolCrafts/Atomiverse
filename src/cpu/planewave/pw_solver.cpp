@@ -932,7 +932,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         int iter_log = 0;
 
         ws.wfc_k.resize(n_kpts);
-        bool trial_only = false;
+        internal::BandTolerance band_tol{tol};
+        bool trial_only = can_predict && !band_tol.at_target() && max_iter > 1;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
@@ -942,6 +943,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*diag=*/
             [&]() {
+                davidson_->set_tolerance(internal::fixed_band_solve_target(
+                    trial_only ? band_tol.current() : band_target));
                 const auto saved_point = ws.point();
                 const auto band_point = band_ws.point();
                 density_->begin(ws);
@@ -995,8 +998,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 // seed pool before accepting a sweep. Restore it within one
                 // decade of convergence and on the last allowed iteration.
                 loop_converged_ = convergence.step(residual) && !trial_only;
-                trial_only = can_predict && residual > 10 * tol
-                             && iter_log + 2 < max_iter;
+                band_tol.tighten(residual);
+                trial_only = can_predict && !band_tol.at_target()
+                             && residual > 10 * tol && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
