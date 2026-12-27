@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include <unordered_map>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -118,12 +117,18 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
     // two replicas that started identical do not stay row-aligned. A
     // row-wise swap would then hand replica i atom 7's coordinates
     // under atom 3's tag. (Same defect, same fix, as `Remd`.)
-    const auto tag_i = fi.span(kAtom_tag);
     const auto tag_j = fj.span(kAtom_tag);
-    std::unordered_map<TagInt, int> row_of_j;
+    TagIndex row_of_j;
     row_of_j.reserve(static_cast<std::size_t>(nloc));
     for (int b = 0; b < nloc; ++b)
         row_of_j.emplace(tag_j[b], b);
+    swap_configurations(fi, fj, row_of_j);
+}
+
+void internal::swap_configurations(Frame& fi, Frame& fj,
+                                   const TagIndex& row_of_j) {
+    const int nloc = fi.nlocal();
+    const auto tag_i = fi.span(kAtom_tag);
     // Resolve columns once, independent of replica size.
     const auto columns = [](Frame& f) {
         return std::array{f.span(kAtom_x),  f.span(kAtom_y),  f.span(kAtom_z),

@@ -76,6 +76,7 @@ TEST_F(Rest2, AttemptUsesStrictBoundaryAndSwapsByTag) {
     g.span(kAtom_x)[0] = 1;
     g.span(kAtom_x)[1] = 0;
     g.span(kAtom_vy)[0] = 7;
+    g.span(kAtom_image)(0, 2) = -3;
     auto d = h.attempt(f, g, 1, 0.25, 0.9);
     ASSERT_FALSE(d.accepted);
     ASSERT_GT(d.probability, 0);
@@ -85,6 +86,8 @@ TEST_F(Rest2, AttemptUsesStrictBoundaryAndSwapsByTag) {
     EXPECT_TRUE(h.attempt(f, g, 1, 0.25, 0).accepted);
     EXPECT_EQ(f.span(kAtom_x)[1], 1);
     EXPECT_EQ(f.span(kAtom_vy)[1], 7);
+    EXPECT_EQ(f.span(kAtom_image)(1, 2), -3);
+    EXPECT_EQ(g.span(kAtom_image)(0, 2), 0);
     EXPECT_EQ(f.span(kAtom_fx)[1], 1);
     EXPECT_EQ(g.span(kAtom_fx)[0], 0.125);
 }

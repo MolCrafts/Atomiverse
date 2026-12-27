@@ -57,6 +57,8 @@ struct Rest2::Pairs final : PairPotential {
         : PairPotential(h.cutoff_), h(h), w(w), sums(sums), other(other),
           trial(trial) {}
     std::string name() const override { return "rest2"; }
+    // The bond and exchange passes use the owned index after MD.run.
+    bool requires_tag_index() const override { return true; }
     bool requires_system_stress() const override { return true; }
     std::span<const GhostField> declare_ghosts() const override {
         static constexpr std::array fields = {
@@ -134,7 +136,6 @@ struct Rest2::Pairs final : PairPotential {
 
 struct Rest2::State {
     Frame f;
-    TagIndex rows;
     std::set<std::pair<TagInt, TagInt>> bonds;
     Channels energy{};
     std::vector<Trial> trial;
@@ -154,10 +155,20 @@ struct Rest2::State {
                     "Rest2 requires periodic lengths above twice cutoff");
         auto tags = f.span(kAtom_tag);
         const int nlocal = f.nlocal();
-        rows.reserve(nlocal);
-        for (int i = 0; i < nlocal; ++i)
-            if (!rows.emplace(tags[i], i).second)
+        // The copied index may be stale after raw tag edits. Checking every
+        // row also proves uniqueness before reuse.
+        const auto& rows = f.meta.get(kTagIndex);
+        bool valid = rows.size() == static_cast<std::size_t>(nlocal);
+        for (int i = 0; valid && i < nlocal; ++i) {
+            auto it = rows.find(tags[i]);
+            valid = it != rows.end() && it->second == i;
+        }
+        if (!valid) {
+            f.clear_tag_index();
+            f.rebuild_tag_index(0, nlocal);
+            if (rows.size() != static_cast<std::size_t>(nlocal))
                 throw std::invalid_argument("Rest2 requires unique tags");
+        }
         auto mask = f.span(kAtomSolute);
         auto masses = f.span(kAtom_mass);
         for (int i = 0; i < nlocal; ++i) {
@@ -199,22 +210,23 @@ struct Rest2::State {
         }
         if (!bonds.empty())
             f.ensure_bonded_storage();
-        f.meta.get(kTagIndex) = rows;
         f.build_special_list();
     }
     void match(const State& other) const {
         for (int d = 0; d < 3; ++d)
             if (f.box.length(d) != other.f.box.length(d))
                 throw std::invalid_argument("Rest2 boxes differ");
-        if (rows.size() != other.rows.size() || bonds != other.bonds)
+        const auto& rows = f.meta.get(kTagIndex);
+        const auto& other_rows = other.f.meta.get(kTagIndex);
+        if (rows.size() != other_rows.size() || bonds != other.bonds)
             throw std::invalid_argument("Rest2 topology differs");
         const auto mask = f.span(kAtomSolute),
                    omask = other.f.span(kAtomSolute);
         const auto q = f.span(kAtom_charge), oq = other.f.span(kAtom_charge);
         const auto m = f.span(kAtom_mass), om = other.f.span(kAtom_mass);
         for (auto [tag, i] : rows) {
-            auto it = other.rows.find(tag);
-            if (it == other.rows.end() || mask[i] != omask[it->second]
+            auto it = other_rows.find(tag);
+            if (it == other_rows.end() || mask[i] != omask[it->second]
                 || q[i] != oq[it->second] || m[i] != om[it->second])
                 throw std::invalid_argument("Rest2 requires matching tags, "
                                             "membership, charge and mass");
@@ -254,6 +266,7 @@ struct Rest2::State {
             std::array{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
         auto force =
             std::array{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
+        const auto& rows = f.meta.get(kTagIndex);
         for (auto [a, b] : bonds) {
             const int i = rows.at(a), j = rows.at(b);
             const int channel = mask[i] + mask[j];
@@ -286,6 +299,7 @@ struct Rest2::State {
         f.meta.get(kEnergyBond) = bond_energy;
     }
     void receive(Frame& out, double u) const {
+        const auto& rows = f.meta.get(kTagIndex);
         auto tags = out.span(kAtom_tag);
         auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
              fz = out.span(kAtom_fz);
@@ -342,10 +356,11 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
     d.probability = internal::exchange_probability(beta_, delta);
     d.accepted = draw < d.probability;
     if (d.accepted) {
-        internal::swap_configurations(x, y);
+        const auto& rows = b.f.meta.get(kTagIndex);
+        internal::swap_configurations(x, y, rows);
         auto ix = x.span(kAtom_image), iy = y.span(kAtom_image);
-        for (auto [tag, i] : a.rows) {
-            int j = b.rows.at(tag);
+        for (auto [tag, i] : a.f.meta.get(kTagIndex)) {
+            int j = rows.at(tag);
             for (int k = 0; k < 3; ++k)
                 std::swap(ix(i, k), iy(j, k));
         }

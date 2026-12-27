@@ -5,6 +5,8 @@
 
 namespace ATV::cpu::path::internal {
 void swap_configurations(Frame& fi, Frame& fj);
+// REST2 has already matched both replicas by tag.
+void swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_j);
 
 // Empty for aligned rows. Otherwise validate the permutation on a copy,
 // keeping the live replica's MD row layout intact.
