@@ -1,4 +1,4 @@
-/// @file regressions/scf/h2o_rhf_freq/reg_h2o_rhf_freq.cpp
+/// @file regressions/response/vibrations/h2o_rhf_freq.cpp
 /// @brief H₂O HF/6-31G* harmonic frequencies from the analytic CPHF
 ///        Hessian (`Hessian<RHF>`) via `cpu::vib::Hessian::run_from_cartesian`,
 ///        gated against in-house FD (`Hessian::run`) and pinned PySCF 2.14.0.
@@ -14,7 +14,6 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/vibration/hessian.h"
-#include "harness/registry.h"
 
 namespace atv_reg_scf_h2o_rhf_freq {
 
@@ -125,5 +124,4 @@ int run() {
 
 } // namespace atv_reg_scf_h2o_rhf_freq
 
-ATV_REGRESSION("response/vibrations", "h2o_rhf_freq",
-               atv_reg_scf_h2o_rhf_freq::run);
+int main() { return atv_reg_scf_h2o_rhf_freq::run(); }

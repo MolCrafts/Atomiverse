@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/units/frame.h"
 
 namespace ATV {
 namespace cpu {
@@ -33,6 +34,34 @@ UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in,
 void UHF::resolve_occupation(int) {
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;
+}
+
+SCFInitialGuess UHF::initial_density(const Frame& frame,
+                                     RealMatrix* overlap) const {
+    if (units::needs_conversion(frame, "electronic"))
+        return initial_density(units::convert(frame, "electronic"), overlap);
+
+    // Isolate the cold start from determinant, predictor and driver state.
+    UHF start{basis, n_alpha, n_beta, charge};
+    start.init_guess = init_guess;
+    start.ghost_atoms = ghost_atoms;
+    start.ecp = ecp;
+    start.x2c = x2c;
+    start.lindep_threshold = lindep_threshold;
+    start.point_charges = point_charges;
+    start.external_field = external_field;
+    start.embed_self_energy = embed_self_energy;
+    start.grid_level = grid_level;
+    start.n_radial = n_radial;
+    start.n_angular = n_angular;
+    DriveOpts opts;
+    opts.unwrap = false;
+    opts.seed_only = true;
+    // Same read-only Frame contract as run(const Frame&).
+    start.drive_scf_core_(const_cast<Frame&>(frame), nullptr, opts);
+    if (overlap)
+        *overlap = std::move(start.S_);
+    return {start.P_alpha_, start.P_beta_, true, true};
 }
 
 DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
@@ -72,10 +101,10 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
-    // ground state lands on the RHF solution (PySCF pin path). Open-shell
-    // keeps the caller guess / UHF defaults.
-    SCFInitialGuess rhf_seed;
-    const SCFInitialGuess* gs_guess = guess;
+    // ground state lands on the RHF solution (PySCF pin path). For open
+    // shells an explicit empty seed selects the configured initial guess
+    // without warm-starting from a previous excited determinant.
+    SCFInitialGuess ground_seed;
     if (!guess && n_alpha == n_beta) {
         RHF rhf{basis, charge, tol, max_iter};
         rhf.ghost_atoms = ghost_atoms;
@@ -87,14 +116,13 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
                 + rhf.stop_reason() + ")");
         }
         const RealMatrix Pa = rhf.determinant().density(Spin::alpha);
-        rhf_seed.P_alpha = Pa;
-        rhf_seed.P_beta = Pa;
-        rhf_seed.has_alpha = true;
-        rhf_seed.has_beta = true;
-        gs_guess = &rhf_seed;
+        ground_seed.P_alpha = Pa;
+        ground_seed.P_beta = Pa;
+        ground_seed.has_alpha = true;
+        ground_seed.has_beta = true;
     }
 
-    run(std::as_const(frame), gs_guess);
+    run(std::as_const(frame), guess ? guess : &ground_seed);
     if (!converged()) {
         throw std::runtime_error(
             "UHF::delta_scf: ground-state SCF did not converge ("

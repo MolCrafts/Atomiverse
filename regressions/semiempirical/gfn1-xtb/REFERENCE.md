@@ -1,6 +1,8 @@
 # semiempirical/gfn1-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn1-xtb` and keeps its own oracle record.
+The [thermal pins](#native-xtb-680-thermal-pins) cover CPU and CUDA energies,
+forces, occupations and charges. The separate [water Hessian case](../gfn2-xtb/gfn-xtb-analytic-hessian.cpp)
+compares the CPU finite-difference Hessian with xtb 6.7.1.
 
 
 ## Reference — CH4 GFN1-xTB energy
@@ -69,11 +71,9 @@ temperature (integer occupation on this gap). 1-thread wall **0.02 s**.
 ### Gate
 
 - Assert `|E_ATV − (−116.30778398)| ≤ 0.02` eV.
-- Measured ATV residual at this geometry: **10.2 meV** (0.375 mEh). The 20 meV
-  floor covers remaining kernel residuals (D3 C6 interpolation vs xtb's
-  internal D3, Stewart primitive screening vs xtb `intcut`, Anderson vs
-  Broyden) on a ~116 eV total. Tighten once a later force slug forces the
-  kernels bit-identical.
+- The zero-temperature methane pin from xtb 6.8.0 is −116.30778402676677 eV.
+  The corrected cubic sign and full molecular dispersion remove the earlier
+  10.2 meV discrepancy. The 6.7.1 comparison remains a separate gate.
 
 ### Perf (optional, not ctest)
 
@@ -154,20 +154,252 @@ Cubic box 20 Å (isolation only).
 
 \(F = -\nabla E \times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
-**Tolerance rationale.** Measured on the pin host (Release, `OMP_NUM_THREADS=1`):
-\(|E_{\mathrm{ATV}}-E_{\mathrm{pin}}|=2.77\) meV,
-\(|F_{O,x}-F_{\mathrm{pin}}|=1.87\times10^{-3}\) eV/Å,
-\(|F_{H2,y}-F_{\mathrm{pin}}|=1.81\times10^{-3}\) eV/Å,
-analytic vs energy FD \(<10^{-9}\) eV/Å at \(h=10^{-4}\) Å.
-
-\(F_{O,y}\) / \(F_{H1,y}\) vs xtb sit at **~0.20 eV/Å** — the same GFN1 kernel
-hole as the CH4 energy residual (D3 C6 interpolation, Stewart primitive
-screening vs xtb `intcut`, Anderson vs Broyden). Those components still match
-ATV energy FD, so they are not a gradient defect. The pin uses the
-well-matching Cartesian components; the FD identity is the gradient gate.
+The two 6.7.1 component gates are retained. Compare every component against
+the 6.8.0 pins below. The versions disagree on the oxygen y derivative.
 
 ### Perf
 
 xtb wall **0.004 s** (1 thread). ATV wall **0.64 ms** →
 \(T_{\mathrm{atv}}/T_{\mathrm{xtb}}\approx 0.16\le 10\). Analytic path is one
 SCC + one gradient (replaces 18 energy solves).
+
+## Native xtb 6.8.0 thermal pins
+
+The earlier 6.7.1 sections above are historical. Retain their gates on methane
+energy (0.020 eV), water energy (0.005 eV) and the two selected water forces
+(0.005 eV/Å). The full water gradient differs between oracle versions.
+For example, the archived 6.7.1 oxygen y derivative is −0.0011077217607051
+Eh/Bohr. The 6.8.0 CLI at 300 K gives −0.0049719742959864 Eh/Bohr.
+This difference alone accounts for about 0.20 eV/Å. Do not infer its cause
+from a finite difference of the engine.
+
+`thermal-pins.jsonl` records the native xtb 6.8.0 (103e542) C API 20000
+results in input order, including all spin-summed occupations, eigenvalues,
+atomic charges (positive for electron loss), free energies and Cartesian gradients. Source decks
+are in `tools/tb_oracle/inputs/xtb/gfn1_fermi`. With the matching executable
+on PATH and its data available to xtb, run from the repository root
+
+```sh
+python tools/tb_oracle/pin_gfn1_fermi.py --library "$XTB_LIB/libxtb.so.6.8.0" \
+  --inputs tools/tb_oracle/inputs/xtb/gfn1_fermi \
+  --temperatures-k 0 300 10000 20000 --charge 0 --uhf 0 \
+  --accuracy 0.0001 --max-iter 500 \
+  --output regressions/semiempirical/gfn1-xtb/thermal-pins.jsonl
+```
+
+Pass the absolute shared library filename to `--library`. For a CLI cross-check
+copy one deck to mol.xyz in an empty directory and run
+`xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 10000 --acc 0.0001 --grad --norestart --iterations 500`.
+The printed SCF and wavefunction thresholds are 1e-10 Eh and 2e-9 e.
+Requested zero is clamped to 1e-6 K by the API, within integer filling.
+Stretched H2 at 10000 K gives −0.897315183412981 Eh with the lowest two
+occupations 1.3477966137448116 and 0.6520776755292621 e.
+
+### Calculation and comparison
+
+The references are xtb v6.8.0 `src/scc_core.f90` (scc, fermismear, dmat,
+electro), `src/scf_module.F90` (scf), `src/xtb/thirdorder.f90` and
+`src/xtb/gfn1.f90` (initHamiltonian, initCoulomb, initDispersion).
+Use electron excess rather than positive charge internally, so both the
+cubic energy and its potential use the negated atomic Γ. Use the complete
+molecular D3(BJ) reference set for C and N as well as H and O.
+
+Factor the overlap once per geometry. On CPU use S = LLᵀ and solve
+(L⁻¹HL⁻ᵀ)U = Uε. Recover C = L⁻ᵀU only through the last orbital of
+nonzero occupation, including the fractional tail. This gives HC = SCε
+and CᵀSC = I while avoiding full dense products with S⁻¹ᐟ².
+For N basis functions and K populated columns, measure the lower bandwidth
+b of L once per geometry. In LᵀC = U each row depends on at most the next
+b rows. Back substitution in panels of p rows therefore costs O(NK(b + p))
+with a dense solve inside each panel. Only exact zeros are skipped. Dense
+factors use one triangular solve.
+CPU charge mixing retains up to min(16, max(6, floor(√M))) residuals
+for M shells. This gives the normalized Pulay solve more charge modes
+before dropping old vectors, with O(M depth²) Gram work bounded by
+O(M²). Singular histories still shrink and the stopping test is unchanged.
+The long-range Coulomb term depends on the net charge of each atom.
+For each shell residual r, let m be the mean residual on its atom.
+Both backends give Pulay the residual r + (1 − β)(r − m). The resulting
+linear relaxation is β on net charge and 1 − (1 − β)² on neutral shell
+redistribution, equivalent to two damping steps towards a fixed target.
+Both factors are positive and at most one. This O(M) preconditioner
+preserves the fixed point and leaves the stopping test and accepted
+populations on the original, unscaled map. The device reads the paired
+shell in the existing residual kernel before forming the Gram row.
+
+CUDA uses symmetric orthogonalization.
+At each SCC iteration solve for the chemical potential with unit orbital
+weights and spin degeneracy two, refining the count by safeguarded Newton
+steps. For T > 0.1 K use f = 1/(1 + exp((ε − μ)/kT)), n = 2f.
+At lower T fill pairs in ascending energy order. Form P = C diag(n) Cᵀ,
+and, only for forces, W = C diag(nε) Cᵀ from the accepted solution.
+On CPU, scale each active column of C by √n and use a symmetric rank-k
+update for P, mirroring the lower triangle. For W use signed nε scaling
+and GEMM to retain negative energies. Both cost O(N² times active orbitals).
+For a Gaussian primitive pair with reduced exponent μ = αβ/(α + β),
+skip the overlap and its derivative when μ maxᵢ Δxᵢ² > 746. The common
+one-dimensional exponential then rounds to zero in binary64. This leaves
+the electrostatic and dispersion interactions intact. The dense eigensolve costs O(N³).
+The free energy is the internal energy plus
+2kT Σ [f ln f + (1 − f) ln(1 − f)]. At stationarity the variation
+from changing occupations is μ dN = 0. Use −Tr(W dS) in the gradient
+and convert to forces by multiplying by −27.211386245988 × 1.8897261245650618.
+
+Link `thermal.cpp` against atomiverse with C++20 and run
+`python check_thermal.py /path/to/client` in this directory. This exercises
+all sixteen cases via Evaluate in metal units. The client reuses the method
+after displacement and repeats each calculation without forces, using the
+default constructor for the zero-temperature repeat. With `-` the checker
+reads one line per pin in file order starting with GFN1, followed by free
+energy (eV), flattened forces (eV/Å), occupations, charges, Tr(PS), S/kB,
+internal energy (eV) and shell residual (e).
+
+For binary entropy h, |h(f) − h(g)| ≤ h(|f − g|). The occupation gate
+bounds |f − g| by 0.5 × 10⁻⁵, so the entropy bound B in units of kB is
+2 times the orbital count times h(0.5 × 10⁻⁵). Use the pinned occupations
+to reconstruct U with absolute bound 10⁻⁴ eV + kBT B. Independently verify
+U = A + TS to 10⁻¹⁰ eV using the method diagnostics.
+
+Absolute tolerances are 1e-4 eV for A, 1e-4 eV/Å
+per force component, 1e-5 e per occupation and charge, 1e-9 e for each
+electron total, and a finite shell residual in [0, 1e-11) e. At 0 K,
+methane must also match the xtb 6.8.0 free energy within 2e-11 eV. Enforcing integer filling
+or omitting entropy fails methane free energy at 10000 K. Using integer W
+alone fails the first hydrogen x force there.
+
+### Device filling and density units
+
+For a fixed sorted spectrum, a cooperative grid solves for the dimensionless
+chemical potential relative to the HOMO. Each Newton step reduces
+Σᵢ(fᵢ − 𝟙ᵢ≤N/2) and Σᵢ fᵢ(1 − fᵢ) together, bisecting if the step
+leaves the bracket. The residual is half the spin-summed count error.
+With x = |ε − μ|/(kT), each orbital contributes
+2[ln(1 + exp(−x)) + x/(1 + exp(x))] to S/kB. Filling costs O(N)
+per iteration. Scaling every column before dense GEMM keeps all occupied
+tails and costs O(N³) for each of P and W. For symmetric P and S,
+one reduction per shell over corresponding columns computes
+Σᵢ∈shell Σⱼ Pⱼᵢ Sⱼᵢ − n₀ in O(N²) total work. These fixed-input
+units do not establish a device SCC energy or force result.
+
+### Device SCC contractions at fixed density
+
+The shell potential for input excess q is Vᵢ = (γq)ᵢ + Γₐ Qₐ²,
+where Qₐ sums the two shell excesses of atom a in the H/C/N/O tables.
+For AO indices μ and ν on shells i and j the Hamiltonian is
+Hμν = H₀μν + Sμν (Vᵢ + Vⱼ)/2. Retain that potential for derivatives.
+Evaluate the electronic energy with the **output** excess and density,
+using Tr(PH₀) + qᵀγq/2 + Σₐ Γₐ Qₐ³/3. Report charges −Qₐ and subtract
+kBT times the dimensionless entropy for the electronic free energy.
+Repulsion and dispersion are separate geometry terms.
+
+One block reduces each γ row. For energy, the same reduction includes
+one AO column of P and H₀, with additional blocks for the remaining
+columns. Only the first shell contributes the atomic cubic energy.
+Each block atomically adds its partial energy. For N orbitals and M shells
+this takes O(N² + M²) work and O(1) extra global reduction storage. Fixed-density comparisons
+exercise these contractions independently of device convergence or forces.
+
+### Device geometry and gradient at fixed electronic state
+
+The device calculation uses the same normalized contracted s and p primitives
+as the CPU path, including the projected second hydrogen s shell. For a
+primitive pair with exponents α and β, let d = A − B, t = α + β and
+μ = αβ/t. The Gaussian product integral is
+(π/t)³ᐟ² exp(−μ d²). A p component multiplies this by −βdᵢ/t on A or
+αdⱼ/t on B. For two p components the polynomial is their product plus
+δᵢⱼ/(2t). Differentiate the polynomial and Gaussian together. Store the
+transposed overlap derivative with opposite sign by translation invariance.
+Only force requests need this derivative matrix.
+
+As in xtb 6.8.0 `scf_module.F90` (`build_SDQH0`, `build_dSDQH0`),
+form H₀ from the coordination-shifted levels, shell scale and overlap.
+For each interatomic AO pair the gradient includes
+2[Pμν dH₀μν + (Pμν(Vᵢ+Vⱼ)/2 − Wμν)dSμν]. The factor two accounts for
+the symmetric entry. A separate reduction gives the level response
+dA/dCNₐ = −Σᵢ∈ₐ kCNᵢ Σⱼ scaleᵢⱼ Σμ∈ᵢ,ν∈ⱼ Pμν Sμν.
+Combine both centers' responses with the radial coordination derivative,
+the shell polynomial derivative, dγ/dr = −rγ³ and repulsion. One block
+per atom sums its own derivatives, avoiding atomic updates. For the bounded
+H/C/N/O contractions the work and matrix storage are quadratic in AO
+count, with one additional response scalar per atom.
+
+The fixed-state comparison uses the CPU accepted P, W, V and shell excess
+at each pinned geometry and temperature. Compare each gradient component
+at 1e-9 relative or 1e-12 Hartree/Bohr for roundoff near zero. Both sides
+exclude D3 here. This comparison isolates geometry and differentiation.
+### Public device calculation
+
+Link `thermal.cu` with the same library in a CUDA build and run
+`python check_thermal.py /path/to/thermal_cuda /path/to/thermal_cpu`. The two clients share
+the input, displacement, force-disabled and failed-trial checks.
+Compare energy and every force component with the corresponding FP64 CPU
+result to 1e-9 relative, including exact agreement when the CPU gives zero.
+
+Four immutable element rows include the projected H 2s contraction. A device
+prefix sum assigns the AO ranges. The overlap eigendecomposition gives
+X = U diag(λ⁻¹ᐟ²) Uᵀ once per geometry. A conditional CUDA graph iterates
+Xᵀ H X, filling, P and shell excess while the maximum residual equals or exceeds
+the requested tolerance. A sticky error terminates the graph and prevents
+publication. The bordered Anderson system uses the CPU shell-count bound
+for the residual history and drops the oldest on a singular pivot. A larger
+subspace can reduce the number of dense diagonalizations. This costs O(N³) per step and
+O(N²) storage. The accepted P, input potential and eigenpairs survive
+until the gradient is complete.
+
+For molecular BJ use the same simple-dftd3 reference rows as the CPU.
+For each center normalize exp(−4(CN − CNref)²) after subtracting the
+largest exponent. The derivative of a weight is the weight times its
+logarithmic slope minus the weighted mean slope inside the same product.
+Contract the ordered pairs at half weight for energy and full weight
+for the gradient on each center. The final pass adds both centers’
+coordination responses. The independent cutoffs are 40 Bohr for CN and
+94.2 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
+This implements the two-body observable of xtb 6.8.0
+`src/disp/dftd3.f90::d3_gradient` with the GFN1 damping parameters.
+
+### Cartesian symmetry of isolated molecules
+
+For each combination of Cartesian sign reversals about the center of
+the bounding box, require a same-species partner for every nucleus with
+exact coordinates under both the operation and its inverse. At a site
+fixed by the operation, a reversed gradient component equals its own
+negative. Remove only roundoff there (64 FP64 epsilons in Hartree/Bohr,
+the scale used by the RHF reflection projector). This preserves a resolved
+symmetry-breaking electronic response. The site check costs O(atoms²).
+In methane, half turns about the x and y axes fix the carbon and together
+reverse all three components. In planar water the xy reflection fixes
+all nuclei and reverses z. The FP64 force comparison includes these zeros.
+
+### Resident symmetric solve
+
+For matrices beyond the one-warp cuSOLVER Jacobi primitive, a cooperative
+grid rotates disjoint pairs of columns in round-robin order. Each round
+updates 2 × 2 tiles of A ← Rᵀ A R and column pairs of U ← U R. Grid
+barriers separate rounds. The grid size follows the number of column
+elements up to the device residency limit, with grid-stride loops beyond
+it. Each sweep costs O(N³) work with O(N²) scratch. Orthogonal similarity
+preserves the eigenvalues. The device compares the off-diagonal Frobenius
+norm to eight FP64 epsilons times the original norm. Through order 215,
+the grid keeps the rotation table in shared memory and uses a CUB radix
+sort for eigenpairs. Larger two-index matrices use global scratch for
+rotations and rank the diagonal with column index as a tie breaker.
+For these matrices a pivot of magnitude at most τ/(2N), where τ is the
+Frobenius stopping threshold, selects the identity rotation. Two identity
+rotations leave their tile untouched. Skipped entries remain in the matrix
+and count toward the full convergence check. If all N(N−1) off-diagonal
+entries satisfy this bound, their combined norm is below τ/2.
+
+For fixed-geometry GFN1 evaluations in mixed and single precision,
+Evaluate supplies the original FP64 positions and restores them on exit.
+Even the mixed pair of FP32 coordinates and corrections can lose low bits
+of a host position. The retry test checks exact preservation.
+
+At each geometry the first SCC solve starts in the symmetric inverse
+square root of the overlap S. Subsequent solves use the previous orbitals
+C to reduce Jacobi sweeps as the Hamiltonian stabilizes. With G = Cᵀ S C,
+one Newton correction gives X = C (3I − G) / 2. The overlap error
+Xᵀ S X − I is quadratic in G − I, so roundoff does not accumulate to
+first order. Diagonalizing Xᵀ H X and back-transforming with X solves the
+same generalized eigenproblem H C = S C ε in the full orbital space.
+The correction costs three O(N³) matrix products and reuses the existing
+O(N²) scratch. The Jacobi and SCC stopping criteria stay unchanged.

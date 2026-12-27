@@ -1,13 +1,13 @@
 # pw/bands-dos
 
-One case; every section below is run by `atv_regressions --case pw/bands-dos` and keeps its own oracle record.
+The seven historical sections retain their original gates. The former regression runner has been retired.
 
 
 ## Reference — PW band structure + DOS (bulk silicon)
 
 ### Method
 
-Spin-unpolarized plane-wave Kohn–Sham DFT with LDA (Slater + PW92) on the PW
+Spin-unpolarized plane-wave Kohn–Sham DFT with LDA (Slater + VWN5) on the PW
 real-space grid. Norm-conserving ONCVPSP LDA Si UPF. Self-consistent density
 from a uniform Monkhorst–Pack mesh, then **non-self-consistent**
 diagonalization on a high-symmetry **k-path** (bands) and a denser MP mesh
@@ -233,7 +233,7 @@ note input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\), require \(r\le 10\).
 
 ### Method
 
-Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + PW92)
+Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + VWN5)
 on the PW real-space grid (`spin_polarized = true`, `multiplicity = 1` ⇒
 \(M = N_\uparrow - N_\downarrow = 0\)). Norm-conserving ONCVPSP LDA Si UPF.
 Self-consistent spin densities from a uniform Monkhorst–Pack mesh, then
@@ -333,7 +333,7 @@ input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\) here, require \(r \le 10\).
 
 ### Method
 
-Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + PW92)
+Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + VWN5)
 **and** Fermi–Dirac metallic occupation smearing, then non-self-consistent
 diagonalization on frozen \(V_{\mathrm{eff},\sigma}\) along a high-symmetry
 **k-path** (`cpu::pw::Bands`).
@@ -549,7 +549,7 @@ note input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\), require \(r\le 10\).
 
 ### Method
 
-Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + PW92)
+Collinear spin-polarized plane-wave Kohn–Sham DFT with LDA (Slater + VWN5)
 on the PW real-space grid (`spin_polarized = true`, `multiplicity = 1` ⇒
 \(M = N_\uparrow - N_\downarrow = 0\)). Norm-conserving ONCVPSP LDA Si UPF.
 Self-consistent spin densities from a uniform Monkhorst–Pack mesh, then
@@ -753,3 +753,140 @@ plane waves — absolute \(D(E)\) is **not** comparable. Character pins:
 
 When a CP2K binary is available: time comparable geometry with the oracle
 note input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\), require \(r\le 10\).
+
+## External Si spectra and DOS from Quantum ESPRESSO 7.6
+
+The [pins](qe-pins.json) contain PWSCF XML states and the original DOS
+columns for each deck at two convergence thresholds. Reproduce them from
+the repository root with QE 7.6 on PATH.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 python3 tools/qe_oracle/pin_bands_dos.py \
+  --inputs tools/qe_oracle/inputs/bands-dos --upf tests/data/pw/Si_lda_nc.upf \
+  --output regressions/pw/bands-dos/qe-pins.json
+```
+
+The input template uses the 5.43 Å FCC cell converted with the PW solver's
+1.8897259886 Bohr/Å. Each off-diagonal cell entry is 5.130606059049 Bohr.
+This avoids a difference in the programs' Å conversion constants.
+Both engines use 15/60 Ry cutoffs, a 32³ FFT grid, the same NC UPF and
+Slater/VWN5. PWSCF 7.6 printed
+`Exchange-correlation= SLA+VWN+NOGX+NOGC ( 1 2 0 0 0 0 0 )`.
+The explicit unshifted 2³ SCF, 16-point path and 4³ DOS mesh have no
+symmetry reduction. Each NSCF job receives its own copy of the SCF save.
+Eight bands per spin are ordered by energy at each k. The restricted
+and collinear diamond cases each use fixed filling and free FD filling
+at 0.02 Ry. The collinear fixed diamond has M = 0.
+
+The additional `spin-m2` control displaces the second site to fractional
+(0.18, 0.27, 0.35) to split the degenerate valence shell, with five up
+and three down electrons. This tests the channel order. The constrained
+spin manifolds overlap, so the integral to the joint VBM counts some
+empty states. QE 7.6 gives 10.18317749 states to that edge. Its occupation
+sum is eight. The original ±1 electron integral gates apply to the four
+diamond variants, whose QE integrals are 7.95817, 8.01187, 7.95809 and
+8.01195 for fixed, FD, spin-fixed and spin-FD.
+
+### Observable definitions and replay
+
+QE 7.6 `PW/src/non_scf.f90::non_scf` calls `c_bands_nscf` in
+`PW/src/c_bands.f90`. The pins use CG with tight empty-state convergence.
+Atomiverse uses block Davidson on the same frozen operator from
+`PW/src/h_psi.f90`, with kinetic diagonal, FFT local potential and separable
+nonlocal products. It checks each final normalized Ritz vector against
+the Hamiltonian before discarding it. Each application costs an FFT pair
+and projector contractions per band, with no dense plane-wave matrix.
+DOS passes the dense k list to Bands, which converges SCF once per public
+call. It evaluates the exact Gaussian sum once per spin in
+O(spins × k points × bands × bins) and adds the channels.
+
+`PP/src/bands.f90::do_bands` exports the path with symmetry and overlap
+reordering off. For constrained magnetization QE 7.6 reports
+`The bands code with constrained magnetization has not been tested` and
+stops the exporter. These records retain that error. The primary source
+in every case is the completed PWSCF XML, before export. XML energies
+are in Hartree, k in 2π/alat and occupations are fractions. Following
+`PW/src/weights.f90`, `gweights.f90` and `Modules/qexsd_init.f90`, spatial
+weights sum to one, with a factor of two in the restricted XML weights.
+The FD path keeps the SCF chemical potential. The DOS chemical potential
+is solved again over the mesh, shared by both spins. The checker tests
+each implied mesh occupation using `electronic::fill_occupations`.
+
+`PP/src/dos.f90::do_dos` and `PP/src/dosg.f90::dos_g` use a Gaussian
+width √2 × 0.05 Ry. The 801 samples span −15 to 25 eV at 0.05 eV.
+For example, QE 7.6 spin-FD at 1e-12 prints
+`4.250  0.5016E+00  0.5016E+00  0.6496E+01`.
+Convert the first column to Ry and the spin columns to states/Ry
+with 13.605693 eV/Ry. Retain the last column as the native rectangle
+sum. Compare trapezoids with linear interpolation in the last interval
+to the joint VBM or the mesh chemical potential.
+
+Compile [spectrum.cpp](spectrum.cpp) as a standalone C++20 client linked
+to the PW-enabled `atomiverse` target. From the repository root run
+`spectrum spin-fd 1e-8` or substitute any case above. Set
+`ATV_BENCH_BANDS_DOS` to its absolute path for the live
+`pw-bands-dos` benchmark. The same observable readers in
+`benchmarks/periodic/bench_bands_dos.py` accept the client stdout and
+a `cases["spin-fd/1d-12"]` record. Exchanging 0.005 of the weight
+between the first two inequivalent mesh points must fail the weight
+check even though the sum is unchanged.
+
+### Si₁₆ Davidson convergence replay
+
+For a separate check of the folded bands, repeat the diamond primitive
+cell twice along each lattice vector. Double the cell entries and use
+fractional positions `(i + r) / 2` for each binary triple `i` and each
+original diamond site `r`. Keep the UPF, cutoffs and functional above.
+Use a 48³ FFT grid for both densities and orbitals, Γ alone for SCF,
+`bands.k` for the path and `scf.k` for the eight-point DOS mesh.
+Use 64 spectral bands per spin and the same `dos.in`.
+
+In the QE 7.6 `pw.in` template set `nat=16`, `nspin=2`,
+`diagonalization='david'`, `diago_full_acc=.true.` and both
+`conv_thr` and `diago_thr_init` to `1d-12`. Set the Davidson workspace
+in every PWSCF stage as follows.
+
+| Occupations | SCF bands per spin | `diago_david_ndim` |
+| --- | ---: | ---: |
+| Fixed, `tot_magnetization=0` | 32 | 8 |
+| FD, 0.02 Ry, `starting_magnetization(1)=0.0` | 64 | 12 |
+
+Require SCF convergence and check every stage for `JOB DONE.` and the
+absence of `not converged`. With a workspace multiplier of 8 the FD
+SCF reported two unconverged eigenvalues even though it reached the
+density threshold. Increasing the subspace preserves the requested
+state count and energy tolerances.
+
+For the corresponding collinear PW calculation use `k_mesh=1`,
+`fft_grid=[48]*3`, `mix_beta=0.5`, `tol=1e-8`, `max_iter=250` and
+`extra_bands=32`. Set `n_bands=64` on both consumers, call
+`Bands.set_diamond_path(4)` and set `Dos.k_mesh=2`. Check
+`scf_converged` on both results. The Si₂ pin captures above retain CG.
+
+### Frozen absolute thresholds
+
+The maximum spectral change over both path and mesh from tightening
+the density tolerance (1e-8 to 1e-10) and QE convergence and diagonalization
+thresholds (1e-12 to 1e-14 Ry) sets each limit. Use four times the larger
+within-engine change plus 2e-9 Ry for the certified CPU residual,
+1e-12 Ry for the QE diagonalization threshold and 2e-15 Ry for XML
+rounding. QE reports an energy threshold without a per-orbital residual
+certificate. The independent tighter run checks stability. Apply the
+same rule separately to both chemical potentials. Full precision limits
+are in the benchmark declaration.
+
+| Case | Eigenvalue limit (Ry) | Chemical potential limit (Ry) |
+| --- | ---: | ---: |
+| fixed | 1.09733437e-7 | — |
+| fd | 3.43115879e-7 | 2.35530033e-7 |
+| spin-fixed | 9.03821588e-8 | — |
+| spin-fd | 3.41447256e-7 | 1.97778176e-7 |
+| spin-m2 | 3.33268495e-7 | — |
+
+Gap differences allow twice the eigenvalue bound. FD fractions allow
+(δε + δμ)/(4 × 0.02 Ry). The DOS absolute bound is δε times the maximum
+Gaussian slope times 16 states. The relative allowance 0.0005 covers
+four significant printed digits. For integration, propagate the absolute
+bound across 3 Ry and allow 0.006 electron for rounding and quadrature.
+Decimating QE's grid to 0.10 eV changes the trapezoid by at most
+0.000168 electron. All seven archived gates remain independent.

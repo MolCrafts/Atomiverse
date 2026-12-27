@@ -403,10 +403,106 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     assert kb.model["cutoff_ry"] == 48.0
     assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
     for row_id, row in rows.items():
+        if row.capability == "dft.pw.pz81":
+            assert row.model["fft_grid"] == [72, 72, 72]
+            assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "qe.cpu"]
         cuda = next(p for p in row.participants if p.id == "atv.cuda")
         assert cuda.cpu_reference == "atv.cpu"
-        if row_id != kb.id:
+        if row_id != kb.id and row.capability != "dft.pw.pz81":
             assert row.model["fft_grid"] == [0, 0, 0]
+
+@pytest.mark.parametrize("suffix", ["", " 0"])
+def test_qe_local_functionals_require_matching_names_and_ids(suffix):
+    pz = f"Exchange-correlation= PZ (1 1 0 0 0 0{suffix})"
+    vwn = f"Exchange-correlation= SLA+VWN+NOGX+NOGC (1 2 0 0 0 0{suffix})"
+    for name, valid, swapped in [("PZ81", pz, vwn), ("LSDA", vwn, pz)]:
+        assert adapters.check_qe_xc(valid, name)
+        for invalid in (swapped, valid.split("(")[0], valid.replace("(1 ", "(2 "),
+                        valid.split("(")[0] + "(" + swapped.split("(")[1]):
+            with pytest.raises(ScientificFailure):
+                adapters.check_qe_xc(invalid, name)
+
+
+def test_pw_pz81_controls_match_geometry_and_occupations():
+    from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
+
+    rows = {r.id: r for r in PW_SPEC.rows}
+    for system, z, electrons in [("al2-rks-local", 13, 6), ("h3-uks-local", 1, 3)]:
+        pz = rows[f"pw.{system}.pz81"]
+        vwn = rows[f"pw.{system}.lsda"]
+        assert pz.systems == vwn.systems
+        assert set(pz.systems[0].atomic_numbers) == {z}
+        assert pz.model["expected_electrons"] == electrons
+        for key in ("cell_vectors_angstrom", "oracle_assets", "cutoff_ry", "tol", "extra_bands",
+                    "fermi_dirac", "degauss_ry", "mix_beta"):
+            assert pz.model[key] == vwn.model[key]
+    empty = rows["pw.h2-empty.pz81"]
+    assert empty.systems[0].spin == 2
+    assert not empty.model["fermi_dirac"]
+
+
+def test_atv_observables_preserves_measured_population_and_checks_fixed_entropy():
+    from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
+
+    row = next(r for r in PW_SPEC.rows if r.id == "pw.h2-empty.pz81")
+    output = "ATV_PERIODIC_RESULT -1 " + " ".join(["0.2"] * 12) + "\n"
+    output += "ATV_PW_OCCUPATIONS 1.999999999 0 2\n"
+    assert atv_observables(output, row, row.systems[0])["electrons"] == 1.999999999
+    for invalid in (output.replace("1.999999999", "1"), output.replace(" 0 2", " -0.1 2")):
+        with pytest.raises(ScientificFailure):
+            atv_observables(invalid, row, row.systems[0])
+
+
+def test_cp2k_uks_levels_selects_signed_final_hartree_rows():
+    output = """MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS AFTER SCF STEP 1
+MO| 2 1 27 1
+SCF run converged
+MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS
+MO| Index Eigenvalue [a.u.] Eigenvalue [eV] Occupation
+MO| 1 -0.5 -13.6 1
+MO| 2 -0.2 -5.4 1
+MO| 3 0.1 2.7 0
+MO| Sum: 2
+MO| BETA EIGENVALUES AND OCCUPATION NUMBERS
+MO| Index Eigenvalue [a.u.] Eigenvalue [eV] Occupation
+MO| 1 -0.4 -10.9 1
+MO| 2 -0.1 -2.7 0
+MO| Sum: 1
+"""
+    data = adapters.cp2k_uks_levels(output)
+    assert data["levels_hartree"] == [-0.2, -0.4, -0.1]
+    assert data["mo_lines"][-1] == "MO| 2 -0.1 -2.7 0"
+    for invalid in (
+        output.replace("SCF run converged", "SCF run NOT converged"),
+        output.replace("BETA", "ALPHA"),
+        output + output[output.index("MO| BETA"):],
+        output.replace("2 -0.1", "3 -0.1"),
+        output.replace("-2.7 0", "-2.7 1"),
+        output.replace("-0.4", "-1e999"),
+        output.replace("MO| 2 -0.1 -2.7 0", ""),
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters.cp2k_uks_levels(invalid)
+
+
+def test_atv_observables_reads_both_uks_spectra_before_stress():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks.pbe").model_copy(deep=True)
+    row.model["uks_levels"] = True
+    output = """ATV_UKS_RUN -1 -0.5 -0.2 0.1 -0.4 -0.1 0.2
+ATV_UKS_FORCES -1 -0.5 -0.21 0.1 -0.41 -0.11 0.2
+ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0 0 0 0
+"""
+    data = atv_observables(output, row, row.systems[0])
+    assert data["run_levels_hartree"] == [-0.2, -0.4, -0.1]
+    assert data["levels_hartree"] == [-0.21, -0.41, -0.11]
+    for invalid in (
+        output.replace("ATV_UKS_RUN", "ATV_UKS_FORCES"),
+        output.replace("0.1 -0.4 ", "0.1 "),
+        output.replace("-0.21", "nan"),
+        output.replace("FORCES -1", "FORCES -2"),
+    ):
+        with pytest.raises(ScientificFailure):
+            atv_observables(invalid, row, row.systems[0])
 
 
 def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():

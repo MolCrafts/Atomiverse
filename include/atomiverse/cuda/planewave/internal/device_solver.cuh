@@ -50,7 +50,9 @@ class DeviceDensity;
 
 struct FermiState {
     double mu, charge, magnetization, band, entropy_energy;
+    double lower, upper; // FD bisection bounds [Ha]
     double energy, previous, residual;
+    double band_tolerance; ///< Current restricted Davidson threshold [Ha].
     int iterations, failure;
     bool converged;
 };
@@ -175,10 +177,12 @@ class DeviceBandSolver {
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
     static void fill_fermi(const double* spectrum, double* occupations,
                            FermiState* state, int bands, int channels,
-                           int electrons, double width, cudaStream_t stream);
-    void enqueue_fermi(DeviceDensity& density, int channels, int electrons,
-                       double width, double volume, double ewald,
-                       double tolerance, int budget, FermiState* destination);
+                           int electrons, double width, cudaStream_t stream,
+                           int fixed_alpha = -1);
+    void enqueue_scf(DeviceDensity& density, int channels, int electrons,
+                     double width, double volume, double ewald,
+                     double tolerance, int budget, FermiState* destination,
+                     int fixed_alpha);
     FermiState retrieve_fermi();
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
@@ -314,9 +318,13 @@ class DeviceBandSolver {
     /// @brief Graph-capturable fresh solve plus device certification: the
     ///        spectrum, coefficients and status stay on the device.
     /// @param tolerance Certified band residual norm [Ha]; the solve stops at
-    ///        `final_band_solve_target(tolerance)`.
+    ///        `final_band_solve_target(tolerance, restricted_fixed)`.
+    /// @param trial Optional device Ritz vectors from the preceding SCF.
+    /// @param restricted_fixed Preserve fixed closed-shell guard digits.
     void enqueue_final_bands(FinalBandDestination out, double* spectrum,
-                             FinalBandStatus* status, double tolerance);
+                             FinalBandStatus* status, double tolerance,
+                             const cufftDoubleComplex* trial = nullptr,
+                             bool restricted_fixed = false);
     void accumulate_device_density(const cufftDoubleComplex* panel,
                                    const double* occupations, double volume);
 
@@ -358,8 +366,9 @@ class DeviceBandSolver {
     int n_proj_ = 0;   ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
     int n_sub0_ = 0;   ///< Initial subspace vectors of the bound k-point.
     int bound_k_ = -1; ///< k-point index bound by bind_kpoint(), −1 = none.
-    int cap_sub_ = 0;  ///< Allocated subspace capacity (vectors).
-    int ng_cap_ = 0;   ///< Allocated per-vector length (G-sphere size).
+    int resident_blocks_ = 0; ///< Cooperative Jacobi grid limit.
+    int cap_sub_ = 0;         ///< Allocated subspace capacity (vectors).
+    int ng_cap_ = 0;          ///< Allocated per-vector length (G-sphere size).
 
     cudaStream_t stream_ = nullptr; ///< Non-default; see owns_stream_.
     bool owns_stream_ = false;      ///< True iff ctor created stream_.
@@ -440,6 +449,10 @@ class DeviceBandSolver {
     double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
     unsigned char* d_state_ = nullptr;
     double* d_spectrum_ = nullptr;
+    // A conditional graph can block its launching thread on destruction.
+    // Keep both handles until release, after derivative publication.
+    cudaGraph_t run_ = nullptr;
+    cudaGraphExec_t scf_graph_ = nullptr;
     double* d_levels_ = nullptr;
     FermiState* d_fermi_ = nullptr;
     FermiState* h_fermi_ = nullptr;

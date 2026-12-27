@@ -39,9 +39,45 @@ energies by the unit tests, not by the case.
 - **Stillinger–Weber** needs every neighbour of a centre for the angular term,
   so it requests a full neighbour list and selects each two-body pair once by
   tag. The style runs under MPI.
-- No CUDA counterpart of either style; no Tersoff, MEAM, ReaxFF or AIREBO.
-- No alloy cross terms and no tabulated-file readers: parameters come only from
-  the in-tree tables.
+- Choose a built-in parameter table. The constructors do not read potential files.
+
+## Evaluate a Stillinger–Weber cluster in Python
+
+Python Evaluate requires metal units (Å and eV) and rejects other styles at build time. The silicon table treats every atom as Si.
+For GaN, set `atomic_number` to 31 for Ga and 7 for N on every row.
+The force-field index `type_id` does not select the species.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+xyz = np.array([[4., 4., 4.], [5.7, 4.4, 4.3], [3.5, 6.1, 4.7]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+atoms.insert("tag", np.arange(3, dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1, 0], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([31, 7, 31], dtype=np.uint64))
+frame["atoms"] = atoms
+
+sw = av.StillingerWeber("GaN")
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(av.NeighborList(sw.neighbor_cutoff, 0.3))
+driver.set_evaluator(sw)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+Use `av.StillingerWeber("Si")` for silicon. Its equilibrium cosine is
+−0.333333333333, as distributed in LAMMPS `Si.sw`. Both tables include angles by
+default. Pass `threebody=False` for the pair term alone. The neighbour
+cutoff must cover `sw.neighbor_cutoff` before adding the skin. Forces
+are in eV/Å. The six stress entries are extensive virials in eV, ordered
+xx, yy, zz, xy, xz, yz. Reusing the frame preserves the input row order.
 
 ## eam_cu — EAM copper: lattice constant and cohesive energy {#eam_cu}
 

@@ -1,0 +1,23 @@
+chapter = "hartree-fock.md"
+label = "Level shift"
+scope = "Cartesian RHF with core guesses and shifts of 0, 0.5 and 2 Ha on STO-3G and 6-31G water."
+rows = [
+    "rhf.sto3g.level_shift.zero",
+    "rhf.sto3g.level_shift.half",
+    "rhf.sto3g.level_shift.two",
+    "rhf.631g.level_shift.zero",
+    "rhf.631g.level_shift.half",
+    "rhf.631g.level_shift.two",
+]
+cpu_rows = [
+    "rhf.sto3g.level_shift.zero",
+    "rhf.sto3g.level_shift.half",
+    "rhf.sto3g.level_shift.two",
+    "rhf.631g.level_shift.zero",
+    "rhf.631g.level_shift.half",
+    "rhf.631g.level_shift.two",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "Live PySCF energies complement the bounded updates and AO operators in regressions/scf/rhf. CUDA qualification pending."

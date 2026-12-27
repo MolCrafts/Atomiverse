@@ -27,6 +27,9 @@ namespace ATV::cuda::semiempirical::internal {
 struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
+    // Independent primitive outputs. The criterion owns the convergence flag.
+    double trial_delta, spectral_bound[2];
+    int spin_info[2], failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
     int rotations = 0;
@@ -86,6 +89,7 @@ class NddoConverged final : public cuda::Criterion {
     explicit NddoConverged(NddoWorkspace& work) : work_(work) {}
     std::string name() const override { return "nddo_converged"; }
     bool contributes_to_convergence() const override { return true; }
+    void judge_spins(cudaStream_t stream) const;
     Verdict verdict(const cuda::LoopState& state) override;
     // Fused into the graph decision so a device WHILE needs no host index.
     __host__ __device__ static Verdict
@@ -115,6 +119,9 @@ __host__ __device__ inline void begin_vote(NddoMetrics& m) {
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
 struct NddoWorkspace {
+    // Larger batches can trigger host norm reads inside cuSOLVER.
+    static constexpr int kMaxUhfOrbitals = 32;
+
     explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method,
                            int charge = 0);
     ~NddoWorkspace();
@@ -125,6 +132,7 @@ struct NddoWorkspace {
                 bool trial_evaluation = false);
     void prepare(const cuda::Frame& frame, cudaStream_t stream, int cap);
     void diagonalize(cudaStream_t stream);
+    void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
     void fock(const cuda::Frame& frame, cudaStream_t stream,
               const double* projector = nullptr);
@@ -135,6 +143,7 @@ struct NddoWorkspace {
     void stage(cudaStream_t stream);
 #ifndef ATV_GPU_HIP
     void setup_solver();
+    void diagonalize_restricted(cudaStream_t stream);
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
     // A completed submission exposes its mapped record to Check components.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;
@@ -254,12 +263,24 @@ struct NddoWorkspace {
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
     const int charge;
+    bool projectors_ready = false;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
+    int unpaired = 0, beta_occupied = 0;
+#ifdef ATV_GPU_HIP
+    syevjInfo_t jacobi = nullptr;
+#else
+    cusolverDnParams_t spin_params = nullptr;
+    std::size_t spin_bytes = 0;
+#endif
+    double* spin_history = nullptr;
+    double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;
     double sum_eisol = 0, sum_atomic_heat = 0;
-    // Dense matrices: H, F, C, P, Pnext, Paccepted, Ppending, Pforce.
+    // UHF doubles F/C/next and keeps total, alpha, beta together in
+    // each current, accepted and pending density allocation.
     double* matrices = nullptr;
+    double* pair_tiles = nullptr; // UHF only, stored in matrices.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
     double *pending_p = nullptr, *force_p = nullptr;

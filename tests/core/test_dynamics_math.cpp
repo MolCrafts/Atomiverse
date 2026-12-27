@@ -87,3 +87,24 @@ TEST(DynamicsMath, NhcHalfStepSingleLinkMatchesSymmetricThermostatEquations) {
     EXPECT_DOUBLE_EQ(ke, final_ke);
     EXPECT_DOUBLE_EQ(velocity, final_velocity);
 }
+
+TEST(DynamicsMath, NhcHalfStepPropagatesStoredAccelerationAcrossThreeLinks) {
+    // The physical reservoir is at target, so link zero stays stationary.
+    // The outer link's incoming acceleration sets both exponential factors
+    // on the middle link before the return sweep refreshes the accelerations.
+    double x[3]{}, v[3]{}, a[]{0., -1., -0.5};
+    const double mass[]{3., 1., 1.};
+    double kinetic = 1.5;
+    constexpr double h = 0.2, kick = h / 2;
+    const double outer = -0.5 * kick;
+    const double factor = std::exp(-outer * h / 4);
+    const double middle = -kick * factor;
+    const double final_middle = (middle * factor - kick) * factor;
+    EXPECT_DOUBLE_EQ(md::nhc_half_step(x, v, mass, 3, kinetic, 3, 1, h, 1, a),
+                     1.);
+    EXPECT_DOUBLE_EQ(x[1], h * middle);
+    EXPECT_DOUBLE_EQ(x[2], h * outer);
+    EXPECT_DOUBLE_EQ(v[1], final_middle);
+    EXPECT_DOUBLE_EQ(a[2], final_middle * final_middle - 1.);
+    EXPECT_DOUBLE_EQ(v[2], outer + kick * a[2]);
+}

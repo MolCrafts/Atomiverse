@@ -53,6 +53,38 @@ TEST(HarmonicBias, LaunchAddsEnergyAndForce) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], 2.0, 1e-12);
 }
 
+TEST(HarmonicBias, LaunchReusesColumnsUntilStorageChanges) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.span(kAtom_tag)[2] = 3;
+    f.span(kAtom_y)[2] = 1;
+    f.span(kAtom_x)[1] = 2;
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::DistanceCV>(1, 2),
+                                 2, 3);
+    cpu::Context ctx;
+    cpu::bias::HarmonicBias angle(std::make_unique<cpu::bias::AngleCV>(2, 1, 3),
+                                  2, units::pi / 2 - 0.5);
+    bias.build({ctx, f});
+    angle.build({ctx, f});
+    bias.launch({ctx, f, 0, 0});
+    // Switching tuple extent must retain the resolved input and output spans.
+    f.begin_resolution_window(0);
+    angle.launch({ctx, f, 0, 0});
+    bias.launch({ctx, f, 0, 0});
+    EXPECT_NO_THROW(f.end_resolution_window("harmonic_bias"));
+
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1);
+    auto& atoms = f.block("atoms");
+    atoms = cpu::Block(atoms);
+    f.span(kAtom_x)[1] = 4;
+    f.span(kAtom_fx)[1] = 0;
+    bias.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(bias.last_cv(), 4);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -2);
+}
+
 TEST(HarmonicBias, LaunchSkipsForceWhenForcesNotRequested) {
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;

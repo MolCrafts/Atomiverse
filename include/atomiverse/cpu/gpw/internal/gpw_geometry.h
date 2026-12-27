@@ -19,7 +19,14 @@ struct GpwAoBasis {
     int nb() const { return static_cast<int>(basis.size()); }
 };
 
-enum class GpwGridTables { none, compact, products, compact_and_products };
+enum class GpwGridTables {
+    none,
+    compact,
+    panels,
+    products,
+    screened_products,
+    compact_and_products
+};
 
 struct GpwGeometry {
     std::vector<GpwAtom> atoms;

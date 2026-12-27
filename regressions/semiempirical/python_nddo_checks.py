@@ -31,6 +31,7 @@ def frame_for(pin):
     atoms.insert("atomic_number", np.array([Z[e] for e in pin["elements"]], dtype=np.uint32))
     atoms.insert("mass", np.array([MASS[e] for e in pin["elements"]], dtype=np.float64))
     frame["atoms"] = atoms
+    frame.meta["units_style"] = "electronic"
     return frame
 
 
@@ -147,7 +148,7 @@ def boundaries(pin, device):
     near(columns(frame, ("fx", "fy", "fz")), preserved, 0)
     near(force, preserved, 0)  # the returned array owns its memory
     assert len(method.last_result().forces_ev_a) == 0
-    evaluation = av.Evaluate(units="metal", device=device).set_evaluator(method)
+    evaluation = av.Evaluate(device=device, units="metal").set_evaluator(method)
     evaluation.run(frame)
     check_pin(method, frame, pin)
     # The method keeps its public result and remains valid after owner cleanup.
@@ -174,6 +175,7 @@ def copy_state(frame):
         atoms.insert(key, np.array(frame["atoms"][key], copy=True))
     copied["atoms"] = atoms
     copied.box = frame.box
+    copied.meta["units_style"] = frame.meta["units_style"]
     return copied
 
 
@@ -192,7 +194,8 @@ def md_edits(pin, device, driver, method, frame, pins):
     vz[0] -= .3
     frame["atoms"].insert("vz", vz)
     reference = copy_state(frame)
-    restart = av.MD(units="metal", dt=1e-5, device=device)
+    # Metal units use ps, so 0.01 fs is 1e-5 ps.
+    restart = av.MD(dt=1e-5, device=device, units="metal")
     restart.set_evaluator(method_for(pin, device))
     driver.run(frame, 1)
     restart.run(reference, 1)
@@ -245,9 +248,12 @@ def md_edits(pin, device, driver, method, frame, pins):
 def composition(pin, device, pins):
     if hasattr(_cpp, "MD") and (device == "cpu" or hasattr(_cpp, "_CudaMD")):
         split_frame, whole_frame = frame_for(pin), frame_for(pin)
+        # Keep MD input, edits and restart velocities in the run units (Å/ps).
+        for frame in (split_frame, whole_frame):
+            frame.meta["units_style"] = "metal"
         split_method, whole_method = method_for(pin, device), method_for(pin, device)
-        split = av.MD(units="metal", dt=1e-5, device=device)
-        whole = av.MD(units="metal", dt=1e-5, device=device)
+        split = av.MD(dt=1e-5, device=device, units="metal")
+        whole = av.MD(dt=1e-5, device=device, units="metal")
         split.set_evaluator(split_method)
         whole.set_evaluator(whole_method)
         split.run(split_frame, 0)

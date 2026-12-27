@@ -20,10 +20,9 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
+#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
@@ -68,13 +67,9 @@ Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
 
 // Restore the calling test process's width even on an assertion failure.
 struct OmpWidth {
-#ifdef _OPENMP
     int saved = omp_get_max_threads();
     ~OmpWidth() { omp_set_num_threads(saved); }
     void set(int width) { omp_set_num_threads(width); }
-#else
-    void set(int) {}
-#endif
 };
 
 /// @brief A sparse complex Bloch grid (most rows exactly zero), a Hermitian
@@ -153,6 +148,69 @@ KpointBasisGrid tiny_support_grid() {
 }
 
 } // namespace
+
+TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases) {
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    GridPrimitive a{1.0}, b{1.0, {20, 0, 0}};
+    GpwAtom atom;
+    atom.rloc = 0.5;
+    atom.cloc = {-2, 1};
+    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5},
+                                      {{-0.25, 0, 0}, 0.5}};
+    std::vector<CplxMatrix> v(2, CplxMatrix(xt::zeros<Cplx>({2, 2})));
+    add_local_k(v, {{a}, {b}}, {atom}, L, kpts, 1e-7);
+    // V = (-2 + 4 r²) exp(-2 r²), both AOs reduce to exp(-r²).
+    const double exact = (-2 + 4 * 3. / 8) * std::pow(M_PI / 4, 1.5);
+    EXPECT_NEAR(v[0](0, 0).real(), exact, 1e-14);
+    EXPECT_NEAR(std::abs(v[0](0, 1) - Cplx(0, -exact)), 0, 1e-14);
+    EXPECT_EQ(v[0](1, 0), std::conj(v[0](0, 1)));
+    EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
+}
+
+TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction) {
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    const int m[3] = {0, 0, 0};
+    const std::vector<KPoint> kpts = {{{0, 0, 0}, 1}};
+    const GridPrimitive a{1}, b{1, {4, 0, 0}}, tight{4, {4, 0, 0}};
+    std::vector<CplxMatrix> s, t;
+    // At EPS_PGF_ORB=exp(-5), radii sqrt(5) and sqrt(5)/2
+    // admit a-b and exclude a-tight at distance 4.
+    build_overlap_kinetic_k({{a}, {b, tight}}, {4, 4}, L, m, 1e-12, kpts, s, t,
+                            std::exp(-10.));
+    const double exact = std::pow(M_PI / 2, 1.5) * std::exp(-8.);
+    EXPECT_NEAR(s[0](0, 1).real(), exact, 1e-15);
+    EXPECT_NEAR(t[0](0, 1).real(), (1.5 - 8) * exact, 1e-15);
+}
+
+TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
+    namespace gpw = ATV::cpu::gpw::internal;
+    // Unit coupling between normalized s Gaussians of exponent 1 gives
+    // E = |<s_A|s_B>|² = exp(-R²), hence F_B = 2R exp(-R²).
+    gpw::GpwAtom a, b;
+    a.nonlocal.push_back({0, 1 / std::sqrt(2.0), 1, {1.0}});
+    b.pos[0] = 1;
+    GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
+    b.basis = {{s}};
+    const gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true,
+                                    gpw::GpwGridTables::none);
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
+    for (int axis = 0; axis < 3; ++axis) {
+        auto d = s;
+        d.l[axis] = 1;
+        d.coeff *= 2;
+        derivatives[0][axis].push_back(d);
+    }
+    const ATV::cpu::linalg::RealMatrix density = xt::ones<double>({1, 1});
+    std::vector<std::array<double, 3>> force(2);
+    gpw::add_nonlocal_kb_k_forces(geometry, derivatives, std::array{1},
+                                  std::span(&density, 1), 1e-12, force);
+    EXPECT_NEAR(force[1][0], 2 * std::exp(-1.0), 1e-13);
+    EXPECT_DOUBLE_EQ(force[1][1], 0);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
+    EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+}
 
 // ── sample_kpoints ────────────────────────────────────────────────────────
 
@@ -501,6 +559,31 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
     thr::set_width(1);
 }
 
+TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace) {
+    const CplxMatrix overlap = xt::zeros<Cplx>({2, 2});
+    EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
+}
+
+TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
+    CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    overlap(2, 2) = 1e-12;
+    CplxMatrix h = xt::zeros<Cplx>({3, 3});
+    h(0, 1) = Cplx(0, 2);
+    h(1, 0) = std::conj(h(0, 1));
+    h(2, 2) = -10;
+    const auto [eps, c] =
+        ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    ASSERT_EQ(eps.size(), 2u);
+    EXPECT_NEAR(eps[0], -1, 1e-12);
+    EXPECT_NEAR(eps[1], 1, 1e-12);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
+        EXPECT_NEAR(std::abs(h(0, 1) * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
+    }
+}
+
 // ── natural_orbitals_k ────────────────────────────────────────────────────
 
 // [Contract] P = C C† of two S-orthonormal Bloch orbitals in a non-orthogonal
@@ -581,4 +664,41 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
     const auto mixed = diis.step({four, four}, {zero, one});
     for (const auto& h : mixed)
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
+}
+
+TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands) {
+    CplxMatrix c = {{1., 5., 2.}, {0., 9., 1.}};
+    c(1, 0) = Cplx(0, 1);
+    const std::array occ{2., 1e-14, .5};
+    const auto p = ATV::cpu::gpw::internal::occupied_density_k(c, occ);
+    EXPECT_EQ(p(0, 0), Cplx(4, 0));
+    EXPECT_EQ(p(1, 1), Cplx(2.5, 0));
+    EXPECT_EQ(p(0, 1), Cplx(1, -2));
+    EXPECT_EQ(p(1, 0), Cplx(1, 2));
+}
+
+TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder) {
+    std::array<int, 5> visited{};
+    EXPECT_THROW(ATV::cpu::gpw::internal::for_each_k(
+                     1, 5, 2,
+                     [&](int ik) {
+                         visited[ik] = 1;
+                         if (ik == 1)
+                             throw std::invalid_argument("first");
+                         throw std::runtime_error("later");
+                     }),
+                 std::invalid_argument);
+    EXPECT_EQ(visited, (std::array{0, 1, 0, 1, 0}));
+}
+
+TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts) {
+    KDiis diis(2, {1.});
+    const CplxMatrix a = {{2., 0.}, {0., 0.}};
+    const CplxMatrix b = {{0., 0.}, {0., 1.}};
+    const CplxMatrix c = {{3., 0.}, {0., 0.}};
+    diis.step({a}, {a});
+    diis.step({b}, {b});
+    const auto out = diis.step({c}, {c});
+    EXPECT_NEAR(out[0](0, 0).real(), .3, 1e-14);
+    EXPECT_NEAR(out[0](1, 1).real(), .9, 1e-14);
 }

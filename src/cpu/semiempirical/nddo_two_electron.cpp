@@ -20,9 +20,6 @@ namespace {
 using internal::sqrt;
 using std::sqrt;
 
-constexpr double kA0 = 0.529177210903;
-constexpr double kEv = 27.211386245988;
-
 template <class Scalar>
 struct PairRotation {
     std::array<std::array<Scalar, 3>, 3> sp{};
@@ -105,7 +102,7 @@ template <class Scalar>
 std::array<Scalar, 22> reppd_sp(const ATV::semiempirical::AM1Parameter& pi,
                                 const ATV::semiempirical::AM1Parameter& pj,
                                 Scalar r_angstrom) {
-    const Scalar ev1 = kEv / 2.0;
+    const Scalar ev1 = pi.hartree_ev() / 2.0;
     const Scalar ev2 = ev1 / 2.0;
     const Scalar ev3 = ev2 / 2.0;
     const Scalar ev4 = ev3 / 2.0;
@@ -115,14 +112,14 @@ std::array<Scalar, 22> reppd_sp(const ATV::semiempirical::AM1Parameter& pi,
     std::array<Scalar, 22> ri{};
     std::array<Scalar, 72> arg{};
     std::array<Scalar, 72> sqr{};
-    const Scalar r = r_angstrom / kA0;
+    const Scalar r = r_angstrom / pi.bohr_angstrom();
     const bool si = pi.n_orbitals >= 3;
     const bool sj = pj.n_orbitals >= 3;
 
     Scalar aee = pp / pi.am + pp / pj.am;
     aee = aee * aee;
     if (!si && !sj) {
-        ri[0] = kEv / sqrt(r * r + aee);
+        ri[0] = pi.hartree_ev() / sqrt(r * r + aee);
     } else if (si && !sj) {
         const Scalar da = pi.dd;
         Scalar qa = pi.qq * td;
@@ -141,7 +138,7 @@ std::array<Scalar, 22> reppd_sp(const ATV::semiempirical::AM1Parameter& pi,
         for (int i = 0; i < 7; ++i) {
             sqr[i] = sqrt(arg[i]);
         }
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = pi.hartree_ev() / sqr[0];
         ri[0] = ee;
         ri[1] = ev1 / sqr[1] - ev1 / sqr[2];
         ri[2] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
@@ -164,7 +161,7 @@ std::array<Scalar, 22> reppd_sp(const ATV::semiempirical::AM1Parameter& pi,
         for (int i = 0; i < 7; ++i) {
             sqr[i] = sqrt(arg[i]);
         }
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = pi.hartree_ev() / sqr[0];
         ri[0] = ee;
         ri[4] = ev1 / sqr[1] - ev1 / sqr[2];
         ri[10] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
@@ -268,7 +265,7 @@ std::array<Scalar, 22> reppd_sp(const ATV::semiempirical::AM1Parameter& pi,
         for (int i = 0; i < 72; ++i) {
             sqr[i] = sqrt(arg[i]);
         }
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = pi.hartree_ev() / sqr[0];
         const Scalar dze = (-ev1 / sqr[1]) + ev1 / sqr[2];
         const Scalar qzze = ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
         const Scalar qxxe = ev1 / sqr[6] - ev1 / sqr[5];

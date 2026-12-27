@@ -233,7 +233,8 @@ TEST(XcGridGga, XcGridPbeSpinUsesCp2kMinorityFloorAndDensityCutoff) {
     constexpr double floor = 1.0e4 * std::numeric_limits<double>::epsilon();
     const auto ref = ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PBE, .2,
                                                floor, 0, 0, 0);
-    for (double minority : {-0.25, 0.0, floor / 2}) {
+    for (double minority :
+         {-0.25, -.01, 0.0, floor / 2, std::nextafter(floor, 0.), floor}) {
         const auto result = xc_grid_pbe_spin(grid, std::vector<double>(n, .2),
                                              std::vector<double>(n, minority));
         EXPECT_NEAR(result.e_xc, 64 * ref.energy_density, 1e-12);
@@ -245,6 +246,13 @@ TEST(XcGridGga, XcGridPbeSpinUsesCp2kMinorityFloorAndDensityCutoff) {
     EXPECT_DOUBLE_EQ(vacuum.e_xc, 0);
     EXPECT_DOUBLE_EQ(vacuum.vxc_a[0], 0);
     EXPECT_DOUBLE_EQ(vacuum.vxc_b[0], 0);
+    const double active = std::nextafter(1e-10, 1.);
+    const auto edge = xc_grid_pbe_spin(grid, std::vector<double>(n, active),
+                                       std::vector<double>(n, -.1));
+    const auto point =
+        ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PBE, active, floor);
+    EXPECT_NEAR(edge.vxc_b[0], point.vrho_beta, 1e-12);
+    EXPECT_LT(edge.vxc_b[0], 0.);
 }
 
 TEST(XcGridGga, XcGridPbeSpinCollapsesToClosedShell) {

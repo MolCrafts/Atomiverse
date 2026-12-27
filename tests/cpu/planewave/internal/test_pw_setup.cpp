@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
@@ -29,6 +30,53 @@ using namespace ATV::cpu::pw::internal;
 namespace {
 namespace pwt = atv_test::planewave;
 } // namespace
+
+TEST(PwSetup, SeedStrainedSpinDensityMatchesMillerIndicesAndScalesVolume) {
+    PWSetup reference, strained;
+    reference.ions.vol_bohr = 8;
+    strained.ions.vol_bohr = 16;
+    reference.gv0.g.resize(2);
+    reference.gv0.h = {0, 1};
+    reference.gv0.k = reference.gv0.l = {0, 0};
+    strained.gv0.g.resize(3);
+    strained.gv0.h = {1, 0, 1};
+    strained.gv0.k = {0, 0, 1};
+    strained.gv0.l = {0, 0, 0};
+    PWWorkspace initial, sample;
+    using C = std::complex<AccReal>;
+    initial.nspin = 2;
+    initial.rho_spin_G = {xt::xarray<C>{C(.25), C(0, .1)},
+                          xt::xarray<C>{C(-.01), C(0, -.02)}};
+    sample.rho_G = xt::zeros<C>({3});
+    sample.rho_spin_G.resize(2, sample.rho_G);
+    seed_strained_spin_density(reference, initial.density(), strained, sample);
+    EXPECT_EQ(sample.rho_spin_G[0][0], C(0, .05));
+    EXPECT_EQ(sample.rho_spin_G[1][0], C(0, -.01));
+    EXPECT_EQ(sample.rho_spin_G[1][1], C(-.005));
+    EXPECT_EQ(sample.rho_G[1], C(.12));
+    EXPECT_EQ(sample.rho_G[2], C{});
+}
+
+TEST(PwSetup, SeedGthSpinDensityAddsTranslatedGaussianAndKeepsCharge) {
+    const std::array<std::shared_ptr<const electronic::NormConservingPotential>,
+                     1>
+        potentials{std::make_shared<cpu::pw::GthPseudopotential>(
+            molrs::Element::H, "GTH-PBE-q1")};
+    PWSetup setup;
+    setup.ions.vol_bohr = 10;
+    setup.ions.atom_species = {0};
+    setup.ions.positions = {{1., 0., 0.}};
+    setup.gv0.g = {{0., 0., 0.}, {2., 0., 0.}};
+    setup.gv0.ekin = {0, 2};
+    PWWorkspace ws;
+    ws.n_g = 2;
+    ws.rho_G = xt::zeros<std::complex<AccReal>>({2});
+    ws.rho_G[0] = .1;
+    seed_gth_spin_density(setup, potentials, ws);
+    EXPECT_EQ(ws.rho_G[0], std::complex<double>(.1));
+    EXPECT_NEAR(std::abs(ws.rho_G[1] - std::polar(.1 * std::exp(-.72), -2.)), 0,
+                1e-15);
+}
 
 TEST(PwSetup, IterationEnergyUsesBothSpinChannelsForDoubleCounting) {
     using Complex = std::complex<AccReal>;
@@ -262,6 +310,22 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
         0;
     frame.box = cpu::Box::cubic(4);
+    PWSetup automatic;
+    PWWorkspace automatic_ws;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic,
+                     automatic_ws);
+    const auto& gv = automatic.gv0;
+    for (int axis = 0; axis < 3; ++axis) {
+        SCOPED_TRACE(axis);
+        std::array grid{gv.nx, gv.ny, gv.nz};
+        grid[axis] -= 2;
+        ASSERT_GT(grid[axis], 0);
+        PWSetup setup;
+        PWWorkspace workspace;
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1,
+                                      setup, workspace, grid),
+                     std::invalid_argument);
+    }
     for (int extent : {0, 2, 17, 10000000}) {
         PWSetup setup;
         PWWorkspace workspace;
@@ -269,6 +333,28 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
                                       setup, workspace, {16, extent, 20}),
                      std::invalid_argument);
     }
+}
+
+TEST(PwSetup, PrepareBandWorkspacePreservesExplicitQuadrature) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(4);
+    PWSetup setup;
+    PWWorkspace full, compact;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 2, setup, full,
+                     {24, 28, 30});
+    auto& bands = prepare_band_workspace(full, compact, setup.mesh.gv_k);
+    EXPECT_EQ(&bands, &compact);
+    EXPECT_EQ(bands.gvec, full.gvec);
+    EXPECT_LT(bands.nr, full.nr);
+    EXPECT_EQ((std::array{full.fft_nx, full.fft_ny, full.fft_nz}),
+              (std::array{24, 28, 30}));
+    PWWorkspace unused;
+    EXPECT_EQ(&prepare_band_workspace(bands, unused, setup.mesh.gv_k), &bands);
 }
 
 TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
@@ -287,6 +373,12 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
     setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid,
                      explicit_ws, {16, 18, 20});
     EXPECT_TRUE(explicit_grid.gv0.explicit_fft_grid);
+    EXPECT_EQ((std::array{explicit_grid.gv0.nx, explicit_grid.gv0.ny,
+                          explicit_grid.gv0.nz}),
+              (std::array{16, 18, 20}));
+    EXPECT_EQ((std::array{explicit_ws.fft_nx, explicit_ws.fft_ny,
+                          explicit_ws.fft_nz}),
+              (std::array{16, 18, 20}));
     EXPECT_EQ(explicit_ws.nr, 16 * 18 * 20);
     EXPECT_EQ(explicit_grid.gv0.count(), automatic.gv0.count());
 
@@ -298,6 +390,11 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
     setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5,
                                  1, sample, sample_ws);
     EXPECT_TRUE(sample.gv0.explicit_fft_grid);
+    EXPECT_EQ((std::array{sample.gv0.nx, sample.gv0.ny, sample.gv0.nz}),
+              (std::array{16, 18, 20}));
+    EXPECT_EQ(
+        (std::array{sample_ws.fft_nx, sample_ws.fft_ny, sample_ws.fft_nz}),
+        (std::array{16, 18, 20}));
     EXPECT_EQ(sample_ws.nr, explicit_ws.nr);
 }
 

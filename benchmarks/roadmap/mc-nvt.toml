@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Canonical Metropolis translations"
+scope = "Single-rank, single-device NVT sampling with symmetric single-atom translations and shifted PairLJCut."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."

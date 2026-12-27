@@ -12,9 +12,7 @@
 #include <tuple>
 #include <utility>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {

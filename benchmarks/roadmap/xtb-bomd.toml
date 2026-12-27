@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Molecular IPEA-xTB NVE"
+scope = "Neutral closed-shell CHNO molecules at 0.05 and 0.1 fs against xtb 6.8.0 gradients and velocity Verlet."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay in regressions/semiempirical/ipea-xtb and cluster comparison in benchmarks/compare/ipea-bomd-xtb."

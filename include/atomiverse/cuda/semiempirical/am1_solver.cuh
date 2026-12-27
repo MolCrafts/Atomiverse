@@ -12,7 +12,9 @@ struct NddoWorkspace;
 }
 using AM1Result = ATV::semiempirical::NDDOResult;
 
-/// FP64 neutral, closed-shell CHNO molecules without periodic cells.
+/// FP64 neutral CHNO molecules without periodic cells.
+/// Standalone multiplicity > 1 selects UHF (at most 32 AOs). Both spin
+/// projectors must converge to at most 1e-13 before history is reusable.
 /// The concrete method owns diagonalize → density → fock → check and its
 /// Criterion. Device matrices and analytic-force scratch persist across solves.
 class AM1 : public cuda::Driver<ATV::nddo::Phase>,

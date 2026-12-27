@@ -77,3 +77,64 @@ by a float reciprocal can turn the scaled boundary input 3 × 4096 into
 0.99999999999999989, enough to change the first restart coordinate by one
 ulp. The replay requires exact coordinates. Retrieved forces still use the
 standard Frame conversion and the relative bound above.
+
+## Public Python replay
+
+Run `python -B regressions/minimizer/fr-cg/replay.py` from the repository
+root with Atomiverse and molpy installed. The script reads the same input
+deck and archived OpenMM records. Each budget uses fresh coordinates with
+the same optimizer, which must discard its history between runs.
+
+For each diagonal entry \(A_i\), place two atoms at
+\(m \pm (4+u_i)e_i\) Å about the center of a 40 Å cube. A harmonic
+bond with equilibrium length 8 Å and \(K_i=A_i/4\) contributes
+\(K_i(2u_i)^2=A_i u_i^2\). The positive endpoint feels \(-A_i u_i\)
+along its axis and its partner feels the opposite force. Symmetry fixes
+the midpoint and doubles both squared norms and the slope, preserving
+β and the restart decision. All separations stay positive and below
+half the box length. The replay compares half the total energy and the
+three positive-end forces with the pins above. Half the change in bond
+length gives the displacement. Dividing consecutive coordinate changes
+by α gives the direction. Require exact representable displacements and
+zeros, and at most 1e-11 relative error for nonzero directions.
+
+Append `--device cuda` for a paired FP64 replay. The full six-atom
+energy, forces and virial must match between devices to 1e-9 relative
+with exact zeros. The diagonal virial is \((8+2u_i)(-A_i u_i)\) in eV.
+All off-diagonal components vanish because each bond lies on a single
+axis. After the pinned stationary records the same plan must report
+force convergence at step two (the first available energy difference)
+even for a budget of \(2^{40}\).
+
+## Live OpenMM comparison
+
+With OpenMM's CPU platform installed, run either input from the repository root.
+
+```sh
+# 49,152 atoms in 24,576 independent dimers
+OMP_NUM_THREADS=1 python -B benchmarks/compare/fr-cg-openmm/compare.py
+
+# 32,768 atoms in one connected network with 95,232 bonds
+OMP_NUM_THREADS=1 python -B benchmarks/compare/fr-cg-openmm/compare.py --network
+```
+
+The network is a 32 × 32 × 32 lattice with open boundaries. Nearest
+neighbors along each axis alternate between 9.5 and 8.5 Å apart.
+The bond type follows the axis, with the same three stiffnesses and
+8 Å equilibrium length as the dimers.
+
+Both programs take eight steps at α = 0.025 Å²/eV with early stopping
+disabled. OpenMM's
+HarmonicBondForce uses a half prefactor, so its stiffness is
+\(2K_i\times100\times96.48533212331002\) in kJ/mol/nm².
+The CustomIntegrator uses the inverse conversion for α. It reduces
+\(n=F\cdot F\) and \(s=-F\cdot d_{prev}\), retains \(p=n_{prev}\),
+and uses zero β for \(s\ge p\). At zero previous norm the previous
+direction is zero. This takes linear work and storage per step.
+Each run includes the initial and final evaluations and result retrieval.
+Before the five alternating timings and after each pair, compare final
+coordinates, forces and energy to 1e-9 relative with exact zeros.
+
+Append `--cuda` to either comparison to alternate the CPU and CUDA
+drivers without importing OpenMM. Each pair starts at the same coordinates
+and uses the same retrieval and comparison as the OpenMM run.

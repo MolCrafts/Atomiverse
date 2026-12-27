@@ -390,7 +390,7 @@ void NddoWorkspace::setup_solver() {
         ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
-void NddoWorkspace::diagonalize(cudaStream_t stream) {
+void NddoWorkspace::diagonalize_restricted(cudaStream_t stream) {
     if (n <= capture_limit) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n,
                                        cudaMemcpyDeviceToDevice, stream));

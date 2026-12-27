@@ -17,6 +17,7 @@ struct Case {
     int style; // 0 restricted, 1 populated spin, 2 empty beta seed
     electronic::Smearing smearing;
     std::string name;
+    bool padded = false;
 };
 cpu::Frame silicon() {
     cpu::Frame frame(2);
@@ -83,7 +84,12 @@ TEST_P(PwFinalState,
     method.extra_bands = 2;
     PWSetup problem;
     PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws);
+    const std::array<int, 3> padded{32, 36, 40};
+    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws,
+                     c.padded ? padded : std::array<int, 3>{});
+    if (c.padded)
+        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded),
+                  padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
     if (c.style) {
@@ -241,6 +247,33 @@ TEST_P(PwFinalState,
         EXPECT_DOUBLE_EQ(state.auxiliary_magnetization, 0);
     }
     if (c.smearing == electronic::Smearing::methfessel_paxton) {
+        if (c.style == 2) {
+            std::vector<xt::xarray<Complex>> seeds(2 * nk);
+            for (const auto& block : state.local_blocks)
+                seeds[block.spin * nk + block.ik] = block.coefficients;
+            const auto solve = [&] {
+                return extract_final_bands(problem.grid(), problem.ions,
+                                           problem.mesh, ws.density(), ws.wfc,
+                                           method, reference, 10, seeds);
+            };
+            const auto seeded = solve();
+            EXPECT_EQ(seeded.local_band_solves, 2 * nk);
+            EXPECT_LE(seeded.max_local_eigen_residual_ha, 1e-11);
+            EXPECT_NEAR(seeded.auxiliary_magnetization, magnetization, 1e-9);
+            for (const auto& block : seeded.local_blocks) {
+                const auto& expected = seeds[block.spin * nk + block.ik];
+                EXPECT_EQ(block.coefficients.shape(), expected.shape());
+                for (int b = 0; b < 10; ++b)
+                    EXPECT_NEAR(block.occupations[b],
+                                state.local_blocks[block.spin * nk + block.ik]
+                                    .occupations[b],
+                                1e-9);
+            }
+            seeds.back() = ws.wfc;
+            EXPECT_THROW(solve(), std::invalid_argument);
+            seeds.pop_back();
+            EXPECT_THROW(solve(), std::invalid_argument);
+        }
         EXPECT_LT(min_f, -1e-8); // Detect forbidden positive-only filling.
         if (c.style == 2)
             EXPECT_GT(state.auxiliary_entropy, 0);
@@ -271,6 +304,12 @@ std::vector<Case> cases() {
                                                            : "EmptyBeta")
                                       + "_" + names[int(smearing)] + "_K"
                                       + std::to_string(mesh)});
+                {
+                    auto padded = result.back();
+                    padded.name += "_Padded";
+                    padded.padded = true;
+                    result.push_back(std::move(padded));
+                }
             }
     return result;
 }

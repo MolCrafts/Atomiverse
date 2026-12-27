@@ -145,6 +145,7 @@ NddoMethod::NddoMethod(NddoMethod&& other)
       iterations_(other.iterations_), workspace_(std::move(other.workspace_)) {}
 
 void NddoMethod::build_on(cpu::Runtime& rt) {
+    validate_nested_();
     cpu::Driver<ATV::nddo::Phase>::build_on(rt);
     host_runtime_ = &rt;
 }
@@ -166,6 +167,7 @@ int NddoMethod::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
 
 void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx,
                                      bool accumulate, int budget) {
+    validate_nested_();
     if (!workspace_)
         throw std::logic_error(
             "NddoMethod: cannot solve with a moved-from method");
