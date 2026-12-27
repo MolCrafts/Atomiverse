@@ -47,5 +47,10 @@ for name, origin, end, delta in cases:
             assert name != "fatal"
         print(json.dumps(record, allow_nan=False))
 sim.commands_string((INPUT / "in.fene-expand-types").read_text())
-print(json.dumps(dict(lammps=sim.version(), case="two-types", values=observables(sim)), allow_nan=False))
+print(
+    json.dumps(
+        dict(lammps=sim.version(), case="two-types", values=observables(sim)),
+        allow_nan=False,
+    )
+)
 sim.close()
