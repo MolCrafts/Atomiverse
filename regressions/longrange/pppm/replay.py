@@ -11,6 +11,7 @@ from atomiverse.driver import Evaluate
 from atomiverse.longrange import CoulLong, KSpacePPPM
 from atomiverse.md import MD
 from atomiverse.neighbor import NeighborList
+
 from tools.lammps_oracle.pin_pppm import cases, pin
 
 LIVE = "p5-1-0-auto"
@@ -41,13 +42,13 @@ def snapshot(frame):
     np.testing.assert_array_equal(block["tag"][order], [1, 2, 3, 4])
     sites = np.column_stack([block[k] for k in ("x", "y", "z", "charge")])
     forces = np.column_stack([block["f" + k] for k in "xyz"])
-    return dict(
-        cell=np.ravel(frame.box.matrix).tolist(),
-        atoms=sites[order].tolist(),
-        pe=float(frame.meta["energy"]),
-        forces=forces[order].ravel().tolist(),
-        virial=list(frame.meta["stress"]),
-    )
+    return {
+        "cell": np.ravel(frame.box.matrix).tolist(),
+        "atoms": sites[order].tolist(),
+        "pe": float(frame.meta["energy"]),
+        "forces": forces[order].ravel().tolist(),
+        "virial": list(frame.meta["stress"]),
+    }
 
 
 def compare(name, actual, ref, *, external):
@@ -105,6 +106,8 @@ def replay(case, ref, witness):
     printed = ref["setup"].split("G vector (1/distance) = ")[1].split()[0]
     if format(p.alpha, ".8g") != printed:
         raise AssertionError((name, p.alpha, printed))
+    if "alpha" in options and p.alpha != case["alpha"]:
+        raise AssertionError((name, p.alpha, case["alpha"]))
     if "mesh" in options:
         p = KSpacePPPM(order=case["order"], **options)
     frame = frame_for(case)
@@ -122,6 +125,7 @@ def replay(case, ref, witness):
         np.testing.assert_allclose(p.alpha, 0.7519347934093744, rtol=1e-14, atol=0)
         np.testing.assert_array_equal(p.mesh, [18, 20, 24])
         md.set_deform("erate", 1.0, 0.001, axis=0)
+    previous = None
     for segment, steps in enumerate((0, 1, 1, 0) if live else (0,)):
         md.run(frame, steps)
         state = snapshot(frame)
@@ -137,13 +141,13 @@ def replay(case, ref, witness):
         if not segment:
             compare(key, state, ref, external=True)
             compare(key, state, evaluated, external=False)
-        record = dict(
-            name=key,
-            version=ref["version"],
-            grid=native["grid"],
-            alpha=p.alpha,
-            md=state,
-        )
+        record = {
+            "name": key,
+            "version": ref["version"],
+            "grid": native["grid"],
+            "alpha": p.alpha,
+            "md": state,
+        }
         if live:
             cell = np.reshape(case["cell"], (3, 3)).copy()
             cell[0] *= 1 + min(segment, 2) * 0.001
@@ -186,7 +190,10 @@ def main(executable):
             raise ValueError(c["name"])
         if c["name"].endswith("boundary"):
             np.testing.assert_array_equal(row["grid"], [5] * 3)
-            compare(c["name"], row, row, external=True)
+            # The original 5³ values are diagnostic but must still be complete.
+            for key, shape in (("pe", ()), ("forces", (12,)), ("virial", (6,))):
+                if np.shape(row[key]) != shape or not np.isfinite(row[key]).all():
+                    raise ValueError((c["name"], key))
         fields = [
             "live" if c["name"] == LIVE else "md",
             c["name"],

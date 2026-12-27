@@ -94,7 +94,11 @@ thermo 1
     if sim.get_thermo("step") != WARM + STEPS:
         raise ValueError("Incomplete integration")
     cell = np.diag([sim.get_thermo(k) for k in ("lx", "ly", "lz")])
-    return setup, elapsed, cell, sim.get_thermo("pe")
+    energy = sim.get_thermo("pe")
+    # fix deform applies the remap at the end of the step. Recompute on
+    # that final cell outside the timed region for a separate diagnostic.
+    sim.command("run 0 post no")
+    return setup, elapsed, cell, energy, sim.get_thermo("pe")
 
 
 def main():
@@ -112,43 +116,46 @@ def main():
             trials = []
             for _ in range(5):
                 setup, t, cell, pe = cpu(lengths, xyz, v, charges, rate)
-                init, ref, h, energy = oracle(sim, lengths, xyz, v, charges, rate)
+                init, ref, h, energy, refreshed = oracle(
+                    sim, lengths, xyz, v, charges, rate
+                )
                 for final in (cell, h):
                     np.testing.assert_allclose(final, expected, rtol=1e-12, atol=0)
                 trials.append(
-                    dict(
-                        setup_s=setup,
-                        oracle_setup_s=init,
-                        cpu=t,
-                        lammps=ref,
-                        pe=pe,
-                        oracle_pe=energy,
-                    )
+                    {
+                        "setup_s": setup,
+                        "oracle_setup_s": init,
+                        "cpu": t,
+                        "lammps": ref,
+                        "pe": pe,
+                        "oracle_pe": energy,
+                        "oracle_run0_pe": refreshed,
+                    }
                 )
             print(
                 json.dumps(
-                    dict(
-                        atoms=len(xyz),
-                        density=0.8442,
-                        threads=1,
-                        dt=DT,
-                        steps=STEPS,
-                        warm=WARM,
-                        order=ORDER,
-                        mesh=MESH,
-                        cutoff=CUTOFF,
-                        alpha=ALPHA,
-                        skin=SKIN,
-                        erate=rate,
-                        cell=cell.tolist(),
-                        load_before=before,
-                        load_after=os.getloadavg(),
-                        atomiverse=av.__version__,
-                        lammps=sim.version(),
-                        trials=trials,
-                        t_s=min(r["cpu"] for r in trials),
-                        t_oracle_s=min(r["lammps"] for r in trials),
-                    ),
+                    {
+                        "atoms": len(xyz),
+                        "density": 0.8442,
+                        "threads": 1,
+                        "dt": DT,
+                        "steps": STEPS,
+                        "warm": WARM,
+                        "order": ORDER,
+                        "mesh": MESH,
+                        "cutoff": CUTOFF,
+                        "alpha": ALPHA,
+                        "skin": SKIN,
+                        "erate": rate,
+                        "cell": cell.tolist(),
+                        "load_before": before,
+                        "load_after": os.getloadavg(),
+                        "atomiverse": av.__version__,
+                        "lammps": sim.version(),
+                        "trials": trials,
+                        "t_s": min(r["cpu"] for r in trials),
+                        "t_oracle_s": min(r["lammps"] for r in trials),
+                    },
                     allow_nan=False,
                 ),
                 flush=True,
