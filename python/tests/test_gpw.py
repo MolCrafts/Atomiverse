@@ -146,9 +146,7 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize(
-    "options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}]
-)
+@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
 def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import numpy as np
 from atomiverse.gpw import GpwDft, Kind
+from python_rks import ENERGY_ATOL_HA, FORCE_ATOL_HA_BOHR, cp2k_pin, frame_at
+
 from benchmarks.periodic.cases import method_spec
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
-
-from python_rks import ENERGY_ATOL_HA, FORCE_ATOL_HA_BOHR, cp2k_pin, frame_at
 
 CASES = ("gpw.si4-rks-kpoints.pbe", "gpw.si4-rks-centered-kpoints.pbe")
 
@@ -58,15 +58,15 @@ def replay(row, folded, pins):
         df = float(np.max(np.abs(gradients - pin["forces"])))
         print(
             json.dumps(
-                dict(
-                    case=row.id,
-                    folded=folded,
-                    reference=case,
-                    oracle=pin["version"],
-                    iters=result.iters,
-                    max_dE_Ha=de,
-                    max_dF_Ha_Bohr=df,
-                ),
+                {
+                    "case": row.id,
+                    "folded": folded,
+                    "reference": case,
+                    "oracle": pin["version"],
+                    "iters": result.iters,
+                    "max_dE_Ha": de,
+                    "max_dF_Ha_Bohr": df,
+                },
                 allow_nan=False,
             )
         )
