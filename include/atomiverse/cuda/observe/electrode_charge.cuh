@@ -9,6 +9,15 @@ struct ElectrodeBoundary;
 }
 
 namespace ATV::cuda {
+namespace internal {
+struct ElectrodeCapture {
+    BigInt* labels;
+    double* values;
+    BigInt first;
+    std::size_t capacity, completed;
+};
+} // namespace internal
+
 /// @brief Sum current owned charges in requested type order, available after retrieval.
 class ElectrodeChargeObserver final : public Observer {
   public:
@@ -59,17 +68,11 @@ class ElectrodeChargeObserver final : public Observer {
 
   private:
     friend struct ATV::python::ElectrodeBoundary;
-    struct Capture {
-        BigInt* labels;
-        double* values;
-        BigInt first;
-        std::size_t capacity, completed;
-    };
     BigInt every_;
     std::vector<BigInt> steps_;
     std::vector<double> charges_;
     std::size_t budget_ = 0;
-    thrust::device_vector<Capture> capture_;
+    thrust::device_vector<internal::ElectrodeCapture> capture_;
     thrust::device_vector<BigInt> labels_;
     thrust::device_vector<double> values_;
     std::vector<int> types_;

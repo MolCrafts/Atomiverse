@@ -614,7 +614,7 @@ Reusing the first volume on step two incorrectly gives 0.005 instead of
 From this directory run
 
 ```bash
-python3 -B pin_electrode_capture.py | python3 -B check_electrode_capture.py --device cpu
+python3 -B pin_electrode_capture.py | python3 -B check_electrode_capture.py --device both
 ```
 
 The independent oracle uses exact fractions and the Limmer relation above.
@@ -642,3 +642,11 @@ summation. Type lookup scans small lists and binary searches a sorted
 (type, original column) index for large lists, preserving the summation
 order per group. Capture adds O(MG) time and storage without a second
 atom pass.
+
+On CUDA, the reduction uses a sorted type index and combines matching
+lanes before accumulating into double-precision totals. At device step s
+divisible by stride d, threads copy disjoint columns into row
+`s / d - ceil(start / d)`, where start is the first step of this run.
+This counts the accepted steps preceding s even after an off-cadence
+restart. The graph reads a stable descriptor containing the current
+buffers. Retrieval appends only completed rows.

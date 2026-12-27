@@ -45,9 +45,8 @@ __global__ void collect(int n, const int* types, const force_t* charges,
 #endif
 }
 
-template <class Capture>
-__global__ void record(Capture* run, const long long* clock, BigInt stride,
-                       const double* sums, std::size_t groups) {
+__global__ void record(internal::ElectrodeCapture* run, const long long* clock,
+                       BigInt stride, const double* sums, std::size_t groups) {
     const BigInt step = *clock;
     if (step % stride)
         return;
@@ -72,7 +71,7 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types,
     : every_(capture_every), types_(std::move(types)), totals_(types_.size()) {
     if (every_ < 0)
         throw std::invalid_argument("capture_every must be nonnegative");
-    if (types_.size() > INT_MAX)
+    if (types_.size() > INT_MAX - kDefaultBlock)
         throw std::length_error("too many electrode types");
     if (types_.empty())
         throw std::invalid_argument(
@@ -112,8 +111,8 @@ void ElectrodeChargeObserver::setup_output(const LaunchContext& ctx) {
         labels_.resize(budget_);
         values_.resize(budget_ * types_.size());
         const BigInt first = ctx.step / every_ + (ctx.step % every_ != 0);
-        capture_[0] = Capture{labels_.data().get(), values_.data().get(), first,
-                              budget_, 0};
+        capture_[0] = internal::ElectrodeCapture{
+            labels_.data().get(), values_.data().get(), first, budget_, 0};
     }
     // Only the fixed-charge Python plan lends its converted host input.
     // Share one FP64 column with the other observers and Frame writeback.
@@ -154,7 +153,7 @@ void ElectrodeChargeObserver::on_retrieve(const BuildContext&) {
                               cudaMemcpyDeviceToHost));
     if (capture_.empty())
         return;
-    const Capture run = capture_[0];
+    const internal::ElectrodeCapture run = capture_[0];
     if (run.completed > run.capacity)
         throw std::length_error(
             "call ElectrodeChargeObserver::prepare before MD.run");

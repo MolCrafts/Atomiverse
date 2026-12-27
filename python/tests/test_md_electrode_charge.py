@@ -99,6 +99,8 @@ def test_run_requires_columns_without_coulomb_evaluator(device, column):
 
 @devices
 def test_invalid_requests(device):
+    with pytest.raises(ValueError, match="nonnegative"):
+        ElectrodeChargeObserver([1], device=device, capture_every=-1)
     with pytest.raises(ValueError, match="at least one"):
         ElectrodeChargeObserver([], device=device)
     with pytest.raises(ValueError, match="distinct"):
