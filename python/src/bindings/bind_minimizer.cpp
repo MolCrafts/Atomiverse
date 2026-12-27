@@ -110,7 +110,8 @@ struct MinimizeHandle {
 
     void require_saddle_slot() const {
         require_configurable_("saddle");
-        if (!mirror.empty() || !unmirrored_.empty() || user_criterion)
+        if (fixed_cg_ || !mirror.empty() || !unmirrored_.empty()
+            || user_criterion)
             throw std::invalid_argument(
                 "EigenvectorFollowing uses set_force_fn and SaddleConverged "
                 "only");

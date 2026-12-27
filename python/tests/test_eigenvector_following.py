@@ -161,6 +161,22 @@ def test_curvature_uses_stored_probe_distances():
 
 
 @needs("ATV_BUILD_MINIMIZER")
+@pytest.mark.parametrize("optimizer_first", [True, False])
+def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
+    from atomiverse import CG, LBFGS, Minimize, SaddleConverged
+
+    driver = Minimize(units="metal").set_optimizer(CG(fixed_fletcher_reeves=True))
+    search = EigenvectorFollowing()
+    with pytest.raises(ValueError, match="EigenvectorFollowing"):
+        if optimizer_first:
+            driver.set_optimizer(search)
+        else:
+            driver.add_criterion(SaddleConverged(search))
+    with pytest.raises(ValueError, match="set_optimizer already configured"):
+        driver.set_optimizer(LBFGS())
+
+
+@needs("ATV_BUILD_MINIMIZER")
 def test_minimize_certifies_only_the_followed_saddle():
     from atomiverse import Minimize, MinimizeResult, SaddleConverged
 
