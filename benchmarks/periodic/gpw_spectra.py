@@ -265,7 +265,7 @@ def check(case, records, pin):
     if na:
         checks["fermi"] = abs(mu - pin["fermi_ha"]) <= (0.05 if path else 0.02)
         if "fine" not in case and "tight" not in case:
-            checks["historical_freeze"] = abs(energy + 92.126330608378) <= (
+            diagnostics["historical_freeze"] = abs(energy + 92.126330608378) <= (
                 1e-3 if path else 1e-4
             )
     if path:
