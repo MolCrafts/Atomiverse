@@ -366,7 +366,6 @@ void bind_single_point(
                 if (!self.completed)
                     throw std::runtime_error(
                         "Mulliken analysis requires a converged solve");
-                // FCI can refresh RHF without calling mark_completed().
                 const ATV::cpu::internal::Mulliken result(self.method);
                 return nb::make_tuple(to_vector_array(result.charges),
                                       to_vector_array(result.spins));
@@ -975,7 +974,9 @@ void bind_scf(nb::module_& m) {
             "14 spatial orbitals and 2000 determinants. Return energies in "
             "Hartree and leave the RHF energy in Frame units.");
 
-    using FullCI = ATV::cpu::scf::FCI<RHF>;
+    struct FullCI {
+        MethodHandle<RHF>& rhf;
+    };
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult",
                           "Full CI total and correlation energies in Hartree.")
@@ -984,15 +985,21 @@ void bind_scf(nb::module_& m) {
     nb::class_<FullCI>(
         m, "FCI",
         "Full configuration interaction on a closed-shell RHF reference.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
         .def(
-            "__init__",
-            [](FullCI* self, MethodHandle<RHF>& rhf) {
-                new (self) FullCI(rhf.method);
+            "run",
+            [](FullCI& self, nb::object frame) {
+                self.rhf.completed = false;
+                ATV::cpu::scf::FCI<RHF> ci(self.rhf.method);
+                auto result = run_ci(ci, frame);
+                self.rhf.mark_completed();
+                return result;
             },
-            nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("run", &run_ci<FullCI>, nb::arg("frame"),
-             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
-             "the RHF energy in frame.meta['energy'] in Frame units.");
+            nb::arg("frame"),
+            "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+            "the RHF energy in frame.meta['energy'] in Frame units. "
+            "rhf.mulliken() reads the resulting RHF determinant.");
 
     using ATV::cpu::scf::SelectedCI;
     using ATV::cpu::scf::SelectedCIResult;

@@ -1243,6 +1243,8 @@ print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
 ```
 
 Each call computes two independent NumPy arrays from the current determinant.
+After a successful `scf.FCI(rhf).run(frame)`, `rhf.mulliken()` reads the RHF
+determinant even if you never called `rhf.run(frame)` separately.
 If an FCI calculation reuses `rhf` for another molecule, the next
 `rhf.mulliken()` uses the refreshed RHF reference for that molecule.
 The arrays you saved for water stay unchanged.
