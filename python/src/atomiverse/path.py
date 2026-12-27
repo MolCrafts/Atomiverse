@@ -30,3 +30,7 @@ if has_domain("md"):
             super().__init__(*args, **kwargs)
 
     __all__.extend(["HRemd", "Pimd"])
+
+if hasattr(require_cpp(), "CudaStringMethod"):
+    CudaStringMethod = require_cpp().CudaStringMethod
+    __all__.append("CudaStringMethod")

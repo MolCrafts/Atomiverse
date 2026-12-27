@@ -13,6 +13,7 @@
 ::: ATV::cuda::mc::KMC
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
+::: ATV::cuda::path::StringMethod
 ::: ATV::cuda::md::FixSpringSelf
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
