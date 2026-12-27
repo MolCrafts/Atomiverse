@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -173,20 +174,28 @@ rust::Vec<std::uint64_t> topology_column(const molrs::FrameRef& src,
     return values;
 }
 
-std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
-                                  const char* key, int n,
-                                  const std::vector<TagInt>& tags) {
-    const auto rows = topology_column(src, block, key, n);
-    std::vector<TagInt> result;
-    result.reserve(rows.size());
+rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
+                                       const char* block, const char* key,
+                                       int n, std::size_t atoms) {
+    auto rows = topology_column(src, block, key, n);
     for (auto row : rows) {
-        if (row >= tags.size())
+        if (row >= atoms)
             throw std::runtime_error(
                 "cpu::from_molpy: " + std::string(block) + "." + key
                 + " atom row " + std::to_string(row)
                 + " is outside the atoms block; supply zero-based atom rows");
-        result.push_back(tags[row]);
     }
+    return rows;
+}
+
+std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
+                                  const char* key, int n,
+                                  const std::vector<TagInt>& tags) {
+    const auto rows = endpoint_rows(src, block, key, n, tags.size());
+    std::vector<TagInt> result;
+    result.reserve(rows.size());
+    for (auto row : rows)
+        result.push_back(tags[row]);
     return result;
 }
 
@@ -287,12 +296,27 @@ Frame internal::materialize(const molrs::FrameRef& src,
     const std::vector<TagInt> tags(atom_tags, atom_tags + n);
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
-        auto atomi = endpoint_tags(src, "bonds", "atomi", nb, tags);
-        auto atomj = endpoint_tags(src, "bonds", "atomj", nb, tags);
-        auto kind = topology_column(src, "bonds", "type_id", nb);
-        for (int k = 0; k < nb; ++k)
-            frame.add_bond(atomi[k], atomj[k],
-                           checked_int(kind[k], "topology type_id"));
+        const auto owners =
+            endpoint_rows(src, "bonds", "atomi", nb, tags.size());
+        const auto partners =
+            endpoint_rows(src, "bonds", "atomj", nb, tags.size());
+        const auto kind = topology_column(src, "bonds", "type_id", nb);
+        // The new Frame still has molpy row order. Size the bond columns
+        // once before resolving spans, then append in source order.
+        std::vector<int> slots(n);
+        int width = 0;
+        for (auto row : owners)
+            width = std::max(width, ++slots[row]);
+        frame.grow_bond_per_atom(width);
+        auto counts = frame.span(kAtom_num_bond);
+        auto atoms = frame.span(kAtom_bond_atom);
+        auto types = frame.span(kAtom_bond_type);
+        for (int k = 0; k < nb; ++k) {
+            const int row = static_cast<int>(owners[k]);
+            const int slot = counts[row]++;
+            atoms(row, slot) = tags[partners[k]];
+            types(row, slot) = checked_int(kind[k], "topology type_id");
+        }
     }
     const int na = topology_rows(src, "angles");
     if (na > 0) {
