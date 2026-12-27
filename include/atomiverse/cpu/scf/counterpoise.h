@@ -26,6 +26,7 @@
 
 #include <array>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -64,6 +65,7 @@ struct CounterpoiseResult {
 /// @brief Boys–Bernardi counterpoise orchestrator for a bimolecular complex.
 ///
 /// Set atoms.group_mask to 1 for A and 2 for B. Higher bits are ignored.
+/// Each leg clears SCF history to avoid seeding a different Hamiltonian.
 /// The method retains diagnostics from the last attempted SCF.
 class Counterpoise {
   public:
@@ -76,7 +78,7 @@ class Counterpoise {
     ///
     /// @tparam Method Concrete mean-field type (e.g. `RHF`) exposing
     ///         `ghost_atoms`, `charge`, `run(const Frame&)`, `energy()`,
-    ///         `iterations()` and `converged()`.
+    ///         `reset_history()`, `iterations()` and `converged()`.
     /// @param dimer Full complex geometry (Å); left untouched.
     /// @param m     Neutral method (charge 0) whose basis and knobs apply to
     ///              all five SCFs.
@@ -113,63 +115,30 @@ class Counterpoise {
         struct Restore {
             Method& m;
             std::vector<int> ghost;
-            ~Restore() { m.ghost_atoms = std::move(ghost); }
+            ~Restore() {
+                m.ghost_atoms = std::move(ghost);
+                m.reset_history();
+            }
         } restore{m, m.ghost_atoms};
 
         CounterpoiseResult r;
 
-        // 1. Dimer in dimer basis.
-        m.ghost_atoms.clear();
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: dimer SCF did not converge");
-        r.e_dimer = m.energy();
-        r.iterations[0] = m.iterations();
-
-        // 2. Monomer A in its own basis.
-        {
-            const Frame fa = sub_frame_(dimer, monomer_a);
-            m.ghost_atoms.clear();
-            m.run(fa);
+        auto solve = [&](const Frame& frame, const std::vector<int>& ghosts,
+                         int leg, const char* name) {
+            m.reset_history();
+            m.ghost_atoms = ghosts;
+            m.run(frame);
             if (!m.converged())
-                throw std::runtime_error(
-                    "cpu::scf::Counterpoise: monomer-A SCF did not converge");
-            r.e_a = m.energy();
-            r.iterations[1] = m.iterations();
-        }
-
-        // 3. Monomer B in its own basis.
-        {
-            const Frame fb = sub_frame_(dimer, monomer_b);
-            m.ghost_atoms.clear();
-            m.run(fb);
-            if (!m.converged())
-                throw std::runtime_error(
-                    "cpu::scf::Counterpoise: monomer-B SCF did not converge");
-            r.e_b = m.energy();
-            r.iterations[2] = m.iterations();
-        }
-
-        // 4. A in AB basis (B ghosted).
-        m.ghost_atoms = monomer_b;
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: A-in-AB-basis (B ghost) SCF did "
-                "not converge");
-        r.e_a_ghost = m.energy();
-        r.iterations[3] = m.iterations();
-
-        // 5. B in AB basis (A ghosted).
-        m.ghost_atoms = monomer_a;
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: B-in-AB-basis (A ghost) SCF did "
-                "not converge");
-        r.e_b_ghost = m.energy();
-        r.iterations[4] = m.iterations();
+                throw std::runtime_error(std::string("cpu::scf::Counterpoise: ")
+                                         + name + " SCF did not converge");
+            r.iterations[leg] = m.iterations();
+            return m.energy();
+        };
+        r.e_dimer = solve(dimer, {}, 0, "dimer");
+        r.e_a = solve(sub_frame_(dimer, monomer_a), {}, 1, "monomer-A");
+        r.e_b = solve(sub_frame_(dimer, monomer_b), {}, 2, "monomer-B");
+        r.e_a_ghost = solve(dimer, monomer_b, 3, "A-in-AB-basis (B ghost)");
+        r.e_b_ghost = solve(dimer, monomer_a, 4, "B-in-AB-basis (A ghost)");
 
         r.e_int_raw = r.e_dimer - r.e_a - r.e_b;
         r.e_int_cp = r.e_dimer - r.e_a_ghost - r.e_b_ghost;
