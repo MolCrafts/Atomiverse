@@ -18,11 +18,15 @@ from benchmarks.periodic.cases import ROOT, _deck_fft_grid, _fixture
 
 
 def catalogue():
-    data = tomllib.loads((ROOT / "benchmarks/roadmap.toml").read_text())
-    (feature,) = (c for c in data["capabilities"] if c["id"] == "dft.pw.periodic")
-    if len(feature["rows"]) != 7 or len(set(feature["rows"])) != 7:
+    feature = tomllib.loads((ROOT / "benchmarks/roadmap/dft.pw.periodic.toml").read_text())
+    # Keep the explicit-grid campaign separate from the later PBE and PW86 controls.
+    rows = [
+        name for name in feature["rows"]
+        if name.endswith((".pbesol", ".revpbe", ".rpbe")) or name == "pw.h2o-rks.pbe"
+    ]
+    if len(rows) != 7 or len(set(rows)) != 7:
         raise ValueError("Expected seven distinct periodic PW cases")
-    for name in feature["rows"]:
+    for name in rows:
         (row,) = (r for r in SPEC.rows if r.id == name)
         (system,) = row.systems
         yield row, system

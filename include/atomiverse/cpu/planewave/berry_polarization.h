@@ -10,7 +10,7 @@
 /// Rev. Mod. Phys. 66, 899 (1994)).
 ///
 /// **Closed shell** (`spin_polarized == false`): spin factor \(f=2\),
-/// \(p^\mathrm{el}=f\varphi/2\pi\), total wrapped with quantum 2.
+/// \(p^\mathrm{el}=f\varphi/2\pi\), quantum 2 for all-even valences, 1 otherwise.
 /// **Collinear spin** (`spin_polarized == true`): each spin channel has
 /// its own occupied manifold; \(p^\mathrm{el}=(\varphi_\uparrow+
 /// \varphi_\downarrow)/2\pi\) (factor 1 per channel), total wrapped with
@@ -44,9 +44,9 @@ namespace pw {
 /// @brief Result of a Berry-phase polarization calculation.
 ///
 /// Fractional components are along the lattice vectors \(\mathbf a_i\), in
-/// units of the elementary charge \(e\). Closed-shell: spin factor 2,
-/// `p_frac` wrapped into \((-1,1]\) (quantum 2). Collinear spin: factor 1
-/// per channel, `p_frac` wrapped into \((-0.5,0.5]\) (quantum 1).
+/// units of the elementary charge \(e\). Closed-shell with even ionic valences:
+/// `p_frac` wrapped into \((-1,1]\) (quantum 2). Odd valences or collinear spin:
+/// `p_frac` wrapped into \((-0.5,0.5]\) (quantum 1).
 struct BerryPolarizationResult {
     /// String-averaged electronic Berry phase per direction [rad].
     /// Closed-shell: single-manifold \(\varphi\). Collinear: mean of the
@@ -58,7 +58,7 @@ struct BerryPolarizationResult {
     /// Ionic polarization \(\sum_a Z^\mathrm{val}_a \tau_{a,i}\)
     /// (\(\tau\) wrapped into [0,1)) [e, fractional].
     std::array<double, 3> p_ion_frac{};
-    /// Total formal polarization, wrapped into \((-1, 1]\) [e, fractional].
+    /// Total formal polarization, centered modulo the quantum [e].
     std::array<double, 3> p_frac{};
     /// Cartesian cell dipole \(\sum_i p_i\,\mathbf a_i\) [e Å]; sums the
     /// computed directions only (meaningful when all three are computed).
@@ -97,7 +97,9 @@ class BerryPolarization {
     /// @return `k_perp^2 * k_string` fractional (crystal) k-points.
     std::vector<std::array<double, 3>> string_kpoints(int dir) const;
 
-    /// @brief SCF + Berry-phase strings for the geometry in `frame`.
+    /// @brief SCF + Berry-phase strings for a fixed-occupation insulator.
+    /// Requires a resolved indirect gap across the selected strings and spins.
+    /// Omitted directions retain only the ionic sum.
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
