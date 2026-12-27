@@ -33,21 +33,32 @@ MeanFieldEnergy mean_field_energy_at_density(
         return {core.value(), one, repulsion};
     }
 
-    double E_one = xt::sum(Hcore * P_alpha)();
-    if (!restricted)
-        E_one += xt::sum(Hcore * P_beta)();
-
-    if (is_hf) {
-        double trace = xt::sum((Hcore + F_alpha) * P_alpha)();
-        if (!restricted)
-            trace += xt::sum((Hcore + F_beta) * P_beta)();
-        return {0.5 * trace + v_nuc - e_pcm_fock_half + e_solvent, E_one, 0.0};
+    if (!is_hf) {
+        // Unrestricted KS keeps separate extended-precision spin traces.
+        long double one_trace = xt::sum<long double>(Hcore * P_alpha)();
+        one_trace += xt::sum<long double>(Hcore * P_beta)();
+        const double one = one_trace;
+        const double coulomb =
+            0.5L * xt::sum<long double>(J * (P_alpha + P_beta))();
+        // KS does not use the Fock half-trace, so add the full solvent term.
+        const double total =
+            one + coulomb + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;
+        return {total, one, coulomb};
     }
 
-    // KS uses J directly, so the solvent term needs no Fock correction.
-    const double E_J = 0.5 * xt::sum(J * (P_alpha + P_beta))();
-    return {E_one + E_J + e_exact_exchange + e_xc_grid + v_nuc + e_solvent,
-            E_one, E_J};
+    double E_total, E_one;
+    if (restricted) {
+        E_total = double(0.5) * xt::sum((Hcore + F_alpha) * P_alpha)() + v_nuc
+                  - e_pcm_fock_half + e_solvent;
+        E_one = xt::sum(Hcore * P_alpha)();
+    } else {
+        E_total = double(0.5)
+                      * (xt::sum((Hcore + F_alpha) * P_alpha)()
+                         + xt::sum((Hcore + F_beta) * P_beta)())
+                  + v_nuc - e_pcm_fock_half + e_solvent;
+        E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
+    }
+    return {E_total, E_one, 0.0};
 }
 
 } // namespace internal

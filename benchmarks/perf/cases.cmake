@@ -1,6 +1,8 @@
 # Every source of atv_perf: one `atv_perf_cases(...)` line, sorted by path,
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
+atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/gaff.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
 atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)

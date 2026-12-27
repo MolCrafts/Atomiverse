@@ -715,7 +715,7 @@ uses H + J − K/8 + Vxc and total energy
 Tr(PH) + Tr(PJ)/2 − Tr(PK)/16 + Exc + Enuc. The grid supplies 75% PBE
 exchange and full PBE correlation. The 4000 MB budget selects direct J/K
 for this chain. The restricted KS build screens density increments at
-1e-15 to limit drift in the Coulomb trace. Core, Coulomb and weighted grid
+1e-16 to limit drift in the Coulomb trace. Core, Coulomb and weighted grid
 reductions sum eight products pairwise and carry Neumaier compensation
 between groups. This takes linear work in the number of products and
 constant extra space per thread. It preserves small terms when larger

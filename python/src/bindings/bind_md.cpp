@@ -21,6 +21,9 @@
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "evaluator_setters.h"
+#ifdef ATV_HAS_KSPACE
+#include "lj_pme_params.h"
+#endif
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "potential_headers.h"
@@ -1107,8 +1110,10 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian electrode solve before forces at fixed potential or charge. "
-        "Configure groups before running. Each type must occur in the Frame. "
+        "CPU Gaussian electrode solve before forces at fixed potential or "
+        "charge. "
+        "Register each electrode type once before running. Each type must "
+        "occur among owned atoms in the Frame. "
         "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
@@ -1903,6 +1908,14 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });
+#ifdef ATV_HAS_KSPACE
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, const python::LJPMEParams& p) {
+            self.set_unmirrored_evaluator(p.component(), "lj/pme", false);
+        },
+        nb::arg("evaluator"));
+#endif
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::Ewald2D& slab) {

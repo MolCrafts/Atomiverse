@@ -728,6 +728,57 @@ For example, it skips the M–M interaction when the O–O distance is at
 least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
 cannot change this internal check.
 
+## Periodic Lennard-Jones dispersion
+
+Use `PairLJPME` with the `kspace` module for unshifted 12–6 Lennard-Jones
+interactions with long-range dispersion. The default `LJPart.full` includes
+both the real and mesh terms. No charge column is needed.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
+    atoms.insert(axis, np.array([2.0, end]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+rows = [av.LJTypeCoeff(0, 0, 0.7, 1.1), av.LJTypeCoeff(1, 1, 1.3, 0.95)]
+pair = av.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
+                    mix=av.LJMix.arithmetic)
+driver = av.Evaluate(units="lj")
+driver.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame.meta["stress"])
+```
+
+Supply one diagonal row per zero-based type, with epsilon in energy units
+and sigma in length units. Epsilon mixes geometrically. Sigma uses the
+geometric mean by default or the arithmetic mean above. An explicit
+cross row such as `av.LJTypeCoeff(0, 1, 1.6, 1.05)` overrides both means.
+Use one cutoff below half the shortest periodic box edge and positive
+`alpha` in inverse length units. Each mesh dimension must cover the spline
+order (3–7, default 5). The box may deform while remaining orthorhombic.
+Keep the mesh, atom population, types and topology fixed.
+
+Keep every bonded pair with a nonunit weight inside the real-space cutoff.
+Only pairs inside that cutoff receive a special-bond correction. The
+reciprocal contribution stays unchanged. Within the cutoff,
+`special=(0, 0, 0.5)` excludes 1–2 and 1–3 interactions and halves 1–4
+interactions. All three weights default to one and must lie in [0, 1].
+
+To inspect the split, run separate evaluations with
+`part=av.LJPart.real` and `part=av.LJPart.reciprocal`. The latter includes
+the self and zero-mode terms. Their energies, forces and extensive virials
+sum to the full result. Use the same pair and neighbor settings with local
+single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
+FFT plans. The MPI launcher cannot serialize this evaluator.
+
 ## OBC-I and OBC-II implicit solvent
 
 Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
@@ -1582,7 +1633,7 @@ leaves the previous selection in place.
 Near a stationary point the energy surface is well approximated by a
 quadratic form, and the matrix of its second derivatives with respect to the
 nuclear Cartesian coordinates — the **Hessian** — is what turns a single
-geometry into a spectrum. `Hessian` builds it by central finite differences:
+geometry into a spectrum. `Hessian.run(frame)` builds it by central finite differences:
 it displaces every Cartesian coordinate by ±h (h = 1e-3 Å), differences the
 forces the registered evaluator returns, symmetrizes, mass-weights, projects
 out the translations and rotations and diagonalizes the rest. That is **6N
@@ -1654,7 +1705,14 @@ mismatch shifts every wavenumber, ν ~ m^−1/2). The table covers **Z = 1..18**
 (H..Ar) and has no fallback: anything else raises `ValueError` naming the
 atomic number.
 
-The force slot takes any bound source and has **no default** — a run with
+If you already have a Cartesian Hessian, pass it directly to
+`av.Hessian().run_from_cartesian(frame, hessian_ev_ang2)`. Supply a finite,
+symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
+with x, y, z together. This call needs no evaluator and leaves the force
+plan configurable. It skips thermochemistry, so all thermochemistry fields
+are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+
+For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
 nothing registered raises `RuntimeError`, because the Hessian of no potential
 is not a physical zero. `PairLJCut` and the Coulomb styles need a
 `NeighborList`; the O(N²) pair styles and the electronic-structure evaluators
@@ -2362,7 +2420,18 @@ sim.run(frame, 100)
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
 
-#### Harmonic bonds at zero separation
+#### Harmonic bond types and zero separation
+
+Pass equally long lists of force constants `K` and rest lengths `r0` to
+`bond.Harmonic`. The default CPU `Evaluate` raises `ValueError` at
+`set_evaluator` if the lengths differ. During `run`, Frame conversion raises
+`RuntimeError` if an unsigned bond `type_id` exceeds the maximum value of
+a C++ `int`. For types that fit in an `int`, evaluation raises `ValueError`
+if `type_id >= len(K)`.
+
+Type 0 uses the first entries. For one-based types, pad both lists at
+index 0. Empty lists can only describe a frame without bonds. Zero force
+constants and zero rest lengths are valid.
 
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
