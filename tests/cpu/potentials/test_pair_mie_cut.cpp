@@ -113,26 +113,23 @@ TEST(PairMieCut, LaunchRetainsAttractionForLargeExponentRatios) {
 }
 
 TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
-    cpu::Frame f(2);
-    f.box = cpu::Box::cubic(12);
-    f.span(kAtom_type)[1] = 1;
-    f.span(kAtom_x)[1] = 0.5;
-    const std::vector<double> row{1e-170, 1, 570, 6};
-    PairMieCut pair({{{0, 0}, row}, {{1, 1}, row}}, 3);
-    double energy;
-    pt::Voigt stress;
-    pt::run_style(pair, f, energy, stress);
-    const double expected =
-        std::ldexp(1e-170, 570) * 570 / 564 * std::pow(95., 1. / 94);
-    EXPECT_NEAR(energy, expected, 1e-11);
-    EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
-
-    // Unequal well depths also underflow if multiplied before scaling.
-    PairMieCut unequal(
-        {{{0, 0}, {0.25e-170, 1, 570, 6}}, {{1, 1}, {4e-170, 1, 570, 6}}}, 3);
-    pt::run_style(unequal, f, energy, stress);
-    EXPECT_NEAR(energy, expected, 1e-11);
-    EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
+    // Both equal and unequal well depths underflow if multiplied first.
+    for (double ratio : {1., 4.}) {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_type)[1] = 1;
+        f.span(kAtom_x)[1] = 0.5;
+        PairMieCut pair({{{0, 0}, {1e-170 / ratio, 1, 570, 6}},
+                         {{1, 1}, {1e-170 * ratio, 1, 570, 6}}},
+                        3);
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        const double expected =
+            std::ldexp(1e-170, 570) * 570 / 564 * std::pow(95., 1. / 94);
+        EXPECT_NEAR(energy, expected, 1e-11);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
+    }
 }
 
 TEST(PairMieCut, LaunchPreservesArithmeticExponentGap) {
