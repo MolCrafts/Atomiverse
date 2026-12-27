@@ -55,6 +55,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -83,6 +84,7 @@
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "dfield.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
@@ -761,6 +763,7 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
 
+    ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(
         m, "FixOscillatingEfield",
@@ -1667,6 +1670,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::md::FixDfield& field) {
+            self.set_local_evaluator(field, "FixDfield", true);
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

@@ -826,6 +826,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixDfield,
     _cpp.FixOscillatingEfield,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,

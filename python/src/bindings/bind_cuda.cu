@@ -42,6 +42,7 @@
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
+#include "atomiverse/cuda/dynamics/fix_dfield.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
@@ -55,6 +56,7 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "dfield.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -655,7 +657,16 @@ void bind_cuda(nb::module_& m) {
         },
         nb::arg("evaluator"));
     bind_cuda_nemd(m);
+    ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    md.def(
+        "set_evaluator",
+        [](CudaMdHandle& self, cuda::md::FixDfield& field) {
+            self.require_configurable();
+            self.driver.set_evaluator_ref(field);
+            self.requires_charge = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     ATV::python::bind_units(
         md, [](CudaMdHandle& h) -> cuda::md::MD& { return h.driver; },
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });
