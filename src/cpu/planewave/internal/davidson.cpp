@@ -289,6 +289,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
+    AccReal initial_worst = 0;
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
@@ -388,6 +389,15 @@ void DavidsonSolver::step(PWWorkspace& ws,
         // expansion below.
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
+
+        // A trial density will change H again. Carry the improved Ritz
+        // block forward after two corrections instead of converging empty
+        // states of this temporary H. Stagnation and accepting sweeps still
+        // use the full solver with independent seeds.
+        if (warm && idavid == 0)
+            initial_worst = worst;
+        if (warm && idavid == 2 && worst < initial_worst)
+            return;
 
         // Capacity restart: replace the basis by the Ritz block. Its images
         // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
