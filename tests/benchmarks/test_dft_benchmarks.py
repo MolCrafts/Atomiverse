@@ -19,6 +19,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "PBEsol",
         "RevPBE",
         "RPBE",
+        "PW86PBE",
         "PBE0",
         "BLYP",
         "B3LYP",
@@ -77,6 +78,7 @@ def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monke
 
 def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases():
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
+    assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
     assert PYSCF_XC["PBE0"] == "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE"
     with pytest.raises(ValueError, match="unsupported"):

@@ -81,6 +81,9 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
+LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
 #: Wolf Coulomb with independent energy and force shifts and self energy.
@@ -163,6 +166,7 @@ __all__ = [
     "R4TypeCoeff",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutTip4pCut",
     "CoulDSF",
     "CoulWolf",
     "CoulCut",

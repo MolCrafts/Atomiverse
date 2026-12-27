@@ -441,9 +441,12 @@ void bind_minimizer(nb::module_& m) {
         "direction until the energy has dropped enough (the Armijo "
         "condition). Fastest of the three fixed-cell optimizers near a "
         "minimum, where that curvature estimate is meaningful.\n\n"
-        "Convergence tolerances are NOT this component's business: they live "
-        "on the criterion (ForceConverged), which is what makes LBFGS, CG and "
-        "FIRE interchangeable under one stop policy.")
+        "At a stationary starting geometry, roundoff can leave a tiny "
+        "force. LBFGS may measure the unchanged geometry twice to obtain "
+        "an energy change. ForceConverged applies your tolerances. If the "
+        "criterion continues, a nonzero descent direction goes through "
+        "the usual search. An exhausted search stops unconverged with "
+        "lbfgs_line_search_failed.")
         .def(
             "__init__",
             [](cpu::task::LBFGSParams* p, int memory, double alpha0,
