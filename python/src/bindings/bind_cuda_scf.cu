@@ -219,25 +219,6 @@ void bind_cuda_scf(nb::module_& m) {
         .def_prop_ro("n_beta", [](const CudaHfHandle<UHF>& self) {
             return self.method.n_beta;
         });
-    uhf.def(
-           "spin_square",
-           [](const CudaHfHandle<UHF>& self) {
-               return self.method.spin_square();
-           },
-           "Spin squared in units of hbar squared after run or forces.")
-        .def_prop_rw(
-            "conv_tol_grad",
-            [](const CudaHfHandle<UHF>& self) {
-                return self.method.conv_tol_grad;
-            },
-            [](CudaHfHandle<UHF>& self, double limit) {
-                if (!(limit >= 0 && std::isfinite(limit)))
-                    throw nb::value_error(
-                        "expected finite nonnegative gradient tolerance");
-                self.method.conv_tol_grad = limit;
-            },
-            "Optional occupied-virtual gradient tolerance [Ha]. Zero disables "
-            "it.");
     bind_method(uhf);
     bind_npa<ATV::cuda::scf::NPA>(uhf);
     bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>,

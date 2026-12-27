@@ -4,10 +4,8 @@
 /// Avoids if-constexpr-in-non-template issues: only the matching overload compiles.
 #pragma once
 
-#include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
-#include <stdexcept>
 
 namespace ATV {
 namespace cuda {
@@ -18,21 +16,6 @@ using cuda::work_t;
 
 namespace scf {
 namespace detail {
-
-// Setting the stream resets the handle to the default memory pool. Rebind
-// scratch afterwards so capture cannot insert forbidden memory nodes.
-inline void bind_stream(cublasHandle_t handle,
-                        const internal::SolverContext& ctx) {
-    if (cublasSetStream(handle, static_cast<cudaStream_t>(ctx.stream))
-        != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("SCF: cannot bind cuBLAS stream");
-#ifndef ATV_GPU_HIP
-    if (ctx.blas_workspace
-        && cublasSetWorkspace(handle, ctx.blas_workspace, ctx.blas_bytes)
-               != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("SCF: cannot bind cuBLAS workspace");
-#endif
-}
 
 // ── cuBLAS axpy ──
 

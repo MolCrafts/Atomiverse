@@ -74,6 +74,12 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    nb::class_<cpu::PairZBL>(
+        m, "PairZBL",
+        "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
+        "from inner to outer in run length units.")
+        .def(nb::init<double, double>(), nb::arg("inner"), nb::arg("outer"))
+        .def_prop_ro("cutoff", &cpu::PairZBL::pair_cutoff);
     using Mie = cpu::PairMieCut;
     using Weights = std::array<double, 3>;
     nb::class_<Mie>(
@@ -94,6 +100,23 @@ void bind_potentials(nb::module_& m) {
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const Mie& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
+    nb::class_<cpu::PairSDK>(
+        m, "PairSDK",
+        "SDK 9-6 in run units. Supply epsilon, sigma, cutoff or a complete "
+        "zero-based {(i,j): [epsilon, sigma, optional cutoff]} table and "
+        "cutoff. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and "
+        "1-4 pairs.")
+        .def(nb::init<double, double, double, bool, Weights>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&,
+                      double, bool, Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(
@@ -761,7 +784,8 @@ void bind_potentials(nb::module_& m) {
         "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
         "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
         "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
-        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
+        "clamp warnings are reported at retrieval.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>,
                       std::vector<double>>(),

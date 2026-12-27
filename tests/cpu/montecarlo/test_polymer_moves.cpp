@@ -38,6 +38,7 @@ struct CandidateEnergy : cpu::Potential {
     void launch(const cpu::LaunchContext& ctx) override {
         ++calls;
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
+        EXPECT_GE(ctx.runtime.mc.proposal->patch().capacity(), 1);
         EXPECT_FALSE(ctx.forces_requested);
         if (fail)
             throw std::runtime_error("candidate score failed");
@@ -431,6 +432,14 @@ TEST(CBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
 TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
     cpu::mc::ExtendedCBMCMove bridge({{11, 12, 13, 14}}, 3, 0.5, 1);
     atv_test::montecarlo::check_cbmc_coordinates(bridge, 12);
+}
+
+TEST(CBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::CBMCMove>(false);
+}
+
+TEST(ExtendedCBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::ExtendedCBMCMove>(true);
 }
 
 TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {

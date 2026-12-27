@@ -34,17 +34,19 @@ def frame_for(deck, points):
     return frame
 
 
-def sampler(deck, case, shifted, temperature):
+def sampler(deck, case, shifted, temperature, move=None):
     driver = av.MC(temperature, deck["seed"], units="lj")
     driver.set_evaluator(av.BondHarmonic([deck["K"]], [deck["r0"]]))
     driver.set_evaluator(
         LJCut(deck["epsilon"], deck["sigma"], deck["cutoff"], energy_shift=shifted)
     )
     driver.set_neighbor(NeighborList(deck["cutoff"], 0.4))
-    mover = av.CBMCMove if case == "terminal" else av.ExtendedCBMCMove
-    driver.set_mover(
-        mover([deck["cases"][case]["path"]], 2, deck["bond_sigma"], deck["bias_beta"])
-    )
+    if move is None:
+        mover = av.CBMCMove if case == "terminal" else av.ExtendedCBMCMove
+        move = mover(
+            [deck["cases"][case]["path"]], 2, deck["bond_sigma"], deck["bias_beta"]
+        )
+    driver.set_mover(move)
     return driver
 
 

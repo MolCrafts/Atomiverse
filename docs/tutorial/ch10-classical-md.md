@@ -599,7 +599,7 @@ frame["atoms"] = atoms
 
 sim = MD(device="cpu", units="metal")
 sim.set_integrator(VelocityVerlet(0.001))
-spring = FixSpringSelf(K=2.0, direction="xy", type_id=1)
+spring = FixSpringSelf(K=2.0, direction="xy", type_id=1, device="cpu")
 sim.set_evaluator(spring)
 sim.run(frame, 0)
 atoms = frame["atoms"]
@@ -614,6 +614,10 @@ Supply a finite positive `K` in run energy per squared length. Choose
 all atoms. The first run captures the selected atoms and their unwrapped
 positions, including initial `ix`, `iy` and `iz` images. A crossing adds the
 full lattice vector, including tilt. Displacements can exceed half a box.
+
+For CUDA, set `device="cuda"` on both `MD` and `FixSpringSelf` in the example.
+Use a single GPU with the full Frame. Keep atom order fixed between calls
+when the plan includes a neighbor list.
 
 Use the same Frame to continue, even after editing positions. A new Frame
 starts new springs. Use one spring instance per driver. The energy is

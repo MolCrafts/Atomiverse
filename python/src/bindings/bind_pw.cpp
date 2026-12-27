@@ -293,7 +293,9 @@ void bind_method(nb::module_& m, const char* name) {
         return model;
     };
     constexpr const char* init_doc =
-        "Construct with one immutable NC potential per element, cutoff "
+        "Construct with ordered immutable NC potentials. Optional "
+        "atoms.pw_species (uint64) indexes potentials from zero and must match "
+        "atomic_number. Otherwise supply one per element. Pass cutoff "
         "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
         "TS() for self-consistent restricted Gamma PBE dispersion, "
         "or leave it None to omit dispersion. For Slater exchange, select "

@@ -62,6 +62,7 @@ the repository root.
 
 ```sh
 python regressions/longrange/lj-pme/lj-pme-proof.py
+python regressions/longrange/lj-pme/lj-pme-proof.py cuda
 ```
 
 The script converts the 15 records to zero-based types and bond endpoints.
@@ -69,6 +70,14 @@ It checks all three contributions independently, their sum and the three
 MD snapshots against the limits above. Each output row reports the largest
 component error as a fraction of its limit. As a negative control, changing
 the explicit cross epsilon from 1.6 to 1.5 fails on `explicit-0`.
+
+The second command repeats the replay on FP64 CUDA and compares each
+tag-ordered result with CPU using the CUDA limits below. Both runs check
+box lengths and tag-ordered positions within 1e-12 absolute on the initial
+frame and after each deformation. For a second negative control, omit
+`mixing.self` from the CPU reciprocal energy in a scratch build. The full
+and reciprocal energies must each shift by −α⁶ΣᵢBᵢᵢ/12, with unchanged
+real energy, forces and virials.
 
 ## Algorithm
 

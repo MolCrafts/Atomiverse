@@ -165,9 +165,12 @@ Constructors
     and an owned alpha orbital seed in ``rotated_C``.
 
 ``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
-    ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
+    For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
+    Both require frozen=0 and unit scales. ROHF uses unprojected
+    doubles with diagonal spin-Fock denominators (no iterative singles).
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
-    ``run(frame)`` performs fresh RHF followed by MP2.
+    ``run(frame)`` performs fresh HF followed by MP2.
     For RHF, finite coefficients weight the raw channels as
     ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both
@@ -253,12 +256,6 @@ element or force envelopes raise without a CPU fallback. ``run`` computes
 energy only, ``forces`` explicitly computes analytic forces, and both complete
 ``cudaDeviceSynchronize`` before returning. CUDA nonconvergence raises and
 does not publish the failed candidate to the supplied Frame.
-
-For STO-3G s/p systems through oxygen (at most 215 orbitals), ``CudaUHF``
-uses balanced MINAO and a CUDA 12.4+ conditional graph. Set
-``conv_tol_grad`` in Hartree to tighten the occupied-virtual gradient limit.
-A successful ``run`` or ``forces`` includes an unshifted confirmation step
-in ``iterations()`` and enables ``spin_square()`` in units of ℏ².
 
 ``backend_info()`` reports the actual CPU compiler, OpenMP maximum team size
 and the team size observed by a parallel region in the calling process.
@@ -357,6 +354,23 @@ class TDA(_cpp.TDA):
         return super().__new__(cls)
 
 
+class MP2(_cpp.MP2):
+    """MP2 on RHF, UHF or ROHF. Open shells require all electrons and unit scales."""
+
+    def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
+        if isinstance(rhf, _cpp.RHF):
+            return super().__new__(cls)
+        if os_scale != 1.0 or ss_scale != 1.0:
+            raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
+        if isinstance(rhf, _cpp.UHF):
+            return _cpp.UMP2(rhf, frozen)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp.ROMP2(rhf, frozen)
+        if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
+            return CudaMP2(rhf, frozen=frozen)
+        raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
+
+
 if hasattr(_cpp, "CudaRHF"):
 
     class FCI(_cpp.FCI):
@@ -365,16 +379,6 @@ if hasattr(_cpp, "CudaRHF"):
         def __new__(cls, rhf):
             if isinstance(rhf, CudaRHF):
                 return CudaFCI(rhf)
-            return super().__new__(cls)
-
-    class MP2(_cpp.MP2):
-        """MP2 on the supplied RHF reference, including fitted CPU references."""
-
-        def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
-            if isinstance(rhf, CudaRHF):
-                if os_scale != 1.0 or ss_scale != 1.0:
-                    raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
-                return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
     CudaFCI = _cpp.CudaFCI
