@@ -392,6 +392,14 @@ Check every signed bin and both drops within 1e-12 absolute, including
 zero values, and field[9] within 1e-14. Compare nonzero FP64 results to
 the CPU within 1e-9 relative.
 
+For both signs and both current unit styles, the local CPU and CUDA
+replays agreed in every bin and both copies of the drop. Against the
+closed form, maximum absolute errors were 0 for density, 2.23e-16 or
+less for field, 1.78e-15 or less for potential and 0 for the edge drop.
+All expected zeros were exact. Reversing only the center potential sign
+in the device sampler caused the unchanged potential assertion to fail
+in both styles.
+
 The device bins owned charges by atomic addition over the half-open window.
 For bin width \(h\), divide by the current box area times \(h\) and form
 \(d_i=4\pi k_e\rho_i h\). An exclusive sum gives the left field
@@ -414,7 +422,7 @@ space in bins. Only the final sample is retrieved.
 
 ```text
 perf_exempt: true
-perf_exempt_reason: Analysis Observer is O(N_atoms) charge binning + O(n_bins) planar Poisson integration on a 2-atom synthetic capacitor. No MetalWalls or LAMMPS twin binary for this named potential-profile post-process on the agent host; fair wall vs an oracle binary is not applicable.
+perf_exempt_reason: The independent oracle is a closed-form solution for two uniform slabs. Only the external timing comparison is exempt.
 ```
 
 ## Gaussian electrode response through Python MD
