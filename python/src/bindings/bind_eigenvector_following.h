@@ -5,6 +5,7 @@
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include <limits>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/vector.h>
 
 namespace {
@@ -53,6 +54,8 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                                             {buffer.data(), n});
             }
             callback(copy);
+            if (tagged != has_molpy_column(*ref, "atoms", "tag"))
+                throw std::invalid_argument("Evaluator changed atom tags");
             if (tagged) {
                 auto tags = molrs::frame_column_i32(*ref, "atoms", "tag");
                 if (tags.size() != n
@@ -61,6 +64,17 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                     throw std::invalid_argument(
                         "Evaluator changed atom tags or order");
             }
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
+                if (values.size() != n
+                    || !std::equal(values.begin(), values.end(),
+                                   f.span(key).data()))
+                    throw std::invalid_argument("Evaluator moved atoms");
+            }
+            if (nb::cast<bool>(
+                    copy.attr("meta").attr("__contains__")("stress")))
+                f.meta.get(kStress) =
+                    nb::cast<MetaF64x6>(copy.attr("meta")["stress"]);
             f.meta.get(kEnergy) = nb::cast<double>(copy.attr("meta")["energy"]);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
                 auto values = molrs::frame_column_f64(*ref, key.block, key.key);

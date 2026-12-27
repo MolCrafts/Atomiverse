@@ -32,8 +32,8 @@ std::vector<size_t> free_axes(const Frame& f) {
             if (!f.has(key.block, key.key)
                 || block.columns().at(key.key).cols() != 1
                 || block.columns().at(key.key).dtype() != key.dtype)
-                throw std::invalid_argument(
-                    "Supply integer fixed_axes columns tag, x, y, z");
+                throw std::invalid_argument("Supply integer fixed_axes columns "
+                                            "tag, fixed_x, fixed_y, fixed_z");
         std::unordered_set<int> seen;
         for (int i = 0; i < block.rows(); ++i) {
             int tag = f.span(internal::fixed_axes[0])[i];
@@ -160,15 +160,24 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
     const std::vector<TagInt> tags(ids.data(), ids.data() + frame.nlocal());
     Frame trial = frame;
     const double missing = std::numeric_limits<double>::quiet_NaN();
+    std::vector<StorageReal> coordinates(3 * tags.size());
     auto evaluate = [&](Frame& f, Vector& gradient) {
         for (auto key : forces)
             std::fill_n(f.span(key).data(), f.nlocal(), missing);
         f.meta.get(kEnergy) = missing;
+        for (size_t d = 0; d < 3; ++d)
+            std::copy_n(f.span(positions[d]).data(), tags.size(),
+                        coordinates.data() + d * tags.size());
         evaluate_(f);
         if (f.nlocal() != static_cast<int>(tags.size())
             || (!std::equal(tags.begin(), tags.end(), f.span(kAtom_tag).data())
                 && !f.restore_import_order(tags.data(), f.nlocal())))
             throw std::domain_error("Evaluator changed atom identities");
+        for (size_t d = 0; d < 3; ++d)
+            if (!std::equal(coordinates.data() + d * tags.size(),
+                            coordinates.data() + (d + 1) * tags.size(),
+                            f.span(positions[d]).data()))
+                throw std::domain_error("Evaluator moved atoms");
         if (!std::isfinite(f.meta.get(kEnergy)))
             throw std::domain_error("Supply finite energy");
         const std::array cols{f.span(kAtom_fx), f.span(kAtom_fy),
@@ -185,7 +194,7 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
         for (int i = 0; i < frame.nlocal(); ++i)
             if (!std::isfinite(frame.span(key)[i]))
                 throw std::domain_error("Nonfinite position");
-    Vector g = xt::zeros<double>({n}), work = g, previous = g;
+    Vector g = xt::zeros<double>({n}), work = g, previous = g, plus = g;
     evaluate(trial, g);
     frame = trial;
     double radius = radius_;
@@ -206,12 +215,13 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
                             "Unrepresentable Hessian displacement");
                     trial.span(key)[row] = probe;
                     evaluate(trial, work);
-                    for (size_t i = 0; i < n; ++i) {
-                        if (scale == 1 && sign == 1)
-                            H(i, j) = 0;
-                        H(i, j) +=
-                            sign * (scale == 1 ? -1. : 4.) * work[i] / (6 * h);
-                    }
+                    if (sign == 1)
+                        plus = work;
+                }
+                for (size_t i = 0; i < n; ++i) {
+                    const double derivative = (plus[i] - work[i]) / (2 * h);
+                    H(i, j) = scale == 1 ? derivative
+                                         : (4 * derivative - H(i, j)) / 3;
                 }
             }
             trial.span(key)[row] = x;
@@ -261,7 +271,8 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
             if (!moved)
                 break;
             evaluate(trial, work);
-            Vector change = xt::linalg::dot(U, values * p);
+            Vector linear = values * p;
+            Vector change = xt::linalg::dot(U, linear);
             double error = checked_norm(Vector(work - g - change))
                            / std::max(gradient_norm_, checked_norm(change));
             if (error > .5) {

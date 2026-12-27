@@ -7,9 +7,9 @@
 namespace ATV::cpu::path::internal {
 inline constexpr std::array<ColKey<int>, 4> fixed_axes{
     {{"fixed_axes", "tag", kDynamicFieldId, ColDType::Int},
-     {"fixed_axes", "x", kDynamicFieldId, ColDType::Int},
-     {"fixed_axes", "y", kDynamicFieldId, ColDType::Int},
-     {"fixed_axes", "z", kDynamicFieldId, ColDType::Int}}};
+     {"fixed_axes", "fixed_x", kDynamicFieldId, ColDType::Int},
+     {"fixed_axes", "fixed_y", kDynamicFieldId, ColDType::Int},
+     {"fixed_axes", "fixed_z", kDynamicFieldId, ColDType::Int}}};
 using Vector = xt::xtensor<double, 1>;
 Vector track_mode(const Vector& values, Vector overlap);
 Vector modal_step(const Vector& values, const Vector& gradient,

@@ -5,7 +5,7 @@
 
 namespace ATV::cpu::path {
 /// @brief Trust-region search for a first-order saddle on free Cartesian axes.
-/// Use atoms.fixed for whole atoms or fixed_axes (integer tag, x, y, z)
+/// Use atoms.fixed for whole atoms or fixed_axes (integer tag, fixed_x, fixed_y, fixed_z)
 /// with one for each frozen axis. Coordinates are packed in atom then xyz order.
 class EigenvectorFollowing {
   public:

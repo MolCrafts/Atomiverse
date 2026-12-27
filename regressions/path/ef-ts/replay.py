@@ -58,7 +58,9 @@ def search(name, start, spectrum, mode=None, fixed=False, **kwargs):
     frame = frame_at(start)
     if fixed:
         mask = molpy.Block()
-        for key, value in zip(("tag", "x", "y", "z"), (1, 0, 1, 0), strict=True):
+        for key, value in zip(
+            ("tag", "fixed_x", "fixed_y", "fixed_z"), (1, 0, 1, 0), strict=True
+        ):
             mask.insert(key, np.array([value], dtype=np.int32))
         frame["fixed_axes"] = mask
 
@@ -118,6 +120,7 @@ search("coupled", [0.2, 0.1, -0.1, 0.35, 0.05, 0.1], [-2, 2, 2, 2, 2, 2], u)
 search("quartic", [0.8, 0.2, -0.1], [-4, 2, 3], [1, 0, 0], initial_mode=2)
 retry = search("quartic", [0.55, 0, 0], [-4, 2, 3], [1, 0, 0], radius=1, max_radius=1)
 assert retry.rejections > 0
+del retry
 search("quartic", [0.25, 0.2, 0.1], [-4, 3], [1, 0], fixed=True)
 for minimum in [-1, 1]:
     search("quartic", [minimum, 0, 0], [2, 3, 8])
