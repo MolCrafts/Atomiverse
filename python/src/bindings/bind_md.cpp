@@ -945,7 +945,7 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("type"), nb::arg("q_total"),
             nb::rv_policy::reference_internal,
-            "Fix the total charge [e] of this Frame type and return self. "
+            "Set a finite total charge [e] for this type and return self. "
             "Any fixed charge takes precedence over neutrality projection.")
         .def("electrode_potential", &BO::electrode_potential, nb::arg("group"),
              "Potential [V] by zero-based registration order. A fixed-charge "

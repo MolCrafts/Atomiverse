@@ -120,6 +120,15 @@ def test_registration_rejects_other_device():
             sim.set_observer(component)
 
 
+@pytest.mark.parametrize("q_total", [float("nan"), float("inf"), -float("inf")])
+def test_add_electrode_charge_rejects_nonfinite_before_registration(q_total):
+    bo = ConstPotBO(2)
+    with pytest.raises(ValueError, match="q_total must be finite"):
+        bo.add_electrode_charge(1, q_total)
+    with pytest.raises(IndexError):
+        bo.electrode_potential(0)
+
+
 def test_add_electrode_charge_with_fixed_potential():
     bo = ConstPotBO(2)
     assert bo.add_electrode_charge(type=2, q_total=0.25) is bo

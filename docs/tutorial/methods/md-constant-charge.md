@@ -13,7 +13,8 @@ self-consistently in the field of the electrolyte every step.
 
 Use a local MD driver with a charge column in e. Register each electrode
 type once, before the first run. The type selects all sites that share a
-total charge. Group indices start at zero in registration order, even if
+total charge. A nonfinite `q_total` raises `ValueError` before registration.
+Group indices start at zero in registration order, even if
 the Frame lists the sites in a different order.
 
 ```python
