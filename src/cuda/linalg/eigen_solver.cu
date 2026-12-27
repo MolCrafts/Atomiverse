@@ -159,9 +159,19 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             }
             grid.sync();
 
-            for (int task = tid; task < pairs * pairs; task += stride) {
-                const int r = task / pairs, q = task % pairs;
-                if (r > q || (sine[r] == 0 && sine[q] == 0))
+            // Each warp spans several adjacent pairs in both dimensions,
+            // coalescing stores to the tile and its transpose. Enumerate only
+            // upper-triangular tiles, including the partial final column.
+            constexpr int side = 8;
+            const int tiles = (pairs + side - 1) / side;
+            const int tasks = tiles * (tiles + 1) / 2 * side * side;
+            for (int task = tid; task < tasks; task += stride) {
+                const int tile = task / (side * side);
+                const int col = static_cast<int>(sqrt(2. * tile + 0.25) - 0.5);
+                const int row = tile - col * (col + 1) / 2;
+                const int r = row * side + task % side;
+                const int q = col * side + task / side % side;
+                if (r > q || q >= pairs || (sine[r] == 0 && sine[q] == 0))
                     continue;
                 const int i = left[r], j = right[r];
                 const int k = left[q], l = right[q];
