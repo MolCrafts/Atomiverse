@@ -330,7 +330,7 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial density policy; no converged state is reused.")
+            "Initial guess when no compatible converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
@@ -355,13 +355,15 @@ void bind_single_point(
             [](const Handle& self) { return self.method.diis_max_vectors; },
             [](Handle& self, int value) {
                 self.method.diis_max_vectors = value;
-            })
+            },
+            "Maximum history size. Each run starts with an empty history.")
         .def_prop_rw(
             "diis_start_cycle",
             [](const Handle& self) { return self.method.diis_start_iter; },
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
-            });
+            },
+            "Zero-based first stored cycle. Extrapolation needs two vectors.");
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
         using Analysis = ATV::cpu::internal::LowdinAnalysis;

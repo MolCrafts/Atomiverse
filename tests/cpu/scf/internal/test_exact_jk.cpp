@@ -755,6 +755,48 @@ TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
     spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
 }
 
+TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
+    // Separated oxygen atoms leave a small shell triangle, while the dense
+    // s8 tensor exceeds the budget. Exercise multiple tiles and shell widths.
+    cpu::Frame f(24);
+    for (int i = 0; i < 24; ++i) {
+        f.span(kAtom_atomic_number)[i] = 8;
+        f.span(kAtom_x)[i] = 30. * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0.;
+    }
+    f.box = cpu::Box::cubic(800.);
+    internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    internal::ExactJK engine, streamed;
+    for (double omega : {0., .3}) {
+        engine.prepare(ints.view(), 1024., false, omega);
+        ASSERT_FALSE(engine.cached());
+        EXPECT_GT(engine.cache_bytes(), 0u);
+        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
+        streamed.prepare(ints.view(), 0., false, omega);
+        RealMatrix p = xt::zeros<double>({n, n});
+        p(0, 0) = 1.;
+        RealMatrix j, k, jref, kref;
+        internal::JKRequest request{&p, &j, &k};
+        internal::ExactJK::Profile stats;
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, 0u);
+        const auto first = stats.accepted;
+        EXPECT_GT(first, 0u);
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b < n; ++b)
+                p(a, b) = std::sin(a + 2.1 * b + .2);
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, first);
+        EXPECT_GT(stats.accepted, first);
+        streamed.compute(p, jref, kref);
+        EXPECT_LT(xt::amax(xt::abs(j - jref))(), 2e-10);
+        EXPECT_LT(xt::amax(xt::abs(k - kref))(), 2e-10);
+        engine.prepare(ints.view(), 0., false, omega);
+        EXPECT_EQ(engine.cache_bytes(), 0u);
+    }
+}
+
 TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
     DirectThreads threads;
     // Literal rank-four contractions, equal-shell permutations, Cartesian
