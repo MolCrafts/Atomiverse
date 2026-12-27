@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -86,11 +87,30 @@ TEST(PotentialProfile, ZCenterOffsetsFromLeftEdgeByHalfABin) {
     EXPECT_DOUBLE_EQ(profile.z_center(3), 4.0);
 }
 
-TEST(PotentialProfile, ConstructorRejectsNonPositiveBinsOrEmptyWindow) {
+TEST(PotentialProfile, ConstructorRejectsInvalidBinsAndWindows) {
     EXPECT_THROW(PotentialProfile(0, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(-1, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 5.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 4.0), std::invalid_argument);
+    using Limits = std::numeric_limits<double>;
+    EXPECT_THROW(PotentialProfile(10, -Limits::infinity(), 0.0),
+                 std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::infinity()),
+                 std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, -Limits::max(), Limits::max()),
+                 std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::denorm_min()),
+                 std::invalid_argument);
+}
+
+TEST(PotentialProfile, LaunchRejectsMissingBoxBeforePublishingDrop) {
+    auto frame = two_sheet_plate();
+    frame.box = cpu::Box{};
+    PotentialProfile obs(20, 0.0, 20.0);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, frame, 0, 0};
+    EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+    EXPECT_FALSE(frame.meta.contains(kPotentialDrop.key));
 }
 
 TEST(PotentialProfile, LaunchGivesZeroProfileWhenNoChargeInWindow) {

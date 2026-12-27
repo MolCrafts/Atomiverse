@@ -16,7 +16,7 @@ from atomiverse.md.integrator import VelocityVerlet
 
 
 @pytest.fixture
-def capacitor():
+def unboxed_capacitor():
     atoms = molpy.Block()
     atoms.insert("tag", np.array([1, 2], dtype=np.int32))
     atoms.insert("type_id", np.ones(2, dtype=np.uint32))
@@ -29,6 +29,12 @@ def capacitor():
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
+    return frame
+
+
+@pytest.fixture
+def capacitor(unboxed_capacitor):
+    frame = unboxed_capacitor
     frame.box = molpy.Box.ortho([10.0, 10.0, 20.0])
     return frame
 
@@ -99,7 +105,32 @@ def test_run_requires_explicit_charges(capacitor):
     assert capacitor.meta["potential_drop"] == 0
 
 
-@pytest.mark.parametrize("args", [(0, 0, 20), (-1, 0, 20), (20, 5, 5), (20, 6, 5)])
+def test_run_requires_box(unboxed_capacitor):
+    frame = unboxed_capacitor
+    frame["atoms"].insert("charge", np.array([1.0, -1.0]))
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
+    sim.set_observer(PotentialProfile(20, 0, 20))
+    with pytest.raises(ValueError, match=r"PotentialProfile.*frame\.box"):
+        sim.run(frame, 1)
+    assert "potential_drop" not in frame.meta
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        (0, 0, 20),
+        (-1, 0, 20),
+        (20, 5, 5),
+        (20, 6, 5),
+        (20, -np.inf, 0),
+        (20, 0, np.inf),
+        (20, np.nan, 20),
+        (20, -1e308, 1e308),
+        (20, 0, 5e-324),
+    ],
+)
 def test_constructor_rejects_invalid_bins(args):
     with pytest.raises(ValueError, match="PotentialProfile"):
         PotentialProfile(*args)

@@ -601,7 +601,12 @@ over MD trajectories (single-shot / per-launch profiles only).
 
 ### Measure a capacitor in Python
 
-Use a local driver and an orthorhombic box. Give each atom an explicit
+Set `frame.box` to an orthorhombic box before running local MD. The observer
+needs a finite, positive cross-sectional area \(L_x L_y\) to convert charge
+to density. `PotentialProfile` raises `ValueError` at construction unless both
+bounds are finite and the bin count and computed width are finite and positive.
+
+Give each atom an explicit
 `charge`, even for a neutral atom. The zero applied field keeps the two
 charges stationary. The observer measures the field from the binned
 charges without applying it to the atoms.

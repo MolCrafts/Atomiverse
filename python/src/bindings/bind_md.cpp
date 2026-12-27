@@ -921,7 +921,9 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::PotentialProfile, cpu::Component>(
         m, "PotentialProfile",
         "Sample planar Poisson profiles at each step of local MD. Supply "
-        "atoms.charge and an orthorhombic box. Bins cover [z_min, z_max) "
+        "atoms.charge and an orthorhombic box with finite, positive xy area. "
+        "Use finite bounds and a finite, positive bin width. Bins cover "
+        "[z_min, z_max) "
         "in run lengths. Field and potential start at zero on the left. "
         "Each profile read returns a list snapshot in run units.")
         .def(nb::init<int, double, double>(), nb::arg("n_bins"),
