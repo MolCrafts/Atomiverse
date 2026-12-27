@@ -105,13 +105,8 @@ pass index (`repeat`), LAMMPS version and values in the order above.
 
 With LAMMPS 20250722 also importable, run
 `OMP_NUM_THREADS=1 python -m benchmarks.compare.sw-lammps.compare`.
-The standalone comparison uses periodic liquid Si (48,668 atoms at
-0.055 atoms/Å³) and displaced zinc blende GaN (46,656 atoms). LAMMPS
-prepares Si with full Si.sw interactions and a 2 fs timestep. The NVT
-target falls from 3000 to 2200 K over 2 ps and stays at 2200 K for 2 ps.
-The output reports preparation time, final temperature and mean squared
-displacement over the hold. Both angular settings and both engines use
-the same final coordinates. Each mode rebuilds
+The standalone comparison uses displaced periodic Si (48,668 atoms at
+0.055 atoms/Å³) and zinc blende GaN (46,656 atoms). Each mode rebuilds
 neighbours with a 0.3 Å skin on every single point. One warmup precedes
 five alternating measurements. Setup and observable checks are outside
 the timed calls. Both the bulk comparison and the pins
