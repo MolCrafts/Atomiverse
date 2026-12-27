@@ -286,43 +286,84 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
                     changed[pair] = active;
                 if (!active)
                     continue;
-                for (int col = k; col < 8; col += 4)
+                for (int col = k; col < 8; col += 4) {
                     factors[64 * pair + 8 * col + row] = q[row][col];
+                    int i = panel[row], j = panel[col];
+                    if (i < n && j < n)
+                        a[i + n * j] = b[row][col];
+                }
                 __syncwarp();
             }
             grid.sync();
-            // Batched strip products A Q, U Q, then Q^T (A Q).
-            // A lane owns its complete output strip, so all are in-place.
-            for (int left = 0; left < 2; ++left) {
-                for (int task = rank / 32; task < pairs * strips * (2 - left);
-                     task += stride / 32) {
-                    int pair = task % pairs, strip = task / pairs;
-                    int row = (strip % strips) * 32 + lane;
-                    if (row >= n || !changed[pair])
-                        continue;
-                    Panel panel(pair, round, ring);
-                    double* data = strip < strips ? a : vectors;
-                    double v[8];
+            // Each warp owns an off-diagonal tile and its transpose. Fuse
+            // Q_r^T (A_rc Q_c) in shared memory to avoid a strided global
+            // left pass and a third grid barrier. U only needs U Q_c.
+            const int tiles = pairs * (pairs - 1) / 2;
+            for (int task = rank / 32; task < tiles + pairs * strips;
+                 task += stride / 32) {
+                if (task >= tiles) {
+                    int pair = (task - tiles) % pairs;
+                    int row = (task - tiles) / pairs * 32 + lane;
+                    if (row < n && changed[pair]) {
+                        Panel panel(pair, round, ring);
+                        double v[8];
 #pragma unroll
-                    for (int i = 0; i < 8; ++i) {
-                        int j = panel[i];
-                        v[i] =
-                            j < n ? data[left ? j + n * row : row + n * j] : 0;
-                    }
+                        for (int i = 0; i < 8; ++i)
+                            v[i] =
+                                panel[i] < n ? vectors[row + n * panel[i]] : 0;
 #pragma unroll
-                    for (int i = 0; i < 8; ++i) {
-                        int j = panel[i];
-                        if (j < n) {
+                        for (int i = 0; i < 8; ++i) {
                             double value = 0;
 #pragma unroll
                             for (int k = 0; k < 8; ++k)
                                 value += v[k] * factors[64 * pair + 8 * i + k];
-                            data[left ? j + n * row : row + n * j] = value;
+                            if (panel[i] < n)
+                                vectors[row + n * panel[i]] = value;
                         }
                     }
+                    continue;
                 }
-                grid.sync();
+                int r = int(.5 + sqrt(2. * task + .25));
+                int c = task - r * (r - 1) / 2;
+                if (!changed[r] && !changed[c])
+                    continue;
+                Panel rows(r, round, ring), cols(c, round, ring);
+                int i = lane % 8, j = lane / 8;
+#pragma unroll
+                for (int l = j; l < 8; l += 4)
+                    b[l][i] = rows[i] < n && cols[l] < n
+                                  ? a[rows[i] + n * cols[l]]
+                                  : 0;
+                __syncwarp();
+#pragma unroll
+                for (int l = j; l < 8; l += 4) {
+                    double v = b[l][i];
+                    if (changed[c]) {
+                        v = 0;
+#pragma unroll
+                        for (int k = 0; k < 8; ++k)
+                            v += b[k][i] * factors[64 * c + 8 * l + k];
+                    }
+                    q[i][l] = v;
+                }
+                __syncwarp();
+#pragma unroll
+                for (int l = j; l < 8; l += 4) {
+                    double v = q[l][i];
+                    if (changed[r]) {
+                        v = 0;
+#pragma unroll
+                        for (int k = 0; k < 8; ++k)
+                            v += q[k][i] * factors[64 * r + 8 * l + k];
+                    }
+                    if (rows[l] < n && cols[i] < n) {
+                        a[rows[l] + n * cols[i]] = v;
+                        a[cols[i] + n * rows[l]] = v;
+                    }
+                }
+                __syncwarp();
             }
+            grid.sync();
         }
         bool active = false;
         for (int i = rank; i < n * n; i += stride) {
@@ -587,7 +628,7 @@ struct DFTB0::Workspace {
                 &per_sm, blocked_jacobi, threads, 0));
             int pairs = (n + 7) / 8;
             work.resize(65 * pairs);
-            int warps = 2 * pairs * ((n + 31) / 32);
+            int warps = pairs * (pairs - 1) / 2 + pairs * ((n + 31) / 32);
             jacobi_blocks = std::min(per_sm * sms, (warps + threads / 32 - 1)
                                                        / (threads / 32));
         }

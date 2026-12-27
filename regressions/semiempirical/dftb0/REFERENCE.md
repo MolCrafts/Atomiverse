@@ -471,8 +471,10 @@ cuSOLVER Jacobi. Above 32 orbitals a cooperative grid pairs four-column
 panels in a round-robin schedule. Each warp computes one 8×8 factor
 using seven disjoint pivot matchings with a 1e-14 eV threshold.
 Missing columns have identity rotations. Together the factors define
-a block orthogonal Q in the current panel order. Parallel strip products
-update A ← QᵀAQ and U ← UQ, preserving the eigensystem. Each sweep
+a block orthogonal Q in the current panel order. The pivot warp updates its diagonal tile.
+For each off-diagonal tile a warp computes \(Q_r^T(A_{rc}Q_c)\) in shared memory
+and writes both symmetric tiles. Parallel row strips update U ← UQ.
+Together these apply A ← QᵀAQ, preserving the eigensystem. Each sweep
 tests the symmetric off-diagonal entries on device. A block per column
 ranks the final diagonal with ties broken by column index.
 Failure after
