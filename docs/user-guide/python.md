@@ -2130,6 +2130,8 @@ The unshifted well has depth `epsilon` in run energy units and crosses zero
 at `sigma` in run length units. Require finite values, `epsilon >= 0`,
 positive lengths and dimensionless exponents `n > m > 0`. The 12–6 choice
 gives Lennard-Jones. Pairs at or beyond their cutoff contribute zero.
+Distinct sites at the same position raise a singular interaction error
+unless their well depth or special-bond weight is zero.
 The default is unshifted. Set `shift=True` to subtract the cutoff energy
 without changing forces. There is no tail correction.
 For steep interactions such as `PairMieCut(1, 4, 520, 6, 5)`, the evaluator

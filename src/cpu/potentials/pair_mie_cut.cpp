@@ -119,10 +119,16 @@ PairMieCut::PairMieCut(
                 sigma = distance(x[1], y[1]);
                 n = distance(x[2], y[2]);
                 m = distance(x[3], y[3]);
-                // Adjacent exponents can round to the same midpoint.
-                gap = mix == "arithmetic"
-                          ? std::midpoint(x[2] - x[3], y[2] - y[3])
-                          : n - m;
+                // Adjacent exponents can round to the same mixed value.
+                gap = n - m;
+                if (mix == "arithmetic")
+                    gap = std::midpoint(x[2] - x[3], y[2] - y[3]);
+                else if (mix == "geometric" && gap < 0.01 * n) {
+                    // Rationalize n-m as n (1 - m²/n²) / (1 + m/n).
+                    const double dx = (x[2] - x[3]) / x[2];
+                    const double dy = (y[2] - y[3]) / y[2];
+                    gap = n * (dx + (x[3] / x[2]) * dy) / (1 + m / n);
+                }
                 rc = distance(radius(x), radius(y));
             }
             const double prefactor =
@@ -205,6 +211,9 @@ void PairMieCut::compute(const LaunchContext& ctx) {
             const Entry& coeff(const Entry* row, int j) const {
                 return row[type ? type[j] : 0];
             }
+            bool singular_at_zero(int i, int j) const {
+                return coeff(row(i), j).prefactor > 0;
+            }
             void prepare(const Entry* row, const double* r2, const int* j,
                          int count, md::PairChunk& c) const
                 requires(!LJ)
@@ -230,7 +239,7 @@ void PairMieCut::compute(const LaunchContext& ctx) {
             md::PairTerm operator()(const Entry* row, const md::PairSite& p,
                                     const md::PairChunk& c) const {
                 const auto& e = coeff(row, p.j);
-                if (p.r2 >= e.rc2)
+                if (p.r2 >= e.rc2 || p.r2 == 0)
                     return {};
                 const double q = 1 / p.r2;
                 const double s = LJ ? q * q * q : c.b[p.k],
@@ -238,8 +247,13 @@ void PairMieCut::compute(const LaunchContext& ctx) {
                 const double w = scales ? scales[p.entry] : 1;
                 if (!e.separated || !std::isnormal(r) || !std::isnormal(s))
                     return e.radial(std::sqrt(p.r2), w);
-                return {w * (e.na * r - e.mb * s) * q,
-                        w * (e.a * r - e.b * s - e.offset)};
+                // Even well-separated exponents can produce nearly equal
+                // powers near sigma or when both exponents are tiny.
+                const double rep = e.a * r, attr = e.b * s;
+                const double energy = rep - attr;
+                if (std::abs(energy) < 0.001 * attr)
+                    return e.radial(std::sqrt(p.r2), w);
+                return {w * (e.na * r - e.mb * s) * q, w * (energy - e.offset)};
             }
             // Lists exceeding the reserved special-row cache use direct weights.
             md::PairTerm term(const Entry* row, int j, double w,

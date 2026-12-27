@@ -148,19 +148,71 @@ TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
     }
 }
 
-TEST(PairMieCut, LaunchPreservesArithmeticExponentGap) {
-    cpu::Frame f(2);
-    f.box = cpu::Box::cubic(12);
-    f.span(kAtom_type)[1] = 1;
-    f.span(kAtom_x)[1] = std::exp(1. / 6);
-    PairMieCut pair({{{0, 0}, {1, 1, 6, std::nextafter(6., 5.)}},
-                     {{1, 1}, {1, 1, std::nextafter(6., 7.), 6}}},
-                    3, "arithmetic");
-    double energy;
-    pt::Voigt stress;
-    pt::run_style(pair, f, energy, stress);
-    EXPECT_NEAR(energy, -1, 1e-13);
-    EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+TEST(PairMieCut, LaunchPreservesMixedExponentGap) {
+    for (const char* mix : {"arithmetic", "geometric", "sixthpower"}) {
+        for (double x : {5., 6., 9., 10.}) {
+            cpu::Frame f(2);
+            f.box = cpu::Box::cubic(12);
+            f.span(kAtom_type)[1] = 1;
+            f.span(kAtom_x)[1] = std::exp(1. / x);
+            PairMieCut pair({{{0, 0}, {1, 1, x, std::nextafter(x, 0.)}},
+                             {{1, 1}, {1, 1, std::nextafter(x, x + 1), x}}},
+                            3, mix);
+            double energy;
+            pt::Voigt stress;
+            pt::run_style(pair, f, energy, stress);
+            EXPECT_NEAR(energy, -1, 1e-13);
+            EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+        }
+    }
+}
+
+TEST(PairMieCut, LaunchResolvesTinyPowers) {
+    for (double m : {1e-17, 1e-12}) {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_x)[1] = 2;
+        PairMieCut pair(1 / m, 1, 2 * m, m, 3);
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        // For n = 2m the normalization is exactly four.
+        const double z = -m * std::log(2.);
+        EXPECT_NEAR(energy, 4 * std::exp(z) * std::expm1(z) / m, 1e-13);
+        EXPECT_NEAR(f.span(kAtom_fx)[0],
+                    -2 * (2 * std::exp(2 * z) - std::exp(z)), 1e-13);
+    }
+}
+
+TEST(PairMieCut, LaunchRejectsOnlyInteractingCoincidentSites) {
+    for (bool direct : {false, true}) {
+        auto f = pt::four_atom_chain();
+        f.span(kAtom_x)[3] = 0;
+        f.span(kAtom_type)[3] = 1;
+        auto pairs = pt::only_14();
+        // Extra unused storage exceeds the cached special-row budget.
+        if (direct)
+            pairs.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1);
+        cpu::Context ctx;
+        ctx.md.pair_list = &pairs;
+        for (double depth : {0., 1.}) {
+            for (double weight : {0., 0.5, 1.}) {
+                PairMieCut pair({{{0, 0}, {1, 1, 12, 6}},
+                                 {{1, 1}, {1, 1, 12, 6}},
+                                 {{0, 1}, {depth, 1, 13.5, 5.25}}},
+                                5, "geometric", false, {0, 0, weight});
+                pair.build({ctx, f});
+                if (depth && weight) {
+                    EXPECT_THROW(pair.launch({ctx, f, 0, 0}),
+                                 std::runtime_error);
+                } else {
+                    pair.launch({ctx, f, 0, 0});
+                    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 0);
+                    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0);
+                }
+            }
+        }
+    }
 }
 
 TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial) {
