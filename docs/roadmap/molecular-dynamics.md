@@ -127,7 +127,7 @@ cluster hardware.
 | KS BOMD (Gaussian) | ✓ | ○ | |
 | GPW BOMD | ✓ | ○ | Γ pinned; multi-k / UKS / smear reachable, not separately pinned |
 | PW BOMD | ✓ | ○ | Foothold |
-| AM1 BOMD | ◐ | ○ | AM1 forces pinned; no external-pinned MD case (self-pinned case removed) |
+| AM1 BOMD | ✓ | ○ | Python AM1 water NVE at two time steps, energies and forces at 42 samples against OpenMOPAC 23.2.5 [evidence](../../regressions/semiempirical/am1) |
 | DFTB / xTB MD | ◐ | ○ | Isolated NVE trajectories for [mio-1-1 SCC-DFTB2](../../regressions/semiempirical/dftb2) vs DFTB+ 26.1 and neutral closed-shell CHNO IPEA-xTB vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) |
 | CPMD (GPW) | ✓ | ○ | eNH; multi-k / UKS |
 | Second-gen CPMD | ✓ | ○ | ASPC + partial SCF; OT variants |

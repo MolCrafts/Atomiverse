@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
+#include "atomiverse/cpu/potentials/internal/harmonic_endpoint_work.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"

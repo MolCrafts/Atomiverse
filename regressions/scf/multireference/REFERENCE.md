@@ -573,6 +573,198 @@ Reduction to tridiagonal form still costs O(D³) with O(D²) storage, but
 only the lowest eigenvector is needed for the independent ‖Hc − Ec‖₂
 and population checks above. No determinant is discarded.
 
+### Public Python CASSCF(2,2) replay
+
+External pins from PySCF 2.15.1, in Hartree, including nuclear repulsion.
+Use the water and H₂ geometries in `tools/pyscf_oracle/pin_scf.py`.
+Run from the repository root with the PySCF interpreter.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for method in casscf casci; do
+    for geom in water h2; do
+        python -B tools/pyscf_oracle/pin_scf.py "$method" --geom "$geom" \
+            --basis sto-3g --cart --charge 0 --spin 0 --ncas 2 --nelecas 2 --conv-tol 1e-12
+    done
+done
+```
+
+| Geometry | Method | e_hf_ha | e_tot_ha | e_corr_ha |
+| --- | --- | ---: | ---: | ---: |
+| water | casscf | -74.96302313846287 | -74.96427677061176 | -0.001253632148888073 |
+| h2 | casscf | -1.1167593073964253 | -1.1372838344885021 | -0.02052452709207686 |
+| water | casci | -74.96302313846287 | -74.96427167302302 | -0.0012485345601476183 |
+| h2 | casci | -1.1167593073964253 | -1.1372838344885028 | -0.020524527092077527 |
+
+PySCF's `mcscf/mc1step.py:kernel` optimizes nonredundant rotations with
+an augmented Hessian. Atomiverse solves the same active CI problem at each
+macroiteration and uses a bounded inverse BFGS step on the orbital
+gradient \(2(F_{pq}-F_{qp})\). The live comparison sets both orbital
+thresholds to 1e-8 Ha. Atomiverse tests the maximum component. PySCF
+tests the norm, energy change (1e-12 Ha), density change (3e-8) and
+small rotations. The standalone pins above use PySCF's default gradient
+threshold of 1e-6 for that energy tolerance.
+
+Use 1e-8 Ha absolute for RHF, total and correlation energies, 1e-12 Ha
+for native energy accounting and 1e-8 eV for the correlated Frame total.
+Fixed-orbital water CASCI misses the total-energy gate by over 5e-6 Ha.
+For H₂, the full-space CASCI and CASSCF totals must agree within 1e-10 Ha.
+With both packages available, run this from the repository root.
+
+```python
+from benchmarks.scf.bench_casscf import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row, = SPEC.rows
+cpu, oracle = row.participants
+for system in row.systems:
+    result = atv_adapter(row, system, cpu, 1)()
+    actual = result["observables"]
+    settings = result["metadata"]["resolved_settings"]
+    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+    print(system.id, actual, reference, settings["iterations"], settings["macroiterations"])
+    for check in row.checks:
+        assert abs(actual[check.observable] - reference[check.observable]) <= check.atol
+    total = actual["energy_hartree"]
+    if system.id == "water":
+        assert settings["ncore"] == 4 and settings["macroiterations"] >= 2
+        assert abs(total + 74.96427677061176) <= 1e-8
+        assert total < -74.96427167302302 - 1e-8
+    else:
+        assert settings["ncore"] == 0 and settings["macroiterations"] == 1
+        assert abs(total + 1.1372838344885028) <= 1e-10
+```
+
+The cycle allocates the rectangular projection, orbital rotation buffers,
+determinant strings, dense Hamiltonian and LAPACK workspace before the
+first stage. Each CI solve overwrites the Hamiltonian with eigenvectors
+and takes the first column as the ground state. A single determinant
+needs only its diagonal energy, even when there are no orbital rotations.
+
+#### Partial integral transformation
+
+As in PySCF 2.15.1 `mcscf/mc_ao2mo.py` (`_ERIS`) and
+`mcscf/mc1step.py` (`gen_g_hop`), only two active-pair blocks and
+the inactive Fock matrix are needed. For active orbitals \(u,v\) and
+arbitrary orbitals \(p,q\), these blocks are \((pq|uv)\) and \((pu|qv)\).
+When RHF retains a bare Coulomb cache, setup expands each canonical
+AO pair once with `ExactJK::unpack_coulomb_cache_row`. The symmetry
+\((\mu\nu|rs)=(\nu\mu|rs)\) lets both orders share one row.
+For \(n\) AOs and \(P\) nonzero canonical pairs this takes \(O(n^4)\)
+reads and \(O(Pn^2)\) storage. It retains RHF screening and introduces
+no additional cutoff. Without a cache, setup borrows dense AO rows.
+
+Atomiverse first contracts the last AO index of \((\mu\nu|rs)\)
+with \(C_{sv}\). Contracting the result with \(C_{ru}\) or \(C_{\nu u}\)
+gives the two blocks with two AO indices left for BLAS to rotate.
+The same traversal contracts the core density \(D=C_c C_c^T\) to form
+\(B=C^T[h+2J(D)-K(D)]C\). Exactly zero AO pair rows can be omitted
+for every rotation. The frozen-core shift is
+\(V_{\rm nuc}+\sum_i[(C^ThC)_{ii}+B_{ii}]\).
+The active submatrices of \(B\) and the first block supply the CI
+Hamiltonian. Both blocks enter the orbital step below.
+
+For \(n\) AOs and \(a\) active orbitals, this costs at most
+\(O(n^4a+n^3a^2)\) per rotation with \(O(n^2a^2)\) workspace beyond
+the input AO tensor. A unit test compares all three blocks with the
+full four-index transform to 1e-12 Ha.
+
+#### Orbital gradient contraction
+
+For core indices \(i,j\), active indices \(u,v,x,y\) and arbitrary
+\(p\), let \(B_{pu}=h_{pu}+\sum_i[2(pu|ii)-(pi|ui)]\).
+In the spin-summed convention of `src/cpu/scf/casscf.cpp`, substituting
+the doubly occupied core into the full density contraction gives
+
+\[
+F_{pi}=2B_{pi}+\sum_{uv}\gamma_{uv}[2(pi|uv)-(pu|iv)],\qquad
+F_{pv}=\sum_u B_{pu}\gamma_{uv}+\sum_{uxy}(pu|xy)\Gamma_{uvxy}.
+\]
+
+External columns vanish. The implementation packs the two terms of the
+active columns into a single dot product per element and uses BLAS for
+the rectangular blocks. Within each orbital group only diagonal entries
+enter the initial preconditioner. For \(n\) orbitals, \(c\) core and \(a\)
+active, the contraction costs at most
+\(O(n(c^2+ca^2+a^4))\) operations and \(O(n^2+na^3)\) scratch,
+excluding the existing MO integrals. This avoids the full four-index
+density and five-index loop. The unit check builds full determinant
+densities independently and compares every required entry within 1e-12 Ha.
+
+For a larger orbital optimization, use the same water geometry and add
+32 helium atoms at \((\pm(3.2+3i),0,0)\) Å for \(i=0,\ldots,15\).
+Keep the same CAS(2,2) row parameters with a 150-macroiteration cap in
+both programs. Compare all three energies at the same absolute tolerances.
+
+#### Symmetry-stationary core–active rotation
+
+The RHF seed can have a vanishing first derivative along a downhill
+direction. At fixed CI coefficients differentiate the contraction above
+with \(C_i'=C_q, C_q'=-C_i\) for each core–active pair. The initial
+diagonal curvature is \(2(F'_{qi}-F'_{iq})\), the same observable as
+the orbital diagonal in PySCF's `mcscf/mc1step.py:gen_g_hop`.
+This costs \(O(ca(c+a^2))\). When the most negative diagonal has
+magnitude greater than the largest gradient component, start with
+0.5 rad along that direction, choosing the sign for descent.
+Otherwise use the preconditioned gradient.
+
+For \(m\) independent rotations, update the inverse Hessian with the
+accepted generator \(s\) and derivative difference \(y\) in MO pair
+coordinates. The inverse BFGS formula
+\(B'=(I-\rho s y^T)B(I-\rho y s^T)+\rho ss^T\), with
+\(\rho=1/(s^Ty)\), costs \(O(m^2)\) time and storage. Skip nonpositive
+or numerically unresolved curvature. Scale the direction to at most
+0.5 rad per component and halve uphill steps from the last accepted
+orbitals. The original orbital gradient still determines convergence.
+
+The 13-atom STO-3G CAS(6,6) calculation is sensitive to the orbital
+step size. The original PySCF 2.15.1 run took 30 macroiterations. With
+NumPy 2.5.5, SciPy 1.18.1 and OpenBLAS 0.3.34 (Cooperlake), the default
+step limit of 0.02 exhausted the 200 macroiterations. Reducing the limit
+to 0.005 in PySCF's one-step solver reproduced the same energies in
+32 macroiterations. The convergence thresholds above are unchanged.
+
+Run this block from the repository root in a fresh Python process with
+one OpenMP and BLAS thread. PySCF reads the step limit when it imports
+`mcscf.mc1step`. Check all three energies against the original pins as
+well as against each other, since convergence alone can select a different
+stationary point.
+
+```python
+import pyscf
+
+pyscf.__config__.mcscf_mc1step_CASSCF_max_stepsize = 0.005
+
+from benchmarks.scf.bench_casscf import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0].model_copy(deep=True)
+row.model.update(ncas=6, nelecas=6, max_macro=200)
+system = row.systems[1]
+system.atomic_numbers.extend([1, 1] + [2] * 8)
+system.positions_angstrom.extend([[0, -0.37, 4], [0, 0.37, 4]])
+system.positions_angstrom.extend(
+    [[sign * (3.2 + 3 * i), 0, 0] for i in range(4) for sign in (-1, 1)]
+)
+cpu, oracle = row.participants
+actual = atv_adapter(row, system, cpu, 1)()["observables"]
+result = pyscf_adapter(row, system, oracle, 1)()
+reference = result["observables"]
+print(pyscf.__version__, result["metadata"]["resolved_settings"]["macroiterations"])
+print(actual, reference)
+pins = {
+    "hf_energy_hartree": -98.5418927329103,
+    "energy_hartree": -98.5841911073249,
+    "correlation_energy_hartree": -0.04229837441459949,
+}
+for check in row.checks:
+    key = check.observable
+    assert abs(actual[key] - reference[key]) <= check.atol
+    assert abs(reference[key] - pins[key]) <= check.atol
+    assert abs(actual[key] - pins[key]) <= check.atol
+```
+
+
 ## SC-NEVPT2 through Python with and without external orbitals
 
 External oracle PySCF 2.15.1, neutral singlets, Cartesian STO-3G, CAS(2,2).

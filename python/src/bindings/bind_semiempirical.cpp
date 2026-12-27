@@ -39,6 +39,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
@@ -296,6 +299,8 @@ void bind_semiempirical(nb::module_& m) {
             // (energy [eV] + charges [e]) come back through the Frame;
             // NOTE the borrowed method's last_result() is NOT populated on
             // this path — the solve ran inside the per-rank materializers.
+            if (method.sqm)
+                throw std::runtime_error("AM1 SQM requires a local run");
             cpu::task::AM1Params p{};
             p.charge = method.charge;
             p.multiplicity = method.multiplicity;
@@ -698,4 +703,49 @@ void bind_semiempirical(nb::module_& m) {
              "DFTB+ prints.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
+
+#ifdef ATV_HAS_POTENTIALS
+    using cpu::QmmmOniom;
+    nb::class_<QmmmOniom, cpu::Component> oniom(
+        m, "QmmmOniom",
+        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+        "cutoff in run units. The optional truncated Coulomb terms require "
+        "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    oniom
+        .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(),
+             nb::arg("coeffs"), nb::arg("cutoff"),
+             nb::arg("with_coulomb") = false)
+        .def_prop_ro("device", [](const QmmmOniom&) { return "cpu"; })
+        .def_prop_ro("with_coulomb", &QmmmOniom::with_coulomb)
+        .def_prop_rw(
+            "link_scale", [](QmmmOniom& self) { return self.link_scale(); },
+            [](QmmmOniom& self, double g) { self.link_scale() = g; },
+            "Fraction along each cut from QM to MM (0 < g < 1).")
+        .def_prop_rw(
+            "reset_history_each_launch",
+            [](QmmmOniom& self) { return self.reset_history_each_launch(); },
+            [](QmmmOniom& self, bool reset) {
+                self.reset_history_each_launch() = reset;
+            },
+            "Reset electronic history before each normal evaluation.")
+        .def("last_high_energy", &QmmmOniom::last_high_energy,
+             "Vacuum model energy in run units.")
+        .def("last_low_real_energy", &QmmmOniom::last_low_real_energy,
+             "Full classical energy in run units.")
+        .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
+             "Classical energy subtracted in run units.")
+        .def("last_n_links", &QmmmOniom::last_n_links,
+             "Number of high-level link hydrogens.");
+    auto bind_engine = [&]<typename E>() {
+        oniom.def("set_engine", &QmmmOniom::set_engine_ref<E>,
+                  nb::arg("engine"), nb::rv_policy::reference_internal,
+                  nb::keep_alive<1, 2>(),
+                  "Borrow a vacuum engine for the lifetime of this evaluator.");
+    };
+    bind_engine.operator()<AM1>();
+    bind_engine.operator()<cpu::semiempirical::RM1>();
+    bind_engine.operator()<cpu::semiempirical::MNDO>();
+    bind_engine.operator()<cpu::semiempirical::PM3>();
+    bind_engine.operator()<DFTB2>();
+#endif
 }

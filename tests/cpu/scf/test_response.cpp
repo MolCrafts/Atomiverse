@@ -1,5 +1,5 @@
 /// @file tests/cpu/scf/test_response.cpp
-/// @brief Unit tests of cpu/scf/response.h: `Stability` refuses to analyse a
+/// @brief Unit tests of cpu/scf/response.h: response methods refuse to analyse a
 ///        reference method that has not run.
 
 #ifdef ATV_HAS_HF
@@ -14,6 +14,12 @@
 #include "atomiverse/cpu/scf/solvent.h"
 
 using namespace ATV;
+
+TEST(Polarizability, RunRejectsReferenceThatHasNotRun) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(),
+                 std::runtime_error);
+}
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};

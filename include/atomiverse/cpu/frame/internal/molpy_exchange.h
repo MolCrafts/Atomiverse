@@ -36,4 +36,11 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   bool qm_mask = false, const AtomViews& views = {},
                   std::array<bool, 3> reflecting = {});
 
+/// Refresh geometry after the caller has verified identical atom identities
+/// and bonded tables. Only coordinates and box are consumed by endpoint work.
+/// A supplied staging span receives the three coordinate columns instead of
+/// the frame so a device consumer can import directly into pinned memory.
+void refresh_geometry(const molrs::FrameRef& src, Frame& frame,
+                      std::span<StorageReal> staging = {});
+
 } // namespace ATV::cpu::internal

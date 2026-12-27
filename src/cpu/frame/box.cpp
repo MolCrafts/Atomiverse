@@ -2,14 +2,16 @@
 /// @brief Cell mutation, triclinic geometry and exact minimum images.
 #include "atomiverse/cpu/frame/box.h"
 
+#include "atomiverse/cpu/frame/internal/minimum_image.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace ATV::cpu {
+using internal::MicMatrix;
 namespace {
-using MicMatrix = std::array<long double, 9>;
 
 // Reorthogonalized modified Gram-Schmidt, only on cold 3x3 geometry changes.
 void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r) {
@@ -36,7 +38,9 @@ void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r) {
     }
 }
 
-void mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
+} // namespace
+
+void internal::mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
     MicMatrix basis;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
@@ -68,7 +72,6 @@ void mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
         }
     }
 }
-} // namespace
 
 Box& Box::operator=(const Box& other) noexcept {
     if (this == &other)
@@ -136,7 +139,7 @@ void Box::set_cell(const Mat3& cell) {
         if (volume() > 0 && periodic_ != std::array<bool, 3>{true, true, true})
             throw std::invalid_argument(
                 "Box: open axes require an orthorhombic cell");
-        mic_reduce(cell, mic_q, mic_r);
+        internal::mic_reduce(cell, mic_q, mic_r);
     }
     if (zero || volume() == 0)
         periodic_.fill(!zero);
