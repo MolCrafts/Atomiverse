@@ -641,7 +641,10 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         V.push_back(std::move(v));
     }
 
+    std::vector<std::vector<double>> W; // M V
     auto orthonormalize_last = [&]() {
+        // On restart, apply the same basis change to the cached images.
+        const bool has_image = W.size() == V.size();
         auto& v = V.back();
         for (std::size_t j = 0; j + 1 < V.size(); ++j) {
             double dot = 0.0;
@@ -651,6 +654,9 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             for (int i = 0; i < dim; ++i)
                 v[static_cast<std::size_t>(i)] -=
                     dot * V[j][static_cast<std::size_t>(i)];
+            if (has_image)
+                for (int i = 0; i < dim; ++i)
+                    W.back()[i] -= dot * W[j][i];
         }
         double nrm = 0.0;
         for (double x : v)
@@ -660,10 +666,12 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             return false;
         for (double& x : v)
             x /= nrm;
+        if (has_image)
+            for (double& x : W.back())
+                x /= nrm;
         return true;
     };
 
-    std::vector<std::vector<double>> W; // M V
     std::vector<double> roots(static_cast<std::size_t>(nroots), 0.0);
 
     for (int cycle = 0; cycle < max_cycle; ++cycle) {
@@ -726,7 +734,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             throw std::runtime_error(
                 std::string(api) + ": Davidson found too few real Ritz values");
 
-        bool all_conv = true;
+        const bool restart = m + nroots > max_space;
+        std::vector<std::vector<double>> ritz, images;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
             const int k = idx[static_cast<std::size_t>(r)];
@@ -761,8 +770,12 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                       * res[static_cast<std::size_t>(p)];
             }
             rn = std::sqrt(rn);
-            if (rn > tol)
-                all_conv = false;
+            if (restart) {
+                ritz.push_back(std::move(x));
+                images.push_back(std::move(Mx));
+            }
+            if (rn <= tol)
+                continue;
             // preconditioned residual
             for (int p = 0; p < dim; ++p) {
                 double den = diag[static_cast<std::size_t>(p)] - theta;
@@ -772,49 +785,25 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             }
             residuals.push_back(std::move(res));
         }
-        if (all_conv)
+        if (residuals.empty())
             return roots;
 
-        // Collapse if space full
-        if (static_cast<int>(V.size()) + nroots > max_space) {
-            std::vector<std::vector<double>> Vnew;
-            std::vector<std::vector<double>> Wnew;
+        // Right eigenvectors of a nonsymmetric projection need not be
+        // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.
+        if (restart) {
+            V.clear();
+            W.clear();
             for (int r = 0; r < nroots; ++r) {
-                const int k = idx[static_cast<std::size_t>(r)];
-                std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
-                std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
-                for (int j = 0; j < m; ++j) {
-                    const double c = vr[static_cast<std::size_t>(j + k * m)];
-                    for (int p = 0; p < dim; ++p) {
-                        x[static_cast<std::size_t>(p)] +=
-                            c
-                            * V[static_cast<std::size_t>(j)]
-                               [static_cast<std::size_t>(p)];
-                        Mx[static_cast<std::size_t>(p)] +=
-                            c
-                            * W[static_cast<std::size_t>(j)]
-                               [static_cast<std::size_t>(p)];
-                    }
-                }
-                // normalize x
-                double nrm = 0.0;
-                for (double v : x)
-                    nrm += v * v;
-                nrm = std::sqrt(nrm);
-                for (double& v : x)
-                    v /= nrm;
-                for (double& v : Mx)
-                    v /= nrm;
-                Vnew.push_back(std::move(x));
-                Wnew.push_back(std::move(Mx));
+                V.push_back(std::move(ritz[r]));
+                W.push_back(std::move(images[r]));
+                if (!orthonormalize_last())
+                    throw std::runtime_error(std::string(api)
+                                             + ": dependent Ritz vectors");
             }
-            V.swap(Vnew);
-            W.swap(Wnew);
         }
 
-        // Append preconditioned residuals
-        for (int r = 0; r < nroots; ++r) {
-            V.push_back(residuals[static_cast<std::size_t>(r)]);
+        for (auto& residual : residuals) {
+            V.push_back(std::move(residual));
             if (!orthonormalize_last())
                 V.pop_back();
         }
