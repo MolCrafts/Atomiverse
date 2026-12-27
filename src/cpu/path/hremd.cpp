@@ -83,6 +83,11 @@ void HRemd::ensure_built_(cpu::Frame& frame) {
         md->set_thermostat(cpu::md::FixCSVR{
             temperature, thermostat_tau, dt,
             static_cast<std::uint32_t>((seed * 2654435761u) ^ (i + 1u))});
+        // Slot zero is exported even when it skips or rejects the final swap.
+        // Measure its velocities after CSVR (+100), as in Remd.
+        if (i == 0)
+            md->on(ATV::md::Phase::end_of_step)
+                .add(cpu::md::KineticEnergy{}, 101);
         builder_(*md, lambdas[static_cast<std::size_t>(i)], builder_user_);
         // A replica run is one exchange interval: its end-of-run summary would print
         // once per replica per exchange interval. (The summary's reduction is over the
@@ -170,7 +175,7 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges) {
             // MD setup refreshes the force, virial, energy components and
             // post-CSVR kinetic tensor without advancing either bath.
             [&](int slot, Frame& f) { programs_[slot]->run(f, 0); }, attempts_,
-            accepts_, r + 1 == n_exchanges);
+            accepts_);
     }
     auto ordered = internal::ordered_output(*band_, frame);
     if (ordered.empty())

@@ -33,11 +33,7 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance) {
     for (double draw : {0.5, 0.001}) {
         exchange::hremd_exchange_round(
             band, 1., true, energy, nullptr, [draw] { return draw; }, refresh,
-            attempts, accepts, true);
-        if (draw == 0.5) {
-            EXPECT_DOUBLE_EQ(a.meta.get(kKinetic), 12.5);
-            EXPECT_DOUBLE_EQ(a.meta.get(kConserved), 2. + 12.5 + 3.);
-        }
+            attempts, accepts);
         EXPECT_NEAR(a.meta.get(kEnergy), energy(a, 1, nullptr), 1e-12);
         EXPECT_NEAR(b.meta.get(kEnergy), energy(b, 4, nullptr), 1e-12);
         EXPECT_DOUBLE_EQ(a.span(kAtom_x)[0], draw == 0.5 ? 2 : 1);
