@@ -55,6 +55,7 @@ __global__ void contract(IpeaShells map, int shells, const double* q,
     }
 }
 
+#ifndef ATV_GPU_HIP
 __global__ void prepare_inverse(int n, double* factor, double* x,
                                 const int* info, int* error) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -69,6 +70,7 @@ __global__ void prepare_inverse(int n, double* factor, double* x,
             atomicCAS(error, 0, -2);
     }
 }
+#endif
 
 __global__ void add_potential(int n, const int* shell, const double* v,
                               const double* overlap, const double* h0,
@@ -97,6 +99,7 @@ Gfn1Scc::Gfn1Scc(int atoms, int orbitals, IpeaShells ipea)
     shells_ = ipea.count ? ipea.count : 2 * atoms;
 }
 
+#ifndef ATV_GPU_HIP
 void Gfn1Scc::orthogonalize(cusolverDnHandle_t solver, cublasHandle_t blas,
                             const double* overlap, double* factor,
                             double** batch, double* x, int* info, int* error,
@@ -116,6 +119,7 @@ void Gfn1Scc::orthogonalize(cusolverDnHandle_t solver, cublasHandle_t blas,
         != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("SCC: overlap triangular solve failed");
 }
+#endif
 
 void Gfn1Scc::hamiltonian(const double* q, const double* gamma,
                           const double* gamma3, const int* ao_shell,

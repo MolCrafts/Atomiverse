@@ -12,12 +12,14 @@ class Gfn1Scc {
   public:
     Gfn1Scc(int atoms, int orbitals, IpeaShells ipea = {});
 
+#ifndef ATV_GPU_HIP
     // Form X = L^(-T) for S = L L^T without overwriting S. Both handles
     // use stream. batch is a device array containing the factor pointer.
     void orthogonalize(cusolverDnHandle_t solver, cublasHandle_t blas,
                        const double* overlap, double* factor, double** batch,
                        double* x, int* info, int* error,
                        cudaStream_t stream) const;
+#endif
 
     // Build V [Eh] and H [Eh] from the mixed input q [e]. ao_shell
     // maps each AO to its zero-based shell. Preserve V for the gradient.

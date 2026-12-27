@@ -39,6 +39,7 @@ TEST_F(Gfn1Scc, ConstructorRejectsInconsistentShellCounts) {
     EXPECT_THROW(Scc(1, 6), std::invalid_argument);
 }
 
+#ifndef ATV_GPU_HIP
 TEST_F(Gfn1Scc, OrthogonalizeProducesMetricIdentityAndRetainsFailure) {
     cusolverDnHandle_t solver;
     cublasHandle_t blas;
@@ -69,6 +70,7 @@ TEST_F(Gfn1Scc, OrthogonalizeProducesMetricIdentityAndRetainsFailure) {
     cublasDestroy(blas);
     cusolverDnDestroy(solver);
 }
+#endif
 
 TEST_F(Gfn1Scc, HamiltonianAppliesAtomicCubicShiftToBothShells) {
     Scc(1, 4).hamiltonian(d->q, d->gamma, &d->gamma3, d->shell, d->s, d->h0,

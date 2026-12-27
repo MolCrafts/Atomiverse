@@ -65,6 +65,15 @@ The dispersion and repulsion terms cancel from vertical energy differences.
 For each geometry factor \(S=LL^T\) once. Diagonalizing
 \(L^{-1}HL^{-T}\) yields \(U\), so \(C=L^{-T}U\) solves the generalized
 problem. Only occupied columns enter \(P=CnC^T\) and \(W=Cn\epsilon C^T\).
+The CUDA SCC loop initializes \(X=L^{-T}\) by triangular solve against
+the identity, following the factored overlap convention in xtb 6.8.0
+(`src/mctc/lapack/eigensolve.F90`, `mctc_lapack_dsygvd_fact_subspace`).
+It then diagonalizes \(X^T H X\) by device Jacobi rotations and uses
+\(C=XU\). For the next iteration it sets \(X=C(3I-C^T S C)/2\).
+This Newton correction squares the order of the orthogonality error
+while retaining a nearly diagonal Hamiltonian as the charges converge.
+The original overlap stays available for populations and gradients.
+
 The dense solve costs cubic time and quadratic storage in the AO count.
 Pair work is quadratic in the atom count. The shell maximum residual must
 be below `scc_tol` and the energy change below 1e-8 Hartree.
