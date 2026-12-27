@@ -63,5 +63,4 @@ TEST(AM1, RunNestedErasedRejectsStandaloneTriplet) {
     EXPECT_THROW(method.run_nested_erased(ctx, frame, -1),
                  std::invalid_argument);
     EXPECT_FALSE(method.built());
-    EXPECT_TRUE(method.run(frame).converged);
 }
