@@ -58,6 +58,12 @@ def solve(settings, waters, width=None):
     mf = scf.RHF(mol)
     if mode:
         mf.direct_scf_tol = 1e-16
+
+        # Promote both energy traces without changing native J/K buffers.
+        def energy_tot(dm, h1e, vhf):
+            return scf.hf.energy_tot(mf, dm.astype(np.longdouble), h1e, vhf)
+
+        mf.energy_tot = energy_tot
         if mode == "direct":
             mf.max_memory = 0
         else:
@@ -81,8 +87,8 @@ def solve(settings, waters, width=None):
         residual = math.sqrt(2) * state["norm_gorb"]
         history.append(
             {
-                "energy": state["e_tot"],
-                "delta": delta,
+                "energy": float(state["e_tot"]),
+                "delta": float(delta),
                 "density": density,
                 "commutator": residual,
             }
@@ -179,7 +185,7 @@ def solve(settings, waters, width=None):
         "first": history[0],
         "last": history[-2],
         "canonical": history[-1],
-        "energy_ha": mf.e_tot,
+        "energy_ha": float(mf.e_tot),
         "forces_au": forces.tolist(),
     }
 
