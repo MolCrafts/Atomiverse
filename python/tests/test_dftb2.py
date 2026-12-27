@@ -42,3 +42,19 @@ def test_periodic_results(hydrogen):
     stress = method.stress(hydrogen)
     assert len(stress) == 6
     np.testing.assert_array_equal(stress, method.last_stress())
+
+
+def test_gamma_tensor_shear(hydrogen):
+    hydrogen["atoms"]["y"][1] = -0.4
+    hydrogen["atoms"]["z"][1] = 0.2
+    method = av.DFTB2(av.DftbSkSet.mio)
+    stress = method.stress(hydrogen)
+    assert abs(stress[0]) > 1e-6
+    # The isolated bond virial is proportional to (1, -1/2, 1/4) outer itself.
+    np.testing.assert_allclose(
+        stress,
+        stress[0] * np.array([1, 0.25, 0.0625, -0.5, 0.25, -0.125]),
+        atol=1e-12,
+        rtol=0,
+    )
+    np.testing.assert_array_equal(stress, method.last_stress())

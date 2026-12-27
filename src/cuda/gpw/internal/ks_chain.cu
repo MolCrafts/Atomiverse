@@ -10,7 +10,6 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
-#include "energy_sum.cuh"
 
 #if defined(ATV_HAS_PW)
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
@@ -33,7 +32,7 @@ namespace internal {
 
 namespace {
 
-constexpr int kBlock = energy_threads;
+constexpr int kBlock = 256;
 
 void check_cuda(cudaError_t e, const char* what) {
     if (e != cudaSuccess)
@@ -102,7 +101,7 @@ __global__ void assemble_veff_kernel(const double* __restrict__ v_es,
             __syncthreads();
         }
         if (threadIdx.x == 0)
-            e_loc_acc[blockIdx.x] = s[0];
+            atomicAdd(e_loc_acc, s[0]);
     }
 }
 
@@ -548,11 +547,15 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
     const int nr = static_cast<int>(ntot_);
     if (xc == cpu::xc::XCType::PADE) {
         ::ATV::cuda::xc::xc_lda_grid(d_rho_, d_vxc_, d_exc_, nr, stream_);
+        ::ATV::cuda::xc::xc_energy(d_rho_, d_exc_, nr, weight_, d_e_xc_,
+                                   stream_);
     } else if (pbe) {
 #if defined(ATV_HAS_PW)
         spectral_.gradient(d_rho_, d_gx_, d_gy_, d_gz_);
         ::ATV::cuda::xc::xc_pbe_grid(xc, d_veff_, d_gx_, d_gy_, d_gz_, d_vxc_,
                                      d_exc_, nr, stream_);
+        ::ATV::cuda::xc::xc_energy(d_veff_, d_exc_, nr, weight_, d_e_xc_,
+                                   stream_);
         spectral_.divergence(d_gx_, d_gy_, d_gz_, d_div_);
         vxc_sub_div_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_vxc_, d_div_,
                                                              ntot_);
@@ -567,16 +570,15 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
                                     "unsupported cpu::xc::XCType");
     }
 
-    // Poisson has consumed n_tot. Reuse it for the block partials, before
-    // V_eff overwrites the prepared PBE density.
-    energy_products<<<grid_dim, energy_threads, 0, stream_>>>(
-        pbe ? d_veff_ : d_rho_, d_exc_, ntot_, d_n_tot_);
-    finish_energy(d_n_tot_, grid_dim, weight_, d_e_xc_, stream_);
+    // 5. Assemble V_eff; optional ∫ρ V_loc
+    if (d_v_loc != nullptr)
+        check_cuda(cudaMemsetAsync(d_e_loc_, 0, sizeof(double), stream_),
+                   "zero e_loc");
     assemble_veff_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_v_loc, d_rho_, d_veff_,
-        (d_v_loc != nullptr) ? d_n_tot_ : nullptr, ntot_);
+        (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        finish_energy(d_n_tot_, grid_dim, weight_, d_e_loc_, stream_);
+        scale_scalar_kernel<<<1, 1, 0, stream_>>>(d_e_loc_, weight_);
 
     // 6. Optional integrate on this grid
     if (d_acc != nullptr) {
@@ -615,11 +617,7 @@ KsChainEnergies KsChainDevice::run(const DeviceProduct* d_prods, int nprod,
     check_cuda(cudaMemsetAsync(d_rho_, 0, bytes, stream_), "zero rho");
 
     // 1. Collocate products → ρ
-    // n_tot is unused until the density is complete.
-    check_cuda(cudaMemsetAsync(d_n_tot_, 0, bytes, stream_),
-               "zero density residuals");
-    collocate_products(coll_grid_, d_prods, nprod, d_rho_, stream_,
-                       reinterpret_cast<unsigned long long*>(d_n_tot_));
+    collocate_products(coll_grid_, d_prods, nprod, d_rho_, stream_);
 
     // Reuse run_from_rho body from the density we just built (copy is identity
     // source = d_rho_; use internal path via temporary self-copy avoided —

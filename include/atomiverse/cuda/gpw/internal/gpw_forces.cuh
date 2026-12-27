@@ -68,12 +68,10 @@ struct DeviceCbgView {
 /// @param d_owner Device map AO index → atom index, length nb.
 /// @param d_forces Device forces 3*n_atoms [Hartree/Bohr], accumulated.
 /// @param stream  CUDA stream (null ⇒ default).
-/// @param fraction Optional zeroed residual words, one per output lane.
 void accumulate_grid_veff_forces_device(
     const CollocateGridDesc& grid, const DeviceCbgView& cbg,
     const DeviceCbgView& cbgd, const double* d_veff, const double* d_P, int nb,
-    const int* d_owner, double* d_forces, cudaStream_t stream = nullptr,
-    unsigned long long* fraction = nullptr);
+    const int* d_owner, double* d_forces, cudaStream_t stream = nullptr);
 
 /// @brief Ionic core Hellmann–Feynman: F_A += w Σ_g V_es ∂n_c^A/∂R_A.
 ///
@@ -86,13 +84,11 @@ void accumulate_grid_veff_forces_device(
 /// @param periodic Min-image wrap (first-slice always true).
 /// @param d_forces Device forces 3*n_atoms, accumulated.
 /// @param stream  CUDA stream.
-/// @param fraction Optional zeroed residual words, one per output lane.
 void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
                                        const DeviceForceAtom* d_atoms,
                                        int n_atoms, const double* d_v_es,
                                        bool periodic, double* d_forces,
-                                       cudaStream_t stream = nullptr,
-                                       unsigned long long* fraction = nullptr);
+                                       cudaStream_t stream = nullptr);
 
 /// @brief Local GTH short-range PP Hellmann–Feynman on the grid.
 ///
@@ -105,11 +101,11 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
 /// @param periodic Min-image wrap.
 /// @param d_forces Device forces 3*n_atoms, accumulated.
 /// @param stream  CUDA stream.
-/// @param fraction Optional zeroed residual words, one per output lane.
-void accumulate_local_pp_hf_forces_device(
-    const CollocateGridDesc& grid, const DeviceForceAtom* d_atoms, int n_atoms,
-    const double* d_rho, bool periodic, double* d_forces,
-    cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
+void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid,
+                                          const DeviceForceAtom* d_atoms,
+                                          int n_atoms, const double* d_rho,
+                                          bool periodic, double* d_forces,
+                                          cudaStream_t stream = nullptr);
 
 /// One exact-nonzero cold geometry contraction. Matrix index is column-major.
 /// No atom*basis*basis dense tensor is allocated; screened zeros are omitted.

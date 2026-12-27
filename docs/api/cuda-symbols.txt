@@ -3,7 +3,6 @@
 ::: ATV::cuda::ChelpgCharges::fit
 ::: ATV::cuda::ElectrodeChargeObserver
 ::: ATV::cuda::Evaluate
-::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
 ::: ATV::cuda::LowdinOutputs
