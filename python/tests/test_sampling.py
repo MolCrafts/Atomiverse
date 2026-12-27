@@ -319,6 +319,24 @@ def test_bidirectional_work_rejects_missing_raw_bond_type(frame, device):
 
 
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
+def test_bidirectional_work_uses_nearest_cartesian_image(frame, device):
+    frame.box = molpy.Box(molpy.core.Cell.matrix([[10, 3, 0], [3, 10, 0], [0, 0, 10]]))
+    for axis in ("x", "y"):
+        frame["atoms"][axis][:] = [1, 7]
+    a, b = (
+        av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([0, k], [0, 0]))
+        for k in (1, 2)
+    )
+    samples = [(0, frame)]
+    forward, reverse = bidirectional_work(a, b, samples, samples, temperature=300)
+    # (6, 6, 0) - (10, 3, 0) gives a length of 5 despite fractional
+    # coordinates (6/13, 6/13, 0) rounding to zero.
+    for record, sign in ((forward, 1), (reverse, -1)):
+        assert (record.energy_a, record.energy_b) == pytest.approx((25, 50), rel=1e-9)
+        assert record.work == pytest.approx(sign * 41.93496112489714, rel=1e-9)
+
+
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, device):
     endpoint = av.Evaluate(device, units="real").set_evaluator(
         av.BondHarmonic([0, 1], [0, 0])

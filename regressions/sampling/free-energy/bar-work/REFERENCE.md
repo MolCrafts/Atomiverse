@@ -66,3 +66,20 @@ $M=\ln(N_F/N_R)$, for the normalized quadrature use zero.
 Require absolute population error at most 1e-9 and agreement between
 orders within 1e-10. The finite unequal-count sample tests the equation
 without imposing a population result on it.
+
+### Skew-cell image check
+
+For cell columns $(10,3,0),(3,10,0),(0,0,10)$ Å and displacement
+$(6,6,0)$ Å, subtracting either of the first two columns gives the
+minimum squared distance of 25 Å². With zero rest lengths and spring
+constants 1 and 2 kcal/mol/Å², the energies are 25 and 50 kcal/mol.
+At 300 K the signed reduced works are $\pm 41.93496112489714$.
+
+Each CUDA bond thread minimizes $\|Q^T d-Rn\|^2$ using the same reduced
+lattice QR as the CPU. Size reduction and the Lovász condition give
+$R_{ii}^2\le 2R_{i+1,i+1}^2$. Rounding from the last coordinate up gives
+a squared residual at most $7R_{33}^2/4$. At fixed third coordinate the
+first two contribute at most $3R_{22}^2/4$ under rounding. Going two
+integers away from either rounded center costs at least $9R_{ii}^2/4$,
+so three choices per level suffice. Round the remaining first coordinate
+exactly for each of those nine pairs. Work is linear in bond count.

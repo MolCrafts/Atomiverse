@@ -150,8 +150,9 @@ requires `ATV_BUILD_MD=ON` for CUDA. When both endpoints contain only
 `BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
 the bond tables for the iterator and computes both energies together.
 Keep atom order, bond types and connectivity fixed across both sample sets.
-Coordinates and the periodic cell may change between snapshots. Each
-term needs matching K and rest-length tables covering every raw bond type.
+Coordinates and the periodic cell may change between snapshots. Harmonic
+endpoints use the shortest Cartesian bond image even in a skew cell.
+Each term needs matching K and rest-length tables covering every raw bond type.
 At zero distance the energy is K times the squared rest length and the
 force is zero. Other evaluators run on separate copies of the snapshot. Each endpoint must
 compute potential energy. The iterator ignores any energy stored on the

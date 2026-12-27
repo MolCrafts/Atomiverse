@@ -1,16 +1,50 @@
 #include "atomiverse/cuda/potentials/internal/harmonic_endpoint_work.cuh"
 
+#include "atomiverse/cpu/frame/internal/minimum_image.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
+#include <algorithm>
+#include <limits>
 #include <thrust/device_vector.h>
+#include <type_traits>
 
 namespace ATV::cuda::internal {
 namespace {
+struct ReducedCell {
+    double q[9], r[9];
+
+    __device__ double distance_squared(double dx, double dy, double dz) const {
+        // Orthogonal Q preserves lengths. For each z,y pair the nearest x
+        // is exact by rounding in the upper triangular system.
+        const double x = q[0] * dx + q[3] * dy + q[6] * dz;
+        const double y = q[1] * dx + q[4] * dy + q[7] * dz;
+        const double z = q[2] * dx + q[5] * dy + q[8] * dz;
+        // mic_reduce guarantees Rii^2 <= 2 R(i+1,i+1)^2. Nearest-plane
+        // rounding therefore costs at most 7/4 Rzz^2, and at fixed z
+        // at most 3/4 Ryy^2 in x,y. Offsets beyond +/-1 cost >= 9/4.
+        double best = std::numeric_limits<double>::infinity();
+        for (int k = -1; k <= 1; ++k) {
+            const double nz = nearbyint(z / r[8]) + k;
+            const double rz = z - nz * r[8];
+            const double ty = y - nz * r[5];
+            for (int j = -1; j <= 1; ++j) {
+                const double ny = nearbyint(ty / r[4]) + j;
+                const double ry = ty - ny * r[4];
+                const double tx = x - nz * r[2] - ny * r[1];
+                const double rx = tx - nearbyint(tx / r[0]) * r[0];
+                best = fmin(best, rx * rx + ry * ry + rz * rz);
+            }
+        }
+        return best;
+    }
+};
+
+template <class Cell>
 __global__ void endpoint_energies(const int* bonds, int count,
                                   const double* coefficients, int ntypes,
                                   int na, int terms, const StorageReal* xyz,
-                                  int n, Box box, double* result) {
+                                  int n, Cell box, double* result) {
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     ::cuda::std::array<double, 2> energy{};
     if (idx < count) {
@@ -19,8 +53,13 @@ __global__ void endpoint_energies(const int* bonds, int count,
         double dx = xyz[i] - xyz[j];
         double dy = xyz[n + i] - xyz[n + j];
         double dz = xyz[2 * n + i] - xyz[2 * n + j];
-        box.min_image(dx, dy, dz);
-        const double rr = dx * dx + dy * dy + dz * dz;
+        double rr;
+        if constexpr (std::is_same_v<Cell, Box>) {
+            box.min_image(dx, dy, dz);
+            rr = dx * dx + dy * dy + dz * dz;
+        } else {
+            rr = box.distance_squared(dx, dy, dz);
+        }
         double r = -1;
         for (int s = 0; s < terms; ++s) {
             const auto* table = coefficients + 2 * s * ntypes;
@@ -131,11 +170,6 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
     auto& d = *state_;
     auto* xyz = thrust::raw_pointer_cast(d.xyz.data());
     auto* energy = thrust::raw_pointer_cast(d.energy.data());
-    geom_t cell[9];
-    for (int k = 0; k < 9; ++k)
-        cell[k] = frame.box.cell()(k / 3, k % 3);
-    Box box;
-    box.assign_cell(cell);
     if (!coordinates.empty()) {
         if (coordinates.size() != d.xyz.size())
             throw std::invalid_argument("coordinate staging size mismatch");
@@ -150,11 +184,28 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
             xyz += n;
         }
     ATV_CUDA_CHECK(cudaMemsetAsync(energy, 0, 2 * sizeof(double)));
-    endpoint_energies<<<grid_size(d.count), kDefaultBlock>>>(
-        thrust::raw_pointer_cast(d.bonds.data()), d.count,
-        thrust::raw_pointer_cast(d.coefficients.data()), d.ntypes, a.size(),
-        a.size() + b.size(), thrust::raw_pointer_cast(d.xyz.data()), n, box,
-        energy);
+    auto launch = [&](auto box) {
+        endpoint_energies<<<grid_size(d.count), kDefaultBlock>>>(
+            thrust::raw_pointer_cast(d.bonds.data()), d.count,
+            thrust::raw_pointer_cast(d.coefficients.data()), d.ntypes, a.size(),
+            a.size() + b.size(), thrust::raw_pointer_cast(d.xyz.data()), n, box,
+            energy);
+    };
+    if (frame.box.is_orthorhombic()) {
+        geom_t cell[9];
+        for (int k = 0; k < 9; ++k)
+            cell[k] = frame.box.cell()(k / 3, k % 3);
+        Box box;
+        box.assign_cell(cell);
+        launch(box);
+    } else {
+        cpu::internal::MicMatrix q, r;
+        cpu::internal::mic_reduce(frame.box.cell(), q, r);
+        ReducedCell reduced;
+        std::copy(q.begin(), q.end(), reduced.q);
+        std::copy(r.begin(), r.end(), reduced.r);
+        launch(reduced);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
     // A public snapshot is one complete run. Retrieve only its two scalars.
     ATV_CUDA_CHECK(cudaMemcpyAsync(d.host, energy, 2 * sizeof(double),
