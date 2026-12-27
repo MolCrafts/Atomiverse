@@ -1,0 +1,131 @@
+"""Replay isolated water through public MD and compare full-step DFTB+ states."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import atomiverse as av
+import molpy
+import numpy as np
+
+from tools.tb_oracle.pin_dftb2_bomd import DECK, GEO, MIO
+
+HA = 27.211386245988
+BOUNDS = dict(
+    position=3.7e-8,
+    velocity=8.0025e-5,
+    force=1.0025e-5,
+    potential=3e-7 + 5e-11 * HA,
+    kinetic=3e-7 + 5e-11 * HA,
+    total=6e-7 + 5e-11 * HA,
+)
+WATER = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+VELOCITY = np.array([[0.2, -0.1, 0.3], [1.1, 0.4, -0.7], [-0.6, 0.8, 0.5]])
+
+
+class WaterMD:
+    def __init__(self, positions, dt_fs):
+        n = len(positions) // 3
+        self.frame = molpy.Frame()
+        self.frame.meta["units_style"] = "metal"
+        atoms = molpy.Block()
+        for axis, x, v in zip("xyz", positions.T, VELOCITY.T):
+            atoms.insert(axis, x.copy())
+            atoms.insert("v" + axis, np.tile(v, n))
+        atoms.insert("mass", np.tile([15.9994, 1.00794, 1.00794], n))
+        atoms.insert("atomic_number", np.tile(np.array([8, 1, 1], dtype=np.uint32), n))
+        self.frame["atoms"] = atoms
+        self.method = av.DFTB2(av.DftbSkSet.mio).predictor(3)
+        self.method.scc_tol = 1e-10
+        self.method.max_scc = 200
+        self.md = av.MD(units="metal")
+        self.md.set_integrator(av.VelocityVerlet(dt_fs / 1000))
+        self.md.set_evaluator(self.method)
+
+    def state(self):
+        atoms = self.frame["atoms"]
+        e = self.frame.meta["energy"]
+        k = self.frame.meta["kinetic"]
+        result = dict(potential=e, kinetic=k, total=e + k)
+        for name, prefix in [("position", ""), ("velocity", "v"), ("force", "f")]:
+            result[name] = np.column_stack([atoms[prefix + a] for a in "xyz"]).ravel()
+        return result
+
+
+def reference():
+    header, *rows = map(
+        json.loads, Path(__file__).with_name("bomd.jsonl").read_text().splitlines()
+    )
+    if (
+        header["version"] != "DFTB+ 26.1"
+        or header["sha256"] != MIO
+        or header["inputs"]
+        != [hashlib.sha256(p.read_bytes()).hexdigest() for p in (DECK, GEO)]
+    ):
+        raise ValueError("unexpected oracle or inputs")
+    return [r for r in rows if r["run"] == "nominal"]
+
+
+def replay(rows):
+    drifts = []
+    for steps in (8, 16, 32):
+        dt = 0.8 / steps
+        ref = [r for r in rows if r["dt_fs"] == dt]
+        if [r["step"] for r in ref] != list(range(steps + 1)):
+            raise ValueError("missing or unordered step")
+        run = WaterMD(WATER, dt)
+        errors = dict.fromkeys(BOUNDS, 0.0)
+        counts = []
+        for i, row in enumerate(ref):
+            run.md.run(run.frame, int(i > 0))
+            state = run.state()
+            counts.append(run.method.last_scc_iterations())
+            if not (
+                1 <= counts[-1] <= 200
+                and 0 <= run.method.last_scc_residual() <= 1e-10
+                and 1 <= row["iterations"] <= 200
+                and 0 <= row["residual"] <= 1e-10
+            ):
+                raise ValueError(f"SCC failure at {i}")
+            for key, limit in BOUNDS.items():
+                target = np.asarray(row[key]) * (
+                    HA if key in ("potential", "kinetic", "total") else 1
+                )
+                delta = np.max(np.abs(state[key] - target))
+                if np.shape(state[key]) != target.shape or not delta <= limit:
+                    raise ValueError((dt, i, key, state[key], target, delta))
+                errors[key] = max(errors[key], float(delta))
+            if i == 0:
+                start = state["total"]
+        drift = state["total"] - start
+        np.testing.assert_allclose(
+            drift, (ref[-1]["total"] - ref[0]["total"]) * HA, atol=5e-9, rtol=0
+        )
+        drifts.append(drift)
+        print(
+            json.dumps(
+                dict(
+                    oracle="DFTB+ 26.1",
+                    dt_fs=dt,
+                    iterations=counts,
+                    max_error=errors,
+                    drift=drift,
+                )
+            )
+        )
+        if steps == 8:
+            for chunks in [(8,), (3, 5)]:
+                other = WaterMD(WATER, dt)
+                for chunk in chunks:
+                    other.md.run(other.frame, chunk)
+                for key, value in other.state().items():
+                    np.testing.assert_allclose(
+                        value, state[key], atol=1e-10, rtol=0, equal_nan=False
+                    )
+    for ratio in np.abs(np.array(drifts[:-1]) / drifts[1:]):
+        if not 3.5 <= ratio <= 4.5:
+            raise ValueError(f"drift refinement ratio {ratio}")
+
+
+if __name__ == "__main__":
+    replay(reference())
