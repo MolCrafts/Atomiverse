@@ -68,18 +68,19 @@ nonzero analytic-force tasks have separate rows. Inputs live in
 | RHF | H2/water; STO-3G, Cartesian 6-31G*, spherical def2-SVP; 16-water STO-3G chain | CPU automatic exact J/K; optional CUDA energy, STO-3G forces |
 | UHF | H2+ doublet and O2 triplet; distinct Hcore/MINAO starts; STO-3G and def2-SVP | CPU automatic exact J/K; optional CUDA STO-3G MINAO energy/forces |
 | ROHF | H2+ and O2 triplet, STO-3G and def2-SVP energy/forces | CPU automatic exact J/K; CUDA not implemented |
-| GHF | H2 collapse in STO-3G/def2-SVP; noncollinear H3/STO-3G energy and spin-mixing gate | Required native CPU automatic exact J/K; CUDA is an explicit gap |
+| GHF | H2 collapse in STO-3G/def2-SVP; STO-3G forces on stretched H2 and noncollinear H3, with H3 energy and spin-mixing checks | Required native CPU automatic exact J/K; CUDA is an explicit gap |
 
 GHF uses the same J/K engine for nonsymmetric spin-off-diagonal exchange.
 H3 uses the declared localized 120-degree Neel seed, constructed during each
 solve, and requires a noncollinear converged density as well as agreement with
 live PySCF.
 
-PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefore
-does not invent a GHF force oracle from archived values or a custom derivative.
-That force capability remains an explicit catalog migration gap. Other HF
-capabilities, including periodic/spinor methods, response and integral/solver
-infrastructure, also remain explicit gaps in [`../roadmap.toml`](../roadmap.toml).
+PySCF 2.15.1 supplies the native analytic gradient through
+`GHF.nuc_grad_method().kernel()`. The force rows compare its negative with
+`GHF.forces(frame)` in Ha/Bohr and check the energy from the same solve.
+Run `python -m tools.pyscf_oracle.pin_ghf` to print the independent values.
+Other HF capabilities, including periodic/spinor methods, response and integral/solver
+infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 
 The O2/def2-SVP CPU rows are deliberately retained. Their open-shell
@@ -257,3 +258,41 @@ threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
 sum of strengths and the dipole product MᵀM. These quantities are unchanged
 by signs or orthogonal mixing within the group. The archived replay also
 checks the individual aligned vectors.
+
+## Clean molecular HF campaign
+
+Use a clean Git checkout and a configured Release build with
+`ATV_BUILD_HF=ON`, `ATV_BUILD_PYTHON=ON` and `ATV_BUILD_CUDA=OFF`.
+Use the dependencies above and PySCF 2.15.1. From the checkout root, set
+`B` to the absolute CMake build directory. Keep the receipt and results
+outside the checkout. For example, in Bash:
+
+```bash
+E=$(mktemp -d)
+python -m benchmarks attest-build --build-dir "$B" --jobs 8 --out "$E/receipt.json"
+cp -R python "$E/python"
+cp "$B"/_atomiverse*.so "$E/python/src/atomiverse/"
+PYTHONPATH="$E/python/src:${PYTHONPATH:-}" python -m benchmarks.scf.hf_clean \
+  --build-receipt "$E/receipt.json" --out "$E/results"
+```
+
+The campaign validates the four molecular HF catalogue entries, their
+roadmap chapters and the full set of CPU rows. Catalogue gaps in other
+domains do not affect this scoped run. It checks the native commit, clean flag and binary digest, then
+requires live PySCF comparisons for all 23 energy and force workloads across
+17 RHF and UHF rows. Acceptance-only zinc cases join the performance run
+without changing the catalogue. Spin-square and other guess extensions
+are separate. Each participant runs one cold sample and five warm samples
+on eight threads, with one untimed call per warm worker. Each call constructs
+fresh state. The report in `$E/results` uses median warm times.
+See the [reference](../../regressions/scf/hf-clean/REFERENCE.md) for inputs,
+convergence limits and tolerances.
+
+To publish the four CPU qualifications, regenerate the molecular HF block
+and check it against the same bundle. The GH200 evidence and other HF
+entries sit outside the generated block.
+
+```bash
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
+```
