@@ -811,7 +811,25 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     }
     const RHF& src = *mf_;
 
+    if (src.x2c || !src.ghost_atoms.empty() || !src.ecp.empty()
+        || src.ri != RI::None || src.coulomb != Coulomb::Direct
+        || src.mom != MomStyle::Off || !src.point_charges.empty() || src.d4
+        || src.external_field != std::array<double, 3>{} || src.is_cpmd()
+        || src.is_xl_bomd())
+        throw std::invalid_argument(
+            "TDA::forces requires canonical all-electron vacuum RHF");
+
     auto converge = [&src](RHF& probe, const Frame& geometry) {
+        probe.set_threads(src.requested_threads_);
+        probe.max_memory_mb = src.max_memory_mb;
+        probe.level_shift = src.level_shift;
+        probe.lindep_threshold = src.lindep_threshold;
+        probe.mixer = src.mixer;
+        probe.mixer_switch_tol = src.mixer_switch_tol;
+        probe.soscf = src.soscf;
+        probe.soscf_start = src.soscf_start;
+        probe.soscf_max_micro = src.soscf_max_micro;
+        probe.soscf_trust = src.soscf_trust;
         probe.conv_tol_grad = src.conv_tol_grad;
         probe.init_guess = src.init_guess;
         probe.damping_factor = src.damping_factor;
@@ -819,6 +837,9 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
         probe.diis_start_iter = src.diis_start_iter;
         probe.use_diis = src.use_diis;
         probe.run(geometry);
+        if (probe.integral_view_().has_ecp)
+            throw std::invalid_argument(
+                "TDA::forces requires an all-electron basis");
         if (!probe.converged())
             throw std::runtime_error("TDA::forces: SCF did not converge");
     };

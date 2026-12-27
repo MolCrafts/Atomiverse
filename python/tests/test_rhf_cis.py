@@ -84,7 +84,11 @@ def test_forces_total_sign_units_and_ownership(cis):
 
 
 def test_forces_nonfirst_root_retains_reference():
-    td = av.TDA(av.RHF("6-31G", tol=1e-12))
+    rhf = av.RHF("6-31G", tol=1e-12)
+    # Resolve orbital changes across the 1e-4 Angstrom displacements.
+    rhf.conv_tol_grad = 1e-10
+    td = av.TDA(rhf)
+    del rhf
     gc.collect()
     first = td.forces(h2_frame())
     second = td.forces(h2_frame(), state=1)
