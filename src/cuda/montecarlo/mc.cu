@@ -9,6 +9,8 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/montecarlo/internal/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/lj_kernel.cuh"
+#include "atomiverse/cuda/potentials/pair_kernel.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
 template class ATV::Driver<ATV::sampling::Phase, ATV::cuda::device_tag>;
@@ -36,6 +38,7 @@ __device__ double uniform(Transaction* tx) {
 
 __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n,
                         double delta) {
+    tx->candidate = 0;
     auto& t = tx->move;
     if (tx->replay) {
         t = *tx->replay++;
@@ -68,15 +71,76 @@ __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n,
         store_position(p[k], c[k], i, r[k]);
 }
 
+// A trial can cross the skin. Visit every live cluster slot once so both
+// neighborhoods are covered even if the proposal triggered a rebuild.
+__global__ void translation_delta(Transaction* tx, Frame::Atoms a, Box box_arg,
+                                  const int* rows, const pos_t* x,
+                                  const pos_t* y, const pos_t* z, int slots,
+                                  tile::LJ term, ForceFault* fault) {
+    const int i = tx->move.row;
+    const int slot = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = slot < slots ? rows[slot] : -1;
+    double delta = 0;
+    if (i >= 0 && j >= 0 && j != i) {
+        const auto box = box_arg.current().as<force_t>();
+        auto energy = [&](force_t dx, force_t dy, force_t dz) -> double {
+            box.min_image(dx, dy, dz);
+            const force_t r2 = dx * dx + dy * dy + dz * dz;
+            if (!(r2 > 0 && r2 < force_t(term.kernel.cutoff())))
+                return 0;
+            const auto pair = term.pair(r2, {}, {});
+            // A rejected proposal must not hide a force conversion fault.
+            fixed_t word;
+            if (!encode_force(pair.fpair * dx, word)
+                || !encode_force(pair.fpair * dy, word)
+                || !encode_force(pair.fpair * dz, word))
+                raise_force_fault(fault, ForceFault::kConversion, i);
+            return pair.energy;
+        };
+        delta = energy(x[slot] - a.x[i], y[slot] - a.y[i], z[slot] - a.z[i])
+                - energy(x[slot] - tx->position[0], y[slot] - tx->position[1],
+                         z[slot] - tx->position[2]);
+    }
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ Reduce::TempStorage tmp;
+    const double sum = Reduce(tmp).Sum(delta);
+    if (threadIdx.x == 0 && sum != 0)
+        atomicAdd(&tx->candidate, sum);
+}
+
+__device__ void rollback(Transaction* tx, Frame::Atoms a) {
+    const int row = tx->move.row;
+    if (row < 0)
+        return;
+    pos_t* p[]{a.x, a.y, a.z};
+    pos_t* c[]{a.x_corr, a.y_corr, a.z_corr};
+    for (int k = 0; k < 3; ++k) {
+        p[k][row] = tx->position[k];
+        if constexpr (kPositionCorrection)
+            c[k][row] = tx->correction[k];
+        a.image[3 * row + k] = tx->image[k];
+    }
+}
+
 __global__ void metropolis(Transaction* tx, const SystemScalars* trial,
-                           double kt) {
-    tx->candidate = trial->energy;
-    const double de = trial->energy - tx->accepted.energy;
+                           double kt, Frame::Atoms a) {
+    // Only the last candidate is published. Intermediate translations
+    // without readers need just the energy difference and geometry.
+    if (trial)
+        tx->candidate = trial->energy;
+    const double de =
+        trial ? trial->energy - tx->accepted.energy : tx->candidate;
     tx->commit =
         tx->move.row >= 0
         && (de <= 0
             || (tx->replay ? tx->move.uniform : uniform(tx)) < exp(-de / kt));
     tx->accepts += tx->commit;
+    if (!trial && !tx->commit) {
+        rollback(tx, a);
+        // The geometry is now accepted. The next full score must save
+        // this state even when the last local proposal was rejected.
+        tx->commit = true;
+    }
 }
 
 } // namespace
@@ -104,17 +168,7 @@ __global__ void internal::resolve(Transaction* tx, Frame::Atoms a,
         return;
     }
     *scalars = tx->accepted;
-    const int row = tx->move.row;
-    if (row < 0)
-        return;
-    pos_t* p[]{a.x, a.y, a.z};
-    pos_t* c[]{a.x_corr, a.y_corr, a.z_corr};
-    for (int k = 0; k < 3; ++k) {
-        p[k][row] = tx->position[k];
-        if constexpr (kPositionCorrection)
-            c[k][row] = tx->correction[k];
-        a.image[3 * row + k] = tx->image[k];
-    }
+    rollback(tx, a);
 }
 
 TranslateMove::TranslateMove(double delta) : delta_(delta) {
@@ -251,16 +305,47 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
         backend_->execute_phases(attempts_, energy, end);
         snapshot();
         NeighborList* list = nullptr;
+        const PairLJCut* pair = nullptr;
         for (const auto& op : plan().slots[energy].ops)
             if (auto* provider = dynamic_cast<NeighborList*>(op.component))
                 list = provider;
+            else if (auto* lj = dynamic_cast<PairLJCut*>(op.component))
+                pair = lj;
         const bool observe = !plan().slots[end].ops.empty();
         if (budget > 0)
             backend_->set_report_step(attempts_ + budget - 1);
-        for (BigInt i = 0; i < budget; ++i) {
+        BigInt i = 0;
+        if (!observe && !pair->table_ && !pair->has_exclusions_ && budget > 1) {
+            const double rc = pair->cutoff();
+            const double shift =
+                pair->energy_shift_
+                    ? kernels::lj_shift(pair->epsilon(), pair->sigma(), rc)
+                    : 0;
+            const tile::LJ term{{pair->epsilon(), pair->sigma() * pair->sigma(),
+                                 rc * rc, shift}};
+            for (; i < budget - 1; ++i) {
+                const BigInt step = attempts_ + i;
+                backend_->execute_phases(step, 0, energy);
+                list->launch({ctx, f, energy, step});
+                const auto& p = *ctx.md.pair_list;
+                const int slots = p.num_clusters * kOpenmmClusterSize;
+                translation_delta<<<grid_size(slots), kDefaultBlock, 0,
+                                    stream>>>(
+                    transaction_, f.atoms, ctx.host_box, p.cl_orig_index,
+                    p.cl_x, p.cl_y, p.cl_z, slots, term, f.force_fault);
+                metropolis<<<1, 1, 0, stream>>>(transaction_, nullptr, kt,
+                                                f.atoms);
+            }
+            // Re-anchor the accepted mechanical state before scoring the
+            // published final trial, including an exact rollback snapshot.
+            backend_->execute_phases(attempts_ + i, energy, end);
+            snapshot();
+        }
+        for (; i < budget; ++i) {
             const BigInt step = attempts_ + i;
             backend_->execute_phases(step, 0, end);
-            metropolis<<<1, 1, 0, stream>>>(transaction_, f.scalars, kt);
+            metropolis<<<1, 1, 0, stream>>>(transaction_, f.scalars, kt,
+                                            f.atoms);
             snapshot();
             if (observe) {
                 // A rejected trial may itself have rebuilt the CSR. Refresh

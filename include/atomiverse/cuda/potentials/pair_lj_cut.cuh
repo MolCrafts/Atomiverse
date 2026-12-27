@@ -19,6 +19,9 @@ struct Charmm14;
 
 namespace ATV {
 namespace cuda {
+namespace mc {
+class MC;
+}
 
 /// @brief Lennard-Jones 12-6 pair potential evaluator (CUDA).
 ///
@@ -170,6 +173,7 @@ class PairLJCut : public Pair {
 
   private:
     friend struct ATV::internal::Charmm14;
+    friend class mc::MC;
     /// Per-type table; empty = the single-ε path.
     std::optional<LJTypeTable> table_;
     /// Device pair records: the typed table, or on the single-type path a

@@ -81,7 +81,17 @@ a Philox word and reducing modulo N. Two words supply 53 bits for each
 uniform in [0,1). Native streams differ across backends. The split-run
 check compares each backend with itself.
 
-Each trial scores the full cluster list. The skin gate uses the actual last
+For single-type LJ without special bonds or end-of-step readers, intermediate
+translations use ΔU = Σⱼ≠ᵢ [U(r′ᵢⱼ) − U(rᵢⱼ)]. All other pairs and the
+fixed-volume tail cancel. One thread per live cluster slot tests both minimum
+images against the cutoff, even if a rebuild dropped the old neighbors.
+Block reductions and a device sum give O(N) work per trial. Rejection restores
+the displaced row. Full tile scores before and after the last proposal supply
+the accepted snapshot and candidate without accumulating energy differences.
+The Python replay checks the three proposals both separately and in one call.
+
+With readers, typed coefficients or exclusions every trial scores the full
+cluster list. The skin gate uses the actual last
 rebuild even when that rebuild scored a rejected move. A device bit selects
 the copy direction between the live and accepted force words and scalar
 results. This takes O(N) work and storage beyond the neighbor and pair

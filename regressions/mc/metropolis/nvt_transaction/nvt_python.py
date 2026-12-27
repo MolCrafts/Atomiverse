@@ -218,6 +218,20 @@ def cuda_replay():
             )
         )
 
+    # In a single call the rejected crossing is an intermediate trial.
+    batch = CudaMC(0.5, 290417, units="lj")
+    configure(batch)
+    batch.set_mover(av.TranslateMove(2))
+    resolved = dimer()
+    draws = [(1, *delta, uniform) for _, delta, uniform in DRAWS]
+    batch.run(resolved, len(draws), replay=draws)
+    assert batch.accepts() == gpu.accepts()
+    assert batch.attempts() == gpu.attempts()
+    for key, values in snapshot(b).items():
+        np.testing.assert_array_equal(resolved["atoms"][key], values)
+    for read in ("current_energy", "last_trial_energy"):
+        assert isclose(getattr(batch, read)(), getattr(gpu, read)(), rel_tol=1e-9)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
