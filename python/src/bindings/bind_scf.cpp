@@ -199,9 +199,17 @@ void bind_single_point(
              "frame.meta['energy']. Same error surface as run().")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
-            "Total energy (electronic + nuclear repulsion) of the most recent "
-            "run [Hartree]; frame.meta['energy'] carries the same number in "
-            "eV. 0.0 before the first run.")
+            std::is_same_v<Method, ATV::cpu::scf::RKS>
+                ? "Total KS energy (electronic + nuclear repulsion) [Hartree]. "
+                  "After b2plyp(frame), energy() retains the hybrid KS "
+                  "reference "
+                  "and frame.meta['energy'] holds the correlated total (e_tot) "
+                  "in the frame's units. 0.0 before the first run."
+                : "Total energy (electronic + nuclear repulsion) of the most "
+                  "recent "
+                  "run [Hartree]; frame.meta['energy'] carries the same number "
+                  "in "
+                  "eV. 0.0 before the first run.")
         .def(
             "converged",
             [](const Handle& self) { return self.method.converged(); },
