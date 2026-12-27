@@ -379,7 +379,7 @@ void bind_single_point(
             "lowdin_spin", &Analysis::spin,
             "Return ordinary Löwdin alpha minus beta populations in "
             "electrons as a fresh float64 array in atom order. Pass the "
-            "same geometry and species as the latest converged " $ "solve.");
+            "same geometry and species as the latest converged solve.");
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
