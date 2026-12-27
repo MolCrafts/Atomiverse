@@ -72,3 +72,17 @@ def test_run_rejects_inadequate_list(model):
     )
     with pytest.raises((RuntimeError, ValueError), match="cutoff|skin"):
         driver.run(_frame())
+
+
+def test_run_contained_neutral_screener(model):
+    frame = _frame(distance=0.7)
+    frame["atoms"].insert("type_id", np.array([0, 1], dtype=np.uint64))
+    frame["atoms"].insert("charge", np.array([1.0, 0.0]))
+    host_model = av.GbObc1 if model is cuda.GbObc1 else av.GbObc2
+    host = host_model([1.2, 2.4], [0.85, 0.92])
+    gpu = model([1.2, 2.4], [0.85, 0.92])
+    av.single_point(frame, host)
+    expected = np.array(frame["atoms"]["fx"])
+    av.single_point(frame, gpu, device="cuda")
+    np.testing.assert_allclose(gpu.born_radii, host.born_radii, rtol=1e-9)
+    np.testing.assert_allclose(frame["atoms"]["fx"], expected, rtol=1e-9)

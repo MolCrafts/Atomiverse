@@ -56,3 +56,27 @@ TEST(GbObc1, LaunchScattersPartialClusterToOwnedRows) {
     gb.destroy({runtime, device});
     list.destroy({runtime, device});
 }
+
+TEST(GbObc1, OnRetrieveReportsEarlierInvalidType) {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(16);
+    frame.span(kAtom_type)[0] = 1;
+    frame.span(kAtom_charge)[0] = 0;
+    ATV::cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    auto& runtime = backend.context();
+    runtime.units = units::from_style("real");
+    auto& device = backend.frame();
+    ATV::cuda::GbObc1 gb({1.5}, {0.8});
+    gb.build({runtime, device});
+    gb.launch({runtime, device, 0, 0});
+    backend.sync();
+    ASSERT_EQ(cudaMemset(device.atoms.type, 0, sizeof(*device.atoms.type)),
+              cudaSuccess);
+    gb.launch({runtime, device, 0, 1});
+    backend.sync();
+    EXPECT_THROW(gb.on_retrieve({runtime, device}), std::invalid_argument);
+    gb.destroy({runtime, device});
+}
