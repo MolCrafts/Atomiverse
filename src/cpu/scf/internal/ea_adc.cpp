@@ -133,8 +133,7 @@ EAADC2Result EaAdc::solve(int count) const {
         return out;
     }
 
-    // Block Davidson. Include extra diagonal guesses across both sectors
-    // to avoid losing a low satellite in a different symmetry sector.
+    // Start block Davidson with the lowest diagonals from both sectors.
     std::vector<int> order(d);
     std::iota(order.begin(), order.end(), 0);
     int m = 2 * count, cached = 0;
@@ -147,9 +146,13 @@ EAADC2Result EaAdc::solve(int count) const {
     for (int i = 0; i < m; ++i)
         basis(i, order[i]) = 1;
     std::vector<double> overlap(limit);
+    const auto restart = [&] {
+        xt::view(basis, xt::range(0, count), xt::all()) = roots;
+        m = count;
+        cached = 0;
+    };
     const auto admit = [&] {
         // Reproject twice before admitting a nearly dependent direction.
-
         for (int pass = 0; pass < 2; ++pass) {
             gemm('T', 'N', m, 1, d, 1, basis.data(), d, &basis(m, 0), d, 0,
                  overlap.data(), m);
@@ -178,9 +181,7 @@ EAADC2Result EaAdc::solve(int count) const {
         gemm('N', 'N', d, count, m, 1, image.data(), d, coeff.data(), m, 0,
              residual.data(), d);
         if (m + count > limit) {
-            xt::view(basis, xt::range(0, count), xt::all()) = roots;
-            m = count;
-            cached = 0;
+            restart();
         }
         bool converged = true;
         for (int k = 0; k < count; ++k) {
@@ -201,26 +202,27 @@ EAADC2Result EaAdc::solve(int count) const {
             // Residuals certify eigenpairs, but a disconnected symmetry
             // sector can still contain a lower root. Count eigenvalues
             // below the last Ritz cluster by symmetric elimination.
+            // Stay ten residual tolerances clear of the final cluster.
             const double shift = e(count - 1) - 1e-11;
+            const double cutoff = std::midpoint(shift, e(count - 1));
             const int found =
                 std::lower_bound(e.begin(), e.begin() + count, shift)
                 - e.begin();
             std::vector<int> low;
             for (int i = v_; i < d; ++i)
-                if (diagonal_[i] < shift + 5e-12)
+                if (diagonal_[i] < cutoff) {
                     low.push_back(i);
+                    if (low.size() == static_cast<std::size_t>(count))
+                        break;
+                }
 
-            xt::view(basis, xt::range(0, count), xt::all()) = roots;
-            m = count;
-            cached = 0;
             if (low.size() >= static_cast<std::size_t>(count)) {
+                restart();
                 // The doubles alone give count lower trial directions.
                 for (int i : low) {
                     xt::view(basis, m, xt::all()) = 0;
                     basis(m, i) = 1;
                     admit();
-                    if (m == 2 * count)
-                        break;
                 }
                 continue;
             }
@@ -234,7 +236,7 @@ EAADC2Result EaAdc::solve(int count) const {
             int next = v_;
             for (int i = v_; i < d; ++i) {
                 const double gap = diagonal_[i] - shift;
-                if (diagonal_[i] < shift + 5e-12) {
+                if (diagonal_[i] < cutoff) {
                     h(next, next) = diagonal_[i];
                     xt::view(h, next++, xt::range(0, v_)) =
                         xt::view(coupling_, i - v_, xt::all());
@@ -251,6 +253,7 @@ EAADC2Result EaAdc::solve(int count) const {
                 out.spec_factor = strengths(roots);
                 return out;
             }
+            restart();
             // Lift negative directions of the shifted Schur complement
             // into the full space and restart alongside the Ritz vectors.
             for (int k = 0; k < std::min(count, size) && values(k) < shift;

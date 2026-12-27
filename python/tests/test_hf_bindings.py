@@ -675,10 +675,16 @@ def test_ea_adc2_lowest_roots_match_full_spectrum_across_symmetry_sectors():
     assert rhf.converged()
     adc = scf.ADC(rhf)
     full = adc.ea_adc2(4 + 11 * 4**2)
-    for count in (1, 4, 5):
+    for count in (1, 4, 5, 12):
         partial = adc.ea_adc2(count)
         np.testing.assert_allclose(partial.energy_ev, full.energy_ev[:count], atol=1e-9, rtol=0)
-        np.testing.assert_allclose(partial.spec_factor, full.spec_factor[:count], atol=1e-9, rtol=0)
+        np.testing.assert_allclose(
+            partial.spec_factor[:4], full.spec_factor[:min(count, 4)], atol=1e-9, rtol=0
+        )
+    # The eightfold satellite admits arbitrary rotations within its eigenspace.
+    np.testing.assert_allclose(full.energy_ev[4:12], full.energy_ev[4], atol=1e-9, rtol=0)
+    assert full.energy_ev[12] > full.energy_ev[11] + 1e-9
+    assert sum(partial.spec_factor[4:12]) == pytest.approx(sum(full.spec_factor[4:12]), abs=1e-9)
 
 
 def test_ea_adc2_rejects_invalid_root_count():
