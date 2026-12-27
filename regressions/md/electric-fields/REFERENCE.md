@@ -681,3 +681,25 @@ unit mass pair starts at rest at z = 6 and 4. Its separation is
 steps of 0.0001 ps (0.1 fs) within 5e−5 Å, the final total energy
 within 1e−6 eV and the field identity within 1e−13 V/Å. The zero-field
 vacuum twin stays at rest exactly.
+
+### Liquid displacement-field timing protocol
+
+Use the same Verlet rebuild policy for all three runs. Construct the CPU
+list with `NeighborList<>{2.5, 0.3}` and the CUDA list with
+`NeighborList{2.5, 0.3}`. In LAMMPS use `neighbor 0.3 bin` and
+`neigh_modify every 1 delay 0 check yes`. Each checks displacement every
+step and rebuilds when an atom moves more than half the skin. Passing
+`false` for the CPU check or using `check no` in LAMMPS forces a rebuild
+every step, which measures a different workload from CUDA.
+
+In LJ units place 36³ unit masses on a cubic lattice of spacing 1.08 in a
+periodic cube of side 38.88. Start half a spacing from the origin, vary x
+fastest, and alternate charges starting at +1. Draw x, y and z velocities
+in atom order from a standard normal distribution with `std::mt19937`
+seed 77 and share those exact velocities with LAMMPS. Use unshifted LJ
+with unit epsilon and sigma, cutoff 2.5, and D = (0, 0, 0.375). Run each
+mode from the same initial state. Record potential energy, pressure and
+the itinerant dipole every step. After 20 velocity-Verlet steps at
+dt = 0.001, time 100 more steps. Compare final Pz, Ez and field energy
+against LAMMPS `compute dipole` and `fix efield` using the vacuum or
+feedback expressions above. The closed forms remain the accuracy pins.
