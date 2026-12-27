@@ -339,7 +339,10 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial guess when no compatible converged density is available.")
+            "Initial density policy ('hcore' or 'minao'). MINAO projects "
+            "neutral atomic occupations without rescaling the trace. "
+            "Unsupported target packs use Hcore. Applies when no compatible "
+            "converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
@@ -739,6 +742,18 @@ void bind_scf(nb::module_& m) {
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
+        .def(
+            "set_middle_engines",
+            [](QmmmOniom& self, MethodHandle<RHF>& intermediate,
+               MethodHandle<RHF>& model) -> QmmmOniom& {
+                return self.set_middle_engines_ref(intermediate.method,
+                                                   model.method);
+            },
+            nb::arg("intermediate"), nb::arg("model"),
+            nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
+            nb::keep_alive<1, 3>(),
+            "Borrow two distinct RHF engines for atoms.qm_intermediate and its "
+            "subset atoms.qm. Use the same basis. Charges may differ.")
         .def(
             "set_engine",
             [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
@@ -1318,6 +1333,16 @@ void bind_scf(nb::module_& m) {
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
                              "Hartree, active space and macroiteration count.")
+        .def_prop_ro(
+            "density",
+            [](const CASSCFResult& r) {
+                const auto& d = r.density;
+                return to_matrix_array({d.data(), d.size()}, d.shape(0),
+                                       d.shape(1));
+            },
+            nb::rv_policy::move,
+            "Spin-summed AO one-particle density (copy). Tr(P S) counts "
+            "electrons.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1530,6 +1555,31 @@ void bind_scf(nb::module_& m) {
             "n_beta",
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
+    uhf.def(
+        "initial_density",
+        [](const MethodHandle<UHF>& self, nb::object frame,
+           bool with_overlap) -> nb::tuple {
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            ATV::cpu::scf::RealMatrix overlap;
+            auto seed = [&] {
+                nb::gil_scoped_release release;
+                return self.method.initial_density(
+                    work, with_overlap ? &overlap : nullptr);
+            }();
+            const auto n = seed.P_alpha.shape()[0];
+            auto array = [n](const auto& matrix) {
+                return to_matrix_array({matrix.data(), matrix.size()}, n, n);
+            };
+            if (with_overlap)
+                return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta),
+                                      array(overlap));
+            return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta));
+        },
+        nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
+        "Return owned (alpha, beta) cold-start densities in native AO order. "
+        "With with_overlap=True append the AO overlap S. No SCF iterations, "
+        "history reuse or changes to the frame or last result.");
     uhf.def(
         "with_lowdin",
         [](MethodHandle<UHF>& self, bool enabled) -> MethodHandle<UHF>& {

@@ -31,3 +31,14 @@ Timing includes the native solver setup and DFTB+ process and file I/O.
 Input generation, Python imports and parsing the output are outside the
 timed intervals. Compare the best wall times. Accuracy uses the separate
 24-atom [pin](../../../regressions/semiempirical/dftb2/REFERENCE.md#polar-multi-k-scc-dftb2).
+
+For the real Γ solver, run the same water comparison with one point of
+weight one. Both programs evaluate all 1296 orbitals for 648 atoms.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 python benchmarks/compare/dftb2-k/run.py \
+    --water --gamma --repeat 3 --executable "$(command -v dftb+)" --sk-dir "$MIO"
+```
+
+The stress error compares the nine mechanical tensor entries in eV/Å³.
+The three off-diagonal values returned by `last_stress()` fill both triangles.

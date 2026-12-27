@@ -290,6 +290,61 @@ TEST(CasscfCycle, CasciReusesCiStorage) {
     }
 }
 
+TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns) {
+    OrbitalInput input;
+    SlaterDeterminant det(RealMatrix(xt::eye<double>(3)), {-2, -1, 1},
+                          {1, 1, 0}, 2);
+    CasscfCycle cycle(input.ints.view(), det, 0, 2, 2);
+    cycle.C = {{0.8, 0, -0.6}, {0, 1, 0}, {0.6, 0, 0.8}};
+    cycle.active_density = {{1.5, 0.25}, {0.25, 0.5}};
+    const auto* scratch = cycle.first.data();
+    const auto P = cycle.ao_density();
+    EXPECT_EQ(scratch, cycle.first.data());
+    EXPECT_NEAR(P(0, 0), 1.46, 1e-14);
+    EXPECT_NEAR(P(0, 1), -0.15, 1e-14);
+    EXPECT_NEAR(P(1, 2), 0.2, 1e-14);
+    EXPECT_NEAR(P(2, 0), 0.72, 1e-14);
+    EXPECT_NEAR(P(0, 0) + P(1, 1) + P(2, 2), 4, 1e-14);
+}
+
+TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
+    cycle.ci.ground.c(0) = 1;
+    cycle.mo->inactive = input.ints.Hcore;
+    cycle.mo->coulomb.fill(0);
+    cycle.have_accepted = true;
+    cycle.K(2, 0) = 0.01;
+    cycle.K(0, 2) = -0.01;
+    cycle.previous_gradient[1] = -0.41;
+    const auto* storage = cycle.inverse_hessian.data();
+    cycle.gradient();
+    // Current negative derivative -4 h20 = -0.4, y = -0.01.
+    EXPECT_EQ(storage, cycle.inverse_hessian.data());
+    EXPECT_NEAR(cycle.inverse_hessian(1, 1), -1, 1e-13);
+    EXPECT_NEAR(cycle.K(2, 0), 0.02, 1e-14);
+    EXPECT_EQ(cycle.K(0, 2), -cycle.K(2, 0));
+    EXPECT_EQ(cycle.K(1, 0), 0);
+}
+
+TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
+    cycle.ci.ground.c(0) = 1;
+    cycle.mo->inactive.fill(0);
+    cycle.mo->coulomb.fill(0);
+    cycle.have_accepted = true;
+    cycle.accepted_energy = -4;
+    cycle.e_cas = -3;
+    cycle.K(2, 0) = 0.1;
+    cycle.K(0, 2) = -0.1;
+    cycle.gradient();
+    EXPECT_TRUE(cycle.rejected);
+    EXPECT_EQ(cycle.residual(), 0);
+    EXPECT_EQ(cycle.accepted_energy, -4);
+    EXPECT_EQ(cycle.K(2, 0), 0.05);
+}
+
 TEST(CasscfCycle, GradientReusesDensityStorage) {
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2,

@@ -864,6 +864,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Options selecting which of the shared entry behaviors apply.
     ///        Private, per-call — routing flags, not a config bag.
     struct DriveOpts {
+        bool seed_only = false;    ///< Stop before the first Fock build.
         bool write_energy = false; ///< Write eV energy to `frame.meta`
                                    ///< (mutating entries; forces path writes
                                    ///< its own energy).

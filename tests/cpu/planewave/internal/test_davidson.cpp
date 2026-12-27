@@ -491,6 +491,33 @@ TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
+TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget) {
+    GVectorList modes;
+    PWWorkspace ws;
+    auto exact = cosine_problem(ws, modes);
+    // Flatten the dispersion so the lowest cosine modes cluster above
+    // a large constant potential, as in an almost vacant spin channel.
+    ws.V_eff_r += 60.;
+    for (int i = 0; i < ws.n_g; ++i) {
+        modes.ekin[i] *= .001;
+        exact(i, i) = 59.8 + modes.ekin[i];
+    }
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix vectors;
+    cpu::linalg::eigh_hermitian(exact, reference, vectors);
+    DavidsonSolver solver(1, 5e-11, 16, true);
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
+    double residual2 = 0;
+    for (int i = 0; i < ws.n_g; ++i) {
+        Complex image{};
+        for (int j = 0; j < ws.n_g; ++j)
+            image += exact(i, j) * ws.wfc(0, j);
+        residual2 += std::norm(image - reference[0] * ws.wfc(0, i));
+    }
+    EXPECT_LE(std::sqrt(residual2), 1e-10);
+}
+
 TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
     constexpr int ng = 3, nx = 8;
     GVectorList modes;

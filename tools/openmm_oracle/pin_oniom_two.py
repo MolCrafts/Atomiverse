@@ -13,7 +13,7 @@ KJ_MOL_PER_EV = 96.48533212331002
 KE = 8.9875517923e9 * 1.602176634e-19 / 1e-10  # eV Å/e²
 
 
-def low(deck, rows, platform):
+def low(deck, rows, platform, *, coulomb_modes=(False, True)):
     system = mm.System()
     pair = mm.CustomNonbondedForce(
         "4*sqrt(eps1*eps2)*(u*u-u-v*v+v)+k*q1*q2/r;"
@@ -37,8 +37,8 @@ def low(deck, rows, platform):
     ctx = mm.Context(system, mm.VerletIntegrator(0.001), platform)
     ctx.setPositions(np.array(deck["xyz_A"])[rows] / 10)
     observations = []
-    for k in (0, KE * KJ_MOL_PER_EV / 10):
-        ctx.setParameter("k", k)
+    for charged in coulomb_modes:
+        ctx.setParameter("k", KE * KJ_MOL_PER_EV / 10 if charged else 0)
         state = ctx.getState(getEnergy=True, getForces=True)
         observations.append(
             {

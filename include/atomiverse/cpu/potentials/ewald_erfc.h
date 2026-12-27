@@ -2,9 +2,9 @@
 /// @brief Real-space Ewald pair factors erfc(αr)/r and its force factor,
 ///        evaluated analytically with portable xsimd batches.
 ///
-/// erfc is a vectorized port of FreeBSD msun `s_erf.c` (fdlibm) `erfc`,
+/// For x < 1.25, erfc is a vectorized port of FreeBSD msun `s_erf.c` (fdlibm) `erfc`,
 /// via the Rust `libm` 0.2.16 transcription `src/math/erf.rs`; coefficients
-/// and interval boundaries are unchanged, |error| ≲ 1 ulp:
+/// and interval boundaries below 1.25 are unchanged:
 ///
 ///     Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 ///     Developed at SunPro, a Sun Microsystems, Inc. business.
@@ -12,11 +12,12 @@
 ///     software is freely granted, provided that this notice
 ///     is preserved.
 ///
-/// Changes from fdlibm: only x ≥ 0 is handled (x = αr); the asymptotic
-/// branches multiply by an e^{−x²} that is evaluated once and shared with
+/// Only x ≥ 0 is handled (x = αr). The large-x
+/// branch multiplies by an e^{−x²} that is evaluated once and shared with
 /// the force factor, exp(−x²) = exp(−z²)·exp((z−x)(z+x)) with z = x
 /// truncated to its high word (fdlibm's own split, so z² is exact and the
-/// argument carries no rounding error); the four intervals are selected
+/// argument carries no rounding error). A single Chebyshev interpolant
+/// replaces both fdlibm tails. The three intervals are selected
 /// per lane, a branch skipped when no lane of the batch needs it.
 ///
 /// This replaces the linear-in-r² `ErfcTable` (relative error ≈ 4e-6 on a
@@ -67,42 +68,11 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
                      qa4 = 1.26171219808761642112e-01,
                      qa5 = 1.36370839120290507362e-02,
                      qa6 = 1.19844998467991074170e-02;
-    constexpr double ra0 = -9.86494403484714822705e-03,
-                     ra1 = -6.93858572707181764372e-01,
-                     ra2 = -1.05586262253232909814e+01,
-                     ra3 = -6.23753324503260060396e+01,
-                     ra4 = -1.62396669462573470355e+02,
-                     ra5 = -1.84605092906711035994e+02,
-                     ra6 = -8.12874355063065934246e+01,
-                     ra7 = -9.81432934416914548592e+00;
-    constexpr double sa1 = 1.96512716674392571292e+01,
-                     sa2 = 1.37657754143519042600e+02,
-                     sa3 = 4.34565877475229228821e+02,
-                     sa4 = 6.45387271733267880336e+02,
-                     sa5 = 4.29008140027567833386e+02,
-                     sa6 = 1.08635005541779435134e+02,
-                     sa7 = 6.57024977031928170135e+00,
-                     sa8 = -6.04244152148580987438e-02;
-    constexpr double rb0 = -9.86494292470009928597e-03,
-                     rb1 = -7.99283237680523006574e-01,
-                     rb2 = -1.77579549177547519889e+01,
-                     rb3 = -1.60636384855821916062e+02,
-                     rb4 = -6.37566443368389627722e+02,
-                     rb5 = -1.02509513161107724954e+03,
-                     rb6 = -4.83519191608651397019e+02;
-    constexpr double sb1 = 3.03380607434824582924e+01,
-                     sb2 = 3.25792512996573918826e+02,
-                     sb3 = 1.53672958608443695994e+03,
-                     sb4 = 3.19985821950859553908e+03,
-                     sb5 = 2.55305040643316442583e+03,
-                     sb6 = 4.74528541206955367215e+02,
-                     sb7 = -2.24409524465858183362e+01;
     // fdlibm compares the high word: 0x3feb0000 (0.84375), 0x3fd00000
-    // (0.25), 0x3ff40000 (1.25) and 0x4006db6d (≈ 1/0.35).
+    // (0.25) and 0x3ff40000 (1.25).
     const double lim_near = 0.84375;
     const double lim_quarter = 0.25;
     const double lim_one = 1.25;
-    const double lim_far = std::bit_cast<double>(0x4006db6d00000000ULL);
     const B high_word_mask(std::bit_cast<double>(0xffffffff00000000ULL));
 
     // e^{−x²} with an exact z² (z = x with the low word cleared) and the
@@ -110,7 +80,12 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
     const B z = xsimd::bitwise_and(x, high_word_mask);
     const B d = (z - x) * (z + x);
     const B ez = xsimd::exp(-(z * z));
-    exp_m = ez * (B(1.0) + d * (B(1.0) + d * (B(0.5) + d * B(1.0 / 6.0))));
+    exp_m =
+        ez
+        * (B(1.0)
+           + d
+                 * (B(1.0)
+                    + d * (B(0.5) + d * (B(1.0 / 6.0) + d * B(1.0 / 24.0)))));
 
     B out(0.0);
     const auto in_near = x < B(lim_near);
@@ -142,105 +117,41 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
         out = xsimd::select(in_mid, B(1.0 - erx) - p / q, out);
     }
     if (xsimd::any(in_far)) {
-        // fdlibm s = 1/x²; unused lanes (x < 1.25, possibly 0) read 1/2.
-        const B inv_xs = xsimd::select(in_far, inv_x, B(0.5));
-        const B s = inv_xs * inv_xs;
-        const auto inner = x < B(lim_far);
-        B r(0.0), big_s(1.0);
-        if (xsimd::any(inner && in_far)) {
-            const B ra =
-                ra0
-                + s
-                      * (ra1
-                         + s
-                               * (ra2
-                                  + s
-                                        * (ra3
-                                           + s
-                                                 * (ra4
-                                                    + s
-                                                          * (ra5
-                                                             + s
-                                                                   * (ra6
-                                                                      + s * ra7))))));
-            const B sa =
-                1.0
-                + s
-                      * (sa1
-                         + s
-                               * (sa2
-                                  + s
-                                        * (sa3
-                                           + s
-                                                 * (sa4
-                                                    + s
-                                                          * (sa5
-                                                             + s
-                                                                   * (sa6
-                                                                      + s
-                                                                            * (sa7
-                                                                               + s * sa8)))))));
-            r = xsimd::select(inner, ra, r);
-            big_s = xsimd::select(inner, sa, big_s);
+        // Interpolate x exp(x²) erfc(x) in t = 2.5/x - 1 on [-1,1].
+        // Power coefficients in ascending order, generated at 65 digits
+        // with mpmath.chebyfit (32 Chebyshev nodes). Keep unused lanes
+        // inside the interval even if their reciprocal is infinite.
+        constexpr double c[] = {
+            0.527015910152859,       -0.06234499271664226,
+            -0.012669720240560078,   0.010589532707092834,
+            -0.003054184637974746,   -0.0001187981577015867,
+            0.000631033600228149,    -0.0003695809306358977,
+            0.00010533237137370243,  1.4795756876742018e-05,
+            -3.8122145927908e-05,    2.5568258777400146e-05,
+            -9.748257553049723e-06,  5.343755831033109e-07,
+            2.5417231875433074e-06,  -2.3996441341533867e-06,
+            1.3138050230681653e-06,  -4.1845453451842633e-07,
+            -2.1575777299235898e-08, 2.0999018106809587e-07,
+            -2.6767116081002675e-07, 1.0839454194971985e-07,
+            8.864764369790273e-08,   -2.2905992798226374e-08,
+            -1.06477373566736e-07,   1.2122456087500759e-08,
+            9.615133015637123e-08,   -3.1937455824810806e-08,
+            -3.581787094272021e-08,  1.7010433479797724e-08,
+            4.929156958243431e-09,   -2.859998086652282e-09};
+        const B inv = xsimd::select(in_far, inv_x, B(0.5));
+        const B t = B(2.5) * inv - B(1.0);
+        // Four independent Horner chains in t^4 shorten the dependency path.
+        const B t2 = t * t;
+        const B t4 = t2 * t2;
+        B p0(c[28]), p1(c[29]), p2(c[30]), p3(c[31]);
+        for (int i = 24; i >= 0; i -= 4) {
+            p0 = c[i] + t4 * p0;
+            p1 = c[i + 1] + t4 * p1;
+            p2 = c[i + 2] + t4 * p2;
+            p3 = c[i + 3] + t4 * p3;
         }
-        if (xsimd::any(!inner && in_far)) {
-            const B rb =
-                rb0
-                + s
-                      * (rb1
-                         + s
-                               * (rb2
-                                  + s
-                                        * (rb3
-                                           + s * (rb4 + s * (rb5 + s * rb6)))));
-            const B sb =
-                1.0
-                + s
-                      * (sb1
-                         + s
-                               * (sb2
-                                  + s
-                                        * (sb3
-                                           + s
-                                                 * (sb4
-                                                    + s
-                                                          * (sb5
-                                                             + s
-                                                                   * (sb6
-                                                                      + s * sb7))))));
-            r = xsimd::select(inner, r, rb);
-            big_s = xsimd::select(inner, big_s, sb);
-        }
-        // fdlibm: exp(−x² − 0.5625 + R/S) / x.
-        // fdlibm g = R/S − 0.5625 = log(x·erfc(x)) + x² lies in
-        // [−0.777, −0.572] for every x ≥ 1.25, so exp(g) is a degree-11
-        // Taylor series about t0 = −691/1024 (|g − t0| < 0.103, truncation
-        // < 2e-21 relative); coefficients e^{t0}/k!.
-        const B u = (r / big_s - B(0.5625)) - B(-0.6748046875);
-        const B exp_g =
-            0.5092558749329694
-            + u
-                  * (0.5092558749329694
-                     + u
-                           * (0.2546279374664847
-                              + u
-                                    * (0.0848759791554949
-                                       + u
-                                             * (0.021218994788873725
-                                                + u
-                                                      * (0.004243798957774745
-                                                         + u
-                                                               * (0.0007072998262957908
-                                                                  + u
-                                                                        * (0.00010104283232797011
-                                                                           + u
-                                                                                 * (1.2630354040996264e-05
-                                                                                    + u
-                                                                                          * (1.403372671221807e-06
-                                                                                             + u
-                                                                                                   * (1.4033726712218073e-07
-                                                                                                      + u * 1.2757933374743702e-08))))))))));
-        const B tail = exp_m * exp_g * inv_xs;
+        const B scaled = (p0 + t * p1) + t2 * (p2 + t * p3);
+        const B tail = exp_m * scaled * inv;
         out = xsimd::select(in_far, tail, out);
     }
     erfc_x = out;
