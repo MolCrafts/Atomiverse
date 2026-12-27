@@ -129,7 +129,7 @@ exercise the same force comparison using the archive and deliberate
 corruptions. For an independently certified set the replay command is
 `python -B "$d/check.py" cpu certified.jsonl`.
 
-**Certification failed.** In two sweeps only the dimer passed all pairwise
+**Certification failed.** In two double-precision sweeps only the dimer passed all pairwise
 checks. In the second sweep the 30-water projected x force on atom 43
 was 1.2638506120560976e-9 (one thread, direct) and
 1.2638497776541056e-9 (one thread, cached) Ha/Bohr. The respective
@@ -157,7 +157,8 @@ cached observations still differed by 6.6021e-7 relative. All chains
 from 22 through 30 waters missed the 1e-9 limit after the correction.
 
 To repeat this diagnostic, run the following from the regression
-directory with the precision sweep as `precision.jsonl`. The coordinates
+directory with the original double-precision sweep from
+`98dd777e5` as `precision.jsonl`. The coordinates
 are promoted after conversion to Bohr to hold the geometry fixed.
 The correction has the sign of the old gradient minus the new one
 because force is minus gradient. It is common to both observations
@@ -194,3 +195,26 @@ for waters in range(22, 31):
                  np.asarray(cached["forces_au"]) + delta, spread)
     print(pyscf.__version__, waters, shift["max_relative"], spread["max_relative"])
 ```
+
+
+### Extended electronic reductions
+
+The current precision command runs PySCF 2.15.1's own `grad_elec` with
+extended precision for its NumPy contractions and gradient accumulator.
+The override is local to the PySCF gradient module in each worker.
+It also promotes the Bohr coordinates for `grad_nuc` and combines both
+gradients before rounding to double for projection. The raw command
+continues to use PySCF defaults. The field `reduction_bits` counts
+significand bits including the leading bit.
+
+With 64 significand bits, only the dimer passed. All nine long chains
+converged in all four configurations but failed pairwise agreement.
+For 30 waters, the one-thread cached and direct x forces on atom 43 were
+1.2638497992026106e-9 and 1.2638505904496106e-9 Ha/Bohr. Their relative
+difference was 6.26061e-7. Both cached compact solves exhausted 200 cycles
+and the two direct solves differed by 1.48362e-9 relative.
+
+The density, derivative integrals and native derivative J/K contractions
+still use double precision. This experiment rules out promotion of the
+final contractions alone as a remedy. It does not isolate which earlier
+operation limits the accuracy.
