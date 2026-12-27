@@ -23,6 +23,8 @@
 #include <array>
 #include <cmath>
 #include <cusolverDn.h>
+#include <limits>
+#include <numeric>
 #include <typeinfo>
 
 namespace ATV::cuda::vib {
@@ -67,6 +69,67 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
     weighted[i + j * n] = weighted[j + i * n] =
         x * cpu::vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 * inv[i / 3]
         * inv[j / 3];
+}
+
+// TwoSum retains cancellation between the stiff Cartesian contributions
+// in either operand order of the CUB reduction tree.
+struct Curvature {
+    double hi, lo, norm;
+    __device__ Curvature operator+(Curvature b) const {
+        double sum = hi + b.hi;
+        double z = sum - hi;
+        double error = (hi - (sum - z)) + (b.hi - z);
+        return {sum, (lo + b.lo) + error, norm + b.norm};
+    }
+};
+
+using Reduction = cub::BlockReduce<Curvature, kDefaultBlock>;
+
+// Evaluate x^T H x, x = M^(-1/2) q, before conversion to atomic units.
+// Each warp reads contiguous rows. Split columns among the block's warps.
+constexpr int rows = 32;
+__global__ void rayleigh_parts(const double* matrix, const double* modes,
+                               const double* inv, const double* values, int n,
+                               int m, Curvature* parts) {
+    int mode = blockIdx.y;
+    double scale = fmax(fabs(values[0]), fabs(values[m - 1]));
+    double soft = n * sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    auto& out = parts[mode * gridDim.x + blockIdx.x];
+    if (fabs(values[mode]) >= soft) {
+        if (!threadIdx.x)
+            out = {};
+        return;
+    }
+    int i = blockIdx.x * rows + threadIdx.x % rows;
+    Curvature term{};
+    if (i < n) {
+        const double* q = modes + mode * n;
+        for (int j = threadIdx.x / rows; j < n; j += kDefaultBlock / rows) {
+            double a = matrix[i + j * n], b = q[j] * inv[j / 3];
+            double product = a * b;
+            term = term + Curvature{product, fma(a, b, -product), 0};
+        }
+        double x = q[i] * inv[i / 3];
+        double product = term.hi * x;
+        term = {product, fma(term.hi, x, -product) + term.lo * x,
+                threadIdx.x < rows ? q[i] * q[i] : 0};
+    }
+    __shared__ Reduction::TempStorage storage;
+    auto sum = Reduction(storage).Sum(term);
+    if (!threadIdx.x)
+        out = sum;
+}
+
+__global__ void refine(const Curvature* parts, int count, double* values) {
+    int mode = blockIdx.x;
+    Curvature term{};
+    for (int i = threadIdx.x; i < count; i += blockDim.x)
+        term = term + parts[mode * count + i];
+    __shared__ Reduction::TempStorage storage;
+    auto sum = Reduction(storage).Sum(term);
+    if (!threadIdx.x && sum.norm > 0)
+        values[mode] = (sum.hi + sum.lo) / sum.norm
+                       * cpu::vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
 }
 
 using cpu::vib::internal::Rrho;
@@ -228,6 +291,14 @@ struct Workspace {
             solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N,
                                           n, m, r, qr, n, tau, modes, n,
                                           scratch, lwork, info + 4));
+            // The n² projection buffer holds m ceil(n / rows) triples.
+            auto* parts = reinterpret_cast<Curvature*>(weighted);
+            int blocks = grid_size(n, rows);
+            rayleigh_parts<<<dim3(blocks, m), kDefaultBlock, 0, stream>>>(
+                matrix, modes, inv, freq, n, m, parts);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            refine<<<m, kDefaultBlock, 0, stream>>>(parts, blocks, freq);
+            ATV_CUDA_CHECK(cudaGetLastError());
         }
         // The mass-weighted matrix is dead after projection. Reuse its
         // first three entries even for an atom with no internal modes.
@@ -286,10 +357,17 @@ struct Hessian::Pass final : Component {
         output.normal_modes.resize(std::array<size_t, 2>{size_t(n), size_t(m)});
         output.frequencies.resize(std::array<size_t, 1>{size_t(m)});
         std::copy_n(ws->host, n * n, output.hessian.begin());
+        // Refinement can exchange nearly degenerate modes.
+        std::vector<int> order(m);
+        std::iota(order.begin(), order.end(), 0);
+        const double* freq = ws->host + ws->freq_offset;
+        std::stable_sort(order.begin(), order.end(),
+                         [&](int a, int b) { return freq[a] < freq[b]; });
         for (int j = 0; j < m; ++j) {
-            output.frequencies(j) = ws->host[ws->freq_offset + j];
+            output.frequencies(j) = freq[order[j]];
             for (int i = 0; i < n; ++i)
-                output.normal_modes(i, j) = ws->host[size_t(n) * n + j * n + i];
+                output.normal_modes(i, j) =
+                    ws->host[size_t(n) * n + order[j] * n + i];
         }
     }
 };

@@ -487,11 +487,15 @@ every displacement, including the final undisplaced evaluation.
 The angle-only case has two soft modes. Projection and diagonalization
 can perturb a small eigenvalue by order n ε times the spectral radius,
 where n = 3N and ε is FP64 machine epsilon. When |λ| is below
-n √ε max|λ|, CPU re-evaluates the lifted mode q with the Cartesian
+n √ε max|λ|, each backend re-evaluates the lifted mode q with the Cartesian
 Rayleigh quotient (M⁻¹ᐟ²q)ᵀ H (M⁻¹ᐟ²q) / (qᵀq) in extended precision
 before converting units. This costs O(n²) per soft mode. The quotient
 equals the projected eigenvalue because q is in the internal subspace.
-The CUDA QR reduction uses the trailing block directly. Both input
+After lifting the QR eigenvectors, CUDA splits the Cartesian products
+across row tiles and warps. Fused multiply-add recovers product errors
+and TwoSum retains addition errors in both CUB reductions. The partial
+quotients reuse the projection buffer. RRHO consumes the refined
+frequencies, and retrieval sorts each frequency with its mode. Both input
 orders retain the original frequency and subspace tolerances.
 
 ### Independent truncation bounds

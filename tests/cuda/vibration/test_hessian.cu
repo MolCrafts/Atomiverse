@@ -1,7 +1,9 @@
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
@@ -70,6 +72,45 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
                         1e-9);
         }
 }
+
+#if !defined(ATV_CUDA_PRECISION_MIXED) && !defined(ATV_CUDA_PRECISION_SINGLE)
+TEST(Hessian, RunResolvesSoftModesOfEquilibriumAngle) {
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(24);
+    constexpr int species[] = {6, 8, 1};
+    constexpr double xyz[][3] = {{6.2, 6.6, 5}, {5, 5, 5}, {3.4, 5, 6.2}};
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = 16 - 3 * i;
+        frame.span(kAtom_atomic_number)[i] = species[i];
+        frame.span(kAtom_mass)[i] = 10;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 3);
+    frame.ensure_bonded_storage();
+    frame.add_angle(16, 13, 10, 0);
+    frame.build_special_list();
+
+    // Only the bend is stiff. Both soft curvatures come from the FD stencil.
+    constexpr double theta = 2.0714510391994847;
+    cpu::vib::Hessian host(298.15, 1.01325, 1, 1, "", "");
+    host.on(vib::Phase::force).add(cpu::AngleHarmonic{{0.65}, {theta}});
+    host.build();
+    auto expected = host.run(frame);
+    ATV::cuda::vib::Hessian device;
+    device.set_evaluator(ATV::cuda::AngleHarmonic{{0.65}, {theta}});
+    auto actual = device.run(frame);
+    ASSERT_EQ(actual.frequencies.size(), 3u);
+    ASSERT_EQ(expected.frequencies.size(), 3u);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_GT(expected.frequencies(i), 0);
+        EXPECT_NEAR(actual.frequencies(i), expected.frequencies(i),
+                    1e-9 * expected.frequencies(i));
+    }
+}
+#endif
 
 TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
     cpu::Frame frame(2);
