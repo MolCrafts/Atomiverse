@@ -638,7 +638,7 @@ atv_unit_test(cuda/gpw/internal/test_kpoint_collocate.cu REQUIRES GPW PW OWN_EXE
 atv_unit_test(cuda/gpw/internal/test_kpoint_diis_eigen.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft CUDA::cublas CUDA::cusolver)
 atv_unit_test(cuda/gpw/internal/test_kpoint_integrate.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_kpoint_stvnl.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
-atv_unit_test(cuda/gpw/internal/test_metallic.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cublas)
+atv_unit_test(cuda/gpw/internal/test_metallic.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_ks_chain.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_multigrid_transfer.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_poisson_fft.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
