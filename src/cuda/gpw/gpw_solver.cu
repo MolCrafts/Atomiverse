@@ -69,6 +69,7 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
+#include "atomiverse/cuda/gpw/internal/gpw_access.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
@@ -1647,6 +1648,23 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
     return geometry;
 }
 
+// These geometry-dependent inputs need no CUDA context. Keep them in the
+// same setup task as the compact grid so module loading can overlap both.
+GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method,
+                                 std::vector<GpwAtom> atoms)
+    : geometry(method.assemble_geometry_(std::move(atoms))) {
+    if (method.uses_kpath())
+        return;
+    const auto& ao = geometry.ao;
+    if (ao.nb() < 1)
+        throw std::invalid_argument("cuda::gpw::GpwDft::run: empty AO basis");
+    build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_, true,
+                method.local_pp_on_grid, ao.mimg, S, T, Vpp);
+    n_ion = cpu::gpw::internal::ionic_density(
+        geometry.grid, geometry.atoms, true,
+        method.local_pp_on_grid ? &v_locsr : nullptr);
+}
+
 void GpwDft::build(const cpu::Frame& reference) {
     if (ATV::units::needs_conversion(reference, "electronic")) {
         auto native = ATV::units::convert(reference, "electronic");
@@ -1680,9 +1698,10 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
             "cuda::gpw::GpwDft: standalone entry while mounted on a parent");
     // CPU basis assembly is independent of CUDA context and module loading.
     // Keep driver setup on the caller's thread (and its selected device).
-    auto assembling =
-        std::async(std::launch::async, &GpwDft::assemble_geometry_, this,
-                   prepare_(geometry));
+    auto assembling = std::async(
+        std::launch::async, [this, atoms = prepare_(geometry)]() mutable {
+            return ScfAssembly(*this, std::move(atoms));
+        });
     GpwWorkspace workspace;
     cuda::Driver<ATV::gpw::Phase>::build();
     cpu::Frame scratch(geometry);
@@ -1699,11 +1718,12 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
                 "cuda::gpw::GpwDft: derivative requires a converged SCF — "
                 "raise max_iter or adjust solver settings");
         if (force && !resident)
-            *force = forces_from_state_(assembly, result_, workspace,
+            *force = forces_from_state_(assembly.geometry, result_, workspace,
                                         static_cast<cudaStream_t>(ctx.stream));
         if (stress) {
             if (!resident)
-                *stress = stress_from_state_(assembly, result_, workspace);
+                *stress =
+                    stress_from_state_(assembly.geometry, result_, workspace);
             for (auto& entry : *stress)
                 entry *= units::kHartreePerBohr3InEvPerAngstrom3;
         }
@@ -1814,7 +1834,7 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                                                   "cuda::gpw::GpwDft::stress");
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     const auto geometry = host_geometry(frame, stream);
-    const auto assembly = assemble_geometry_(prepare_(geometry));
+    const ScfAssembly assembly(*this, prepare_(geometry));
     GpwWorkspace workspace;
     built_ = true;
     const bool resident = uses_resident_forces();
@@ -1827,9 +1847,10 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
         throw std::runtime_error(
             "cuda::gpw::GpwDft: nested derivatives require a converged SCF");
     if (ctx.exec.stress_requested && !resident)
-        sigma = stress_from_state_(assembly, result_, workspace);
+        sigma = stress_from_state_(assembly.geometry, result_, workspace);
     if (ctx.exec.forces_requested && !resident)
-        forces_from_state_(assembly, result_, workspace, stream, &frame);
+        forces_from_state_(assembly.geometry, result_, workspace, stream,
+                           &frame);
     ScalarPublication value{};
     value.energy = result_.e_total * units::kHartreeInEv;
     for (int k = 0; k < 6; ++k)
@@ -1841,7 +1862,7 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     return result_.iters;
 }
 
-GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
+GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                           const RealMatrix* guess_C, const RealMatrix* guess_P,
                           const RealMatrix* guess_P_beta, cuda::Context& ctx,
                           cuda::Frame& frame, int budget,
@@ -1854,6 +1875,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     } clear{*loop_};
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     result_ = GpwResult{};
+    const auto& geometry = assembly.geometry;
     // Multi-k DIIS shares its loop across spin and grid representations.
     // Γ product path (guess_C/P) is not used here — multi-k cold-starts H0.
     if (uses_kpath()) {
@@ -1871,25 +1893,18 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     const bool uks = is_uks();
 
     const auto& atoms = geometry.atoms;
-    const auto& basis = geometry.ao.basis;
-    const auto& radii = geometry.ao.radii;
-    const auto* mimg = geometry.ao.mimg;
     const int nb = geometry.ao.nb();
-    if (nb < 1)
-        throw std::invalid_argument("cuda::gpw::GpwDft::run: empty AO basis");
-
-    RealMatrix S, T, Vpp;
-    build_STVpp(atoms, basis, radii, cell_, periodic, local_pp_on_grid, mimg, S,
-                T, Vpp);
+    const auto& S = assembly.S;
+    const auto& T = assembly.T;
+    const auto& Vpp = assembly.Vpp;
     const RealMatrix H0 = T + Vpp;
 
     const bool use_mg = ngrids > 1;
     const auto& mg = geometry.product_grid;
     const auto& grid = geometry.grid;
 
-    std::vector<double> v_locsr;
-    const auto n_ion = cpu::gpw::internal::ionic_density(
-        grid, atoms, periodic, local_pp_on_grid ? &v_locsr : nullptr);
+    const auto& n_ion = assembly.n_ion;
+    const auto& v_locsr = assembly.v_locsr;
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);

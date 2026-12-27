@@ -128,6 +128,29 @@ TEST(GpwDft, ConstructorDefaultsOmittedGridToCp2kMultigrid) {
 
 // ── build ──────────────────────────────────────────────────────────────────
 
+TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
+    using ATV::cuda::gpw::internal::GpwDftAccess;
+    auto method = frame_method();
+    auto frame = h2_frame();
+    method.build(frame);
+    const GpwDftAccess::ScfAssembly gamma(method, h2_atoms());
+    const auto n = gamma.geometry.ao.nb();
+    ASSERT_GT(n, 0);
+    EXPECT_EQ(gamma.S.size(), n * n);
+    EXPECT_EQ(gamma.T.size(), n * n);
+    EXPECT_EQ(gamma.Vpp.size(), n * n);
+    EXPECT_GT(gamma.S(0, 0), 0);
+    EXPECT_GT(gamma.T(0, 0), 0);
+    EXPECT_EQ(gamma.n_ion.size(), gamma.geometry.grid.npts());
+    EXPECT_EQ(gamma.v_locsr.size(), gamma.n_ion.size());
+    method.k_mesh[0] = 2;
+    method.build(frame);
+    const GpwDftAccess::ScfAssembly bloch(method, h2_atoms());
+    EXPECT_FALSE(bloch.geometry.kpoints.empty());
+    EXPECT_TRUE(bloch.n_ion.empty());
+    EXPECT_TRUE(bloch.v_locsr.empty());
+}
+
 TEST(GpwDft, BuildAcceptsMultiKMesh) {
     auto frame = h2_frame();
     auto method = frame_method();

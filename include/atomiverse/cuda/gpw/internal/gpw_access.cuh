@@ -4,8 +4,19 @@
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
 
+namespace ATV::cuda::gpw {
+struct GpwDft::ScfAssembly {
+    GpwGeometry geometry;
+    cpu::linalg::RealMatrix S, T, Vpp;
+    std::vector<double> n_ion, v_locsr;
+
+    ScfAssembly(const GpwDft& method, std::vector<GpwAtom> atoms);
+};
+} // namespace ATV::cuda::gpw
+
 namespace ATV::cuda::gpw::internal {
 struct GpwDftAccess {
+    using ScfAssembly = GpwDft::ScfAssembly;
     static cpu::gpw::internal::GpwGeometry
     assemble_geometry(const GpwDft& method,
                       std::vector<cpu::gpw::internal::GpwAtom> atoms) {

@@ -242,10 +242,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     void validate_slice_() const;
     std::vector<GpwAtom> prepare_(const cpu::Frame& frame);
     GpwGeometry assemble_geometry_(std::vector<GpwAtom> atoms) const;
+    struct ScfAssembly;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
     GpwResult&
-    solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
+    solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
            const cpu::linalg::RealMatrix* guess_C,
            const cpu::linalg::RealMatrix* guess_P,
            const cpu::linalg::RealMatrix* guess_P_beta, cuda::Context& ctx,
