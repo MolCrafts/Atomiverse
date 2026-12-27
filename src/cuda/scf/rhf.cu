@@ -553,9 +553,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+#ifndef ATV_GPU_HIP
     } else if (response) {
         energy_ha_ = response->retrieve(loop_->slot.cycle->workspace(), frame,
                                         static_cast<cudaStream_t>(ctx.stream));
+#endif
     } else if (esp) {
         energy_ha_ =
             esp->solve(&loop_->slot.cycle->workspace(), &frame.scalars->energy);
@@ -638,6 +640,7 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 
+#ifndef ATV_GPU_HIP
 xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
@@ -689,6 +692,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     }
     return result;
 }
+#endif
 
 void RHF::run(cpu::Frame& frame) {
     energy_available_ = false;

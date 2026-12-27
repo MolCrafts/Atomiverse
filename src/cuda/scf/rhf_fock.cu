@@ -568,8 +568,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     if (n_occ_ < 0 || n_occ_ > n)
         throw std::invalid_argument(
             "CUDA RHF: occupied orbital count must be between zero and nAO");
+#ifndef ATV_GPU_HIP
     if (response)
         response->build(n, n_occ_, n_cart, stream);
+#endif
     int nn = n * n;
     int n4 = nn * nn;
 
@@ -662,8 +664,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
+#ifndef ATV_GPU_HIP
     if (response)
         positions_bohr = response->positions_bohr.data();
+#endif
     if (positions_bohr) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
                                        3 * natm * sizeof(double),
@@ -761,6 +765,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                            spherical_, handle, d_T_, d_V_, stream);
     }
 
+#ifndef ATV_GPU_HIP
     if (response) {
         if (scf.max_l > 3)
             throw std::invalid_argument(
@@ -772,6 +777,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         offsets.back() = static_cast<int>(nflat);
         response->prepare_moments(scf, stream);
     }
+#endif
 
     // Hcore = T + V
     cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t),

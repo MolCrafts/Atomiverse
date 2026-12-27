@@ -153,10 +153,12 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+#ifndef ATV_GPU_HIP
     bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(
         rhf, [](RHF& method, ATV::cpu::Frame& work) {
             return method.polarizability(work);
         });
+#endif
 
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(

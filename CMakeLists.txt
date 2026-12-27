@@ -907,7 +907,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
-            src/cuda/scf/polar_response.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>

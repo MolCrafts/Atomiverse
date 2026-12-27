@@ -187,10 +187,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame System state [Å, Z]. Not written.
     void run(const cpu::Frame& frame);
 
+#ifndef ATV_GPU_HIP
     /// @brief Run energy-only RHF and solve static singlet CPHF.
     /// @param frame Geometry in run units. Receives the RHF energy.
     /// @return Symmetric 3 × 3 dipole polarizability in atomic units.
     xt::xtensor<double, 2> polarizability(cpu::Frame& frame);
+#endif
 
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
