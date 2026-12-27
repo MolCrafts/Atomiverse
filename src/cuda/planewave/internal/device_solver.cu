@@ -178,7 +178,7 @@ struct DavidsonState {
     // (columns seeds..seeds+guesses) until the first capacity restart.
     double tolerance;
     int seeds, guesses;
-    int last_rotation = 0;
+    int pending_sweep = 0;
 };
 
 // Keep the projected matrix a fixed size without reading rank back to the
@@ -357,7 +357,7 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
     const int active = state->active;
     const int lane = threadIdx.x;
     if (!grid.thread_rank())
-        state->last_rotation = 0;
+        state->pending_sweep = 0;
     for (int index = grid.thread_rank(); index < active * active;
          index += grid.size()) {
         const int row = index % active, col = index / active;
@@ -375,7 +375,6 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
     const double pivot = fmin(1e-14, state->tolerance / sqrt(double(active)));
     const int ring = active - 1 + (active % 2);
     for (int sweep = 1; sweep <= 48; ++sweep) {
-        bool changed = false;
         for (int round = 0; round < ring; ++round) {
             for (int pair = blockIdx.x + active % 2; pair <= ring / 2;
                  pair += gridDim.x) {
@@ -394,7 +393,6 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
                     }
                     continue;
                 }
-                changed = true;
                 const double gap = .5 * (high - low);
                 const double tangent =
                     magnitude / (gap + copysign(hypot(gap, magnitude), gap));
@@ -438,10 +436,25 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
             }
             grid.sync();
         }
-        if (!lane && changed)
-            atomicExch(&state->last_rotation, sweep);
+        // Certify that the next sweep would be empty without paying two
+        // grid barriers per round. Check both triangles since the schedule
+        // reads either orientation and roundoff can break exact symmetry.
+        bool pending = false;
+        for (int index = grid.thread_rank(); index < active * active;
+             index += grid.size()) {
+            const int row = index % active, col = index / active;
+            if (row != col) {
+                const auto z = matrix[col * width + row];
+                if (!(hypot(z.x, z.y) < pivot)) {
+                    pending = true;
+                    break;
+                }
+            }
+        }
+        if (__syncthreads_or(pending) && !lane)
+            atomicExch(&state->pending_sweep, sweep);
         grid.sync();
-        if (state->last_rotation != sweep)
+        if (state->pending_sweep != sweep)
             break;
         if (sweep == 48 && !grid.thread_rank() && !state->failure)
             state->failure = -2;
