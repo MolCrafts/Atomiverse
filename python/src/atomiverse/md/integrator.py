@@ -17,6 +17,9 @@ from atomiverse._binding import _cpp, backend_type
 #: Symplectic velocity-Verlet integrator — ``cpu::md::VelocityVerlet(dt [time])``.
 VelocityVerlet = _cpp.VelocityVerlet
 
+#: Overdamped position integrator in run units.
+Brownian = _cpp.Brownian
+
 #: Displacement-limited Verlet for initial relaxation, in run-style units.
 NVELimit = _cpp.NVELimit
 
@@ -67,6 +70,7 @@ def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
 
 __all__ = [
     "VelocityVerlet",
+    "Brownian",
     "NVELimit",
     "NoseHooverNH",
     "ParrinelloRahmanNPT",

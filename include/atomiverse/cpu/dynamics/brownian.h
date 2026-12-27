@@ -21,9 +21,10 @@ namespace md {
 /// @brief Overdamped Brownian dynamics integrator.
 class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
   public:
-    /// @param dt Timestep [fs].
-    /// @param D Diffusion constant [Å²/fs].
-    /// @param temperature Temperature [K] (for force drift term).
+    /// @brief Advance positions with Gaussian noise and force drift.
+    /// @param dt Timestep [run time].
+    /// @param D Diffusion constant [length²/time].
+    /// @param temperature Temperature [run temperature] (for force drift term).
     /// @param seed RNG seed.
     Brownian(double dt, double D, double temperature = 300.0,
              std::uint64_t seed = 1);
@@ -32,7 +33,7 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
     const cpu::TimestepProvider* as_timestep_provider() const override {
         return this;
     }
-    /// @brief Published nuclear timestep [fs] (the constructor `dt`).
+    /// @brief Published nuclear timestep [run time] (the constructor `dt`).
     double timestep() const override { return dt_; }
 
     std::vector<DefaultBinding> default_bindings() const override {
@@ -43,7 +44,9 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
 
     void launch(const cpu::LaunchContext& ctx) override;
 
+    /// @return Diffusion coefficient in run length²/time.
     double D() const { return D_; }
+    /// @return Step length in run time units.
     double dt() const { return dt_; }
 
   private:
