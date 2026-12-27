@@ -1838,7 +1838,8 @@ equally long lists of finite numbers. Signed and zero values are allowed.
 Each zero-based angle `type_id` selects the same index in all four lists.
 
 The `atomi`, `atomj` and `atomk` columns index atom rows from zero.
-Both minimum-image legs from the center `atomj` must have nonzero length.
+If either endpoint coincides with the center `atomj` after minimum-image
+wrapping, the driver raises `RuntimeError`.
 Straight and folded angles are valid. The force uses the derivative
 with respect to cos θ, so it needs no division by sin θ.
 

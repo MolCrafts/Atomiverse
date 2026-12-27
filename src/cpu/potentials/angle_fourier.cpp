@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -94,6 +95,7 @@ void AngleFourier::launch(const LaunchContext& ctx) {
     md::ForcePass forces(ctx);
     const bool do_force = ctx.forces_requested;
     const bool do_virial = ctx.stress_requested;
+    std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Virial>() {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end,
                                             md::ForceRows tf) {
@@ -117,6 +119,10 @@ void AngleFourier::launch(const LaunchContext& ctx) {
 
                 const double aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
                 const double bb = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
+                if (aa == 0 || bb == 0) {
+                    invalid.store(true, std::memory_order_relaxed);
+                    continue;
+                }
                 const double ab = std::sqrt(aa) * std::sqrt(bb);
                 const double cosine = std::clamp(
                     (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab, -1.,
@@ -165,6 +171,9 @@ void AngleFourier::launch(const LaunchContext& ctx) {
         evaluate.operator()<false, true>();
     else
         evaluate.operator()<false, false>();
+    if (invalid.load(std::memory_order_relaxed))
+        throw std::runtime_error(
+            "AngleFourier: zero-length minimum-image angle leg");
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;

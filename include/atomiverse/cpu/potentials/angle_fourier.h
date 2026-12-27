@@ -52,7 +52,8 @@ class AngleFourier : public Potential {
 
     /// @brief Accumulate angle energy and requested forces and virial.
     /// @param ctx Launch context.
-    /// @throws std::runtime_error on an angle type outside `[0, K.size())`.
+    /// @throws std::runtime_error on an angle type outside `[0, K.size())`
+    /// or a zero-length minimum-image leg.
     void launch(const LaunchContext& ctx) final;
 
   private:
