@@ -1,8 +1,7 @@
 # CPU Python replays
 
-Check [prerequisites](public-api-prerequisites.md) first. Read each ID in
-[benchmarks/roadmap.toml](../../../../benchmarks/roadmap.toml) at the product
-revision under test for CPU and CUDA state, scope and live rows. A C++ row
+Check [prerequisites](public-api-prerequisites.md) first. Use the [backend lookup](#backend-lookup)
+at the product revision under test for CPU and CUDA state, scope and live rows. A C++ row
 alone cannot establish Python coverage. These records cover CPU only.
 There is no CUDA measurement here. Deferred Python work uses the ledger
 key `cuda-<slug>`.
@@ -70,10 +69,57 @@ The global benchmark CLI checks all catalogue mappings before running a
 selected method. If it reports `pw.si2-rks.pw86pbe`, record that failure
 separately. A direct replay above checks its observable only.
 
+## Backend lookup
+
+Dev splits the [legacy catalogue](../../../../benchmarks/roadmap.toml) by ID.
+From the product checkout, set `id` to the entry in the table and read
+`git show "HEAD:benchmarks/roadmap/$id.toml"`. For local dev from the
+verification worktree use `git show "dev:benchmarks/roadmap/$id.toml"`.
+On revisions before the split, find that ID in `benchmarks/roadmap.toml`.
+Check both `cpu` and `cuda`, their row lists when present, and the scope.
+A live campaign and an archived replay can cover different inputs.
+Where there is no dedicated ID, the linked roadmap chapter names the
+capability. Read its row at the same product revision.
+
+## Round 9 replays
+
+These CPU entries landed by dev `1cfac1ed8`. Use the [same evidence root](#landed-on-dev)
+and the staged interpreter above. Client paths start at `regressions/` unless
+they start with `benchmarks/` or specify pytest. Use the adjacent `REFERENCE.md`
+for pin generation. Keep generated inputs and standalone clients in item scratch.
+
+| Slug and catalogue ID or chapter | Public call and replay | Reference and file under final/ |
+| --- | --- | --- |
+| uks-tda-python · `excited-states.uks-tda` | Run `scf/tddft/uks-tda.py`. Converge UKS before `UKSTDA(mf).run(5)`. Check the five lowest roots in order. | PySCF O₂ and H₂O⁺, `confirm.jsonl` |
+| molpy-sorted-type-writeback · `multiscale.gb-obc2` | Run `multiscale/gb_obc2/repeated_evaluate.py` with GbObc2. Reuse the sorted Frame and compare types and connectivity by tag after each Evaluate call. | OpenMM Reference, `confirm.jsonl` |
+| basin-hopping · `optimization.basin-hopping` | Run `minimizer/basin-hopping/replay.py`. Check rejected quenches and restoration of the best fixed-cell state after `BasinHopping.run`. | Analytic double well, `results.jsonl` |
+| gw-exact-python · `excited-states.g0w0-spectral` | Run pytest `tests/test_hf_bindings.py -k cpu_g0w0`. Call `scf.G0W0(rhf).run()` after RHF convergence. Check occupied and virtual roots against `scf/green-function/`. | PySCF GWExact, `confirmation.jsonl` |
+| fep-public · `sampling.fep.public` | Run `sampling/free-energy/fep_public.py`. Reverse the endpoints of `SoftCorePerturbation.run(frame, a, b)` and check tagged coordinates. | OpenMM Reference, `verify-results.jsonl` |
+| brownian-proof · `md.brownian` | Run `md/brownian/check.py` with Brownian as the MD integrator. Keep a force source even for free diffusion, using zero FixEfield. | LAMMPS 20250722, `confirm-674eb5c5c.jsonl` |
+| cbmc · `cbmc-growth`, `cbmc-endpoint` | Pass the regenerated OpenMM JSONL and the compiled trace executable to `mc/cbmc/replay.py`, in that order. Check terminal and bridge proposals with stationary branches. The bulk comparison defaults to bridge pools. | OpenMM Reference and Hastings ratios, `verify-replay.jsonl` |
+| ri-mp2 · `post-hf.ri-mp2.energy` | Use `benchmarks/scf/bench_ri_mp2.py` via method `ri_mp2`. Set `rhf.ri = "JK"` with def2-universal-jkfit and call `scf.MP2(rhf).run(frame)`. Check both spin contributions and the frozen-core pins in `scf/ri-mp2/`. | PySCF DFRMP2, `live.jsonl` |
+| bond-fene-expand · `forcefield.bond-fene-expand` | Run `benchmarks/compare/bond-fene-expand/replay.py` through Evaluate and MD. Keep WCA neighbors in the bulk case. | LAMMPS 20250722, `dimer.jsonl` |
+| gaussian-coul-python · [Gaussian electrode charge](../../../../docs/roadmap/electrodes.md) | Pipe stdout from `pin_gaussian_coul.py cases.json` in the MetalWalls input directory into `md/constant-potential/gaussian-coul-python.py`. The pin interpreter needs mpmath. Check PairGaussianCoul with and without self energy. | Analytic E2, `run.out` |
+| mtk-proof · [diagonal MTK and chains](../../../../docs/roadmap/molecular-dynamics.md) | Run `benchmarks/compare/lammps-units/mtk.py` and pytest `tests/test_md.py -k npt_chain_lengths_and_continuation`. Preserve both chain lengths across MD calls. | LAMMPS 20250722, `public.out` |
+| gfn0-python · `semiempirical.gfn0` | Pass the five xTB case directories from `semiempirical/gfn0-xtb/REFERENCE.md` to `semiempirical/gfn0-xtb/public.py`. Reuse Evaluate after displacement. | xTB 6.8.0, `stdout.txt` |
+| potential-profile-python · [Potential profile](../../../../docs/roadmap/electrodes.md) | Run pytest `tests/test_potential_profile.py`. Retain the MD observer through one stationary step and compare all bins in both unit styles. | Two-sheet solution in `md/electrode-observables/`, `confirm-e9b49453.jsonl` |
+| identity-exchange · [Atom identity exchange](../../../../docs/roadmap/sampling.md) | Run `mc/metropolis/identity_exchange/identity_exchange.py` with AtomIdentityExchangeMove. Check equivalent terminals, image flags and rejected swaps. | OpenMM, `confirm.jsonl` |
+| kmc-clock-proof · `sampling.kmc.clock` | Pass the sibling `pin.jsonl` to `mc/kmc-clock-proof/replay.py`. Use absolute rates with LinearKineticSolver. Normalizing preserves channel probabilities but changes waiting times. | Exponential clock and channel probabilities, `confirmation.jsonl` |
+| angle-cosine-squared · `forcefield.angle-cosine-squared` | Run `forcefield/angle-cosine-squared/proof.py` through Evaluate and zero-step MD, including collinear geometries. | LAMMPS 20250722, `results.jsonl` |
+| lbfgs-stationary-roundoff · [L-BFGS](../../../../docs/roadmap/optimization.md) | Run `minimizer/lbfgs-stationary-roundoff/replay.py`. Require force convergence at the stationary origin without moving the dimer. | Rational dimer, `confirm-b0abb29a.jsonl` |
+| tip4p-cut-python · `forcefield.tip4p.cut` | Run `forcefield/tip4p-cut/replay.py`. Give Evaluate a NeighborList using `pair.neighbor_cutoff()` and preserve hydrogen tags. | LAMMPS 20250722, `confirm-543e61297.jsonl` |
+| berendsen-proof · `md.berendsen` | Run `md/berendsen/replay.py` with BerendsenBarostat. Compare split and continuous cell histories in LJ and metal units. | LAMMPS 20250722, `verified-history.jsonl` |
+| pw-berry-python · [PW Berry / MLWF](../../../../docs/roadmap/dft.md) | Run `pw/berry-phase/replay.py`. Check branch wrapping and ionic terms with insulating 0.01 displacements. Preserve the metallic 0.02 rejection cases. | QE 7.6, `confirm.jsonl` |
+| verlet-proof · `md.velocity-verlet` | Run `md/nve/replay.py`. Check initial forces, both kicks and continuation across wrapped images by tag. | LAMMPS 20250722, `confirm-50bd8c869.jsonl` |
+| conrot-local-proof · `mc-local-closure` | Pipe the compiled sibling `draws.cpp` client's stdout into `mc/metropolis/local_closure/replay.py`. Exercise ConRotMove and ParallelRotationMove on the reversible local branch. | Analytic Jacobians, `confirm.jsonl` |
+| pw86pbe-python · `dft.rks.energy`, `dft.rks.gradient`, `dft.uks.energy`, `dft.uks.gradient` | Use molecular RKS and UKS with `xc="PW86PBE"` in `benchmarks/scf/dft.py`. Select the molecular rows containing `pw86pbe` and check energies and forces. | PySCF and LibXC, `head7-public.log` |
+
 ## Branch handoffs
 
 These checks describe the indicated CPU revisions only. Evidence paths
 start at the slug directory above, outside `final/`.
+
+- **dampxh** at `1c55c464c` uses `dftb3-dampxh` in that branch’s [legacy catalogue](../../../../benchmarks/roadmap.toml). Run `regressions/semiempirical/dftb3/dampxh.py` with `DFTB3(DftbSkSet.threeob)` and the 3ob Hubbard derivatives. Check energy, charges and forces against DFTB+ 26.1 in `verify-1c55c464.jsonl`. The undamped MioSketch path on dev does not exercise this handoff.
 
 - **td-dftb-pin** at `63d67b96` has no dedicated catalogue ID. See the
   [TD-DFTB row](../../../../docs/roadmap/semiempirical.md) on that branch.

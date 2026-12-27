@@ -5,6 +5,9 @@ before running any commands that launch work.
 
 See [paired MD timing](paired-md-timing.md) for harmonic and PME replays.
 
+See [the round 9 replay index](cpu-python.md#round-9-replays) for the new CPU checks,
+the DampXH handoff and the [catalogue lookup](cpu-python.md#backend-lookup).
+
 See [CPU Python replays](cpu-python.md) for landed features, branch handoffs,
 catalogue IDs and verification records.
 
