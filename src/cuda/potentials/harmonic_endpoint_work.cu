@@ -5,7 +5,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include <algorithm>
-#include <limits>
+#include <cmath>
 #include <thrust/device_vector.h>
 #include <type_traits>
 
@@ -23,7 +23,7 @@ struct ReducedCell {
         // mic_reduce guarantees Rii^2 <= 2 R(i+1,i+1)^2. Nearest-plane
         // rounding therefore costs at most 7/4 Rzz^2, and at fixed z
         // at most 3/4 Ryy^2 in x,y. Offsets beyond +/-1 cost >= 9/4.
-        double best = std::numeric_limits<double>::infinity();
+        double best = INFINITY;
         for (int k = -1; k <= 1; ++k) {
             const double nz = nearbyint(z / r[8]) + k;
             const double rz = z - nz * r[8];
