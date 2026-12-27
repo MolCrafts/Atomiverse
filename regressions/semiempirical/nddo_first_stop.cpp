@@ -86,6 +86,7 @@ void check_policies(const char* name) {
             Method method{0, 1, 8, 1.e4, 1.e4};
             method.add_criterion_ref(policy);
             backend::Evaluate parent;
+            parent.set_units("metal");
             parent.on(ATV::evaluate::Phase::evaluate).add_ref(method);
             parent.build();
             try {
