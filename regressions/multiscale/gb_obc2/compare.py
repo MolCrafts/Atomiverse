@@ -1,16 +1,32 @@
 """Feed the archived public client and compare with the OpenMM pins."""
 
+import argparse
 import json
 import math
 import subprocess
-import sys
 from pathlib import Path
 
-root = Path(__file__).resolve().parent
-deck = json.loads(
-    (root.parents[2] / "tools/openmm_oracle/inputs/gb_obc2.json").read_text()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("client")
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+parser.add_argument(
+    "--evaluator",
+    choices=("obc1", "obc2"),
+    help="override the Python model for a negative control",
 )
-pins = [json.loads(line) for line in (root / "openmm.jsonl").read_text().splitlines()]
+args = parser.parse_args()
+root = Path(__file__).resolve().parent
+inputs_dir = root.parents[2] / "tools/openmm_oracle/inputs"
+deck = json.loads((inputs_dir / "gb_obc2.json").read_text())
+if args.model == "obc1":
+    extra = json.loads((inputs_dir / "gb_obc1.json").read_text())
+    deck["cases"].extend(extra["cases"])
+    deck["gamma"] = extra["ace_coefficient"] / (4 * math.pi)
+pin_path = root.parent / f"gb_{args.model}" / "openmm.jsonl"
+pins = [json.loads(line) for line in pin_path.read_text().splitlines()]
+command = [args.client]
+if args.evaluator or args.model == "obc1":
+    command.extend(["--model", args.evaluator or args.model])
 inputs = []
 expected = []
 for case, pin in zip(deck["cases"], pins, strict=True):
@@ -47,7 +63,7 @@ for case, pin in zip(deck["cases"], pins, strict=True):
         expected.append((case["name"], channel, values + ref["virial"]))
 
 result = subprocess.run(
-    [sys.argv[1]],
+    command,
     input=" ".join(map(str, inputs)),
     text=True,
     stdout=subprocess.PIPE,

@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 
 #include "cpu/potentials/alkane_chain_helpers.h"
+#include "cpu/potentials/angle_harmonic_helpers.h"
 #include "cpu/potentials/bonded_fd_helpers.h"
 #include "cpu/potentials/energy_term_helpers.h"
 
@@ -99,4 +100,46 @@ TEST(AngleHarmonic, LaunchBooksEnergyToItsOwnTerm) {
 TEST(AngleHarmonic, ProfileCategoryIsBond) {
     EXPECT_EQ(cpu::AngleHarmonic({1.0}, {2.0}).profile_category(),
               ProfileCategory::bond);
+}
+
+TEST(AngleHarmonic, ConstructorRejectsInvalidTables) {
+    pot_test::expect_invalid_angle_tables<cpu::AngleHarmonic>();
+}
+
+TEST(AngleHarmonic, LaunchRejectsOutOfRangeTypes) {
+    auto f = pot_test::make_all_trans_alkane(3, 20);
+    cpu::Context ctx;
+    cpu::AngleHarmonic angle({1}, {2});
+    angle.build({ctx, f});
+    for (int type : {-1, 1}) {
+        f.span(kAtom_angle_type)(1, 0) = type;
+        EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+}
+
+TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
+    auto f = pot_test::make_all_trans_alkane(3, 20);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_x)[i] = i;
+        f.span(kAtom_y)[i] = i == 2 ? 0.0005 : 0;
+        f.span(kAtom_fy)[i] = 0;
+    }
+    cpu::Context ctx;
+    cpu::AngleHarmonic angle({1}, {2});
+    angle.build({ctx, f});
+    angle.launch({ctx, f, 0, 0});
+    // Unit left leg. The transverse force is 2 delta sin(theta) / 0.001.
+    const double tilt = std::atan(double(f.span(kAtom_y)[2]));
+    const double delta = units::pi - tilt - 2;
+    EXPECT_NEAR(f.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001, 1e-10);
+    EXPECT_NEAR(f.meta.get(kEnergyAngle), delta * delta, 1e-10);
+}
+
+TEST(AngleHarmonic, LaunchRejectsCountsOutsideFrameSlots) {
+    auto f = pot_test::make_all_trans_alkane(3, 20);
+    cpu::Context ctx;
+    cpu::AngleHarmonic angle({1}, {2});
+    angle.build({ctx, f});
+    f.span(kAtom_num_angle)[1] = f.meta.get(kAnglePerAtom) + 1;
+    EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }

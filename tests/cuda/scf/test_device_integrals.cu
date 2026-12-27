@@ -14,6 +14,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -375,6 +376,59 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
     }
 }
 
+TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n_cart = ws.n_prim = 1;
+    ws.max_l = 4;
+    const std::array<double, 1> alpha{0.5}, unit{1};
+    const std::array<double, 3> origin{};
+    const std::array<int, 1> zero{0}, angular{4};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(unit);
+    ws.d_shell_center = q.copy(origin);
+    ws.d_ao_shell = q.copy(zero);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(zero);
+    double* out;
+    q.allocate(out, 1);
+    cuda::scf::internal::electronic_potential(
+        ws, q.copy(unit), ws.d_shell_center, 1, out, q.stream);
+    double value;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
+    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
+}
+
+TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = 3;
+    ws.n_prim = 1;
+    const std::array<double, 3> alpha{.5, .5, .5}, coeff{1, 1, 1};
+    const std::array<double, 9> centers{0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const std::array<int, 3> shells{0, 1, 2}, angular{1, 4, 4}, cart{0, 0, 14};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(coeff);
+    ws.d_shell_center = q.copy(centers);
+    ws.d_ao_shell = q.copy(shells);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(cart);
+    double* out;
+    q.allocate(out, 27);
+    cuda::scf::launch_position_integrals(out, ws, nullptr, q.stream);
+    std::array<double, 27> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // <xxxx|x|x> at the origin and <zzzz|z|zzzz> at z = 1.
+    const double volume = std::pow(units::pi, 1.5);
+    EXPECT_NEAR(moments[1], 15 * volume / 8, 1e-12);
+    EXPECT_NEAR(moments[26], 105 * volume / 16, 1e-12);
+}
+
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);
@@ -440,6 +494,9 @@ TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
         coeff[2 * s] = 0.78;
         coeff[2 * s + 1] = -0.23;
     }
+    // Screen only the tight-tight ket product. The other three products
+    // still contribute to the same contracted integral.
+    alpha[2 * 8 + 1] = alpha[2 * 9 + 1] = 500.0;
     double* eri = nullptr;
     std::vector<double> got(n * n * n * n);
     storage.allocate(eri, got.size());
@@ -478,13 +535,14 @@ TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
     }
 }
 
-TEST(DeviceIntegrals,
-     LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
-    for (double separation : {1e3, 1e200}) {
+TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
+    for (double separation : {5.0, 1e3, 1e200}) {
         SCOPED_TRACE(separation);
-        PrimitiveQuartet input(15);
+        const bool scaled = separation == 5.0;
+        PrimitiveQuartet input(scaled ? 0 : 15);
         input.alpha.fill(1.0);
-        input.coefficient.fill(cpu::scf::native::phys_norm_p(1.0));
+        input.coefficient.fill(scaled ? 1e12
+                                      : cpu::scf::native::phys_norm_p(1.0));
         input.center.fill(0.0);
         for (int shell = 0; shell < 4; ++shell)
             input.center[shell * 3] = shell % 2 ? separation : -separation;
@@ -516,7 +574,13 @@ TEST(DeviceIntegrals,
         ATV_CUDA_CHECK(cudaMemcpyAsync(&got, input.d_eri + index, sizeof(got),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-        if (separation == 1e3)
+        if (scaled) {
+            // Coincident product centers give F0(0)=1. Despite exp(-100)
+            // the four contraction coefficients make this ssss term large.
+            const double expected =
+                std::pow(units::pi, 2.5) / 4 * std::exp(-100.0) * 1e48;
+            EXPECT_NEAR(got, expected, 1e-13 * expected);
+        } else if (separation == 1e3)
             EXPECT_EQ(got, 0.0);
         else
             EXPECT_FALSE(std::isfinite(got));

@@ -9,6 +9,48 @@ charge-shifted Hamiltonian, plus classical repulsion, two-body D4(BJ) and a
 polar-bond short-range correction. It is **not** SCC-DFTB and not a DFTB3
 successor.
 
+## Energy, charges and forces in Python
+
+Use `atomiverse.GFN0` (also `atomiverse.semiempirical.GFN0`) for an
+isolated, closed-shell molecule containing H, C, N and O. Occupations are
+integers. The net molecular charge in units of the elementary charge is
+fixed at construction and defaults to zero. Choose a charge that gives a
+positive even valence electron count.
+
+This example evaluates distorted water with coordinates in Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+
+method = av.GFN0(charge=0)
+method.with_forces = True
+driver = av.Evaluate(units="metal").set_evaluator(method)
+driver.run(frame)
+print(frame.meta["energy"])  # eV
+print(frame["atoms"]["charge"])  # e
+print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
+```
+
+Change the coordinates and call `driver.run(frame)` again to reuse the
+method. Every call replaces the atom charges with the EEQ charges used in
+the Hamiltonian. D4 uses separate internal charges. For energy and charges
+alone, leave `with_forces` at its default of `False`. A single evaluation
+can also use `av.single_point(frame, av.GFN0())`. On a named method,
+`method.last_energy()` returns its most recent total energy in eV.
+
+## C++ entry points
+
 The concrete method is `cpu::semiempirical::GFN0{charge}` (charge defaults to
 0) with the member `with_forces`; there is no public `*Config` and no
 `make_*` / `build_*`. It is mounted on `cpu::Evaluate` at

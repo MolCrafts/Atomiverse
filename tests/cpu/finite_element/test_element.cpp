@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/cpu/finite_element/element.h"
@@ -15,6 +16,10 @@ using ATV::Vec3;
 using namespace ATV::cpu::fem;
 
 namespace {
+
+// Built with the statics of this file, in no known order with the library's.
+const LinearTetrahedron kStaticTetrahedron;
+const QuadraticTetrahedron kStaticQuadratic;
 
 /// The field interpolated from its node values has the exact gradient when the
 /// field is a polynomial of the order of the element.
@@ -43,6 +48,23 @@ void expect_gradients_exact(const Element& element) {
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(sum[d], exact(at)[d], 1e-13);
     }
+}
+
+/// The interpolated field equals a polynomial of the order of the element.
+void expect_values_exact(const Element& element, const Vec3& at) {
+    const auto field = [&](const Vec3& p) {
+        const double x = p.x(), y = p.y(), z = p.z();
+        return 1 + 2 * x - 3 * y + 5 * z
+               + (element.order() == 2
+                      ? x * x - 2 * y * y + 4 * x * y - 5 * y * z
+                      : 0);
+    };
+    std::vector<double> value(element.nodes().size());
+    element.values(at, value);
+    double sum = 0;
+    for (std::size_t a = 0; a < value.size(); ++a)
+        sum += value[a] * field(element.nodes()[a]);
+    EXPECT_NEAR(sum, field(at), 1e-14);
 }
 
 /// ∫ x^i y^j z^k over the reference tetrahedron = i! j! k! / (i + j + k + 3)!
@@ -99,6 +121,29 @@ void expect_faces_exact(const Element& element) {
 
 } // namespace
 
+TEST(LinearSegment, ValuesReproduceLinearField) {
+    expect_values_exact(LinearSegment{}, Vec3(0.3, 0, 0));
+}
+
+TEST(LinearSegment, ContainsItsEndsOnly) {
+    EXPECT_TRUE(LinearSegment{}.contains({0, 0, 0}));
+    EXPECT_TRUE(LinearSegment{}.contains({1, 0, 0}));
+    EXPECT_FALSE(LinearSegment{}.contains({1.01, 0, 0}));
+    EXPECT_FALSE(LinearSegment{}.contains({-0.01, 0, 0}));
+}
+
+TEST(LinearTetrahedron, ValuesReproduceLinearField) {
+    expect_values_exact(LinearTetrahedron{}, Vec3(0.1, 0.2, 0.3));
+}
+
+TEST(LinearTetrahedron, ContainsStopsAtEveryFace) {
+    const LinearTetrahedron element;
+    EXPECT_TRUE(element.contains({0.25, 0.25, 0.25}));
+    for (const Vec3& at : {Vec3(-0.01, 0.2, 0.2), Vec3(0.2, -0.01, 0.2),
+                           Vec3(0.2, 0.2, -0.01), Vec3(0.4, 0.4, 0.21)})
+        EXPECT_FALSE(element.contains(at));
+}
+
 TEST(LinearTetrahedron, GradientsReproduceLinearField) {
     expect_gradients_exact(LinearTetrahedron{});
 }
@@ -111,6 +156,10 @@ TEST(LinearTetrahedron, FacesShareUniformFlux) {
     expect_faces_exact(LinearTetrahedron{});
 }
 
+TEST(QuadraticTetrahedron, ValuesReproduceQuadraticField) {
+    expect_values_exact(QuadraticTetrahedron{}, Vec3(0.1, 0.2, 0.3));
+}
+
 TEST(QuadraticTetrahedron, GradientsReproduceQuadraticField) {
     expect_gradients_exact(QuadraticTetrahedron{});
 }
@@ -121,6 +170,163 @@ TEST(QuadraticTetrahedron, PointsIntegrateQuadratics) {
 
 TEST(QuadraticTetrahedron, FacesShareUniformFlux) {
     expect_faces_exact(QuadraticTetrahedron{});
+}
+
+TEST(LinearHexahedron, ValuesReproduceTrilinearField) {
+    const LinearHexahedron element;
+    const auto field = [](const Vec3& p) {
+        const double x = p.x(), y = p.y(), z = p.z();
+        return 1 + 2 * x - 3 * y + 5 * z + x * y - 4 * y * z + 6 * x * z
+               + 7 * x * y * z;
+    };
+    const Vec3 at(0.3, 0.6, 0.8);
+    std::array<double, 8> value;
+    element.values(at, value);
+    double sum = 0;
+    for (int a = 0; a < 8; ++a)
+        sum += value[a] * field(element.nodes()[a]);
+    EXPECT_NEAR(sum, field(at), 1e-14);
+}
+
+TEST(LinearHexahedron, GradientsReproduceLinearField) {
+    expect_gradients_exact(LinearHexahedron{});
+}
+
+TEST(LinearHexahedron, PointsIntegrateQuadraticsPerAxis) {
+    // A product of two gradients has degree 2 along each axis.
+    const LinearHexahedron element;
+    for (int i = 0; i <= 2; ++i)
+        for (int j = 0; j <= 2; ++j)
+            for (int k = 0; k <= 2; ++k) {
+                double sum = 0;
+                for (const auto& [at, weight] : element.points())
+                    sum += weight * std::pow(at.x(), i) * std::pow(at.y(), j)
+                           * std::pow(at.z(), k);
+                EXPECT_NEAR(sum, 1.0 / ((i + 1) * (j + 1) * (k + 1)), 1e-15);
+            }
+}
+
+TEST(LinearHexahedron, FacesAreTheSidesOfTheCube) {
+    // The nodes of a face average to its middle, one middle per side.
+    const LinearHexahedron element;
+    const std::array<Vec3, 6> middle{Vec3(0, 0.5, 0.5), Vec3(1, 0.5, 0.5),
+                                     Vec3(0.5, 0, 0.5), Vec3(0.5, 1, 0.5),
+                                     Vec3(0.5, 0.5, 0), Vec3(0.5, 0.5, 1)};
+    ASSERT_EQ(element.faces().size(), 6u);
+    for (int f = 0; f < 6; ++f) {
+        Vec3 at;
+        for (const auto& [node, share] : element.faces()[f])
+            at = at + element.nodes()[node] * share;
+        EXPECT_LT((at - middle[f]).norm(), 1e-15) << f;
+    }
+}
+
+TEST(LinearHexahedron, ContainsStopsAtEveryFace) {
+    const LinearHexahedron element;
+    EXPECT_TRUE(element.contains({0.9, 0.9, 0.9})); // outside a tetrahedron
+    for (int d = 0; d < 3; ++d)
+        for (const double at : {-0.01, 1.01}) {
+            Vec3 point(0.5, 0.5, 0.5);
+            point[d] = at;
+            EXPECT_FALSE(element.contains(point));
+        }
+}
+
+TEST(LinearHexahedron, IntegrateKeepsConstantStrainInASkewedCell) {
+    // Σ_a x_a ⊗ ∇N_a is the identity at every point, wherever the corners are.
+    const LinearHexahedron element;
+    std::vector<Vec3> position(element.nodes().begin(), element.nodes().end());
+    position[6] = Vec3(1.2, 1.1, 1.3);
+    position[1] = Vec3(1.1, -0.1, 0.05);
+    ASSERT_TRUE(integrate(
+        element, position, [&](std::span<const Vec3> gradient, double) {
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    double sum = 0;
+                    for (int n = 0; n < 8; ++n)
+                        sum += position[n][i] * gradient[n][j];
+                    EXPECT_NEAR(sum, i == j, 1e-14);
+                }
+        }));
+}
+
+TEST(QuadraticHexahedron, ValuesReproduceQuadraticField) {
+    expect_values_exact(QuadraticHexahedron{}, Vec3(0.3, 0.6, 0.8));
+}
+
+TEST(QuadraticHexahedron, GradientsReproduceQuadraticField) {
+    expect_gradients_exact(QuadraticHexahedron{});
+}
+
+TEST(QuadraticHexahedron, PointsIntegrateQuarticsPerAxis) {
+    // A product of two gradients has degree 4 along each axis.
+    const QuadraticHexahedron element;
+    for (int i = 0; i <= 4; ++i)
+        for (int j = 0; j <= 4; ++j)
+            for (int k = 0; k <= 4; ++k) {
+                double sum = 0;
+                for (const auto& [at, weight] : element.points())
+                    sum += weight * std::pow(at.x(), i) * std::pow(at.y(), j)
+                           * std::pow(at.z(), k);
+                EXPECT_NEAR(sum, 1.0 / ((i + 1) * (j + 1) * (k + 1)), 1e-15);
+            }
+}
+
+TEST(QuadraticHexahedron, FacesShareUniformFlux) {
+    // Σ share g(node) is the mean of g over the side, for quadratic g.
+    const QuadraticHexahedron element;
+    ASSERT_EQ(element.faces().size(), 6u);
+    for (int f = 0; f < 6; ++f) {
+        const int normal = f / 2, a = (normal + 1) % 3, b = (normal + 2) % 3;
+        std::array<double, 6> mean{};
+        for (const auto& [node, share] : element.faces()[f]) {
+            const Vec3& at = element.nodes()[node];
+            EXPECT_EQ(at[normal], f % 2);
+            mean[0] += share;
+            mean[1] += share * at[a];
+            mean[2] += share * at[b];
+            mean[3] += share * at[a] * at[a];
+            mean[4] += share * at[b] * at[b];
+            mean[5] += share * at[a] * at[b];
+        }
+        const std::array<double, 6> exact{1, 0.5, 0.5, 1.0 / 3, 1.0 / 3, 0.25};
+        for (int m = 0; m < 6; ++m)
+            EXPECT_NEAR(mean[m], exact[m], 1e-15) << f << ' ' << m;
+    }
+}
+
+TEST(Element, ConstructorRejectsMonomialsThatFitNoShapeFunctions) {
+    ElementTable table{.dimension = 1,
+                       .order = 1,
+                       .nodes = {{0, 0, 0}, {1, 0, 0}},
+                       .monomials = {{0, 0, 0}, {0, 1, 0}},
+                       .points = {{{0.5, 0, 0}, 1}},
+                       .faces = {},
+                       .sides = {{{1, 0, 0}, 0}, {{-1, 0, 0}, 1}}};
+    EXPECT_THROW(Element{table}, std::invalid_argument); // y is zero on x
+    table.monomials = {{0, 0, 0}};
+    EXPECT_THROW(Element{table}, std::invalid_argument);
+    table.monomials = {{0, 0, 0}, {1, 0, 0}};
+    EXPECT_NO_THROW(Element{table});
+    table.dimension = 2;
+    EXPECT_THROW(Element{table}, std::invalid_argument);
+}
+
+TEST(Element, ConstructorRejectsAnElementWithoutBounds) {
+    // Without sides every point would lie inside.
+    ElementTable table{.dimension = 1,
+                       .order = 1,
+                       .nodes = {{0, 0, 0}, {1, 0, 0}},
+                       .monomials = {{0, 0, 0}, {1, 0, 0}},
+                       .points = {{{0.5, 0, 0}, 1}},
+                       .faces = {},
+                       .sides = {}};
+    EXPECT_THROW(Element{table}, std::invalid_argument);
+}
+
+TEST(LinearTetrahedron, ContainsWorksWhenBuiltAsAStatic) {
+    EXPECT_FALSE(kStaticTetrahedron.contains({2, 2, 2}));
+    EXPECT_FALSE(kStaticQuadratic.contains({2, 2, 2}));
 }
 
 TEST(Element, IntegrateMapsGradientsAndVolume) {
@@ -152,4 +358,50 @@ TEST(Element, IntegrateRejectsFlatAndInvertedElements) {
     };
     EXPECT_FALSE(accepted({{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}}}));
     EXPECT_FALSE(accepted({{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {0, 0, 1}}}));
+}
+
+TEST(Element, IntegrateMapsSegmentInSpace) {
+    // Length 3 along (1, 2, 2) / 3: the gradient of N1 is that direction / 3.
+    const std::array<Vec3, 2> position{Vec3(1, 1, 1), Vec3(2, 3, 3)};
+    double total = 0;
+    ASSERT_TRUE(integrate(LinearSegment{}, position,
+                          [&](std::span<const Vec3> gradient, double length) {
+                              total += length;
+                              const Vec3 exact(1.0 / 9, 2.0 / 9, 2.0 / 9);
+                              EXPECT_LT((gradient[1] - exact).norm(), 1e-15);
+                              EXPECT_LT((gradient[0] + exact).norm(), 1e-15);
+                          }));
+    EXPECT_NEAR(total, 3, 1e-14);
+    const std::array<Vec3, 2> flat{Vec3(1, 1, 1), Vec3(1, 1, 1)};
+    EXPECT_FALSE(
+        integrate(LinearSegment{}, flat, [](std::span<const Vec3>, double) {}));
+}
+
+TEST(Element, LocateInvertsTheMap) {
+    // One edge middle is moved, so the map is not affine.
+    const QuadraticTetrahedron element;
+    std::vector<Vec3> position;
+    for (const Vec3& node : element.nodes())
+        position.push_back(
+            Vec3(1 + 2 * node.x() + node.y(), 3 * node.y(), 4 * node.z()));
+    position[4] = position[4] + Vec3(0.05, -0.1, 0.1);
+    const Vec3 at(0.3, 0.2, 0.1);
+    std::vector<double> value(10);
+    element.values(at, value);
+    Vec3 point;
+    for (int a = 0; a < 10; ++a)
+        point = point + position[a] * value[a];
+    const auto found = locate(element, position, point);
+    ASSERT_TRUE(found);
+    EXPECT_LT((*found - at).norm(), 1e-12);
+}
+
+TEST(Element, LocateRejectsPointsOutside) {
+    const LinearTetrahedron element;
+    const auto corners = element.nodes();
+    EXPECT_TRUE(locate(LinearTetrahedron{}, corners, {0.5, 0.5, 0}));
+    EXPECT_FALSE(locate(LinearTetrahedron{}, corners, {0.6, 0.6, 0}));
+    const std::array<Vec3, 2> line{Vec3(0, 0, 0), Vec3(2, 0, 0)};
+    EXPECT_TRUE(locate(LinearSegment{}, line, {2, 0, 0}));
+    EXPECT_FALSE(locate(LinearSegment{}, line, {1, 0.1, 0}));
 }

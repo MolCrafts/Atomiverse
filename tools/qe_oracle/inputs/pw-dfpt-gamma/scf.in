@@ -1,0 +1,22 @@
+&CONTROL
+ calculation='scf', prefix='si', outdir='./', pseudo_dir='./'
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=1, ecutwfc=10, ecutrho=40,
+ nr1=20, nr2=20, nr3=20, input_dft='SLA VWN',
+ occupations='fixed', nspin=1, nbnd=4, nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, electron_maxstep=200, diago_thr_init=1.0d-13
+/
+ATOMIC_SPECIES
+Si 28.085 Si_lda_nc.upf
+CELL_PARAMETERS angstrom
+0 2.715 2.715
+2.715 0 2.715
+2.715 2.715 0
+ATOMIC_POSITIONS crystal
+Si 0 0 0
+Si 0.25 0.25 0.25
+K_POINTS automatic
+2 2 2 0 0 0

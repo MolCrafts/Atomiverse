@@ -242,8 +242,12 @@ For uniform s/p contractions the CUDA RHF integral build shares the ket
 Gaussian products within each block of bra pairs. A product stores γ,
 1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each lane computes a bra
 product once per primitive pair and reuses it across ket primitives.
-Products beyond the shared tile are evaluated directly. This preserves
-the primitive sum order, Boys recurrence and eight ERI symmetries.
+Products beyond the shared tile are evaluated directly. Each product also
+stores the nonnegative decay exponent αβ |A−B|² / γ. The [MP2 screening
+bound](../mp2/REFERENCE.md) applies to the sum of the two exponents.
+When the bra exponent alone exceeds the cutoff, the lane skips the entire
+ket loop. Otherwise it checks each sum before the Boys recurrence.
+The surviving terms retain their order and all eight ERI symmetries.
 For each Cartesian axis an s/p pair starts with (1, 0) or (U−A, h),
 where h = 1/(2γ). A p on B maps (a, b) to ((U−B)a+b, ha+(U−B)b, hb).
 This evaluates the same Hermite recurrence with three coefficients per
@@ -347,6 +351,19 @@ OH uses O at the origin and H (0, 0, 0.96966).
 | H₂O RHF/6-31G | (5, 5) | −75.98397447272197 | −0.5815654066627296, 0.29078270333136624, 0.29078270333136846 | 0, 0, 0 |
 | H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
 | OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
+
+The Python ECP case uses spherical RHF/def2-SVP on neutral AuH with Au
+at the origin and H at (0, 0, 1.524) Å. The same script selects the
+def2 potential via PySCF's `ecp={"Au": "def2-svp"}`. PySCF 2.15.1
+converged with (10, 10) electrons at −135.34256700791695 Ha and printed
+charges (0.13554696225967433, −0.1355469622596963) e and spin (0, 0).
+The charge uses 79 − 60 = 19 for Au and 1 for H.
+
+With the HF-enabled Python package installed, replay all six cases with
+`python -m pytest python/tests/test_scf.py -k TestLowdin`. The Python
+methods `lowdin_charge(frame)` and `lowdin_spin(frame)` read the converged
+RHF or UHF result with `tol=1e-12` and `max_iter=200`. The five Cartesian
+cases also set `conv_tol_grad=1e-12`.
 
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
 with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons

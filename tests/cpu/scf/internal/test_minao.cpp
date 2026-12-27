@@ -344,6 +344,20 @@ TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     EXPECT_EQ(missing_z, 0);
 }
 
+TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric) {
+    using namespace cpu::scf;
+    const cpu::scf::internal::IntegralWorkspace pack{make_water(),
+                                                     BasisSet::Def2SVP};
+    ASSERT_TRUE(pack.spherical());
+    ASSERT_TRUE(minao_supported(pack, nullptr, true));
+    const auto density = build_minao_density(pack);
+    ASSERT_EQ(density.shape(), pack.S.shape());
+    // PySCF 2.15.1 scf.hf.init_guess_by_minao, spherical def2-SVP water.
+    EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-6);
+    EXPECT_NEAR(std::sqrt(xt::sum(density * density)()), 3.1506766448927674,
+                1e-6);
+}
+
 TEST(Minao, BuildMinaoDensityRejectsSingularOverlap) {
     cpu::scf::internal::IntegralWorkspace pack{make_water(),
                                                cpu::scf::BasisSet::STO3G};

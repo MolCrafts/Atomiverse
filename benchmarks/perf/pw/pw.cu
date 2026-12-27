@@ -6,6 +6,7 @@
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "pz81.h"
 #include "si_supercell.h"
 
 namespace {
@@ -39,6 +40,16 @@ ATV_PERF_CASE(s, {"pw.si-supercell",
                      "cpu::pw::PW, same pseudopotential, cutoff, k mesh and "
                      "SCF settings; differs by FFT and reduction order and "
                      "the SCF stopping point");
+}
+
+ATV_PERF_CASE(s, {"pw.pz81-derivatives",
+                  Backend::cuda,
+                  Scope::warm_e2e,
+                  "PZ81 Gamma forces and stress including setup",
+                  {"al2", "h3"},
+                  0.03,
+                  1e-3}) {
+    pz81_derivatives<cuda::pw::PW>(s);
 }
 
 } // namespace
