@@ -2608,8 +2608,8 @@ cause energy drift.
 Both lookup modes first resample clamped cubic splines onto `points`
 uniform angles including the endpoints (minimum two). Choose `"linear"`
 for straight segments or `"spline"` for cubic interpolation on that grid.
-At exactly 180 degrees both modes use the final energy and signed force
-directly, preserving a zero endpoint.
+At an exact lookup angle both modes return the stored energy and signed
+force, preserving zeros at interior knots and endpoints.
 Optional `fp` gives the force slopes at 0 and 180 in energy per degree
 squared. Omit it or use `None` for a type to take slopes from the first
 and last sample pairs. Each minimum-image leg from the center `atomj`

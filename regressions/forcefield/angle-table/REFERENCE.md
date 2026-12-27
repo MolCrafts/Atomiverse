@@ -46,7 +46,9 @@ cubic spline in fractional position b gives
 `y₀ + b ((y₁ − y₀ − 2L − R) + b (3L + b (R − L)))`.
 
 Storing both polynomials per interval takes O(M) space and gives constant
-time lookup. At 180 degrees a constant final entry returns the supplied
+time lookup. If the angle equals the nearest grid coordinate k h in radians,
+use interval k at b = 0. This avoids rounding from multiplication by 1/h
+without snapping nearby angles to a knot. At 180 degrees a constant final entry returns the supplied
 energy and signed force exactly after unit conversion. This avoids cancellation
 when the last polynomial would otherwise be evaluated at b = 1.
 For minimum-image legs u and v, clamp their normalized dot product c to

@@ -86,6 +86,23 @@ TEST_F(AngleTable, LaunchCoversBothEndsOfTwoPointSpline) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 0);
 }
 
+TEST_F(AngleTable, LaunchPreservesExactZeroAtInteriorKnot) {
+    for (const auto* mode : {"linear", "spline"}) {
+        cpu::AngleTable angle({{0, 90, 180}}, {{1.1, 0, 2.1}},
+                              {{0.02, 0, -0.02}}, 13, mode);
+        angle.build({ctx, f});
+        angle.launch({ctx, f, 0, 0, true, true});
+        EXPECT_EQ(f.meta.get(kEnergyAngle), 0);
+        EXPECT_EQ(f.meta.get(kEnergy), 0);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(f.span(kAtom_fx)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+        }
+        angle.destroy({ctx, f});
+    }
+}
+
 TEST_F(AngleTable, LaunchPreservesExactZeroAtStraightAngle) {
     cpu::AngleTable angle({{0, 90, 180}}, {{1.1, 0.2, 0}}, {{0.02, 0.005, 0}},
                           13, "spline");

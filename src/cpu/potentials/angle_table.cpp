@@ -27,7 +27,7 @@ AngleTable::AngleTable(
             "AngleTable: use linear or spline and at least two lookup points");
     constexpr double degrees = 180 / units::pi;
     const double step = units::pi / (points - 1);
-    inv_step_ = 1 / step;
+    step_ = step;
     for (std::size_t t = 0; t < types; ++t) {
         auto x = angles_deg[t], q = forces_per_degree[t];
         const auto& e = energies[t];
@@ -92,13 +92,19 @@ void AngleTable::build(const BuildContext& ctx) {
 }
 
 void AngleTable::launch(const LaunchContext& ctx) {
+    const double inv_step = 1 / step_;
     auto evaluate = [&]<bool Spline>() {
         internal::angle_loop(
             ctx, cache_, drops_, grids_.size(), "AngleTable",
             [&]<bool Gradient>(int type, double cosine) {
                 const auto& grid = grids_[type];
-                const double u = cosine == -1 ? grid.size() - 1
-                                              : std::acos(cosine) * inv_step_;
+                const double theta = std::acos(cosine);
+                double u = cosine == -1 ? grid.size() - 1 : theta * inv_step;
+                // Reciprocal scaling can put an exact knot on either side
+                // of its index. Compare in radians as in grid construction.
+                const double nearest = std::floor(u + 0.5);
+                if (theta == nearest * step_)
+                    u = nearest;
                 const auto i = static_cast<std::size_t>(u);
                 const double b = u - i;
                 auto value = [&](const auto& c) {
