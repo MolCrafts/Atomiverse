@@ -556,10 +556,16 @@ void bind_semiempirical(nb::module_& m) {
     m.attr("k3obHubbardDerivsHa") =
         nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3>(m, "DFTB3",
-                      "Neutral closed-shell CHNO. Choose threeob for molecular "
+                      "Neutral closed-shell CHNO. Choose threeob for cluster "
+                      "(default) or lattice Γ Ewald "
                       "DampXH and assign hubbard_du_ha explicitly. Pass the "
                       "method to Evaluate.set_evaluator for a driver run.")
         .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"),
+             nb::arg("boundary"))
+        .def_ro("boundary", &DFTB3::boundary,
+                "ThreeOb cluster or periodic Γ lattice. MioSketch retains its "
+                "legacy lattice sum.")
         .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
                 "Hubbard derivatives by atomic number [Ha].")
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
@@ -791,6 +797,15 @@ void bind_semiempirical(nb::module_& m) {
              "Full classical energy in run units.")
         .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
              "Classical energy subtracted in run units.")
+        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy,
+             "M(S) before subtraction in run units.")
+        .def("last_middle_intermediate_energy",
+             &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
+        .def("last_low_intermediate_energy",
+             &QmmmOniom::last_low_intermediate_energy,
+             "L(I) before subtraction in run units.")
+        .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
+             "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links,
              "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {

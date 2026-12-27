@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/csvr.h"
+#include "core/csvr_helpers.h"
 
 TEST(Csvr, CsvrNoiseIsPureFunctionOfSeedStepAndDof) {
     const auto a = ATV::md::csvr_noise(7u, 123, 40);
@@ -60,4 +61,9 @@ TEST(Csvr, CsvrAlpha2MatchesLimitsOfCouplingTime) {
     // τ → 0: K_new = K̄ (R₁² + Σ R²) / N_f.
     EXPECT_NEAR(ATV::md::csvr_alpha2(2.0, 3.0, 10.0, 1.0, 1e-9, z),
                 3.0 * (0.09 + 8.5) / 10.0 / 2.0, 1e-12);
+}
+
+TEST(Csvr, CsvrAlpha2MatchesShiftedGaussianNorm) {
+    for (const auto& draw : atv_test::csvr_cases)
+        draw.check(draw.alpha2());
 }

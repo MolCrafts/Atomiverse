@@ -21,7 +21,7 @@ struct DampedTerm : CoulombPair<false> {
         const auto factors = law.factors(double(r2), r, inv, screened, g);
         const double qq = base.kernel.qqr2e * a.q * b.q;
         // A zero shell weight still leaves the screening and shift terms.
-        const double bare = (1.0 - scale(a.row, b.row)) * qq * inv;
+        const double bare = (1.0 - weights.scale(a.row, b.row)) * qq * inv;
         return {qq * factors.fpair - bare / r2, qq * factors.energy - bare};
     }
 };

@@ -70,6 +70,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
 
+from atomiverse._binding import _cpp
 from atomiverse.montecarlo import (
     GCMC,
     KMC,
@@ -236,6 +237,22 @@ def _lj(cutoff: float) -> "LJCut":
     return LJCut(_EPS_EV, _SIGMA_A, cutoff)
 
 
+def test_kmc_device_selection(monkeypatch):
+    assert issubclass(KMC, MC)
+    assert isinstance(KMC(17, "real", device="cpu"), KMC)
+    with pytest.raises(ValueError, match="Unknown device"):
+        KMC(device="invalid")
+    monkeypatch.delattr(_cpp, "_CudaKMC", raising=False)
+    with pytest.raises(ValueError, match="CUDA binding _CudaKMC is unavailable"):
+        KMC(device="cuda")
+
+
+@pytest.mark.parametrize("rate", [-1.0, math.inf, math.nan])
+def test_kmc_rejects_invalid_rates(rate):
+    with pytest.raises(ValueError, match="finite, nonnegative rates"):
+        StateTransitions([(0, 1, rate)])
+
+
 def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 0
@@ -268,7 +285,7 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     full_frame = _cubic_lattice_frame(1, 20.0)
     full_frame.meta["kmc_state"] = 0
     full_frame.meta["units_style"] = "real"
-    full = KMC(seed=17)
+    full = KMC(seed=17, device="cpu")
     full.set_units("real")
     full.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
     full.set_solver(LinearKineticSolver())
@@ -276,14 +293,19 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert full_frame.meta["kmc_time_ps"] == final_time
 
 
-def test_kmc_continues_competing_clocks_across_run_boundaries():
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaKMC") else ["cpu"])
+def kmc_device(request):
+    return request.param
+
+
+def test_kmc_continues_competing_clocks_across_run_boundaries(kmc_device):
     edges = [(x, (x + i) % 4, k) for x in range(4) for i, k in enumerate((1, 0, 3), 1)]
     keys = ("kmc_state", "kmc_event_id", "kmc_waiting_time_ps", "kmc_time_ps")
 
     def history(budgets):
         frame = _cubic_lattice_frame(1, 20.0)
         frame.meta["kmc_state"] = 0
-        driver = KMC(seed=17011)
+        driver = KMC(seed=17011, device=kmc_device)
         driver.set_event(StateTransitions(edges))
         driver.set_solver(LinearKineticSolver())
         assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
@@ -297,10 +319,10 @@ def test_kmc_continues_competing_clocks_across_run_boundaries():
 
 
 @pytest.mark.parametrize("initial", [0, 1])
-def test_kmc_stops_at_explicit_zero_rates(initial):
+def test_kmc_stops_at_explicit_zero_rates(initial, kmc_device):
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = initial
-    driver = KMC(seed=17)
+    driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
     driver.set_solver(LinearKineticSolver())
     assert driver.run(frame, n_events=10) == 1 - initial
@@ -312,10 +334,10 @@ def test_kmc_stops_at_explicit_zero_rates(initial):
     assert frame.meta["kmc_time_ps"] == clock
 
 
-def test_kmc_distinguishes_unknown_labels_from_isolated_states():
+def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 99
-    driver = KMC(seed=17)
+    driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0)], states=[2]))
     driver.set_solver(LinearKineticSolver())
     with pytest.raises(ValueError, match="unknown kmc_state"):
@@ -323,7 +345,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states():
 
     frame.meta["kmc_state"] = 2
     frame.meta["kmc_time"] = 1.5
-    isolated = KMC(seed=17)
+    isolated = KMC(seed=17, device=kmc_device)
     isolated.set_event(StateTransitions([], states=[2]))
     isolated.set_solver(LinearKineticSolver())
     assert isolated.run(frame, n_events=1) == 0
@@ -1139,3 +1161,78 @@ def test_identity_exchange_rejects_invalid_tag_pairs():
         with pytest.raises(ValueError, match=message):
             mc.run(frame, 1)
         assert list(frame["atoms"]["x"]) == [2, 4, 5]
+
+
+@pytest.mark.parametrize("stiff", [True, False])
+def test_generalized_reptation_roundtrips_centered_angles(stiff):
+    import molpy
+    from atomiverse import AngleHarmonic, BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
+    )
+    tags = np.array([71, 5, 11, 49, 2], dtype=np.int32)
+    atoms = frame["atoms"].copy()
+    atoms.insert("tag", tags)
+    frame["atoms"] = atoms
+    angles = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angles.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angles
+    stiffness = 1e9 if stiff else 0.1
+    accepts = 0
+    for seed in range(24):
+        driver = MC(1.0, seed)
+        driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+        driver.set_evaluator(AngleHarmonic([stiffness], [np.pi / 2]))
+        driver.set_mover(GeneralizedReptationMove(1.0))
+        old = {
+            (name, key): frame[name][key].copy()
+            for name in ("atoms", "bonds", "angles")
+            for key in frame[name].keys()
+        }
+        driver.run(frame, 1)
+        accepts += driver.accepts()
+        if not driver.accepts():
+            for (name, key), value in old.items():
+                np.testing.assert_array_equal(frame[name][key], value)
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
+        i, j = [frame["bonds"]["atom" + key] for key in "ij"]
+        edges = {frozenset(pair) for pair in zip(i, j)}
+        assert {frozenset((a, b)), frozenset((b, c))} <= edges
+        xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
+
+        def delta(i, j):
+            v = xyz[i] - xyz[j]
+            return v - 30 * np.rint(v / 30)
+
+        u, v = delta(a, b), delta(c, b)
+        theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
+        expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
+        assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
+    assert accepts == 0 if stiff else accepts > 1
+
+
+def test_generalized_reptation_rejects_nonuniform_angle_annotations():
+    import molpy
+    from atomiverse import BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
+    )
+    angles = molpy.Block()
+    for key, values in {
+        "atomi": [0, 3],
+        "atomj": [1, 4],
+        "atomk": [2, 5],
+        "type_id": [0, 0],
+        "label": [8, 9],
+    }.items():
+        angles.insert(key, np.array(values, dtype=np.uint32))
+    frame["angles"] = angles
+    driver = MC(1.0, 4)
+    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    with pytest.raises(ValueError, match="uniform topology annotations"):
+        driver.run(frame, 1)

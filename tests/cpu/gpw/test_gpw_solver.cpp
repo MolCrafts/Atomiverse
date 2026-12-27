@@ -362,6 +362,35 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths) {
     EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
 }
 
+TEST(GpwDft, ConstructorPreservesD2AcrossMove) {
+    using namespace ATV;
+    cpu::gpw::GpwDft original{{}, cpu::xc::XCType::PBE, pw::D2{0.75, 16, {}}};
+    auto moved = std::move(original);
+    ASSERT_TRUE(moved.d2);
+    EXPECT_EQ(moved.d2->cutoff_bohr, 16);
+    EXPECT_EQ(moved.ngrids, 4);
+}
+
+TEST(GpwDft, BuildRejectsInvalidNonperiodicOrConflictingD2) {
+    using namespace ATV;
+    const cpu::gpw::Kind hydrogen{
+        molrs::Element::H,
+        cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+        cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
+    cpu::gpw::GpwDft method{
+        {hydrogen}, 80, cpu::xc::XCType::PBE, {}, pw::D2{0.75, -1, {}}};
+    auto frame = stress_guard_frame();
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.d2->cutoff_bohr = 16;
+    method.nonperiodic = true;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.nonperiodic = false;
+    method.d3 = true;
+    EXPECT_THROW(method.build(frame), std::runtime_error);
+    method.d3 = false;
+    EXPECT_NO_THROW(method.build(frame));
+}
+
 TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy) {
     auto frame = stress_guard_frame();
     const auto h = molrs::Element::H;

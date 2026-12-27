@@ -1372,3 +1372,59 @@ sum over atoms for each Cartesian column direction ≤0.02 eV/Å² and
 preprojection half-asymmetry ≤1e-6 eV/Å². The replay keeps the archived
 SCF, response and CG tolerances (1e-8, 1e-5, 1e-9), mixing 0.7 and
 C00 = 17.2393 ± 0.30 eV/Å² as an internal finite-difference supplement.
+
+## Restricted Γ with signed occupations
+
+Run from the repository root with QE 7.6 and a PW-enabled Python installation.
+The pin command uses the decks under `tools/qe_oracle/inputs/pw-dfpt-mp` and
+the fixed Si phonon deck. For each Gaussian control it changes only the
+smearing name. The JSON lines contain the actual deck and UPF hashes, XML
+occupations per spin, electron count, Fermi and free energies in Ha, iteration
+counts, unweighted matrices in Ry/Bohr² and signed modes in cm⁻¹.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python -m tools.qe_oracle.pin_dfpt_mp --work-dir "${TMPDIR:-/tmp}" > qe_mp.jsonl
+python regressions/response/dfpt/mp_gamma.py
+python regressions/response/dfpt/gamma_si.py
+```
+
+Both cells use Slater + VWN, 10/40 Ry, a 20³ FFT grid and an unreduced
+unshifted 2³ electronic mesh. Diamond Si₂ uses 20 bands, 0.15 Ry and
+28.085 u. The broad width deliberately populates the conduction manifold.
+Metallic fcc Al₂ uses a tetragonal cell, 14 bands, 0.08 Ry and 26.9815385 u.
+Minimum MP1 occupations are −0.034475 and −0.027240 respectively. The last
+band has absolute occupation below 1e-8 at every k. The replay checks the
+free energy within 1e-5 Ha, every Cartesian entry within 0.30 eV/Å² and
+each sorted optical mode within 1 cm⁻¹. It retains signed acoustic modes
+without sum-rule projection. The fixed Si optical window belongs to the
+separate insulating replay.
+
+QE 7.6 uses `PW/src/efermig.f90`, `Modules/wgauss.f90` and
+`Modules/w0gauss.f90` for occupations and derivatives. Its metallic
+Sternheimer treatment is in `LR_Modules/orthogonalize.f90` and
+`dfpt_kernels.f90` (de Gironcoli, Phys. Rev. B **51**, 6773, 1995).
+`PHonon/PH/dynmatrix.f90` supplies the frequency observable.
+
+For each k, let U contain all B computed eigenvectors on G plane waves.
+With screened displacement derivative V, solve
+\(Q(H-\epsilon_i)Qx_i=-QV\psi_i\) with \(Q=I-UU^\dagger\).
+Differentiating the spectral function of H within U gives
+
+\[
+ D_{ji}=\frac{f_j-f_i}{\epsilon_j-\epsilon_i}
+ [(U^\dagger VU)_{ji}-\delta_{ij}\delta\mu],\qquad
+ \delta\mu=\frac{\sum_{ki} w_k f_{i,\mu}(U^\dagger VU)_{ii}}
+ {\sum_{ki} w_k f_{i,\mu}}.
+\]
+
+Here f includes both spins. At degeneracy use the analytic energy derivative
+\(-f_{i,\mu}\), so the result is invariant under rotations within a multiplet.
+The trace constraint fixes the single shift across all k. An insulating
+tail gives zero shift, while cancellation of appreciable signed weights
+raises an error. Both density and nonlocal force constants contract
+\(y_i=f_ix_i+(UD)_i/2\) with the corresponding unperturbed orbital and
+its Hermitian conjugate. This accounts for intraband and interband response
+without dividing by an occupation. Two complex matrix products cost
+\(O(GB^2)\) per k and response iteration, with \(O(GB+B^2)\) storage
+per worker and k. No full empty spectrum or grid density matrix is required.

@@ -32,7 +32,7 @@
 #include <stdexcept>
 #include <string>
 
-enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw };
+enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw, CpuPoint };
 
 struct XCName {
     const char* name;
@@ -41,9 +41,12 @@ struct XCName {
 
     constexpr bool available_in(XCScope requested) const {
         return scope == XCScope::Shared || scope == requested
+               || (requested == XCScope::CpuPoint
+                   && type == ATV::cpu::xc::XCType::PW92)
                || (scope == XCScope::CpuMolecularAndPw
                    && (requested == XCScope::CpuPw
-                       || requested == XCScope::CpuMolecular));
+                       || requested == XCScope::CpuMolecular
+                       || requested == XCScope::CpuPoint));
     }
 };
 
@@ -66,6 +69,7 @@ inline constexpr XCName kXCNames[] = {
     {"CAMB3LYP", ATV::cpu::xc::XCType::CAMB3LYP},
     {"PADE", ATV::cpu::xc::XCType::PADE},
     {"WB97M", ATV::cpu::xc::XCType::WB97M, XCScope::CpuMolecular},
+    {"PW92", ATV::cpu::xc::XCType::PW92, XCScope::CpuMolecular},
 };
 
 /// @brief Functional name → `XCType`.

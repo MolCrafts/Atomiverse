@@ -71,6 +71,7 @@ def check_qe_xc(output: str, xc: str) -> str:
     report = reports[-1].strip()
     # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
     ids = {
+        "BLYP": [1, 3, 1, 3, 0, 0],
         "PW86PBE": [1, 4, 21, 4, 0, 0],
         "PBE": [1, 4, 3, 4, 0, 0],
         "PZ": [1, 1, 0, 0, 0, 0],
@@ -609,7 +610,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     return run
 
 
-def oracle_adapter(row: Row, system: System, participant: Participant, threads: int):
+def oracle_adapter(
+    row: Row, system: System, participant: Participant, threads: int, *, population=False
+):
     from benchmarks.periodic.cases import ROOT
 
     qe = participant.engine == "qe"
@@ -667,7 +670,8 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
             details["xc"] = check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"],
-                population=model["xc"] in QE_LOCAL_XC, metadata=details,
+                population=model["xc"] in QE_LOCAL_XC or population,
+                metadata=details,
             )
             details["iterations"] = int(_required(
                 r"convergence has been achieved in\s+(\d+)", output, "QE iterations"

@@ -43,21 +43,43 @@ struct ProductWindow {
 
 __device__ inline ProductWindow product_window(const CollocateGridDesc& grid,
                                                const DeviceProduct& product,
-                                               double magnitude) {
+                                               double magnitude,
+                                               bool integrate = false) {
     const int monomial = product.la[0] + product.la[1] + product.la[2]
                          + product.lb[0] + product.lb[1] + product.lb[2];
-    const int angular = product.L_win >= 0 ? product.L_win : monomial;
-    const double radius =
-        product_radius(magnitude, product.p, angular, grid.eps_win);
+    const int degree = integrate && product.integration_L >= 0
+                           ? product.integration_L
+                           : product.L_win;
+    const int angular = degree >= 0 ? degree : monomial;
+    double radius = product_radius(magnitude, product.p, angular, grid.eps_win);
+    if (!integrate && product.coefficient_max < magnitude
+        && product.coefficient_max > 0) {
+        const double refined = product_radius(product.coefficient_max,
+                                              product.p, angular, grid.eps_win);
+        if (refined > 0)
+            radius = fmin(radius, refined);
+    }
     ProductWindow window{};
-    window.radius2 = radius * radius;
+    // CPU single_sphere_bounds rounds up to the finest spacing and
+    // includes both endpoints of every cell intersecting the sphere.
+    const bool grouped = product.geom_mag >= 0;
+    if (grouped) {
+        const double x = grid.L[0] / grid.n[0], y = grid.L[1] / grid.n[1],
+                     z = grid.L[2] / grid.n[2];
+        const double dr = fmin(x, fmin(y, z));
+        if (2 * radius < fmax(x, fmax(y, z)))
+            return {};
+        radius = dr * ceil(radius / dr);
+    }
+    window.radius2 = radius * radius * (grouped ? 1.0 + 1.e-14 : 1.0);
     for (int axis = 0; axis < 3; ++axis) {
         const double spacing = grid.L[axis] / grid.n[axis];
         const long center =
             static_cast<long>(floor(product.pc[axis] / spacing));
-        const long half = static_cast<long>(ceil(radius / spacing));
+        const long half = static_cast<long>(
+            grouped ? floor(radius / spacing + 1e-8) : ceil(radius / spacing));
         window.start[axis] = center - half;
-        window.length[axis] = 2 * half + 1;
+        window.length[axis] = 2 * half + 1 + grouped;
     }
     return window;
 }
@@ -72,8 +94,15 @@ product_axis_point(const CollocateGridDesc& grid, const DeviceProduct& product,
     const double x =
         grid.origin[axis] + grid.L[axis] * static_cast<double>(index) / n;
     const double dx = x - product.pc[axis];
-    const double d2 = dx * dx;
-    const double factor = exp(-product.p * d2)
+    double d2 = dx * dx;
+    if (product.geom_mag >= 0) {
+        const double spacing = grid.L[axis] / n;
+        const long delta =
+            index - static_cast<long>(floor(product.pc[axis] / spacing));
+        const double nearest = (delta > 0 ? delta - 1 : delta) * spacing;
+        d2 = nearest * nearest;
+    }
+    const double factor = exp(-product.p * dx * dx)
                           * ipow_nonneg(x - product.ra[axis], product.la[axis])
                           * ipow_nonneg(x - product.rb[axis], product.lb[axis]);
     return {wrapped * stride, d2, factor};
