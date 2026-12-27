@@ -21,7 +21,7 @@ from pin_screened_walk import gather
 
 ALPHA, RC, SKIN = 0.48, 12, 0.5
 REF_RC = 14
-DT, STEPS = 0.0001, 5
+DT, STEPS = 0.0001, 100
 EDGE = 13.0
 SIDE = EDGE * 3
 rng = np.random.default_rng(49871)
@@ -95,7 +95,7 @@ run {steps}""")
     ]
 
 
-def cpu(mesh, steps):
+def cpu(mesh, steps, device="cpu"):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(SIDE)
@@ -108,7 +108,7 @@ def cpu(mesh, steps):
         atoms.insert(key, col.copy())
         atoms.insert("v" + key, np.zeros(len(q)))
     frame["atoms"] = atoms
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.set_neighbor(NeighborList(RC, SKIN))
     md.set_evaluator(CoulLong(ALPHA, RC, 1, 1, 1))
     md.set_evaluator(KSpacePME(ALPHA, SIDE / mesh, 12))
@@ -184,12 +184,13 @@ def main():
             )
             best = {}
             for rep in range(6):
+                steps = STEPS if rep else 5
                 for method, mesh in meshes.items():
                     start = perf_counter()
                     if method == "cpu":
-                        loop, values = cpu(mesh, STEPS)
+                        loop, values = cpu(mesh, steps)
                     else:
-                        values = reference(sim, method, mesh, STEPS)
+                        values = reference(sim, method, mesh, steps)
                         sim.command("log none")
                         loop = float(
                             re.findall(r"Loop time of (\S+) on", log.read_text())[-1]
@@ -198,7 +199,7 @@ def main():
                     report(
                         method=method,
                         rep=rep,
-                        steps=STEPS,
+                        steps=steps,
                         wall_s=perf_counter() - start,
                         loop_s=loop,
                         energy=values[0],

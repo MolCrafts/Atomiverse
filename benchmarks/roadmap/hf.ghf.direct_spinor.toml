@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Direct-SCF spinor GHF"
+scope = "Nonsymmetric spin-off-diagonal exchange without a stored dense AO ERI tensor"
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "CPU GHF shares the automatic exact J/K engine; a separately budget-constrained benchmark row has not been migrated."

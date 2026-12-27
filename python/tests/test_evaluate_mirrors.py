@@ -192,3 +192,52 @@ def test_pppm_rejects_invalid_mesh():
 
     with pytest.raises(ValueError, match="mesh"):
         KSpacePPPM(0.35, mesh=(16, 0, 16))
+
+
+@needs_neighbor
+@pytest.mark.parametrize("explicit", [True, False])
+def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
+    from atomiverse import GbObc2
+
+    f = _frame(charges=[0.1, -0.3, 0.4, -0.2])
+    f.meta["units_style"] = "real"
+    atoms = f["atoms"]
+    tags = np.array([81, 4, 32, 17] if explicit else range(4), dtype=np.int32)
+    if explicit:
+        atoms.insert("tag", tags.copy())
+    columns = {
+        "x": np.array([10.0, 2.0, 8.0, 3.0]),
+        "vx": np.array([1.0, 2.0, 3.0, 4.0]),
+        "type_id": np.array([1, 0, 0, 1], dtype=np.uint64),
+        "atomic_number": np.array([6, 8, 1, 7], dtype=np.uint64),
+        "mass": np.array([12.0, 16.0, 1.0, 14.0]),
+        "ix": np.array([1, -2, 3, 0], dtype=np.int32),
+    }
+    for key, values in columns.items():
+        atoms.insert(key, values.copy())
+    endpoints = {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl", "impropers": "ijkl"}
+    rows = [2, 0, 3, 1]
+    for name, keys in endpoints.items():
+        block = molpy.Block()
+        for i, key in enumerate(keys):
+            block.insert("atom" + key, np.array([rows[i]], dtype=np.uint64))
+        block.insert("type_id", np.array([1], dtype=np.uint64))
+        f[name] = block
+
+    for fresh in (True, False, True):
+        if fresh:
+            gb = GbObc2([1.5, 1.7], [0.8, 0.9], GbObc2.Mode.CutoffPeriodic, 5)
+            driver = Evaluate(units="real").set_neighbor(NeighborList(5, 0.5))
+            driver.set_evaluator(gb)
+        charges = -np.array(f["atoms"]["charge"])
+        f["atoms"].insert("charge", charges.copy())
+        driver.run(f)
+        if fresh:
+            assert not np.array_equal(gb.radius_tags, tags)
+        returned = np.asarray(f["atoms"]["tag"])
+        np.testing.assert_array_equal(returned, tags)
+        for key, values in {**columns, "charge": charges}.items():
+            np.testing.assert_array_equal(f["atoms"][key], values)
+        for name, keys in endpoints.items():
+            resolved = [returned[f[name]["atom" + key][0]] for key in keys]
+            np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])

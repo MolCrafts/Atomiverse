@@ -122,9 +122,9 @@ __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga) {
         w.virial_partials[lane * partial_count + blockIdx.x] = total;
 }
 } // namespace
-void evaluate_lsda_frozen_virial(FFTPlan3D& quadrature, const int* h,
-                                 const int* k, const int* l, int ng,
-                                 const cufftDoubleComplex* rho_orb,
+void evaluate_lsda_frozen_virial(cpu::xc::XCType type, FFTPlan3D& quadrature,
+                                 const int* h, const int* k, const int* l,
+                                 int ng, const cufftDoubleComplex* rho_orb,
                                  double density_scale, double omega,
                                  FrozenLsdaWorkspaceView scratch,
                                  cudaStream_t stream) {
@@ -139,7 +139,7 @@ void evaluate_lsda_frozen_virial(FFTPlan3D& quadrature, const int* h,
                              stream);
     quadrature.c2r(scratch.half, scratch.rho);
     ATV::cuda::xc::internal::xc_lsda_pw_grid(
-        scratch.rho, scratch.v, scratch.epsilon, quadrature.nr(), stream);
+        type, scratch.rho, scratch.v, scratch.epsilon, quadrature.nr(), stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     const double dV = omega / quadrature.nr();
     ATV::cuda::xc::xc_energy(scratch.rho, scratch.epsilon, quadrature.nr(), dV,
@@ -203,7 +203,7 @@ void evaluate_spin_frozen_virial(
     double density_scale, double omega, FrozenSpinWorkspaceView w,
     cudaStream_t stream) {
     const bool gga = cpu::xc::has_pbe_correlation(type);
-    if ((type != cpu::xc::XCType::LSDA && !gga) || ng < 1
+    if ((!cpu::xc::internal::is_slater_lsda(type) && !gga) || ng < 1
         || !std::isfinite(omega) || omega <= 0 || !std::isfinite(density_scale)
         || density_scale <= 0)
         throw std::invalid_argument("spin frozen XC admission");
@@ -236,8 +236,8 @@ void evaluate_spin_frozen_virial(
             w.flux[1][0], w.flux[1][1], w.flux[1][2], w.v[0], w.v[1], w.epsilon,
             fft.nr(), stream, ATV::cuda::xc::SpinDensityPolicy::PositivePart);
     else
-        ATV::cuda::xc::xc_lsda_spin_grid(w.rho[0], w.rho[1], w.v[0], w.v[1],
-                                         w.epsilon, fft.nr(), stream);
+        ATV::cuda::xc::xc_lsda_spin_grid(type, w.rho[0], w.rho[1], w.v[0],
+                                         w.v[1], w.epsilon, fft.nr(), stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     const double dV = omega / fft.nr();
     ATV::cuda::xc::xc_energy_spin(w.rho[0], w.rho[1], w.epsilon, fft.nr(), dV,

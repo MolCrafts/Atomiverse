@@ -44,6 +44,6 @@ bound 16 reference to 1e-8 relative before timing.
 
 The program alternates three fresh runs from identical coordinates,
 discards one five-step warm-up round and prints five measured rounds. Each
-measured loop computes five steps with energy and virial requested every step.
+measured loop computes 100 steps with energy and virial requested every step.
 Compare the best MD profile loop time with the best LAMMPS loop time
 in seconds. The separate wall times include setup and extraction.

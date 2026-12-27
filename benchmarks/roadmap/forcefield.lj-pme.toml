@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "LJ-PME dispersion"
+scope = "Public C++ PairLJPME in Evaluate and MD on one periodic orthorhombic cell with a fixed mesh and atom set. Full, real and reciprocal contributions with geometric, arithmetic and explicit coefficients."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS dispersion PPPM comparisons in regressions/longrange/lj-pme cover energies, forces and six virials. No live accuracy row exists."
