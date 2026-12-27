@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 
 #include "exact_jk_contraction.h"
+#include "rys_pair.h"
 
 #include "ao_transform.h"
 #include <algorithm>
@@ -57,7 +58,8 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                     const std::vector<RealMatrix>* transforms = nullptr,
                     const std::vector<int>* starts = nullptr,
                     const double* central = nullptr,
-                    std::span<const char> stationary = {}) {
+                    std::span<const char> stationary = {},
+                    std::span<const RysPair> products = {}) {
     const auto& bra = pairs.pairs[left];
     const auto& A = pairs.blocks[bra.si];
     const auto& B = pairs.blocks[bra.sj];
@@ -81,6 +83,8 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             std::fill_n(block, size, 0.0);
             if (omega > 0)
                 native::rys_eri_erf_block(A, B, C, D, omega, block);
+            else if (!products.empty())
+                products[left].accumulate(products[right], block);
             else
                 native::eri_block(A, B, C, D, block);
         }
@@ -92,8 +96,10 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             const int shells[] = {bra.si, bra.sj, ket.si, ket.sj};
             for (int axis = 0; axis < 4; ++axis) {
                 const auto& T = (*transforms)[shells[axis]];
-                const int old_dim = dims[axis], new_dim = T.shape()[1];
                 offsets[axis] = (*starts)[shells[axis]];
+                if (!T.size())
+                    continue;
+                const int old_dim = dims[axis], new_dim = T.shape()[1];
                 if (reuse) {
                     dims[axis] = new_dim;
                     continue;
@@ -323,7 +329,16 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold,
             for (int i = 0; i < block.n_cart; ++i)
                 for (int j = 0; j < ns; ++j)
                     T(i, j) = ints.c2s(block.ao_start + i, offset + j);
-            transforms.push_back(std::move(T));
+            // The normalized s and p maps are identities. Check the actual
+            // map once so custom rotations still take the full transform.
+            bool identity = block.n_cart == ns;
+            for (int i = 0; identity && i < ns; ++i)
+                for (int j = 0; j < ns; ++j)
+                    identity &= T(i, j) == (i == j);
+            if (identity)
+                transforms.emplace_back();
+            else
+                transforms.push_back(std::move(T));
             starts.push_back(offset);
             offset += ns;
         }
@@ -354,6 +369,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold,
             return false;
         return true;
     };
+    const RysProducts workspace(pairs_, omega_);
 #pragma omp parallel for schedule(dynamic)
     for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
         visit_quartets(
@@ -363,7 +379,8 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold,
             },
             missing, omega_, transforms.empty() ? nullptr : &transforms,
             transforms.empty() ? nullptr : &starts,
-            stationary.empty() ? nullptr : ref->eri_.get(), stationary);
+            stationary.empty() ? nullptr : ref->eri_.get(), stationary,
+            workspace.pairs);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {

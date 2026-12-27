@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/cpu/scf/native_integrals.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include <vector>
 
 namespace ATV::cpu::scf::internal {
@@ -17,6 +17,21 @@ struct RysPair {
     RysPair(const native::ShellBlock& first, const native::ShellBlock& second,
             double schwarz);
     void accumulate(const RysPair& ket, double* out) const;
+};
+
+// Both cached and streamed Coulomb builds index this workspace in the
+// current shell-pair order. Attenuated integrals use the erf evaluator.
+struct RysProducts {
+    std::vector<RysPair> pairs;
+
+    RysProducts(const ShellBlockPairList& shells, double omega) {
+        if (omega > 0.)
+            return;
+        pairs.reserve(shells.pairs.size());
+        for (const auto& pair : shells.pairs)
+            pairs.emplace_back(shells.blocks[pair.si], shells.blocks[pair.sj],
+                               pair.schwarz);
+    }
 };
 
 } // namespace ATV::cpu::scf::internal

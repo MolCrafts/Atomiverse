@@ -466,13 +466,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
     // Each shell pair participates in many quartets. Form the Gaussian
     // products once per contraction, shared read-only across workers.
-    std::vector<RysPair> products;
-    if (omega_ == 0.) {
-        products.reserve(pairs_.pairs.size());
-        for (const auto& pair : pairs_.pairs)
-            products.emplace_back(pairs_.blocks[pair.si],
-                                  pairs_.blocks[pair.sj], pair.schwarz);
-    }
+    const RysProducts workspace(pairs_, omega_);
+    const auto& products = workspace.pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;

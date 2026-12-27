@@ -76,6 +76,12 @@ bool try_contract_screened_symmetric_cache(
         p[index++] = pj[a + a * n];
     }
 
+    // Apply the exchange prefactor once per density entry, as in the
+    // direct worker, instead of once per integral.
+    std::vector<double> exchange(nn);
+    std::transform(pk, pk + nn, exchange.begin(),
+                   [scale = sk[0]](double x) { return scale * x; });
+
     const auto end = static_cast<std::int64_t>(active_pairs.size());
 #pragma omp parallel
     {
@@ -99,8 +105,8 @@ bool try_contract_screened_symmetric_cache(
             double j_ab = 0.0;
             double* const ka = k + a * n;
             double* const kb = k + b * n;
-            const double* const pa = pk + a * n;
-            const double* const pb = pk + b * n;
+            const double* const pa = exchange.data() + a * n;
+            const double* const pb = exchange.data() + b * n;
             // Lane reductions regroup sums within the literal J/K test's
             // 2e-10 absolute tolerance. Dispatch equal bra indices once.
             const auto contract = [&]<bool distinct>() {
@@ -124,13 +130,12 @@ bool try_contract_screened_symmetric_cache(
                             vj += v * Vec::load_unaligned(p.data() + cd);
                             (Vec::load_unaligned(j + cd) + v * p_ab)
                                 .store_unaligned(j + cd);
-                            const auto w = v * sk[0];
-                            vac += w * Vec::load_unaligned(pb + d);
-                            (Vec::load_unaligned(ka + d) + w * pb[c])
+                            vac += v * Vec::load_unaligned(pb + d);
+                            (Vec::load_unaligned(ka + d) + v * pb[c])
                                 .store_unaligned(ka + d);
                             if constexpr (distinct) {
-                                vbc += w * Vec::load_unaligned(pa + d);
-                                (Vec::load_unaligned(kb + d) + w * pa[c])
+                                vbc += v * Vec::load_unaligned(pa + d);
+                                (Vec::load_unaligned(kb + d) + v * pa[c])
                                     .store_unaligned(kb + d);
                             }
                         }
@@ -143,12 +148,11 @@ bool try_contract_screened_symmetric_cache(
                         const double v = row[cd];
                         j_ab += v * p[cd];
                         j[cd] += v * p_ab;
-                        const double w = v * sk[0];
-                        ac += w * pb[d];
-                        ka[d] += w * pb[c];
+                        ac += v * pb[d];
+                        ka[d] += v * pb[c];
                         if constexpr (distinct) {
-                            bc += w * pa[d];
-                            kb[d] += w * pa[c];
+                            bc += v * pa[d];
+                            kb[d] += v * pa[c];
                         }
                     }
                     if (stop > c) {
@@ -156,9 +160,9 @@ bool try_contract_screened_symmetric_cache(
                         const double v = row[cd];
                         j_ab += v * p[cd];
                         j[cd] += v * p_ab;
-                        ac += v * sk[0] * pb[c];
+                        ac += v * pb[c];
                         if constexpr (distinct)
-                            bc += v * sk[0] * pa[c];
+                            bc += v * pa[c];
                     }
                     ka[c] += ac;
                     if constexpr (distinct)

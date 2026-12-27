@@ -185,7 +185,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ### Direct Coulomb and exchange at the initial density
 
-The direct Coulomb kernel reuses Gaussian products across shell quartets,
+The direct and cached Coulomb kernels reuse Gaussian products across shell quartets,
 following the pair preparation in libcint's `CINTset_pairdata`. This costs
 one record per primitive pair in the surviving shell pairs. The number of
 product preparations grows quadratically with the shell count at fixed
