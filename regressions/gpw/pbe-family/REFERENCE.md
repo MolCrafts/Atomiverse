@@ -315,3 +315,27 @@ The gates above apply separately to the return values and Frame fields.
 Moving atom one by a full cell along each axis preserves the reference.
 A −0.4 Bohr x displacement must fail both gates before the original geometry
 is restored on the same solver. The native benchmark retains its stress gate.
+
+### Restricted periodic grid contractions
+
+CP2K 2026.2 uses the task lists in
+`src/grid/cpu/grid_cpu_task_list.c` for collocation and integration.
+Atomiverse groups the same quadrature points into spatial tiles. Each
+column of the tile matrix X contains the sum of a contracted orbital over
+periodic images, with the original per-image screening threshold. Columns
+that vanish throughout the tile are omitted. With density matrix P and
+quadrature weight w, the tile contributes
+
+- density `ρ_g = Σ_u X_gu (XP)_gu`,
+- Hamiltonian `Xᵀ diag(w V) X`,
+- force on the center of orbital u along axis d equal to
+  `−2 Σ_g w V_g (∂X_gu/∂R_d) (XP)_gu` for the grid term.
+
+Derivative columns use their own support. The projection uses the
+corresponding rows of P even where the orbital itself is screened.
+The remaining Pulay, projector and ionic terms are unchanged.
+For m points and k active orbitals, storage scales as O(mk) and the
+two SCF contractions cost O(mk²) per tile. The force projection costs
+O(mkq) for q active derivative columns along one axis. The tile sums
+partition the original quadrature, with rounding differences from the
+order of matrix multiplication and reduction.
