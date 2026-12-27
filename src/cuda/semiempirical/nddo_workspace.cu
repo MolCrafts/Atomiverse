@@ -117,13 +117,15 @@ __global__ void spectral_radius_bound(int n, const double* f, double* bounds) {
 }
 
 __global__ void seed_projectors(int n, const double* f, const double* bounds,
-                                double* x) {
+                                double* x, double* diagonal) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < 2 * n * n) {
         const double bound = bounds[i / (n * n)];
         x[i] =
             0.5
             * (double(i % n == (i / n) % n) - (bound > 0 ? f[i] / bound : 0.));
+        if (i % n == (i / n) % n)
+            diagonal[i / n] = x[i];
     }
 }
 
@@ -131,7 +133,8 @@ __global__ void seed_projectors(int n, const double* f, const double* bounds,
 // Alternate signs near the target trace to avoid amplifying roundoff.
 template <bool check>
 __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
-                       int step, int* retry) {
+                       int step, int* retry, const double* diagonal,
+                       double* next_diagonal) {
     const int lane = threadIdx.x;
     const int row = blockIdx.y, col = blockIdx.x * blockDim.y + threadIdx.y;
     if (col > row)
@@ -145,8 +148,8 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
     const double square =
         Reduce(dot[threadIdx.y])
             .Sum(lane < n ? plane[col * n + lane] * plane[row * n + lane] : 0.);
-    const double count =
-        Reduce(trace[threadIdx.y]).Sum(lane < n ? plane[lane * (n + 1)] : 0.);
+    const double count = Reduce(trace[threadIdx.y])
+                             .Sum(lane < n ? diagonal[spin * n + lane] : 0.);
     if (!lane) {
         const int k = spin ? beta : alpha;
         const double error = count - k;
@@ -162,6 +165,8 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
             out[i] = value;
             if (row != col)
                 out[offset + col * n + row] = value;
+            else
+                next_diagonal[spin * n + row] = value;
         }
     }
 }
@@ -467,8 +472,6 @@ void NddoWorkspace::release() noexcept {
     spin_params = nullptr;
     spin_bytes = 0;
 #endif
-    if (host_output)
-        cudaFreeHost(host_output);
     host_output = nullptr;
     if (solver)
         cusolverDnDestroy(solver);
@@ -479,9 +482,6 @@ void NddoWorkspace::release() noexcept {
     spin_history = nullptr;
     cudaFree(matrices);
     cudaFree(atoms);
-    cudaFree(eigenvalues);
-    cudaFree(charges);
-    cudaFree(forces);
     cudaFree(metrics);
     cudaFree(scratch);
     if (host_metrics)
@@ -610,9 +610,14 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
                        history = nn * (unpaired ? 3 : 1);
             const std::size_t tiles =
                 unpaired ? 100 * n_atoms * (n_atoms - 1) / 2 : 0;
+            // The solver and purification never overlap. Reuse the solver
+            // spectrum buffer for two alternating pairs of compact diagonals.
+            const std::size_t spectrum = unpaired ? 4 * n : n;
+            const std::size_t outputs = 4 * static_cast<std::size_t>(n_atoms);
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &matrices,
-                (nn + 3 * plane + 3 * history + tiles) * sizeof(double)));
+                (nn + 3 * plane + 3 * history + tiles + spectrum + outputs)
+                    * sizeof(double)));
             h = matrices;
             f = h + nn;
             c = f + plane;
@@ -621,21 +626,19 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             accepted_p = p + history;
             pending_p = accepted_p + history;
             pair_tiles = tiles ? pending_p + history : nullptr;
-            if (unpaired)
-                ATV_CUDA_CHECK(
-                    cudaMallocHost(&host_output, 4 * n_atoms * sizeof(double)));
+            eigenvalues = pending_p + history + tiles;
+            charges = eigenvalues + spectrum;
+            forces = charges + n_atoms;
             ATV_CUDA_CHECK(
                 ATV::cuda::device_malloc(&atoms, n_atoms * sizeof(NDDOAtom)));
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &eigenvalues, (unpaired ? 2 : 1) * n * sizeof(double)));
-            ATV_CUDA_CHECK(
-                ATV::cuda::device_malloc(&charges, n_atoms * sizeof(double)));
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &forces,
-                3 * static_cast<std::size_t>(n_atoms) * sizeof(double)));
             ATV_CUDA_CHECK(
                 ATV::cuda::device_malloc(&metrics, sizeof(NddoMetrics)));
-            ATV_CUDA_CHECK(cudaMallocHost(&host_metrics, sizeof(NddoMetrics)));
+            ATV_CUDA_CHECK(cudaMallocHost(
+                &host_metrics,
+                sizeof(NddoMetrics)
+                    + (unpaired ? outputs * sizeof(double) : 0)));
+            if (unpaired)
+                host_output = reinterpret_cast<double*>(host_metrics + 1);
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(metrics, 0, sizeof(NddoMetrics), stream));
             ATV_CUDA_CHECK(cudaMemcpyAsync(atoms, descriptors.data(),
@@ -774,7 +777,7 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
             spectral_radius_bound<<<2 * n, 32, 0, stream>>>(n, f,
                                                             metrics->trace);
             seed_projectors<<<grid_size(2 * nn), kDefaultBlock, 0, stream>>>(
-                n, f, metrics->trace, next);
+                n, f, metrics->trace, next, eigenvalues);
             const dim3 threads(32, 4);
             const dim3 blocks((n + 3) / 4, n, 2);
             // Even group lengths leave both projectors in next. Reuse the
@@ -783,10 +786,12 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
                 for (int step = first; step < end; ++step)
                     purify<false><<<blocks, threads, 0, stream>>>(
                         n, occupied, beta_occupied, step % 2 ? c : next,
-                        step % 2 ? next : c, step, nullptr);
+                        step % 2 ? next : c, step, nullptr,
+                        eigenvalues + (step % 2) * 2 * n,
+                        eigenvalues + (1 - step % 2) * 2 * n);
                 purify<true><<<blocks, threads, 0, stream>>>(
                     n, occupied, beta_occupied, next, nullptr, 0,
-                    metrics->spin_info);
+                    metrics->spin_info, eigenvalues, nullptr);
             };
             auto begin_retry = [&] {
                 cudaGraphNode_t retry;
@@ -990,13 +995,10 @@ void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream,
     // Queue the pinned outputs ahead of the final criterion read. The
     // host only consumes these buffers after a successful verdict.
     if (unpaired) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host_output, charges,
-                                       n_atoms * sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream));
-        if (forces_valid)
-            ATV_CUDA_CHECK(cudaMemcpyAsync(host_output + n_atoms, forces,
-                                           3 * n_atoms * sizeof(double),
-                                           cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(host_output, charges,
+                            (forces_valid ? 4 : 1) * n_atoms * sizeof(double),
+                            cudaMemcpyDeviceToHost, stream));
     }
     results_on_host = false;
 }

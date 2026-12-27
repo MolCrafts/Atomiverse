@@ -522,7 +522,9 @@ otherwise. Both polynomials preserve the ordering on [0, 1] and fix 0
 and 1. Within 1e-12 of the target trace the polynomials alternate to
 control roundoff. Empty and full spins give zero and identity directly.
 
-Each warp reduces one lower-triangle entry and writes both symmetric positions. Up to forty dependent
+Each warp reduces one lower-triangle entry and writes both symmetric positions.
+Diagonal entries also go into contiguous vectors in the idle eigensolver
+buffer so each warp reads adjacent values for the trace. Up to forty dependent
 polynomial steps reuse the orbital and trial planes in O(n³) work and O(n²)
 storage. After thirty steps a device conditional skips the remaining ten
 only when both spins pass the same checks used at step forty.

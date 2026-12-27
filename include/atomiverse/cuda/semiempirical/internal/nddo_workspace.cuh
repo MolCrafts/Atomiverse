@@ -112,7 +112,7 @@ struct NddoWorkspace {
     // UHF doubles F/C/next and keeps total, alpha, beta together in
     // each current, accepted and pending density allocation.
     double* matrices = nullptr;
-    double* pair_tiles = nullptr; // UHF only, trailing storage in matrices.
+    double* pair_tiles = nullptr; // UHF only, stored in matrices.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
     double* pending_p = nullptr;

@@ -125,6 +125,18 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod) {
 }
 
 #if defined(ATV_CUDA_PRECISION_DOUBLE)
+TEST_F(NddoWorkspace, ReleaseClearsOutputViewsBeforeResizing) {
+    prepare_hydrogen();
+    work.release();
+    EXPECT_EQ(work.host_output, nullptr);
+    EXPECT_EQ(work.eigenvalues, nullptr);
+    EXPECT_EQ(work.charges, nullptr);
+    EXPECT_EQ(work.forces, nullptr);
+    prepare_trimer();
+    EXPECT_NE(work.host_output, nullptr);
+    EXPECT_EQ(work.forces, work.charges + work.n_atoms);
+}
+
 TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes) {
     prepare_hydrogen();
     const double focks[] = {-2, std::numeric_limits<double>::quiet_NaN()};
