@@ -333,7 +333,10 @@ TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
         mc.set_evaluator_ref(energy);
         mc.on(sampling::Phase::end_of_step).add_ref(observer);
         mc.build();
+        EXPECT_FALSE(mc.last_trial_energy().has_value());
         mc.run(frame, 1); // uphill 100 eV at 1 K is deterministically rejected
+        EXPECT_EQ(mc.last_trial_energy(), 100.0);
+        EXPECT_EQ(mc.current_energy(), 0.0);
         EXPECT_EQ(observer.calls, 1); // bootstrap was energy-only
         EXPECT_EQ(energy.calls,
                   3); // bootstrap, proposal, restored configuration

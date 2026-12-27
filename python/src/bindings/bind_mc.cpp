@@ -435,9 +435,14 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
             [](const Handle& self) {
                 return static_cast<double>(self.driver->current_energy());
             },
-            "Energy [energy] of the current (last-accepted) configuration. A "
-            "rejected trial's energy never survives — this is the same value "
+            "Energy [energy] of the current (last-accepted) configuration. "
+            "Rejected trials leave this unchanged — this is the same value "
             "written to frame.meta['energy'].")
+        .def(
+            "last_trial_energy",
+            [](const Handle& self) { return self.driver->last_trial_energy(); },
+            "Candidate energy in run units before rollback, or None before "
+            "the first completed trial. Zero trials preserve this result.")
         .def("attempts", &Handle::attempts,
              nb::arg("verb") = std::optional<std::string>{},
              "Trial moves attempted across every run() call.\n\n"

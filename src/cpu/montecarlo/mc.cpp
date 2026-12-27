@@ -202,6 +202,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
     };
     proposal_.begin(Transaction::Verb::None, frame);
     Outcome outcome;
+    AccReal trial_energy;
     try {
         {
             auto& context = runtime.context();
@@ -226,6 +227,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
             runtime.step_stage(ATV::slot_of(Phase::propose), step);
         }
         score_(runtime, step);
+        trial_energy = frame.meta.get(kEnergy);
         outcome = this->decide_outcome_(frame, step, runtime.context());
     } catch (...) {
         rollback();
@@ -241,6 +243,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
         changed_connectivity_ |= proposal_.connectivity_changed;
         ++accepts_[verb];
     }
+    last_trial_energy_ = trial_energy;
     ++attempts_[verb];
     return true;
 }

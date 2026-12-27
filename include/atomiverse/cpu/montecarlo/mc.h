@@ -66,6 +66,11 @@ class MC : public Driver<ATV::sampling::Phase> {
     bool changed_connectivity() const noexcept { return changed_connectivity_; }
 
     virtual AccReal current_energy() const;
+    /// @brief Inspect the final candidate before acceptance or rollback.
+    /// @return Energy in run units, absent until a trial completes.
+    std::optional<AccReal> last_trial_energy() const {
+        return last_trial_energy_;
+    }
     AccReal current_volume() const noexcept { return current_volume_; }
     long long attempts() const;
     long long accepts() const;
@@ -101,6 +106,7 @@ class MC : public Driver<ATV::sampling::Phase> {
     std::optional<std::string> mover_set_;
     bool bootstrapped_ = false;
     AccReal current_energy_ = 0;
+    std::optional<AccReal> last_trial_energy_;
     AccReal current_volume_ = 0;
     static constexpr std::size_t kNVerbs = 5;
     std::array<long long, kNVerbs> attempts_{};
