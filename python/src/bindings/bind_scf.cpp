@@ -75,6 +75,10 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -710,6 +714,40 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+        m, "QmmmMechanical",
+        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Use with Evaluate. Energies and cutoff follow run units. "
+        "Coordinates and classical charges must be finite on every row. "
+        "Periodic QM regions must fit in the nearest images around the first "
+        "QM atom. Each link uses the nearest MM image to its QM host. "
+        "Link bonds must have nonzero length after imaging.")
+        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(),
+             nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        .def(
+            "set_engine",
+            [](QmmmMechanical& self, MethodHandle<RHF>& engine) {
+                self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Borrow an RHF method and retain it for the coupling lifetime.")
+        .def_prop_rw(
+            "link_scale",
+            [](QmmmMechanical& self) { return self.link_scale(); },
+            [](QmmmMechanical& self, double g) { self.link_scale() = g; },
+            "Fraction along each cut from QM to MM, between zero and one.")
+        .def("last_qm_energy", &QmmmMechanical::last_qm_energy,
+             "Vacuum energy of the capped QM region.")
+        .def("last_mm_energy", &QmmmMechanical::last_mm_energy,
+             "Sum of classical cross energies.")
+        .def("last_coul_energy", &QmmmMechanical::last_coul_energy,
+             "Classical cross Coulomb energy.")
+        .def("last_n_links", &QmmmMechanical::last_n_links,
+             "Number of link hydrogens.");
+#endif
     rhf.def_prop_rw(
         "ri",
         [](const MethodHandle<RHF>& self) {
@@ -1020,6 +1058,29 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
+    using RMP2 = ATV::cpu::scf::MP2<RHF>;
+    using MP2Hessian = ATV::cpu::scf::Hessian<RMP2>;
+    nb::class_<MP2Hessian>(m, "MP2Hessian",
+                           "Cartesian all-electron RHF-MP2 energy Hessian.")
+        .def(nb::init<RMP2&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](MP2Hessian& self, nb::object frame_obj) {
+                auto fref = borrow_molpy_frame(frame_obj);
+                auto work = ATV::cpu::from_molpy(*fref);
+                const auto result = [&] {
+                    nb::gil_scoped_release release;
+                    return self.run(work);
+                }();
+                ATV::cpu::to_molpy(work, *fref);
+                const auto& h = result.hessian;
+                return to_matrix_array(
+                    std::span<const double>(h.data(), h.size()), h.shape()[0],
+                    h.shape()[1]);
+            },
+            nb::arg("frame"),
+            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
+            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 

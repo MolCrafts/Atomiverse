@@ -85,6 +85,8 @@ class MP2 {
     GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
+    template <typename>
+    friend class Hessian;
     Method* mf_ = nullptr;
 };
 

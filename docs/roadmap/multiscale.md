@@ -39,7 +39,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Mechanical embedding | ◐ | ○ | `QmmmMechanical`; no external pin, self-pinned case removed |
+| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
 | Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` |
