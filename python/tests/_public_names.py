@@ -32,6 +32,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
     "BondMorse": ("atomiverse.potentials.bond", "Morse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian"),
+    "CASCI": ("atomiverse.scf", "CASCI"),
+    "CASCIResult": ("atomiverse.scf", "CASCIResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
     "CCSD": ("atomiverse.scf", "CCSD"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult"),

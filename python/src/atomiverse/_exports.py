@@ -30,6 +30,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic", "cpu::BondHarmonic"),
     "BondMorse": ("atomiverse.potentials.bond", "Morse", "cpu::BondMorse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian", "cpu::md::Brownian"),
+    "CASCI": ("atomiverse.scf", "CASCI", "cpu::scf::CASCI<RHF>"),
+    "CASCIResult": ("atomiverse.scf", "CASCIResult", "cpu::scf::CASCIResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove", "cpu::mc::CBMCMove"),
     "CCSD": ("atomiverse.scf", "CCSD", "cpu::scf::CCSD<RHF>"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult", "cpu::scf::CCSDResult"),
