@@ -40,13 +40,14 @@ link cuts derived from mask × bonds.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
+| Three-layer mechanical ONIOM | ✓ | ○ | Nonperiodic QmmmOniom with nested RHF regions, link forces and classical subtraction [evidence](../../regressions/multiscale/oniom_three) |
 | Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [evidence](../../regressions/multiscale/qmmm_electrostatic) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
 | QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |
-| 3-layer ONIOM / periodic / PME QM/MM | ○ | ○ | |
+| 3-layer ONIOM / periodic / PME QM/MM | ○ | ○ | Periodic and PME coupling remain open. See Three-layer mechanical ONIOM for the nonperiodic case. |
 | Excited-state QM/MM | ○ | ○ | |
 
 ## 4. Embedding and relativity

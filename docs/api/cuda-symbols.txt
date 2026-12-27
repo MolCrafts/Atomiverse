@@ -1,3 +1,4 @@
+::: ATV::cuda::AngleCharmm
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit
@@ -10,6 +11,7 @@
 ::: ATV::cuda::mc::TranslateMove
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
+::: ATV::cuda::path::Pimd
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ

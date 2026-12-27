@@ -164,8 +164,8 @@ class CASCI {
 ///
 /// PySCF 2.14.0: `pyscf/mcscf/__init__.py` `CASSCF` and
 /// `pyscf/mcscf/mc1step.py` `kernel` / `casci` / `gen_g_hop` / `rotate_mo`.
-/// The rotation generator is the existing diagonal Newton step, not
-/// `rotate_orb_cc`.
+/// Orbital rotations use inverse BFGS with a local symmetric rank-one
+/// update for resolved negative curvature.
 ///
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy`
@@ -291,7 +291,6 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;
-    CASSCFResult last_{};
     int executed_ = 0;
 };
 

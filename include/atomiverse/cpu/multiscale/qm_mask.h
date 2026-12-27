@@ -37,5 +37,9 @@ namespace cpu {
 inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId,
                                      ColDType::Int};
 
+/// @brief Binary intermediate membership for three-layer ONIOM, including all QM rows.
+inline constexpr ColKey<int> kAtomQmIntermediate{
+    "atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
+
 } // namespace cpu
 } // namespace ATV

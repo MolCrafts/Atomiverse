@@ -133,6 +133,11 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Transport a converged spin density at fixed fractional coordinates to
+/// the strained SCF basis, preserving charge and both spin populations.
+void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
+                                const PWSetup& strained, PWWorkspace& ws);
+
 /// Add nonuniform GTH atomic Fourier modes to the initial charge density.
 void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
                            PWWorkspace& ws);

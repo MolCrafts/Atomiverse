@@ -24,9 +24,8 @@ using namespace ATV;
 static constexpr double kE_pin_Ha = -5.768641651774;
 static constexpr double kE_tol_eV = 5.0e-3;
 // xtb prints ∇E [Eh/a0]; ATV stores F=−∇E [eV/Å].
-// Pin components that match the ATV kernel (F_O_x, F_H2_y). F_O_y / F_H1_y
-// carry the documented GFN1 kernel hole vs xtb (~0.20 eV/Å) while still
-// matching ATV energy FD.
+// Keep the original 6.7.1 component gates. The thermal client compares
+// every force component with 6.8.0, whose water gradient differs.
 static constexpr double kG_O_x_HaBohr = -3.4089559688772e-3;
 static constexpr double kG_H2_y_HaBohr = 1.8710340155445e-3;
 static constexpr double kF_tol_eVA = 5.0e-3;

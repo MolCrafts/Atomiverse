@@ -61,9 +61,17 @@ run the following in Bash. The filter removes bracketed runtime diagnostics.
 ```bash
 set -o pipefail
 case_dir=regressions/minimizer/cell-relax
-OMP_NUM_THREADS=1 timeout 30 python "$case_dir/replay_python.py" |
-  grep -v '^\[' | python "$case_dir/check.py" --python
+for device in cpu cuda; do
+  OMP_NUM_THREADS=1 timeout 30 python "$case_dir/replay_python.py" --device "$device" |
+    grep -v '^\[' | python "$case_dir/check.py" --python || exit 1
+done
 ```
+
+The default device is CPU. The CUDA replay also compares every row with
+a fresh CPU run before continuing. Both use the same public parameter
+objects. CUDA keeps the strain update and stopping test on the device.
+For a negative control invert the x relaxation flag in the CUDA binding.
+The periodic dimer must fail the unchanged checker.
 
 Each call starts with a fresh Frame. The Python rows add the stop reason
 (`-` for none) after the convergence flag and six intensive stresses at
@@ -95,7 +103,13 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/cell-aniso-op
   --atoms 32768 --steps 100 --repeat 5
 ```
 
-These are the defaults. The 256 Å periodic cube holds a connected
+With the same arguments, append `--device both` to alternate CPU and CUDA
+without importing OpenMM. Each pair checks the endpoint at the FP64 bound.
+Use `--device cuda` for isolated profiling or `--device cpu` for a CPU run.
+Every mode rejects nonfinite coordinates, forces, energy, virial, box
+lengths or pressure residuals after timing each device.
+
+The default 256 Å periodic cube holds a connected
 32 × 32 × 32 grid with 95,232 nearest-neighbor springs at 8 Å spacing.
 For other atom counts (at least 27), fill the smallest enclosing cubic
 grid in row order. Shift the first plane of each axis across the periodic

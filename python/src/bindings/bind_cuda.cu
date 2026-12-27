@@ -10,9 +10,14 @@
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cuda/potentials/ewald_2d.cuh"
+#endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #include "atomiverse/cuda/potentials/gb_obc1.cuh"
 #include "atomiverse/cuda/potentials/gb_obc2.cuh"
+#include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
 #include "obc_bindings.h"
 #endif
 #include "capture_stats.h"
@@ -28,6 +33,7 @@
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
+#include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
 #include "gfn0_bindings.h"
 #endif
@@ -51,6 +57,7 @@
 #ifdef ATV_HAS_MD
 #include "atomiverse/core/sllod_flow.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
@@ -72,7 +79,12 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
+#include "atomiverse/cuda/potentials/angle_charmm.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/electrodes/charging_work.cuh"
+#include "charging_work.h"
+#endif
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
 #include "virtual_sites.h"
@@ -120,6 +132,7 @@
 #endif
 #endif
 #ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/cuda/minimize/cell_relax.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
@@ -157,6 +170,7 @@ struct CudaEvaluateHandle {
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
+    bool charging_work = false;
     bool requires_charge = false;
     bool requires_type = false;
     bool ran = false;
@@ -171,11 +185,14 @@ struct CudaEvaluateHandle {
 #endif
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error("Coulomb evaluation requires a charge "
+            throw std::runtime_error("Evaluate requires a charge "
                                      "column in frame['atoms']");
         if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
-            throw std::runtime_error("GB requires type_id in frame['atoms']");
+            throw std::runtime_error(
+                "Evaluator requires type_id in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
@@ -190,9 +207,12 @@ struct CudaEvaluateHandle {
 };
 struct CudaMinimizeHandle;
 
+enum class RequiredColumns { None, Charge, ChargeAndType };
+
 // Keep concrete types at the mount boundary: CUDA output capabilities must
 // survive registration (the erased CUDA DriverNode does not expose them).
-template <class Handle, class Method, bool obc = false>
+template <class Handle, class Method,
+          RequiredColumns columns = RequiredColumns::None>
 void bind_cuda_evaluator(nb::class_<Handle>& cls) {
     cls.def(
         "set_evaluator",
@@ -203,14 +223,19 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
-            if constexpr (obc)
-                self.requires_charge = self.requires_type = true;
+            if constexpr (columns != RequiredColumns::None)
+                self.requires_charge = true;
+            if constexpr (columns == RequiredColumns::ChargeAndType)
+                self.requires_type = true;
         },
         nb::arg("method"), nb::keep_alive<1, 2>());
 }
 template <class Handle>
 void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+    bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
+#endif
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::MNDO>(cls);
@@ -220,6 +245,16 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
+#ifndef ATV_GPU_HIP
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, cuda::electrodes::ChargingWork& work) {
+            self.require_configurable();
+            self.driver.set_evaluator_ref(work);
+            self.charging_work = self.requires_charge = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#endif
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));
@@ -464,6 +499,7 @@ struct CudaMdHandle {
     std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
     std::vector<cuda::ElectrodeChargeObserver*> electrodes;
+    bool charging_work = false;
     bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
@@ -477,6 +513,8 @@ struct CudaMdHandle {
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         if (!electrodes.empty()) {
             if (!has_molpy_column(*frame, "atoms", "type_id"))
                 throw std::runtime_error(
@@ -677,7 +715,7 @@ struct CudaMinimizeHandle {
     static void require_compatible(bool conflict) {
         if (conflict)
             throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
-                                  "only. Use "
+                                  "only, as does AnisotropicCellRelax. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -689,7 +727,7 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        // CUDA CG and FIRE accept only harmonic bonds, which never read 1-2,
+        // Harmonic-only plans use bonds, which never read 1-2,
         // 1-3 or 1-4 exclusion shells.
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
@@ -727,6 +765,10 @@ void bind_cuda(nb::module_& m) {
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
+#ifndef ATV_GPU_HIP
+    ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(
+        m, "_CudaChargingWork", "cuda");
+#endif
     ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
 #endif
     ATV::python::bind_units(
@@ -741,7 +783,23 @@ void bind_cuda(nb::module_& m) {
 #ifdef ATV_HAS_NEIGHBOR
     bind_cuda_neighbor(eval);
 #endif
+#ifdef ATV_HAS_POTENTIALS
+    nb::class_<cuda::Ewald2D>(
+        m, "_CudaEwald2D", "Complete open-z Coulomb term for a neutral slab.")
+        .def(nb::init<double, double, double>(), nb::arg("alpha"),
+             nb::arg("cutoff"), nb::arg("accuracy") = 1e-16)
+        .def_prop_ro("device", [](const cuda::Ewald2D&) { return "cuda"; });
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::Ewald2D,
+                        RequiredColumns::Charge>(eval);
+#endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+    eval.def("set_evaluator", [](CudaEvaluateHandle& self,
+                                 const cpu::PairGaussianCoul& term) {
+        self.require_configurable();
+        self.driver.set_evaluator(cuda::PairGaussianCoul{
+            term.pair_cutoff(), term.eta_by_type(), term.include_self()});
+        self.requires_charge = self.requires_type = true;
+    });
     auto first =
         nb::class_<cuda::GbObc1>(m, "_CudaGbObc1",
                                  "Zero-salt OBC-I with ACE for CUDA Evaluate. "
@@ -756,8 +814,10 @@ void bind_cuda(nb::module_& m) {
     second.attr("device") = "cuda";
     python::bind_obc(first, python::obc1_gamma);
     python::bind_obc(second, python::obc2_gamma);
-    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1, true>(eval);
-    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, true>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1,
+                        RequiredColumns::ChargeAndType>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2,
+                        RequiredColumns::ChargeAndType>(eval);
 #endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
     bind_gfn0_method<cuda::semiempirical::GFN0, cuda::Component>(m, "_CudaGFN0",
@@ -799,6 +859,14 @@ void bind_cuda(nb::module_& m) {
         [](CudaEvaluateHandle& self, const cpu::task::BondFeneParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(cuda::BondFene{p.K, p.R0});
+        },
+        nb::arg("evaluator"));
+    eval.def(
+        "set_evaluator",
+        [](CudaEvaluateHandle& self, const cpu::AngleCharmm& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(
+                cuda::AngleCharmm{p.K(), p.theta0(), p.Kub(), p.r0()});
         },
         nb::arg("evaluator"));
     eval.def(
@@ -1066,6 +1134,10 @@ void bind_cuda(nb::module_& m) {
             "One continuous run.");
     bind_cuda_classical(md);
     bind_cuda_neighbor(md);
+#ifdef ATV_HAS_POTENTIALS
+    bind_cuda_evaluator<CudaMdHandle, cuda::Ewald2D, RequiredColumns::Charge>(
+        md);
+#endif
     md.def(
           "set_evaluator",
           [](CudaMdHandle& self, const cpu::task::BondFeneParams& p) {
@@ -1073,6 +1145,14 @@ void bind_cuda(nb::module_& m) {
               self.driver.set_bond(cuda::BondFene{p.K, p.R0});
           },
           nb::arg("evaluator"))
+        .def(
+            "set_evaluator",
+            [](CudaMdHandle& self, const cpu::AngleCharmm& p) {
+                self.require_configurable();
+                self.driver.set_angle(
+                    cuda::AngleCharmm{p.K(), p.theta0(), p.Kub(), p.r0()});
+            },
+            nb::arg("evaluator"))
         .def(
             "set_evaluator",
             [](CudaMdHandle& self, const cpu::task::AngleHarmonicParams& p) {
@@ -1260,6 +1340,23 @@ void bind_cuda(nb::module_& m) {
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
             "set_optimizer",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::AnisotropicCellRelaxParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::AnisotropicCellRelax cell{p.P_target,
+                                                           p.alpha0};
+                cell.max_scale = p.max_scale;
+                cell.bulk_mod = p.bulk_mod;
+                cell.relax_x = p.relax_x;
+                cell.relax_y = p.relax_y;
+                cell.relax_z = p.relax_z;
+                self.driver.set_optimizer(std::move(cell));
+                self.harmonic_only = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
                 self.require_configurable();
                 self.require_compatible(self.has_electronic);
@@ -1306,6 +1403,15 @@ void bind_cuda(nb::module_& m) {
                 self.require_configurable();
                 self.driver.add_criterion(cuda::ForceConverged{
                     p.ftol, p.rms_ftol, p.max_dtol, p.rms_dtol, p.etol});
+            },
+            nb::arg("criterion"))
+        .def(
+            "add_criterion",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::StressConvergedParams& p) {
+                self.require_configurable();
+                self.driver.add_criterion(cuda::StressConverged{
+                    p.sigma_target, p.stol, p.check_x, p.check_y, p.check_z});
             },
             nb::arg("criterion"))
         .def("run", &CudaMinimizeHandle::run, nb::arg("frame"),

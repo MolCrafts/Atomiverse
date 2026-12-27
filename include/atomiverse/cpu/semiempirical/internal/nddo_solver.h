@@ -154,6 +154,7 @@ class NDDOSolver {
     void
     accumulate_pair_force_(int i, int j,
                            const std::array<const StorageReal*, 3>& coordinates,
+                           const std::vector<double>& projector,
                            NDDOSystem& pair, std::vector<double>& forces) const;
 
   private:

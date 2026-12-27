@@ -61,8 +61,17 @@ Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
+For an extended molecule, choose a box side greater than twice its
+largest Cartesian span. The Gly53 aldehyde case uses the same call as
+water with `method.max_scc = 250` and `method.scc_tol = 1e-8`.
+The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
+three-body dispersion with each edge limited to 25 Bohr. Contributions
+decrease smoothly to zero over the last 0.05 Bohr of each range.
+This affects both the total energy and the forces on long chains.
+
 Run `python regressions/semiempirical/gfn2-xtb/public.py` from the source
-root with the matching Python extension. It checks all signed force
+root with the matching Python extension. It checks Gly24 and Gly53 aldehyde
+energies with and without forces, Mulliken charges and all signed force
 components against xtb 6.8.0, including the two water components affected
 by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
@@ -803,9 +812,6 @@ analytical Hessian). Primary ratio is GFN1.
 - **GFN2 tols are loose.** The 150 cm⁻¹ / 1.0 eV/Å² GFN2 tols sit far
   above the measured \(\Delta\omega\le 5.4\) cm⁻¹ / \(0.104\) eV/Å²; the gate
   does not resolve GFN2 \(\omega\) at the GFN1 level.
-- **GFN1 energy kernel hole.** GFN1 \(\lvert\Delta E\rvert=2.767\) meV on
-  this water (CH₄ energy residual 10.2 meV on
-  [`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) is
-  kernel/D3/intcut, not a missing Hessian term. It does not move GFN1
-  \(\omega\) past 10 cm⁻¹.
+- For the current GFN1 energy and gradient pins see the
+  [thermal comparison](semiempirical-gfn1-xtb.md#electronic-temperature).
 - No IR intensities.

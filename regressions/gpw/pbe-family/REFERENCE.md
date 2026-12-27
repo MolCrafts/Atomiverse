@@ -298,7 +298,8 @@ relative. The restricted CUDA replays cover H₂ and water.
 `python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks
 (binary SHA256 `5b32a5171f6ca273d6fa7d8c47784edd9fa891104cde779b8440948ca01ee935`).
 The periodic adapter selects the final unstrained FORCE_EVAL QS energy
-(Ha) and ordered atomic forces (Ha/Bohr) after NUMERICAL STRESS END.
+(Ha), ordered atomic forces (Ha/Bohr) and signed numerical stress
+diagonals (Ha/Bohr³, converted from bar) after NUMERICAL STRESS END.
 From the repository root with the GPW extension installed, set
 `ATV_BENCH_CP2K` to cp2k.psmp and `CP2K_DATA_DIR` to its data directory
 for the first command.
@@ -313,8 +314,20 @@ tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
 mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
 The gates above apply separately to the return values and Frame fields.
 Moving atom one by a full cell along each axis preserves the reference.
-A −0.4 Bohr x displacement must fail both gates before the original geometry
-is restored on the same solver. The native benchmark retains its stress gate.
+A −0.4 Bohr x displacement must fail the energy and force gates before
+the original geometry is restored on the same solver.
+
+CP2K 2026.2 `force_env_calc_num_pressure` in `src/force_env_methods.F`
+reconverges at fixed fractional coordinates for cell changes of ±0.001 Bohr.
+For an orthorhombic cell, `write_stress_tensor` in `src/virial_methods.F`
+gives compression-positive σₐₐ = −Lₐ (∂E/∂Lₐ) / Ω. GPW instead takes six
+energy samples at relative strains ±0.002 with the converged density matrix P
+and energy-weighted density W held fixed. The overlap term in E − Tr(W S)
+accounts for the moving basis. Stationarity removes the first-order orbital
+response. Only the diagonal is compared, at 5e−5 Ha/Bohr³ per component.
+PBEsol must also retain signs (+, −, +). Both the SCF snapshot and Frame
+energy must agree within 5e−6 Ha. The replay checks publication of σΩ,
+including zero shear, after overwriting the metadata with sentinels.
 
 ### Restricted periodic grid contractions
 
@@ -380,3 +393,44 @@ For both sampling choices, the ordinary grid gave maximum errors of
 and 2.36e−7 Ha/Bohr (upper bounds rounded up). Comparing each calculation
 with the other grid gave energy errors above 0.0266 Ha and maximum force
 errors above 0.00129 Ha/Bohr in both directions.
+
+## Python Γ UKS energy, forces and signed spin
+
+From the repository root with the GPW extension and benchmark dependencies
+installed, run the following commands. The first command reads the archived
+CP2K 2026.2 results in `cp2k_uks_levels.json`. The second runs a separate
+cold force benchmark with CP2K and its own data directory on the search path.
+
+```bash
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8
+python -m benchmarks.periodic.gpw_uks_python
+python -m benchmarks.periodic.gpw_uks_python --cp2k cp2k.psmp
+```
+
+The H₃ cases build independent methods for `run` and `forces`. Both calls
+must converge and publish the energy in eV. The returned forces must match
+the Frame columns exactly. After conversion to atomic units the absolute
+limits are 5e-6 Ha for energy and 5e-5 Ha/Bohr for each ordered Cartesian
+force component without subtracting the mean. The signed Mulliken sum
+equals Tr[(Pα − Pβ)S] = 2 − 1 within 1e-8 electron. The table gives the
+largest absolute differences observed for each functional across both calls.
+
+| XC | Energy (Ha) | Force (Ha/Bohr) | Spin (electrons) |
+|---|---:|---:|---:|
+| PBE | 1.047e-9 | 4.924e-9 | 1.34e-15 |
+| PBEsol | 1.047e-9 | 8.233e-8 | 1.23e-15 |
+| revPBE | 1.040e-9 | 5.748e-9 | 2.23e-16 |
+| RPBE | 1.044e-9 | 6.595e-9 | 7.78e-16 |
+
+As a negative control, exchange the solver's alpha and beta counts after
+validation just before the native build. Energy and forces still pass for
+every functional. Both calls fail the signed check by two electrons.
+
+The timing deck replicates the PBE cell three times along each axis
+(81 H atoms, 162 basis functions, 54 alpha and 27 beta electrons). It
+removes numerical stress, keeps the original single grid and uses one
+energy-and-force SCF per participant. Both have a 100-step limit.
+CP2K checks density convergence with EPS_SCF = 1e-10. Atomiverse checks
+both the energy change and maximum orthogonalized spin commutator at
+1e-10. These criteria use different norms. The timed calls include
+method construction and build for Python and process startup for CP2K.
