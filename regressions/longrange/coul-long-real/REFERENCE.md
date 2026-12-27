@@ -82,3 +82,6 @@ for force (reciprocal, tag 39032 z), 2.283e-9 for virial (total xy) and
 the analytic force must fail. The benchmark warms each engine then alternates
 five fresh 20-step NVE runs per case at timestep 0.001, including run setup
 and reporting input construction separately.
+Each benchmark row reports the raw final potential energy in `pe`. Compare
+the matched LAMMPS row’s `pe_corrected` with the CPU row’s `pe`. The benchmark
+adds the same constant self-energy correction as the replay after timing ends.

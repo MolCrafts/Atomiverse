@@ -9,6 +9,9 @@ import numpy as np
 
 from tools.lammps_oracle.pin_coul_long_real import BOX, CASES, DIELECTRIC, N, lattice
 
+# Restore the unit-dielectric self energy for this neutral lattice (alpha = 1).
+SELF_OFFSET = N**3 / math.sqrt(math.pi) * (1 / DIELECTRIC - 1)
+
 
 def prepare(driver, cutoff, device="cpu"):
     from atomiverse.longrange import KSpacePPPM
@@ -105,11 +108,10 @@ def references(path):
     check("matched raw", vectors["matched"], real + reciprocal / DIELECTRIC)
     # Only the mesh Green function needs the rounded 4 pi correction.
     mesh = reciprocal / DIELECTRIC
-    offset = N**3 / math.sqrt(math.pi) * (1 / DIELECTRIC - 1)
-    mesh[0] += offset
+    mesh[0] += SELF_OFFSET
     full = vectors["matched"].copy()
-    full[0] += offset
-    print(json.dumps(dict(self_offset=offset)))
+    full[0] += SELF_OFFSET
+    print(json.dumps(dict(self_offset=SELF_OFFSET)))
     return full, mesh, real, vectors["native"]
 
 

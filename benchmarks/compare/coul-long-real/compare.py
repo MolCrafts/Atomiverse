@@ -12,13 +12,13 @@ from lammps import lammps
 
 from tools.lammps_oracle.pin_coul_long_real import N, configure
 
-prepare = import_module("regressions.longrange.coul-long-real.replay").prepare
+replay = import_module("regressions.longrange.coul-long-real.replay")
 
 
 def measure(case):
     start = perf_counter()
     if case == "cpu":
-        driver, frame = prepare(MD, 2.5)
+        driver, frame = replay.prepare(MD, 2.5)
         run = perf_counter()
         driver.run(frame, 20)
         end = perf_counter()
@@ -37,7 +37,7 @@ def measure(case):
             energy = sim.get_thermo("pe")
             if sim.get_thermo("step") != 20:
                 raise RuntimeError("incomplete run")
-    return dict(
+    row = dict(
         case=case,
         version=version,
         n=N**3,
@@ -46,6 +46,9 @@ def measure(case):
         t_s=end - run,
         pe=energy,
     )
+    if case == "matched":
+        row["pe_corrected"] = energy + replay.SELF_OFFSET
+    return row
 
 
 if __name__ == "__main__":
