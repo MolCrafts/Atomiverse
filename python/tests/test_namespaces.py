@@ -92,6 +92,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("PM3", "atomiverse.semiempirical", "PM3"),
     ("PM3Result", "atomiverse.semiempirical", "PM3Result"),
     ("Evaluate", "atomiverse.driver", "Evaluate"),
+    ("SoftCorePerturbation", "atomiverse.perturbation", "SoftCorePerturbation"),
     ("single_point", "atomiverse.driver", "single_point"),
     # Vibrational analysis (spec py-vib): unconditional, ATV_BUILD_VIB
     # defaults ON. `cpu/vibration/` is a backend-root directory, so the
@@ -174,6 +175,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.longrange": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.montecarlo": ("ATV_BUILD_MC",),
     "atomiverse.driver": (),
+    "atomiverse.perturbation": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.semiempirical": ("ATV_BUILD_SEMIEMPIRICAL",),
     "atomiverse.pw": ("ATV_BUILD_PW",),
     "atomiverse.scf": ("ATV_BUILD_HF",),
@@ -197,6 +199,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.recorder",
     "atomiverse.montecarlo",
     "atomiverse.driver",
+    "atomiverse.perturbation",
     "atomiverse.semiempirical",
     "atomiverse.pw",
     "atomiverse.scf",
@@ -223,14 +226,14 @@ class TestDeepModulesImportable:
 
 class TestTopLevelIdentity:
     def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 67 entries including NEB, 14 core rows, 7 Monte Carlo, 8 NDDO
+        """The base has 68 entries including NEB and SoftCorePerturbation, 14 core rows, 7 Monte Carlo, 8 NDDO
         semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
         single_point, 2 vibration, 7 finite-element, 8 geometry-optimization,
         11 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
         LJTypeCoeff, R4TypeCoeff), AngleCosine, FixEfield, ChargingWork, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
         types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 67 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        expected = 68 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(

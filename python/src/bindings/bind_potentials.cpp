@@ -427,6 +427,10 @@ void bind_potentials(nb::module_& m) {
 
     auto soft_properties = [](auto& cls) {
         using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def("_unmounted_copy", [](Params p) {
+            p.mounted.reset();
+            return p;
+        });
         cls.def_prop_rw(
                "lambda_", [](const Params& p) { return p.coupling; },
                [](Params& p, double value) { p.set_lambda(value); },

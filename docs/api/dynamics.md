@@ -73,6 +73,10 @@ attach the component at `pre_force` to refresh charges as atoms move.
 
 ::: ATV::cpu::PairLJCut
 
+::: ATV::cpu::PairLJSoft
+
+::: ATV::cpu::PairCoulSoft
+
 ::: ATV::cpu::PairLJPME
 
 ::: ATV::cuda::PairLJPME
