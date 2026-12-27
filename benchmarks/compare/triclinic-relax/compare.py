@@ -22,7 +22,9 @@ parser.add_argument(
     default=(25, 25, 20),
     help="positive repeat counts along the three lattice vectors (default: %(default)s)",
 )
-REPEATS = parser.parse_args().repeats
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+REPEATS = args.repeats
 if min(REPEATS) < 1:
     parser.error("--repeats requires three positive integers")
 
@@ -60,12 +62,12 @@ edges.insert("atomi", i)
 edges.insert("atomj", i + 1)
 edges.insert("type_id", np.zeros(len(i), np.uint32))
 initial["bonds"] = edges
-opt = Minimize(units="metal")
+opt = Minimize(units="metal", device=args.device)
 opt.set_evaluator(Harmonic([2.0], [2.5]))
 opt.set_optimizer(TriclinicCellRelax(1.0, 0.05, BAR / 10))
 opt.add_criterion(StressConverged(stol=1e-8))
 opt.build()
-setup_cpu = perf_counter() - t
+setup = perf_counter() - t
 
 t = perf_counter()
 system = mm.System()
@@ -107,7 +109,7 @@ for trial in range(6):
     frame = initial.copy()
     t = perf_counter()
     result = opt.run(frame, 1)
-    cpu = perf_counter() - t
+    elapsed = perf_counter() - t
     t = perf_counter()
     _, forces = evaluate(H, xyz)
     w = stress(arms, forces)
@@ -140,7 +142,7 @@ for trial in range(6):
         atol=0,
     )
     if trial:
-        times.append((cpu, oracle))
+        times.append((elapsed, oracle))
 print(
     json.dumps(
         dict(
@@ -154,7 +156,8 @@ print(
             evaluations_each=2,
             stol_bar_each=1e-8,
             converged_each=converged,
-            setup_cpu_s=setup_cpu,
+            device=args.device,
+            setup_atomiverse_s=setup,
             setup_openmm_s=setup_mm,
             load_before=before,
             load_after=os.getloadavg(),

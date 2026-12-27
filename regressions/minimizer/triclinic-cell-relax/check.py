@@ -1,5 +1,6 @@
 """Replay the periodic OpenMM pins through public Minimize in metal units."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -8,6 +9,10 @@ import numpy as np
 from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
 from atomiverse.potentials.bond import Harmonic
 from numpy.testing import assert_allclose, assert_array_equal
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+devices = ("cpu", "cuda") if parser.parse_args().device == "cuda" else ("cpu",)
 
 BAR = 1602176.634
 BULK = BAR / 10
@@ -22,7 +27,7 @@ def virial(start, h, xyz):
     return np.einsum("b,bi,bj->ij", -slope / length, d, d)
 
 
-def run(start, budget, criterion):
+def run(start, budget, criterion, backend):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     h = np.array(start["vectors_A"]).T
@@ -43,55 +48,74 @@ def run(start, budget, criterion):
         bonds.insert(key, values.copy())
     bonds.insert("type_id", np.zeros(len(start["bonds"]), np.uint32))
     frame["bonds"] = bonds
-    opt = Minimize(units="metal")
+    opt = Minimize(units="metal", device=backend)
     opt.set_optimizer(TriclinicCellRelax(1.0, start["max_strain"], BULK))
     opt.set_evaluator(Harmonic([start["K_eV_A2"]], [start["r0_A"]]))
     opt.add_criterion(criterion)
     result = opt.run(frame, budget)
-    return frame, result
-
-
-def compare(actual, expected, tol=1e-9):
-    assert_allclose(actual, expected, rtol=tol, atol=0, equal_nan=False)
-
-
-def check(start, pin, h, xyz, w, budget, criterion, stop=False):
-    q, r = np.linalg.qr(h)
-    q *= np.sign(np.diag(r))
-    compare(pin["vectors_A"], np.triu(q.T @ h).T)
-    compare(pin["xyz_A"], xyz @ q)
-    frame, result = run(start, budget, criterion)
-    assert (result.iterations, result.converged) == (1 if stop else budget, stop)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     assert_array_equal(atoms["tag"][order], np.arange(1, len(order) + 1))
     pos = np.column_stack([atoms[k] for k in "xyz"])[order]
     forces = np.column_stack([atoms["f" + k] for k in "xyz"])[order]
     cell = np.asarray(frame.box.matrix)
-    compare(cell, h)
-    compare(pos, xyz)
-    initial_cell = np.array(start["vectors_A"]).T
-    initial_pos = np.array(start["xyz_A"])
-    compare(np.linalg.solve(cell, pos.T), np.linalg.solve(initial_cell, initial_pos.T))
-    inactive = np.all(w == 0, axis=1)
-    assert_array_equal(cell[inactive], initial_cell[inactive])
-    assert_array_equal(pos[:, inactive], initial_pos[:, inactive])
-    compare(frame.meta["energy"], pin["energy_eV"])
-    compare(forces, pin["force_eV_A"] @ q.T)
-    compare(frame.meta["stress"], w[VOIGT], 1e-8)
-    print(
-        json.dumps(
-            dict(
-                case=pin["case"],
-                openmm=pin["openmm"],
-                budget=budget,
-                iterations=result.iterations,
-                converged=result.converged,
-                energy=frame.meta["energy"],
-                virial=list(frame.meta["stress"]),
-            )
-        )
+    return result, dict(
+        energy=frame.meta["energy"],
+        virial=list(frame.meta["stress"]),
+        cell=cell.tolist(),
+        positions=pos.tolist(),
+        forces=forces.tolist(),
+        fractional=np.linalg.solve(cell, pos.T).T.tolist(),
     )
+
+
+def compare(actual, expected, tol=1e-9):
+    assert_allclose(actual, expected, rtol=tol, atol=0, equal_nan=False)
+
+
+def check(start, pin, h, xyz, w, budget, criterion, stop=0):
+    q, r = np.linalg.qr(h)
+    q *= np.sign(np.diag(r))
+    compare(pin["vectors_A"], np.triu(q.T @ h).T)
+    compare(pin["xyz_A"], xyz @ q)
+    reference = None
+    for backend in devices:
+        result, values = run(start, budget, criterion, backend)
+        assert result.iterations == (stop or budget)
+        assert result.converged == bool(stop)
+        assert result.stop_reason == ("stress_converged" if stop else "")
+        cell = np.asarray(values["cell"])
+        pos = np.asarray(values["positions"])
+        compare(cell, h)
+        compare(pos, xyz)
+        initial_cell = np.array(start["vectors_A"]).T
+        initial_pos = np.array(start["xyz_A"])
+        compare(values["fractional"], np.linalg.solve(initial_cell, initial_pos.T).T)
+        inactive = np.all(w == 0, axis=1)
+        assert_array_equal(cell[inactive], initial_cell[inactive])
+        assert_array_equal(pos[:, inactive], initial_pos[:, inactive])
+        compare(values["energy"], pin["energy_eV"])
+        compare(values["forces"], pin["force_eV_A"] @ q.T)
+        compare(values["virial"], w[VOIGT], 1e-8)
+        if reference is not None:
+            for key, expected in reference.items():
+                compare(values[key], expected)
+        reference = values
+        print(
+            json.dumps(
+                dict(
+                    case=pin["case"],
+                    openmm=pin["openmm"],
+                    device=backend,
+                    budget=budget,
+                    iterations=result.iterations,
+                    converged=result.converged,
+                    stop_reason=result.stop_reason,
+                    **values,
+                )
+            ),
+            flush=True,
+        )
 
 
 pins = {
@@ -114,7 +138,8 @@ for name, last in {
         w = virial(start, h, xyz)
         check(start, pin, h, xyz, w, step, StressConverged(stol=1e-8))
         if name == "rest":
-            check(start, pin, h, xyz, w, 5, StressConverged(), True)
+            for budget in (5, 4096):
+                check(start, pin, h, xyz, w, budget, StressConverged(), 1)
         if name == "xy+" and step == 1:
             # Only z is tested. Its pressure is exactly zero even after shear.
             for tol in (0.5, 1.0, 1.5):
@@ -126,7 +151,26 @@ for name, last in {
                     w,
                     1,
                     StressConverged(1.0, tol, False, False, True),
-                    tol > 1.0,
+                    int(tol > 1.0),
+                )
+        if name == "coupled":
+            pressure = w[0, 0] * BAR / np.linalg.det(h)
+            if step == 1:
+                first_pressure = pressure
+            if step == 2:
+                # Target the analytic second endpoint. The first misses by
+                # four tolerances, even if its pressure has the opposite sign.
+                tol = abs(first_pressure - pressure) / 4
+                assert tol > 0
+                check(
+                    start,
+                    pin,
+                    h,
+                    xyz,
+                    w,
+                    4096,
+                    StressConverged(pressure, tol, True, False, False),
+                    2,
                 )
         if step == last:
             break

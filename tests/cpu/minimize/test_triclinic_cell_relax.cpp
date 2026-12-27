@@ -7,6 +7,14 @@
 #include <limits>
 
 using namespace ATV;
+TEST(TriclinicCellRelax, ConstructorRejectsNonfiniteGainOrModulus) {
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(inf, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(1, inf),
+                 std::invalid_argument);
+}
+
 TEST(TriclinicCellRelax, NameReturnsTriclinicCellRelax) {
     cpu::minimizer::TriclinicCellRelax t(0.02, 1.0);
     EXPECT_EQ(t.name(), "triclinic_cell_relax");

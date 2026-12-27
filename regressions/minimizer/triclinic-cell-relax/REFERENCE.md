@@ -63,7 +63,21 @@ Atomiverse in the original axes, including $H'^{-1}r'=s$.
 Fresh runs at each budget check initial and reevaluated endpoint observables.
 FP64 relative bounds are 1e-8 for each strain derivative and 1e-9 for all
 other nonzero components. Structural zeros and inactive rows are exact.
-The equilibrium run must stop at iteration one. For xy+ the z pressure
+The equilibrium run must stop at iteration one for budgets 5 and 4096.
+For the coupled chain, compute the analytic x pressures at endpoints one
+and two. Target the second with a tolerance of one quarter of the absolute
+difference. Only x is checked. With a budget of 4096 the first stop must
+be iteration two, and the geometry and forces must still match pin 16.
+The target affects only the verdict, so the same OpenMM pins apply.
+
+The default replay prints CPU results as JSON Lines. Each line includes the
+verdict, cell, energy, extensive virial and tag-ordered Cartesian positions,
+fractional coordinates and forces. For a build that exposes the optimizer
+on CUDA, pass `--device cuda` to check each fresh device run against both
+the pins and its CPU counterpart at 1e-9 componentwise relative tolerance.
+The comparison script accepts the same option to select the timed engine.
+
+For xy+ the z pressure
 is exactly zero. Checking z alone against 1 bar fails at 0.5 and 1 bar
 tolerance and passes at 1.5 bar. This changes only the verdict. Controls
 reject transposition, right multiplication, doubled shear, reversed sign
