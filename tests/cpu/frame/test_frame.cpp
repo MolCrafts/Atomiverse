@@ -703,6 +703,15 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         const auto partners = f.span(kAtom_special);
         EXPECT_EQ(partners(3, 0), 0);
         EXPECT_EQ(partners(3, 1), 1);
+
+        // Repeated edges and a self loop must not add shell entries.
+        f.add_bond(0, 3, 0);
+        f.add_bond(3, 3, 0);
+        f.build_special_list();
+        const auto rebuilt = f.span(kAtom_nspecial);
+        EXPECT_EQ(rebuilt(3, 0), 2);
+        EXPECT_EQ(rebuilt(1, 2), 2);
+        EXPECT_EQ(f.span(kAtom_special)(1, 1), 0);
     }
 }
 
