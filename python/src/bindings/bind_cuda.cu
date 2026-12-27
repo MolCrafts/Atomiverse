@@ -86,6 +86,7 @@
 #include "atomiverse/cuda/potentials/class2/improper_class2.cuh"
 #include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
 #endif
+#include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -102,6 +103,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_mie_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_morse.cuh"
 #include "atomiverse/cuda/potentials/pair_wca.cuh"
 #include "atomiverse/cuda/potentials/pair_yukawa.cuh"
@@ -227,6 +229,13 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
                                                                       install);
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse, cuda::PairDpd>(cls, install);
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::PairMieCut& pair) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::PairMieCut{pair.coefficients()});
+        },
+        nb::arg("pair"));
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(
         cls, [](Handle& self, auto& pair, bool coulomb) {
             self.require_configurable();
