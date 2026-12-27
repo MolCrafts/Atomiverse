@@ -894,12 +894,18 @@ the typed frame.
 
 ## AM1 semiempirical single point, forces and BOMD
 
-This section uses **CPU AM1**. C++ also has CPU RM1 and a restricted CUDA
-AM1/RM1 energy/charge/analytic-force implementation with short MD and
-steepest-descent composition checks. Neither RM1 nor CUDA NDDO has matching
-Python bindings yet; these C++ checks do not establish Python CUDA support. `device="cuda"` does not turn `av.AM1` into the native
-CUDA method. CPU NDDO is molecular and closed shell; non-singlet requests
-are rejected even though the constructor accepts a `multiplicity` argument.
+The examples below use CPU AM1, which defaults to a singlet. For an isolated
+open shell, set the spin multiplicity $2S+1$ and call `run(frame)` or
+`forces(frame)` on the standalone method. For example, use
+`av.AM1(multiplicity=2)` for a doublet or `av.AM1(multiplicity=3)` for a
+triplet. CPU AM1 also accepts charged open shells when the electron count
+allows the requested spin.
+
+For the native CUDA method, use `av.AM1(multiplicity=2, device="cuda")`.
+Open shells on CUDA require FP64 and a neutral, isolated molecule containing
+only H, C, N or O with at most 32 valence orbitals. Keep AM1 mounted in
+Evaluate, MD or Minimize workflows closed shell. See the
+[runnable hydrogen radical example](../tutorial/ch17-semiempirical-am1.md#backend-and-method-boundaries).
 
 **AM1** — *Austin Model 1* — is a **semiempirical** electronic-structure
 method: it solves an approximate quantum model of the valence electrons in
