@@ -12,7 +12,8 @@ Use `ATV::electronic::PbeEndpoint::Libxc722Analytic` to evaluate polarized
 PBE at nonnegative spin densities with a physical gradient Gram matrix.
 The default `Native` convention preserves existing calculations, including
 GPW. The C++ `qe_pw92` flag affects only native evaluation. The analytic
-selector always uses LibXC’s PW92 coefficients. Other functionals reject the analytic selector. No LibXC installation
+selector always uses LibXC’s PW92 coefficients. Other functionals reject
+the analytic selector. No LibXC installation
 is required for evaluation.
 
 ```cpp
@@ -134,7 +135,7 @@ in Ha and three Gram derivatives in Ha·Bohr⁵, ordered aa, ab, bb.
 from atomiverse import xc
 
 policy = xc.PbeEndpoint.Libxc722Analytic
-f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, false, endpoint=policy)
+f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, endpoint=policy)
 print(vb)  # about -0.247975889 Ha
 ```
 
