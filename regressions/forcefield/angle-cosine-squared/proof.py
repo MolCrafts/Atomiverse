@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import molpy
@@ -40,6 +41,8 @@ def evaluate(case, driver, device, scale=1.0, swap=False):
         from atomiverse.md.integrator import VelocityVerlet
 
         sim.set_integrator(VelocityVerlet(0.001))
+        if device == "cuda":
+            sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         sim.run(frame, 0)
     else:
         sim.run(frame)

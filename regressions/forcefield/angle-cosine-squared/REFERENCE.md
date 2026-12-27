@@ -27,6 +27,7 @@ with an FP64 CUDA build to compare both drivers against the pins and CUDA
 against CPU (1e-9 relative, 1e-12 absolute for exact zeros). The equilibrium
 case requires exact zeros throughout. Doubling K on the acute case and
 swapping the chain types must each fail comparison.
+CUDA MD requests virial tallying through a pressure series sent to the null device.
 
 The device specializes the harmonic angle kernel for one thread per triple.
 For independently imaged legs u and v, let c be their clamped cosine,
