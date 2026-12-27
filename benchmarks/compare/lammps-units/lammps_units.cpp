@@ -451,8 +451,10 @@ void expect_trajectory(const std::string& style, const std::string& name,
     EXPECT_LT(rel(press, th.at("Press"), pscale), tol.pressure)
         << style << " " << name;
     if (th.count("Volume")) {
-        EXPECT_LT(rel(f.meta.get(kConserved), th.at("Econserve"), escale),
-                  tol.energy)
+        // Under `iso`, fix npt/nph drives the barostat chain with 1 kT but
+        // counts 3 kT in its energy; f_1[] gives the term with 1 kT.
+        const double conserved = th.at("Econserve") - 2 * th.at("v_chain");
+        EXPECT_LT(rel(f.meta.get(kConserved), conserved, escale), tol.energy)
             << style << " " << name << " extended energy";
         // The barostat's response: the volume change of the run.
         const double v0 = thermo.at(0).at("Volume");
