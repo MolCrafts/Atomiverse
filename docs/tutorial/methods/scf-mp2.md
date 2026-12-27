@@ -27,9 +27,9 @@ Background: [Ch. 7 Correlation](../ch07-correlation.md),
 ## Density-fitted closed-shell MP2
 
 Set `rhf.ri = "JK"` to fit both Coulomb and exchange in RHF. Use `"J"`
-to keep exact exchange. Both modes reuse the RHF fit for MP2 and support
-energies only. The default `"none"` selects canonical MP2. The only
-auxiliary basis is `def2-universal-jkfit`.
+to keep exact exchange. MP2 reuses the RHF fit in both cases. The default
+`"none"` selects canonical MP2. This example uses the
+`def2-universal-jkfit` auxiliary basis.
 
 This water calculation freezes the lowest occupied spatial orbital during
 correlation. Each call runs RHF at the current geometry and rebuilds the fit.
@@ -88,9 +88,8 @@ For dense indexing, check that `nAO^4 <= INT_MAX` (at most 215 AOs).
 The `atv_perf` cases `scf.mp2-cpu` and `scf.mp2` (`benchmarks/perf/scf/`)
 measure complete first (`cold`) and repeated (`warm`) RHF→MP2 calls,
 including setup and final output, checked against the CPU call and the PySCF
-pins. Interpret its thread counts, iteration
-counts and memory planning alongside the numerical comparisons; a memory
-snapshot alone does not establish peak use or device residency.
+pins. Use the reported iteration counts to check that the two calls did
+comparable work. Allow extra memory for the library contexts.
 
 ## Compute the open-shell MP2 energy of H₂O⁺ {#cuda-open-shell-mp2}
 
@@ -124,8 +123,8 @@ Expect about −74.68356404 Ha. The mutable call publishes this total in eV
 on the Frame. Read the reference energy from `uhf.energy()` and the two
 correlation channels from `result.e_corr_ss` and `result.e_corr_os` in Hartree.
 
-Use standalone, all-electron UHF for this energy calculation. Leave
-`frozen` at zero and check the dense AO limit above. Both spin Fock matrices
+This calculation correlates all nine electrons (`frozen=0`). Check the
+dense AO limit above before increasing the basis size. Both spin Fock matrices
 depend on the total density, so UHF mixes them with the same DIIS weights.
 Allow enough scratch space for at least one occupied column and the
 reduction workspace.
@@ -155,10 +154,18 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See
 
 **Multi-minima O₂ UHF.** Cold UHF from the core Hamiltonian often lands on a
 higher local solution for O₂ (MINAO reaches the PySCF minimum). The UMP2
-sections warm-start UHF from ROHF \(\alpha/\beta\) densities:
+sections warm-start UHF from ROHF \(\alpha/\beta\) densities. Include
+`atomiverse/cpu/scf/post_hf.h`, `atomiverse/cpu/scf/rohf.h` and
+`atomiverse/cpu/scf/uhf.h`. Inside `main()`, start with this setup and
+append the energy or gradient snippet below.
 
 ```cpp
+using namespace ATV;
 cpu::Frame frame(2);   // O₂ along z
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_x)[i] = 0;
+    frame.span(kAtom_y)[i] = 0;
+}
 frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
 frame.span(kAtom_z)[0] = 0.0;
 frame.span(kAtom_z)[1] = 1.2075;
@@ -179,6 +186,7 @@ guess.has_beta  = true;
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
 uhf.tol = 1e-12;
 uhf.max_iter = 200;
+uhf.conv_tol_grad = 1e-11;
 ```
 
 ## References
@@ -381,10 +389,6 @@ const cpu::scf::GradientResult res =
 // (sign: GradientResult stores forces = −∇E)
 ```
 
-Headers: `post_hf.h` (`MP2<Method>`), `methods.h` (concrete `UHF` / `ROHF`),
-`gradient_result.h`, `frame.h`. Private analytic kernel: `mp2_gradient.h`
-(`ump2_analytic_forces`).
-
 ### Validation (vs PySCF)
 
 Oracle: `mp.UMP2(mf).run(); m2.nuc_grad_method().kernel()`. Energy pins are
@@ -434,10 +438,10 @@ UHF + UMP2 + `nuc_grad_method` only. Walls are short (\(\sim 0.3\)–\(0.4\) s).
 The energy section `ump2-o2-sto3g` has a separate (energy-only) fair wall; do
 not conflate the two ratios.
 
-### Limitations
+### Selecting the UHF solution
 
-- Multi-minima UHF for O₂ requires an explicit density guess; cold UHF may
-  miss the PySCF minimum.
+Use the same ROHF densities for the energy and gradient. A cold start can
+lead to a different stationary point and change both results.
 
 ### References
 
@@ -471,9 +475,6 @@ $$
 E_{\mathrm{corr}}^{\mathrm{ROMP2}} = E_{\mathrm{SS}} + E_{\mathrm{OS}}, \qquad
 E_{\mathrm{tot}} = E_{\mathrm{ROHF}} + E_{\mathrm{corr}}.
 $$
-
-- **Not included:** ROMP2 analytic gradient/Hessian; frozen-core ROMP2;
-  RI-ROMP2; spin-projected MP2; orbital-optimized ROMP2.
 
 PySCF 2.14.0 has no separate `mp.ROMP2` class: `mp.UMP2(mf_rohf)` converts
 ROHF→UHF (`addons.convert_to_uhf`) then runs raw UMP2. `MP2<ROHF>` mirrors
@@ -518,9 +519,9 @@ the reference orbitals/energies differ.
 | ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
 | `romp2` (O₂ / STO-3G) | 0.118 | 0.162 | **1.37** | ✓ | Median ≥3; `OMP_NUM_THREADS=1`; STO-3G wall is noise-dominated |
 
-### Limitations
+### Memory planning
 
-Use all occupied orbitals (`frozen=0`). The full AO integral tensor needs
+This example correlates all occupied orbitals (`frozen=0`). The full AO integral tensor needs
 space proportional to the fourth power of the basis size.
 
 ### References
