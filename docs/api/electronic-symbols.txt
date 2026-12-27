@@ -18,10 +18,13 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet
+::: ATV::cpu::scf::CASCI
+::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::FCI
@@ -60,6 +63,7 @@
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
+::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::has_pbe_correlation

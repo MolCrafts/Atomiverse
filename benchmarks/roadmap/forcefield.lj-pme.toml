@@ -1,6 +1,6 @@
 chapter = "force-fields.md"
 label = "LJ-PME dispersion"
-scope = "Public C++ PairLJPME in Evaluate and MD on one periodic orthorhombic cell with a fixed mesh and atom set. Full, real and reciprocal contributions with geometric, arithmetic and explicit coefficients."
+scope = "Public C++ PairLJPME and its local CPU Python binding in Evaluate and MD on one periodic orthorhombic cell with a fixed mesh and atom set. Full, real and reciprocal contributions with geometric, arithmetic and explicit coefficients."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

@@ -1,6 +1,8 @@
 # Every source of atv_perf: one `atv_perf_cases(...)` line, sorted by path,
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
+atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/gaff.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
 atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
@@ -57,5 +59,7 @@ atv_perf_cases(SOURCES semiempirical/gfn0_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EV
 atv_perf_cases(SOURCES semiempirical/ipea_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces.cu semiempirical/nddo_energy.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp semiempirical/nddo_energy_cpu.cpp REQUIRES SEMIEMPIRICAL)
+atv_perf_cases(SOURCES semiempirical/nddo_uhf.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
+atv_perf_cases(SOURCES semiempirical/nddo_uhf_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
