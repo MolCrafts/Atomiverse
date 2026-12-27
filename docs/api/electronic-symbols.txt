@@ -16,6 +16,8 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC

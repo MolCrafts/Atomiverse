@@ -128,7 +128,6 @@ class QmSubsystem {
     int built_n_qm_ = -1; ///< Frozen QM count after first build.
 
     std::unique_ptr<Frame> qm_frame_;
-    std::vector<EmbeddingSite> sites_;
     std::vector<int> site_user_rows_; ///< User-frame row per collected site.
 
     std::array<double, 3> force_residual_{{0, 0, 0}};

@@ -1,0 +1,38 @@
+#include <gtest/gtest.h>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/multiscale/nuclear_site_engine.h"
+
+using namespace ATV;
+
+TEST(NuclearSiteEngine, EvaluateAccumulatesOppositeOrderedForces) {
+    cpu::Context ctx;
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 2;
+    cpu::NuclearSiteEngine engine;
+    engine.embedding_sites(2) = {{2, 0, 0, 0.5}, {0, 1, 0, -0.5}};
+    engine.prepare({ctx, f});
+    engine.evaluate({ctx, f, 0, 0, true, false});
+    constexpr double k = units::kHartreeInEv * units::kBohrInAngstrom;
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), -k / 2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -k / 4);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], k);
+    const auto& site = engine.embedding_site_forces();
+    ASSERT_EQ(site.size(), 2u);
+    EXPECT_DOUBLE_EQ(site[0].fx, k / 4);
+    EXPECT_DOUBLE_EQ(site[1].fy, -k);
+}
+
+TEST(NuclearSiteEngine, EvaluateRejectsCoincidentSite) {
+    cpu::Context ctx;
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 1;
+    cpu::NuclearSiteEngine engine;
+    engine.embedding_sites(1) = {{0, 0, 0, 1}};
+    engine.prepare({ctx, f});
+    EXPECT_THROW(engine.evaluate({ctx, f, 0, 0, false, false}),
+                 std::invalid_argument);
+}

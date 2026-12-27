@@ -242,7 +242,7 @@ TEST(MeanFieldMethod, SetEmbeddingSitesStoresPointCharges) {
     RHF rhf{BasisSet::STO3G};
     cpu::EmbeddingEngine* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
-    emb->set_embedding_sites({{0.0, 0.0, 3.0, 0.5}});
+    emb->embedding_sites(1) = {{0.0, 0.0, 3.0, 0.5}};
     EXPECT_EQ(rhf.point_charges.size(), 1u);
 }
 

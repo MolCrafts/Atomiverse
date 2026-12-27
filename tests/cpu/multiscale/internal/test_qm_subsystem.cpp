@@ -417,11 +417,10 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
 
 TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEngine {
-        std::size_t count = 1;
+        std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};
         cpu::EmbeddingEngine* as_embedding() override { return this; }
-        void
-        set_embedding_sites(std::vector<cpu::EmbeddingSite> sites) override {
-            count = sites.size();
+        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override {
+            return sites;
         }
         void set_site_self_energy(bool) override { ADD_FAILURE(); }
         const std::vector<cpu::EmbeddingForce>&
@@ -439,6 +438,6 @@ TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     sub.build({context, frame}, 1, false);
     double energy = 0;
     sub.launch({context, frame, 0, 0, true, false}, energy);
-    EXPECT_EQ(engine.count, 0u);
+    EXPECT_TRUE(engine.sites.empty());
     EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
 }

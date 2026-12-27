@@ -12,6 +12,9 @@
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -335,6 +338,10 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Component& method) {
                 self.driver.set_evaluator_ref(method);
+#ifdef ATV_HAS_HF
+                if (dynamic_cast<ATV::cpu::QmmmElectrostatic*>(&method))
+                    self.qm_mask = true;
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
                 if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method)) {
@@ -373,6 +380,11 @@ NB_MODULE(_atomiverse, m) {
                 std::vector<View> owners;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask) {
+                    for (const char* field :
+                         {"type_id", "atomic_number", "charge"})
+                        if (!has_molpy_column(*frame, "atoms", field))
+                            throw std::runtime_error(
+                                std::string("QM/MM requires atoms.") + field);
                     nb::object atoms = obj["atoms"];
                     for (const char* key :
                          {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",

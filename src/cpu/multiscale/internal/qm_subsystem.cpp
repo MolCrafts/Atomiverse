@@ -21,6 +21,18 @@ namespace multiscale {
 namespace internal {
 
 namespace {
+// Check every site before preparing the QM geometry or pruning distant pairs.
+void require_finite_inputs(const Frame& frame) {
+    const int n = frame.nlocal();
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_charge}) {
+        const auto values = frame.span(key);
+        for (LocalInt row = 0; row < n; ++row)
+            if (!std::isfinite(values[row]))
+                throw std::invalid_argument(
+                    "QmSubsystem: atoms." + std::string(key.key)
+                    + " must be finite at row " + std::to_string(row));
+    }
+}
 
 constexpr const char* kMaskHowto =
     "Insert and fill kAtomQm before build():\n"
@@ -127,6 +139,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     if (!(link_scale > 0.0) || !(link_scale < 1.0))
         throw std::invalid_argument("QmSubsystem: link_scale must be in (0,1)");
 
+    require_finite_inputs(frame);
     resolve_mask_(frame);
 
     const auto charge = frame.span(kAtom_charge);
@@ -216,6 +229,11 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     built_n_qm_ = n_qm_real_;
     refresh_(frame);
     cpu::BuildContext bctx{ctx.runtime, *qm_frame_};
+    if (embedding_) {
+        const auto capacity = frame.nlocal() - n_qm_real_;
+        site_user_rows_.reserve(capacity);
+        embedding_->embedding_sites(capacity).clear();
+    }
     engine_->prepare(bctx);
     built_ = true;
 }
@@ -312,12 +330,11 @@ void QmSubsystem::refresh_(Frame& frame) {
 }
 
 void QmSubsystem::collect_sites_(const Frame& frame) {
-    sites_.clear();
     site_user_rows_.clear();
     if (!embedding_) {
         // A borrowed engine may have just evaluated an embedded region.
         if (auto* capable = engine_->as_embedding())
-            capable->set_embedding_sites({});
+            capable->embedding_sites(0).clear();
         return;
     }
     const int n = static_cast<int>(frame.nlocal());
@@ -328,10 +345,12 @@ void QmSubsystem::collect_sites_(const Frame& frame) {
     const StorageReal* z = frame.span(kAtom_z);
     const double rc2 = embed_cutoff_ * embed_cutoff_;
 
-    std::unordered_set<int> qm_set(qm_rows_.begin(), qm_rows_.end());
+    const auto qm = frame.span(kAtomQm);
+    auto& sites = embedding_->embedding_sites(0);
+    sites.clear();
 
     for (int i = 0; i < n; ++i) {
-        if (qm_set.count(i))
+        if (qm[i])
             continue; // QM atoms are not embedding sites
         if (link_mm_tags_.count(tags[i]))
             continue; // link MM partner excluded (Z1 charge deletion)
@@ -354,12 +373,11 @@ void QmSubsystem::collect_sites_(const Frame& frame) {
         s.y = length_to_qm_(y[i]);
         s.z = length_to_qm_(z[i]);
         s.q = charge_to_qm_(static_cast<double>(charge[i]));
-        sites_.push_back(s);
+        sites.push_back(s);
         site_user_rows_.push_back(i);
     }
 
     embedding_->set_site_self_energy(false); // MM–MM owned by force field
-    embedding_->set_embedding_sites(sites_);
 }
 
 void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
@@ -394,7 +412,7 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
     // Site forces from embedding engine (electrostatic/polarizable only).
     if (embedding_) {
         const auto& sf = embedding_->embedding_site_forces();
-        if (sf.size() != sites_.size())
+        if (sf.size() != site_user_rows_.size())
             throw std::runtime_error(
                 "QmSubsystem: embedding_site_forces size mismatch");
         for (std::size_t s = 0; s < sf.size(); ++s) {
@@ -420,6 +438,7 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm) {
         ctx.forces_requested && ctx.runtime.exec.forces_requested;
     if (!built_)
         throw std::runtime_error("QmSubsystem::launch before build()");
+    require_finite_inputs(frame);
     refresh_(frame);
     collect_sites_(frame);
     // A reversible probe must not erase the last accepted electronic guess.
