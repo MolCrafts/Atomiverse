@@ -65,6 +65,7 @@
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairTable
+::: ATV::cpu::PairZBL
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::EigenvectorFollowing
 ::: ATV::cpu::path::SaddleConverged

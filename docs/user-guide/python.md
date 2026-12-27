@@ -2487,6 +2487,7 @@ own.
 | `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
+| `set_evaluator` | `PairZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `PairTable(radii, energy, force, length)` | [Linear pair tables](#linear-pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
@@ -2751,6 +2752,51 @@ unordered pair of zero-based `atoms.type_id` values through the largest
 type exactly once to `(radii, energy, force, cutoff, fprime, rsq)`.
 Use `None` for default cutoff or slopes. There is no mixing. Cover the
 largest radius returned by `pair.cutoff` with the neighbor list.
+
+#### ZBL nuclear repulsion
+
+Use `PairZBL(inner, outer)` (also `atomiverse.potentials.pair.ZBL`) for
+short-range nuclear collisions. Both lengths use the run units and must
+satisfy `0 < inner < outer`. Supply physical units or a physical reference
+for reduced units. Each atom needs an integer `atomic_number` from 1 to 118.
+Partial charges, force-field types, dielectric screening and special-bond
+weights do not scale this interaction. Coincident nuclei raise an error.
+
+The bare interaction is \(V(r)=k_e e^2 Z_i Z_j \phi(r/a)/r\), with
+\(a=0.46850\,\mathrm{Å}/(Z_i^{0.23}+Z_j^{0.23})\) and
+\(\phi(x)=0.02817e^{-0.20162x}+0.28022e^{-0.40290x}
++0.50986e^{-0.94229x}+0.18175e^{-3.19980x}\).
+A constant shifts the core energy. Starting at `inner`, a quartic
+correction brings energy, force and curvature smoothly to zero at
+`outer`. At and beyond `outer` the pair contributes exactly zero. Just
+inside it, direct screening exponentials and the LAMMPS metal operation
+order preserve the small residual before conversion to run units.
+Use a neighbor list covering `outer` with Evaluate or local MD.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.array([16.0, 28.0]))
+atoms.insert("atomic_number", np.array([8, 14], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 4.75]))
+atoms.insert("y", np.array([4.0, 4.5]))
+atoms.insert("z", np.array([4.0, 4.25]))
+frame["atoms"] = atoms
+pair = av.PairZBL(inner=1.0, outer=3.0)
+sim = av.Evaluate(device="cpu", units="metal")
+sim.set_neighbor(NeighborList(pair.cutoff, 0.3))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"])  # eV
+```
 
 #### Mie pairs
 

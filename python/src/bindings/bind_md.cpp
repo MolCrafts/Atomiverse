@@ -2119,6 +2119,12 @@ void bind_md(nb::module_& m) {
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::PairZBL& pair) {
+            self.set_local_evaluator(pair, "zbl");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::PairSDK& pair) {
             self.set_local_evaluator(pair, "lj/spica");
         },

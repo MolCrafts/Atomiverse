@@ -393,6 +393,7 @@ atv_unit_test(cpu/potentials/test_pair_sdk.cpp REQUIRES EVALUATE NEIGHBOR POTENT
 atv_unit_test(cpu/potentials/test_pair_table.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_wca.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_yukawa.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_pair_zbl.cpp REQUIRES NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pim_induced_dipole.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pim_xl_dipole.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_sw.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)

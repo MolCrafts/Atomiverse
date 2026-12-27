@@ -930,6 +930,7 @@ _MD_EVALUATORS = (
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
     _cpp.PairMieCut,
+    _cpp.PairZBL,
     _cpp.PairSDK,
     _cpp.Tersoff,
 )

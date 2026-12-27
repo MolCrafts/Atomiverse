@@ -74,6 +74,12 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    nb::class_<cpu::PairZBL>(
+        m, "PairZBL",
+        "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
+        "from inner to outer in run length units.")
+        .def(nb::init<double, double>(), nb::arg("inner"), nb::arg("outer"))
+        .def_prop_ro("cutoff", &cpu::PairZBL::pair_cutoff);
     using Mie = cpu::PairMieCut;
     using Weights = std::array<double, 3>;
     nb::class_<Mie>(
