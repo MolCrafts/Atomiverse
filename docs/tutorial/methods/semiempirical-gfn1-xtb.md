@@ -41,6 +41,11 @@ forces = method.forces(frame)
 print(frame.meta["energy"], forces, method.last_occupations())
 ```
 
+For a single point, `run`, `forces` and CUDA `Evaluate` use the original
+Frame coordinates even in single precision. Reusing the Frame preserves
+that geometry. In dynamics, GFN1 reads the current device coordinates
+at the integration precision.
+
 This example stretches hydrogen to 2.35 Å. At 10000 K the lowest two
 orbitals contain about 1.348 and 0.652 electrons.
 

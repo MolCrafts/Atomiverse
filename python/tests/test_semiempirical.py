@@ -1009,9 +1009,6 @@ def test_gfn1_thermal_water():
         return
     gpu = av.GFN1(electronic_temperature=10000, device="cuda")
     gpu.scc_tol = cpu.scc_tol
-    # Single-precision CUDA stores positions as float32. Compare forces and
-    # electronic observables at exactly the same geometry on every build.
-    xyz = xyz.astype(np.float32)
     frame = _make_water_frame(xyz, 30)
     forces = cpu.forces(frame)
     other = _make_water_frame(xyz, 30)

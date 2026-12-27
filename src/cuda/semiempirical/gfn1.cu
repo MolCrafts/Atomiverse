@@ -65,6 +65,8 @@ struct System {
     double *scale, *neutral, *cubic, *q, *out, *v, *charges, *occ, *eps;
     double *history, *diff;
     Vec *xyz, *grad;
+    const driver::internal::InputGeometry::Position* input = nullptr;
+    double input_to_bohr = 0;
     Weights* weights;
 };
 
@@ -105,9 +107,14 @@ __global__ void coordinates(System s, Frame f) {
     if (i >= s.atoms)
         return;
     const auto& a = f.atoms;
-    Vec r{{load_position(a.x, a.x_corr, i) * units::kAngstromInBohr,
-           load_position(a.y, a.y_corr, i) * units::kAngstromInBohr,
-           load_position(a.z, a.z_corr, i) * units::kAngstromInBohr}};
+    Vec r;
+    if (s.input) {
+        for (int k = 0; k < 3; ++k)
+            r.x[k] = s.input[i].x[k] * s.input_to_bohr;
+    } else
+        r = Vec{{load_position(a.x, a.x_corr, i) * units::kAngstromInBohr,
+                 load_position(a.y, a.y_corr, i) * units::kAngstromInBohr,
+                 load_position(a.z, a.z_corr, i) * units::kAngstromInBohr}};
     if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1])
         || !isfinite(r.x[2]))
         atomicCAS(&s.state->error, 0, -1);
@@ -793,6 +800,13 @@ void GFN1::build(const BuildContext& ctx) {
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
 }
+void GFN1::upload_geometry(std::span<const Position> positions,
+                           double angstrom_per_unit) {
+    auto& s = work_->s;
+    s.input = work_->allocate(positions.size(), positions.data());
+    s.input_to_bohr = angstrom_per_unit * units::kAngstromInBohr;
+}
+
 void GFN1::launch(const LaunchContext& ctx) {
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
                                                 ctx.frame);

@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 #include <memory>
 #include <span>
 #include <vector>
@@ -8,7 +9,8 @@
 namespace ATV::cuda::semiempirical {
 /// @brief Isolated closed-shell H/C/N/O GFN1-xTB free energy and analytic forces.
 /// The resident symmetric solver requires dense matrices with 32-bit indices.
-class GFN1 final : public Component {
+class GFN1 final : public Component,
+                   public cuda::driver::internal::InputGeometry {
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     double scc_tol = 1e-8;
@@ -79,6 +81,8 @@ class GFN1 final : public Component {
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    void upload_geometry(std::span<const Position> positions,
+                         double angstrom_per_unit) override;
     struct Workspace;
     std::unique_ptr<Workspace> work_;
     std::vector<double> occupations_, charges_;

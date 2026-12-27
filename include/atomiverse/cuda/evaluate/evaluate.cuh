@@ -31,11 +31,13 @@
 #pragma once
 
 #include <exception>
+#include <optional>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -70,6 +72,25 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     void run(cpu::Frame& frame) {
         try {
             setup_pass(frame);
+            using driver::internal::InputGeometry;
+            std::optional<InputGeometry::Snapshot> geometry;
+            if constexpr (kPrecisionMode == PrecisionMode::Single) {
+                for (auto* component : this->plan_.components()) {
+                    auto* consumer = dynamic_cast<InputGeometry*>(component);
+                    if (!consumer)
+                        continue;
+                    if (!geometry)
+                        geometry.emplace(frame);
+                    const auto& source =
+                        this->backend_->context().units.physical();
+                    const auto native =
+                        ATV::units::PhysicalUnits::from_style("electronic");
+                    consumer->upload_geometry(
+                        geometry->positions,
+                        ATV::units::Conversion(source.length(), native.length())
+                            .scale());
+                }
+            }
             this->backend_->context().exec.forces_requested = compute_force;
             this->backend_->context().exec.stress_requested = compute_stress;
             EvaluationTransaction::Scope evaluation(
