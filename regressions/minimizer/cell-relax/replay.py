@@ -33,7 +33,6 @@ def atom_frame(start, edge, units):
     for axis, column in zip("xyz", start.T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert("tag", np.arange(1, len(start) + 1, dtype=np.int32))
-    atoms.insert("type_id", np.zeros(len(start), dtype=np.uint32))
     atoms.insert("mass", np.full(len(start), 12.0))
     frame["atoms"] = atoms
     return frame
@@ -45,6 +44,7 @@ def replay(name, budget):
     conversion = 1 if units == "lj" else 1602176.634
     start = np.array([[1, 1, 1], [3, 1, 1]] if combined else initial["xyz_A"], float)
     frame = atom_frame(start, initial["box_A"][0], units)
+    frame["atoms"].insert("type_id", np.zeros(2, dtype=np.uint32))
 
     opt = Minimize(device="cpu", units=units)
     if name in ("lj", "outside", "inside"):
