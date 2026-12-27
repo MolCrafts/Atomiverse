@@ -193,7 +193,10 @@ class Minimize:
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
         harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
-        Combining them with CUDA CG or FIRE raises ValueError in either order. CPU optimizers
+        For orthorhombic harmonic bonds, use AnisotropicCellRelax with
+        StressConverged. The relax and check masks are independent. Combining
+        electronic evaluators with CUDA CG, FIRE or AnisotropicCellRelax
+        raises ValueError in either registration order. CPU optimizers
         are never silently converted to a different CUDA line-search policy.
     """
 
@@ -233,9 +236,17 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            if not isinstance(component, (_cpp.CG, _cpp.FIRE, _cpp._CudaSteepestDescent)):
+            if not isinstance(
+                component,
+                (
+                    _cpp.CG,
+                    _cpp.FIRE,
+                    _cpp._CudaSteepestDescent,
+                    _cpp.AnisotropicCellRelax,
+                ),
+            ):
                 raise TypeError(
-                    "CUDA Minimize accepts FIRE, SteepestDescent or fixed-step CG"
+                    "CUDA Minimize accepts FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -298,8 +309,11 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) is not _cpp.ForceConverged:
-            raise TypeError("CUDA molecular Minimize supports ForceConverged only")
+        if self.device == "cuda" and type(criterion) not in (
+            _cpp.ForceConverged,
+            _cpp.StressConverged,
+        ):
+            raise TypeError("CUDA Minimize supports ForceConverged or StressConverged")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(
@@ -400,6 +414,7 @@ class BasinHopping(_cpp.BasinHopping):
     Temperature uses run units (K in metal). The initial quench must converge.
     A failed trial quench counts as a rejection with zero probability.
 
+
     run(frame, hops) returns the accepted count and writes the best minimum.
     Read current_energy and best_energy in run units, attempts, accepted,
     last_probability and last_accepted after the run.
@@ -412,7 +427,6 @@ class BasinHopping(_cpp.BasinHopping):
         if not isinstance(local, Minimize) or local.device != "cpu":
             raise TypeError("BasinHopping requires a CPU Minimize")
         super().__init__(local._cpp, temperature, displacement, seed, max_iter)
-
 
 
 __all__ = [
