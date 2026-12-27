@@ -11,6 +11,10 @@ for request in adc2:3 adc2x:3 adc2:4 adc2x:6; do
     python tools/pyscf_oracle/pin_scf.py "${request%:*}" --geom h2co --basis sto-3g \
         --cart --charge 0 --spin 0 --nstates "${request#*:}" --conv-tol 1e-12
 done
+for method in adc2 adc2x; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom h2co-stretched --basis sto-3g \
+        --cart --charge 0 --spin 0 --nstates 4 --conv-tol 1e-12
+done
 python regressions/scf/adc/ee_adc2.py
 ```
 
@@ -33,6 +37,15 @@ and the full spectrum above in order, with absolute error below 1e-4 eV
 per root. RHF and MP2 correlation must each be within 1e-6 Ha
 of −112.353990369522 and −0.117214030417 Ha respectively.
 
+For `h2co-stretched`, only the oxygen z coordinate changes to 1.30 Å.
+PySCF 2.15.1 gives RHF −112.342107380222 Ha and MP2 correlation
+−0.132132374753 Ha. The last two records give the four ordered roots
+for each method. Check requests for one through four states against
+these spectra with the same tolerances. In particular, ADC(2)-x must
+return 2.208710689, 8.394659416 and 10.172424599 eV within tolerance
+when asked for three states. Previously that request exhausted the
+iteration budget even though the four-state request converged.
+
 ### Multi-root Davidson restart
 
 Residuals cannot reach a symmetry sector absent from the initial guesses.
@@ -50,6 +63,11 @@ the remaining vector norm. Linearity preserves the cached matrix products
 and restores the identity overlap assumed by the projection `Vᵀ M V`.
 This costs O(D k²) for k roots in dimension D and avoids extra applications
 of M. Only residuals above the unchanged 1e-8 threshold expand the basis.
+Restart only when these corrections would overflow the space. For searches
+still active after 40 of 80 cycles, triple the space limit to retain more
+correction directions between restarts. Storage for vectors and images
+remains O(D k). Once every requested residual meets the threshold, stop
+without requiring convergence of the two unrequested neighbours.
 
 ## H2CO ADC(2)/STO-3G — S1 excitation energy pin
 

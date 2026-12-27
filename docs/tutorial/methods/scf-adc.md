@@ -59,6 +59,12 @@ in eV and the MP2 correlation energy in Hartree. The first excitation is
 about 4.535 eV for ADC(2) and 3.318 eV for ADC(2)-x. The extended method
 includes first-order interactions between double excitations.
 
+To try a stretched C–O bond, change `1.21` to `1.30` in the z coordinates
+and rerun the example. The three ADC(2)-x energies are approximately
+2.209, 8.395 and 10.172 eV. With `n_states=4` the next energy is 10.247 eV.
+Both methods use neighbouring states to resolve close levels. Only the
+requested states must meet the Davidson residual threshold of 1e-8.
+
 ## Common setup
 
 ### Theory shared by all variants
