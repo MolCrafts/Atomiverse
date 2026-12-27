@@ -509,6 +509,7 @@ endif()
 
 if(ATV_BUILD_MINIMIZER)
     list(APPEND ATOMIVERSE_SRCS
+        src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
