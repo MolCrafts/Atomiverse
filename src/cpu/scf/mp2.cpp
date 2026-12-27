@@ -154,40 +154,34 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
     const int first_mos = static_cast<int>(no);
     const int second_mos = static_cast<int>(nv);
 
-    // BLAS sees a row-major buffer as its column-major transpose. Thus
-    // (C^T X)^T = X^T C contracts a leading index without repacking X.
+    // Keep (lambda,sigma) contiguous. For fixed nu, the stride between
+    // successive mu (or i) columns is n^3 in BLAS's column-major view.
     using linalg::internal::gemm;
-    xt::xtensor<double, 4> work;
+    const int pair = nao * nao;
+    const int stride = nao * pair;
+    auto half = xt::xtensor<double, 4>::from_shape({no, nv, n, n});
     {
-        // mu -> i, then bring nu to the front for the next contraction.
-        const int width = static_cast<int>(n * n * n);
         auto quarter = xt::xtensor<double, 4>::from_shape({no, n, n, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, ERI.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 0, 2, 3}); // (nu,i,lam,sig)
-    }
-    {
-        // nu -> a, then bring lambda to the front in (lam,i,a,sig) order.
-        const int width = static_cast<int>(no * n * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({nv, no, n, n});
-        gemm('N', 'T', width, second_mos, nao, 1.0, work.data(), width,
-             second.data(), second_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {2, 1, 0, 3}); // (lam,i,a,sig)
-    }
-    {
-        // lambda -> j, then leave sigma as the trailing index.
-        const int width = static_cast<int>(no * nv * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({no, no, nv, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, work.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 2, 0, 3}); // (i,a,j,sig)
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int nu = 0; nu < nao; ++nu)
+            gemm('N', 'T', pair, first_mos, nao, 1.0, &ERI(0, nu, 0, 0), stride,
+                 first.data(), first_mos, 0.0, &quarter(0, nu, 0, 0), stride);
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int i = 0; i < first_mos; ++i)
+            gemm('N', 'T', pair, second_mos, nao, 1.0, &quarter(i, 0, 0, 0),
+                 pair, second.data(), second_mos, 0.0, &half(i, 0, 0, 0), pair);
     }
 
-    // sigma -> b. The transposed product is Cv^T X^T.
-    const int rows = static_cast<int>(no * nv * no);
+    // Each (i,a) now owns a contiguous AO matrix for the ket transform.
     auto result = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    gemm('N', 'N', second_mos, rows, nao, 1.0, second.data(), second_mos,
-         work.data(), nao, 0.0, result.data(), second_mos);
+    transform_pair_rows(no * nv, first, second, result.data(),
+                        [&](std::size_t row, double* ao) {
+                            std::copy_n(half.data() + row * pair, pair, ao);
+                        });
     return result;
 }
 
