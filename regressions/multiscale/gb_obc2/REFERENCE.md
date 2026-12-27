@@ -172,7 +172,9 @@ third adds both directed screening derivatives using Hᵢ and Hⱼ, then writes
 each owner's combined force once. Each owner needs a full force and radius
 gradient. Both walks count a distinct pair twice across owners, so only its
 energy and virial receive half weight. Self and surface energies occur once.
-Block reductions collect the two energy channels and six virial components.
+Each block reduces its contributions and adds them atomically to the
+device scalars. After the polar pass completes, one thread in the chain
+pass adds the sum of the polar and ACE channels to the Frame energy.
 For M directed cluster entries, work is O(N + 32² M) with O(N) scratch
 beyond the list and type table. Without a cutoff M = ⌈N/32⌉².
 

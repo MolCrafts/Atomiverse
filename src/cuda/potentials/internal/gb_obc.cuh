@@ -165,24 +165,23 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms,
         }
     }
 
-    // Each block publishes its own virial. Only the polar pass owns energy.
     if constexpr (pass != Pass::Screen) {
-        using Values = ::cuda::std::array<double, 8>;
-        using Reduce = cub::BlockReduce<Values, threads>;
-        __shared__ typename Reduce::TempStorage temp;
-        const Values values{e, ace, v[0], v[1], v[2], v[3], v[4], v[5]};
-        const auto out =
-            Reduce(temp).Reduce(values, SumComponents<double, 8>{});
+        // tally writes only in thread zero. Use its optional eighth plane
+        // for ACE alongside polar energy and the six virial components.
+        constexpr bool polar = pass == Pass::Polar;
+        acc_t out[8];
+        tally<true, threads, polar>(e, v, out, 1, 0, ace);
         if (!threadIdx.x) {
-            if constexpr (pass == Pass::Polar) {
+            if constexpr (polar) {
                 atomicAdd(w.channels, out[0]);
-                atomicAdd(w.channels + 1, out[1]);
-                if (energy)
-                    energy.add(out[0] + out[1]);
+                atomicAdd(w.channels + 1, out[7]);
+            } else if (!blockIdx.x && energy) {
+                // The preceding polar kernel completed both channel sums.
+                energy.add(w.channels[0] + w.channels[1]);
             }
             if (stress)
                 for (int d = 0; d < 6; ++d)
-                    atomicAdd(stress + d, out[d + 2]);
+                    atomicAdd(stress + d, out[d + 1]);
         }
     }
 }
