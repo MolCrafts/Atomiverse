@@ -150,8 +150,10 @@ qa, qb = result[:3], result[3:6]
 va, vb, epsilon = result[6:]
 ```
 
-The Python call stages one nonempty grid in pinned memory and returns a
-new host array after retrieval. For repeated evaluations on a resident
+The standalone Python call copies the nonempty grid directly from NumPy
+to device memory and copies the results directly into a new NumPy array.
+It waits for the copy to finish before returning the array.
+For repeated evaluations on a resident
 grid, use C++ `ATV::cuda::xc::xc_pbe_spin_grid` with your stream and
 device buffers. Restore all six gradient arrays before each evaluation,
 since the kernel overwrites them with fluxes. Fluxes are in Ha·Bohr,

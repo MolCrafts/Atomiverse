@@ -474,11 +474,11 @@ Complete-method solves stay outside unit tests: archived cases go to
   Three-grid H₃ has a CPU result and remains open on CUDA.
 - [x] `xc-spin-domain-derivatives` — On CPU and CUDA the opt-in PBE
   endpoint `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 for all
-  54 points in both threshold modes and both projected Fourier fields in
+  56 points in both threshold modes and both projected Fourier fields in
   `regressions/scf/xc_spin_domain/`. Each component passes at 1e-12
   absolute or relative error with exact structural zeros. The default
-  native operator differs at 42 points, including all four dense cases. For the
-  zero-gradient negative-beta probe, its potential is −0.2479758895 Ha
+  native operator differs at 44 points in each mode, including all six dense
+  cases. For the zero-gradient negative-beta probe, its potential is −0.2479758895 Ha
   and the raw energy slope is −0.0309003897 Ha. GPW retains its prepared
   native operator.
   The CUDA selector applies only to the FP64 polarized PBE grid
