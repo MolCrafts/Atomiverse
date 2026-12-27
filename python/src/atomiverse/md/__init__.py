@@ -469,7 +469,8 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
-        Both require a local CPU driver.
+        FixWallReflect mirrors strict crossings after the Verlet drift.
+        Register one face at a time on a local driver without a periodic box.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -478,7 +479,7 @@ class MD:
         column and cannot be serialized into an MPI task.
         """
         local = isinstance(
-            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
+            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043, FixWallReflect)
         )
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
@@ -494,7 +495,7 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, a fixed LJ wall, "
+                "VirtualSites, a fixed LJ wall, FixWallReflect, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "ChargeChargeAutocorr or ElastanceObserver, got "
                 f"{type(component).__name__}"
@@ -815,6 +816,7 @@ ChargingWork = _cpp.ChargingWork
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
+FixWallReflect = _cpp.FixWallReflect
 VirtualSites = _cpp.VirtualSites
 QEq = _cpp.QEq
 
@@ -847,6 +849,7 @@ __all__ = [
     "FixWallLJ1043",
     "FixWallLJ126",
     "FixWallLJ93",
+    "FixWallReflect",
     "VirtualSites",
     "QEq",
     "ConfigurationalTemperature",

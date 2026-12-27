@@ -64,6 +64,7 @@
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
+#include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -1382,6 +1383,15 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Reflect = cpu::md::FixWallReflect;
+    nb::class_<Reflect>(
+        m, "FixWallReflect",
+        "Reflect owned atoms after drift on a Frame without a box. Axis 0/1/2, "
+        "side -1 low or +1 high, wall_pos in run length units.")
+        .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"),
+             nb::arg("wall_pos"));
+    md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
+           nb::arg("comp"), nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
                               "Fixed planar LJ wall in run units. Axis 0/1/2, "
