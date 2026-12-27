@@ -41,7 +41,9 @@ def solve(z, r, tight, records, basis="sto-3g"):
     td.max_cycle = 200
     td.lindep = 1e-16
     p = mol.nelec[0] * (mol.nao - mol.nelec[0])
-    e, xy = td.kernel(nstates=4, x0=np.eye(p) if p <= 512 else None)
+    # lr_eigh caps the initial block at nroots for small spaces.
+    e, xy = td.kernel(nstates=p, x0=np.eye(p)) if p <= 512 else td.kernel(nstates=4)
+    e, xy = e[:4], xy[:4]
     assert mf.converged and len(e) == 4 and all(td.converged), (
         mf.converged,
         e,
