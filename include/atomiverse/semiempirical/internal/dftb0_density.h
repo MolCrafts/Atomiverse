@@ -71,16 +71,24 @@ struct Dftb0Density {
         auto i = id % n, j = id / n;
         double v[Width]{};
         Sum metric[Width];
-        for (int k = 0; k < n; ++k) {
-            for (int t = 0; t < Width; ++t) {
-                double u = ct ? ct[i + t + n * k] : c[k + n * (i + t)];
-                v[t] += u * r[k + n * j];
-                if (i < occ) {
-                    metric[t].product(u, sc[k + n * j]);
-                    metric[t].lo += u * low[k + n * j];
+        // Select once per tile so the projection loop can vectorize
+        // across rows. A straddling tile needs the metric for its prefix.
+        auto project = [&]<bool WithMetric>() {
+            for (int k = 0; k < n; ++k) {
+                for (int t = 0; t < Width; ++t) {
+                    double u = ct ? ct[i + t + n * k] : c[k + n * (i + t)];
+                    v[t] += u * r[k + n * j];
+                    if constexpr (WithMetric) {
+                        metric[t].product(u, sc[k + n * j]);
+                        metric[t].lo += u * low[k + n * j];
+                    }
                 }
             }
-        }
+        };
+        if (i < occ)
+            project.template operator()<true>();
+        else
+            project.template operator()<false>();
         for (int t = 0; t < Width; ++t) {
             if (i + t < occ) {
                 metric[t].add(-double(i + t == j));
