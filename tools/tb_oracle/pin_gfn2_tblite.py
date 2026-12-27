@@ -26,7 +26,7 @@ def pin(case, atoms, xyz_A):
     for key, value in SETTINGS.items():
         calc.set(key, value)
     result = calc.singlepoint()
-    cycles = re.findall(r"^\s*(\d+)\s+-?\d+\.\d+", "\n".join(messages), re.M)
+    cycles = re.findall(r"^\s*(\d+)\s+-?\d+\.\d+", "\n".join(messages), re.MULTILINE)
     occ = result.get("orbital-occupations")
     charges = result.get("charges")
     gradient = result.get("gradient")
