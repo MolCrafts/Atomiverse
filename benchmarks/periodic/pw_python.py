@@ -94,7 +94,7 @@ def require_close(label, actual, expected, atol=0):
     return check["max_abs_error"]
 
 
-def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=False):
+def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=False, k_mesh=1):
     import molpy
     from atomiverse.pw import GthPseudopotential, PW, UpfPseudopotential
 
@@ -120,7 +120,7 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
         else UpfPseudopotential(str(ROOT / name))
         for z, kind, name in model["nc_potentials"]
     ]
-    pw = PW(potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=1, xc=model["xc"], qe_pw92=True, ecutrho_ry=ecutrho_ry)
+    pw = PW(potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=k_mesh, xc=model["xc"], qe_pw92=True, ecutrho_ry=ecutrho_ry)
     if automatic_grid:
         settings["fft_grid"] = [0, 0, 0]
     pw.fft_grid = settings["fft_grid"]
@@ -148,7 +148,7 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
     def validate(result):
         if (
             not result.converged
-            or result.n_kpts != 1
+            or result.n_kpts != k_mesh**3
             or not pw.qe_pw92
             or pw.xc.lower() != model["xc"].lower()
         ):
