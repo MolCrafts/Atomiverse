@@ -93,3 +93,33 @@ TEST(AngleHarmonic, LaunchReportsEnergyInAngleTermLikeCpu) {
         cpu::AngleHarmonic(kAngleK, kTheta0),
         cuda::AngleHarmonic(kAngleK, kTheta0), kEnergyAngle);
 }
+
+TEST(AngleHarmonic, ConstructorRejectsInvalidTables) {
+    EXPECT_THROW(cuda::AngleHarmonic({}, {}), std::invalid_argument);
+    EXPECT_THROW(cuda::AngleHarmonic({1}, {1, 2}), std::invalid_argument);
+    EXPECT_THROW(cuda::AngleHarmonic({NAN}, {1}), std::invalid_argument);
+    EXPECT_THROW(cuda::AngleHarmonic({1}, {INFINITY}), std::invalid_argument);
+}
+
+TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
+    cpu::Frame host(3);
+    initialize(host);
+    host.span(kAtom_x)[0] = -1;
+    host.span(kAtom_x)[2] = 1;
+    host.span(kAtom_y)[2] = 0.0005;
+    host.add_angle(0, 1, 2, 0);
+    DeviceInput input(host);
+    cuda::AngleHarmonic angle({1}, {2});
+    angle.build({input.context, input.frame});
+    angle.launch({input.context, input.frame, 0, 0});
+    cuda::to_cpu(input.frame, host);
+    angle.destroy({input.context, input.frame});
+
+    const double tilt = std::atan(0.0005);
+    const double delta = units::pi - tilt - 2;
+    // acos near -1 amplifies cosine roundoff by 1/sin(tilt).
+    constexpr double tol =
+        atv_test::tolerance<cuda::force_t>(1e-10, 4 / 0.0005);
+    EXPECT_NEAR(host.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001,
+                tol);
+}

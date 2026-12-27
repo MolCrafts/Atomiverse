@@ -20,6 +20,11 @@ The corresponding parameter row gives K and equilibrium degrees.
 Forces follow increasing tag order. The archived pressure-derived virial
 is supplementary.
 
+With a CUDA build, append `--cuda` to the replay command to check both
+drivers on the device as well. Each thread evaluates one bend with the
+same length product and squared-length denominators as the host. Device
+results must also match CPU results to 1e-9 relative with exact zeros.
+
 The replay passes radians to both drivers. It checks the returned tag set,
 total and angle energies and every Cartesian force with relative tolerance
 1e-8 and zero absolute tolerance, including exact reference zeros.

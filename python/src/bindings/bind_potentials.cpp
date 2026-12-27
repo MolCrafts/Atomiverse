@@ -1122,7 +1122,7 @@ void bind_potentials(nb::module_& m) {
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. Supply equal-length "
-            "finite tables. K includes the half factor. CPU forces use the "
+            "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(

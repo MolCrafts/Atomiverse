@@ -1,5 +1,6 @@
 """Replay LAMMPS pins with different raw angle IDs and atom row orders."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.potentials.angle import Harmonic
 
 
-def evaluate(case, driver_type, ids, order, *, convert=True):
+def evaluate(case, driver_type, ids, order, *, device="cpu", convert=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = case["units"]
     frame.box = molpy.Box.cube(float(case["side"]))
@@ -37,7 +38,7 @@ def evaluate(case, driver_type, ids, order, *, convert=True):
     table = np.zeros((max(ids) + 1, 2))
     table[ids] = case["params"]
     k, theta = table.T
-    driver = driver_type(device="cpu", units=case["units"])
+    driver = driver_type(device=device, units=case["units"])
     driver.set_evaluator(
         Harmonic(k.tolist(), (np.radians(theta) if convert else theta).tolist())
     )
@@ -58,6 +59,11 @@ def evaluate(case, driver_type, ids, order, *, convert=True):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--cuda", action="store_true", help="also check CUDA against CPU and LAMMPS"
+    )
+    args = parser.parse_args()
     for line in (
         Path(__file__).with_name("lammps-20250722.jsonl").read_text().splitlines()
     ):
@@ -69,6 +75,17 @@ if __name__ == "__main__":
             control = evaluate(case, driver, case["angle_types"], rows, convert=False)
             if np.isclose(control[0], expected[0], rtol=1e-8, atol=0):
                 raise AssertionError("Unconverted degrees escaped detection")
+            if args.cuda:
+                bad = evaluate(
+                    case,
+                    driver,
+                    case["angle_types"],
+                    rows,
+                    device="cuda",
+                    convert=False,
+                )
+                if np.isclose(bad[0], expected[0], rtol=1e-8, atol=0):
+                    raise AssertionError("CUDA accepted unconverted degrees undetected")
             for ids in (list(range(count)), list(range(1, count + 1)), [2, 5][:count]):
                 for order in (rows, np.roll(rows, 1)):
                     actual = evaluate(case, driver, ids, order)
@@ -80,6 +97,20 @@ if __name__ == "__main__":
                         equal_nan=False,
                         err_msg=f"{case['id']} {driver.__name__} {ids} {order}",
                     )
+                    extra = {}
+                    if args.cuda:
+                        gpu = evaluate(case, driver, ids, order, device="cuda")
+                        for reference, tolerance in ((actual, 1e-9), (expected, 1e-8)):
+                            np.testing.assert_allclose(
+                                gpu,
+                                reference,
+                                rtol=tolerance,
+                                atol=0,
+                                err_msg=f"{case['id']} CUDA {driver.__name__} {ids} {order}",
+                            )
+                        extra = dict(
+                            cuda_values=gpu.tolist(), cuda_degrees_energy=bad[0]
+                        )
                     nonzero = expected != 0
                     error = np.abs((actual - expected)[nonzero] / expected[nonzero])
                     print(
@@ -93,6 +124,7 @@ if __name__ == "__main__":
                                 values=actual.tolist(),
                                 max_relative=error.max(),
                                 degrees_energy=control[0],
+                                **extra,
                             ),
                             allow_nan=False,
                         ),

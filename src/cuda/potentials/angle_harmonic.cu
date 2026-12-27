@@ -11,6 +11,7 @@
 #include "internal/topology_types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
+#include <stdexcept>
 
 namespace ATV {
 namespace cuda {
@@ -23,7 +24,15 @@ struct AngleHarmonic::State {
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
     : K_(std::move(K)), theta0_(std::move(theta0)),
-      state_(std::make_unique<State>()) {}
+      state_(std::make_unique<State>()) {
+    if (K_.empty() || K_.size() != theta0_.size())
+        throw std::invalid_argument("AngleHarmonic: supply nonempty K and "
+                                    "theta0 tables of equal length");
+    for (std::size_t i = 0; i < K_.size(); ++i)
+        if (!std::isfinite(K_[i]) || !std::isfinite(theta0_[i]))
+            throw std::invalid_argument(
+                "AngleHarmonic: coefficients must be finite");
+}
 
 AngleHarmonic::~AngleHarmonic() = default;
 AngleHarmonic::AngleHarmonic(AngleHarmonic&&) noexcept = default;
@@ -65,37 +74,26 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
 
         force_t rij2 = rij_x * rij_x + rij_y * rij_y + rij_z * rij_z;
         force_t rkj2 = rkj_x * rkj_x + rkj_y * rkj_y + rkj_z * rkj_z;
-        force_t rij_inv = rsqrt(rij2);
-        force_t rkj_inv = rsqrt(rkj2);
+        const force_t rt = sqrt(rij2) * sqrt(rkj2);
 
         force_t cos_theta =
-            (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) * rij_inv * rkj_inv;
+            (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
         cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
         force_t theta = acos(cos_theta);
         force_t dtheta = theta - theta0[type];
 
-        // V = K(θ - θ0)^2
-        v = acc_t(K[type] * dtheta * dtheta);
+        const force_t kd = K[type] * dtheta;
+        v = acc_t(kd * dtheta);
 
-        // dV/dθ = 2K(θ - θ0)
-        force_t sin_theta = sqrt(force_t(1) - cos_theta * cos_theta);
-        constexpr force_t kSinEpsilon = force_t(1e-6);
-        if (sin_theta < kSinEpsilon)
-            sin_theta = kSinEpsilon;
-        force_t prefactor = -force_t(2) * K[type] * dtheta / sin_theta;
-
-        // LAMMPS angle_harmonic.cpp force decomposition (verbatim port):
-        //   a11 = a·cos / r_ij²; a22 = a·cos / r_kj²; a12 = -a / (r_ij·r_kj)
-        //   F_i = a11·r_ij + a12·r_kj
-        //   F_k = a22·r_kj + a12·r_ij
-        //   F_j = -F_i - F_k  (Newton 3rd / translation invariance)
-        force_t rij_inv2 = rij_inv * rij_inv;
-        force_t rkj_inv2 = rkj_inv * rkj_inv;
-        force_t cross_inv = rij_inv * rkj_inv;
-
-        force_t a11 = prefactor * cos_theta * rij_inv2;
-        force_t a22 = prefactor * cos_theta * rkj_inv2;
-        force_t a12 = -prefactor * cross_inv;
+        // LAMMPS angle_harmonic.cpp floors only the force denominator.
+        // Divide by the squared lengths directly to limit cancellation
+        // between the two projections on nearly parallel legs.
+        const force_t sine =
+            fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
+        const force_t a = -force_t(2) * kd / sine;
+        const force_t a11 = a * cos_theta / rij2;
+        const force_t a22 = a * cos_theta / rkj2;
+        const force_t a12 = -a / rt;
 
         force_t fi_x = a11 * rij_x + a12 * rkj_x;
         force_t fi_y = a11 * rij_y + a12 * rkj_y;

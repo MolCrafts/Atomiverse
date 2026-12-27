@@ -1984,7 +1984,7 @@ from degrees to radians. Supply two nonempty, equally long lists of
 finite values indexed by the raw angle `type_id`. Leave space for unused IDs.
 
 The three angle columns hold zero-based atom rows. Use distinct nonzero
-legs from the middle atom. The CPU evaluator takes each leg's minimum
+legs from the middle atom. The evaluator takes each leg's minimum
 image separately and floors the sine in the force denominator at 0.001.
 This regularizes nearly straight bends without changing their energy.
 
