@@ -3,6 +3,7 @@
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
 #include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/core/internal/rattle_sweep.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
@@ -589,16 +590,10 @@ struct ProjectionRow {
 };
 } // namespace
 
-// Each row measures along r and updates along direction. Solve small coupled
-// blocks together, as in LAMMPS FixRattle::vrattle3 and vrattle3angle.
-// The position Jacobian need not be symmetric after drift.
 template <class Equation, class Apply>
 double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
                                            Equation equation,
                                            Apply apply) const {
-    const auto diagonal = [&](int k, const ProjectionRow& row) {
-        return (local_imi_[k] + local_imj_[k]) * row.coefficient(row);
-    };
     const auto shared_mass = [&](int p, int q) {
         // Signed inverse mass of the shared endpoint, zero for disjoint rows.
         return local_imi_[p]
@@ -608,70 +603,8 @@ double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
                      * ((local_j_[p] == local_j_[q])
                         - (local_j_[p] == local_i_[q]));
     };
-    if (coupled && end - begin == 2) {
-        const int p = begin, q = p + 1;
-        const auto a = equation(p), b = equation(q);
-        const double worst = std::max(a.error, b.error);
-        if (worst <= tol_)
-            return worst;
-        const double shared = shared_mass(p, q);
-        const double aa = diagonal(p, a), bb = diagonal(q, b);
-        const double ab = shared * a.coefficient(b),
-                     ba = shared * b.coefficient(a);
-        const double det = aa * bb - ab * ba;
-        if (std::abs(det) > 1e-12 * (std::abs(aa * bb) + std::abs(ab * ba))) {
-            apply(p, a.direction, (bb * a.rhs - ab * b.rhs) / det);
-            apply(q, b.direction, (aa * b.rhs - ba * a.rhs) / det);
-            return worst;
-        }
-    }
-    if (coupled && end - begin == 3) {
-        const int p = begin, q = p + 1, t = p + 2;
-        const auto a = equation(p), b = equation(q), c = equation(t);
-        const double worst = std::max({a.error, b.error, c.error});
-        if (worst <= tol_)
-            return worst;
-
-        const double pq = shared_mass(p, q), pt = shared_mass(p, t),
-                     qt = shared_mass(q, t);
-        const double aa = diagonal(p, a), bb = diagonal(q, b),
-                     cc = diagonal(t, c);
-        const double ab = pq * a.coefficient(b), ba = pq * b.coefficient(a);
-        const double ac = pt * a.coefficient(c), ca = pt * c.coefficient(a);
-        const double bc = qt * b.coefficient(c), cb = qt * c.coefficient(b);
-
-        // Expand along the first row. Scale the singularity check by
-        // all six determinant terms so cancellation inside a minor counts.
-        const double d0 = bb * cc - bc * cb;
-        const double d1 = bc * ca - ba * cc;
-        const double d2 = ba * cb - bb * ca;
-        const double det = aa * d0 + ab * d1 + ac * d2;
-        const double scale =
-            std::abs(aa) * (std::abs(bb * cc) + std::abs(bc * cb))
-            + std::abs(ab) * (std::abs(bc * ca) + std::abs(ba * cc))
-            + std::abs(ac) * (std::abs(ba * cb) + std::abs(bb * ca));
-        if (std::abs(det) > 1e-12 * scale) {
-            const double u = b.rhs * cc - bc * c.rhs;
-            const double v = bb * c.rhs - b.rhs * cb;
-            const double w = ba * c.rhs - b.rhs * ca;
-            apply(p, a.direction, (a.rhs * d0 - ab * u - ac * v) / det);
-            apply(q, b.direction, (aa * u + a.rhs * d1 + ac * w) / det);
-            apply(t, c.direction, (aa * v - ab * w + a.rhs * d2) / det);
-            return worst;
-        }
-    }
-    // General Gauss-Seidel sweep, also used for a nearly singular block.
-    double worst = 0;
-    for (int k = begin; k < end; ++k) {
-        const auto row = equation(k);
-        worst = std::max(worst, row.error);
-        if (row.error <= tol_)
-            continue;
-        const double denom = diagonal(k, row);
-        if (std::abs(denom) > row.min_diagonal)
-            apply(k, row.direction, row.rhs / denom);
-    }
-    return worst;
+    return ATV::md::internal::rattle_sweep(begin, end, coupled, tol_, equation,
+                                           apply, shared_mass);
 }
 
 void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,

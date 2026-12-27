@@ -90,7 +90,7 @@ the equivalent angle 2 arctan(h/0.45).
 
 ## Coupled projection
 
-The CPU solver extends the small simultaneous velocity solves of LAMMPS
+The shared CPU and CUDA solver extends the small simultaneous velocity solves of LAMMPS
 `src/RIGID/fix_rattle.cpp` to the position Jacobian as well. For constraint
 row i let Bᵢ have entries +1 and −1 at its endpoints, rᵢ be their current
 minimum-image separation and sᵢ the direction of the correction. Solve

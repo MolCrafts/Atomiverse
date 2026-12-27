@@ -1,9 +1,10 @@
 /// @file src/cuda/dynamics/fix_rattle.cu
 /// @brief SHAKE/RATTLE clusters on the GPU — the table, clustering and
-///        Gauss–Seidel sweeps of `src/cpu/dynamics/fix_rattle.cpp`, one
+///        coupled projections of `src/cpu/dynamics/fix_rattle.cpp`, one
 ///        thread per cluster.
 
 #include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/core/internal/rattle_sweep.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 
@@ -490,111 +491,84 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
         }
 }
 
-__global__ void rattle_positions(
-    Positions p, mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-    mixed_t* __restrict__ vz, const int* __restrict__ offset,
-    const int2* __restrict__ pair, const mixed_t* __restrict__ d2,
-    const mixed_t* __restrict__ imi, const mixed_t* __restrict__ imj,
-    const mixed_t* __restrict__ ref, int n_clusters, mixed_t inv_dt,
-    mixed_t tol, int max_iter, cuda::Box box, ForceFault* fault,
-    mixed_t* lambda) {
-    const int c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= n_clusters || state_frozen(fault))
-        return;
-    box = box.current();
-    const int k0 = offset[c], k1 = offset[c + 1];
-    int iter = 0;
-    for (; iter < max_iter; ++iter) {
-        mixed_t worst = 0;
-        for (int k = k0; k < k1; ++k) {
-            const int i = pair[k].x, j = pair[k].y;
-            mixed_t rx =
-                load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j);
-            mixed_t ry =
-                load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j);
-            mixed_t rz =
-                load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j);
-            box.min_image(rx, ry, rz);
-            const mixed_t sigma = rx * rx + ry * ry + rz * rz - d2[k];
-            const mixed_t err = fabs(sigma) / d2[k];
-            worst = fmax(worst, err);
-            if (err <= tol)
-                continue;
-            const mixed_t sx = ref[3 * k], sy = ref[3 * k + 1],
-                          sz = ref[3 * k + 2];
-            const mixed_t rs = rx * sx + ry * sy + rz * sz;
-            const mixed_t denom = mixed_t(2) * (imi[k] + imj[k]) * rs;
-            if (fabs(denom) < mixed_t(1e-12))
-                continue;
-            const mixed_t g = -sigma / denom;
-            lambda[k] += g;
-            const mixed_t gi = g * imi[k], gj = g * imj[k];
-            add_position(p.x, p.xc, i, gi * sx);
-            add_position(p.y, p.yc, i, gi * sy);
-            add_position(p.z, p.zc, i, gi * sz);
-            add_position(p.x, p.xc, j, -gj * sx);
-            add_position(p.y, p.yc, j, -gj * sy);
-            add_position(p.z, p.zc, j, -gj * sz);
-            // The constraint force also changed the momentum.
-            vx[i] += gi * sx * inv_dt;
-            vy[i] += gi * sy * inv_dt;
-            vz[i] += gi * sz * inv_dt;
-            vx[j] -= gj * sx * inv_dt;
-            vy[j] -= gj * sy * inv_dt;
-            vz[j] -= gj * sz * inv_dt;
-        }
-        if (worst <= tol)
-            break;
+struct ProjectionRow {
+    Direction r, direction;
+    double rhs, error, min_diagonal;
+    __device__ double coefficient(const ProjectionRow& other) const {
+        return r.dot(other.direction);
     }
-    if (iter >= max_iter)
-        raise_force_fault(fault, ForceFault::kConstraint, pair[k0].x);
-}
+};
 
+template <bool Position>
 __global__ void
-rattle_velocities(Positions p, mixed_t* __restrict__ vx,
-                  mixed_t* __restrict__ vy, mixed_t* __restrict__ vz,
-                  const int* __restrict__ offset, const int2* __restrict__ pair,
-                  const mixed_t* __restrict__ d2,
-                  const mixed_t* __restrict__ imi,
-                  const mixed_t* __restrict__ imj, int n_clusters, mixed_t tol,
-                  int max_iter, cuda::Box box, ForceFault* fault) {
+rattle_project(Positions p, mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
+               mixed_t* __restrict__ vz, const int* __restrict__ offset,
+               const int2* __restrict__ pair, const mixed_t* __restrict__ d2,
+               const mixed_t* __restrict__ imi, const mixed_t* __restrict__ imj,
+               const mixed_t* __restrict__ ref, int n_clusters, mixed_t inv_dt,
+               mixed_t tol, int max_iter, cuda::Box box, ForceFault* fault,
+               mixed_t* lambda) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= n_clusters || state_frozen(fault))
         return;
     box = box.current();
     const int k0 = offset[c], k1 = offset[c + 1];
-    int iter = 0;
-    for (; iter < max_iter; ++iter) {
-        mixed_t worst = 0;
-        for (int k = k0; k < k1; ++k) {
+
+    const auto center = [&](int i) {
+        return (pair[k0 + 1].x == i || pair[k0 + 1].y == i)
+               && (pair[k0 + 2].x == i || pair[k0 + 2].y == i);
+    };
+    // Keep sequential drift impulses for three arms sharing a center.
+    const bool star =
+        Position && k1 - k0 == 3 && (center(pair[k0].x) || center(pair[k0].y));
+    const auto shared_mass = [&](int a, int b) {
+        const auto u = pair[a], v = pair[b];
+        return imi[a] * ((u.x == v.x) - (u.x == v.y))
+               + imj[a] * ((u.y == v.y) - (u.y == v.x));
+    };
+    const auto equation = [&](int k) {
+        const auto r = bond_vector(p, pair[k], box);
+        if constexpr (Position) {
+            const mixed_t sigma = r.dot(r) - d2[k];
+            return ProjectionRow{r,
+                                 {ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]},
+                                 -0.5 * sigma,
+                                 fabs(sigma) / d2[k],
+                                 5e-13};
+        } else {
             const int i = pair[k].x, j = pair[k].y;
-            mixed_t rx =
-                load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j);
-            mixed_t ry =
-                load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j);
-            mixed_t rz =
-                load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j);
-            box.min_image(rx, ry, rz);
-            const mixed_t rv = rx * (vx[i] - vx[j]) + ry * (vy[i] - vy[j])
-                               + rz * (vz[i] - vz[j]);
-            const mixed_t err = fabs(rv) / d2[k];
-            worst = fmax(worst, err);
-            if (err <= tol)
-                continue;
-            const mixed_t k_lag = -rv / ((imi[k] + imj[k]) * d2[k]);
-            const mixed_t ki = k_lag * imi[k], kj = k_lag * imj[k];
-            vx[i] += ki * rx;
-            vy[i] += ki * ry;
-            vz[i] += ki * rz;
-            vx[j] -= kj * rx;
-            vy[j] -= kj * ry;
-            vz[j] -= kj * rz;
+            const mixed_t rv =
+                r.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
+            return ProjectionRow{r, r, -rv, fabs(rv) / d2[k], 0.};
         }
-        if (worst <= tol)
-            break;
+    };
+    const auto apply = [&](int k, Direction s, mixed_t g) {
+        const int i = pair[k].x, j = pair[k].y;
+        const mixed_t gi = g * imi[k], gj = g * imj[k];
+        if constexpr (Position) {
+            lambda[k] += g;
+            add_position(p.x, p.xc, i, gi * s.x);
+            add_position(p.y, p.yc, i, gi * s.y);
+            add_position(p.z, p.zc, i, gi * s.z);
+            add_position(p.x, p.xc, j, -gj * s.x);
+            add_position(p.y, p.yc, j, -gj * s.y);
+            add_position(p.z, p.zc, j, -gj * s.z);
+        }
+        const mixed_t scale = Position ? inv_dt : mixed_t(1);
+        vx[i] += gi * s.x * scale;
+        vy[i] += gi * s.y * scale;
+        vz[i] += gi * s.z * scale;
+        vx[j] -= gj * s.x * scale;
+        vy[j] -= gj * s.y * scale;
+        vz[j] -= gj * s.z * scale;
+    };
+    for (int iter = 0; iter < max_iter; ++iter) {
+        if (ATV::md::internal::rattle_sweep(k0, k1, !star, tol, equation, apply,
+                                            shared_mass)
+            <= tol)
+            return;
     }
-    if (iter >= max_iter)
-        raise_force_fault(fault, ForceFault::kConstraint, pair[k0].x);
+    raise_force_fault(fault, ForceFault::kConstraint, pair[k0].x);
 }
 
 __global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref,
@@ -1291,11 +1265,11 @@ void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt) {
                 mixed_t(1), mixed_t(tol_), max_iter_, ctx.runtime.host_box,
                 f.force_fault);
     else if (ctx.at(ATV::md::Phase::post_integrate))
-        rattle_positions<<<cuda::grid_size(s.n_clusters, block), block, 0,
-                           stream>>>(
-            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref,
-            s.n_clusters, mixed_t(inv_dt), mixed_t(tol_), max_iter_,
-            ctx.runtime.host_box, f.force_fault, s.lambda);
+        rattle_project<true>
+            <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
+                pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj,
+                s.ref, s.n_clusters, mixed_t(inv_dt), mixed_t(tol_), max_iter_,
+                ctx.runtime.host_box, f.force_fault, s.lambda);
     else if (ctx.at(ATV::md::Phase::post_force) && ctx.stress_requested)
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
                             stream>>>(
@@ -1303,11 +1277,11 @@ void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt) {
             2.0 / (dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale()),
             f.scalars->stress, f.force_fault);
     else if (ctx.at(ATV::md::Phase::final_integrate))
-        rattle_velocities<<<cuda::grid_size(s.n_clusters, block), block, 0,
-                            stream>>>(pos, a.vx, a.vy, a.vz, s.offset, s.pair,
-                                      s.d2, s.imi, s.imj, s.n_clusters,
-                                      mixed_t(tol_), max_iter_,
-                                      ctx.runtime.host_box, f.force_fault);
+        rattle_project<false>
+            <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
+                pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj,
+                nullptr, s.n_clusters, mixed_t(1), mixed_t(tol_), max_iter_,
+                ctx.runtime.host_box, f.force_fault, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
