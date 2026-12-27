@@ -4,14 +4,13 @@
 /// CUDA twin of host `cpu::gpw::internal::KDiis` + `diagonalize_k` +
 /// closed-shell density used inside `cuda::gpw::GpwDft` multi-k RKS mid-SCF
 /// (`run_cuda_kpoints_rks`). One shared Pulay system
-/// \(B_{ij}=\sum_k w_k \mathrm{Re}\,\mathrm{Tr}((e_i^k)^\dagger e_j^k)\) with
+/// \(B_{ij}=\sum_k |w_k| \mathrm{Re}\,\mathrm{Tr}((e_i^k)^\dagger e_j^k)\) with
 /// residual \(e^k=X^\dagger(HPS-SPH)X\); per-k advance does \(F'=X^\dagger H X\),
-/// `cusolverDnZheevd`, \(C=X C'\), \(P=2\,C_{\mathrm{occ}} C_{\mathrm{occ}}^\dagger\).
+/// `cusolverDnXsyevBatched`, \(C=X C'\), \(P=2\,C_{\mathrm{occ}} C_{\mathrm{occ}}^\dagger\).
 ///
 /// Host matrices are **row-major** `std::complex<double>` matching
 /// `cpu::linalg::CplxMatrix`; device work is **column-major** cuBLAS layout.
-/// Only the tiny (depth+1) Pulay Lagrange system is solved on host
-/// (depth ≤ 8). Domain-local to `cuda::gpw::internal`.
+/// The bordered Pulay solve runs on device. Domain-local to `cuda::gpw::internal`.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -22,6 +21,7 @@ namespace ATV {
 namespace cuda {
 namespace gpw {
 namespace internal {
+struct ScfControl;
 
 /// @brief Multi-k device Pulay DIIS + complex eigen + density (closed-shell).
 class KpointDiisEigenDevice {
@@ -86,14 +86,14 @@ class KpointDiisEigenDevice {
     /// Call after `ingest_H_k_device_rm` for every k (or after host
     /// `residual` which also fills `d_H_`). No host H traffic.
     ///
-    /// @return max |e_ij^k| over all k and elements [Hartree].
-    double residual_from_device();
+    /// @return Device maximum over active ranks [Ha], valid until advance().
+    const double* residual_from_device();
 
     /// @brief DIIS extrapolate + eigen + rebuild density for every k.
     ///
     /// Call after `residual` / `residual_from_device` when the SCF iteration
     /// is not yet converged.
-    void advance();
+    void advance(ScfControl* control = nullptr);
 
     /// @brief residual() then advance() — convenience for tests.
     double step(const std::vector<const std::complex<double>*>& H_hosts);
@@ -123,9 +123,8 @@ class KpointDiisEigenDevice {
     void ensure_built_() const;
     void ensure_ik_(int ik) const;
     void form_error_k_(int ik);
-    void diis_extrapolate_();
-    void diagonalize_and_density_k_(int ik);
-    double err_norm_from_device_() const;
+    void diis_extrapolate_(ScfControl* control);
+    void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr);
 
     void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm,
                             int rows, int cols) const;
@@ -134,6 +133,7 @@ class KpointDiisEigenDevice {
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;
+    void* d_blas_work_ = nullptr;
     void* cusolver_ = nullptr;
 
     int nk_ = 0;
@@ -144,9 +144,6 @@ class KpointDiisEigenDevice {
     double occ_factor_ = 2.0;
     bool use_diis_ = false;
     bool built_ = false;
-
-    int hist_count_ = 0;
-    int hist_start_ = 0;
 
     std::vector<double> weights_;
     std::vector<int> m_k_;
@@ -169,7 +166,9 @@ class KpointDiisEigenDevice {
     double* d_c_ = nullptr;
     void* d_sy_work_ = nullptr;
     int* d_info_ = nullptr;
-    int sy_lwork_ = 0;
+    size_t sy_lwork_ = 0;
+    int jacobi_blocks_ = 0;
+    void* solver_params_ = nullptr;
 
     // Host staging for layout convert (reused).
     mutable std::vector<std::complex<double>> stage_;

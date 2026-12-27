@@ -73,7 +73,7 @@ struct WaterTerm {
         const int i = a.atom.row, j = b.atom.row;
         if (parent[i] != i || parent[j] != j)
             return {};
-        const auto scale = coul.scale(i, j);
+        const auto scale = coul.weights.scale(i, j);
         if (scale == 0)
             return {};
         const auto c = lj.pair(r2, {}, {});

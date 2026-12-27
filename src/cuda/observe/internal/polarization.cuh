@@ -10,6 +10,12 @@
 #include <utility>
 
 namespace ATV::cuda::md::internal {
+struct PolarizationSample;
+
+template <class Result>
+inline constexpr bool supports_tilt =
+    std::is_same_v<Result, PolarizationSample>;
+
 using Moment = ::cuda::std::array<double, 3>;
 
 template <class Result>
@@ -28,7 +34,7 @@ __global__ void prepare_moments(Box box, Record<Result>* result,
                                 bool require_volume) {
     result->moment = {};
     const auto current = box.current();
-    if (!current.ortho)
+    if (!supports_tilt<Result> && !current.ortho)
         result->triclinic = true;
     else if (require_volume && !(current.volume() > 0))
         result->invalid_volume = true;
@@ -47,15 +53,18 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
             apply(a, i, q);
         const auto box = box_arg.current();
         const auto* image = a.image + 3 * i;
-        m[0] = q
-               * (load_position(a.x, a.x_corr, i)
-                  + double(image[0]) * box.length(0));
-        m[1] = q
-               * (load_position(a.y, a.y_corr, i)
-                  + double(image[1]) * box.length(1));
-        m[2] = q
-               * (load_position(a.z, a.z_corr, i)
-                  + double(image[2]) * box.length(2));
+        Moment shift{};
+        for (int d = 0; d < 3; ++d) {
+            if (supports_tilt<Result> && !box.ortho) {
+                for (int j = 0; j < 3; ++j)
+                    shift[d] += box.cell[3 * d + j] * double(image[j]);
+            } else {
+                shift[d] = box.length(d) * double(image[d]);
+            }
+        }
+        m[0] = q * (load_position(a.x, a.x_corr, i) + shift[0]);
+        m[1] = q * (load_position(a.y, a.y_corr, i) + shift[1]);
+        m[2] = q * (load_position(a.z, a.z_corr, i) + shift[2]);
     }
     __shared__ MomentReduce::TempStorage storage;
     const Moment sum = MomentReduce(storage).Reduce(m, MomentAdd{});
@@ -81,7 +90,7 @@ template <class Result>
 void Polarization<Result>::prepare(const BuildContext& ctx,
                                    bool require_volume) {
     const auto& box = ctx.runtime.host_box;
-    if (!box.ortho)
+    if (!supports_tilt<Result> && !box.ortho)
         throw std::runtime_error(
             "Itinerant polarization requires an orthorhombic cell");
     if (require_volume)

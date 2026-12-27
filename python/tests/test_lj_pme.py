@@ -85,7 +85,7 @@ def test_set_evaluator_cross_overrides_both_rules(device):
 def test_set_evaluator_independent_drivers_without_charge(device):
     pair = _pair()
     md = av.MD(device=device, units="lj", dt=1e-5).set_neighbor(av.NeighborList(4, 0.3))
-    md.set_evaluator(pair).set_thermo(1, ["pe", "press"])
+    md.set_evaluator(pair).set_thermo(1, keywords=["pe", "press"])
     f = _frame()
     md.run(f, 0)
     assert np.any(np.asarray(f.meta["stress"]) != 0)

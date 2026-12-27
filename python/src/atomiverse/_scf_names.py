@@ -24,6 +24,7 @@ DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult
 D3Zero = _cpp.D3Zero
 EAADC2Result = _cpp.EAADC2Result
+EOMIPCCSDResult = _cpp.EOMIPCCSDResult
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 FCI = _cpp.FCI

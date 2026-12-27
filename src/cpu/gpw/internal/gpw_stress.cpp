@@ -1139,6 +1139,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
         // σ_aa = −(1/Ω) ∂E/∂ε_aa  (CP2K STRESS_TENSOR convention).
         stress[static_cast<std::size_t>(a)] = -(ep - em) / (2.0 * h) / vol;
     }
+    workspace.add_d2_stress(stress, cell, axes);
     stress[3] = stress[4] = stress[5] = 0.0;
     return stress;
 }

@@ -108,6 +108,18 @@ class TestMDDriverBuild:
         sim.set_thermo(100)
         sim.build()
 
+    def test_set_thermo_rejects_unknown_cpu_columns(self):
+        sim = MD(device="cpu")
+        with pytest.raises(ValueError, match="unknown keyword 'invalid'"):
+            sim.set_thermo(1, keywords=["invalid"])
+        assert sim.set_thermo(1, keywords=[]) is sim
+
+    def test_set_thermo_cpu_pressure(self, full_lj_md, argon_frame, capfd):
+        assert full_lj_md.set_thermo(1, keywords=["press"]) is full_lj_md
+        full_lj_md.run(argon_frame, 1)
+        out = capfd.readouterr()
+        assert "Press" in out.out + out.err
+
     def test_phase_escape_hatch(self):
         sim = MD(dt=0.001)
         sim.on("force").add(NeighborList(8.5), order=-10).add(LJCut(0.0104, 3.4, 8.5))
@@ -1893,6 +1905,13 @@ class TestCudaThermo:
         out = capfd.readouterr()
         text = out.out + out.err
         assert "Step" in text or "step" in text, text
+
+    def test_set_thermo_pressure(self, capfd: pytest.CaptureFixture[str]) -> None:
+        sim = self._cuda_lj()
+        assert sim.set_thermo(1, keywords=["pe", "press"]) is sim
+        sim.run(_cuda_argon_frame(), 1)
+        out = capfd.readouterr()
+        assert "Press" in out.out + out.err
 
     def test_late_set_thermo_raises(self) -> None:
         sim = self._cuda_lj()

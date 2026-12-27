@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -19,6 +20,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/frame/frame.h"
+
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 #include "cpu/dynamics/constraint_virial_helpers.h"
 
@@ -170,6 +173,20 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[9], -0.3);
 }
 
+TEST(FixRattle, LaunchFinalIntegrateRejectsNonfiniteResidual) {
+    // One invalid methyl arm among satisfied rows, then the isolated O-H row.
+    for (int atom : {1, 2, 3, 9}) {
+        auto f = make_clusters();
+        auto rattle = make_rattle();
+        cpu::Context ctx;
+        rattle.build({ctx, f});
+        f.span(kAtom_vx)[atom] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(
+            rattle.launch({ctx, f, slot_of(md::Phase::final_integrate), 0}),
+            std::runtime_error);
+    }
+}
+
 TEST(FixRattle, LaunchFinalIntegrateSolvesSharedEndpointInOneCorrection) {
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(kBox);
@@ -225,6 +242,22 @@ TEST(FixRattle, LaunchPostIntegrateLeavesSatisfiedStarArmsStationary) {
         EXPECT_DOUBLE_EQ(f.span(kAtom_vz)[i], 0.0);
         EXPECT_LE(std::abs(std::pow(bond(f, 0, i) / kCH, 2) - 1), 1e-4);
     }
+}
+
+TEST(FixRattle, LaunchUpdatesImageAndRequestsNewGhostsOnCrossing) {
+    auto f = make_clusters();
+    auto rattle = make_rattle();
+    cpu::Context ctx;
+    cpu::md::PairList pairs;
+    ctx.md.pair_list = &pairs;
+    rattle.build({ctx, f});
+    rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
+    for (int i : {4, 5, 6, 7})
+        f.span(kAtom_x)[i] += 0.3;
+    rattle.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
+    EXPECT_NEAR(f.span(kAtom_x)[4], 0.1, 1e-13);
+    EXPECT_EQ(f.span(kAtom_image)[12], 1);
+    EXPECT_TRUE(ctx.md.reneighbor_requested);
 }
 
 TEST(FixRattle, LaunchPostIntegrateConservesMomentum) {

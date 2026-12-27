@@ -24,6 +24,7 @@
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
@@ -45,6 +46,7 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
@@ -107,6 +109,7 @@
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
+::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::scf::ADC
 ::: ATV::cuda::scf::RTTDHF
 ::: ATV::cuda::scf::SelectedCI
