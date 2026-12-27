@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+#include "atomiverse/cpu/units/frame.h"
 #include <optional>
 
 namespace ATV::cpu::semiempirical {
@@ -20,6 +21,8 @@ struct DFTB3::Molecular {
     internal::ChargeMixer mixer;
     std::optional<linalg::GeneralizedEigenSolver> eigen;
     std::optional<internal::ForceScratch3ob> force;
+    std::array<std::vector<AccReal>, 3> forces;
+    double to_angstrom = 1, from_ev = 1, from_force = 1, from_charge = 1;
     double residual = 0, tolerance = 0;
     internal::SccResidual criterion{residual, tolerance};
     std::array<internal::SccStep, 5> stages{
@@ -42,14 +45,13 @@ struct DFTB3::Molecular {
          {scc::Phase::charges, "scc_charges",
           [this] {
               internal::ps_diagonal(p, s, m, diag);
-              double residual = 0;
+              residual = 0;
               for (int a = 0; a < n; ++a) {
                   next[a] = -el[a]->n_val;
                   for (int i = offset[a]; i < offset[a + 1]; ++i)
                       next[a] += diag[i];
                   residual = std::max(residual, std::abs(next[a] - q[a]));
               }
-              this->residual = residual;
           }},
          {scc::Phase::mix, "scc_mix",
           [this] { q = criterion.accepts() ? next : mixer.next(q, next); }},
@@ -79,6 +81,19 @@ struct DFTB3::Molecular {
         occ = electrons / 2;
         eigen.emplace(m);
         force.emplace(m, occ);
+        for (auto& axis : forces)
+            axis.resize(n);
+        // Convert just the molecular inputs and outputs. A converted Frame
+        // would allocate and copy unrelated columns on every driver step.
+        if (units::needs_conversion(f, "electronic")) {
+            const auto native = units::PhysicalUnits::from_style("electronic");
+            const auto run = units::PhysicalUnits::from_style(
+                units::frame_profile(f), units::reduced_reference(f));
+            to_angstrom = units::convert(1., run.length(), native.length());
+            from_ev = units::convert(1., native.energy(), run.energy());
+            from_force = units::convert(1., native.force(), run.force());
+            from_charge = units::convert(1., native.charge(), run.charge());
+        }
         diag.resize(m);
         ao_shift.resize(m);
         const auto count = static_cast<std::size_t>(m);
@@ -94,6 +109,8 @@ struct DFTB3::Molecular {
             host->set_frame(f);
         }
         driver.build_on(*host);
+        // ScopedPlan registers the nested profile sites on first activation.
+        Runtime::ScopedPlan register_sites(*host, *driver.execution_plan());
     }
 
     ~Molecular() { driver.destroy_on(*host); }
@@ -114,9 +131,9 @@ struct DFTB3::Molecular {
         const auto source_z = f.span(kAtom_z);
         for (int a = 0; a < n; ++a) {
             du[a] = method.hubbard_du_ha[z[a]];
-            x[a] = source_x[a] * units::kAngstromInBohr;
-            y[a] = source_y[a] * units::kAngstromInBohr;
-            bz[a] = source_z[a] * units::kAngstromInBohr;
+            x[a] = source_x[a] * to_angstrom * units::kAngstromInBohr;
+            y[a] = source_y[a] * to_angstrom * units::kAngstromInBohr;
+            bz[a] = source_z[a] * to_angstrom * units::kAngstromInBohr;
         }
         double rep = 0;
         for (int a = 0; a < n; ++a) {
@@ -144,19 +161,25 @@ struct DFTB3::Molecular {
 
     void publish(Frame& f, bool want_forces, bool accumulate) {
         if (want_forces) {
-            auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
-                 fz = f.span(kAtom_fz);
-            if (!accumulate)
-                for (auto col : {fx, fy, fz})
-                    std::fill_n(col.data(), n, 0.);
+            for (auto& axis : forces)
+                std::fill(axis.begin(), axis.end(), 0.);
             internal::analytic_forces_3ob(
                 *force, n, m, occ, el, offset, species, x, y, bz, q,
-                eigen->eigenvectors(), eigen->eigenvalues(), fx.data(),
-                fy.data(), fz.data(), true, nullptr, 0, &kernel, v, p);
+                eigen->eigenvectors(), eigen->eigenvalues(), forces[0].data(),
+                forces[1].data(), forces[2].data(), true, nullptr, 0, &kernel,
+                v, p);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+                auto col = f.span(key);
+                for (int a = 0; a < n; ++a)
+                    col[a] = (accumulate ? col[a] : 0.)
+                             + forces[axis][a] * from_force;
+                ++axis;
+            }
         }
         auto charge = f.span(kAtom_charge);
         for (int a = 0; a < n; ++a)
-            charge[a] = -q[a];
+            charge[a] = -q[a] * from_charge;
     }
 };
 
@@ -168,11 +191,10 @@ void DFTB3::build(const BuildContext& ctx) {
 
 void DFTB3::destroy(const DestroyContext&) { workspace_.reset(); }
 
-void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
-                      Runtime* host) {
+double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate) {
     std::optional<Molecular> local;
     if (!accumulate)
-        local.emplace(f, host, mix_beta);
+        local.emplace(f, nullptr, mix_beta);
     else if (!workspace_)
         throw std::logic_error("DFTB3: build before molecular launch");
     auto& w = local ? *local : *workspace_;
@@ -188,5 +210,6 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
     energy_ = (internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv
               + e2_ + e3_;
     w.publish(f, want_forces, accumulate);
+    return energy_ * w.from_ev;
 }
 } // namespace ATV::cpu::semiempirical

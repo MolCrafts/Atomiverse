@@ -49,3 +49,14 @@ TEST(Dftb3Scc, MolecularPotentialSatisfiesEulerIdentityWithDampedHH) {
     EXPECT_NEAR(sum, 2 * k.second_order_energy(q) + 3 * k.third_order_energy(q),
                 1e-14);
 }
+
+TEST(Dftb3Scc, RefreshReplacesPairAndOnsiteTerms) {
+    internal::Dftb3Scc k(2);
+    k.refresh({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0}, {1, 8});
+    const double old = k.gamma(0, 1);
+    k.refresh({.4195, .4954}, {-.18, -.1575}, {0, 100, 100, 0}, {1, 8});
+    EXPECT_NE(k.gamma(0, 1), old);
+    EXPECT_DOUBLE_EQ(k.gamma(0, 1), .01);
+    EXPECT_DOUBLE_EQ(k.gamma_charge_derivative(0, 0), -.09);
+    EXPECT_DOUBLE_EQ(k.gamma_charge_distance_derivative(1, 0), 0.);
+}

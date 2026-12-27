@@ -149,7 +149,7 @@ class DFTB3 : public cpu::Semiempirical {
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
     void evaluate(Frame&, bool, bool, Runtime*);
-    void molecular(Frame&, bool, bool, Runtime*);
+    double molecular(Frame&, bool, bool);
     double energy_ = 0;
     double e2_ = 0;
     double e3_ = 0;

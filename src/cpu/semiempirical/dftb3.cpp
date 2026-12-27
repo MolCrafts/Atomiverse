@@ -646,7 +646,8 @@ void DFTB3::forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
 
 void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                      Runtime* host) {
-    if (units::needs_conversion(f, "electronic")) {
+    if (sk_set != DftbSkSet::ThreeOb
+        && units::needs_conversion(f, "electronic")) {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (host)
@@ -686,15 +687,14 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                 + std::to_string(z) + " — " + kDftbHubbardDerivHowto);
     }
 
-    auto publish_energy = [&] {
+    auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);
         auto& electronic = f.meta.get(kEnergyElectronic);
-        energy = (accumulate ? energy : 0) + energy_;
-        electronic = (accumulate ? electronic : 0) + energy_;
+        energy = (accumulate ? energy : 0) + value;
+        electronic = (accumulate ? electronic : 0) + value;
     };
     if (sk_set == DftbSkSet::ThreeOb) {
-        molecular(f, want_forces, accumulate, host);
-        publish_energy();
+        publish_energy(molecular(f, want_forces, accumulate));
         return;
     }
 
@@ -748,7 +748,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     // population, so subtracting a double-counting built from Δq alone
     // leaves a spurious Σ_A V_A q⁰_A that is linear in Δq.
     energy_ = sol.energy();
-    publish_energy();
+    publish_energy(energy_);
     auto charge = f.span(kAtom_charge);
     for (int a = 0; a < n_at; ++a)
         charge[a] = -sol.dq[a];
