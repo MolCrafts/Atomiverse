@@ -1,16 +1,9 @@
-#include <chrono>
-static void stamp(const char* s) {
-    std::fprintf(stderr, "%s %.9f\n", s,
-                 std::chrono::duration<double>(
-                     std::chrono::steady_clock::now().time_since_epoch())
-                     .count());
-}
+#include "atomiverse/cpu/path/rest2.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
-#include "atomiverse/cpu/path/rest2.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <set>
@@ -39,6 +32,26 @@ struct alignas(64) Trial {
         forces[j][2] -= fz;
     }
 };
+// Visit the second configuration without a physical time step. The normal
+// Verlet displacement check decides whether the half list is still valid.
+struct NextReplica final : Integrator {
+    Frame* next;
+    explicit NextReplica(Frame* next) : next(next) {}
+    std::string name() const override { return "rest2_next_replica"; }
+    std::vector<DefaultBinding> default_bindings() const override {
+        return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0)};
+    }
+    void launch(const LaunchContext& ctx) override {
+        auto& f = ctx.frame;
+        const int n = f.nlocal();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::swap_ranges(f.span(key).data(), f.span(key).data() + n,
+                             next->span(key).data());
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::copy_n(f.span(key).data(), n, next->span(key).data());
+        next->meta.get(kStress) = f.meta.get(kStress);
+    }
+};
 } // namespace
 Rest2::Rest2(double t, double e, double s, double rc, double c, double k,
              double r)
@@ -59,6 +72,7 @@ struct Rest2::Pairs final : PairPotential {
     std::vector<Channels>& sums;
     Channels other;
     std::vector<Trial>& trial;
+    const Pairs* second = nullptr;
     Pairs(const Rest2& h, Channels w, std::vector<Channels>& sums,
           Channels other, std::vector<Trial>& trial)
         : PairPotential(h.cutoff_), h(h), w(w), sums(sums), other(other),
@@ -129,17 +143,16 @@ struct Rest2::Pairs final : PairPotential {
         if (f.n_total() > f.nlocal()
             && (!owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error("Rest2 requires a local image map");
-        Kernel kernel{*this,
+        Kernel kernel{second && !ctx.runtime.exec.initializing_forces ? *second
+                                                                      : *this,
                       owner,
                       f.span(kAtomSolute),
                       f.span(kAtom_charge),
                       f.span(kAtom_tag),
                       f.span(kAtom_nspecial),
                       f.span(kAtom_special)};
-        stamp("pairs");
         md::PairLoop loop;
         loop.run(ctx, kernel, "Rest2").flush_to(ctx);
-        stamp("paired");
     }
 };
 
@@ -221,7 +234,7 @@ struct Rest2::State {
             f.ensure_bonded_storage();
         f.build_special_list();
     }
-    void match(const State& other) const {
+    bool match(const State& other) const {
         for (int d = 0; d < 3; ++d)
             if (f.box.length(d) != other.f.box.length(d))
                 throw std::invalid_argument("Rest2 boxes differ");
@@ -233,37 +246,61 @@ struct Rest2::State {
                    omask = other.f.span(kAtomSolute);
         const auto q = f.span(kAtom_charge), oq = other.f.span(kAtom_charge);
         const auto m = f.span(kAtom_mass), om = other.f.span(kAtom_mass);
+        bool aligned = true;
         for (auto [tag, i] : rows) {
             auto it = other_rows.find(tag);
             if (it == other_rows.end() || mask[i] != omask[it->second]
                 || q[i] != oq[it->second] || m[i] != om[it->second])
                 throw std::invalid_argument("Rest2 requires matching tags, "
                                             "membership, charge and mass");
+            aligned &= i == it->second;
         }
+        return aligned;
     }
     double value(Channels w) const {
         return energy[0] + w[1] * energy[1] + w[2] * energy[2];
     }
-    void run(const Rest2& h, Channels w, Channels other = {}) {
-        if (other[0]) {
+    std::vector<Channels> sums;
+    void prepare(bool exchange) {
+        sums.resize(f.nlocal());
+        if (exchange) {
             trial.resize(device::max_team());
             for (auto& t : trial)
                 t.forces.resize(f.nlocal());
         }
-        std::vector<Channels> sums(f.nlocal());
+    }
+    void run(const Rest2& h, Channels w, Channels other = {},
+             State* next = nullptr) {
+        prepare(other[0] != 0);
+        std::optional<Pairs> second;
+        if (next) {
+            next->prepare(true);
+            second.emplace(h, other, next->sums, w, next->trial);
+        }
         {
             md::MD md;
             md.set_units("metal");
-            md.set_neighbor(cpu::md::NeighborList<>{h.cutoff_, 0}.set_atom_sort(
-                1, 0, false));
-            md.set_evaluator(Pairs(h, w, sums, other, trial));
-            md.set_integrator(cpu::md::VelocityVerlet{0.001});
+            const double skin = next ? 0.05 * h.cutoff_ : 0;
+            md.set_neighbor(
+                cpu::md::NeighborList<>{h.cutoff_, skin}.set_atom_sort(1, 0,
+                                                                       false));
+            Pairs first(h, w, sums, other, trial);
+            if (second)
+                first.second = &*second;
+            md.set_evaluator(std::move(first));
+            md.set_integrator(NextReplica(next ? &next->f : nullptr));
             md.enable_profiling(ProfileLevel::off);
             md.build();
-            stamp("md");
-            md.run(f, 0);
+            md.run(f, next ? 1 : 0);
         }
-        stamp("finishmd");
+        if (next) {
+            // The working Frame now holds the second configuration.
+            std::swap(f, next->f);
+            next->finish(h, other, w);
+        }
+        finish(h, w, other);
+    }
+    void finish(const Rest2& h, Channels w, Channels other) {
         energy = {};
         for (auto& s : sums)
             for (int c = 0; c < 3; ++c)
@@ -354,13 +391,13 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
         throw std::invalid_argument(
             "Rest2 requires distinct frames and draw in [0,1)");
     auto wi = weights(li), wj = weights(lj);
-    stamp("start");
     State a(x, *this), b(y, *this);
-    a.match(b);
-    stamp("validated");
-    a.run(*this, wi, wj);
-    b.run(*this, wj, wi);
-    stamp("decision");
+    if (a.match(b))
+        a.run(*this, wi, wj, &b);
+    else {
+        a.run(*this, wi, wj);
+        b.run(*this, wj, wi);
+    }
     Decision d{a.value(wi), b.value(wj), b.value(wi), a.value(wj), 0, false};
     if (!std::isfinite(d.ui_y) || !std::isfinite(d.uj_x))
         throw std::invalid_argument("Rest2 nonfinite trial energy");
@@ -384,7 +421,6 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
         a.publish(x);
         b.publish(y);
     }
-    stamp("end");
     return d;
 }
 } // namespace ATV::cpu::path
