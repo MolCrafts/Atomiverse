@@ -1,12 +1,43 @@
 """CPU plane-wave DFT with immutable norm-conserving potentials.
 
-Construct a physical provider once and share it between independent methods::
+Compute forces and stress for a periodic silicon pair at Gamma::
 
+    import molpy
+    import numpy as np
     from atomiverse.pw import PW, GthPseudopotential
+
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(6.0)
+    atoms = molpy.Block()
+    for axis, end in zip("xyz", [3.8, 3.2, 3.0]):
+        atoms.insert(axis, np.array([2.0, end]))
+    atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+    atoms.insert("mass", np.full(2, 28.0855))
+    frame["atoms"] = atoms
+
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2)
-    result = pw.run(frame)
+    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol")
+    pw.fft_grid = (40, 40, 40)
+    pw.smearing = "fermi_dirac"
+    pw.degauss = 0.02  # Ry
+    pw.extra_bands = 2
+    pw.mix_beta = 0.2
+    pw.max_iter = 200
+    pw.tol = 1e-9
     forces = pw.forces(frame)
+    if not pw.last_result.converged:
+        raise RuntimeError("PW did not converge")
+    stress = pw.stress(frame)
+    print(pw.last_result.energy_ha, forces, stress)
+
+With unchanged geometry and settings these calls share one SCF. Use
+``pw.run(frame)`` for energy alone. The energy includes the entropy term
+``e_entropy`` (−TS in Ry). Stress is compression-positive in xx, yy, zz,
+xy, xz, yz order. Multiply by the volume in Å³ to obtain the extensive
+virial in ``frame.meta["stress"]`` (eV). For spin-polarized Fermi–Dirac
+calculations set ``spin_polarized = True`` and use ``multiplicity`` to seed
+the spin split. The two channels share one chemical potential.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
 valence and physical channels. Both providers use the same CPU PW operators.

@@ -688,3 +688,40 @@ derivative follow `PW/src/gradcorr.f90` and `PW/src/stres_gradcorr.f90`.
 
 - J. P. Perdew and W. Yue, *Phys. Rev. B* **33**, 8800 (1986) — PW86 exchange.
 - QE 7.6: <https://github.com/QEF/q-e/tree/qe-7.6/XClib>
+
+## Public Python PW
+
+Regenerate the seven [catalogue pins](qe-periodic-python.jsonl) and the
+separate [Si₁₆ pin](qe-si16.jsonl) from the repository root with QE 7.6
+`pw.x` on PATH and the Python benchmark dependencies installed.
+
+```bash
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+python -m tools.pw_oracle.periodic > regressions/pw/pbe-family/qe-periodic-python.jsonl
+python -m tools.pw_oracle.periodic --bulk > regressions/pw/pbe-family/qe-si16.jsonl
+```
+
+The six Si₂ and H₃ inputs above, the
+[skew water deck](../../../benchmarks/periodic/fixtures/h2o-rks-pbe.in)
+and [displaced diamond](qe-inputs/si2-rks-pbesol/si16.in) specify Γ and
+equal smooth and dense FFT grids. Si₁₆ doubles a conventional 5.43 Å
+diamond cell along x and displaces one atom by 0.08 Å. It uses 64 electrons,
+40 bands and an 80 × 40 × 40 grid. Water has four fixed bands, the H₃
+hydrogen potential and `tests/data/pw/O_ONCV_PBE-1.2.upf`. The deck lists
+O first while the positions are H, O, H. Providers match by atomic number.
+The H and Si GTH files match the local radii and coefficients and the Si
+s and p projector radii and coupling matrices of `kPot_H_GTH_PBE_q1` and
+`kPot_Si_GTH_PBE_q4` in `include/atomiverse/cpu/gpw/basis_data/gpw_tables.h`.
+Each record includes SHA-256 identities of the executable, input and assets.
+
+QE 7.6 (QEF/q-e `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) uses
+`PW/src/electrons.f90` for SCF, `mix_rho.f90` for density mixing,
+`weights.f90` for occupations, and `forces.f90` and `stress.f90` for the
+printed derivatives. The common accuracy test is the absolute limits above
+for all observables, including every shear. QE uses its density-error
+metric with `conv_thr` 1e-11 for silicon and 1e-12 otherwise and initial
+Davidson threshold 1e-12. PW uses density-change L2 tolerance 1e-9.
+Both must converge at those settings. No numerical equivalence between
+the two residuals is assumed. The client also checks independent and
+derivative energies within 1e-8 Ha and extensive virial publication within
+1e-10 eV. See the [campaign commands](../../../benchmarks/periodic/README.md#public-python-pw-against-qe).

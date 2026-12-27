@@ -2,10 +2,10 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
-import re
 import tomllib
 
 import numpy as np
@@ -123,7 +123,6 @@ def solve(row, system, *, energy_only=False):
         pw.smearing = "fermi_dirac"
         pw.degauss = model["degauss_ry"]
         pw.extra_bands = model["extra_bands"]
-
         require_close(
             "bands",
             (model["expected_electrons"] + 1) // 2 + pw.extra_bands,
@@ -148,6 +147,7 @@ def solve(row, system, *, energy_only=False):
         require_close("electrons", result.n_elec_occ, model["expected_electrons"], 1e-8)
         require_close("energy", frame.meta["energy"], result.energy * 13.605693, 1e-9)
         require_close("cell", frame.box.matrix, cell)
+        require_close("species", frame["atoms"]["atomic_number"], system.atomic_numbers)
         for i, axis in enumerate("xyz"):
             require_close(
                 axis, frame["atoms"][axis], np.asarray(system.positions_angstrom)[:, i]
@@ -202,6 +202,15 @@ def compare(row, actual, reference):
     }
 
 
+def fresh_solve(case_id, *args):
+    """Include interpreter and extension startup, keeping native logs out of JSONL."""
+    output = subprocess.check_output(
+        [sys.executable, "-m", "benchmarks.periodic.pw_python", case_id, *args],
+        text=True,
+    )
+    return json.loads(output.splitlines()[-1])
+
+
 def main(bulk=False):
     threads = int(os.environ["OMP_NUM_THREADS"])
     filename = "qe-si16.jsonl" if bulk else "qe-periodic-python.jsonl"
@@ -212,7 +221,7 @@ def main(bulk=False):
         settings = deck_settings(row, system)
         if pin["case"] != row.id or settings != pin["settings"]:
             raise ValueError(f"{row.id}: stale pin")
-        run_energy = solve(row, system, energy_only=True)
+        run_energy = fresh_solve(row.id, "--energy")
         (energy_check,) = (c for c in row.checks if c.observable == "energy_hartree")
         require_close(
             "run", run_energy, pin["observables"]["energy_hartree"], energy_check.atol
@@ -222,12 +231,8 @@ def main(bulk=False):
         for repeat in range(5):
             load = os.getloadavg()
             start = time.perf_counter()
-            output = subprocess.check_output(
-                [sys.executable, "-m", "benchmarks.periodic.pw_python", row.id],
-                text=True,
-            )
+            actual = fresh_solve(row.id)
             cpu = time.perf_counter() - start
-            actual = json.loads(output.splitlines()[-1])
             require_close(
                 "run versus derivatives",
                 run_energy,
@@ -277,4 +282,5 @@ if __name__ == "__main__":
     else:
         cases = [bulk_silicon()] if sys.argv[1] == "pw.si16-rks.pbesol" else catalogue()
         (case,) = ((r, s) for r, s in cases if r.id == sys.argv[1])
-        print(json.dumps(solve(*case), allow_nan=False), flush=True)
+        result = solve(*case, energy_only=sys.argv[2:] == ["--energy"])
+        print(json.dumps(result, allow_nan=False), flush=True)

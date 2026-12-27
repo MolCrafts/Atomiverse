@@ -185,7 +185,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
     return to_force_array(std::span<const double>(flat.data(), flat.size()));
 }
 
-/// @brief Run one plane-wave SCF and return the analytic cell stress.
+/// @brief Return cell stress, reusing the final state at unchanged inputs.
 ///
 /// Stress is the derivative of the energy with respect to a *strain* of the
 /// cell. Writes extensive virial and energy back while preserving geometry. Mechanical (CP2K) sign convention,
@@ -196,7 +196,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
 /// @param frame_obj A `molpy.Frame`; energy and extensive virial are overwritten.
 /// @return Voigt stress (xx, yy, zz, xy, xz, yz) [eV/Å³].
 /// @throws std::runtime_error (Python `RuntimeError`) on a frame with no
-///         cell.
+///         cell or an unconverged reference SCF.
 /// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
 ///         path, incompatible multiplicity parity, empty frame.
@@ -339,9 +339,8 @@ void bind_pw(nb::module_& m) {
                 "two agree.")
         .def_rw("max_iter", &PW::max_iter,
                 "Cap on SCF iterations (dimensionless count), default 50. "
-                "Overrunning it does NOT raise: the result comes back with "
-                "converged = False, and forces/stress warn and use the last "
-                "density — check the flag.")
+                "Check result.converged after run or forces. Stress raises "
+                "RuntimeError for an unconverged reference SCF.")
         .def_rw("mix_beta", &PW::mix_beta,
                 "Linear density-mixing fraction (Quantum ESPRESSO "
                 "`mixing_beta`, dimensionless), default 0.7. Feeding the raw "
