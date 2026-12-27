@@ -37,64 +37,84 @@ struct Dftb0Density {
         }
     };
 
+    // A tile spans adjacent rows of one column. Only independent outputs
+    // are interleaved, so each compensated sum keeps its original order.
+    template <int Width = 1>
     ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h,
                               const double* s, double* sc, double* low,
                               double* r) const {
         auto i = id % n, j = id / n;
-        Sum hc, overlap;
+        Sum hc[Width], overlap[Width];
         for (int k = 0; k < n; ++k) {
-            hc.product(h[i + n * k], c[k + n * j]);
-            overlap.product(s[i + n * k], c[k + n * j]);
+            const double u = c[k + n * j];
+            for (int t = 0; t < Width; ++t) {
+                hc[t].product(h[i + t + n * k], u);
+                overlap[t].product(s[i + t + n * k], u);
+            }
         }
-        sc[id] = overlap.hi;
-        low[id] = overlap.lo;
-        hc.product(-eps[j], overlap.hi);
-        r[id] = hc.hi + (hc.lo - eps[j] * overlap.lo);
+        for (int t = 0; t < Width; ++t) {
+            sc[id + t] = overlap[t].hi;
+            low[id + t] = overlap[t].lo;
+            hc[t].product(-eps[j], overlap[t].hi);
+            r[id + t] = hc[t].hi + (hc[t].lo - eps[j] * overlap[t].lo);
+        }
     }
 
     // X and Y correct Cocc and Cocc*eps respectively in the MO basis.
     // No division within an occupied multiplet. An unresolved Fermi
     // degeneracy keeps the eigensolver's choice of occupied space.
+    // Pass ct = transpose(c) for contiguous access across a CPU tile.
+    template <int Width = 1>
     ATV_DFTB_HD void correction(std::ptrdiff_t id, const double* sc,
                                 const double* low, const double* r, double* x,
-                                double* y) const {
+                                double* y, const double* ct = nullptr) const {
         auto i = id % n, j = id / n;
-        double v = 0;
-        Sum metric;
+        double v[Width]{};
+        Sum metric[Width];
         for (int k = 0; k < n; ++k) {
-            double u = c[k + n * i];
-            v += u * r[k + n * j];
-            if (i < occ) {
-                metric.product(u, sc[k + n * j]);
-                metric.lo += u * low[k + n * j];
+            for (int t = 0; t < Width; ++t) {
+                double u = ct ? ct[i + t + n * k] : c[k + n * (i + t)];
+                v[t] += u * r[k + n * j];
+                if (i < occ) {
+                    metric[t].product(u, sc[k + n * j]);
+                    metric[t].lo += u * low[k + n * j];
+                }
             }
         }
-        if (i < occ) {
-            metric.add(-double(i == j));
-            double t = metric.hi + metric.lo;
-            x[id] = -0.5 * t;
-            y[id] = v + eps[i] * x[id];
-        } else {
-            double gap = eps[j] - eps[i];
-            x[id] = fabs(gap) > 1e-10 ? v / gap : 0;
-            y[id] = eps[j] * x[id];
+        for (int t = 0; t < Width; ++t) {
+            if (i + t < occ) {
+                metric[t].add(-double(i + t == j));
+                x[id + t] = -0.5 * (metric[t].hi + metric[t].lo);
+                y[id + t] = v[t] + eps[i + t] * x[id + t];
+            } else {
+                double gap = eps[j] - eps[i + t];
+                x[id + t] = fabs(gap) > 1e-10 ? v[t] / gap : 0;
+                y[id + t] = eps[j] * x[id + t];
+            }
         }
     }
 
+    template <int Width = 1>
     ATV_DFTB_HD void contract(std::ptrdiff_t id, const double* cx,
                               const double* cy, double* p, double* w) const {
         auto i = id % n, j = id / n;
-        Sum density, weighted;
+        Sum density[Width], weighted[Width];
         for (int k = 0; k < occ; ++k) {
-            auto a = i + n * k, b = j + n * k;
-            density.product(c[a], c[b]);
-            density.lo += cx[a] * c[b] + c[a] * cx[b];
-            double e = ::fma(eps[k], c[a], 0.0);
-            weighted.product(e, c[b]);
-            weighted.lo += (::fma(eps[k], c[a], -e) + cy[a]) * c[b] + e * cx[b];
+            auto b = j + n * k;
+            for (int t = 0; t < Width; ++t) {
+                auto a = i + t + n * k;
+                density[t].product(c[a], c[b]);
+                density[t].lo += cx[a] * c[b] + c[a] * cx[b];
+                double e = ::fma(eps[k], c[a], 0.0);
+                weighted[t].product(e, c[b]);
+                weighted[t].lo +=
+                    (::fma(eps[k], c[a], -e) + cy[a]) * c[b] + e * cx[b];
+            }
         }
-        p[id] = 2 * (density.hi + density.lo);
-        w[id] = 2 * (weighted.hi + weighted.lo);
+        for (int t = 0; t < Width; ++t) {
+            p[id + t] = 2 * (density[t].hi + density[t].lo);
+            w[id + t] = 2 * (weighted[t].hi + weighted[t].lo);
+        }
     }
 };
 } // namespace ATV::semiempirical::internal

@@ -227,24 +227,41 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         constexpr std::ptrdiff_t products_per_worker = 32768;
         const int workers = static_cast<int>(std::clamp<std::ptrdiff_t>(
             size * density.n / products_per_worker, 1, omp_get_max_threads()));
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
 #endif
-        for (std::ptrdiff_t i = 0; i < size; ++i)
-            density.residual(i, H0.data(), S.data(), sc, low, r);
+        auto columns = [&](int count, auto apply) {
+            // Interleave enough rows to expose independent FMA chains.
+            constexpr int tile = 16;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
 #endif
-        for (std::ptrdiff_t i = 0; i < size; ++i)
-            density.correction(i, sc, low, r, P.data(), W.data());
+            for (int j = 0; j < count; ++j) {
+                const auto offset = j * density.n;
+                int i = 0;
+                for (; i + tile <= n_ao; i += tile)
+                    apply.template operator()<tile>(offset + i);
+                for (; i < n_ao; ++i)
+                    apply.template operator()<1>(offset + i);
+            }
+        };
+        columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
+            density.residual<width>(id, H0.data(), S.data(), sc, low, r);
+        });
+        // H0 is dead after the residual. Reuse it for contiguous rows
+        // of C transposed during the metric and residual projections.
+        for (int j = 0; j < n_ao; ++j)
+            for (int i = 0; i < n_ao; ++i)
+                H0(i, j) = c[j + i * density.n];
+        columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
+            density.correction<width>(id, sc, low, r, P.data(), W.data(),
+                                      H0.data());
+        });
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao,
                &zero, sc, &n_ao);
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao,
                &zero, low, &n_ao);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
-#endif
-        for (std::ptrdiff_t i = 0; i < density.n * density.n; ++i)
-            density.contract(i, sc, low, P.data(), W.data());
+        columns(n_ao, [&]<int width>(std::ptrdiff_t id) {
+            density.contract<width>(id, sc, low, P.data(), W.data());
+        });
     }
     for (int a = 0; a < n_at; ++a) {
         double population = 0;
