@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // CanonicalOrth, build_orthogonalization_matrix
 #include "atomiverse/cpu/observe/mulliken.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
 #include "atomiverse/cpu/scf/internal/gradient.h"
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
@@ -877,8 +878,35 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             "Kohn-Sham (RKS/UKS) — ghost / counterpoise support is pure HF "
             "only in this link. Use RHF/UHF, or clear ghost_atoms.");
 
+    // UHF::initial_density owns a fresh method. A supported MINAO
+    // projection consumes only S and the normalized target shells. Keep
+    // the full rebuild for Hcore fallback and environment validation.
+    bool projection_only = false;
+    if constexpr (std::is_same_v<D, UHF>) {
+        if (opts.seed_only && !guess && init_guess == InitGuess::MINAO && !x2c
+            && ecp.empty() && internal::default_orbital_ecp(basis).empty()
+            && point_charges.empty()
+            && external_field == std::array<double, 3>{}
+            && angular_convention(basis)
+                   == basis_data::AngularConvention::Cartesian) {
+            AtomList atoms{frame, charge, ghost_atoms};
+            ShellList shells{atoms, basis, /*normalize_sto3g=*/true};
+            ints_atoms_ = std::move(atoms.atoms);
+            if (minao_supported(integral_view_())) {
+                ints_S_ = internal::IntegralWorkspace::overlap(shells);
+                ints_n_basis_ = shells.n_basis;
+                ints_n_electrons_ = atoms.n_electrons;
+                ints_shell_data_ = std::move(shells.shell_storage);
+                *ints_shells_sp_ = std::move(shells.shells);
+                ints_shell_atom_ = std::move(shells.atom_of);
+                resolve_occupation(ints_n_electrons_);
+                projection_only = true;
+            }
+        }
+    }
     const internal::IntegralView ints =
-        rebuild_integrals_(frame, /*compute_pvp=*/x2c);
+        projection_only ? integral_view_()
+                        : rebuild_integrals_(frame, /*compute_pvp=*/x2c);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
     // one-step exact-two-component h^X2C. S / ERI / Fock loop are untouched
     // (two-electron integrals stay non-relativistic by definition of
@@ -1110,15 +1138,19 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     internal::EigenSolver eigen;
     internal::DensityBuilder density;
     n_dropped_ = 0;
-    if (lindep_threshold > 0) {
-        linalg::CanonicalOrth ortho(S_, lindep_threshold);
-        n_dropped_ = ortho.n_dropped;
-        X_ = (ortho.n_dropped > 0) ? std::move(ortho.X)
-                                   : std::move(ortho.lowdin);
-    } else {
-        X_ = linalg::build_orthogonalization_matrix(S_);
+    // Projection solves with S directly. A diagonal entry bounds the
+    // largest eigenvalue from below, so retain the all-dropped check
+    // whenever the threshold could remove the entire basis.
+    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold)) {
+        if (lindep_threshold > 0) {
+            linalg::CanonicalOrth ortho(S_, lindep_threshold);
+            n_dropped_ = ortho.n_dropped;
+            X_ = (ortho.n_dropped > 0) ? std::move(ortho.X)
+                                       : std::move(ortho.lowdin);
+        } else {
+            X_ = linalg::build_orthogonalization_matrix(S_);
+        }
     }
-
     auto diagonalize = [&](const RealMatrix& F) {
         return (n_dropped_ > 0) ? eigen.step_orthogonal(F, X_)
                                 : eigen.step(F, S_);
