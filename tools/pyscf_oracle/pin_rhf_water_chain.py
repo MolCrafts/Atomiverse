@@ -3,7 +3,10 @@
 import argparse
 import json
 import math
+import multiprocessing
+import os
 import sys
+from functools import partial
 from pathlib import Path
 
 import pyscf
@@ -11,6 +14,7 @@ from pyscf import gto, scf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
+
 
 
 def solve(settings, waters, width=None):
@@ -71,6 +75,10 @@ def solve(settings, waters, width=None):
         mf.max_cycle = settings.max_cycle - len(history)
         start = len(history)
         mf.kernel(dm0=seed)
+        if len(history) > settings.max_cycle:
+            raise RuntimeError("Canonical check exceeded cycle budget")
+        if len(history) == start + mf.cycles + 1:
+            history[-1]["canonical_check"] = True
         if mf.converged and len(history) == start + mf.cycles + 1:
             break
         seed = mf.make_rdm1()
@@ -80,6 +88,8 @@ def solve(settings, waters, width=None):
         )
     return {
         "pyscf": pyscf.__version__,
+        "threads": pyscf.lib.num_threads(),
+        "history": history,
         "waters": waters,
         **({"width": width} if width is not None else {}),
         "atoms_angstrom": geometry,
@@ -103,7 +113,7 @@ def solve(settings, waters, width=None):
     }
 
 
-if __name__ == "__main__":
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -114,9 +124,19 @@ if __name__ == "__main__":
     parser.add_argument("--commutator-tol", type=float, default=1e-6)
     parser.add_argument("--max-cycle", type=int, default=200)
     parser.add_argument("--level-shift", type=float, default=0)
-    args = parser.parse_args()
-    with args.out.open("w") as output:
-        for line in args.inputs.read_text().splitlines():
-            record = json.dumps(solve(args, **json.loads(line)), allow_nan=False)
+    return parser.parse_args()
+
+
+def run_case(settings, line):
+    return solve(settings, **json.loads(line))
+
+
+if __name__ == "__main__":
+    args = arguments()
+    with multiprocessing.get_context("spawn").Pool(
+        int(os.environ.get("PIN_WORKERS", 1)), maxtasksperchild=1
+    ) as pool, args.out.open("x") as output:
+        for case in pool.imap(partial(run_case, args), args.inputs.read_text().splitlines()):
+            record = json.dumps(case, allow_nan=False)
             print(record, file=output, flush=True)
             print(record, flush=True)
