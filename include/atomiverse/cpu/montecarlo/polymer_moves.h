@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
@@ -104,7 +105,7 @@ class GeneralizedReptationMove : public Mover {
     double bond_sigma_;
 };
 
-/// Local reversible closure branch of a concerted or parallel rotation.
+/// @brief Local or uniformly sampled complete closure branch of a concerted or parallel rotation.
 class PolymerClosureMove : public Mover {
   public:
     std::string name() const override;
@@ -112,30 +113,50 @@ class PolymerClosureMove : public Mover {
     bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Number of choices on the last forward proposal.
+    /// @return Count (one in local mode), absent for an invalid trial.
+    std::optional<int> forward_count() const { return forward_; }
+    /// @brief Number of choices on the last reverse proposal.
+    /// @return Count (one in local mode), absent for an invalid trial.
+    std::optional<int> reverse_count() const { return reverse_; }
+    /// @brief Last proposal correction before the energy term.
+    /// @return Dimensionless log ratio, absent for an invalid trial.
+    std::optional<double> log_proposal_ratio() const { return ratio_; }
+
   protected:
     PolymerClosureMove(std::vector<std::vector<TagInt>> paths, double max_angle,
-                       bool parallel);
+                       bool parallel, bool all_roots = false);
 
   private:
     std::vector<std::vector<TagInt>> paths_;
     double max_angle_;
-    bool parallel_;
+    bool parallel_, all_roots_;
+    std::optional<int> forward_, reverse_;
+    std::optional<double> ratio_;
 };
 
-/// Change one driver torsion and solve five dependent torsions. A path has
+/// @brief Change one driver torsion and solve five dependent torsions. A path has
 /// eight atoms. Its first two and last two atoms remain fixed.
 class ConRotMove : public PolymerClosureMove {
   public:
+    /// @brief Select one path and rotate its driver bond.
+    /// @param paths Ordered bonded atom tags.
+    /// @param max_angle Maximum absolute driver rotation in radians.
+    /// @param all_roots Draw uniformly among admissible roots instead of following the local branch.
     ConRotMove(const std::vector<std::array<TagInt, 8>>& paths,
-               double max_angle);
+               double max_angle, bool all_roots = false);
 };
 
-/// Change one driver torsion and solve three dependent torsions. Each
+/// @brief Change one driver torsion and solve three dependent torsions. Each
 /// six-atom path ends with two bonds fixing the moving tail's orientation.
 class ParallelRotationMove : public PolymerClosureMove {
   public:
+    /// @brief Select one path and rotate its driver bond.
+    /// @param paths Ordered bonded atom tags.
+    /// @param max_angle Maximum absolute driver rotation in radians.
+    /// @param all_roots Draw uniformly among admissible roots instead of following the local branch.
     ParallelRotationMove(const std::vector<std::array<TagInt, 6>>& paths,
-                         double max_angle);
+                         double max_angle, bool all_roots = false);
 };
 
 /// @brief Swap positions and periodic images while preserving identity and topology.

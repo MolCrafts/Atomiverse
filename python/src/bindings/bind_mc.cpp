@@ -662,16 +662,35 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(),
              nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::PolymerClosureMove, cpu::Mover>(m,
-                                                        "_PolymerClosureMove");
+                                                        "_PolymerClosureMove")
+        .def_prop_ro("forward_count",
+                     &cpu::mc::PolymerClosureMove::forward_count,
+                     "Forward choices on the last proposal, or None.")
+        .def_prop_ro("reverse_count",
+                     &cpu::mc::PolymerClosureMove::reverse_count,
+                     "Reverse choices on the last proposal, or None.")
+        .def_prop_ro("log_proposal_ratio",
+                     &cpu::mc::PolymerClosureMove::log_proposal_ratio,
+                     "Last log correction without energy, or None.");
     nb::class_<cpu::mc::ConRotMove, cpu::mc::PolymerClosureMove>(
         m, "ConRotMove",
-        "Local concerted rotation with fixed end positions and orientations.")
-        .def(nb::init<const std::vector<std::array<TagInt, 8>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        "Concerted rotation with fixed end positions and orientations.")
+        .def(
+            nb::init<const std::vector<std::array<TagInt, 8>>&, double, bool>(),
+            nb::arg("paths"), nb::arg("max_angle"),
+            nb::arg("all_roots") = false,
+            "Rotate by up to max_angle radians. Set all_roots to sample all "
+            "admissible closures uniformly. The default follows one local "
+            "branch.");
     nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(
         m, "ParallelRotationMove", "Parallel rotation with a translating tail.")
-        .def(nb::init<const std::vector<std::array<TagInt, 6>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        .def(
+            nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(),
+            nb::arg("paths"), nb::arg("max_angle"),
+            nb::arg("all_roots") = false,
+            "Rotate by up to max_angle radians. Set all_roots to sample all "
+            "admissible closures uniformly. The default follows one local "
+            "branch.");
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
         "Draw uniformly from fixed tag pairs and swap positions and images. "

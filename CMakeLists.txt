@@ -422,6 +422,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
