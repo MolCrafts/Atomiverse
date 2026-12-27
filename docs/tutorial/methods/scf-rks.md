@@ -15,6 +15,11 @@ Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
 `rsh_exchange_params`.
 
+In each molecular RKS or UKS iteration, the energy change used for convergence
+compares two complete energy evaluations. Each uses the same density for the
+core Hamiltonian trace, Coulomb energy, exchange and correlation. The density
+from diagonalization enters the next iteration.
+
 All sections run on CPU. Besides the three documented below, the case carries
 `b3lyp-fused-jk-h2o` (B3LYP / def2-SVP H₂O through the restricted-hybrid
 Fock build) and `cam-b3lyp-h2-sto3g` (H₂ CAM-B3LYP range-separated hybrid),
