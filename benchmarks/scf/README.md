@@ -225,6 +225,11 @@ response, and every force component is compared at 1e-6 Ha/Bohr, alongside
 the 1e-8 Ha energy gate. Spherical def2-SVP PBE/PBE0/CAM rows cover the Cartesian
 XC-density transformation needed by analytic gradients.
 
+For CPU RKS and UKS, each SCF energy uses the density that generated the
+Coulomb and exchange-correlation terms. The orbital update supplies the next
+density. Both the energy change and the orbital residual must pass their
+thresholds before the solver reports convergence.
+
 PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
 For each functional, def2-SVP adds RKS energies on water and forces on water
 and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority

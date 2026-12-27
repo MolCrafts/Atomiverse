@@ -25,6 +25,13 @@ Forces are the negative analytic nuclear gradient. With `grid_response=True`,
 `get_vxc_full_response` in `grad/rks.py` and `grad/uks.py` includes both
 the moving grid points and the changing partition weights.
 
+The CPU KS iteration evaluates Tr(HP) + Tr(J[P]P)/2 + E_xc[P] + E_nuc
+at a single input density P (the sum of both spin densities for UKS, with
+spin-resolved XC). This matches the density convention of PySCF energy_elec.
+Mixing the updated density into just the traces would introduce a first-order
+error in the energy change near self-consistency. The traces cost O(N²) for
+N basis functions and accumulate in extended precision where available.
+
 [Replay the public comparison](../../../benchmarks/scf/README.md#molecular-density-functional-theory)
 with zero relative tolerance. All 21 energies must agree within 1e-8 Ha and
 each Cartesian component of the 12 force arrays within 1e-6 Ha/Bohr.

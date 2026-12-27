@@ -10,19 +10,9 @@
 /// orbitals of `electronic::Cpmd`). The two callers are the reason it exists:
 /// a single-use block would have stayed inline in the stage.
 ///
-/// **The two density pairs are not redundant.** Inside the SCF loop the
-/// iteration's Fock matrices were built from the *previous* density while the
-/// diagonalization has already produced a *new* one, and the two branches read
-/// different ones:
-///   - HF: \(E = \tfrac12\mathrm{Tr}[P_{\mathrm{fock}}(H_{\mathrm{core}}+F)]\)
-///     — the half-trace identity is only valid on the density that produced
-///     \(F\);
-///   - KS: \(E = \mathrm{Tr}[H_{\mathrm{core}}P_{\mathrm{out}}]
-///     + \tfrac12\mathrm{Tr}[J P_{\mathrm{out}}] + \dots\) — the shipped
-///     convention, which pairs the output density with the previous
-///     iteration's \(J\) / \(E_{xc}\) (the two coincide at convergence).
-/// A fixed-density evaluation (CPMD) passes the SAME pair twice, which is what
-/// makes the expression the ordinary textbook energy at that density.
+/// Both HF and KS use the density that produced the physical operators.
+/// In particular the KS traces, grid energy and exchange must describe
+/// the same state for the energy to be stationary at self-consistency.
 ///
 /// References: Szabo & Ostlund, *Modern Quantum Chemistry*, eq. (3.184)
 /// (RHF/UHF half-trace energy); Parr & Yang, *DFT of Atoms and Molecules*,
@@ -57,15 +47,12 @@ struct MeanFieldEnergy {
 /// @param is_hf       true → Hartree–Fock; false → Kohn–Sham.
 /// @param Hcore       Core Hamiltonian [Hartree], n × n (environment already
 ///                    folded in by the caller).
-/// @param F_alpha     α Fock matrix [Hartree], built from `P_alpha_fock`.
+/// @param F_alpha     α Fock matrix [Hartree], built from `P_alpha`.
 /// @param F_beta      β Fock matrix [Hartree] (unrestricted HF only).
 /// @param J           Coulomb matrix of the total density [Hartree] (KS only).
-/// @param P_alpha_fock α density the Fock matrices were built from
+/// @param P_alpha     α density the Fock matrices were built from
 ///                    (dimensionless; factor-2 total when `restricted`).
-/// @param P_beta_fock β density the Fock matrices were built from.
-/// @param P_alpha_out α density this evaluation reports on (KS branches);
-///                    equal to `P_alpha_fock` at a fixed density.
-/// @param P_beta_out  β density this evaluation reports on (KS branches).
+/// @param P_beta      β density the Fock matrices were built from.
 /// @param e_xc_grid   Grid-integrated \(E_{xc}\) [Hartree] (KS only).
 /// @param e_exact_exchange Hybrid admixture \(\alpha_{\mathrm{HF}}E_K\)
 ///                    [Hartree] (KS global hybrids only).
@@ -77,9 +64,8 @@ struct MeanFieldEnergy {
 MeanFieldEnergy mean_field_energy_at_density(
     bool restricted, bool is_hf, const RealMatrix& Hcore,
     const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& J,
-    const RealMatrix& P_alpha_fock, const RealMatrix& P_beta_fock,
-    const RealMatrix& P_alpha_out, const RealMatrix& P_beta_out,
-    double e_xc_grid, double e_exact_exchange, double v_nuc, double e_solvent,
+    const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
+    double e_exact_exchange, double v_nuc, double e_solvent,
     double e_pcm_fock_half);
 
 } // namespace internal

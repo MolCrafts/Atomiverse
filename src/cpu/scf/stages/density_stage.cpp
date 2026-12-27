@@ -1,7 +1,6 @@
 /// @file cpu/scf/stages/density_stage.cpp
-/// @brief DensityStage implementation — bit-identical to `scf_solver.cpp`
-///        steps 4-6 (density build → damping → four-branch energy), plus
-///        optional MOM/IMOM occupation selection (Gilbert–Besley–Gill).
+/// @brief Density build, damping and energy at the Fock input density,
+///        with optional MOM/IMOM occupation selection (Gilbert–Besley–Gill).
 
 #include "atomiverse/cpu/scf/stages/density_stage.h"
 
@@ -139,9 +138,7 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         return;
     }
 
-    // Local mirrors of the shipping solver's names (scf_solver.cpp:293-348).
-    // The wired P references are old-in/new-out: cache the OLD density so the
-    // HF energy branches read it after the reference has been overwritten.
+    // Keep the Fock input densities until the energy has been evaluated.
     const RealMatrix& Hcore_cm = Hcore_;
     const RealMatrix& F_alpha = F_alpha_;
     const RealMatrix& F_beta = F_beta_;
@@ -189,14 +186,11 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         P_beta_next = restricted ? P_alpha_new : P_beta_new;
     }
 
-    // 6. Energy evaluation — the four-branch functional, shared verbatim with
-    // the fixed-density (Car-Parrinello) evaluation. The HF branches read the
-    // density the Fock was built from (`P_alpha`/`P_beta`, OLD); the KS
-    // branches read this iteration's output (`P_alpha_new`/`P_beta_new`).
+    // Evaluate at the density that produced J and XC. Mixing in the
+    // new density leaves a first-order energy error near stationarity.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
         restricted, is_hf, Hcore_cm, F_alpha, F_beta, J_, P_alpha, P_beta,
-        P_alpha_new, P_beta_new, e_xc_grid_, e_exact_exchange_, v_nuc_,
-        e_solvent_, e_pcm_fock_half_);
+        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
 
     // Publish: new density (old-in/new-out) and the branch energies.
     P_alpha_ = P_alpha_next;
