@@ -428,7 +428,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    post_hf = mp2 or mp3 or fci or sci
+    post_hf = mp2 or mp3 or cc or fci or sci
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
