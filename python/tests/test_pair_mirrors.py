@@ -488,3 +488,20 @@ def test_ewald_charged_cell_background_stress():
     sim.run(frame)
     bg = -math.pi * 0.375**2 / (2 * alpha**2 * 40**3)
     np.testing.assert_allclose(frame.meta["stress"], [bg] * 3 + [0] * 3, rtol=1e-12)
+
+
+def test_ewald_cubic_jellium_energy_and_virial():
+    # Cubic Madelung constant from tests/cpu/planewave/internal/test_ewald.cpp.
+    # E scales as 1/L, so cubic symmetry gives W_ii = E/3.
+    frame = _frame([(0, 0, 0)], [0], [0.375])
+    alpha = 0.15
+    sim = Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+    sim.set_evaluator(CoulLong(alpha, CUTOFF))
+    sim.set_evaluator(KSpaceEwald(alpha, 1e-14))
+    sim.run(frame)
+    energy = -2.837297479480619 * 0.375**2 / (2 * 40)
+    np.testing.assert_allclose(frame.meta["energy"], energy, rtol=1e-10, atol=0)
+    stress = frame.meta["stress"]
+    np.testing.assert_allclose(stress[:3], energy / 3, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(stress[3:], 0, atol=1e-15)

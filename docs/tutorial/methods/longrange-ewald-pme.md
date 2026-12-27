@@ -50,6 +50,9 @@ are extensive virials in xx, yy, zz, xy, xz, yz order. A net charge Q adds
 a uniform background energy −πQ²/(2α²V) in these units and the same value
 to each diagonal virial. Include that term when comparing with the raw
 LAMMPS Ewald virial for a charged box.
+To check both charged and neutral cells against the archived LAMMPS values,
+run `python regressions/longrange/ewald/replay.py` from the source root.
+The output pairs the raw virial with the background-adjusted tensor.
 
 ## Archived slab calculation
 

@@ -11,8 +11,15 @@ with both packages available. All commands start at the repository root.
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python tools/lammps_oracle/pin_ewald.py > regressions/longrange/ewald/lammps-20250722.jsonl
 python regressions/longrange/ewald/replay.py
+# Optional cross-check with a double-precision CUDA build
+python regressions/longrange/ewald/replay.py --cuda
 python benchmarks/compare/nacl-ewald-lammps/single_point.py
 ```
+
+Each device starts from a fresh Frame. The JSON reports maximum relative
+errors for energy, tag-ordered forces and the six corrected virials. The
+optional CUDA comparison requires every component to agree with CPU within
+1e−9 relative and with LAMMPS within 1e−8 relative, with no absolute floor.
 
 The generator expands `tools/lammps_oracle/inputs/ewald/in.ewald`.
 Each JSON line contains the cell (vectors in columns), Cartesian sites in
