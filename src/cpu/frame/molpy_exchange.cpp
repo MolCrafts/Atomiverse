@@ -451,9 +451,12 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere) {
-    return internal::materialize(src, internal::EmptyHost::reject, {},
-                                 target_profile, elsewhere);
+                         std::span<const std::string_view> elsewhere,
+                         std::array<bool, 3> reflecting) {
+    return internal::materialize(
+        src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
+        internal::FixedAtoms::reject, internal::SpecialList::build, false, {},
+        reflecting);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,

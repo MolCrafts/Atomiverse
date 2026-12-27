@@ -385,7 +385,13 @@ axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
 before the first run below keeps y and z periodic. The x wall stays at 1.
 The Frame retains these boundary flags across runs.
 
-With `Ewald2D`, keep x and y periodic so the neighbor list includes the
+Ordinary 3D `KSpaceEwald`, `KSpacePME`, `KSpacePPPM` and the reciprocal
+part of `PairLJPME` require periodic images on all three axes. Combining
+them with a reflecting wall would omit real-space images that the
+reciprocal calculation assumes are present. For a slab, use `Ewald2D`
+or the C++ `KSpaceEwald` slab correction (`slab_factor > 1`).
+
+With either slab method, keep x and y periodic so the neighbor list includes the
 lateral images required by the reciprocal sum. Use
 `frame.box = molpy.Box.cube(8, pbc=[True, True, False])` and put reflecting
 walls only on z, for example `md.set_observer(FixWallReflect(2, -1, 0))`.

@@ -365,10 +365,8 @@ struct MdHandle {
         if (has_solid)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::internal::materialize(
-            frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
-            elsewhere, cpu::internal::FixedAtoms::reject,
-            cpu::internal::SpecialList::build, false, {}, reflecting_);
+        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere,
+                                       reflecting_);
     }
 
     template <typename Params, typename Component>
@@ -1658,7 +1656,9 @@ void bind_md(nb::module_& m) {
     nb::class_<Reflect>(
         m, "FixWallReflect",
         "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
-        "Use side -1 low or +1 high and wall_pos in run length units.")
+        "Use side -1 low or +1 high and wall_pos in run length units. "
+        "For slab electrostatics use Ewald2D with periodic x and y. "
+        "Fully periodic reciprocal solvers cannot use reflecting walls.")
         .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"),
              nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,

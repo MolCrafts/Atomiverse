@@ -5,7 +5,7 @@ import gc
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -112,3 +112,44 @@ def test_run_ewald_slab_allows_only_z_walls(argon_frame, n_atoms, axis):
     else:
         with pytest.raises(ValueError, match="Ewald2D: make x and y periodic"):
             driver.run(argon_frame, 0)
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        "KSpaceEwald",
+        pytest.param("KSpacePME", marks=needs("ATV_BUILD_KSPACE")),
+        pytest.param("KSpacePPPM", marks=needs("ATV_BUILD_KSPACE")),
+        pytest.param("PairLJPME", marks=needs("ATV_BUILD_KSPACE")),
+    ],
+)
+def test_run_rejects_periodic_reciprocal_solver_on_open_z(solver):
+    import atomiverse as av
+
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(10, pbc=[True, True, False])
+    atoms = molpy.Block()
+    for key in ("x", "y"):
+        atoms.insert(key, np.full(2, 5.0))
+    atoms.insert("z", np.array([0.25, 9.75]))
+    for key in ("vx", "vy", "vz"):
+        atoms.insert(key, np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("charge", np.array([1.0, -1.0]))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+    frame["atoms"] = atoms
+    driver = MD(dt=0.001, units="lj")
+    driver.set_neighbor(av.NeighborList(4, 0.3))
+    if solver == "PairLJPME":
+        rows = [av.LJTypeCoeff(0, 0, 1, 1)]
+        driver.set_evaluator(av.PairLJPME(rows, 4, 1, (12, 12, 12)))
+    else:
+        driver.set_evaluator(av.CoulLong(1, 4))
+        if solver == "KSpaceEwald":
+            driver.set_evaluator(av.KSpaceEwald(1, accuracy=1e-10))
+        else:
+            driver.set_evaluator(getattr(av, solver)(1, 1, 5))
+    driver.set_observer(FixWallReflect(2, -1, 0))
+    with pytest.raises(ValueError, match="requires periodic x, y and z"):
+        driver.run(frame, 0)
