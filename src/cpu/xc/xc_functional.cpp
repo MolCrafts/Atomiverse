@@ -15,6 +15,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
@@ -594,6 +595,7 @@ double hybrid_exchange_fraction(XCType type) {
     switch (type) {
     case XCType::Custom:
     case XCType::LSDA:
+    case XCType::PZ81:
     case XCType::PADE:
         return 0.0;
     case XCType::PBE:
@@ -642,6 +644,7 @@ double hybrid_pt2_fraction(XCType type) {
         return 0.27; // Grimme B2PLYP a_c
     case XCType::Custom:
     case XCType::LSDA:
+    case XCType::PZ81:
     case XCType::PADE:
     case XCType::PBE:
     case XCType::PBEsol:
@@ -665,6 +668,7 @@ bool is_gga(XCType type) {
         throw std::invalid_argument(
             "XC: custom ingredients belong to the provider");
     case XCType::LSDA:
+    case XCType::PZ81:
     case XCType::PADE:
         return false;
     case XCType::PBE:
@@ -926,6 +930,13 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
             "XC: WB97M requires tau; use the batch interface");
 
     XCOutput out{};
+    if (type == XCType::PZ81) {
+        const auto p = electronic::internal::pz81_point(rho_a, rho_b);
+        out.energy_density = p.energy_density;
+        out.vrho_alpha = p.vrho_alpha;
+        out.vrho_beta = p.vrho_beta;
+        return out;
+    }
     double ra = static_cast<double>(rho_a);
     double rb = static_cast<double>(rho_b);
     double rho = ra + rb;
