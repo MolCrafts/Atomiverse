@@ -7,6 +7,7 @@
 ///        the builder's padded shape (`xc_quadrature_dimension`).
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -811,6 +812,56 @@ TEST(XCBuilder, StepSpinContinuesLsdaThroughEitherEmptyChannel) {
             }
         }
     }
+}
+
+TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto type = cpu::xc::XCType::LSDA;
+    auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H,
+                                                           "GTH-PBE-q1");
+    cpu::pw::PW method{{h}, 6, 2, type};
+    method.spin_polarized = true;
+    method.smearing = electronic::Smearing::methfessel_paxton;
+    method.mp_order = 1;
+    builder.configure_spin(method);
+    for (int spin : {0, 1}) {
+        const auto sample = [&](double a, double b) {
+            ws.rho_spin_G[spin].fill(Complex(0));
+            ws.rho_spin_G[1 - spin].fill(Complex(0));
+            ws.rho_spin_G[spin][0] = a;
+            ws.rho_spin_G[1 - spin][0] = b;
+            ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+            builder.step_spin(ws, type);
+        };
+        for (auto [a, b, up, down] :
+             {std::array{.05, -.01, .04, 0.}, std::array{.04, 0., .04, 0.},
+              std::array{.01, -.05, .04, 0.},
+              std::array{-.01, -.03, .03, .01}}) {
+            sample(a, b);
+            const auto ref = cpu::xc::evaluate_xc(type, up, down);
+            const double energy =
+                a + b < 0 ? -ref.energy_density : ref.energy_density;
+            const double contraction = a * ref.vrho_alpha + b * ref.vrho_beta;
+            EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);
+            EXPECT_NEAR(ws.V_xc_spin_G[spin][0].real(), ref.vrho_alpha, 1e-12);
+            EXPECT_NEAR(ws.V_xc_spin_G[1 - spin][0].real(), ref.vrho_beta,
+                        1e-12);
+            EXPECT_NEAR(ws.e_xc_int_spin / ws.omega, contraction, 1e-13);
+            EXPECT_NEAR(builder.virial_ha()[0] / ws.omega, contraction - energy,
+                        1e-13);
+        }
+        sample(.05, -.05 + 1e-11);
+        EXPECT_EQ(ws.E_xc, 0);
+        EXPECT_EQ(ws.e_xc_int_spin, 0);
+    }
+    method.mp_order = 2;
+    builder.configure_spin(method);
+    builder.step_spin(ws, type);
+    EXPECT_NE(ws.E_xc, 0);
 }
 
 TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
