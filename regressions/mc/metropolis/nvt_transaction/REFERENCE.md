@@ -163,6 +163,18 @@ at each boundary. It also checks split runs and distinguishes a new
 output Frame from a new chain. The toggle frequency bound applies only
 to the two-state mover in the C++ client.
 
+Repeat the draw loop with seed 1792066 for two uphill trials from A.
+Both select tag 31. The first proposal (depart) puts the pair beyond
+the 3.3 list radius and is rejected. The second (reuse) moves just
+0.119 from A, below half the skin (0.15). It must commit with nonzero
+pair energy. Run both trials in one call so that a stale empty list
+can be detected without an intervening run boundary.
+
+```text
+1 -1.68267675392567 -0.44908871927331084 1.974481554836625 0.61359200499733291
+1 -0.092585791654192784 -0.075138170434235541 0.0067121046967320019 0.011088721581948482
+```
+
 Run `python tools/lammps_oracle/pin_mc_nvt_translation.py` for the trial
 pins in the same order and units as the mechanical reference above.
 
@@ -170,4 +182,6 @@ pins in the same order and units as the mechanical reference above.
 {"LAMMPS": 20250722, "state": "cross", "values": [-0.17233741079220533, -0.4706729058301101, -0.11894494610763845, 0.3673180246072548, 0.4706729058301101, 0.11894494610763845, -0.3673180246072548, -0.6065620495479882, -0.03873725338311729, -0.36942077641731874, -0.15328583693845732, 0.47336732385040925, 0.1196258593326107]}
 {"LAMMPS": 20250722, "state": "reject", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
 {"LAMMPS": 20250722, "state": "continue", "values": [-0.011020710514602551, -0.0067719878980410896, -0.01080996135409617, 0.03739358458297063, 0.0067719878980410896, 0.01080996135409617, -0.03739358458297063, -0.0028964083042911995, -0.007380328962439959, -0.088312389411048, -0.004623466891328619, 0.01599339670182533, 0.025529874369307686]}
+{"LAMMPS": 20250722, "state": "depart", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+{"LAMMPS": 20250722, "state": "reuse", "values": [-0.8853453960828774, -2.0141643919846093, 0.783225971966183, 0.4732446497302, 2.0141643919846093, -0.783225971966183, -0.4732446497302, -2.2006473967381903, -0.3327628194129768, -0.12148763006870711, 0.8557415686247966, 0.5170603802715816, -0.20106358771658203]}
 ```

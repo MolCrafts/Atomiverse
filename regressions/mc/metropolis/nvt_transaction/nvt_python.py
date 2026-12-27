@@ -72,7 +72,7 @@ def check_state(mc, frame, expected, attempts, accepts, pin):
         assert (mc.attempts(*verb), mc.accepts(*verb)) == (attempts, accepts)
 
     copy = dimer()
-    for key, column in snapshot(frame).items():
+    for key, column in expected.items():
         copy["atoms"].insert(key, column)
     evaluate = av.Evaluate(units="lj")
     configure(evaluate)
@@ -103,10 +103,8 @@ def replay():
     expected = snapshot(frame)
     mc.run(frame, 0)
     check_state(mc, frame, expected, 0, 0, pins["A"])
+    start, accepts = "A", 0
     for trial, (name, delta, uniform) in enumerate(DRAWS, 1):
-        expected = snapshot(frame)
-        attempts, accepts = mc.attempts(), mc.accepts()
-        start = "A" if trial == 1 else "cross"
         probability = exp((pins[start][0] - pins[name][0]) / 0.5)
         commit = uniform < probability
         assert commit == (name != "reject")
@@ -121,18 +119,13 @@ def replay():
         if commit:
             assert q < 9
             expected = candidate
+            start = name
+            accepts += 1
         else:
             assert q > 3.3**2 and candidate["ix"][1] == 0
             assert np.linalg.norm(delta) > 0.15
         mc.run(frame, 1)
-        check_state(
-            mc,
-            frame,
-            expected,
-            attempts + 1,
-            accepts + commit,
-            pins[name if commit else start],
-        )
+        check_state(mc, frame, expected, trial, accepts, pins[start])
 
     other = dimer(5.0)
     mc.run(other, 0)
@@ -141,6 +134,20 @@ def replay():
     expected = snapshot(outside)
     fresh.run(outside, 0)
     check_state(fresh, outside, expected, 0, 0, pins["outside"])
+
+    # One run keeps the neighbor list live across rejection and continuation.
+    frame, mc = dimer(), chain(1792066)
+    expected = snapshot(frame)
+    depart = np.array([-1.68267675392567, -0.44908871927331084, 1.974481554836625])
+    reuse = [-0.092585791654192784, -0.075138170434235541, 0.0067121046967320019]
+    assert np.linalg.norm(depart + [-1, 0.5, 0.25]) > 3.3
+    assert np.linalg.norm(reuse) < 0.15
+    assert 0.61359200499733291 > exp((pins["A"][0] - pins["depart"][0]) / 0.5)
+    assert 0.011088721581948482 < exp((pins["A"][0] - pins["reuse"][0]) / 0.5)
+    for axis, shift in zip("xyz", reuse):
+        expected[axis][1] += shift
+    mc.run(frame, 2)
+    check_state(mc, frame, expected, 2, 1, pins["reuse"])
 
     whole, split = chain(17, 0.35), chain(17, 0.35)
     a, b = dimer(), dimer()
