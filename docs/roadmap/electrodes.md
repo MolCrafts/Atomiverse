@@ -35,8 +35,8 @@ under `md`.
 | ---------- | :-: | :--: | ----- |
 | Piston electrode (P_z) | ✓ | ○ | |
 | Finite-field + single electrode | ✓ | ○ | Dufils |
-| Displacement D-field | ✓ | ○ | |
-| Constant-D polarization feedback | ✓ | ○ | |
+| Displacement D-field | ✓ | ✓ | `FixDfield` vacuum coupling, xyz in LJ, real and metal units |
+| Constant-D polarization feedback | ✓ | ✓ | `FixDfield` with itinerant P_z in orthorhombic cells. See `regressions/md/electric-fields/dfield.cpp` for the single-rank MD replay. |
 
 General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium).
 
