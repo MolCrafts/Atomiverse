@@ -182,3 +182,18 @@ ten scalars per pair and cached shell. Uncached shells retain the full
 image sum. The potential and its adjoint use the same compact points.
 For C box candidates the setup costs O(C log N + G + N²) including
 site lookup, with O(C + G + N²) temporary space.
+
+### Device projection during the SCF solve
+
+The Davidson projection uses the active leading block of the cuBLAS
+product V†HV. A cyclic schedule pairs two-column panels, padding the
+last pair with inactive columns as needed. Each pair computes three
+matchings of its four local columns in shared memory. The six complex
+Jacobi rotations define a unitary U for that pair. Blocks apply the
+rotations to row and column strips of the remaining matrix, computing
+U†HU and accumulating XU for the Ritz vectors X. Missing columns use
+identity rotations. Every pair of columns meets at least once per sweep.
+The sweep costs O(m³) for m active columns and uses O(m) rotation
+scratch in addition to the projected matrices. Each off-diagonal entry
+must fall below the smaller of 1e−14 and the band tolerance divided by
+√m, bounding each column residual by the band tolerance.

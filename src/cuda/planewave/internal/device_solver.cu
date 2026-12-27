@@ -434,10 +434,52 @@ inline int panel_capacity(int ng, int seeds, int bands) {
     return ng <= 2 * base ? ng : base;
 }
 
-// Each round pairs disjoint columns by rotating all indices except the
-// last. A dummy index gives an odd panel one bye per round. The two grid
-// barriers separate right and left multiplication, even when one block
-// must process several pairs. Scratch is idle until direction expansion.
+// Pair two-column panels cyclically. A short or absent panel contributes
+// identity rotations for its missing columns.
+struct ProjectionTile {
+    int col[4];
+
+    __device__ ProjectionTile(int pair, int round, int ring) {
+        col[0] = 2 * ((round + pair) % ring);
+        col[1] = col[0] + 1;
+        col[2] = 2 * (pair ? (round + ring - pair) % ring : ring);
+        col[3] = col[2] + 1;
+    }
+
+    // Three matchings cover the six pivots of a four-column tile.
+    __device__ static int first(int step, int pair) {
+        return pair ? (step == 0 ? 2 : 1) : 0;
+    }
+    __device__ static int second(int step, int pair) {
+        return first(step, pair) ^ (step + 1);
+    }
+
+    __device__ void apply(cuDoubleComplex* data, int stride, int active,
+                          const cuDoubleComplex* angles,
+                          const cuDoubleComplex* phases, bool left) const {
+        cuDoubleComplex v[4]{};
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+            if (col[i] < active)
+                v[i] = data[col[i] * stride];
+#pragma unroll
+        for (int i = 0; i < 6; ++i) {
+            const auto angle = angles[i];
+            if (angle.y != 0) {
+                auto phase = phases[i];
+                if (left)
+                    phase.y = -phase.y;
+                rotate_pair(v[first(i / 2, i % 2)], v[second(i / 2, i % 2)],
+                            phase, angle.x, angle.y);
+            }
+        }
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+            if (col[i] < active)
+                data[col[i] * stride] = v[i];
+    }
+};
+
 __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
                                        cuDoubleComplex* vectors,
                                        cuDoubleComplex* angles,
@@ -464,71 +506,100 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
     // combined L2 norm by the requested Davidson residual even for tight
     // final solves, keeping the existing absolute ceiling for loose solves.
     const double pivot = fmin(1e-14, state->tolerance / sqrt(double(active)));
-    const int ring = active - 1 + (active % 2);
+    const int pairs = (active + 3) / 4;
+    const int ring = 2 * pairs - 1;
+    const int tiles = (active + blockDim.x - 1) / blockDim.x;
+    __shared__ cuDoubleComplex local[4][4];
+    __shared__ cuDoubleComplex angle[2], phase[2];
     for (int sweep = 1; sweep <= 48; ++sweep) {
         for (int round = 0; round < ring; ++round) {
-            for (int pair = blockIdx.x; pair <= ring / 2; pair += gridDim.x) {
-                const int first = (round + pair) % ring;
-                const int second = pair ? (round + ring - pair) % ring : ring;
-                if (second >= active)
-                    continue;
-                const auto entry = matrix[second * width + first];
-                const double magnitude = hypot(entry.x, entry.y);
-                const double low = matrix[first * width + first].x;
-                const double high = matrix[second * width + second].x;
+            // Compute each local unitary as six plane rotations. Update the
+            // diagonal tile here, annihilating pivots exactly even when the
+            // Davidson tolerance approaches machine precision.
+            for (int pair = blockIdx.x; pair < pairs; pair += gridDim.x) {
+                const ProjectionTile tile(pair, round, ring);
+                int r = lane % 4, c = lane / 4;
+                if (lane < 16 && tile.col[c] < active && tile.col[r] < active)
+                    local[c][r] = matrix[tile.col[c] * width + tile.col[r]];
                 __syncthreads();
-                if (!isfinite(magnitude) || magnitude < pivot) {
-                    if (!lane) {
-                        angles[pair] = {1, 0};
-                        if (!isfinite(magnitude))
-                            atomicExch(&state->failure, -1);
+#pragma unroll
+                for (int step = 0; step < 3; ++step) {
+                    const int p = lane % 2;
+                    const int i = ProjectionTile::first(step, p);
+                    const int j = ProjectionTile::second(step, p);
+                    if (lane < 2) {
+                        angle[p] = {1, 0};
+                        if (tile.col[i] < active && tile.col[j] < active) {
+                            const auto z = local[j][i];
+                            const double magnitude = hypot(z.x, z.y);
+                            if (!isfinite(magnitude))
+                                atomicExch(&state->failure, -1);
+                            else if (magnitude >= pivot) {
+                                const double low = local[i][i].x,
+                                             high = local[j][j].x;
+                                const double gap = .5 * (high - low);
+                                const double t =
+                                    magnitude
+                                    / (gap
+                                       + copysign(hypot(gap, magnitude), gap));
+                                const double cosine = rsqrt(1 + t * t);
+                                angle[p] = {cosine, t * cosine};
+                                phase[p] = {z.x / magnitude, -z.y / magnitude};
+                                local[i][i] = {low - t * magnitude, 0};
+                                local[j][j] = {high + t * magnitude, 0};
+                                local[i][j] = local[j][i] = {0, 0};
+                                phases[6 * pair + 2 * step + p] = phase[p];
+                            }
+                        }
+                        angles[6 * pair + 2 * step + p] = angle[p];
                     }
-                    continue;
+                    __syncthreads();
+                    const int k = lane / 2;
+                    const bool update = lane < 8 && k != i && k != j
+                                        && tile.col[k] < active
+                                        && angle[p].y != 0;
+                    if (update)
+                        rotate_pair(local[i][k], local[j][k], phase[p],
+                                    angle[p].x, angle[p].y);
+                    __syncthreads();
+                    if (update)
+                        rotate_pair(local[k][i], local[k][j],
+                                    {phase[p].x, -phase[p].y}, angle[p].x,
+                                    angle[p].y);
+                    __syncthreads();
                 }
-                const double gap = .5 * (high - low);
-                const double tangent =
-                    magnitude / (gap + copysign(hypot(gap, magnitude), gap));
-                const double cosine = rsqrt(1 + tangent * tangent);
-                const double sine = tangent * cosine;
-                const cuDoubleComplex phase{entry.x / magnitude,
-                                            -entry.y / magnitude};
-                if (!lane) {
-                    angles[pair] = {cosine, sine};
-                    phases[pair] = phase;
-                    matrix[first * width + first] = {low - tangent * magnitude,
-                                                     0};
-                    matrix[second * width + second] = {
-                        high + tangent * magnitude, 0};
-                    matrix[second * width + first] =
-                        matrix[first * width + second] = {0, 0};
-                }
-                for (int row = lane; row < active; row += blockDim.x) {
-                    rotate_pair(vectors[first * width + row],
-                                vectors[second * width + row], phase, cosine,
-                                sine);
-                    if (row != first && row != second)
-                        rotate_pair(matrix[first * width + row],
-                                    matrix[second * width + row], phase, cosine,
-                                    sine);
-                }
+                if (lane < 16 && tile.col[c] < active && tile.col[r] < active)
+                    matrix[tile.col[c] * width + tile.col[r]] = local[c][r];
+                __syncthreads();
             }
             grid.sync();
-            for (int pair = blockIdx.x; pair <= ring / 2; pair += gridDim.x) {
-                const int first = (round + pair) % ring;
-                const int second = pair ? (round + ring - pair) % ring : ring;
-                if (second >= active || angles[pair].y == 0)
-                    continue;
-                const auto phase = phases[pair];
-                for (int col = lane; col < active; col += blockDim.x)
-                    if (col != first && col != second)
-                        rotate_pair(matrix[col * width + first],
-                                    matrix[col * width + second],
-                                    {phase.x, -phase.y}, angles[pair].x,
-                                    angles[pair].y);
+            // Each block owns a strip of rows (right multiply) or columns
+            // (left multiply). The Ritz vectors only need the right pass.
+#pragma unroll
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int task = blockIdx.x; task < pairs * tiles;
+                     task += gridDim.x) {
+                    const int pair = task % pairs;
+                    const int row = task / pairs * blockDim.x + lane;
+                    if (row >= active)
+                        continue;
+                    const ProjectionTile tile(pair, round, ring);
+                    const auto* a = angles + 6 * pair;
+                    if (a[0].y == 0 && a[1].y == 0 && a[2].y == 0 && a[3].y == 0
+                        && a[4].y == 0 && a[5].y == 0)
+                        continue;
+                    const auto* ph = phases + 6 * pair;
+                    if (!pass)
+                        tile.apply(vectors + row, width, active, a, ph, false);
+                    if (row / 2 != tile.col[0] / 2
+                        && row / 2 != tile.col[2] / 2)
+                        tile.apply(matrix + (pass ? row * width : row),
+                                   pass ? 1 : width, active, a, ph, pass);
+                }
+                grid.sync();
             }
-            grid.sync();
         }
-        // Certify that the next sweep would be empty without paying two
+        // Certify that the next sweep would be empty without paying three
         // grid barriers per round. Check both triangles since the schedule
         // reads either orientation and roundoff can break exact symmetry.
         bool pending = false;
@@ -1206,8 +1277,10 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     d_hritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
     d_hs_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(cap) * cap);
     d_eig_ = device_alloc<double>(cap);
-    d_work_ = device_alloc<cufftDoubleComplex>(ngs);
-    d_ovlp_ = device_alloc<cufftDoubleComplex>(cap);
+    // Six rotations per pair, reused as Davidson scratch after projection.
+    const size_t rotations = 6 * ((cap + 3) / 4);
+    d_work_ = device_alloc<cufftDoubleComplex>(std::max(ngs, rotations));
+    d_ovlp_ = device_alloc<cufftDoubleComplex>(rotations);
     int device, sms, per_sm;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(
@@ -1623,7 +1696,8 @@ void DeviceBandSolver::enqueue_sweep() {
                                                             d_nrm_ + 3);
     ATV_CUDA_CHECK(cudaGetLastError());
     int width = n_sub;
-    const int blocks = std::min(resident_blocks_, (width + 1) / 2);
+    const int blocks =
+        std::min(resident_blocks_, ((width + 3) / 4) * ((width + 31) / 32));
     void* args[] = {&d_hs_, &width, &d_evd_work_, &d_work_, &d_ovlp_, &state};
 #ifdef ATV_GPU_HIP
     ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
