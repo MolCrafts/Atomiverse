@@ -646,6 +646,13 @@ As in PySCF 2.15.1 `mcscf/mc_ao2mo.py` (`_ERIS`) and
 `mcscf/mc1step.py` (`gen_g_hop`), only two active-pair blocks and
 the inactive Fock matrix are needed. For active orbitals \(u,v\) and
 arbitrary orbitals \(p,q\), these blocks are \((pq|uv)\) and \((pu|qv)\).
+When RHF retains a bare Coulomb cache, setup expands each canonical
+AO pair once with `ExactJK::unpack_coulomb_cache_row`. The symmetry
+\((\mu\nu|rs)=(\nu\mu|rs)\) lets both orders share one row.
+For \(n\) AOs and \(P\) nonzero canonical pairs this takes \(O(n^4)\)
+reads and \(O(Pn^2)\) storage. It retains RHF screening and introduces
+no additional cutoff. Without a cache, setup borrows dense AO rows.
+
 Atomiverse first contracts the last AO index of \((\mu\nu|rs)\)
 with \(C_{sv}\). Contracting the result with \(C_{ru}\) or \(C_{\nu u}\)
 gives the two blocks with two AO indices left for BLAS to rotate.

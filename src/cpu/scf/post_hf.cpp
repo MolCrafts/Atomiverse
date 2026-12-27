@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
@@ -517,10 +518,10 @@ struct CASSCF<Method>::Loop {
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-             int nelecas_in)
+             int nelecas_in, const internal::ExactJK* cache)
             : loop(&loop_in) {
-            loop->cycle = std::make_unique<CasscfCycle>(ints, det, e_scf_ha,
-                                                        ncas_in, nelecas_in);
+            loop->cycle = std::make_unique<CasscfCycle>(
+                ints, det, e_scf_ha, ncas_in, nelecas_in, cache);
         }
 
         ~Hold() {
@@ -674,9 +675,13 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
     const PriorEnergy prior = capture(frame);
     Method& mf = *mf_;
     drive_converged(mf, frame, nullptr, "CASSCF::run");
-    mf.materialize_eri_();
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache || !cache->coulomb_cache_screening_bound()) {
+        mf.materialize_eri_();
+        cache = nullptr;
+    }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), ncas, nelecas);
+                             mf.energy(), ncas, nelecas, cache);
     if (nested) {
         const int executed =
             cpu::Driver<ATV::mc::Phase>::run_nested(*nested, frame, cap);

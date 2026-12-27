@@ -33,16 +33,17 @@ namespace scf {
 /// convergence.
 struct CasscfCycle {
     /// @brief Validate the active space and copy the reference orbitals.
-    /// @param view Integral view with the ERI tensor materialized.
+    /// @param view Integral view for the converged reference.
     /// @param det Converged closed-shell determinant.
     /// @param e_scf_ha SCF total energy [Hartree], stored for `e_corr`.
     /// @param ncas_in Active spatial orbitals (dimensionless).
     /// @param nelecas_in Active electrons (even, closed-shell).
+    /// @param cache Bare Coulomb cache for this view, or null for dense ERIs.
     /// @throws std::invalid_argument on open-shell, missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view,
                 const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-                int nelecas_in);
+                int nelecas_in, const internal::ExactJK* cache = nullptr);
 
     /// @brief Apply the orbital step stored by the previous `gradient`.
     ///        The first call is the identity (`rotate_mo` with u = 1).

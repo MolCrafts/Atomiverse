@@ -3,18 +3,23 @@
 #pragma once
 
 #include <span>
+#include <utility>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf::internal {
+
+class ExactJK;
 
 /// @brief Elements per packed row for a active orbitals.
 constexpr int casscf_row_width(int a) { return a + a * a * a; }
 
 /// @brief Inactive Fock matrix and the two active-pair ERI blocks [Ha].
 struct CasscfIntegrals {
-    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals,
-                    int active);
+    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals, int active,
+                    const ExactJK* cache = nullptr, std::size_t nao = 0);
+    CasscfIntegrals(const CasscfIntegrals&) = delete;
+    CasscfIntegrals& operator=(const CasscfIntegrals&) = delete;
     /// Refresh the blocks for the current MO coefficients.
     void transform(const xt::xtensor<double, 2>& h,
                    const xt::xtensor<double, 2>& C, int core);
@@ -23,8 +28,9 @@ struct CasscfIntegrals {
     xt::xtensor<double, 4> coulomb, exchange; // (pq|uv), (pu|qv)
 
   private:
-    const xt::xtensor<double, 4>& eri;
-    std::vector<std::vector<int>> partners;
+    // Dense input rows are borrowed. Cached rows are owned once per unordered pair.
+    std::vector<std::vector<double>> rows;
+    std::vector<std::vector<std::pair<int, const double*>>> partners;
     xt::xtensor<double, 2> density, potential, projected;
     xt::xtensor<double, 4> j, k, half;
 };

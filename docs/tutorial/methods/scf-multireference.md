@@ -88,7 +88,9 @@ print(frame.meta["energy"])  # optimized total in eV
 ```
 
 Python keeps the closed-shell RHF reference alive. Each call solves RHF
-again. After success, `rhf.lowdin_charge(frame)` uses the new RHF
+again. When RHF caches Coulomb integrals, CASSCF reuses them with the
+same screening threshold. Otherwise it builds the dense integral tensor.
+After success, `rhf.lowdin_charge(frame)` uses the new RHF
 determinant. If the run fails, Löwdin analysis remains unavailable
 until the next successful solve.
 

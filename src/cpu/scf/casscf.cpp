@@ -26,6 +26,9 @@
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "internal/exact_jk_contraction.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -48,12 +51,14 @@ namespace cpu {
 namespace scf {
 
 internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao,
-                                           int orbitals, int active)
-    : eri(ao) {
-    const auto n = eri.shape(0), m = static_cast<std::size_t>(orbitals),
+                                           int orbitals, int active,
+                                           const ExactJK* cache,
+                                           std::size_t nao) {
+    const auto n = cache ? nao : ao.shape(0),
+               m = static_cast<std::size_t>(orbitals),
                a = static_cast<std::size_t>(active);
-    if (!n || eri.shape() != std::array{n, n, n, n} || !m || m > n || !a
-        || a > m || a > 14)
+    if (!n || (!cache && ao.shape() != std::array{n, n, n, n}) || !m || m > n
+        || !a || a > m || a > 14)
         throw std::invalid_argument("CASSCF: inconsistent integral dimensions");
     if (n > std::numeric_limits<int>::max() / a / a)
         throw std::overflow_error(
@@ -67,15 +72,39 @@ internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao,
     half.resize({m, n, a, a});
     coulomb.resize({m, m, a, a});
     exchange.resize({m, m, a, a});
-    // The materialized tensor is fixed throughout the orbital optimization.
-    // Skip only identically zero AO pair rows, without another screening cutoff.
+    // Expand each canonical pair once, before any rotations. Both orders
+    // share its storage. Discard only rows that are identically zero.
+    if (cache) {
+        const auto pairs = n * (n + 1) / 2;
+        if (cache->cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
+            throw std::invalid_argument("CASSCF: cache dimension mismatch");
+        rows.resize(pairs);
+#pragma omp parallel
+        {
+            std::vector<double> scratch(n * n);
+#pragma omp for schedule(static)
+            for (std::size_t pair = 0; pair < pairs; ++pair) {
+                cache->unpack_coulomb_cache_row(pair, scratch.data());
+                if (std::any_of(scratch.begin(), scratch.end(),
+                                [](double x) { return x != 0; }))
+                    rows[pair] = scratch;
+            }
+        }
+    }
     partners.resize(n);
 #pragma omp parallel for schedule(static)
     for (std::size_t mu = 0; mu < n; ++mu)
         for (std::size_t nu = 0; nu < n; ++nu) {
-            const double* row = &eri(mu, nu, 0, 0);
-            if (std::any_of(row, row + n * n, [](double x) { return x != 0; }))
-                partners[mu].push_back(static_cast<int>(nu));
+            if (cache) {
+                const auto& row = rows[exact_jk_detail::pair_index(mu, nu)];
+                if (!row.empty())
+                    partners[mu].emplace_back(nu, row.data());
+            } else {
+                const double* row = &ao(mu, nu, 0, 0);
+                if (std::any_of(row, row + n * n,
+                                [](double x) { return x != 0; }))
+                    partners[mu].emplace_back(nu, row);
+            }
         }
 }
 
@@ -83,8 +112,8 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h,
                                           const xt::xtensor<double, 2>& C,
                                           int core) {
     using linalg::internal::gemm;
-    const int n = eri.shape(0), m = coulomb.shape(0), a = coulomb.shape(2);
-    if (C.shape(0) != eri.shape(0) || C.shape(1) != coulomb.shape(0)
+    const int n = density.shape(0), m = coulomb.shape(0), a = coulomb.shape(2);
+    if (C.shape(0) != density.shape(0) || C.shape(1) != coulomb.shape(0)
         || h.shape() != density.shape() || core < 0 || core > m - a)
         throw std::invalid_argument(
             "CASSCF: inconsistent coefficient or core dimensions");
@@ -101,13 +130,13 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h,
     // Each worker owns complete output rows for one leading AO.
 #pragma omp parallel for schedule(static)
     for (int mu = 0; mu < n; ++mu) {
-        for (int nu : partners[mu]) {
+        for (const auto& [nu, block] : partners[mu]) {
             double direct = 0;
             for (int r = 0; r < n; ++r) {
                 std::array<double, 14>
                     projected{}; // ci_dimension active-space cap
                 double exch = 0;
-                const double* row = &eri(mu, nu, r, 0);
+                const double* row = block + r * n;
                 for (int s = 0; s < n; ++s) {
                     const double x = row[s];
                     if (x == 0)
@@ -251,10 +280,11 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo,
 
 CasscfCycle::CasscfCycle(const internal::IntegralView& view,
                          const SlaterDeterminant& det, double e_scf_ha,
-                         int ncas_in, int nelecas_in)
+                         int ncas_in, int nelecas_in,
+                         const internal::ExactJK* cache)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (!cache && ints.ERI.size() == 0) {
         throw std::invalid_argument("casscf_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
@@ -314,7 +344,7 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
         iwork.resize(isize);
     }
     C = coefficients;
-    mo.emplace(ints.ERI, n_mo, ncas);
+    mo.emplace(ints.ERI, n_mo, ncas, cache, ints.n_basis);
     const int nvirt = n_mo - ncore - ncas;
     const auto a = static_cast<std::size_t>(ncas);
     const auto core = static_cast<std::size_t>(ncore);

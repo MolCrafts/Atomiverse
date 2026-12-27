@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
 #include <cmath>
@@ -47,6 +48,28 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
                     }
             }
     }
+}
+
+TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders) {
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 3;
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 2; ++j) {
+            ints.ERI(i, 1 - i, j, 1 - j) = 0.75;
+            ints.ERI(i, 1 - i, 2, 2) = ints.ERI(2, 2, i, 1 - i) = 0.25;
+        }
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    internal::CasscfIntegrals dense(ints.ERI, 3, 2);
+    internal::CasscfIntegrals packed({}, 3, 2, &cache, 3);
+    xt::xtensor<double, 2> h = xt::eye<double>(3);
+    xt::xtensor<double, 2> C = {{0.6, -0.8, 0.}, {0.8, 0.6, 0.}, {0., 0., 1.}};
+    dense.transform(h, C, 1);
+    packed.transform(h, C, 1);
+    EXPECT_TRUE(packed.inactive == dense.inactive);
+    EXPECT_TRUE(packed.coulomb == dense.coulomb);
+    EXPECT_TRUE(packed.exchange == dense.exchange);
 }
 
 TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState) {
