@@ -70,6 +70,7 @@ __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n,
 
 __global__ void metropolis(Transaction* tx, const SystemScalars* trial,
                            double kt) {
+    tx->candidate = trial->energy;
     const double de = trial->energy - tx->accepted.energy;
     tx->commit =
         tx->move.row >= 0
@@ -273,6 +274,12 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
         BigInt accepts;
         ATV_CUDA_CHECK(cudaMemcpy(&accepts, &transaction_->accepts,
                                   sizeof(accepts), cudaMemcpyDeviceToHost));
+        if (budget) {
+            double score;
+            ATV_CUDA_CHECK(cudaMemcpy(&score, &transaction_->candidate,
+                                      sizeof(score), cudaMemcpyDeviceToHost));
+            candidate_ = score;
+        }
         attempts_ += budget;
         accepts_ += accepts;
         energy_ = frame.meta.get(kEnergy);

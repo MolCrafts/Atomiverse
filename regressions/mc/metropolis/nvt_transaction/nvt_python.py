@@ -190,5 +190,33 @@ def replay():
     )
 
 
+def cuda_replay():
+    from atomiverse.montecarlo import CudaMC
+
+    cpu, gpu = chain(), CudaMC(0.5, 290417, units="lj")
+    configure(gpu)
+    gpu.set_mover(av.TranslateMove(2))
+    a, b = dimer(), dimer()
+    for name, delta, uniform in DRAWS:
+        cpu.run(a, 1)
+        gpu.run(b, 1, replay=[(1, *delta, uniform)])
+        assert cpu.attempts() == gpu.attempts()
+        assert cpu.accepts() == gpu.accepts()
+        for key, values in snapshot(a).items():
+            np.testing.assert_allclose(b["atoms"][key], values, rtol=1e-9, atol=0)
+        for read in ("current_energy", "last_trial_energy"):
+            expected, actual = getattr(cpu, read)(), getattr(gpu, read)()
+            assert isclose(expected, actual, rel_tol=1e-9), (name, expected, actual)
+        print(
+            json.dumps(
+                dict(
+                    case=name,
+                    candidate=gpu.last_trial_energy(),
+                    energy=gpu.current_energy(),
+                )
+            )
+        )
+
+
 if __name__ == "__main__":
     replay()

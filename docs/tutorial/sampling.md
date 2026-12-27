@@ -220,6 +220,15 @@ A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a
 copy of the resolved state. MC requests energy only.
 
+For single-device CUDA NVT sampling, replace the constructor above with
+`from atomiverse.montecarlo import CudaMC` and
+`mc = CudaMC(0.5, 290417, units="lj")`. Use one TranslateMove, one
+NeighborList and one PairLJCut. Philox continues across calls and differs
+from the CPU random stream. To reproduce a specific trial, use
+`mc.run(frame, 1, replay=[(1, 0.1, 0., 0., 0.5)])`. Each tuple gives a
+zero-based row, three displacements in run length units and an acceptance
+draw in [0, 1). Supply one tuple per attempt. Replay leaves Philox untouched.
+
 ## Estimate a density of states with Wang–Landau
 
 A charged atom can occupy one site at 1 eV and two sites at 2 eV in

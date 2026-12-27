@@ -246,6 +246,8 @@ from atomiverse._binding import _cpp, backend_type, require_domain
 require_domain(__name__, "mc")
 
 MC = _cpp.MC
+if hasattr(_cpp, "_CudaMC"):
+    CudaMC = _cpp._CudaMC
 WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
 LinearKineticSolver = _cpp.LinearKineticSolver

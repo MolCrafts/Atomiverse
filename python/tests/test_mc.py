@@ -427,9 +427,9 @@ class TestMcConstruction:
 # ── 2. Canonical (NVT) sampling ─────────────────────────────────────
 
 
-def _nvt_handle() -> "MC":
+def _nvt_handle(driver=MC) -> "MC":
     """NVT Metropolis on the conftest Ar lattice, ready to ``run``."""
-    sim = MC(_NVT_T_K, _NVT_SEED)
+    sim = driver(_NVT_T_K, _NVT_SEED)
     sim.set_evaluator(_lj(_NVT_CUTOFF_A))
     sim.set_neighbor(NeighborList(_NVT_CUTOFF_A, _NVT_SKIN_A))
     sim.set_mover(TranslateMove(_NVT_DELTA_A))
@@ -486,8 +486,9 @@ class TestNvtMc:
         assert sim.attempts("displace") == sim.attempts()
         assert sim.accepts("displace") == sim.accepts()
 
-    def test_last_trial_energy_survives_zero_trials(self, argon_frame: "molpy.Frame") -> None:
-        sim = _nvt_handle()
+    @pytest.mark.parametrize("driver", [MC] + ([_cpp._CudaMC] if hasattr(_cpp, "_CudaMC") else []))
+    def test_last_trial_energy_survives_zero_trials(self, argon_frame: "molpy.Frame", driver) -> None:
+        sim = _nvt_handle(driver)
         assert sim.last_trial_energy() is None
         sim.run(argon_frame, 1)
         score = sim.last_trial_energy()

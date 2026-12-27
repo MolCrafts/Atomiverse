@@ -59,6 +59,10 @@ class TranslateMove : public cpu::Mover {
     ///        `runtime.mc.proposal`.
     void launch(const cpu::LaunchContext& ctx) override;
 
+    /// @brief Proposal half-width.
+    /// @return Maximum displacement per axis in run length units.
+    double delta() const { return delta_; }
+
   private:
     double delta_; ///< Displacement half-width δ [Å].
 };

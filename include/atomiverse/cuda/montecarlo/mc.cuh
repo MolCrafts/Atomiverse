@@ -86,6 +86,9 @@ class MC final : public Driver<sampling::Phase> {
     /// @brief Last resolved potential energy.
     /// @return Energy in run units.
     double current_energy() const { return energy_; }
+    /// @brief Candidate score before rollback, preserved across zero trials.
+    /// @return Energy in run units or no value before the first attempt.
+    std::optional<double> last_trial_energy() const { return candidate_; }
     /// @brief Fraction of committed trials.
     /// @return Zero before the first trial.
     double acceptance_ratio() const {
@@ -102,6 +105,7 @@ class MC final : public Driver<sampling::Phase> {
     double temperature_;
     std::uint64_t seed_;
     BigInt attempts_ = 0, accepts_ = 0;
+    std::optional<double> candidate_;
     double energy_ = 0;
     internal::Transaction* transaction_ = nullptr;
 };

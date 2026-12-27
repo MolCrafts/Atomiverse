@@ -41,6 +41,12 @@
 #include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
 #include "nddo_bindings.h"
 #endif
+#if defined(ATV_HAS_MC) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cuda/montecarlo/mc.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include <nanobind/stl/tuple.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -162,6 +168,47 @@ void require_local_cuda() {
         throw std::runtime_error(
             "CUDA Python drivers do not support MPI launcher tasks");
 }
+#if defined(ATV_HAS_MC) && !defined(ATV_GPU_HIP)
+struct CudaMcHandle {
+    using Trial = cuda::mc::internal::Trial;
+    using Draw = std::tuple<int, double, double, double, double>;
+    struct Move final : cuda::mc::TranslateMove {
+        using TranslateMove::TranslateMove;
+        std::vector<Trial> draws;
+        std::span<const Trial> trials() const override { return draws; }
+    };
+    std::unique_ptr<Move> mover;
+    cuda::mc::MC driver;
+    std::optional<cpu::Frame> work;
+    CudaMcHandle(double temperature, std::uint64_t seed,
+                 const std::optional<std::string>& units)
+        : driver(temperature, seed) {
+        driver.set_units(python::resolve_units(units));
+    }
+    void require_configurable() const {
+        if (work)
+            throw std::runtime_error("Configure MC before run()");
+    }
+    BigInt run(nb::object obj, BigInt count, const std::vector<Draw>& draws) {
+        require_local_cuda();
+        if (count < 0 || (!draws.empty() && draws.size() != std::size_t(count)))
+            throw std::invalid_argument(
+                "Expected nonnegative trials and one draw per replay trial");
+        auto frame = borrow_molpy_frame(obj);
+        if (!work) {
+            driver.build();
+            work.emplace(
+                cpu::from_molpy_for_run(*frame, driver.units().name()));
+        }
+        mover->draws.clear();
+        for (auto [row, x, y, z, u] : draws)
+            mover->draws.push_back({row, {x, y, z}, u});
+        auto completed = driver.run(*work, count);
+        cpu::to_molpy(*work, *frame);
+        return completed;
+    }
+};
+#endif
 struct CudaEvaluateHandle {
 #ifdef ATV_HAS_MD
     double energy_a = 0;
@@ -242,6 +289,25 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
     bind_cuda_evaluator<Handle, cuda::semiempirical::PM3>(cls);
 #endif
 }
+#if defined(ATV_HAS_MD) || (defined(ATV_HAS_MC) && !defined(ATV_GPU_HIP))
+template <class Handle>
+void bind_cuda_lj(nb::class_<Handle>& cls) {
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::task::PairLJCutParams& p) {
+            self.require_configurable();
+            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
+                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
+            if (!p.r4.empty())
+                lj.set_r4_attraction(p.r4);
+            lj.set_special_bonds(p.s12, p.s13, p.s14)
+                .set_energy_shift(p.energy_shift)
+                .set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(lj));
+        },
+        nb::arg("evaluator"));
+}
+#endif
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
@@ -270,20 +336,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
-    cls.def(
-        "set_evaluator",
-        [](Handle& self, const cpu::task::PairLJCutParams& p) {
-            self.require_configurable();
-            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
-                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-            if (!p.r4.empty())
-                lj.set_r4_attraction(p.r4);
-            lj.set_special_bonds(p.s12, p.s13, p.s14)
-                .set_energy_shift(p.energy_shift)
-                .set_tail_correction(p.tail);
-            self.driver.set_evaluator(std::move(lj));
-        },
-        nb::arg("evaluator"));
+    bind_cuda_lj(cls);
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
@@ -764,6 +817,42 @@ void bind_cuda(nb::module_& m) {
         cuda::kPrecisionMode == cuda::PrecisionMode::Double  ? "double"
         : cuda::kPrecisionMode == cuda::PrecisionMode::Mixed ? "mixed"
                                                              : "single";
+#if defined(ATV_HAS_MC) && !defined(ATV_GPU_HIP)
+    using Chain = CudaMcHandle;
+    nb::class_<Chain> mc(
+        m, "_CudaMC",
+        "Single-device NVT translations with PairLJCut and persistent Philox.");
+    mc.def(nb::init<double, std::uint64_t, const std::optional<std::string>&>(),
+           nb::arg("temperature"), nb::arg("seed"),
+           nb::arg("units") = nb::none())
+        .def(
+            "set_mover",
+            [](Chain& self, const cpu::mc::TranslateMove& move) {
+                self.require_configurable();
+                auto next = std::make_unique<Chain::Move>(move.delta());
+                self.driver.set_mover_ref(*next);
+                self.mover = std::move(next);
+            },
+            nb::arg("mover"))
+        .def("run", &Chain::run, nb::arg("frame"), nb::arg("n_trials"),
+             nb::kw_only(), nb::arg("replay") = std::vector<Chain::Draw>{},
+             "Continue the chain. Optional replay rows (index, dx, dy, dz, "
+             "uniform) replace Philox for this call.")
+        .def("attempts", [](const Chain& s) { return s.driver.attempts(); })
+        .def("accepts", [](const Chain& s) { return s.driver.accepts(); })
+        .def("acceptance_ratio",
+             [](const Chain& s) { return s.driver.acceptance_ratio(); })
+        .def("current_energy",
+             [](const Chain& s) { return s.driver.current_energy(); })
+        .def(
+            "last_trial_energy",
+            [](const Chain& s) { return s.driver.last_trial_energy(); },
+            "Candidate energy before rollback or None before any trial.")
+        .def("n_atoms",
+             [](const Chain& s) { return s.work ? s.work->nlocal() : 0; });
+    bind_cuda_neighbor(mc);
+    bind_cuda_lj(mc);
+#endif
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP

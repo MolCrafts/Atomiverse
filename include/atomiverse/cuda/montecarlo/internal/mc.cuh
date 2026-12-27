@@ -8,6 +8,7 @@ struct Transaction {
     curandStatePhilox4_32_10_t rng;
     SystemScalars accepted;
     BigInt accepts;
+    double candidate;
     const Trial* replay;
     Trial move;
     pos_t position[3], correction[3];
