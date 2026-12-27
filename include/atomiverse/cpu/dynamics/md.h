@@ -115,6 +115,9 @@ class MD : public Driver<ATV::md::Phase> {
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
         this->begin_run_(frame);
+        for (auto* component : this->plan().components())
+            if (auto* bias = dynamic_cast<cpu::Bias*>(component))
+                bias->reserve_history(n_steps);
         this->backend_->prepare_run(this->step_counter_);
         // LAMMPS Run::command → Output::setup: every run writes the current
         // state first (recorders on cadence, never a step twice), so a

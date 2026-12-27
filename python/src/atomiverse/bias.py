@@ -1,12 +1,13 @@
-"""Tag-based collective variables and harmonic umbrella windows."""
+"""Tag-based collective variables and sampling biases."""
 
 from ._binding import _cpp, require_domain
 
 require_domain(__name__, "path")
 
-__all__ = ["DistanceCV", "AngleCV", "DihedralCV", "HarmonicBias"]
+__all__ = ["DistanceCV", "AngleCV", "DihedralCV", "HarmonicBias", "Metadynamics1D"]
 
 DistanceCV = _cpp.DistanceCV
 AngleCV = _cpp.AngleCV
 DihedralCV = _cpp.DihedralCV
 HarmonicBias = _cpp.HarmonicBias
+Metadynamics1D = _cpp.Metadynamics1D

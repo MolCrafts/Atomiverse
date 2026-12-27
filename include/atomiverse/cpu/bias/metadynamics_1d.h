@@ -40,7 +40,7 @@ class Metadynamics1D : public cpu::Bias {
     void launch(const LaunchContext& ctx) override;
 
     /// @return Number of hills since the last build.
-    int n_hills() const { return static_cast<int>(centers_.size()); }
+    std::size_t n_hills() const { return centers_.size(); }
     /// @return Most recent coordinate in CV units.
     double last_cv() const { return last_cv_; }
     /// @return Bias including any new hill in run energy units.
@@ -50,6 +50,7 @@ class Metadynamics1D : public cpu::Bias {
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
                                         bool);
     Compact compact_ = nullptr;
+    void reserve_history(BigInt steps) override;
     void invalidate_inputs(InputChange, const BuildContext&) override;
 
     std::unique_ptr<CollectiveVariable> cv_;

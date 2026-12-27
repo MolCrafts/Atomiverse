@@ -1,6 +1,7 @@
 /// @file src/cpu/bias/metadynamics_1d.cpp
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -38,6 +39,17 @@ void Metadynamics1D::build(const BuildContext& ctx) {
     heights_.clear();
     step_ = 0;
     last_u_ = last_cv_ = 0;
+}
+
+void Metadynamics1D::reserve_history(BigInt steps) {
+    // At most ceil(steps / pace) deposits regardless of the starting phase.
+    const std::size_t extra = steps / pace_ + (steps % pace_ != 0);
+    const auto needed = centers_.size() + extra;
+    if (needed > centers_.capacity() || needed > heights_.capacity()) {
+        const auto capacity = std::max(needed, 2 * centers_.size());
+        centers_.reserve(capacity);
+        heights_.reserve(capacity);
+    }
 }
 
 void Metadynamics1D::invalidate_inputs(InputChange, const BuildContext& ctx) {
