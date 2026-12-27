@@ -554,8 +554,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     const int n_shells = n_shells_;
     int n_cart = 0;
     int n_sph = 0;
+    scf.max_l = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
+        scf.max_l = std::max(scf.max_l, L);
         n_cart += cpu::scf::n_cart_of(L);
         n_sph += 2 * L + 1;
     }
@@ -569,8 +571,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         throw std::invalid_argument(
             "CUDA RHF: occupied orbital count must be between zero and nAO");
 #ifndef ATV_GPU_HIP
-    if (response)
+    if (response) {
+        if (scf.max_l > 3)
+            throw std::invalid_argument(
+                "CUDA polarizability supports shells through f");
         response->build(n, n_occ_, n_cart, stream);
+    }
 #endif
     int nn = n * n;
     int n4 = nn * nn;
@@ -580,16 +586,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     scf.converged = false;
     scf.n_shells = n_shells;
     scf.n_cart = n_cart;
-    scf.max_l = *std::max_element(L_mol_.begin(), L_mol_.end());
     scf.n_prim = n_prim_;
     scf.natm = natm;
-    scf.pure_s_shells = true;
-    for (int s = 0; s < n_shells; ++s) {
-        if (L_mol_[static_cast<std::size_t>(s)] != 0) {
-            scf.pure_s_shells = false;
-            break;
-        }
-    }
+    scf.pure_s_shells = scf.max_l == 0;
 
     // Host AO maps + phys-normed contraction
     std::vector<int> h_ao_start(static_cast<std::size_t>(n_shells));
@@ -767,9 +766,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
 
 #ifndef ATV_GPU_HIP
     if (response) {
-        if (scf.max_l > 3)
-            throw std::invalid_argument(
-                "CUDA polarizability supports shells through f");
         auto& offsets = response->offsets;
         offsets.resize(n_shells + 1);
         for (int s = 0; s < n_shells; ++s)

@@ -256,8 +256,15 @@ Threads accumulate absolute Hessian row sums across 16-column tiles.
 A parallel maximum gives the infinity norm for the residual bound.
 
 Run `python -m pytest python/tests/test_rhf_polarizability.py` with the
-HF extension. For the six independent comparisons use the acceptance
-rows of `python -m benchmarks.scf.bench_polarizability` with PySCF 2.15.1.
+HF extension. To run all six independent comparisons with PySCF 2.15.1,
+run this command from the repository root:
+
+```sh
+python -m benchmarks.scf.bench_polarizability --tier acceptance --out polar-results --no-snapshot
+```
+
+`--out` names the directory for local results, including `matrix.html`.
+The default smoke tier runs only water.
 
 ## Water ESP replay with PySCF 2.15.1
 
