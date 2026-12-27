@@ -175,6 +175,10 @@ print("Solvated total (eV)", frame.meta["energy"])
 The difference between the two totals also includes the cost of polarizing
 the electronic density. Neither quantity includes cavitation or dispersion.
 
+When reusing a C-PCM solver, check `converged()` after each run. Before the
+first successful solve and after a failed or unconverged run, it returns
+`False` and both energy accessors raise `RuntimeError`.
+
 ### Results
 
 | System | Quantity | Engine | PySCF | Tol. |

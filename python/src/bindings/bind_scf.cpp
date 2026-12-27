@@ -53,9 +53,10 @@
 #ifdef ATV_HAS_HF
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
-#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_uccsd.h"
+#include "scf_headers.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -68,21 +69,6 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
-#include "atomiverse/cpu/scf/adc.h"
-#include "atomiverse/cpu/scf/basis_set.h"
-#include "atomiverse/cpu/scf/ecp_potential.h"
-#include "atomiverse/cpu/scf/g0w0.h"
-#include "atomiverse/cpu/scf/ghf.h"
-#include "atomiverse/cpu/scf/gradient_result.h"
-#include "atomiverse/cpu/scf/post_hf.h"
-#include "atomiverse/cpu/scf/response.h"
-#include "atomiverse/cpu/scf/rhf.h"
-#include "atomiverse/cpu/scf/rks.h"
-#include "atomiverse/cpu/scf/rohf.h"
-#include "atomiverse/cpu/scf/solvent.h"
-#include "atomiverse/cpu/scf/tdhf.h"
-#include "atomiverse/cpu/scf/uhf.h"
-#include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
 #include <omp.h>
@@ -511,7 +497,19 @@ void bind_scf(nb::module_& m) {
         },
         "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
 
-    using CPCM = ATV::cpu::scf::WithSolvent<RHF>;
+    struct CPCM {
+        ATV::cpu::scf::WithSolvent<RHF> solvent;
+        // Frame conversion can fail before the native solve starts.
+        bool completed = false;
+
+        bool converged() const { return completed && solvent.mf.has_result(); }
+
+        const ATV::cpu::scf::WithSolvent<RHF>& result() const {
+            if (!converged())
+                throw std::runtime_error("CPCM requires a converged run");
+            return solvent;
+        }
+    };
     nb::class_<CPCM>(
         m, "CPCM",
         "Closed-shell molecular RHF in a C-PCM dielectric (x=0). "
@@ -530,9 +528,9 @@ void bind_scf(nb::module_& m) {
                     throw std::invalid_argument(
                         "radii_scale must be finite and positive");
                 new (self)
-                    CPCM(RHF{basis_from_name(basis), charge, tol, max_iter},
-                         ATV::cpu::scf::SolventModel::CPCM, eps);
-                self->radii_scale = radii_scale;
+                    CPCM{{RHF{basis_from_name(basis), charge, tol, max_iter},
+                          ATV::cpu::scf::SolventModel::CPCM, eps}};
+                self->solvent.radii_scale = radii_scale;
             },
             nb::arg("basis"), nb::arg("eps") = 78.4,
             nb::arg("radii_scale") = 1.2, nb::arg("charge") = 0,
@@ -540,27 +538,37 @@ void bind_scf(nb::module_& m) {
         .def(
             "run",
             [](CPCM& self, nb::object frame) {
+                self.completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
                 {
                     nb::gil_scoped_release release;
-                    self.run(work);
+                    self.solvent.run(work);
                 }
                 ATV::cpu::to_molpy(work, *fref);
+                self.completed = true;
             },
             nb::arg("frame"),
             "Solve self-consistently and write total energy in Frame units.")
-        .def("e_solvent", &CPCM::e_solvent,
-             "Electrostatic solvation free energy (Hartree).")
         .def(
-            "energy", [](const CPCM& self) { return self.mf.energy(); },
-            "Total energy including solvent (Hartree).")
+            "e_solvent",
+            [](const CPCM& self) { return self.result().e_solvent(); },
+            "Electrostatic solvation free energy (Hartree). Raises "
+            "RuntimeError without a converged run.")
         .def(
-            "converged", [](const CPCM& self) { return self.mf.converged(); },
-            "Whether the last SCF converged.")
+            "energy",
+            [](const CPCM& self) { return self.result().mf.energy(); },
+            "Total energy including solvent (Hartree). Raises RuntimeError "
+            "without a converged run.")
+        .def("converged", &CPCM::converged,
+             "Whether the latest run completed and converged.")
         .def(
-            "iterations", [](const CPCM& self) { return self.mf.iterations(); },
-            "Last SCF iteration count.");
+            "iterations",
+            [](const CPCM& self) {
+                return self.completed ? self.solvent.mf.iterations() : 0;
+            },
+            "Latest iteration count, or zero before a run or after an "
+            "exception.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
@@ -857,6 +865,14 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     bind_single_point(uhf);
+    using ATV::cpu::scf::CCSDResult;
+    using Uccsd = ATV::cpu::scf::CCSD<UHF>;
+    nb::class_<CCSDResult>(m, "CCSDResult", "CCSD energies in Hartree.")
+        .def_ro("e_corr", &CCSDResult::e_corr)
+        .def_ro("e_tot", &CCSDResult::e_tot)
+        .def_ro("iterations", &CCSDResult::iterations)
+        .def_ro("converged", &CCSDResult::converged);
+    bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(

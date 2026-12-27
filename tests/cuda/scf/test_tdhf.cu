@@ -7,3 +7,11 @@ TEST(TDA, RunRejectsMissingStandaloneReference) {
     EXPECT_THROW(TDA<UHF>{mf}.run(1), std::runtime_error);
 }
 } // namespace ATV::cuda::scf
+
+#ifndef ATV_GPU_HIP
+TEST(TDHF, RunRequiresConvergedReference) {
+    using namespace ATV::cuda::scf;
+    RHF mf;
+    EXPECT_THROW(TDHF<RHF>{mf}.run(1), std::runtime_error);
+}
+#endif
