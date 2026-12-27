@@ -3,11 +3,11 @@
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 
+#include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <exception>
-#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -446,7 +446,9 @@ OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis,
     for (const auto& bf : basis)
         for (const auto& p : bf) {
             auto& r = radii[{p.center[0], p.center[1], p.center[2], p.alpha}];
-            r = std::max(r, basis_function_radius({p}, std::sqrt(eps_default)));
+            r = std::max(r, gaussian_tail_radius(p.coeff, p.alpha,
+                                                 p.l[0] + p.l[1] + p.l[2],
+                                                 std::sqrt(eps_default)));
         }
 }
 double OrbitalSupport::radius(const GridPrimitive& p) const {

@@ -187,6 +187,8 @@ struct PrimRef {
 ///        / integrate iterates tasks; monoms stay the expansion of one
 ///        geometry batch (shell-prim pair × angular products × image).
 struct CollintTask {
+    double radius =
+        -1;       ///< Fixed shell window [Bohr], negative for adaptive windows.
     int beg = 0;  ///< inclusive start index into `by_level[l]`.
     int end = 0;  ///< exclusive end index into `by_level[l]`.
     int lpx = 0;  ///< max monom (la_x + lb_x) in the task.

@@ -434,6 +434,7 @@ ProductSet build_products(const MultiGrid& mg,
                           const double L[3], double rel_cutoff, double eps,
                           bool periodic, bool screen_orbitals) {
     const double orbital_eps = std::sqrt(eps);
+    const double density_eps = eps;
     eps *= kProductMassMargin; // whole-product drops discard integrated mass
     const int nb = static_cast<int>(basis.size());
     const int nlev = static_cast<int>(mg.levels.size());
@@ -539,8 +540,10 @@ ProductSet build_products(const MultiGrid& mg,
                     ps.contribs[static_cast<std::size_t>(pr.cbeg + k)].coeff));
         pr.maxc = mc;
         const int Lsum = pr.l[0] + pr.l[1] + pr.l[2];
-        prad[static_cast<std::size_t>(pi)] = product_radius(
-            mc, pr.alpha, Lsum, screen_orbitals ? orbital_eps : eps);
+        prad[static_cast<std::size_t>(pi)] =
+            screen_orbitals ? internal::gaussian_tail_radius(mc, pr.alpha, Lsum,
+                                                             orbital_eps)
+                            : product_radius(mc, pr.alpha, Lsum, eps);
     }
 
     // ---- 1b. Group monoms that share collint geometry (α, center) -----------
@@ -668,7 +671,7 @@ ProductSet build_products(const MultiGrid& mg,
                         const double K = std::exp(-pa * pb / p * dpq2);
                         // Whole-geometry screen: if the strongest monom pair
                         // dies, every monom of this (ga,gb,T) dies.
-                        if (mc_pair * K < eps)
+                        if (!screen_orbitals && mc_pair * K < eps)
                             continue;
                         GeomBatch batch;
                         batch.p = p;
@@ -689,7 +692,7 @@ ProductSet build_products(const MultiGrid& mg,
                             for (int ub : mon_b) {
                                 const double mcb =
                                     ps.prims[static_cast<std::size_t>(ub)].maxc;
-                                if (mca * mcb * K < eps)
+                                if (!screen_orbitals && mca * mcb * K < eps)
                                     continue;
                                 batch.monoms.emplace_back(ua, ub);
                             }
@@ -757,6 +760,7 @@ ProductSet build_products(const MultiGrid& mg,
             // One CollintTask per geometry batch: contiguous monoms share
             // pol / monom table (CP2K shell-prim task grain).
             CollintTask task;
+            int la = 0, lb = 0;
             task.beg = static_cast<int>(w);
             // Monoms already sorted by (ua, ub) because mon_a/mon_b were sorted
             // and the nested loop is lexicographic — matches the old
@@ -779,6 +783,8 @@ ProductSet build_products(const MultiGrid& mg,
                     prod.lb[d] = B.l[d];
                     prod.t[d] = b.t[d];
                 }
+                la = std::max(la, A.l[0] + A.l[1] + A.l[2]);
+                lb = std::max(lb, B.l[0] + B.l[1] + B.l[2]);
                 task.lpx = std::max(task.lpx, A.l[0] + B.l[0]);
                 task.lpy = std::max(task.lpy, A.l[1] + B.l[1]);
                 task.lpz = std::max(task.lpz, A.l[2] + B.l[2]);
@@ -789,6 +795,9 @@ ProductSet build_products(const MultiGrid& mg,
                     std::max(task.geom_mag, A.maxc * B.maxc * std::abs(b.k));
             }
             task.end = static_cast<int>(w);
+            if (screen_orbitals)
+                task.radius = internal::shell_product_radius(dst[task.beg], la,
+                                                             lb, density_eps);
             if (task.end > task.beg)
                 tasks.push_back(task);
         }
@@ -1139,6 +1148,12 @@ inline void collocate_task_live(const UniformGrid& grid,
     const int n = task.end - task.beg;
     if (n <= 0)
         return;
+    if (task.radius >= 0) {
+        internal::collint_collocate_group(
+            grid, prods.data() + task.beg, wts.data() + task.beg, n,
+            task.geom_mag, eps_win, loc, task.radius);
+        return;
+    }
     if (static_cast<int>(keep_i.size()) < n) {
         keep_i.resize(static_cast<std::size_t>(n));
         keep_w.resize(static_cast<std::size_t>(n));
@@ -1323,12 +1338,12 @@ std::vector<double> integrate_products(
             const double mag = integrate_window_mag(
                 grid, V_level, prods[static_cast<std::size_t>(task.beg)],
                 task.geom_mag);
-            if (mag < eps_drop)
+            if (task.radius < 0 && mag < eps_drop)
                 continue;
             gacc.resize(static_cast<std::size_t>(n));
             internal::collint_integrate_group(grid, prods.data() + task.beg, n,
                                               mag, eps_win, V_level.data(),
-                                              gacc.data());
+                                              gacc.data(), task.radius);
             for (int gi = 0; gi < n; ++gi) {
                 const double ig = gacc[static_cast<std::size_t>(gi)];
                 if (std::abs(ig) < eps_drop)
@@ -1477,12 +1492,12 @@ std::vector<std::vector<double>> integrate_products_cells(
             const double mag = integrate_window_mag(
                 grid, V_level, prods[static_cast<std::size_t>(task.beg)],
                 task.geom_mag);
-            if (mag < eps_drop)
+            if (task.radius < 0 && mag < eps_drop)
                 continue;
             gacc.resize(static_cast<std::size_t>(n));
             internal::collint_integrate_group(grid, prods.data() + task.beg, n,
                                               mag, eps_win, V_level.data(),
-                                              gacc.data());
+                                              gacc.data(), task.radius);
             for (int gi = 0; gi < n; ++gi) {
                 const GridProduct& prod =
                     prods[static_cast<std::size_t>(task.beg + gi)];
@@ -1694,7 +1709,8 @@ static std::vector<std::array<double, 3>> product_center_gradient(
                 // One shared polynomial table/grid traversal for all axes.
                 collint_integrate_group(grid, derivatives.data(), 6 * n,
                                         magnitude, eps * kProductWindowEps,
-                                        V.data(), integrals.data());
+                                        V.data(), integrals.data(),
+                                        task.radius);
                 for (int axis = 0; axis < 3; ++axis) {
                     for (int j = 0; j < n; ++j) {
                         const auto& prod = prods[task.beg + j];

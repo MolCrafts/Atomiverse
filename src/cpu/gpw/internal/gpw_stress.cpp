@@ -208,9 +208,6 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
     if (cfg.nonperiodic)
         throw std::invalid_argument(
             "gpw_stress analytic k: nonperiodic not supported");
-    if (!cfg.local_pp_on_grid)
-        throw std::invalid_argument(
-            "gpw_stress analytic k: requires local_pp_on_grid");
     // Spin XC path matches multi-k UKS SCF / forces and Γ-UKS stress
     // (PADE LSD + pure GGA spin: PBE / PBEsol / RevPBE / RPBE / BLYP / OptB88).
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
