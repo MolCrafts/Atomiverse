@@ -1122,6 +1122,13 @@ orthonormal commutator norm with √2 times PySCF’s occupied–virtual
 gradient norm. CUDA additionally requires the AO density change below
 1e-12 and rechecks convergence with an unextrapolated Fock matrix.
 
+When both Jacobi matrices exceed shared memory together, a resident CUDA
+grid divides the O(n²) matrix and eigenvector updates in each round.
+Blocks compute the same pivot angles from the old diagonal, then apply
+A′ = Jᵀ A J and C′ = C J to disjoint tiles between grid barriers.
+The eigenvalue array holds one norm partial per block until sorting.
+The sweep criterion and rotation order are unchanged.
+
 For symmetric exchange densities the dense CPU cache contracts each
 eightfold-packed ERI once. For each distinct orientation within pairs
 (ab) and (cd), accumulate T(ac) += (ab|cd) P(bd), with half weight

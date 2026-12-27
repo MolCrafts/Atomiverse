@@ -74,7 +74,8 @@ class EigenSolver {
     std::size_t device_work_bytes_ = 0; ///< Reserved device workspace [bytes].
     std::size_t shared_matrix_bytes_ = 0; ///< Jacobi dynamic shared bytes/CTA.
     int library_work_elements_ = 0; ///< Small-matrix library scratch length.
-    int n_ = 0;                     ///< Matrix order reserved in build.
+    int jacobi_blocks_ = 0; ///< Resident blocks for global Jacobi sweeps.
+    int n_ = 0;             ///< Matrix order reserved in build.
     int* d_info_ = nullptr; ///< Device alias of the mapped control status.
     int* h_info_ = nullptr; ///< Host-mapped integer eigensolver status.
 };
