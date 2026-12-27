@@ -1,9 +1,10 @@
-/// Public CUDA MD recovery comparison. Link with gtest_main.
-#include <gtest/gtest.h>
-
+/// Replay a deliberately small CUDA reserve against LAMMPS by tag.
+#include "atomiverse/core/log.h"
 #include <cmath>
+#include <iomanip>
+#include <iostream>
 #include <mutex>
-#include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -21,60 +22,11 @@
 
 namespace {
 
-/// @brief The real `cuda::md::VelocityVerlet`, the integrator
-///        `cuda::md::MD::validate_components()` accepts.
-class StubIntegrator : public ATV::cuda::md::VelocityVerlet {
-  public:
-    StubIntegrator() : ATV::cuda::md::VelocityVerlet(/*dt [fs]=*/1.0) {}
-};
-
-class StubForceEvaluator : public ATV::cuda::Potential {
-  public:
-    std::string name() const override { return "stub_force"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
-};
-
-// Argon-like LJ liquid in `units metal` started from a simple cubic lattice
-// at 240 K: the lattice melts, Hilbert clusters loosen and the cluster-pair
-// count of later rebuilds outgrows the count of the first one.
-constexpr double kEps = 0.0104, kSigma = 3.4, kCutoff = 8.5; // eV, Å, Å
-constexpr double kDt = 0.002;                                // ps
-constexpr double kMass = 39.948;                             // g/mol
-
-ATV::cpu::Frame melting_lattice(int side) {
-    using namespace ATV;
-    const units::UnitSystem metal = units::from_style("metal");
-    const int n = side * side * side;
-    const double box = std::cbrt(double(n) / 0.0177);
-    const double spacing = box / side;
-    cpu::Frame frame(n);
-    std::mt19937_64 rng(20261224);
-    std::normal_distribution<double> normal(0.0, 1.0);
-    const double sigma_v = std::sqrt(metal.boltzmann_constant() * 240.0
-                                     / (metal.kinetic_energy.scale() * kMass));
-    int i = 0;
-    for (int ix = 0; ix < side; ++ix)
-        for (int iy = 0; iy < side; ++iy)
-            for (int iz = 0; iz < side; ++iz, ++i) {
-                frame.span(kAtom_x)[i] = (ix + 0.5) * spacing;
-                frame.span(kAtom_y)[i] = (iy + 0.5) * spacing;
-                frame.span(kAtom_z)[i] = (iz + 0.5) * spacing;
-                frame.span(kAtom_mass)[i] = kMass;
-                frame.span(kAtom_type)[i] = 0;
-                frame.span(kAtom_tag)[i] = i + 1;
-                frame.span(kAtom_vx)[i] = normal(rng) * sigma_v;
-                frame.span(kAtom_vy)[i] = normal(rng) * sigma_v;
-                frame.span(kAtom_vz)[i] = normal(rng) * sigma_v;
-            }
-    frame.box = cpu::Box::cubic(box);
-    return frame;
-}
-
 /// Records the labels of the frames it consumes.
 class StepProbe : public ATV::cuda::AsyncObserver {
   public:
     std::string name() const override { return "step_probe"; }
-    int frequency() const override { return 10; }
+    int frequency() const override { return 1; }
     ATV::CaptureColumns capture_columns() const override {
         ATV::CaptureColumns c;
         c.positions = true;
@@ -90,52 +42,54 @@ class StepProbe : public ATV::cuda::AsyncObserver {
     }
 };
 
-/// Positions after @p steps steps of the melting lattice with a neighbor
-/// list of @p reserve cluster-pair entries (0: the default estimate).
-std::vector<double> melt(int steps, int reserve, int* final_entries,
-                         StepProbe* probe) {
-    using namespace ATV;
-    auto frame = melting_lattice(12);
-    cuda::NeighborList neighbor{kCutoff, -1.0, reserve};
-    cuda::md::MD sim;
-    sim.set_units("metal");
-    sim.set_neighbor_ref(neighbor);
-    sim.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_integrator(cuda::md::VelocityVerlet{kDt});
-    if (probe)
-        sim.on(md::Phase::end_of_step).add_ref(*probe, +20);
-    sim.build();
-    sim.run(frame, steps);
-    if (final_entries)
-        *final_entries = neighbor.candidate_tiles();
-    std::vector<double> x;
-    for (int i = 0; i < frame.nlocal(); ++i)
-        for (const auto field : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx})
-            x.push_back(frame.span(field)[i]);
-    return x;
-}
-
 } // namespace
 
-/// An outgrown CSR reserve is regrown at the fault boundary and the faulting
-/// step finished from the frozen state: the run is bitwise the run that
-/// never overflowed, and no frame captured while frozen is delivered.
-TEST(MD, RunRegrowsAnOutgrownNeighborReserveExactly) {
-    int initial = 0;
-    melt(0, 0, &initial, nullptr); // the first rebuild's exact entry count
-    ASSERT_GT(initial, 0);
-    constexpr int kSteps = 400;
-    int grown = 0;
-    StepProbe probe;
-    const auto recovered = melt(kSteps, initial, &grown, &probe);
-    ASSERT_GT(grown, initial)
-        << "the melting lattice must outgrow its first rebuild's reserve";
-    const auto ample = melt(kSteps, 0, nullptr, nullptr);
-    ASSERT_EQ(recovered.size(), ample.size());
-    for (std::size_t k = 0; k < ample.size(); ++k)
-        ASSERT_EQ(recovered[k], ample[k]) << "component " << k;
-    std::vector<ATV::BigInt> want;
-    for (int s = 0; s <= kSteps; s += 10)
-        want.push_back(s);
-    EXPECT_EQ(probe.steps, want);
+int main() {
+    using namespace ATV;
+    log_init({.console = false});
+    report_logger().set_level(spdlog::level::off);
+    std::cout << std::setprecision(17);
+    int steps, reserve;
+    while (std::cin >> steps >> reserve) {
+        cpu::Frame f(64);
+        for (int i = 0; i < 64; ++i) {
+            f.span(kAtom_type)[i] = 0;
+            f.span(kAtom_mass)[i] = 1;
+            f.span(kAtom_tag)[i] = i + 1;
+            for (auto key :
+                 {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+                if (!(std::cin >> f.span(key)[i]))
+                    throw std::invalid_argument("Missing atom");
+        }
+        f.box = cpu::Box::cubic(24);
+        StepProbe probe;
+        cuda::NeighborList neighbor{2.5, 0.3, reserve};
+        cuda::md::MD sim;
+        sim.set_units("lj");
+        sim.set_neighbor_ref(neighbor);
+        sim.set_evaluator(cuda::PairLJCut{1, 1, 2.5});
+        sim.set_integrator(cuda::md::VelocityVerlet{0.01});
+        sim.set_thermo(1, {"pe", "press"});
+        sim.on(md::Phase::end_of_step).add_ref(probe, 20);
+        sim.build();
+        sim.run(f, 0);
+        if (sim.run(f, steps) != steps)
+            throw std::runtime_error("Wrong iteration count");
+        std::vector<BigInt> labels;
+        for (int i = 0; i <= steps; ++i)
+            labels.push_back(i);
+        if (probe.steps != labels)
+            throw std::runtime_error("Missing or repeated capture");
+        std::cout << neighbor.pairs().cluster_pair_capacity << ' '
+                  << f.meta.get(kEnergy);
+        for (int k = 0; k < 6; ++k)
+            std::cout << ' ' << f.meta.get(kStress)[k];
+        for (int i = 0; i < 64; ++i) {
+            std::cout << ' ' << f.span(kAtom_tag)[i];
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
+                             kAtom_vz, kAtom_fx, kAtom_fy, kAtom_fz})
+                std::cout << ' ' << f.span(key)[i];
+        }
+        std::cout << std::endl;
+    }
 }
