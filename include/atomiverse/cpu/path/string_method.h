@@ -71,7 +71,9 @@ class StringMethod {
     bool converged() const { return ready_ && converged_; }
 
   private:
+    /// @cond
     friend class ATV::cuda::path::StringMethod;
+    /// @endcond
     void validate_endpoints_(const cpu::Frame&, const cpu::Frame&);
     void validate_() const;
     void evaluate_();
