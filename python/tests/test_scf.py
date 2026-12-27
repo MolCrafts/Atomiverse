@@ -254,6 +254,45 @@ class TestRHF:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestMulliken:
+    def test_ground_state_arrays(self):
+        oh = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+        for mf, frame, spin in (
+            (RHF("STO-3G"), _h2o_pyscf_frame(), 0),
+            (UHF("STO-3G", 5, 4), oh, 1),
+        ):
+            mf.run(frame)
+            q, m = mf.mulliken()
+            assert not np.shares_memory(q, m)
+            for values, again, total in zip((q, m), mf.mulliken(), (0, spin), strict=True):
+                assert values.shape == (3 if spin == 0 else 2,)
+                assert values.dtype == np.float64
+                assert abs(values.sum() - total) < 1e-8
+                np.testing.assert_array_equal(values, again)
+                assert not np.shares_memory(values, again)
+            if not spin:
+                assert (m == 0).all()
+
+    def test_latest_solve_required(self):
+        mf = RHF("STO-3G")
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+        mf.forces(_h2o_pyscf_frame())
+        assert mf.mulliken()[0].shape == (3,)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            mf.run(object())
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+
+    def test_nonconvergence(self):
+        mf = UHF("STO-3G", 9, 7, max_iter=1)
+        mf.run(_o2_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestLowdin:
     # PySCF 2.15.1 ordinary Löwdin pins in regressions/scf/properties/REFERENCE.md.
     @pytest.mark.parametrize(
