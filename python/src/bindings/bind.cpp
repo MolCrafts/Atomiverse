@@ -68,6 +68,10 @@
 
 namespace nb = nanobind;
 
+#ifdef ATV_HAS_PATH
+void bind_bias(nb::module_& m);
+#endif
+
 #ifdef ATV_HAS_POTENTIALS
 void bind_potentials(nb::module_& m);
 #endif
@@ -212,6 +216,9 @@ NB_MODULE(_atomiverse, m) {
     else
         m.attr("__git_dirty__") = nb::bool_(ATV_SOURCE_DIRTY == 1);
     nb::class_<ATV::cpu::Component>(m, "_Component");
+#ifdef ATV_HAS_PATH
+    bind_bias(m);
+#endif
     nb::class_<ATV::cpu::DriverNode>(m, "_DriverNode");
     m.def("_single_point_component",
           [](nb::object frame_obj, ATV::cpu::Component& evaluator) {

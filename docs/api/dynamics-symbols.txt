@@ -1,5 +1,9 @@
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::bias::AngleCV
+::: ATV::cpu::bias::DihedralCV
+::: ATV::cpu::bias::DistanceCV
+::: ATV::cpu::bias::HarmonicBias
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::CapacitanceChargeFluctuation
