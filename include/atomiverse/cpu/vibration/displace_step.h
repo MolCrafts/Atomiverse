@@ -14,7 +14,7 @@
 /// cached equilibrium geometry `R0`.
 ///
 /// Displacement is applied directly in the frame's Angstrom coordinates
-/// with `h = kHessianStepAngstrom` (1.0e-3 Angstrom).
+/// with the workspace displacement h (default 0.001 Angstrom).
 #pragma once
 
 #include <string>
@@ -77,7 +77,7 @@ class DisplaceStep : public cpu::Component {
         const double sign = (s % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;
         const int axis = coord % 3;
-        const double shift = sign * kHessianStepAngstrom;
+        const double shift = sign * ws_->displacement;
 
         if (axis == 0)
             sp_x[atom] += shift;

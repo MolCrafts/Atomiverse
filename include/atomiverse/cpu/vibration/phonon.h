@@ -14,6 +14,7 @@
 /// @endcode
 #pragma once
 
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 
@@ -66,11 +67,18 @@ class Phonon : public Driver<ATV::vib::Phase> {
     /// @param na_ Repeats along a [dimensionless].
     /// @param nb_ Repeats along b [dimensionless].
     /// @param nc_ Repeats along c [dimensionless].
-    Phonon(int na_, int nb_, int nc_) : na(na_), nb(nb_), nc(nc_) {
+    /// @param displacement Positive finite Cartesian step [Å].
+    Phonon(int na_, int nb_, int nc_,
+           double displacement = kHessianStepAngstrom)
+        : na(na_), nb(nb_), nc(nc_) {
         this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
             throw std::invalid_argument(
                 "Phonon: supercell factors na,nb,nc must be ≥ 1");
+        if (!std::isfinite(displacement) || displacement <= 0)
+            throw std::invalid_argument(
+                "Phonon: displacement must be positive and finite in Angstrom");
+        workspace_->displacement = displacement;
         // Structural FD chain (no molecular TR diagonalizer / thermochem).
         this->bind_defaults(ReferenceGeometry{workspace_.get()});
         this->bind_defaults(DisplaceStep{workspace_.get()});

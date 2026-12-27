@@ -74,7 +74,7 @@ class HessianAccumulator : public cpu::Component {
         } else {
             // -h evaluation: write Hessian row for coordinate c = s/2.
             const int coord = s / 2;
-            const double inv_2h = 1.0 / (2.0 * kHessianStepAngstrom);
+            const double inv_2h = 1.0 / (2.0 * ws_->displacement);
             for (int j = 0; j < n; ++j) {
                 const double fmx = sp_fx[j];
                 const double fmy = sp_fy[j];

@@ -18,11 +18,9 @@ namespace ATV {
 namespace cpu {
 namespace vib {
 
-/// @brief Finite-difference step size in Angstrom.
+/// @brief Default finite-difference step size in Angstrom.
 ///
-/// Applied directly in the frame's Angstrom coordinates. The equivalent
-/// in Bohr is `1.889726e-3` (non-binding note); the binding value is
-/// `1.0e-3 Angstrom`. Central differencing has `O(h^2)` truncation
+/// Central differencing has `O(h^2)` truncation
 /// error with leading coefficient `g'''/6`.
 inline constexpr double kHessianStepAngstrom = 1.0e-3;
 
@@ -31,6 +29,9 @@ inline constexpr double kHessianStepAngstrom = 1.0e-3;
 /// Sized once by the driver in `build()` from `N = frame.nlocal()`.
 /// Lifetime: owned by `cpu::vib::Hessian`; components hold raw pointers.
 struct HessianWorkspace {
+    /// @brief One-sided Cartesian displacement in Angstrom.
+    double displacement = kHessianStepAngstrom;
+
     /// @brief Number of atoms `N`.
     int n_atoms = 0;
 
