@@ -346,6 +346,168 @@ No oracle executable is required by the regression.
 | Atomic charge | 1e-7 e | Tight SCF and high-precision AUX population output |
 | Every Cartesian force | 1e-5 eV/Å | Independent oracle gradient qualification |
 
+The shared [Python regression](../python_nddo_checks.py) also checks the
+first converged iteration for these six cases and the six [MNDO and PM3
+pins](../../../tools/tb_oracle/inputs/mopac/mndo-pm3-23.2.5/pins.json).
+Run each of `am1/python_nddo.py`, `mndo/python_nddo.py` and `pm3/python_nddo.py`
+with `--device cpu` or `--device both` from `regressions/semiempirical`.
+
+For each method and geometry, a cold solve with a 1000-step cap gives
+the first count k where both max|ΔP| ≤ 1e-10 and |ΔE| ≤ 1e-12 eV.
+The initial energy change is infinite. Fresh solves at k−1 must exhaust
+the budget without accepting a density, while k and k+1 must return at k
+and satisfy the same physical pins. A one-step retry after success must
+also fail and retain the accepted density. Each backend supplies its own k
+because SCF acceleration changes the trajectory. OpenMOPAC supplies the
+physical observables only.
+
+Link [nddo_first_stop.cpp](../nddo_first_stop.cpp) against the same
+`atomiverse` target as the regression under test (compile as CUDA for a
+CUDA build). Run the executable without arguments. Its Check observer
+records the density residual and recomputes the absolute energy change
+from consecutive energies, including infinity on the first step. It checks
+that the first qualifying record, trace length and reported count agree.
+CUDA delivers passive Check records asynchronously after the solve. A first-check
+device guard must suppress further physical iterations and publication in standalone
+and nested calls. The device admits the response and pair forces only for
+a converged verdict. Nested results become visible at parent retrieval.
+
+The CUDA client also mounts each method in Evaluate. With loose physical
+thresholds the second iteration qualifies. A stop guard must reject the
+first iteration without committing a density, and a fifth-iteration
+requirement must delay success to iteration five. Both host-only variants
+must be rejected at setup before committing a density.
+The device policy receives its index by value,
+so this case submits one graph iteration at a time, with at most two
+submissions outstanding. Ordered votes disable the graph entry and any
+further votes after the first terminal decision. Without extra criteria
+the graph loops internally until the SCF criterion or budget stops it.
+
+The CUDA graph solves the lower triangle of F in FP64 with
+`cusolverDnXsyevBatched`, forms P′ = 2 Cocc Coccᵀ, reduces
+max|P′−P| over all entries and copies P′ back to the fixed input address.
+It then builds F(P′) and evaluates E = ½ Tr[P′(H + F(P′))] + Enuc.
+This is the same restricted occupied-space projector and energy as the CPU
+method. For n orbitals the dense solve and product cost O(n³) per iteration,
+with O(n²) matrix storage. A device decision rejects failed or nonfinite
+iterations before testing convergence and then exhaustion. Accepted and
+pending densities remain outside the captured buffers.
+
+CUDA 13.0 synchronizes inside the batched solve above order 512, which
+invalidates stream capture. For larger Fock matrices, a nested device loop
+uses block Jacobi diagonalization. Each round pairs disjoint block columns
+in a round-robin schedule. Hold one block fixed and number the other
+blocks modulo their odd count m. Round r visits the anti-diagonal
+i + j = r (mod m), pairing the fixed block with the unique center
+2i = r (mod m). Each pair therefore appears exactly once per sweep.
+Advancing the sum by one visits consecutive anti-diagonals, changing
+how rotations propagate between blocks without changing the stopping
+test or cost per sweep. cuSOLVER DsyevjBatched diagonalizes
+the 32 × 32 principal submatrices directly by Jacobi rotations, avoiding
+tridiagonal reduction and secular equation solves for each small pivot.
+Sorting sends the lower 16 levels to the lower numbered block. For the resulting block rotation Q, update A ← Qᵀ A Q and
+V ← V Q. Start with V = I on a new workspace or after a failed solve.
+Otherwise use the preceding polar-corrected eigenvectors as V. Form
+A = Vᵀ F V in the pairing scratch space with two O(n³) products. This
+orthogonal change of basis preserves the spectrum and starts closer to
+diagonal when F changes little. Each sweep still visits every pair.
+The graph rejects failed pivots and failure to reduce the maximum
+off-diagonal entry to 1e-15 eV in 32 sweeps. Sort the diagonal and gather
+the matching eigenvectors, discarding padding above the spectrum. One
+polar step V ← V (3I − Vᵀ V) / 2 removes first-order orthogonality error.
+This yields the same occupied-space projector with O(n³) work per sweep
+and O(n²) workspace.
+
+For a nearly diagonal A, use the occupied-space idea of
+`NDDODiagonalizer::pseudo_diagonalize_packed`. Require each off-diagonal
+row sum ≤ 1e-4 eV and each diagonal at least 0.5 eV on its assigned
+side of the frontier midpoint. The Gershgorin intervals then separate
+the occupied and virtual clusters. Start T_ai = A_ai / (A_ii − A_aa).
+For Y = A [I; T], twice add (Y_v − T Y_o)_ai / (A_ii − A_aa) to T_ai.
+Accept only if the recomputed maximum absolute residual is ≤ 1e-15 eV.
+The columns [I; T] then span the lower invariant subspace. Apply the
+rotation [I, −Tᵀ; T, I] followed by the same polar step (orthogonality
+error fourth order in T). The force response uses the diagonal estimates
+as preconditioners. These O(n³) products reuse the pairing buffers.
+On rejection the device runs full Jacobi on the untouched A and V.
+
+For the block Jacobi path, use six-vector Pulay extrapolation as in
+`NDDOSolver::extrapolate_fock_`. Form the residual R = FP − (FP)ᵀ for
+each physical projector and minimize ‖Σ cᵢ Rᵢ‖² subject to Σ cᵢ = 1.
+Only the next diagonalization uses Σ cᵢ Fᵢ. The energy and stopping
+criteria still use the physical density and F(P). Eliminating the newest
+weight c₀ gives a system of at most five equations with Gram matrix
+of Rᵢ − R₀ and right side ⟨R₀ − Rᵢ, R₀⟩. A device Cholesky solve
+selects the newest matrix alone for dependent differences. History
+starts afresh on each call and costs 12 n² doubles. Forming FP costs
+O(n³), and the fixed-depth history update and Gram products cost O(n²).
+
+For incomplete pivots the padding diagonal is 2 ‖F‖∞ + 1 eV, above
+every eigenvalue by the row sum bound. A fixed 1e10 eV padding lost
+7.37e-7 eV in the lowest eigenvalue of the 513-row second-difference
+matrix. Replay the graph on that matrix and on order 768 with diagonal
+2 and adjacent entries −1. For j = 1,…,n compare the sorted spectrum to
+2 − 2 cos(jπ/(n+1)) within 1e-11, each unit vector residual divided by
+4 below 1e-11 and max|VᵀV − I| below 1e-12. A nonfinite diagonal must
+set the device error on replay. Replay with zero coupling also checks a
+fully degenerate spectrum without assuming a unique eigenbasis.
+
+From the repository root, run
+`python -m regressions.semiempirical.nddo_large` with a CUDA-enabled Python
+build. It uses `make_frame(128)` and `CONTROLS` from the NDDO forces benchmark
+and calls each method’s `run(frame)` and `forces(frame)` on fresh instances.
+The 384 atoms give 768 orbitals. Check convergence and the reported iteration count
+for all eight calls. Compare each energy and all 1152 force components per
+method against the CPU call at 1e-9 relative with no absolute allowance.
+
+Before Pulay extrapolation, for the 384-atom force replay the CPU iteration counts in method order
+AM1/RM1/MNDO/PM3 were 19/18/17/17. CUDA took 32/34/29/35.
+Maximum componentwise relative errors were 1.11e-10, 5.66e-10,
+3.26e-10 and 1.29e-10 respectively (rounded up). These are observations,
+not iteration targets. Parallel reductions can change the first qualifying
+energy difference between runs.
+
+On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
+37/28/28 (AM1), 38/27/31 (RM1), 36/26/27 (MNDO) and 41/25/29 (PM3).
+The Python comparison uses the absolute CPU twin limits from
+`nddo_mopac_cuda.cuh` of 1e-8 eV for energy, 1e-6 kcal/mol for heat of
+formation, 1e-8 e for each charge and 1e-7 eV/Å per force component.
+The first-stop replay requires 1e-9 relative agreement with CPU on energy
+and every force component, including exact zeros, at density threshold
+1e-10 and energy threshold 1e-12 eV. A separate cold replay repeats all
+checks with density threshold 1e-14. Before the force correction, water
+and ammonia missed the first force gate for all four methods. The largest
+relative error was about 8.04e-7 for PM3 ammonia.
+
+Energy is stationary at the solution, but the gradient has a linear
+dependence on orbital error. For the force contraction only, cancel the
+occupied-virtual residual with the first-order rotation
+κ_ai = −(Cᵥᵀ F(P) Cₒ)_ai / (ε_a − ε_i). CPU uses the existing
+`NDDODiagonalizer::pseudo_diagonalize_packed` and reorthonormalizes after
+each update. CUDA holds the last eigensystem fixed and iterates
+P ← 2 D Dᵀ with D = Cₒ + Cᵥ κ in a separate conditional graph. The
+omitted normalization is second order in κ. Each rotation costs O(n³)
+work and O(n²) storage. Neither path changes the SCF verdict or history.
+Use the correction only for gaps ≥ 0.5 eV and a nonincreasing maximum
+density update, initially ≤ 1e-5, reaching ≤ 1e-14 within 24 rotations.
+Otherwise retain the SCF projector. The pair derivatives are unchanged.
+
+The response Fock build combines nuclear attraction with two-center
+Coulomb repulsion before accumulating distant pairs. For the s/p model
+the attraction from atom B is −Z_B (ij|ss_B), so contract J[P − Z] with
+Z on each atomic s diagonal. Keep exchange at P/2 and the on-site
+Coulomb term at P. CPU restores the on-site J[Z] once in its core matrix.
+CUDA contracts the two-center terms into zeroed atomic blocks before
+adding the on-site terms. This avoids cancellation between large sums
+without changing the SCF Fock matrix or the asymptotic cost.
+
+The force kernel queues its result without waiting. Publication checks the
+device error before writing any charge, energy or force. Mounted solvers add their iteration counts to the active profiling
+site on the device. The parent retrieves the final status and last solve’s
+iteration count at its retrieval boundary.
+
+These isolated molecular methods do not provide system stress.
+
 MOPAC's printed gradient is a fixed-density pair finite difference, not an
 analytic derivative. Its error was qualified using 324 independently
 re-converged MOPAC single points and two Richardson refinements: maximum
@@ -626,3 +788,103 @@ set PLTEST to 0.001 independently of SCFCRT. The energy test uses heat
 changes in kcal/mol with a rounding floor. These controls differ from
 Atomiverse's spin and total density tests and eV energy threshold, so
 the two timings cannot establish equal-threshold performance.
+
+## Python AM1 NVE against OpenMOPAC 23.2.5
+
+Use OpenMOPAC for the native AM1 Hamiltonian. The comparison uses the
+same distorted water, keywords and energy convention as the initial pin.
+At each sampled geometry, compare U(t)−U(0) within 1e-6 eV and each force
+component within 1e-5 eV/Å. The AUX extractor divides the printed total
+energy and negated Cartesian gradients by 23.060547830619029 kcal/mol per eV.
+Over 42 records the maximum errors were 3.711e-7 eV and 4.177e-7 eV/Å.
+The samples test the potential and forces along the path. OpenMOPAC does
+not advance the trajectory.
+
+Replay from the repository root with the native Python package installed.
+To regenerate the independent single points, set MOPAC to the OpenMOPAC
+23.2.5 executable and run the last command. The archive includes each
+input deck and its hash, the binary hash and the extracted AUX values.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/tb_oracle/inputs/mopac/live-23.2.5/am1-bomd.jsonl \
+    --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/tb_oracle/pin_am1_bomd.py --mopac "$MOPAC" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-mopac.jsonl"
+```
+
+### SQM compatibility check
+
+From the repository root with the native Python package installed, use
+one thread for the replay. The pin command requires the conda AmberTools
+installation so it can record the package build alongside the executable hash.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/sqm_oracle/pin_am1_bomd.py --sqm "$AMBERHOME/bin/sqm" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-sqm.jsonl"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/sqm_oracle/outputs/am1-bomd-sqm.jsonl
+```
+
+The first command checks the two fixed-duration trajectories above. The last
+command uses `AM1(sqm=True)` and `MD.run(frame, 0)` to recompute energies
+and forces at the native trajectory coordinates. It checks the same 42 sample times
+and positions (1e-10 Å coordinate tolerance), all nine force components
+(1e-5 eV/Å each) and the potential changes from the common origin (1e-6 eV).
+The pin generator reads only coordinates and times. It runs the original
+`tools/sqm_oracle/inputs/am1-water/sqm.in` once at zero and replaces only
+coordinates thereafter. Each JSON line preserves the complete deck, hashes,
+cycle count, total SCF energy and three printed gradient lines.
+
+The Python trajectory uses metal units, multiplying Å/fs by 1000 for the
+Frame and dividing fs by 1000 for Velocity Verlet. The independent kinetic
+check uses the unrounded physical factor
+`(1e-3 / 6.02214076e23) * 1e10 / 1.602176634e-19` for amu (Å/fs)² in eV.
+The archived 103.6427 is rounded. In the current code the default LJ
+conversion is unity, so a literal replay of that C++ scale would not describe
+these physical velocities. The initial OpenMOPAC 23.2.5 energy
+−348.56200724457074 eV and forces passed at 1e-6 eV and 1e-5 eV/Å.
+Maximum sampled drifts at 0.1 and 0.05 fs were 1.01556438e-5 and
+2.53708976e-6 eV respectively, with ratio 0.249821.
+
+AmberTools 26.0 (SQM 19, build cuda_None_nompi_py312h6f73be3_101)
+printed the following at time zero.
+
+```text
+ Total SCF energy    =      -8038.16227920 kcal/mol  (     -348.56087243 eV)
+QMMM: Atm      1:     3.97153242963652   -1.90982990151728   -0.20535805392657
+```
+
+As in `tools/sqm_oracle/README.md`, multiply the printed gradient by
+−1/23.061. Oxygen Fx is −0.1722185694 eV/Å versus −0.1703189427 for
+OpenMOPAC. Comparing native Slater overlaps directly against SQM over the two trajectories the maximum force error was
+0.0025677221 eV/Å and the maximum error in U(t)−U(0) was 6.5307353e-5 eV.
+Subtracting the initial energy cannot reconcile these geometry-dependent
+differences. The native analytic Slater overlap and SQM STO-6G expansion
+also differ in how their derivatives enter the force. For algorithm context
+see AmberClassic 76b00b2e9d7dc41ab1ce7c7aa2fe52b3608ec002,
+`src/sqm/qm2_h1elec.F90`, `qm2_scf.F90` and
+`qm2_get_qm_forces.F90` (functions named after the files). This reference
+revision is independent of the installed binary.
+
+The SQM option uses 0.529177249 Å/Bohr and 27.21 eV/Hartree, including
+the monopole, dipole and quadrupole screening parameters. For each 1s,
+2s or 2p shell pair it contracts the 36 normalized Gaussian primitive
+pairs of Stewart's STO-6G expansion (JCP 52, 431, 1970). For exponents
+$a,b$ scaled by the respective squared Slater exponents, let
+$t=1/(a+b)$, $n=2t\sqrt{ab}$ and $R=B-A$ in Bohr. The s overlap is
+$n^{3/2}\exp(-abt|R|^2)$. The Gaussian product center gives factors
+$2\sqrt a\,btR_i$ for p on A and $-2\sqrt b\,atR_j$ for p on B.
+For two p functions the factor is $n(\delta_{ij}-2abtR_iR_j)$.
+The existing NDDO derivative type differentiates these same expressions.
+The shell work per atom pair is bounded, so the overlap stage is quadratic
+in atom count before distance screening.
+
+With matched conventions the maximum errors against the archived SQM 19
+samples are 8.68e-9 eV in potential changes and 4.72e-11 eV/Å in forces.
+The native replay continues to use the OpenMOPAC pins.

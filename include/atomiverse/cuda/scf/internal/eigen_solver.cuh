@@ -10,8 +10,7 @@
 ///
 /// Uses sorted FP64 cuSOLVER batched Jacobi through order 32, and an
 /// explicitly device-controlled cyclic Jacobi kernel for orders 33..215.
-/// Both evolving Jacobi matrices use shared memory when device capacity
-/// permits; larger matrices retain the same algorithm in device memory.
+/// A cooperative grid rotates disjoint tiles of both device matrices.
 /// Only mapped integer success/failure state is inspected by the host on
 /// these paths. Larger generic/synthetic matrices retain legacy syevd and
 /// its internal norm readback; molecular HF rejects those dimensions before
@@ -21,6 +20,7 @@
 /// @see internal::Hamiltonian for the helper that builds H
 #pragma once
 
+#include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include <cstddef>
 
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
@@ -38,7 +38,7 @@ namespace internal {
 /// Eigenvalues written to the SCF workspace `ws.eig`, eigenvectors to `ws.C`.
 class EigenSolver {
   public:
-    /// @brief Reserve library/global scratch or opt in to shared matrices.
+    /// @brief Reserve library/global scratch.
     /// @param ctx Build context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
@@ -53,7 +53,7 @@ class EigenSolver {
 
     /// Enqueue on the build stream. The caller owns two device status words.
     void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
-    static constexpr int jacobi_limit = 215;
+    static constexpr int jacobi_limit = linalg::EigenSolver::jacobi_limit;
 
     /// @brief Free cuSOLVER handle and workspace.
     /// @param ctx Destroy context (CUDA stream + device frame).
@@ -61,20 +61,16 @@ class EigenSolver {
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 
     /// @brief Global device workspace reserved in setup [bytes].
-    /// @return Library or Jacobi scratch, excluding SCF and shared matrices.
-    std::size_t device_workspace_bytes() const { return device_work_bytes_; }
+    /// @return Library or Jacobi scratch, excluding SCF matrices.
+    std::size_t device_workspace_bytes() const {
+        return solver_.device_workspace_bytes();
+    }
     /// @brief Host workspace requested by the selected library algorithm [bytes].
     /// @return Zero when the library requires no host workspace.
     std::size_t host_workspace_bytes() const { return 0; }
 
   private:
-    void* cusolver_handle_ = nullptr; ///< cuSOLVER handle.
-    void* jacobi_params_ = nullptr; ///< Parameters for the small cuSOLVER path.
-    void* d_work_ = nullptr; ///< Library scratch or custom Jacobi matrix.
-    std::size_t device_work_bytes_ = 0; ///< Reserved device workspace [bytes].
-    std::size_t shared_matrix_bytes_ = 0; ///< Jacobi dynamic shared bytes/CTA.
-    int library_work_elements_ = 0; ///< Small-matrix library scratch length.
-    int n_ = 0;                     ///< Matrix order reserved in build.
+    linalg::EigenSolver solver_;
     int* d_info_ = nullptr; ///< Device alias of the mapped control status.
     int* h_info_ = nullptr; ///< Host-mapped integer eigensolver status.
 };

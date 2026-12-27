@@ -4,6 +4,16 @@
 
 using namespace ATV::cpu::scf;
 
+TEST(ADC, Adc2RequiresReference) {
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(ADC{hf}.adc2(), std::runtime_error);
+}
+
+TEST(ADC, Adc2xRequiresReference) {
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(ADC{hf}.adc2x(), std::runtime_error);
+}
+
 TEST(ADC, CvsIpAdc2RejectsNonpositiveCoreCount) {
     RHF hf{BasisSet::STO3G};
     ADC adc{hf};
@@ -19,4 +29,9 @@ TEST(ADC, CvsIpAdc2RequiresReference) {
 TEST(ADC, IpAdc2RequiresReference) {
     RHF hf{BasisSet::STO3G};
     EXPECT_THROW(ADC{hf}.ip_adc2(), std::runtime_error);
+}
+
+TEST(ADC, EaAdc2RequiresReference) {
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(ADC{hf}.ea_adc2(), std::runtime_error);
 }

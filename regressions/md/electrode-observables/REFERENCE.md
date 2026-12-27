@@ -32,7 +32,7 @@ C_{\mathrm{diff}}
 
 with \(Q\) the total charge on one electrode [e], \(T\) [K], and
 \(k_{\mathrm{B}} = 8.617333262\times 10^{-5}\,\mathrm{eV\,K^{-1}}\)
-(CODATA 2018, `units::kB_ev_per_k`) so that \(k_{\mathrm{B}}T\) is in eV and
+(rounded for the archived physical calculation) so that \(k_{\mathrm{B}}T\) is in eV and
 \(1\,e\cdot 1\,\mathrm{V} = 1\,\mathrm{eV}\).
 
 When a fixed potential difference \(\Delta\Psi\) [V] is known, the integral
@@ -77,7 +77,7 @@ C_{\mathrm{diff}}^{\mathrm{pin}} = \frac{0.01}{0.025851999786}
 C_{\mathrm{int}}^{\mathrm{pin}} = \frac{0.5}{1.0} = 0.5\,\mathrm{e/V}.
 \]
 
-Recorded offline (Python / CODATA \(k_B\) matching ATV):
+Archived Python output with the rounded constant
 
 ```text
 PIN_MEAN_Q      0.5
@@ -86,21 +86,39 @@ PIN_C_DIFF      0.38681727072485284
 PIN_C_INT       0.5
 ```
 
-### Assertion
+### Public Python replay
 
-Atomiverse `cpu::CapacitanceChargeFluctuation({1, 2}, 300.0, 1.0)` driven with
-the same four wall-charge assignments:
+Run from the repository root with Atomiverse and molpy installed.
 
-| Observable | Pin | Tol |
+```bash
+case_dir=regressions/md/electrode-observables
+python3 "$case_dir/pin_capacitance_charge_fluctuation.py" | \
+    python3 "$case_dir/check_capacitance_charge_fluctuation.py"
+```
+
+The pin uses exact fractions and squared deviations from the mean. The
+replay uses the eight stationary atoms of `capacitance-charge-fluctuation.cpp`
+in a 20 Å cube. Four sites per wall at x = 0, 1, 2, 3 Å and y = 0 lie
+at z = 0 and 10 Å. Each receives one quarter of its wall charge. A zero
+field and VelocityVerlet advance one step per assignment. A fifth step
+reuses the last charges. Separate runs reverse the requested types and
+disable integral capacitance at zero voltage.
+
+For the four original samples the Limmer identity gives these independent
+values (Python 3.12.3). The replay checks each printed differential value
+to absolute tolerance 1e-14.
+
+| Convention | Boltzmann constant | Differential capacitance |
 | --- | ---: | ---: |
-| \(\langle Q\rangle\) [e] | \(0.5\) | \(10^{-12}\) |
-| \(\mathrm{Var}(Q)\) [e²] | \(0.01\) | \(10^{-12}\) |
-| \(C_{\mathrm{diff}}\) [e/V] | \(0.38681727072485284\) | \(10^{-12}\) |
-| \(C_{\mathrm{int}}\) [e/V] | \(0.5\) | \(10^{-12}\) |
+| Archived C++ reduced units | 1 | 0.000033333333333333335 |
+| Archived physical calculation | 8.617333262e-5 eV/K | 0.38681727072485284 e/V |
+| Python `metal`, exact SI definitions | 1.380649e-23 / 1.602176634e-19 eV/K | 0.3868172707183361 e/V |
 
-Tolerance is machine-eps scale: exact rational moments + the shared \(k_B\)
-constant. Catches wrong electrode selection, double-counting, unit mistakes in
-\(k_B T\), or inverted \(C=\mathrm{Var}/(kT)\) algebra.
+Each prefix must match its sample count exactly. The mean, population
+variance, both wall totals, capacitances and Frame metadata must match
+the metal record within 1e-12 absolute and zero relative tolerance.
+At zero voltage the integral getter must be NaN and its key absent
+on the fresh Frame.
 
 ### Why literature (not LAMMPS / live MetalWalls)
 
@@ -206,26 +224,53 @@ The unlisted case keeps only type 3 with +3 e and the same mapping.
 At fixed charge this term has no position derivative. Adding it to a
 uniform field must leave every force unchanged.
 
-Offline literature pin from equation (6), using electrode totals in e
+Use the same `device` on the driver and evaluator. Repeat with reversed
+plate potentials and with 2 V added to each original potential. For the
+shifted mixed case, set the type 3 spectator to +0.25 e so that the frame is
+neutral. The selected total remains −0.25 e. Equation (6) groups the owned
+charges by type, \(W=-\sum_g\Psi_g Q_g\), so the shift adds +0.5 eV.
+
+The unsorted mapping has types (7, 2, 11), totals (+0.25, −0.5, +0.125) e
+and potentials (+0.75, −0.25, +2) V. A fourth atom of type 99 carries +0.125 e.
+Use tags (1, 2, 3, 4) at x = (0, 1, 2, 3) Å and y = z = 0, then permute the
+records to tags (4, 3, 1, 2). Start at rest with masses 12.011 u. Run two
+0.001 ps steps with a field (0.2, −0.1, 0.05) V/Å. Adding the work changes
+the energy by −0.5625 eV within 1e-12 eV. Forces by tag and all six virial
+entries must be unchanged. Compare FP64 results across devices within 1e-9
+relative, requiring exact zero for zero forces and virials.
+
+For a partial final block, repeat the quartet 256 times and append one
+type 7 atom with charge +0.25 e. The 1025-atom work is exactly
+256 × (−0.5625) − 0.1875 = −144.1875 eV. All terms and partial sums are
+exact binary fractions, so check all three energy outputs for equality.
+
+The literature deck evaluates equation (6) with exact rational inputs.
+From the repository root, pipe its records into the pin parser.
 
 ```sh
-python -c 'for case, terms in [("plate, 8 atoms", [(0.4, 0.5), (-0.4, -0.5)]), ("mixed, 3 atoms", [(0.25, 0.75), (-0.5, -0.25)]), ("unlisted, 1 atom", [])]: print(f"MetalWalls JOSS 5, 2373 (2020), eq. 6 | {case} | eV", -sum(q*v for q,v in terms))'
+python tools/metalwalls_oracle/inputs/literature/charging_work.py |
+  python tools/metalwalls_oracle/pin_charging_work.py
 ```
 
 ```text
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | plate, 8 atoms | eV -0.4
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | mixed, 3 atoms | eV -0.3125
-MetalWalls JOSS 5, 2373 (2020), eq. 6 | unlisted, 1 atom | eV 0
+MetalWalls JOSS 5, 2373 (2020), eq. 6 plate eV -0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 reversed eV 0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 neutral_shift_2V eV -0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 mixed eV -0.3125
+MetalWalls JOSS 5, 2373 (2020), eq. 6 mixed_shift_2V eV 0.1875
+MetalWalls JOSS 5, 2373 (2020), eq. 6 unlisted eV 0.0
+MetalWalls JOSS 5, 2373 (2020), eq. 6 three_groups_types_7_2_11 eV -0.5625
 ```
 
 ### Perf
 
 perf_exempt: true
 
-reason: No MetalWalls/LAMMPS twin binary for this named energy term in the
-agent environment; the Component is pure \(O(N_{\mathrm{electrode}})\) arithmetic
-with no force evaluation. Fair wall vs an oracle binary is not applicable
-until a MetalWalls install is wired under `tools/metalwalls_oracle/`.
+reason: The oracle is a closed form. Compare CUDA against CPU separately.
+Both distribute each group potential over its atoms and scan all owned rows,
+including spectators. With \(N\) rows and \(G\) groups the CPU hash lookup
+costs expected \(O(N)\) per evaluation. CUDA uses \(O(N\log(G+1))\) work
+with a sorted sparse table, parallel binary searches and block reductions.
 
 ratio_atv_over_oracle: n/a
 within_10x: exempt
@@ -381,6 +426,36 @@ PY
 {"style": "metal_SI", "ke": 14.399645478487878, "z": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5], "rho": [0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "field": [0.0, 0.0, 0.0, 0.0, 0.0, 0.9047564089903, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 1.8095128179806, 0.9047564089903, 0.0, 0.0, 0.0, 0.0, 0.0], "psi": [-0.0, -0.0, -0.0, -0.0, -0.0, -0.226189102247575, -1.8095128179806, -3.6190256359612, -5.428538453941799, -7.2380512719224, -9.047564089903, -10.857076907883599, -12.666589725864199, -14.4761025438448, -16.059426259577826, -16.2856153618254, -16.2856153618254, -16.2856153618254, -16.2856153618254, -16.2856153618254], "gap": 1.8095128179806, "potential_drop": -16.2856153618254, "atol": 1e-12, "rtol": 0}
 ```
 
+### Local device replay
+
+Run `python -m pytest python/tests/test_potential_profile.py` with the CUDA
+extension to exercise both local MD drivers. The independent pin above
+also ran with Python 3.12.3. Negating the charges negates every density,
+field, potential and drop in each record by linearity. Use `metal_SI`
+for current metal units and keep `metal_archived` for the historical table.
+Check every signed bin and both drops within 1e-12 absolute, including
+zero values, and field[9] within 1e-14. Compare nonzero FP64 results to
+the CPU within 1e-9 relative.
+
+For both signs and both current unit styles, the local CPU and CUDA
+replays agreed in every bin and both copies of the drop. Against the
+closed form, maximum absolute errors were 0 for density, 2.23e-16 or
+less for field, 1.78e-15 or less for potential and 0 for the edge drop.
+All expected zeros were exact. Reversing only the center potential sign
+in the device sampler caused the unchanged potential assertion to fail
+in both styles.
+
+The device bins owned charges by atomic addition over the half-open window.
+For bin width \(h\), divide by the current box area times \(h\) and form
+\(d_i=4\pi k_e\rho_i h\). An exclusive sum gives the left field
+\(L_i=\sum_{j<i}d_j\). The center field \(E_i=L_i+d_i/2\) is the
+average of the linear field in that bin, so an exclusive sum of
+\(-hE_i\) gives the left potential \(P_i\). Integrating over the first
+half bin gives \(\psi_i=P_i-h(E_i/2-d_i/8)\). The last right edge is
+\(P_i-hE_i\). Both scans therefore implement the same zero left boundary
+as the closed form, with linear work in atoms plus bins and linear scratch
+space in bins. Only the final sample is retrieved.
+
 ### Tolerances
 
 | Check | Tol | Rationale |
@@ -392,7 +467,7 @@ PY
 
 ```text
 perf_exempt: true
-perf_exempt_reason: Analysis Observer is O(N_atoms) charge binning + O(n_bins) planar Poisson integration on a 2-atom synthetic capacitor. No MetalWalls or LAMMPS twin binary for this named potential-profile post-process on the agent host; fair wall vs an oracle binary is not applicable.
+perf_exempt_reason: The independent oracle is a closed-form solution for two uniform slabs. Only the external timing comparison is exempt.
 ```
 
 ## Gaussian electrode response through Python MD
@@ -483,6 +558,17 @@ PYTHONDONTWRITEBYTECODE=1 python3 regressions/md/electrode-observables/pin_elect
     python3 -B regressions/md/electrode-observables/check_electrode_charge.py
 ```
 
+The replay defaults to `--device cpu`. Use `--device cuda` to probe the
+same public entry point or `--device both` to compare independent trajectories
+in FP64. A missing device implementation fails the probe. The paired replay
+requires relative agreement within \(10^{-9}\) for nonzero entries. Empty
+groups and padding must be exactly zero. Each sample checks every indexed
+getter and the full snapshot separately from the three Frame entries.
+
+To test sensitivity, swap entries 3 and 4 (zero-based) of the third record's
+`totals` without changing `prefix`. The replay must reject the snapshot.
+Separately swap entries 0 and 1 of its `prefix` alone to check Frame publication.
+
 The pin printed these records.
 
 ```jsonl
@@ -490,4 +576,35 @@ The pin printed these records.
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [2, 7], "totals": [-0.5, 0.19999999999999998], "prefix": [-0.5, 0.19999999999999998, 0.0]}
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
+```
+
+CUDA sorts the E requested IDs once with their original output indices.
+Each owned atom binary-searches this table. Matching lanes in a warp
+reduce by output index and atomically add their FP64 partials. Each
+selected row contributes exactly once, so this computes the same sum in
+O(N log(E + 1)) work per step. CUDA Python MD keeps one additional O(N)
+FP64 column for fixed charges when the force column is narrower.
+
+## Species density in a changing slab
+
+The planar number density used for interfacial profiles (Merlet et al.,
+J. Phys. Chem. C **115**, 16613, 2011) has a closed form for prescribed
+layer populations. Each row below is a population divided by the current
+slab volume in Å³. Average the normalized rows with equal weight, including
+zeros. The pin evaluates rational numbers directly without binning positions.
+
+Run `python3 -B regressions/md/electrode-observables/pin_species_density.py`.
+Replay with `python -m pytest python/tests/test_species_density_profile.py`.
+In metal units use stationary unit masses with types (7, 7, 7, 2, 7, 3),
+x = (1, 2, 3, 4, 5, 6), y = 1 and z = (2, 3, 6, 5, 10, 8) Å.
+On step two change the second z to 4 Å and double the x length. Bins
+include the lower edge and exclude the upper edge. Type 3 is unselected.
+Require exact counts and sample numbers, and relative error at most
+1e-12 or absolute error at most 1e-14 Å⁻³ per density and mean entry.
+Reusing the first volume on step two incorrectly gives 0.005 instead of
+0.0025 Å⁻³ in the first bin of type 7.
+
+```jsonl
+{"python": "3.12.16", "sample": 1, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [10, 10, 12], "layers": [[2, 0, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]], "mean": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]]}
+{"python": "3.12.16", "sample": 2, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [20, 10, 12], "layers": [[1, 1, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.0025, 0.0025, 0.0025, 0.0], [0.0, 0.0025, 0.0, 0.0]], "mean": [[0.00625, 0.00125, 0.00375, 0.0], [0.0, 0.00375, 0.0, 0.0]]}
 ```

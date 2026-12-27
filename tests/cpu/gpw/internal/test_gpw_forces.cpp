@@ -13,10 +13,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include <xtensor/generators/xbuilder.hpp>
-#ifdef _OPENMP
 #include <omp.h>
-#endif
+#include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -165,15 +163,11 @@ TEST(GpwForces, GpwForcesAtDensityIsRepeatableAcrossThreadCounts) {
     const auto expected = internal::gpw_forces_at_density(
         s.geometry(), s.method, s.shadow_a, s.c, s.h, s.shadow_b, s.c, s.h);
     for (int repeat = 0; repeat < 2; ++repeat) {
-#ifdef _OPENMP
         const int original_threads = omp_get_max_threads();
         omp_set_num_threads(8);
-#endif
         const auto actual = internal::gpw_forces_at_density(
             s.geometry(), s.method, s.shadow_a, s.c, s.h, s.shadow_b, s.c, s.h);
-#ifdef _OPENMP
         omp_set_num_threads(original_threads);
-#endif
         ASSERT_EQ(actual.size(), expected.size());
         for (std::size_t a = 0; a < actual.size(); ++a)
             for (int k = 0; k < 3; ++k) {

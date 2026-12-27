@@ -146,9 +146,30 @@ TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
     EXPECT_EQ(thermostat.T_target(), 150);
     thermostat.before_launch({input.context, input.frame, 0, 10});
     EXPECT_EQ(thermostat.T_target(), 300);
-    input.context.md.respa = nullptr;
-    thermostat.before_launch({input.context, input.frame, 0, 10});
-    EXPECT_EQ(thermostat.T_target(), 250);
+}
+
+TEST(FixLangevin, BeforeLaunchMatchesCpuAcrossVerletRampAndRestart) {
+    cpu::Frame host(1);
+    host.span(kAtom_tag)[0] = 1;
+    host.span(kAtom_mass)[0] = 1;
+    StreamDeviceInput input(host);
+    cpu::Context context;
+    cpu::md::FixLangevin reference(100, 300, 20, 1, 42);
+    ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
+    reference.set_run_span(7, 11);
+    thermostat.set_run_span(7, 11);
+    const int phase = slot_of(md::Phase::post_force);
+    for (BigInt step = 7; step <= 10; ++step) {
+        // Repreparing the force at a chunk boundary must not advance the ramp.
+        for (bool setup : {true, false}) {
+            context.exec.initializing_forces = setup;
+            reference.launch({context, host, phase, step});
+            thermostat.before_launch(
+                {input.context, input.frame, phase, step, setup});
+            EXPECT_EQ(thermostat.T_target(), reference.T_target());
+            EXPECT_EQ(thermostat.T_target(), 100 + 50 * (step - 7 + !setup));
+        }
+    }
 }
 
 TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks) {
@@ -169,7 +190,7 @@ TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks) {
                  std::invalid_argument);
 }
 
-TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
+static void checkCoolingAtDeviceRampEnd(bool respa) {
     cpu::Frame host(1);
     host.span(kAtom_tag)[0] = 1;
     host.span(kAtom_mass)[0] = 2;
@@ -180,12 +201,15 @@ TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
     const int phase = slot_of(md::Phase::post_force);
     thrust::device_vector<long long> step(1, 10);
     StreamDeviceInput input(host);
-    input.context.md.respa = &schedule;
-    input.context.md.respa_level = schedule.outermost();
-    input.context.device_step = step.data().get();
     cpu::Context context;
-    context.md.respa = &schedule;
-    context.md.respa_level = schedule.outermost();
+    if (respa) {
+        input.context.md.respa = &schedule;
+        input.context.md.respa_level = schedule.outermost();
+
+        context.md.respa = &schedule;
+        context.md.respa_level = schedule.outermost();
+    }
+    input.context.device_step = step.data().get();
     cpu::md::FixLangevin reference(100, 0, 4, 1, 42);
     ATV::cuda::md::FixLangevin thermostat(100, 0, 4, 1, 42);
     // Cooling ends with pure drag. The captured host step is deliberately stale.
@@ -206,6 +230,14 @@ TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
             ATV::cuda::encode_force(ATV::cuda::mixed_t(expected), stored));
         EXPECT_EQ(actual.span(key)[0], ATV::cuda::decode_force<double>(stored));
     }
+}
+
+TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
+    checkCoolingAtDeviceRampEnd(true);
+}
+
+TEST(FixLangevin, LaunchVerletCoolingMatchesCpuAtDeviceRampEnd) {
+    checkCoolingAtDeviceRampEnd(false);
 }
 
 TEST(FixLangevin, InitializeForcesReplaysPreviousRespaDrawOnRepreparation) {

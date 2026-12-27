@@ -137,3 +137,51 @@ The observations record executable and input hashes, and hashes for the
 pseudopotential and basis data. Missing executables, failed SCFs and incomplete
 outputs fail required cells. Raw timing is reported without speedup ratios
 because the engines perform different derivative work.
+
+## Public Python PW against QE
+
+From the repository root, use an environment containing the PW extension,
+molpy and the benchmark dependencies, with QE 7.6 `pw.x` on PATH.
+
+```bash
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+python -m benchmarks.periodic.pw_python
+python -m benchmarks.periodic.pw_python --bulk
+python -m benchmarks.periodic.pw_python --bulk 32
+```
+
+The first command runs every row in the
+[`dft.pw.periodic` manifest](../roadmap/dft.pw.periodic.toml) in order,
+including the PBE and PW86PBE controls for Si₂ and H₃ and the displaced
+NC-UPF Si₂ case. The second measures a separate 16-atom displaced diamond cell with 40 bands.
+The third repeats that cell along y with 80 bands. The client passes
+`qe_pw92=True` to `PW` to match QE 7.6's rounding of the PW92 correlation
+coefficients. The default uses native LibXC-compatible values except for
+spin-polarized first-order Methfessel–Paxton (MP1) with PBE, PBEsol,
+RevPBE or RPBE, which uses QE rounding regardless of `qe_pw92`.
+The client stops before timing if the independent energy check fails.
+All three commands use the explicit QE grids. For collinear spin calculations, QE uses
+two channels (`nspin=2`). The initial electron imbalance sets the PW
+multiplicity (imbalance plus one) and QE starting magnetization (imbalance
+divided by the electron count). The native campaign retains its own grid
+policy. An independent `PW.run` checks energy before five alternating pairs
+of fresh Python and QE processes. Each Python process for derivatives calls
+`forces` then `stress` on the same object. JSON Lines on stdout report
+seconds including startup, iterations, load and maximum component errors.
+Compare the minimum of each time column within a case. The thresholds
+measure different residuals, so these are timings at matched observable
+accuracy, not identical stopping tests. See the
+[deck settings and convergence protocol](../../regressions/pw/pbe-family/REFERENCE.md#public-python-pw).
+
+For the separate [BLYP comparison](../../regressions/pw/blyp/REFERENCE.md)
+use the same environment and run
+
+```bash
+python -m benchmarks.periodic.pw_python --blyp
+python -m benchmarks.periodic.pw_python --blyp --bulk 32
+```
+
+The first command alternates Si₂ and magnetic H₃ BLYP cases with their
+PBE controls. Only the controls use `qe_pw92=True`. The second command
+uses displaced Si₃₂ with 80 bands. Both compare every component with the
+archived and live QE results.

@@ -4,7 +4,7 @@
 ///
 /// Closed-shell CASSCF on a converged RHF reference: frozen core is doubly
 /// occupied; full CI is solved in the active spatial orbitals; orbitals are
-/// optimized (Newton on the orbital gradient from spin-summed RDMs) until the
+/// optimized (quasi-Newton on the orbital gradient from spin-summed RDMs) until the
 /// generalized Fock is symmetric to tolerance. Matches PySCF
 /// `mcscf.CASSCF(mf, ncas, nelecas)` for the same closed-shell foothold.
 ///
@@ -16,11 +16,13 @@
 /// **69**, 399 (1987).
 #pragma once
 
+#include <xtensor/containers/xtensor.hpp>
+
 namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief Closed-shell CASSCF ground-state energy on an RHF reference.
+/// @brief Stationary closed-shell CASSCF energy and density on an RHF reference.
 struct CASSCFResult {
     /// @brief Total CASSCF energy E_CASSCF [Hartree] (nuclear + core + active).
     double e_casscf = 0.0;
@@ -38,9 +40,11 @@ struct CASSCFResult {
     int iterations = 0;
     /// @brief True when the orbital gradient fell below the method tolerance.
     bool converged = false;
+    /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
+    xt::xtensor<double, 2> density;
 };
 
-// Pack-based entry is private — see internal/casscf_pack.h (NEVPT2).
+// SC-NEVPT2 reuses the orbital driver with a private BFGS update.
 // Public: CASSCF<RHF> (post_hf.h), `Driver<mc::Phase>`, closed-shell RHF.
 
 } // namespace scf

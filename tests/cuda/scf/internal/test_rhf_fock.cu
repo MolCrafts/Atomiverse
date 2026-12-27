@@ -24,8 +24,9 @@ TEST(RHFFockDevice, BuildRejectsDenseEriIndexOverflow) {
         atom.data(), 1};
     cuda::Frame device_frame;
     device_frame.n_atoms_ = 1;
+    cuda::scf::internal::EriPairOrder order;
     cuda::scf::SCFWorkspace workspace;
-    EXPECT_THROW(fock.build({nullptr, device_frame, 0}, workspace),
+    EXPECT_THROW(fock.build({nullptr, device_frame, 0}, workspace, order),
                  std::invalid_argument);
     EXPECT_EQ(workspace.ERI, nullptr);
 }
@@ -39,8 +40,9 @@ TEST(RHFFockDevice, BuildRejectsExcessOccupation) {
         2, 2, 1, alpha, coeff, angular_momentum, atom, 3};
     cuda::Frame device_frame;
     device_frame.n_atoms_ = 1;
+    cuda::scf::internal::EriPairOrder order;
     cuda::scf::SCFWorkspace workspace;
-    EXPECT_THROW(fock.build({nullptr, device_frame, 0}, workspace),
+    EXPECT_THROW(fock.build({nullptr, device_frame, 0}, workspace, order),
                  std::invalid_argument);
     EXPECT_EQ(workspace.ERI, nullptr);
 }

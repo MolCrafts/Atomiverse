@@ -419,13 +419,25 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   molecular 3ob-3-1. Its implemented variants carry
   analytic forces and analytic cell stress for closed and open shell, at Gamma
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
-  energy-only DFTB+U (no +U forces/stress), and TD-DFTB excitation energies.
+  energy-only DFTB+U (no +U forces/stress), and
+  [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
+  through `DFTB2.td_casida(frame, n_states)`.
   DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
-  external evidence remains open. DFTB3 uses a restricted mixed parameter
-  setup with internal snapshots and FD derivative checks, not a completed
-  external DFTB3 Hamiltonian match.
+  external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
+  closed-shell energy, gross charges and nuclear forces. The separate
+  mixed-set MioSketch calculation remains undamped.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. Existing xtb cases pass; GFN2 still needs
+  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
+  The default is 0 K. The device constructor uses the same arguments.
+  For GFN1, `mix_beta` controls the net atomic charge update. Neutral
+  redistribution between shells uses a fraction `1 - (1 - mix_beta)²`.
+  The stopping test still uses the largest unmixed shell residual.
+  Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
+  Read free energy from the Frame and internal energy
+  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
+  Existing xtb cases pass; GFN2 still needs
   tight external full-force-vector validation before its CUDA migration.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's

@@ -57,9 +57,11 @@ nav = [
     ] },
     { "Density-functional theory" = [
       "tutorial/ch05-kohn-sham-dft.md",
+      "tutorial/methods/scf-roks.md",
       "tutorial/ch06-hybrid-dft.md",
       "tutorial/ch08-plane-wave.md",
       "tutorial/ch09-gpw.md",
+      "tutorial/methods/gpw-uks.md",
     ] },
     { "Post-HF and response" = [
       "tutorial/ch07-correlation.md",
@@ -115,6 +117,7 @@ nav = [
     "developer/index.md",
     "developer/cpu-workflow-reference.md",
     "developer/architecture.md",
+    "developer/xc-spin-domain.md",
     "developer/frame-architecture.md",
     "developer/cpu-internals.md",
     "developer/md-execution-model.md",

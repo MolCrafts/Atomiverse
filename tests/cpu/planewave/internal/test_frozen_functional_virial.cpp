@@ -155,8 +155,9 @@ void run(bool spin, bool mp = false, bool empty = false,
     m.spin_polarized = spin;
     // empty: all eight valence electrons in alpha, a canonical empty beta.
     m.multiplicity = empty ? 9 : 1;
-    m.smearing = spin && !empty ? electronic::Smearing::fermi_dirac
-                                : electronic::Smearing::none;
+    const bool blyp = functional == cpu::xc::XCType::BLYP;
+    m.smearing = (spin && !empty) || blyp ? electronic::Smearing::fermi_dirac
+                                          : electronic::Smearing::none;
     m.degauss = .08;
     if (mp)
         m.smearing = electronic::Smearing::methfessel_paxton;
@@ -314,11 +315,12 @@ void run(bool spin, bool mp = false, bool empty = false,
                 "E_internal_Ha=%.17g max_dW_Ha=%.17g metadata_invariance=1 "
                 "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
                 "spin_band_solves=%d\n",
-                functional == cpu::xc::XCType::PZ81 ? "RKS_fixed_PZ81"
-                : empty                             ? "EmptyBeta_PBEsol"
-                : mp                                ? "UKS_MP1_PBEsol"
-                : spin                              ? "UKS_FD_PBEsol"
-                                                    : "RKS_fixed_PBEsol",
+                blyp ? (spin ? "UKS_FD_BLYP" : "RKS_FD_BLYP")
+                : functional == cpu::xc::XCType::PZ81 ? "RKS_fixed_PZ81"
+                : empty                               ? "EmptyBeta_PBEsol"
+                : mp                                  ? "UKS_MP1_PBEsol"
+                : spin                                ? "UKS_FD_PBEsol"
+                                                      : "RKS_fixed_PBEsol",
                 bands.density_mismatch_l2, result.total.energy_ha, maxerr,
                 rejects, energies + 1, bands.local_band_solves);
 }
@@ -343,4 +345,10 @@ TEST(FrozenFunctionalVirial,
 TEST(FrozenFunctionalVirial,
      AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedPz81) {
     EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::PZ81));
+}
+
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesFrozenPrimalForFermiDiracBlyp) {
+    for (bool spin : {false, true})
+        EXPECT_NO_THROW(run(spin, false, false, cpu::xc::XCType::BLYP));
 }

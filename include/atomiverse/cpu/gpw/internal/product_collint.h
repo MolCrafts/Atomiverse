@@ -21,6 +21,12 @@ namespace cpu {
 namespace gpw {
 namespace internal {
 
+/// Upper root of |c| r^l exp(-alpha r²) = eps, or zero below threshold.
+double gaussian_tail_radius(double c, double alpha, int l, double eps);
+/// Fixed support of all angular products in a primitive pair.
+double shell_product_radius(const GridProduct& product, int la, int lb,
+                            double eps);
+
 /// @brief Collocate one product: ρ += weight · exp · (r−ra)^{la}(r−rb)^{lb}.
 /// @param weight Density weight (includes P and coeffs; prod.k already applied).
 /// @param mag    Window magnitude (screening; typically |weight|).
@@ -41,7 +47,7 @@ double collint_integrate_product(const UniformGrid& grid,
 /// @param mag     Window magnitude for the whole group (e.g. max|w|).
 void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods,
                              const double* weights, int n, double mag,
-                             double eps, double* rho);
+                             double eps, double* rho, double fixed_radius = -1);
 
 /// @brief Same as collint_collocate_group but products selected by index list
 ///        (avoids copying GridProduct into a temp buffer).
@@ -54,7 +60,7 @@ void collint_collocate_group_idx(const UniformGrid& grid,
 /// @param out_acc Per-product ∫ V·shape (length n); zero when screened.
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods,
                              int n, double mag, double eps, const double* V,
-                             double* out_acc);
+                             double* out_acc, double fixed_radius = -1);
 
 /// @brief Integrate group by product index list (no GridProduct copies).
 void collint_integrate_group_idx(const UniformGrid& grid,

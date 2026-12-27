@@ -46,6 +46,9 @@ TEST(EwaldErfc, EwaldErfcExpIsUlpAccurateOnEveryInterval) {
             xs.push_back(std::nextafter(b, b + s));
     for (int k = 0; k <= 60000; ++k)
         xs.push_back(6.0 * k / 60000.0);
+    // Probe the rest of the scaled tail down to exp(-625), still normal.
+    for (int k = 1; k <= 1900; ++k)
+        xs.push_back(6.0 + k / 100.0);
     while (xs.size() % W)
         xs.push_back(1.0);
     double worst_erfc = 0.0, worst_exp = 0.0;

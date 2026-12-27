@@ -5,8 +5,7 @@
 ///
 /// Encapsulates the method-dispatched Fock build (RHF / UHF / RKS / UKS)
 /// + ownership of the precomputed shell-pair lists and integration grid.
-/// Owned by the concrete method; `prepare()` runs once per molecular-shape
-/// (n_basis fixed) and `step()` is reused across all SCF iterations.
+/// Owned by the concrete method; `prepare()` runs once per geometry and `step()` is reused across all SCF iterations.
 #pragma once
 
 #include <memory>
@@ -54,6 +53,9 @@ class HamiltonianBuilder {
     /// @param integrals Non-owning view of method-owned integral fields.
     /// @param is_hf     true → Hartree-Fock (no grid); false → Kohn-Sham
     ///                  (builds the XC integration grid).
+    /// @param xc_type    Exchange-correlation functional (KS only).
+    /// @param hybrid_alpha_override Regression override for the exact-exchange
+    ///                   fraction; `< 0` uses the functional's own α_hf.
     /// @param grid_level Named DFT integration-grid quality level (KS only).
     /// @param n_radial   Radial grid points per atom (SG0 only).
     /// @param n_angular  Angular grid points per atom (SG0 only).
@@ -73,6 +75,7 @@ class HamiltonianBuilder {
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (default 1e-9).
     void prepare(const internal::IntegralView& integrals, bool is_hf,
+                 xc::XCType xc_type, double hybrid_alpha_override,
                  GridLevel grid_level, int n_radial, int n_angular,
                  const MolecularGrid* fixed_grid, RI ri = RI::None,
                  AuxBasis aux_basis = AuxBasis::Def2JKFIT,
@@ -101,33 +104,22 @@ class HamiltonianBuilder {
     /// @details Method-dispatched F = Hcore + J − αK + V_xc.
     /// @param integrals Same IntegralView passed to prepare() (refs still live).
     /// @param restricted true → restricted spin (α mirrors β); false → open.
-    /// @param is_hf      true → Hartree-Fock; false → Kohn-Sham.
-    /// @param xc_type    Exchange-correlation functional (KS only).
-    /// @param hybrid_alpha_override Regression override for the exact-exchange
-    ///                   fraction; `< 0` uses the functional's own α_hf.
     /// @param P_alpha    α density (full density when restricted).
     /// @param P_beta     β density (alias of P_alpha when restricted).
     /// @return Filled FockResult.
     FockResult
-    step(const internal::IntegralView& integrals, bool restricted, bool is_hf,
-         xc::XCType xc_type, double hybrid_alpha_override,
+    step(const internal::IntegralView& integrals, bool restricted,
          const RealMatrix& P_alpha, const RealMatrix& P_beta,
          const ATV::electronic::XcFunctional* functional = nullptr) const;
 
   private:
-    /// The exact engine for operator 1/r (omega = 0) or erf(omega r)/r,
-    /// prepared on first use when prepare() did not need it.
-    const ExactJK& exact_engine_(const internal::IntegralView& integrals,
-                                 double omega) const;
-
-    /// Exact 1/r J/K: every Direct/CFMM Coulomb build and all exact exchange.
-    /// `mutable` so the RI::J exchange engine can be prepared on first use.
-    mutable ExactJK exact_;
-    /// Exact erf(mu r)/r exchange of a range-separated hybrid (lazy).
-    mutable ExactJK exact_lr_;
-    double memory_mb_ = 4000.0; ///< ExactJK cache budget from prepare().
-    bool mpi_ = false;          ///< ExactJK MPI distribution from prepare().
-    MolecularGrid grid_;        ///< KS XC grid (empty for HF).
+    bool is_hf_ = true;
+    xc::XCType xc_type_ = xc::XCType::LSDA;
+    xc::RshExchangeParams exchange_;
+    ExactJK exact_;      ///< Bare Coulomb and exchange.
+    ExactJK exact_lr_;   ///< Attenuated exchange for range-separated hybrids.
+    bool mpi_ = false;   ///< ExactJK MPI distribution from prepare().
+    MolecularGrid grid_; ///< KS XC grid (empty for HF).
     /// Geometry-fixed, block-compacted AO-on-grid basis (values, and
     /// gradients for GGA), rebuilt only per geometry: `prepare()` invalidates
     /// it (built=false) and the first KS `step()` lazily builds it, so the

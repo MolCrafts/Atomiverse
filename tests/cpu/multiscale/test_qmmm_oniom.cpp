@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
@@ -103,4 +104,113 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fy)[i]));
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fz)[i]));
     }
+}
+
+TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
+    using cpu::multiscale::internal::ClassicalNonbonded;
+    struct MatchedEngine : cpu::QmEngine {
+        ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
+        std::string qm_engine_name() const override { return "matched"; }
+        void prepare(const cpu::BuildContext& ctx) override {
+            EXPECT_EQ(units::frame_profile(ctx.frame), "electronic");
+            ctx.frame.block("atoms").insert(
+                kAtom_type.key,
+                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
+                                kAtom_type.wire_id});
+            ctx.frame.span(kAtom_type)[0] = ctx.frame.span(kAtom_type)[1] = 1;
+        }
+        void evaluate(const cpu::LaunchContext& ctx) override {
+            ctx.frame.meta.get(kEnergy) =
+                low.launch(ctx.frame, {}, ctx.forces_requested, 1);
+            EXPECT_NE(ctx.frame.span(kAtom_fx)[0], 0);
+        }
+    };
+    cpu::Frame f(3);
+    units::annotate(f, "electronic");
+    f.block("atoms").insert("qm",
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
+        f.span(cpu::kAtomQm)[i] = i != 1;
+    }
+    f.span(kAtom_x)[1] = 2.8;
+    f.span(kAtom_x)[2] = 1.3;
+    ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
+    const double expected = low.launch(f, {}, true, 1);
+    double forces[3];
+    for (int i = 0; i < 3; ++i) {
+        forces[i] = f.span(kAtom_fx)[i];
+        f.span(kAtom_fx)[i] = 0;
+    }
+    cpu::QmmmOniom coupling{{{1, 1, 0.02, 1.0}}, 6};
+    coupling.set_engine(MatchedEngine{});
+    cpu::Context ctx;
+    coupling.build({ctx, f});
+    coupling.launch({ctx, f, 0, 0, true});
+    EXPECT_NE(coupling.last_low_model_energy(), 0);
+    EXPECT_NEAR(f.meta.get(kEnergy), expected, 1e-12);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(f.span(kAtom_fx)[i], forces[i], 1e-12);
+}
+
+TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation) {
+    struct Layer : cpu::QmEngine {
+        explicit Layer(double value) : value(value) {}
+        double value;
+        int prepared = 0;
+        std::string qm_engine_name() const override { return "constant"; }
+        void prepare(const cpu::BuildContext& ctx) override {
+            prepared = ctx.frame.nlocal();
+        }
+        void evaluate(const cpu::LaunchContext& ctx) override {
+            ctx.frame.meta.get(kEnergy) = value;
+            if (ctx.forces_requested)
+                for (int j = 0; j < prepared; ++j)
+                    ctx.frame.span(kAtom_fx)[j] = value;
+        }
+    } high(5), model(2), intermediate(7);
+    cpu::Frame f(3);
+    for (auto key : {cpu::kAtomQm, cpu::kAtomQmIntermediate})
+        f.block("atoms").insert(
+            key.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                     kColNone, kDynamicFieldId});
+    for (int j = 0; j < 3; ++j) {
+        f.span(kAtom_tag)[j] = j + 1;
+        f.span(kAtom_x)[j] = j;
+        f.span(kAtom_fx)[j] = 1;
+        f.span(kAtom_atomic_number)[j] = f.span(kAtom_type)[j] = 1;
+        f.span(cpu::kAtomQm)[j] = j == 0;
+        f.span(cpu::kAtomQmIntermediate)[j] = j < 2;
+    }
+    f.rebuild_tag_index(0, 3);
+    f.add_bond(1, 2, 1);
+    f.add_bond(2, 3, 1);
+    cpu::Context ctx;
+    cpu::QmmmOniom term{{{1, 1, 0, 1}}, 6};
+    term.link_scale() = .25;
+    term.set_engine_ref(high).set_middle_engines_ref(intermediate, model);
+    f.span(cpu::kAtomQmIntermediate)[0] = 0;
+    EXPECT_THROW(term.build({ctx, f}), std::invalid_argument);
+    EXPECT_EQ(high.prepared + model.prepared + intermediate.prepared, 0);
+    f.span(cpu::kAtomQmIntermediate)[0] = 1;
+    term.build({ctx, f});
+    EXPECT_EQ(high.prepared, 2);
+    EXPECT_EQ(model.prepared, 2);
+    EXPECT_EQ(intermediate.prepared, 3);
+    EXPECT_EQ(term.last_n_links(), 1);
+    EXPECT_EQ(term.last_n_intermediate_links(), 1);
+    f.meta.get(kEnergy) = 9;
+    f.meta.get(kEnergyElectronic) = 4;
+    term.launch({ctx, f, 0, 0, true});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 19);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyElectronic), 14);
+    EXPECT_DOUBLE_EQ(term.last_middle_model_energy(), 2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 13.25);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 14);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 2.75);
+    term.launch({ctx, f, 0, 1, false});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 29);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 14);
 }

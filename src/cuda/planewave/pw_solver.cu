@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 /// @file cuda/planewave/pw_solver.cu
 /// @brief cuda::pw::PW — GPU plane-wave SCF method object.
 ///
@@ -219,7 +220,8 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(cutoff), k_mesh(mesh), xc(functional),
       dispersion(dispersion_in), loop_(std::make_unique<PwLoopState>()) {
     cpu::pw::internal::validate_dispersion(dispersion, xc);
-    if (!std::holds_alternative<std::monostate>(dispersion))
+    if (!std::holds_alternative<std::monostate>(dispersion)
+        && !std::holds_alternative<ATV::pw::TS>(dispersion))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
     cpu::pw::internal::validate_nc_providers(potentials, "cuda::pw::PW");
     this->on(ATV::pw::Phase::veff).add_ref(loop_->veff_stage);
@@ -469,13 +471,17 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     // graph: Davidson, filling, density, mixing and the convergence test all
     // stay on the stream; the host reads one FermiState at the end.
     const int limit = budget < 0 ? max_iter : budget;
-    const bool resident =
-        (smearing == electronic::Smearing::fermi_dirac
-         || (spin_polarized && !use_smear))
-        && n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-        && limit > 0 && this->criteria_.size() == 1
-        && this->criteria_[0] == &loop_->criterion
-        && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+    constexpr bool resident = false;
+#else
+    const bool resident = (smearing == electronic::Smearing::fermi_dirac
+                           || (spin_polarized && !use_smear))
+                          && n_kpts == 1
+                          && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+                          && limit > 0 && this->criteria_.size() == 1
+                          && this->criteria_[0] == &loop_->criterion
+                          && this->plan_.components().size() == 5;
+#endif
     if (xc == cpu::xc::XCType::PZ81 && !resident)
         throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
                                     "Gamma FD or fixed spin SCF plan");
@@ -560,7 +566,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
-    cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
+    const auto density_target =
+        !use_smear && !spin_polarized && fft_grid[0]
+            ? cpu::pw::internal::fixed_grid_density_target(tol)
+            : AccReal(tol);
+    cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
     // Fixed band residual threshold of every non-adaptive band solve; the
     // restricted smeared loop below schedules it with BandTolerance (CPU same).
     const double band_target = cpu::pw::internal::band_residual_target(tol);
@@ -569,8 +579,19 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     AccReal e_band = 0;
     cpu::pw::internal::RestrictedBands bands(
         use_smear && !spin_polarized ? n_kpts : 0);
+    std::unique_ptr<internal::TsDispersion> ts;
+    if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion)) {
+        if (!resident || spin_polarized || !frozen_slice)
+            throw std::invalid_argument(
+                "CUDA PW TS requires resident restricted Gamma Fermi-Dirac");
+        ts = std::make_unique<internal::TsDispersion>(
+            frame, prob, model->shell_tolerance_ha, den.stream());
+        den.ts = ts.get();
+    }
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
+        if (ts)
+            ts->publish(result_);
         result_.iterations = final.iterations;
         result_.energy_ha = final.energy;
         result_.energy = final.energy / ry;
@@ -595,6 +616,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                            vol_bohr, prob.ions.ew_total, tol, limit,
                            frozen ? frozen->scf_destination() : nullptr,
                            use_smear ? -1 : n_alpha);
+        if (ts)
+            ts->stage();
         if (!frozen)
             publish_scf(solver.retrieve_fermi());
     } else if (spin_polarized && use_smear) {
@@ -833,7 +856,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_target, false, 0);
+                solver.solve(
+                    ws.eigenvalues, 40,
+                    cpu::pw::internal::fixed_band_solve_target(band_target),
+                    false, 0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -847,9 +873,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         };
         loop_->density = [&](int iter) { den.collect(); };
         loop_->mix = [&](int iter) {
-            // DensityBuilder::finish, first half
-            den.mix(iter); // pulay_mix (host solve of the ≤ 8×8 DIIS system)
-            const auto s = den.reduce(static_cast<double>(vol_bohr));
+            // Match iteration_energy and DensityBuilder::finish. Pulay can
+            // make the update small even when the SCF residual is large.
+            const auto s = den.reduce(static_cast<double>(vol_bohr), true);
+            den.mix(iter);
 
             // The shared logger reads ws.E_xc; every other host density-side
             // array is stale after W2 and is deliberately never read again.
@@ -894,6 +921,9 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
         }
+        if (ts)
+            throw std::runtime_error(
+                "CUDA PW TS requires certified derivatives");
         // A stress only kept for a later stress() call is not worth the
         // fallback's strain solves; that later call computes it on demand.
         if (stress_kept)
@@ -1029,6 +1059,10 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
 
 void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     validate_members();
+    if (std::holds_alternative<ATV::pw::TS>(dispersion))
+        throw std::invalid_argument(
+            "CUDA PW TS requires standalone execution. Nested evaluations "
+            "cannot rebuild the TS grid during a parent step.");
     this->build_borrowed_(ctx, frame);
 }
 void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {

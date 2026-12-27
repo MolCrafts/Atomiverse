@@ -89,9 +89,10 @@ double max_abs_delta(const std::vector<double>& a,
 NDDOSolver::NDDOSolver(NDDOConfig config) : config_(config) {
     set_scf_controls(config.max_iter, config.density_tol, config.energy_tol);
     result_.method = config_.method;
-    result_.reference = std::string("Internal ")
-                        + ATV::semiempirical::nddo_method_name(config_.method)
-                        + "/NDDO reference data";
+    result_.reference =
+        std::string("Internal ")
+        + ATV::semiempirical::nddo_method_name(config_.method)
+        + (config_.sqm ? "/SQM STO-6G" : "/NDDO reference data");
 }
 
 void NDDOSolver::set_scf_controls(int max_iter, double density_tol,
@@ -114,7 +115,7 @@ void NDDOSolver::build(const cpu::Frame& reference) {
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
     system_ = NDDOSystem{reference, config_.charge, config_.multiplicity,
-                         config_.method};
+                         config_.method, config_.sqm};
     unrestricted_ = system_.n_alpha != system_.n_beta;
     if (unrestricted_
         && config_.method != ATV::semiempirical::SemiEmpiricalMethod::AM1)
@@ -515,10 +516,61 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
         throw std::runtime_error(
             "NDDOSolver::compute_forces atom count mismatch");
     }
-    // At converged density the NDDO energy is stationary. Differentiate only
-    // each pair's scalar integrals, then contract directly with that density.
-    // Three analytic Cartesian directions are propagated together; no displaced
-    // coordinates, SCF response solve, or full-system derivative matrices.
+    // The gradient is first order in the remaining occupied-virtual
+    // residual. Relax the orbitals for its contraction only. Preserve the
+    // first accepted projector, its residual and all published SCF data.
+    const auto* projector = &scf_density_;
+    std::vector<double> trial;
+    if (!unrestricted_) {
+        const int n = system_.n_orbitals;
+        const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
+        std::vector<double> spin, fock;
+        // In the s/p model the attraction to B is -Z_B (ij|ss_B).
+        // Contract it with the Coulomb density before summing distant pairs.
+        // Restore the on-site J[Z] once since build_cached uses P-Z there too.
+        auto core = scf_hcore_;
+        std::vector<double> nuclear(packed_size), zero(packed_size);
+        for (const auto& a : system_.atoms) {
+            nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
+            for (int i = a.first_ao; i <= a.last_ao; ++i)
+                for (int j = a.first_ao; j <= i; ++j)
+                    core[packed_index(i, j)] =
+                        i != j
+                            ? 0.
+                            : (i == a.first_ao ? a.params->uss : a.params->upp);
+        }
+        core = fock_builder_.add_one_center(system_, core, nuclear, zero);
+        auto charge = scf_density_;
+        spin = scf_spin_;
+        double previous = 1.e-5;
+        for (int step = 0; step < 24; ++step) {
+            for (const auto& a : system_.atoms)
+                charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
+            fock = fock_builder_.has_two_center_cache(system_)
+                       ? fock_builder_.build_cached(system_, core, charge, spin)
+                       : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_,
+                                             core, charge, spin);
+            if (!diagonalizer_.pseudo_diagonalize_packed(
+                    fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
+                break;
+            density_builder_.build_packed(scf_coeff_, input, spin);
+            const double delta =
+                max_abs_delta(step ? trial : scf_density_, spin);
+            if (delta > previous)
+                break;
+            trial.swap(spin);
+            if (delta <= 1.e-14) {
+                projector = &trial;
+                break;
+            }
+            previous = delta;
+            spin.resize(packed_size);
+            for (std::size_t k = 0; k < packed_size; ++k)
+                spin[k] = 0.5 * trial[k];
+            charge = trial;
+        }
+    }
+    // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{
         frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     const int n_threads = force_thread_count_();
@@ -538,8 +590,8 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
         for (int i = 1; i < n_atoms_; ++i) {
             try {
                 for (int j = 0; j < i; ++j)
-                    accumulate_pair_force_(i, j, coordinates, scratch.pair,
-                                           scratch.forces);
+                    accumulate_pair_force_(i, j, coordinates, *projector,
+                                           scratch.pair, scratch.forces);
             } catch (...) {
 #pragma omp critical(nddo_force_failure)
                 if (!failure)
@@ -588,7 +640,8 @@ int NDDOSolver::force_thread_count_() const noexcept {
 
 void NDDOSolver::accumulate_pair_force_(
     int i, int j, const std::array<const StorageReal*, 3>& coordinates,
-    NDDOSystem& pair, std::vector<double>& forces) const {
+    const std::vector<double>& projector, NDDOSystem& pair,
+    std::vector<double>& forces) const {
     std::array<double, 36> pair_density{}, pair_spin{}, pair_beta{};
     std::array<std::array<StorageReal, 2>, 3> positions;
     const auto& ai = system_.atoms[i];
@@ -611,8 +664,9 @@ void NDDOSolver::accumulate_pair_force_(
                                       : ai.first_ao + nu - aj.n_orbitals;
             const auto local = packed_index(mu, nu);
             const auto global = packed_index(global_mu, global_nu);
-            pair_density[local] = scf_density_[global];
-            pair_spin[local] = scf_spin_[global];
+            pair_density[local] = projector[global];
+            pair_spin[local] =
+                unrestricted_ ? scf_spin_[global] : 0.5 * projector[global];
             if (unrestricted_)
                 pair_beta[local] = beta_density_[global];
         }

@@ -537,6 +537,24 @@ void throw_if_force_fault(const Frame& d) {
                               cudaMemcpyDeviceToHost));
     if (fault.kinds == 0)
         return;
+    if (fault.kinds & ForceFault::kScc) {
+        switch (fault.scc_status) {
+        case -5:
+            throw std::runtime_error("GFN1: invalid SCC residual");
+        case -4:
+            throw std::runtime_error(
+                "GFN1: SCC did not converge in the iteration budget");
+        case -1:
+            throw std::runtime_error(
+                "GFN1: invalid geometry or changed species");
+        case -2:
+            throw std::runtime_error("GFN1: overlap is not positive definite");
+        default:
+            throw std::runtime_error(
+                "GFN1: invalid spectrum or density, status "
+                + std::to_string(fault.scc_status));
+        }
+    }
     long long tag = fault.tag;
     if (tag < 0 && fault.row >= 0 && d.atoms.tag != nullptr) {
         std::int64_t row_tag = -1;
@@ -551,10 +569,16 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kSoftOverlap)
+        what += std::string(what.empty() ? "" : "; ")
+                + "coincident interacting sites require positive softening";
     if (fault.kinds & ForceFault::kMolecule)
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "
                   "an isolated padded box";
+    if (fault.kinds & ForceFault::kNddoForce)
+        what += std::string(what.empty() ? "" : "; ")
+                + "CUDA NDDO analytic force assembly failed";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";

@@ -95,9 +95,24 @@ Use a fresh output directory for each campaign. Examples below do not submit
 jobs or provision hardware.
 
 `--method rmp2` compares complete RHF-to-canonical-MP2 calls on Cartesian
-STO-3G water and an eight-water chain. The smoke tier covers one water. Each
+STO-3G water and an eight-water chain. The performance tier also runs
+eleven waters in Cartesian 6-31G* with one frozen occupied orbital per water
+(`rmp2.631gs.frozen.energy`). The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
+
+For large CPU RMP2 runs on Linux with glibc 2.35 or newer and transparent
+huge pages enabled in `madvise` mode, request huge pages for large allocations.
+This can reduce page faults when the cached integral transform first writes
+its temporary arrays. Set the tunable before starting Python so both
+Atomiverse and PySCF workers inherit it. The kernel decides whether to grant
+the request. Repeat without the setting to check the effect on your host.
+
+```bash
+GLIBC_TUNABLES=glibc.malloc.hugetlb=1 python -m benchmarks run \
+  --method rmp2 --tier performance --system water_chain11 \
+  --threads 8 --repeats 5 --warmup 1 --out build/rmp2-huge-pages
+```
 
 `--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
 STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
@@ -121,6 +136,13 @@ case has seven spatial orbitals and 1,225 determinants.
 all-electron canonical MP3. It compares the RHF, total, correlation, second-order
 and third-order energies against PySCF RHF and MO integrals with the NumPy
 [spatial MP3 diagram sum](../../tools/pyscf_oracle/mp3.py).
+
+`--method cc2` runs fresh RHF and restricted CC2 with DIIS and Jacobi
+updates on H₂, water and chains of eight and sixteen waters. It checks the
+RHF, correlation and total energies against PySCF `rccsd.RCCSD` with
+`cc2=True` to 1e-6 Ha. Both methods use Cartesian STO-3G and a 100-cycle
+amplitude cap. Atomiverse tests the maximum amplitude change at 1e-12.
+PySCF tests the packed increment norm and energy change at 1e-12.
 
 `--method selected-ci` compares fresh RHF and one adaptive CI root with
 PySCF. Acceptance covers the six [selection and pruning pairs](../../tools/pyscf_oracle/inputs/selected_ci.json)
@@ -224,6 +246,23 @@ python -m benchmarks run --method rks --method uks --tier acceptance \
   --out dft-acceptance
 ```
 
+The PBE0/def2-SVP energy row also exercises the 16-water chain in
+[`hf.json`](../systems/hf.json). Run it with both Python packages installed
+and a fresh output directory.
+
+```sh
+python -m benchmarks run --method rks --tier performance --system water_chain16 \
+  --threads 8 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
+  --out build/rks-chain16
+```
+
+This case calls `RKS.run(frame)` on 48 atoms (384 spherical AOs). It checks
+the Frame energy against the method total within 1e-10 Ha and compares the
+total with live PySCF within 1e-8 Ha. Both solvers must converge within 200
+cycles with energy and gradient tolerances of 1e-12 Ha and 1e-8.
+See the [reference record](../../regressions/scf/rks/REFERENCE.md) for the
+grid and direct J/K settings.
+
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
 `grid_xc_hartree` with PySCF at the converged density. Absolute tolerances
 are 1e-8 electrons and 1e-8 Ha respectively.
@@ -260,9 +299,13 @@ explicitly in both programs for a separate comparison.
 For each functional, def2-SVP adds RKS energies on water and forces on water
 and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
 spin) and triplet O₂ (both spins populated). Each force calculation also
-checks the energy.
+checks the energy. PBEsol also includes `water7_oh`, a neutral doublet
+with 40 α and 39 β electrons. Use the same MINAO start for both calls.
+The UKS adapters report ⟨S²⟩ in `metadata["resolved_settings"]["spin_square"]`.
+The PySCF records also give occupations and frontier energies in α, β order.
+A missing frontier level (for example the β HOMO of H₂⁺) is null.
 
-To compare just these 21 def2-SVP calculations with the
+To compare just these 23 def2-SVP calculations with the
 [archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
 run the following from the repository root with the HF-enabled Python package
 and benchmark dependencies installed.
@@ -333,15 +376,17 @@ checks cover the two declared bases and geometries only.
 ## RHF CIS
 
 The smoke tier runs only methane. Acceptance and performance also run
-formaldehyde and the eight-water chain.
+formaldehyde and the eight- and sixteen-water chains.
 
-Select `--method rhf-cis --tier performance --threads 1 --repeats 5` in the benchmark command above
+Select `--method rhf-cis --tier performance --threads 1 --repeats 5 --timeout 3600` in the benchmark command above
 with the HF extension and PySCF. Each call converges a fresh Cartesian RHF
-reference, then reuses it for the full singlet and triplet spectra. Methane
+reference, then reuses it for both spin channels. Methane
 and formaldehyde use the [archived inputs](../../regressions/scf/tddft/cis/REFERENCE.md).
 The eight-water chain has 56 STO-3G functions and 640 occupied–virtual pairs.
-Requesting the full space avoids truncating multiplets and exhausting the
-Davidson subspace on a cluster of low roots. Both engines use an energy
+The methane, formaldehyde and water rows request complete spectra (20, 208
+and 640 states per channel). The `water8-low` and `water16-low` rows request
+eight roots each to exercise Davidson on clustered states in spaces of
+640 and 2560 pairs. Both engines use an energy
 threshold of 1e-12 Ha and an orbital gradient threshold of 1e-8, with a
 1e-9 residual threshold for iterative TDA. Neither applies a separate density
 threshold. For each group with adjacent gaps at most 1e-6 eV, compare the

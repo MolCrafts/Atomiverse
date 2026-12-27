@@ -18,6 +18,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F for neutral CHNO in FP64 (see NDDO UHF below). Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
 | RM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; shipped table is H/C/N/O/P/S, not all published RM1 elements. CUDA E/q/ΔHf/analytic F is neutral closed-shell CHNO FP64 only |
+| Molecular NDDO SCF convergence | ✓ | ✓ | AM1/RM1/MNDO/PM3 on neutral closed-shell CHNO. CUDA FP64 uses a conditional graph with one terminal metrics read per SCF loop. Twelve OpenMOPAC 23.2.5 fixtures check energy, charges, heat of formation, forces and the first successful iteration budget on each backend. Setup, publication and parent-driver synchronization remain separate. |
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
 | MNDO | ✓ | ✓ | `semiempirical/mndo`: neutral closed-shell CHNO E/q/ΔHf/analytic F, native composition and Python pass CPU/GH200 external and cross-backend gates; no heavier-element pair corrections |
@@ -47,21 +48,21 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [evidence](../../regressions/semiempirical/dftb0) |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
-| DFTB3 | ◐ | ○ | Energy + analytic F + Γ-PBC F are implemented, but present gates are internal snapshots/FD consistency, not an external DFTB3 Hamiltonian match; no k / stress / spin / 3ob / D3 |
-| DFTB3 γ^h (DampXH) | ○ | ○ | ζ = 4 X–H damping; MioSketch DFTB3 runs undamped |
+| DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [evidence](../../regressions/semiempirical/dftb3) |
+| DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 Ewald γ | ○ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald |
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
-| Shell-resolved collinear spin | ○ | ○ | DFTB+ `ShellResolvedSpin = Yes` throws |
+| Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB+U | ✓ | ○ | Equal-filling energy; analytic F and per-shell \(U_\ell\) still ○ |
 | D3 dispersion (mol + Γ-PBC) | ✓ | ○ | DFTB2 two-body BJ, orthorhombic PBC. ATM, triclinic cells, and D4 are ○ |
 | DFTB-D3 three-body (ATM) | ○ | ○ | `calculate_c9=false`; DFTB+ / s-dftd3 ATM |
 | DFTB-D3 triclinic cell | ○ | ○ | `d3_periodic` throws unless the box is orthorhombic |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
-| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only |
+| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [evidence](../../regressions/semiempirical/dftb2) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
-| TD-DFTB | ✓ | ○ | Closed-shell Γ MioSketch excitation energies; analytic zero-coupling/transition-charge gates, no absolute external excitation pin. Oscillator strengths, excited-state gradients, 3ob and collinear-reference Casida remain open. See [Excited States](excited-states.md) |
+| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [evidence](../../regressions/semiempirical/td-dftb) |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | |
 
 ## 3. Extended tight binding (xTB)
@@ -69,10 +70,10 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only · CPU Python Evaluate replays five xTB 6.8.0 cases. [evidence](../../regressions/semiempirical/gfn0-xtb) |
-| GFN1 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
-| GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
-| GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
-| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces and isolated NVE trajectories through Python vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) |
+| GFN1 | ✓ | ◐ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU and CUDA Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA Evaluate uses a resident SCC graph with dense matrices. FP64 energy and each force component agree to 1e-9 relative on all 16 cases, including exact symmetry zeros. CPU coverage also includes integer occupations and a water FD Hessian comparison against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn1-xtb) |
+| GFN2 | ✓ | ○ | Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. |
+| GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [evidence](../../regressions/semiempirical/gfn2-xtb) |
+| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces and isolated NVE trajectories through Python vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) Python methane Cartesian Hessian and projected frequencies vs xtb 6.8.0 |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
@@ -104,19 +105,19 @@ reference program is implemented.
 | AM1-BCC / ABCG2 | CPU and CUDA match SQM 19 Mulliken and AmberTools 26.0/26.1 corrected charges for phenol and acetate within 6e-4 e per atom (`semiempirical/am1-bcc`) | CUDA covers FP64 closed-shell CHNO with host molpy correction. Full CUDA GAFF parameterization remains open |
 | DFTB0 | CPU and CUDA C++ `run`, `forces` and `Evaluate` vs [DFTB+ 26.1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/dftb0/REFERENCE.md) | CUDA Python binding |
 | DFTB2 | `semiempirical/dftb2` passed; concrete SCC Driver and Frame entry points are present | Native CUDA implementation; multi-k external pins and the variant limits above |
-| DFTB3 | `semiempirical/dftb3` passed | Standard parameter/Hamiltonian closure and external E/F pins; current mixed-set snapshots are not DFTB+ values |
+| DFTB3 | Molecular 3ob-3-1 with DampXH passes DFTB+ 26.1 energy, charge and force pins in `semiempirical/dftb3` | Periodic Ewald γ and periodic DFTB+ validation |
 | GFN0 | CPU and CUDA `Evaluate` passed five xTB 6.8.0 cases including ammonium in `semiempirical/gfn0-xtb/public.cpp`. FP64 energy, charges and signed forces also agree across backends on displaced geometries | Further elements and fractional occupations |
 | GFN1 | `semiempirical/gfn1-xtb` passed | CUDA and further element/variant coverage |
 | GFN2 | `semiempirical/gfn2-xtb` passed | Resolve earlier failure records against reproducible inputs; close external full-vector force accuracy before refactoring or CUDA promotion |
 | IPEA | `semiempirical/ipea-xtb` passed | CUDA and further element/variant coverage |
-| TD-DFTB | `semiempirical/td-dftb` passed | Absolute external excitation evidence and response properties beyond excitation energies |
+| TD-DFTB | `semiempirical/td-dftb` H₄ and H₂O against DFTB+ 26.1 | Excited-state gradients and nonadiabatic couplings |
 
 GFN2's existing `gfn2-xtb-forces` section compares energy at `1e-2 eV`, one
 external force component at `0.35 eV/Å`, and two energy-FD components at
 `0.25 eV/Å`. Passing these unchanged gates does not establish tight agreement
-of the complete force vector. DFTB3's current mio-style/3ob-derivative mixed
-parameter check is explicitly an internal snapshot. These evidence limits,
-rather than absence of the code paths, account for the partial markers.
+of the complete force vector. The historical DFTB3 MioSketch snapshots combine
+mio-style tables with 3ob Hubbard derivatives. They serve only as internal
+checks. The external molecular pins use 3ob throughout.
 
 For NDDO, the [executed OpenMOPAC fixture record](https://github.com/MolCrafts/Atomiverse/blob/dev/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
 contains inputs, outputs, versions, hashes, extraction and independent oracle
@@ -206,9 +207,8 @@ end-to-end speedup**; lower allocation traffic is the accepted benefit.
 Medians pool three runs per revision, twenty warm calls per mode/run. Backend
 SCF counts differ; these are complete-call measurements, not a kernel-only
 speedup or a portable GPU advantage. The benchmark report contains the full
-3–48 atom cold/fixed/moving table and iteration statistics. CUDA production
-remains unchanged: a candidate library eigensolver failed complete AM1
-acceptance and was rejected without changing scientific tolerances.
+3–48 atom cold/fixed/moving table and iteration statistics. These measurements predate the conditional graph. The earlier benchmark
+rejected a candidate library eigensolver on complete AM1 acceptance.
 
 For each method, a full-process Nsight capture verifies the **48-atom,
 twenty-call moving resident force interval**: no H2D copies, only
@@ -238,7 +238,8 @@ and memory claims come from the force captures above.
 
 - Elements beyond H/C/N/O in shipped SK / xTB tables (mio-1-1 P/S and
   xtb's all-element tables; AM1 NDDO rows are broader).
-- DFTB3 is not a DFTB+ Hamiltonian until γ^h and, under PBC, Ewald γ land.
+- Molecular DFTB3 uses DampXH (γ^h) with exponent 4. Periodic MioSketch
+  still truncates γ at the Slater–Koster cutoff and needs Ewald summation.
 - D3 is two-body and orthorhombic; the ATM three-body term and a general
   cell are still open. On-site correction (`OnSiteCorrection`) is open.
 - TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear

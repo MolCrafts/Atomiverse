@@ -27,6 +27,7 @@ struct NDDOConfig {
     int max_iter = 200;
     double density_tol = 1.0e-8;
     double energy_tol = 1.0e-10;
+    bool sqm = false;
 };
 
 struct NDDOScfState {
@@ -153,6 +154,7 @@ class NDDOSolver {
     void
     accumulate_pair_force_(int i, int j,
                            const std::array<const StorageReal*, 3>& coordinates,
+                           const std::vector<double>& projector,
                            NDDOSystem& pair, std::vector<double>& forces) const;
 
   private:

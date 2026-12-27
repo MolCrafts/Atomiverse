@@ -4,8 +4,10 @@
 
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -125,48 +127,68 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Read the row-major tensors as column-major (last axis, other axes).
-    // GEMM writes (other axes, transformed axis), placing the new axis
-    // first in row-major storage. Four rotations restore chemist order.
+    // For row-major X[rows,n] and C[n,k], the next quarter needs
+    // (X C)^T[k,rows]. Column-major BLAS sees both inputs transposed
+    // and writes X C straight into that layout. Rotating the last axis
+    // to the front four times restores chemist order [p,q,r,s].
+    static_assert(xt::xtensor<double, 4>::static_layout
+                  == xt::layout_type::row_major);
+    static_assert(xt::xtensor<double, 2>::static_layout
+                  == xt::layout_type::row_major);
     xt::xtensor<double, 4> cur;
+    const auto* input = &eri_ao;
     for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
-        const auto& src = cur.size() == 0 ? eri_ao : cur;
-        const auto& sh = src.shape();
-        const auto cols = coeff->shape()[1];
-        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
-        const int k = static_cast<int>(sh[3]);
-        auto next =
-            xt::xtensor<double, 4>::from_shape({cols, sh[0], sh[1], sh[2]});
-        linalg::internal::gemm('T', 'T', rows, static_cast<int>(cols), k, 1,
-                               src.data(), k, coeff->data(),
-                               static_cast<int>(cols), 0, next.data(), rows);
+        const auto& sh = input->shape();
+        const auto rows = sh[0] * sh[1] * sh[2];
+        if (rows > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "OrbitalHessian: quarter transform exceeds BLAS integer range");
+        const int m = static_cast<int>(rows);
+        const int n = static_cast<int>(sh[3]);
+        const int k = static_cast<int>(coeff->shape(1));
+        auto next = xt::xtensor<double, 4>::from_shape(
+            {coeff->shape(1), sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', m, k, n, 1.0, input->data(), n,
+                               coeff->data(), k, 0.0, next.data(), m);
         cur = std::move(next);
+        input = &cur;
     }
     return cur;
 }
 
-RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
-                                   double alpha_hf) const {
-    if (static_cast<int>(v.size()) != n_ov())
+void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first,
+                             int end, Channel ch, double alpha_hf) const {
+    const int n = n_ov();
+    if (&V == &W || V.shape() != W.shape() || int(V.shape(0)) != n || first < 0
+        || first >= end || end > int(V.shape(1)))
         throw std::invalid_argument(
-            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
-    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
-    const double coul = 0.5 * coulomb_weight(ch);
-    RealVector y = xt::empty<double>({v.size()});
-#pragma omp parallel for collapse(2) schedule(static)
-    for (int a = 0; a < nv_; ++a) {
-        for (int i = 0; i < no_; ++i) {
-            const int p = a * no_ + i;
-            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
-            for (int b = 0; b < nv_; ++b)
+            "OrbitalHessian::sigma_A: invalid trial panels");
+
+    // (aj|bi) cancels in [(A+B)+(A-B)]/2. Pack a strip of A transposed
+    // so each integral is read once per block, independent of root count.
+    constexpr int rows = 32;
+#pragma omp parallel if (n > rows)
+    {
+        RealMatrix strip = xt::empty<double>({n, std::min(n, rows)});
+#pragma omp for schedule(static)
+        for (int start = 0; start < n; start += rows) {
+            const int count = std::min(rows, n - start);
+            for (int r = 0; r < count; ++r) {
+                const int p = start + r, a = p / no_, i = p % no_;
                 for (int j = 0; j < no_; ++j)
-                    acc += (coul * ovov_(a, i, b, j)
-                            - alpha_hf * oovv_(i, j, a, b))
-                           * v(b * no_ + j);
-            y(p) = acc;
+                    for (int b = 0; b < nv_; ++b)
+                        strip(b * no_ + j, r) = -alpha_hf * oovv_(i, j, a, b);
+                if (ch == Channel::singlet)
+                    for (int q = 0; q < n; ++q)
+                        strip(q, r) +=
+                            2.0 * ovov_.data()[std::size_t(p) * n + q];
+                strip(p, r) += eps_virt_(a) - eps_occ_(i);
+            }
+            linalg::internal::gemm('T', 'N', count, end - first, n, 1.,
+                                   strip.data(), n, &V(0, first), n, 0.,
+                                   &W(start, first), n);
         }
     }
-    return y;
 }
 
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,

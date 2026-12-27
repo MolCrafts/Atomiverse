@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
@@ -119,18 +120,6 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain) {
         y[a] = F(1, 0) * rx + F(1, 1) * ry + F(1, 2) * rz;
         z[a] = F(2, 0) * rx + F(2, 1) * ry + F(2, 2) * rz;
     }
-}
-
-double scf_energy_ry(const cpu::Frame& frame, const PW& method, int lane,
-                     double strain) {
-    PW solver = copy_pw_params(method);
-    solver.build(frame);
-    const auto& sample = solver.run(frame);
-    if (!sample.converged || !std::isfinite(sample.energy))
-        throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
-                                 + std::to_string(lane) + " strain "
-                                 + std::to_string(strain));
-    return sample.energy;
 }
 
 // Fourier coefficients are naturally indexed by fractional lattice modes.
@@ -268,8 +257,9 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
         const AccReal mu =
             find_fermi_level(spectrum, weights, AccReal(prob.ions.n_elec),
                              width, kind, method.mp_order, AccReal(1));
-        const auto fill = fill_occupations(spectrum, weights, mu, width, kind,
-                                           method.mp_order, AccReal(1));
+        const auto fill =
+            fill_pw_spectrum(spectrum, weights, mu, width, kind,
+                             method.mp_order, AccReal(1), prob.ions.n_elec);
         // All ranks now have the same full spectrum and free-energy sum.
         // A second allreduce here would multiply it by the rank count.
         for (std::size_t i = 0; i < spectrum.size(); ++i)
@@ -467,6 +457,28 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
     if (!(h > 0.0))
         throw std::invalid_argument("pw_stress_fd: h must be > 0");
 
+    // Cold starts can select different magnetic solutions at ±h. Only
+    // transfer the central guess. Rebuild H and converge each density anew.
+    const bool follow_spin =
+        method.spin_polarized && cpu::xc::is_pbe_family(method.xc)
+        && method.smearing == electronic::Smearing::methfessel_paxton
+        && method.mp_order == 1;
+    PW center = copy_pw_params(method);
+    if (follow_spin && !center.run(frame).converged)
+        throw std::runtime_error(
+            "pw_stress_fd: central spin SCF did not converge");
+    const auto scf_energy_ry = [&](const cpu::Frame& sample_frame, int lane,
+                                   double strain) {
+        PW solver = copy_pw_params(method);
+        const auto& sample =
+            solver.run_native_(sample_frame, follow_spin ? &center : nullptr);
+        if (!sample.converged || !std::isfinite(sample.energy))
+            throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
+                                     + std::to_string(lane) + " strain "
+                                     + std::to_string(strain));
+        return sample.energy;
+    };
+
     const double vol = static_cast<double>(frame.box.volume());
     const double ry_to_ev = qe_units::rydberg_to_ev;
 
@@ -487,8 +499,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         cpu::Frame fm = frame;
         apply_strain(fp, ep);
         apply_strain(fm, em);
-        const double ep_ry = scf_energy_ry(fp, method, v, h);
-        const double em_ry = scf_energy_ry(fm, method, v, -h);
+        const double ep_ry = scf_energy_ry(fp, v, h);
+        const double em_ry = scf_energy_ry(fm, v, -h);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
         // Symmetric shear varies ε_ab and ε_ba together: its energy
@@ -540,7 +552,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};

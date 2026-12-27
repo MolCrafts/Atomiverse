@@ -38,6 +38,9 @@ class Frame;
 
 namespace cuda {
 
+template <typename PhaseEnum>
+class Driver;
+
 /// @brief GPU execution engine -- lifecycle manager + dispatcher.
 ///
 /// Manages the full simulation lifecycle:
@@ -318,6 +321,9 @@ class Backend {
     bool general_cell_ = false;
     BigInt report_step_ = -1;
     void forget_fault_();
+    template <typename PhaseEnum>
+    friend class Driver;
+    void init_pass_();
     void release_fault_ring_();
     static constexpr int kFaultRing = 4;
     static constexpr int kFaultPollEvery = 64; ///< Steps between copies.

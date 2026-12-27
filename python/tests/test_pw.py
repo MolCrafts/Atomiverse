@@ -36,7 +36,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import D2, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
+    from atomiverse.pw import D2, TS, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -196,6 +196,31 @@ def _h_atom_frame() -> "molpy.Frame":
 class TestPwKnobDefaults:
     """The new members carry the C++ defaults of pw_solver.h:117-139."""
 
+    def test_cuda_rejects_host_stepped_scf(self) -> None:
+        if hasattr(_cpp, "CudaPW"):
+            frame = _si2_frame(0)
+            for mesh, filling in [(1, "none"), (1, "gaussian"), (2, "fermi_dirac")]:
+                method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
+                                     k_mesh=mesh)
+                method.smearing = filling
+                for solve in (method.run, method.forces, method.stress):
+                    with pytest.raises(ValueError, match="CudaPW requires"):
+                        solve(frame)
+
+    def test_ts_constructor(self) -> None:
+        args = dict(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
+        assert TS().shell_tolerance_ha == 1e-8
+        for cls in [PW] + ([_cpp.CudaPW] if hasattr(_cpp, "CudaPW") else []):
+            method = cls(**args, dispersion=TS(shell_tolerance_ha=2e-9))
+            assert method.dispersion.shell_tolerance_ha == 2e-9
+            result = method.last_result
+            assert result.ts_energy_ha == 0
+            assert result.ts_volumes == result.ts_ratios == []
+            with pytest.raises(AttributeError):
+                result.ts_energy_ha = 1
+            with pytest.raises(ValueError, match="TS"):
+                cls(**args, dispersion=TS(0))
+
     def test_d2_constructor(self) -> None:
         method = _si2_method()
         assert method.dispersion is None
@@ -227,6 +252,19 @@ class TestPwKnobDefaults:
         """``xc`` is a functional *name* on the Python surface; the C++
         default is ``XCType::PBE`` (pw_solver.h:122)."""
         assert _si2_method().xc == "PBE"
+        assert not _si2_method().qe_pw92
+
+    def test_qe_pw92_requires_pbe_correlation(self) -> None:
+        args = dict(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=_ECUT_RY, k_mesh=1)
+        pw = PW(**args, qe_pw92=True)
+        assert pw.qe_pw92
+        with pytest.raises(AttributeError):
+            pw.qe_pw92 = False
+        blyp = PW(**args, xc="BLYP")
+        assert blyp.xc == "BLYP" and not blyp.qe_pw92
+        for name in ("LSDA", "BLYP"):
+            with pytest.raises(ValueError, match="qe_pw92"):
+                PW(**args, xc=name, qe_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
         """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""
@@ -251,7 +289,7 @@ class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only; the
     physics of these switches is pinned by regressions/pw/)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE"))
+    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE", "PW86PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -292,6 +330,23 @@ class TestPwKnobRoundTrip:
         assert tuple(pw.fft_grid) == (0, 0, 0)
         pw.fft_grid = (60, 64, 72)
         assert tuple(pw.fft_grid) == (60, 64, 72)
+
+    @pytest.mark.parametrize("axis", range(3))
+    def test_fft_grid_rejects_undersized_axis(self, axis: int) -> None:
+        pw = _si2_method()
+        grid = [24, 28, 30]
+        grid[axis] = 2
+        pw.fft_grid = grid
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.run(_si2_frame(_STRETCH))
+
+    def test_forces_rechecks_grid_after_run(self) -> None:
+        frame = _si2_frame(_STRETCH)
+        pw = _si2_method()
+        assert pw.run(frame).converged
+        pw.fft_grid = (24, 2, 30)
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.forces(frame)
 
     def test_spin_knobs_roundtrip(self) -> None:
         """Collinear switch + multiplicity (pw_solver.h:126-130)."""
@@ -342,6 +397,30 @@ class TestPwForces:
     because a class-scoped fixture written as an instance method binds an
     instance pytest throws away before the tests run.
     """
+
+    def test_forces_recertify_spin_bands_after_geometry_change(self) -> None:
+        """An empty minority seed still requires four frozen roots per spin."""
+        frame = _h_atom_frame()
+        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=1, xc="PBE")
+        pw.spin_polarized = True
+        pw.multiplicity = 2
+        pw.smearing = "methfessel_paxton"
+        pw.mp_order = 1
+        pw.extra_bands = 3
+        pw.degauss = 0.04
+        pw.fft_grid = [72] * 3
+        pw.mix_beta = 0.35
+        pw.tol = 1e-9
+        pw.max_iter = 250
+        for length in (4.21, 4.3):
+            frame.box = molpy.Box(molpy.core.Cell.matrix(
+                [[length, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+            ))
+            forces = pw.forces(frame)
+            assert pw.last_result.converged
+            assert pw.last_result.n_elec_occ == pytest.approx(1.0, abs=1e-7)
+            assert pw.last_result.magnetization > 0.99
+            np.testing.assert_allclose(forces, np.zeros((1, 3)), atol=1e-5)
 
     @pytest.fixture(scope="class")
     @staticmethod
@@ -550,10 +629,9 @@ class TestPwResultFields:
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
-    def test_n_elec_occ_finite(self, si2_result: "PWResult") -> None:
-        """Σ w f (pw_solver.h:63) — the fixed-occupation path leaves it at
-        0, so this asserts finiteness rather than an electron count."""
-        assert np.isfinite(si2_result.n_elec_occ)
+    def test_n_elec_occ_fixed(self, si2_result: "PWResult") -> None:
+        """Two Si GTH-PBE-q4 atoms supply eight valence electrons."""
+        assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
     def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
         """Exactly zero when ``spin_polarized == false`` (pw_solver.h:57-59)."""

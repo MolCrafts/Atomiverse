@@ -22,6 +22,14 @@ ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 #   controls      overrides of the shared PW controls
 #   deck_fft_grid run Atomiverse on the deck's nr1/nr2/nr3 (PW.fft_grid)
 PW_FIXTURE_DATA = {
+    "si2-rks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/si2-rks-pbe",
+        "deck_fft_grid": True,
+    },
+    "h3-uks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
+        "deck_fft_grid": True,
+    },
     "al2-rks-local": {
         "asset_dir": "tests/data/pw",
         "controls": {"cutoff_ry": 16.0, "tol": 1e-12, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
@@ -63,7 +71,7 @@ def _fixture(
     deck = path.read_text()
     grid_controls = {}
     if method == "pw":
-        data = PW_FIXTURE_DATA.get(fixture_id, {})
+        data = PW_FIXTURE_DATA.get(path.parent.name, PW_FIXTURE_DATA.get(fixture_id, {}))
         grid_controls["fft_grid"] = (
             _deck_fft_grid(deck, path) if data.get("deck_fft_grid") else [0, 0, 0]
         )
@@ -185,6 +193,8 @@ def _fixture(
             "h3-uks-local": "Magnetic H₃ UKS Γ, skew",
             "h2-empty": "Fully polarized H₂ UKS Γ, skew",
             "si2-rks": "Si₂ RKS Γ",
+            "si32-rks": "Displaced diamond Si₃₂ RKS Γ",
+            "si16-rks": "Displaced diamond Si₁₆ RKS Γ",
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
@@ -226,8 +236,8 @@ def method_spec(method: str) -> Method:
     rows = []
     fixtures = (
         [
-            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
-            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
+            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
+            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
             ("h2o-rks-skew", 0, ("PBE",)),
             ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
             ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
@@ -293,6 +303,8 @@ def method_spec(method: str) -> Method:
                     "mix_beta": 0.35 if spin else (0.3 if mixed else 0.2),
                 }
                 data = PW_FIXTURE_DATA.get(fixture_id, {})
+                if xc == "BLYP":
+                    path = ROOT / "regressions/pw/blyp/qe-inputs" / folder / "input.in"
                 if local_pw:
                     suffix = "pz" if xc == "PZ81" else "vwn"
                     case = f"{fixture_id.removesuffix('-local')}-{suffix}"
@@ -418,7 +430,12 @@ def method_spec(method: str) -> Method:
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability="dft.gpw.plus-u" if plus_u else "dft.pw.pz81" if local_pw else f"dft.{method}.periodic",
+                    capability=(
+                        "dft.pw.blyp" if xc == "BLYP"
+                        else "dft.gpw.plus-u" if plus_u
+                        else "dft.pw.pz81" if local_pw
+                        else f"dft.{method}.periodic"
+                    ),
                     task="energy_forces" if plus_u else "energy_forces_stress",
                     model={
                         "method": method,
@@ -444,7 +461,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only
+                            if cpu_only or xc == "BLYP"
                             else [
                                 Participant(
                                     id="atv.cuda",

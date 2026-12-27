@@ -251,8 +251,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
                 if (ai >= 0 && aj >= 0 && ai != aj
-                    && (mask & (warp::lane_bit(jlane))) && r2 > 0
-                    && r2 < cut2) {
+                    && (mask & (warp::lane_bit(jlane)))
+                    && (r2 > 0 || soft_term<Term>) && r2 < cut2) {
                     // Virtual sites keep the physical neighbor guard but
                     // use their own separation for both force and virial.
                     if constexpr (requires {
@@ -262,6 +262,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         r2 = dx * dx + dy * dy + dz * dz;
                     }
                     const auto c = [&] {
+                        if constexpr (soft_term<Term>) {
+                            if (r2 == 0 && term.singular_at_zero(a, pj)) {
+                                raise_force_fault(fault,
+                                                  ForceFault::kSoftOverlap, ai);
+                                return decltype(term.pair(r2, a, pj)){};
+                            }
+                        }
                         if constexpr (requires {
                                           term.pair(r2, a, pj, dx, dy, dz);
                                       })

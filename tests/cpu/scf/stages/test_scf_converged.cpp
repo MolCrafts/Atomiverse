@@ -136,6 +136,31 @@ TEST(ScfConverged, VerdictConvergesOnlyWhenBothCriteriaMet) {
     EXPECT_EQ(crit.verdict(s2), Verdict::Converged);
 }
 
+TEST(ScfConverged, ResetEnablesDensityChangeForOneRun) {
+    double energy = -1.;
+    RealMatrix err = xt::zeros<double>({2, 2});
+    RealMatrix density = err;
+    cpu::scf::ScfConverged crit(1e-9, 1e-4, true, energy, err, err);
+    cpu::Context rt;
+    cpu::Frame fr = atv_test::make_trivial_frame();
+    ConvergenceMetrics metrics;
+    auto state = garbage_state(fr, rt, metrics);
+    auto lc = at_stage(rt, fr, scf::Phase::check);
+    EXPECT_THROW(crit.reset(&density, -1.), std::invalid_argument);
+    crit.reset(&density, 1e-5);
+    crit.launch(lc);
+    density(1, 0) = density(0, 1) = 8e-6;
+    crit.launch(lc);
+    EXPECT_EQ(crit.verdict(state), Verdict::Continue);
+    crit.launch(lc);
+    EXPECT_EQ(crit.verdict(state), Verdict::Converged);
+    crit.reset();
+    crit.launch(lc);
+    density(0, 0) = 1.;
+    crit.launch(lc);
+    EXPECT_EQ(crit.verdict(state), Verdict::Converged);
+}
+
 TEST(ScfConverged, ResetClearsPrevEnergy) {
     double e_total = -1.0;
     RealMatrix err_a = xt::zeros<double>({2, 2});

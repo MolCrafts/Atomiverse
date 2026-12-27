@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -825,8 +826,29 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+__global__ void add_ts(cufftDoubleComplex* v, const cufftDoubleComplex* u,
+                       int n) {
+    int i = blockIdx.x * 256 + threadIdx.x;
+    if (i < n) {
+        v[i].x += u[i].x;
+        v[i].y += u[i].y;
+    }
+}
+void DeviceDensity::update_ts() {
+    const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
+    scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny,
+                             nz, stream_);
+    fft_.c2r(d_half_, d_rho_r_in_);
+    fft_.r2c(ts->evaluate(d_rho_r_in_), d_half_);
+    gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, ts->potential_g(),
+                            nx, ny, nz, 1. / nr_, stream_);
+}
+
 void DeviceDensity::assemble_veff() {
     veff_assemble_g(d_V_loc_G_, d_V_H_G_, d_V_xc_G_, d_V_eff_G_, ng0_, stream_);
+    if (ts)
+        add_ts<<<(ng0_ + 255) / 256, 256, 0, stream_>>>(
+            d_V_eff_G_, ts->potential_g(), ng0_);
     scatter_g_to_halfcomplex(d_V_eff_G_, d_h_, d_k_, d_l_, ng0_, d_half_,
                              fft_.nx(), fft_.ny(), fft_.nz(), stream_);
     // Unnormalized c2r: V_eff(r) = Σ_G V_eff(G) e^{iGr}, matching VeffBuilder.
@@ -932,8 +954,9 @@ const double* DeviceDensity::reduce_device(double vol_bohr, bool input_energy) {
     return d_scalars_;
 }
 
-DeviceDensity::IterationScalars DeviceDensity::reduce(double vol_bohr) {
-    reduce_device(vol_bohr);
+DeviceDensity::IterationScalars DeviceDensity::reduce(double vol_bohr,
+                                                      bool input_energy) {
+    reduce_device(vol_bohr, input_energy);
     double host[5] = {0, 0, 0, 0, 0};
     ATV_CUDA_CHECK(cudaMemcpyAsync(host, d_scalars_, 5 * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));

@@ -2,6 +2,7 @@
 #include "atomiverse/core/units.h"
 #ifdef ATV_HAS_GPW
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "gpw_spectra.h"
 #include <xtensor-blas/xlinalg.hpp>
 #endif
 #include "atomiverse/cpu/planewave/pw_solver.h"
@@ -44,8 +45,12 @@ XCType functional(const std::string& name) {
         return XCType::PZ81;
     if (name == "LSDA")
         return XCType::LSDA;
+    if (name == "BLYP")
+        return XCType::BLYP;
     if (name == "PW86PBE")
         return XCType::PW86PBE;
+    if (name == "PADE")
+        return XCType::PADE;
     if (name == "PBE")
         return XCType::PBE;
     if (name == "PBEsol")
@@ -443,6 +448,10 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
+            bool spectra = false, grid_local = true;
+            int samples = 0, spectral_levels = 0, alpha = 2, beta = 1;
+            double degauss = 0, mix = 0;
+            int extra_bands = 0;
             std::string projector;
             double u_ev = 0;
             bool gamma_centered = false, inversion = false, levels = false;
@@ -453,7 +462,24 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "levels") {
+                if (option == "spectra") {
+                    std::cin >> samples >> spectral_levels >> alpha >> beta
+                        >> degauss >> extra_bands >> mix;
+                    if (representation == "gpw.cuda")
+                        throw std::invalid_argument(
+                            "CUDA GPW spectra require resident SCF and "
+                            "occupations");
+                    if (!std::cin || spectra || samples < 0 || samples == 1
+                        || spectral_levels < 0 || degauss < 0 || extra_bands < 0
+                        || !(mix > 0 && mix <= 1)
+                        || alpha + beta != expected_electrons
+                        || (!spin && alpha != beta) || seed_shift_bohr != 0)
+                        throw std::invalid_argument(
+                            "Invalid GPW spectral case");
+                    spectra = true;
+                } else if (option == "analytic_local") {
+                    grid_local = false;
+                } else if (option == "levels") {
                     levels = true;
                 } else if (option == "plus_u") {
                     std::cin >> projector >> u_ev;
@@ -491,6 +517,8 @@ int main() {
                                                 + option);
                 }
             }
+            if (spectra && !projector.empty())
+                throw std::invalid_argument("GPW spectra with +U unavailable");
             const bool szv =
                 element == molrs::Element::H && basis == "SZV-GTH-PADE";
             cpu::gpw::GaussianBasis orbital(element,
@@ -510,7 +538,10 @@ int main() {
             const auto energy = [](const auto& r) { return r.e_total; };
             const auto xc_type = functional(xc);
             auto configure = [&](auto& method) {
-                if (spin) {
+                if (spin && spectra) {
+                    method.n_alpha = alpha;
+                    method.n_beta = beta;
+                } else if (spin) {
                     // The UKS decks use neutral hydrogen with one electron per atom.
                     if (element != molrs::Element::H || spin < 0 || spin > n
                         || (n - spin) % 2 != 0)
@@ -522,7 +553,7 @@ int main() {
                 method.max_iter = max_iter;
                 method.tol = tol;
                 method.nonperiodic = false;
-                method.local_pp_on_grid = true;
+                method.local_pp_on_grid = grid_local;
                 method.use_ot = false;
                 if (!default_grid)
                     method.ngrids = ngrids;
@@ -547,6 +578,25 @@ int main() {
                                     : Method{kinds, std::stod(cutoff_token),
                                              xc_type, subgrid_cutoffs};
                 configure(method);
+                if constexpr (std::is_same_v<Method, cpu::gpw::GpwDft>) {
+                    if (spectra) {
+                        if (!spin)
+                            method.n_occ = alpha;
+                        method.extra_bands = extra_bands;
+                        method.mix = mix;
+                        if (degauss > 0) {
+                            method.smearing = electronic::Smearing::fermi_dirac;
+                            method.degauss = degauss;
+                        }
+                        method.build(frame);
+                        measure_spectrum<cpu::gpw::Bands, cpu::gpw::Dos>(
+                            method, frame, samples, spectral_levels);
+                        if (!reference_quadrature.empty())
+                            check_quadrature(method.last_result(),
+                                             reference_quadrature);
+                        return;
+                    }
+                }
                 if (!projector.empty()) {
                     if constexpr (requires { method.plus_u; }) {
                         using enum cpu::gpw::PlusUProjector;

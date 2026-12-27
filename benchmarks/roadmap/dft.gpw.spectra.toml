@@ -1,0 +1,7 @@
+chapter = "dft.md"
+label = "GPW frozen bands and spin-resolved Gaussian DOS"
+scope = "Si4 RKS/UKS, unequal Si mesh weights and smeared Na2 against CP2K 2026.2. Na2 paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Standalone public C++ and Python comparisons in benchmarks.periodic.gpw_spectra. A separate 150 Ry grid-sampled Na run must reproduce the historical energy. Unequal Si weights require independent occupation and finite Gaussian window checks. The Gamma-heavy Si integral over the historical interval remains diagnostic."

@@ -2,6 +2,7 @@
 /// DFTB3 second-/third-order SCC energy + atomic potential (private workspace).
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 
+#include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -38,46 +39,149 @@ Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u,
     n_ = static_cast<int>(u_.size());
 }
 
+Dftb3Scc::Dftb3Scc(std::vector<double> u, std::vector<double> du,
+                   std::vector<double> distance,
+                   const std::vector<int>& species)
+    : Dftb3Scc(static_cast<int>(u.size())) {
+    refresh(u, du, distance, species);
+}
+
+Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms) {
+    if (atoms <= 0)
+        throw std::invalid_argument("DFTB3: empty frame");
+    pairs_.resize(static_cast<std::size_t>(atoms) * atoms);
+}
+
+void Dftb3Scc::refresh(const std::vector<double>& u,
+                       const std::vector<double>& du,
+                       const std::vector<double>& distance,
+                       const std::vector<int>& species) {
+    if (species.size() != static_cast<std::size_t>(n_)
+        || u.size() != species.size() || du.size() != species.size()
+        || distance.size() != pairs_.size() || pairs_.empty())
+        throw std::invalid_argument("DFTB3: molecular workspace size mismatch");
+    for (double value : du)
+        if (value == 0 || !std::isfinite(value))
+            throw std::invalid_argument(
+                "Dftb3Scc: Hubbard derivative must be filled and all nonzero");
+    // DFTB+ 26.1 expGammaCutoff brackets the 1e-10 Ha crossing
+    // and stops when the variation across the bracket is below 1e-10.
+    // Cache this once per species pair. The unscreened tail never ends.
+    double cut[9][9]{};
+    for (int z : species)
+        if (z != 1 && z != 6 && z != 7 && z != 8)
+            throw std::invalid_argument("DFTB3: molecular 3ob requires CHNO");
+    for (int a = 0; a < n_; ++a) {
+        for (int b = 0; b < n_; ++b) {
+            const auto i = a * u.size() + b;
+            if (a == b) {
+                pairs_[i] = {u[a], 0, 0.5 * du[a], 0};
+                continue;
+            }
+            if (!(distance[i] > dftb_gamma::kTolSameDist)
+                || !std::isfinite(distance[i]))
+                throw std::invalid_argument(
+                    "DFTB3: invalid interatomic distance");
+            auto& limit = cut[species[a]][species[b]];
+            if (limit == 0) {
+                auto short_range = [&](double r) {
+                    return dftb_gamma::exp_gamma_au(r, u[a], u[b]);
+                };
+                double hi = 1;
+                while (short_range(hi) > 1e-10)
+                    hi *= 2;
+                double lo = hi * 0.5;
+                hi += 0.1;
+                while (short_range(lo) - short_range(hi) > 1e-10) {
+                    const double mid = (lo + hi) * 0.5;
+                    if (short_range(mid) > 1e-10)
+                        lo = mid;
+                    else
+                        hi = mid;
+                }
+                limit = cut[species[b]][species[a]] = hi;
+            }
+            if (distance[i] > limit) {
+                const double inv = 1 / distance[i];
+                pairs_[i] = {inv, -inv * inv, 0, 0};
+                continue;
+            }
+            const DampedGamma g(distance[i], u[a], u[b],
+                                species[a] == 1 || species[b] == 1);
+            pairs_[i] = {g.value, g.radial, g.u * du[a], g.ur * du[a]};
+        }
+    }
+}
+
+void Dftb3Scc::molecular_potential(const std::vector<double>& q,
+                                   std::vector<double>& v) const {
+    require_size(q);
+    require_size(v);
+    if (pairs_.empty())
+        throw std::logic_error("DFTB3: molecular kernel required");
+    std::fill(v.begin(), v.end(), 0.);
+    for (int a = 0; a < n_; ++a) {
+        const double qa = q[a], square = qa * qa / 3;
+        const auto* row = pairs_.data() + a * q.size();
+        double shift = 0;
+        for (int b = 0; b < n_; ++b) {
+            shift += (row[b].gamma + (2. / 3) * qa * row[b].directed) * q[b];
+            v[b] += square * row[b].directed;
+        }
+        v[a] += shift;
+    }
+}
+
 void Dftb3Scc::require_size(const std::vector<double>& dq) const {
-    if (dq.size() != u_.size())
+    if (dq.size() != static_cast<std::size_t>(n_))
         throw std::invalid_argument(
             "Dftb3Scc: charge fluctuation size " + std::to_string(dq.size())
-            + " != atom count " + std::to_string(u_.size()));
+            + " != atom count " + std::to_string(static_cast<std::size_t>(n_)));
 }
 
 double Dftb3Scc::gamma(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * static_cast<std::size_t>(n_) + b].gamma;
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
     if (a == b)
         return u_[ia];
     // DFTB+ Elstner form (same kernel as DFTB2) — see internal/dftb_gamma.h.
-    return dftb_gamma::gamma_eV(r_[ia * u_.size() + ib], u_[ia], u_[ib]);
+    return dftb_gamma::gamma_eV(r_[ia * static_cast<std::size_t>(n_) + ib],
+                                u_[ia], u_[ib]);
 }
 
 double Dftb3Scc::gamma_charge_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * static_cast<std::size_t>(n_) + b].directed;
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
     if (a == b)
         return ud_[ia]; // γ_AA = U_A ⇒ ∂γ_AA/∂q_A = dU_A/dq_A
-    return dftb_gamma::gamma_charge_eV(r_[ia * u_.size() + ib], u_[ia], u_[ib],
-                                       ud_[ia]);
+    return dftb_gamma::gamma_charge_eV(
+        r_[ia * static_cast<std::size_t>(n_) + ib], u_[ia], u_[ib], ud_[ia]);
 }
 
 double Dftb3Scc::gamma_distance_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * static_cast<std::size_t>(n_) + b].radial;
     if (a == b)
         return 0.0; // γ_AA = U_A carries no geometry
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
-    return dftb_gamma::dgamma_dr_eV(r_[ia * u_.size() + ib], u_[ia], u_[ib]);
+    return dftb_gamma::dgamma_dr_eV(r_[ia * static_cast<std::size_t>(n_) + ib],
+                                    u_[ia], u_[ib]);
 }
 
 double Dftb3Scc::gamma_charge_distance_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * static_cast<std::size_t>(n_) + b].mixed;
     if (a == b)
         return 0.0; // Γ_AA = U^d_A carries no geometry
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
-    return dftb_gamma::gamma_charge_dr_eV(r_[ia * u_.size() + ib], u_[ia],
-                                          u_[ib], ud_[ia]);
+    return dftb_gamma::gamma_charge_dr_eV(
+        r_[ia * static_cast<std::size_t>(n_) + ib], u_[ia], u_[ib], ud_[ia]);
 }
 
 double

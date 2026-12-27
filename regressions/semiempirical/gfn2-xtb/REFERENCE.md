@@ -1,7 +1,193 @@
 # semiempirical/gfn2-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn2-xtb` and keeps its own oracle record.
+## Complete GFN2 gradient from Python
 
+Run `python regressions/semiempirical/gfn2-xtb/public.py` from the repository
+root with the matching extension. The archived C++ sections below preserve
+the original component, finite difference and Hessian checks.
+
+The external pins in [xtb.jsonl](xtb.jsonl) contain the printed `TOTAL ENERGY`
+in Eh, Mulliken `partial charges` from `xtbout.json` in e, all coordinates in Bohr and all signed gradients from `$grad` in
+Eh/Bohr, in XYZ order. Regenerate with xtb 6.8.0 (103e542) on PATH and
+XTBPATH pointing to its parameter directory.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+x=tools/tb_oracle/inputs/xtb
+python tools/tb_oracle/pin_gfn2.py "$x/h2o_gfn2" "$x/h2o_gfn2_offeq_grad" \
+    "$x/h2o_gfn2_rotated_grad" "$x/formamide_gfn2_grad"
+```
+
+Each of the four directories above supplies `mol.xyz` for a fresh
+`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 0.01 --grad --norestart --json`.
+Require convergence and occupations of 0 or 2. Compare every component
+including zeros using F = −gradient × 27.211386245988 × 1.8897261245650618.
+The absolute limit is 0.001 eV/Å per component. The energy limit is
+0.0005 eV except for the original stretched deck (0.01 eV).
+
+| Deck | xtb 6.8.0 TOTAL ENERGY (Eh) | Absolute energy error (eV) | Largest force error (eV/Å) | Largest charge error (e) |
+| --- | ---: | ---: | ---: | ---: |
+| h2o_gfn2 | −5.070383097897 | 1.029e-11 | 7.151e-8 | 5.910e-9 |
+| h2o_gfn2_offeq_grad | −5.058625060526 | 1.461e-11 | 2.210e-6 | 2.757e-7 |
+| h2o_gfn2_rotated_grad | −5.058625060526 | 1.464e-11 | 2.001e-6 | 2.773e-7 |
+| formamide_gfn2_grad | −10.639349255772 | 6.850e-11 | 2.136e-7 | 2.168e-8 |
+| gly24_gfn2_grad | −308.348465261643 | 1.310e-10 | 2.640e-7 | 4.239e-8 |
+| gly53_gfn2_grad | −679.797929548996 | 3.784e-10 | 3.641e-7 | 4.959e-8 |
+
+Compare each Frame charge and each `last_mulliken_dq` value separately
+in XYZ order, with an absolute tolerance of 1e-5 e. At accuracy 0.01 xtb
+prints a wavefunction convergence threshold of 2e-7 e. Allow one decimal
+order for residual-to-population response and up to four valence AOs per
+atom, then round the resulting 8e-6 e up to one significant decade to
+cover the 1e-8 SCC threshold and eight-decimal JSON rounding. This is a
+comparison budget, not a mathematical bound on the SCC error.
+
+The same replay checks repeated geometries and basis changes, rigid
+rotation, net force, two central differences, electron conservation at
+loose convergence and empty and full H₂ orbital spaces.
+
+### Neutral glycine aldehyde chains
+
+Generate the last two lines from the repository root using the same environment.
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+from tools.tb_oracle.pin_gfn2 import pin
+
+for n in (24, 53):
+    case = Path(f"tools/tb_oracle/inputs/xtb/gly{n}_gfn2_grad")
+    print(json.dumps(pin(case, accuracy=0.0005, etemp=1), allow_nan=False))
+PY
+```
+
+The gradient calculation uses `--chrg 0 --uhf 0 --etemp 1 --acc 0.0005 --iterations 250`.
+Gly24 has 170 atoms, 458 orbitals and 530 electrons.
+Gly53 has 373 atoms, 1009 orbitals and 1168 electrons. At 1 K every
+occupation is zero or two. Use the gradient coordinates for both public
+energy-only and force evaluations. The 0.0005 eV limit applies to the whole
+molecule, independent of length.
+
+xtb 6.8.0 converged in 17 steps for each chain. Its final energy changes
+were −6.25e-13 and 1.11e-11 Eh (limit 5e-10 Eh), and RMS population
+residuals were 6.14e-9 and 5.18e-9 e (limit 1e-8 e). Atomiverse used
+23 and 22 steps with maximum population and multipole residuals of
+3.30e-9 and 5.45e-9 (limit 1e-8). Tightening the maximum to 1e-10 changed
+either total by less than 3e-10 eV. At xtb accuracy 0.0001 the totals
+were −308.348465261643 and −679.797929549006 Eh.
+
+The dispersion convention follows xtb 6.8.0 `src/disp/cutoff.f90`
+(`smooth_cutoff`) and `src/disp/dftd4.F90` (`build_wdispmat`,
+`disp_gradient_latp`, `atm_gradient_latp`, `switch_atm_triple`).
+For cutoff C and distance R in Bohr let x = clamp((C − R)/0.05, 0, 1).
+The weight is w = x³(10 − 15x + 6x²), with radial derivative
+−30x²(1 − x)²/0.05. Apply it at 50 Bohr to each pair and at 25 Bohr
+to each edge of a neutral ATM triple. The product of the edge weights
+multiplies the triple energy and its C6 derivatives. Differentiate the
+product for explicit forces, retaining the charge and coordination response
+in the same pair and triple traversals. The additional work is constant
+per accepted interaction.
+
+On Gly53 the original hard ranges gave −0.317778106926 Eh for dispersion.
+Switching gives −0.317475901370 Eh against the xtb printed dispersion
+of −0.317475901406 Eh. Repulsion agrees at 7.094554169380 Eh.
+Restoring the original ranges fails the energy limit on both chains.
+
+### Orientation and independent derivatives
+
+On axial stretched water the archived xtb **6.7.1** O-y and H1-y gradients
+−0.017310256877367 and +0.015529339054184 Eh/Bohr both fail by about
+0.79 eV/Å against the original CPU implementation. The raw nine entries
+remain in `tools/tb_oracle/inputs/xtb/h2o_gfn2_offeq_grad/gradient.txt`.
+With **6.8.0**, `--acc 1.0` gives −0.0019408068369116 and +0.00016167007778439.
+At 0.01 the corresponding values are −0.001942795840545 and +0.00016201172720969.
+The new gate uses the direct axial result without substitutions.
+
+The second stretched deck uses the rotation with rows (1,2,2), (2,1,−2),
+(−2,2,−1) divided by 3 and translation (1.25,−0.50,0.75) Å. Applying its
+transpose to the gradient recovers every axial entry within 1.1e-15 Eh/Bohr.
+Across all four decks the largest absolute component of the summed
+gradient is below 6e-16 Eh/Bohr and of the torque below 1.2e-8 Eh.
+
+For each Cartesian coordinate, displace both ways in independent clean
+directories and difference xtb 6.8.0 total energies at the same accuracy
+without `--grad`. Compare with the printed analytic gradient. Independently
+run tblite 0.8.0 GFN2-xTB at accuracy 0.01 on the printed Bohr coordinates.
+The table gives maximum absolute component differences in eV/Å.
+
+| Geometry | Central step 0.001 Å | Central step 0.0005 Å | tblite |
+| --- | ---: | ---: | ---: |
+| Water | 6.39e-5 | 1.60e-5 | 2.46e-7 |
+| Stretched | 5.16e-5 | 1.19e-5 | 2.28e-6 |
+| Rotated | 2.60e-5 | 5.75e-6 | 2.13e-6 |
+| Formamide | 8.54e-5 | 2.13e-5 | 1.18e-7 |
+
+### D4 reference charges
+
+The older component records below used EEQ reference systems. Using those
+with SCC populations missed the formamide nitrogen charge by 3.583e-5 e.
+Following xtb 6.8.0 `src/disp/dftd4.F90` (`newD4Model`), both the iterative
+and final evaluations now select the GFN2 `refq` and `refh` values from
+dftd4 4.3.1 `src/dftd4/reference.inc`. The atom charge enters the numerator
+of the charge scaling through Zeff + refq. The hydrogen charge scales the
+secondary polarizability subtracted before integrating the reference C6.
+The neutral ATM weights use the same references with zero molecular
+partial charges. Standalone D4 retains the EEQ pair `clsq` and `clsh`.
+
+### Stationary gradient
+
+As in xtb 6.8.0 `src/scc_core.f90` (scc and dmat), the occupied columns C
+give P = 2 C Cᵀ and W = 2 C diag(ε) Cᵀ. Each BLAS product costs
+O(number of AOs squared × occupied orbitals). W reuses the last Fock
+workspace for weighted columns. The gradient is the fixed-density derivative
+minus Tr(W dS). The AES potentials and two-body D4 charge response already
+enter the Fock matrix. The neutral-reference three-body ATM energy has zero
+charge derivative. Omitting it during SCC removes a triple sum per cycle.
+The final call retains s9 = 5 for energy, explicit forces and coordination
+derivatives, as in `src/disp/dftd4.F90` (d4_full_gradient_latp).
+The comparisons above exercise their combined derivative.
+
+Global overlap, dipole and quadrupole integrals are symmetric under
+exchange of the two real basis functions. Compute one triangle, mirror
+it and then shift each ordered pair to its own bra origin in place.
+Store each pair’s components together. In the symmetric Fock matrix
+both origin contributions enter each entry, so only one triangle needs
+the contraction.
+
+For each geometry factor S = L Lᵀ once and retain L⁻¹ over the SCC cycles.
+At a full solve reduce L⁻¹ H L⁻ᵀ = Q T Qᵀ with LAPACK DSYTRD and diagonalize
+the tridiagonal T with DSTEDC. The backtransform C = L⁻ᵀ Q Z gives
+H C = S C diag(ε) and Cᵀ S C = I. Only occupied columns are needed for
+the density. A reference for predicting later iterations also needs the
+virtual columns.
+
+### Intermediate orbital response
+
+At fixed geometry, project the first variation of H C = S C diag(ε)
+onto virtual orbitals a for each occupied orbital i. Since S is fixed,
+the virtual projection removes the eigenvalue derivative. Rotations
+within the occupied space leave P invariant to first order. This gives
+
+    K_ai = (C_aᵀ (H_trial − H_ref) C_i) / (ε_i − ε_a)
+    C_trial = C_occ + C_virt K
+    P_trial = 2 C_trial C_trialᵀ
+
+Use this prediction for mixing when the previous and reference maximum
+residuals are below 0.1 in atomic units and the occupied–virtual gap
+exceeds 0.01 Eh. Empty and full occupied spaces use diagonalization.
+The trial Fock updates AES and reuses the D4 shift until the residual
+falls by a factor of ten. For n orbitals, o occupied and v virtual,
+the dense projections cost O(nov). For a tile of b rows covering w
+partner columns, forming ΔH C_occ and the required density entries costs
+O(bwo). The intervals retain all nonzero Gaussian products, including
+gaps for unsorted atoms. Workspace remains O(n²).
+
+A trial residual at or below max(scc_tol, reference residual squared)
+or above twice the previous residual triggers a full solve at the same
+input. This refreshes both the D4 charge derivative and the orbitals.
+Only a diagonalized density can pass the SCC tolerance. Its orbitals
+supply both P and W for the stationary gradient.
 
 ## H2O GFN2-xTB energy
 

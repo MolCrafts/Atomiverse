@@ -27,6 +27,44 @@ from cycle 1, 200 cycles maximum, energy tolerance 1e-12 Ha and orbital
 gradient tolerance 1e-8. Compare |ΔE| < 1e-8 Ha, each |Δg| < 1e-6 Ha/Bohr
 and each |Σg| < 1e-8 Ha/Bohr. Convergence alone cannot verify a seed.
 
+### Initial energies for F, Ne and Na through Cl
+
+Generate the twelve records with PySCF 2.15.1 and one BLAS thread. Run
+the replay with the HF-enabled Python package.
+
+```bash
+{
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-second-row.json --basis 6-31g --initial-only &&
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-ne.json --basis def2-tzvppd --initial-only
+} > regressions/scf/uhf/minao-second-row-pyscf-2.15.1.jsonl
+python regressions/scf/uhf/minao_second_row.py
+```
+
+Lines 1–8 contain F and Na–Cl, lines 9–11 NaCl, HCl and Na⁺, and
+line 12 Ne in Cartesian def2-TZVPPD because 6-31G lacks Ne here.
+The occupied Ne–Cl columns come from the same pinned PySCF ANO-RCC
+file below. The independent Basis Set Exchange check covers H–F only.
+
+For each input density, PySCF `scf/hf.py:energy_tot` and
+`scf/uhf.py:energy_elec` give the nuclear repulsion plus
+½ Σσ Tr[(h + Fσ) Pσ]. Compare `initial_ha` to `UHF.energy()` after one
+undamped iteration within 1e-9 Ha. For example Na and Na⁺ both give
+−161.78346344062143 Ha with Tr(PS) = 10.99943909491162. Check the
+unmixed Hcore value for polarized systems. At equal spin populations
+the native Hcore start mixes frontier orbitals, so use it only to detect
+fallback. The replay reads both spin matrices and the AO metric with
+`UHF.initial_density(frame, with_overlap=True)` and checks the entries
+and traces at the limits below. Passing `--force-hcore` must fail the
+MINAO seed comparison before the energy check.
+The `guess.631g.seed.minao` benchmark measures a cold start with no SCF
+iterations. Each participant returns both spin densities in unit-normalized
+AO coordinates and their projected electron counts.
+The initial-energy benchmark compares one native iteration with PySCF
+`max_cycle=0` on the same initial density. The Hcore row uses only polarized
+atoms to match the unmixed PySCF control. Neither is a converged solve.
+For Cartesian d and f components, PySCF retains nonunit diagonal
+overlaps. Use Dᵢᵢ = √(Sᵢᵢ/Sᵢᵢᴾʸˢᶜᶠ) for the coordinate change below.
+
 ### Projection and comparison
 
 PySCF `scf/hf.py:init_guess_by_minao` uses `ano` (ANO-RCC), distinct
@@ -144,6 +182,26 @@ ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+
+### Direct Coulomb and exchange at the initial density
+
+The direct and cached Coulomb kernels reuse Gaussian products across shell quartets,
+following the pair preparation in libcint's `CINTset_pairdata`. This costs
+one record per primitive pair in the surviving shell pairs. The number of
+product preparations grows quadratically with the shell count at fixed
+contraction length, while the quartet traversal remains at most quartic.
+
+For a primitive pair of exponent $g$, product center $P$, prefactor $c$
+and total angular momentum $L$, every Cartesian component is bounded by
+$M \exp(-g|x-P|^2/2)$ with
+$M=|c|\prod_{X=A,B}(|P-X|+\sqrt{L/g})^{l_X}$.
+This follows by bounding each power $r^k\exp(-gr^2/2)$ for $k\le L$
+at its maximum. The envelope's Coulomb norm is
+$M\sqrt{8\pi^{5/2}/g^{5/2}}$. For a shell pair with Schwarz bound $Q$
+and $N$ primitive pairs, omitting products below $\epsilon Q/N$ in
+this norm bounds their combined norm by $\epsilon Q$ (FP64 machine
+epsilon). Cauchy–Schwarz then bounds the omitted quartet contributions
+before contraction. The shell and density screening thresholds are unchanged.
 
 ## UHF / STO-3G — H₂⁺, H₂, H₂O⁺
 

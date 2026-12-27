@@ -4,7 +4,7 @@
 /// Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
 /// densities given in an ANO-derived minimal basis onto the target AO basis
 /// via cross-overlap integrals. The direct solve assumes full target rank.
-/// Real centers H through F have data. Ghosts contribute target AOs only.
+/// Real centers H through Cl have data. Ghosts contribute target AOs only.
 /// Callers select Hcore for unsupported packs.
 #pragma once
 
@@ -19,7 +19,7 @@ namespace scf {
 /// @param integrals Target basis and atomic centers.
 /// @param missing_z Optional output for the first missing atomic number,
 ///        or zero if no element caused the fallback.
-/// @param allow_spherical Enable spherical projection for Kohn-Sham guesses.
+/// @param allow_spherical Enable spherical projection for full-rank UHF and KS guesses.
 /// @return Whether the MINAO projector supports this pack.
 bool minao_supported(const internal::IntegralView& integrals,
                      int* missing_z = nullptr, bool allow_spherical = false);

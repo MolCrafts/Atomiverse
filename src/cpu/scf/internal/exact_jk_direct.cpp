@@ -6,12 +6,14 @@
 // JKOperator_write_back; lib/vhf/optimizer.c: shell/block prescreening.
 // Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
 // Adaptation: ATV column-major outputs; conservative maximum bounds at both
-// block and shell levels; interleaved channels and 16 bounded 64-AO tiles.
+// block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
 #include "ao_transform.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "exact_jk_contraction.h"
+#include "rys_pair.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -24,7 +26,7 @@
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int ao_block_size = 64, tile_limit = 16;
+constexpr int ao_block_size = 32, tile_limit = 16;
 template <class T>
 struct MatrixView {
     T* data;
@@ -262,9 +264,9 @@ void ExactJK::Tiles::locate(std::span<const int> needed,
         }
 }
 
-void ExactJK::prepare_direct() {
+void ExactJK::prepare_direct(double available_bytes) {
     const int ns = pairs_.blocks.size();
-    // CVHFshls_block_partition: do not cut a shell, roughly 64 AOs/block.
+    // CVHFshls_block_partition: do not cut a shell, smaller tiles spread heavy buckets across workers.
     std::vector<int> block_shells{0};
     block_ao_.push_back(0);
     for (int s = 1; s < ns; ++s) {
@@ -288,11 +290,52 @@ void ExactJK::prepare_direct() {
             density_offsets_[a * ns + b] = offset;
             offset += pairs_.blocks[a].n_cart * pairs_.blocks[b].n_cart;
         }
+    // Global order also sorts each bucket. Keep only whole rows that fit
+    // after accounting for the ready flags and row descriptors. No quartet
+    // is evaluated until it passes the normal density-dependent screen.
+    std::stable_sort(
+        pairs_.pairs.begin(), pairs_.pairs.end(),
+        [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
+    const auto width_of = [&](const ShellBlockPair& p) -> std::size_t {
+        return pairs_.blocks[p.si].n_cart * pairs_.blocks[p.sj].n_cart;
+    };
+    std::size_t prefix = 0, flags = 0, rows = 0;
+    for (const auto& pair : pairs_.pairs) {
+        const auto width = width_of(pair);
+        const auto count = width * (prefix + width);
+        const auto bytes =
+            count * sizeof(double) + rows + 1 + sizeof(QuartetRow);
+        if (direct_cache_bytes_ + bytes > available_bytes)
+            break;
+        direct_cache_bytes_ += bytes;
+        flags += ++rows;
+        prefix += width;
+    }
+    // Group the admitted prefix by tile, retaining descending Schwarz
+    // order within each tile. The triangle size is permutation invariant.
+    const auto tile = [&](const ShellBlockPair& p) {
+        return shell_block_[p.si] * nb + shell_block_[p.sj];
+    };
+    std::stable_sort(
+        pairs_.pairs.begin(), pairs_.pairs.begin() + rows,
+        [&](const auto& a, const auto& b) { return tile(a) < tile(b); });
+    quartet_rows_.reserve(rows);
+    prefix = 0;
+    for (std::size_t i = 0; i < rows; ++i) {
+        const auto width = width_of(pairs_.pairs[i]);
+        quartet_rows_.push_back({prefix, width, {}});
+        prefix += width;
+    }
+    quartet_ready_.resize(flags);
+#pragma omp parallel for schedule(dynamic) if (!quartet_rows_.empty())
+    for (std::size_t i = 0; i < quartet_rows_.size(); ++i) {
+        auto& row = quartet_rows_[i];
+        row.values.resize(row.width * (row.prefix + row.width));
+    }
     std::vector<int> bucket_ids(nb * nb, -1);
     for (int i = 0; i < static_cast<int>(pairs_.pairs.size()); ++i) {
         const auto& p = pairs_.pairs[i];
-        const int a = shell_block_[p.si], b = shell_block_[p.sj],
-                  key = a * nb + b;
+        const int a = shell_block_[p.si], b = shell_block_[p.sj], key = tile(p);
         if (bucket_ids[key] < 0) {
             bucket_ids[key] = pair_buckets_.size();
             pair_buckets_.push_back({a, b, 0., {}});
@@ -301,11 +344,8 @@ void ExactJK::prepare_direct() {
         bucket.pairs.push_back(i);
         bucket.schwarz = std::max(bucket.schwarz, p.schwarz);
     }
-    for (auto& bucket : pair_buckets_)
-        std::stable_sort(
-            bucket.pairs.begin(), bucket.pairs.end(), [&](int a, int b) {
-                return pairs_.pairs[a].schwarz > pairs_.pairs[b].schwarz;
-            });
+    // Products refer to the final shell order, including the cached prefix.
+    direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
 void ExactJK::compute_direct(std::span<const JKRequest> requests,
@@ -426,6 +466,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     }
     direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
     direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
+    const auto& products = direct_products_->pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;
@@ -501,17 +542,39 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                         dim[x] = pairs_.blocks[sh[x]].n_cart;
                     const auto integral_start =
                         profile ? LogClock::now() : LogClock::time_point{};
-                    std::fill_n(w.integral.data(),
-                                dim[0] * dim[1] * dim[2] * dim[3], 0.);
-                    const auto &A = pairs_.blocks[sh[0]],
-                               &B = pairs_.blocks[sh[1]],
-                               &C = pairs_.blocks[sh[2]],
-                               &D = pairs_.blocks[sh[3]];
-                    if (omega_ > 0.)
-                        native::rys_eri_erf_block(A, B, C, D, omega_,
-                                                  w.integral.data());
-                    else
-                        native::eri_block(A, B, C, D, w.integral.data());
+                    double* integral = w.integral.data();
+                    // Bucket order, unlike task schedule and density screening,
+                    // is fixed until prepare(). Each unordered pair of pairs
+                    // belongs to exactly one task, including diagonal buckets.
+                    const auto [lo, hi] = std::minmax(bra_bucket.pairs[left],
+                                                      ket_bucket.pairs[right]);
+                    bool reuse = false;
+                    if (static_cast<std::size_t>(hi) < quartet_rows_.size()) {
+                        auto& row = quartet_rows_[hi];
+                        integral = row.values.data()
+                                   + row.width * quartet_rows_[lo].prefix;
+                        auto& ready =
+                            quartet_ready_[exact_jk_detail::pair_index(hi, lo)];
+                        reuse = ready;
+                        if (!reuse)
+                            ready = 1;
+                    }
+                    if (!reuse) {
+                        std::fill_n(integral, dim[0] * dim[1] * dim[2] * dim[3],
+                                    0.);
+                        const auto &A = pairs_.blocks[sh[0]],
+                                   &B = pairs_.blocks[sh[1]],
+                                   &C = pairs_.blocks[sh[2]],
+                                   &D = pairs_.blocks[sh[3]];
+                        if (omega_ > 0.)
+                            native::rys_eri_erf_block(A, B, C, D, omega_,
+                                                      integral);
+                        else
+                            products[bra_bucket.pairs[left]].accumulate(
+                                products[ket_bucket.pairs[right]], integral);
+                    } else if (stats) {
+                        ++stats->reused;
+                    }
                     if (stats)
                         stats->integral_worker_s +=
                             elapsed_ms(integral_start) * .001;
@@ -541,8 +604,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     locate(j, j_base, p_j, tiled_pj_, mj, j_orientations);
                     locate(k_out, k_base, p_k, tiled_pk_, mk, k_orientations);
 #define DIGEST(MJ, MK)                                                         \
-    digest_shell<MJ, MK>(w.integral.data(), dim, sh, j, k_out, p_j, p_k, mj,   \
-                         mk, w.coulomb.data())
+    digest_shell<MJ, MK>(integral, dim, sh, j, k_out, p_j, p_k, mj, mk,        \
+                         w.coulomb.data())
                     if (mj == 1 && mk == 2) {
                         DIGEST(1, 2);
                     } else if (mj == 0 && mk == 2) {
@@ -572,6 +635,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
         for (const auto& s : statistics) {
             profile->candidates += s.candidates;
             profile->accepted += s.accepted;
+            profile->reused += s.reused;
             profile->integral_worker_s += s.integral_worker_s;
             profile->digest_worker_s += s.digest_worker_s;
             profile->tile_worker_s += s.tile_worker_s;

@@ -133,6 +133,20 @@ TEST(PW, ConstructorRejectsD3WithoutPbe) {
     EXPECT_TRUE(std::holds_alternative<pw::D3>(moved.dispersion));
 }
 
+TEST(PW, BuildOnRejectsNestedTsBeforeBorrowingBackend) {
+    cuda::pw::PW method(make_supported().potentials, 30, 1,
+                        cpu::xc::XCType::PBE, pw::TS{});
+    cuda::Context ctx{};
+    cuda::Frame frame{};
+    try {
+        method.build_on(ctx, frame);
+        FAIL() << "nested TS accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("standalone"),
+                  std::string::npos);
+    }
+}
+
 TEST(PW, ConstructorRejectsInvalidD2) {
     const auto potentials = make_supported().potentials;
     const pw::D2 d2{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {}};

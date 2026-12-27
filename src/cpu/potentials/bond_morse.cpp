@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu {
@@ -37,6 +38,16 @@ void BondMorse::launch(const LaunchContext& ctx) {
     if (cache_.stale(ctx)) {
         const md::ResolveView view(ctx);
         const auto counts = f.span(kAtom_num_bond);
+        // Validate every owner before replacing the cached tuples.
+        const auto slots = f.meta.get(kBondPerAtom);
+        for (int i = 0; i < view.n_local(); ++i) {
+            const int count = counts[i];
+            if (count < 0 || count > slots)
+                throw std::runtime_error("BondMorse: invalid bond count "
+                                         + std::to_string(count) + " on row "
+                                         + std::to_string(i) + ", expected [0, "
+                                         + std::to_string(slots) + "]");
+        }
         const auto partners = f.span(kAtom_bond_atom);
         const auto types = f.span(kAtom_bond_type);
         cache_.flat.clear();

@@ -1,6 +1,53 @@
 # response/vibrations
 
-Archived vibration cases. The finite-difference bond case below has a standalone client.
+## Cartesian RHF matrix replay
+
+Regenerate the unprojected PySCF 2.15.1 pins from the repository root.
+
+```sh
+v=regressions/response/vibrations
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python tools/pyscf_oracle/pin_rhf_hessian.py --input "$v/rhf_hessian.json" > "$v/rhf_hessian_pyscf.jsonl"
+```
+
+The first geometry uses the sine and cosine expressions below at full
+precision. Distorted water adds mixed-axis couplings and linear H₂ leaves
+one internal mode. PySCF `hessian/rhf.py` (`HessianBase.kernel`) adds nuclear
+repulsion to the electronic response. The pin reorders atom pairs and
+axes with `transpose(0, 2, 1, 3)` before flattening each atom-axis pair.
+Only the independent frequency calculation uses `thermo.harmonic_analysis`.
+
+The live rows in `benchmarks/scf/bench_rhf_hessian.py` compare
+`scf.RHFHessian(rhf).run(frame)` to this same PySCF calculation, including
+an STO-3G chain. Both use fresh RHF with energy and gradient thresholds
+of 1e-12 and 1e-10. PySCF uses `conv_tol_cpscf=1e-12`. Atomiverse solves
+the singlet response in density form in `cpu/scf/internal/cphf_pack.cpp`.
+The total energy must agree within 1e-8 Ha. Convert eV/Å² to Ha/Bohr² by
+multiplying by the squared Bohr radius in Å and dividing by eV per Hartree.
+The absolute limit is 1e-6 Ha/Bohr² on each returned entry, the antisymmetric
+part H − Hᵀ and each of the three Cartesian translation residuals.
+Before returning the matrix, Atomiverse averages each off-diagonal pair
+as (Hᵢⱼ + Hⱼᵢ)/2 in `cphf_pack.cpp`. The symmetry check therefore tests
+the public result, not the unsymmetrized CPHF assembly. The benchmark
+compares the unprojected matrices without further averaging.
+
+Run the eight-water chain (24 atoms, 152 Cartesian 6-31G* orbitals) with
+both Python packages installed. Each repeat starts fresh from MINAO,
+runs Atomiverse then PySCF, and reports SCF iterations and wall times.
+The final record gives the best time for each engine.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m benchmarks.compare.rhf_hessian --system water_chain8 --repeat 5
+```
+
+For the independent frequency replay build with HF and VIB enabled.
+With Ninja, GCC and OpenBLAS in `build/hf`, reuse its public compile and link flags.
+
+```sh
+cd build/hf
+flags=$(ninja -t commands atv_tests | sed -n '/test_response.cpp.o .* -c /{s/.*\/c++ //;s/ -MD .*//;p;q;}')
+c++ $flags ../../regressions/response/vibrations/h2o_rhf_freq.cpp -o h2o_rhf_freq libatomiverse.a _deps/spdlog-build/libspdlog.a -lopenblas -fopenmp libmolpy_cxx.a libmolcxx.a -ldl -lpthread
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 ./h2o_rhf_freq
+```
 
 
 ## Reference — H₂O HF/6-31G* harmonic frequencies (analytic CPHF Hessian)
@@ -274,8 +321,8 @@ Cartesian and mass-weighted curvature, signed frequencies and spectral
 projectors between clients. As a negative control, replace k/2 with k/4 in
 the CUDA client. The displaced energy and force comparison must fail.
 
-The CUDA driver accepts harmonic bonds with fixed rows. Frame upload
-resolves bond endpoints by tag. For n = 3N, column j first holds F(+h)
+The CUDA driver keeps Frame rows fixed. Frame upload resolves bonded
+endpoints by tag. For n = 3N, column j first holds F(+h)
 and is then overwritten with (F(−h) − F(+h))/(2h). The last evaluation
 uses the undisplaced coordinates. One thread per triangular entry writes
 the symmetric curvature and its mass-weighted counterpart W. Masses and
@@ -378,3 +425,176 @@ retired mass-weighted matrix. This takes O(m) work for m modes and no
 extra global storage. A single thread adds the molecular terms, using
 zero sums for an empty spectrum. Nine scalars share the final transfer with
 the modes and frequencies. With E₀ = 0, G and G−E₀ use the same value.
+
+## General forces and projected molecular modes
+
+Use the same h, FP64 sample and backend tolerances, residual and projector
+checks as for bonds. Independent OpenMM force differences D(s) at h, h/2,
+h/4 give Richardson estimates R(s) = (4D(s/2) − D(s))/3. Reject refinement
+if |R(h) − R(h/2)| exceeds 1e−8 eV/Å². Allow per entry
+4|D(h) − D(h/2)|/3 + 2|R(h) − R(h/2)| + 1e−9 eV/Å² (1e−12 force
+roundoff divided by h). Symmetrize the bounds and apply the weighted
+row sum and signed square-root test above. Group adjacent eigenvalues
+within 4ε before comparing subspaces. For periodic virials use centered
+negative energy derivatives at strains 0.001, 0.0005 and 0.00025.
+Require successive Richardson values to agree within 1e−8 eV and compare
+to the finer value within 1e−8 eV (energy roundoff amplified by strain
+division and cancellation between axes). Backend virial parity still
+uses 1e−9 relative and 1e−12 absolute.
+
+### Deck and replay
+
+Use OpenMM 8.6.1.dev-b399af4 (b399af4725573963b46d6c1083fdcf7a37615857)
+and PySCF 2.15.1. Build the standalone C++ client as above with NEIGHBOR,
+EVALUATE and KSPACE also enabled. The checker runs the original bonds first, then
+the general deck in both input orders. Pass both clients for backend parity.
+
+For each general case the client also runs `Evaluate` in metal units on
+independent copies of the reference Frame at ±0.0005 and ±0.00025 Å.
+It prints one line per step size, with energy and Cartesian forces for
+each coordinate, positive displacement first. The checker restores the
+original row order and compares each sample with OpenMM. Paired replay
+requires energy agreement to 1e−9 relative at all three step sizes.
+For every force and virial component, an exact CPU zero requires an exact
+CUDA zero. Otherwise, differences up to 1e−12 eV/Å for forces or 1e−12 eV
+for virials pass to account for force quantization and cancellation.
+Larger differences must satisfy 1e−9 relative to the CPU value. These
+limits apply to the difference, regardless of the component magnitude.
+The production Hessian and strain checks use 0.001 Å.
+
+```sh
+V=regressions/response/vibrations
+python tools/openmm_oracle/pin_fd_hessian.py \
+  --input tools/openmm_oracle/inputs/fd_hessian_general.json \
+  --platform Reference --step-angstrom 0.001 > "$V/fd_hessian_general_openmm.jsonl"
+python - "$V" <<'PYTHON'
+import json, pathlib, sys
+base = pathlib.Path(sys.argv[1]) / "fd_hessian_general_openmm.jsonl"
+lines = base.read_text().splitlines(keepends=True)
+for suffix, steps in [("_half", [0.0005]), ("_quarter", [0.00025]), ("", [0, 0.001])]:
+    path = base.with_stem(base.stem + suffix)
+    path.write_text("".join(line for line in lines
+                            if abs(json.loads(line)["delta_angstrom"]) in steps))
+PYTHON
+python "$V/check_fd_hessian.py" /path/to/fd_cpu /path/to/fd_gpu
+```
+
+The 894 JSON lines contain 888 sample records and six PySCF mode records
+(lines 20, 40, 60, 74, 286 and 306 of the main file). The half- and
+quarter-step files each contain 294 force samples. The last main-file line gives
+−77.31285789538171, −56.70521254801958 and 72.18500739505427 cm⁻¹
+for the neutral cell. This is the molecular projection at fixed cell,
+not a phonon calculation. Masses follow Z, with a deliberately different
+Frame mass column. Tags stay with atoms when input rows reverse. Map both
+coordinate indices and the displacement sequence back to deck order.
+CPU disables requested row sorting. The two passes use skins of 0.5 and
+0.0005 Å. The latter is shorter than the displacement and exercises neighbor rebuilds.
+ZeroStress precedes the force sources. The observer reads each force
+column once per pass. Reconstruct the centered stencil from the observed
+samples and require agreement with the returned symmetric matrix within
+1e−12 absolute and relative.
+
+OpenMM's `Context::getState` calls `calcForcesAndEnergy`. The Reference
+kernels in `platforms/reference/src/ReferenceKernels.cpp` dispatch
+`ReferenceHarmonicBondIxn` and `ReferenceAngleBondIxn` (both
+`calculateBondIxn`), voxel-hash neighbor search and
+`ReferenceLJCoulombIxn::calculatePairIxn`. Both harmonic coefficients
+are k/2 in Atomiverse. The mixed case excludes exactly the directly
+bonded pairs from LJ, leaving the 1–3 interaction. Use unshifted
+CutoffPeriodic LJ with zero charges, no switching or dispersion tail.
+No active LJ pair wraps in these fixtures, so the isolated virial
+formula above applies. The 35-atom deck includes inactive pairs.
+
+For unit separation vector u, differentiation of U′u gives the radial
+block (U′/r)I + (U″ − U′/r)uuᵀ with the bond block signs above. For
+x = (σ/r)⁶, LJ gives U′/r = 24εx(1−2x)/r² and U″ = 24εx(26x−7)/r².
+The equilibrium dimer stretch eigenvalue is U″(1/m₁+1/m₂). For the
+equilibrium angle the term proportional to θ−θ₀ vanishes, leaving kggᵀ.
+Differentiating arccos(c), c = u·v for unit arms of lengths a,b, gives
+endpoint gradients (cu−v)/(a sin θ) and (cv−u)/(b sin θ), and their
+negative sum at the center. The only nonzero weighted eigenvalue of
+this term is k Σᵢ |gᵢ|²/mᵢ. Check the refined curvature against these
+closed forms within 1e−8 eV/Å² before checking the product. PySCF
+`hessian/thermo.py::harmonic_analysis` takes the finer symmetric
+Richardson matrix in Hartree/Bohr² with explicit masses. Multiply
+`norm_mode` by √mass and transpose. Compare unresolved modes as one
+projector, including the two zero modes of the angle-only case.
+A single cluster spanning the internal space must match within 1e−12.
+
+### Electrostatics and cell derivatives
+
+OpenMM `NonbondedForceImpl::calcEwaldParameters` uses
+α = √(−ln(2 tol))/cutoff with tol = 1e−13. Use the same α and a
+reciprocal accuracy of 1e−16 in KSpaceEwald. Set LJ ε to zero. Multiply
+OpenMM charges by √(14.39964547848788/14.399645478425672) to match
+the metal Coulomb constant in eV Å/e². The constants follow
+`core/unit_constants.h` and OpenMM's `SimTKOpenMMRealType.h`.
+
+`ReferenceLJCoulombIxn::calculateEwaldIxn` uses diagonal box lengths for
+the reciprocal phases. To measure shear with this orthorhombic solver,
+rotate a cubic cell into axes (eᵢ+eⱼ)/√2, (eⱼ−eᵢ)/√2 and the remaining
+axis. Double the volume by scaling the first two corresponding lengths
+by √2 and adding one copy translated by L eᵢ before rotation.
+An axial strain along the bisector measures twice the single-cell
+directional virial, Wᵢᵢ + Wⱼⱼ + 2Wᵢⱼ. Subtract both normal components
+and halve. Each strain scales positions and cell together. The
+`strain_ev` field stores total energies axis-first (x, y, z, xy, xz, yz),
+then in deck strain order, positive before negative. These independent
+derivatives include reciprocal and real space at every ±h sample and R₀.
+
+Negative controls independently halve the angle coefficient, place
+the sample observer before the reciprocal contribution, or exchange
+the first two sampled x forces. Each must fail the sample comparison.
+For timing use `atv_perf run --case vibration.hessian-lj.cpu --threads 1`
+or the matching `--case vibration.hessian-lj.cuda`
+with `--variant dense` for the full 216-atom displacement and eigensolve,
+or `--variant bulk-force` for one displaced 50,653-atom Evaluate call.
+Both use reduced density 0.8, cutoff 2.5σ and skin 0.3σ. The bulk case
+measures one evaluation including setup, without a dense matrix.
+
+### Row order and soft modes
+
+The CUDA neighbor list prepares its conditional rebuild graph on the
+reference geometry. At each displacement its device skin test chooses
+whether to rebuild the cluster list. Hilbert sorting permutes tile slots
+only. The kernels accumulate forces in Frame rows, so the difference
+kernel uses the original Cartesian indices even when the tile order
+changes. Direct Ewald uses the same fixed cell and reciprocal vectors at
+every displacement, including the final undisplaced evaluation.
+
+The angle-only case has two soft modes. Projection and diagonalization
+can perturb a small eigenvalue by order n ε times the spectral radius,
+where n = 3N and ε is FP64 machine epsilon. When |λ| is below
+n √ε max|λ|, each backend re-evaluates the lifted mode q with the Cartesian
+Rayleigh quotient (M⁻¹ᐟ²q)ᵀ H (M⁻¹ᐟ²q) / (qᵀq) in extended precision
+before converting units. This costs O(n²) per soft mode. The quotient
+equals the projected eigenvalue because q is in the internal subspace.
+After lifting the QR eigenvectors, CUDA splits the Cartesian products
+across row tiles and warps. Fused multiply-add recovers product errors
+and TwoSum retains addition errors in both CUB reductions. The partial
+quotients reuse the projection buffer. RRHO consumes the refined
+frequencies, and retrieval sorts each frequency with its mode. Both input
+orders retain the original frequency and subspace tolerances.
+
+### Independent truncation bounds
+
+For non-Ewald decks also require the analytic remainder plus 1e−9
+roundoff, taking the tighter entrywise bound. Use the bond estimate
+above. For each inverse power (σ/r)ᵖ, four differentiations give one
+four-coordinate product, six terms with one Kronecker delta and three
+with two deltas. Bounding each coordinate by r bounds the fourth
+derivative by p(p+2)[(p+4)(p+6)+6(p+4)+3](σ/r)ᵖ/r⁴. Sum p = 6,12
+at the minimum radius r−h and multiply by 4εh²/6.
+
+For the angle, extend one coordinate into a complex disk of radius 0.2 Å
+about any real point on the stencil. The real arms have lengths ≥1.999
+and |c| ≤0.482 since |dc/dx| ≤2/1.999. Relative changes in each squared
+length and the change in the dot product divided by the original length
+product are ≤0.211. Thus the complex cosine changes by at most
+0.211(1+0.482)/(1−0.211) < 0.397 (expand each inverse square root
+in its convergent binomial series). Its modulus stays below 0.88.
+Hence |sin θ| ≥ √(1−0.88²), |θ−θ₀| < 0.85 and each unit-arm component
+has modulus ≤1.101/√0.789. The endpoint gradient formula bounds the
+center gradient component by twice the endpoint bound, less than 5.6.
+Consequently |Fᵢ| ≤5k on the disk. Cauchy's estimate bounds the third
+force derivative by 3!·5k/0.2³, giving the implemented remainder.
