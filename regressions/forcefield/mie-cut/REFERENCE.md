@@ -1,0 +1,53 @@
+# Normalized cutoff Mie pairs
+
+The external reference is LAMMPS 22 Jul 2025 Update 4 (Python package
+2025.7.22.4.0, library version 20250722), single rank with EXTRA-PAIR.
+From the repository root, with each program's Python environment active for
+its command, run
+
+```sh
+python tools/lammps_oracle/pin_mie_cut.py > regressions/forcefield/mie-cut/lammps.jsonl
+OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/replay.py
+```
+
+The input templates are `tools/lammps_oracle/inputs/radial/in.dimer` and
+`tools/lammps_oracle/inputs/mie-cut/in.mixed`. Each line of
+[lammps.jsonl](lammps.jsonl) gives the complete variable inputs and the
+printed `values` in LJ units. Atoms are [zero-based type, x, y, z] in tag
+order in a periodic cube of side 12 with unit masses. Typed coefficient rows
+start with two zero-based types. The pin adds one to each type for LAMMPS.
+All cases use `tail no`, `thermo_modify norm no` and `run 0`. The output is
+total potential energy, xyz forces by tag, then the six virials xx, yy, zz,
+xy, xz, yz from `compute pv all pressure NULL virial` times volume divided by
+`nktv2p`. For example, the fractional dimer prints energy
+−0.16245889295030436 and first force component −22.68714986013284.
+
+Compare every component of both Python MD at step zero and Evaluate with
+relative tolerance 1e-8 for nonzero references and absolute tolerance 1e-12
+for zeros. Require exact zeros for cut, outside and cross-cut. The image
+case crosses the periodic boundary. The close and near-minimum cases probe
+cancellation. The cluster exercises both orientations of an override.
+
+## Algorithm
+
+See LAMMPS commit `611ca3b7f8525ba802373b04f9e3d632d515f7e3`,
+`src/EXTRA-PAIR/pair_mie_cut.cpp` (`init_one`, `compute`) and `src/pair.cpp`
+(`mix_energy`, `mix_distance`). The symmetric table costs O(T²) storage for
+T types. With C = n/(n−m) (n/m)^(m/(n−m)), cache A = C ε σ^n, B = C ε σ^m,
+nA, mB, the squared radius and optional energy offset. The unshifted
+minimum at σ (n/m)^(1/(n−m)) is −ε.
+
+Inside the pair cutoff, q = 1/r² is positive, so one vector logarithm
+of r² per batch gives both R = exp(−n log(r²)/2) and S = exp(−m log(r²)/2).
+For a uniform exponent choice of 12 and 6 use S = q³ and R = S².
+The energy is w(AR − BS − offset). Differentiation gives force
+w(nAR − mBS)q times the image displacement, where w is the special-bond
+weight. The half-list walk accumulates the displacement-force outer product
+in the same traversal, linear in the number of neighbor entries.
+
+For the bulk comparison install both packages in one environment and run
+`OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/compare.py`. The
+script alternates five runs per engine with the same seeded positions,
+velocities and types, a displacement check each step, skin 0.3 and cutoff
+2.5. It times 40 NVE steps including initial evaluation, excluding input
+generation, and checks final potential energies.

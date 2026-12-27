@@ -1929,10 +1929,9 @@ raises `ValueError`. To apply the field during the `force` phase, use
 Passing any other component type to `sim.on(phase).add(...)` raises
 `TypeError` and lists the supported types.
 
-The `set_evaluator` slot is plural, so a force field is several calls. Only
-`PairLJCut` and the electrostatic styles consume a `NeighborList` — every
-other pair style in the table below walks all pairs O(N²) and needs none, so
-size the system accordingly. A bonded style reads the matching topology
+The `set_evaluator` slot is plural, so a force field is several calls. Install a
+`NeighborList` covering the largest cutoff for `PairLJCut`, `PairMieCut`
+and the real-space electrostatic styles. A bonded style reads the matching topology
 block of the frame (`bonds`, `angles`, `dihedrals`, `impropers`) and indexes
 its parameters by that block's `type_id`.
 
@@ -1967,6 +1966,7 @@ own.
 | `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
+| `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `PairBuck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `PairBorn(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -2122,6 +2122,60 @@ driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
+
+#### Mie pairs
+
+Use `PairMieCut(epsilon, sigma, n, m, cutoff)` for a uniform Mie potential.
+The unshifted well has depth `epsilon` in run energy units and crosses zero
+at `sigma` in run length units. Require finite values, `epsilon >= 0`,
+positive lengths and dimensionless exponents `n > m > 0`. The 12–6 choice
+gives Lennard-Jones. Pairs at or beyond their cutoff contribute zero.
+The default is unshifted. Set `shift=True` to subtract the cutoff energy
+without changing forces. There is no tail correction.
+
+For mixtures, key the coefficients by pairs of `atoms.type_id`. Supply
+every diagonal from zero through the largest type. Each row takes
+`[epsilon, sigma, n, m]` and an optional fifth value for its cutoff.
+A cross row overrides mixing in both directions. List it only once.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.2]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+pair = av.PairMieCut(
+    {(0, 0): [1.2, 0.93, 13.5, 5.25, 2.5], (1, 1): [0.7, 1.1, 10.2, 6.3]},
+    cutoff=3.0, mix="geometric", shift=True,
+)
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The default `geometric` rule uses geometric means throughout.
+`arithmetic` keeps the geometric mean for epsilon and averages sigma,
+both exponents and the cutoff arithmetically. `sixthpower` takes the
+sixth root of the mean sixth power for those four quantities and multiplies
+the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
+Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
+Local `MD` accepts the same evaluator and requires a neighbor list covering
+`pair.cutoff`, the largest interaction radius. Launcher serialization is
+unsupported.
 
 #### Morse bonds
 

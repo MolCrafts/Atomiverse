@@ -5,6 +5,7 @@
 
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/special_bonds_helpers.h"
 
 namespace {
 using namespace ATV;
@@ -86,5 +87,45 @@ TEST(PairMieCut, LaunchUsesCrossOverrideAndStrictPairCutoff) {
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], cross ? 0 : -48);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], cross ? 0 : 48);
     }
+}
+
+TEST(PairMieCut, LaunchScalesOnlyTheOneFourSurvivor) {
+    auto f = pt::four_atom_chain();
+    PairMieCut pair(1, 1, 12, 6, 5, false, {0, 0, 0.5});
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    const double s = std::pow(4.5, -6);
+    EXPECT_NEAR(energy, 2 * s * (s - 1), 1e-16);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 12 * s * (1 - 2 * s) / 4.5, 1e-16);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 0);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 0);
+}
+
+TEST(PairMieCut, LaunchRejectsUnresolvedFrameType) {
+    auto f = pt::four_atom_chain();
+    f.span(kAtom_type)[3] = 1;
+    PairMieCut pair({{{0, 0}, {1, 1, 12, 6}}}, 5);
+    double energy;
+    pt::Voigt stress;
+    EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
+}
+
+TEST(PairMieCut, LaunchMatchesScalarPowersForCloseExponents) {
+    constexpr double n = 6.01, m = 6;
+    const double scale = n / (n - m) * std::pow(n / m, m / (n - m));
+    auto f = pt::cluster(1);
+    PairMieCut pair(1, 1, n, m, pt::kVirialCutoff);
+    const auto ref =
+        pt::reference_virial(f, pt::kVirialCutoff, [&](int, int, double r2) {
+            return scale
+                   * (n * std::pow(1 / r2, n / 2) - m * std::pow(1 / r2, m / 2))
+                   / r2;
+        });
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(stress.v[k], ref.v[k], 1e-9 * std::abs(ref.v[k]));
 }
 } // namespace
