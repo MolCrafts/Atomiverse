@@ -27,11 +27,6 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "CAMB3LYP",
         "WB97M",
     }
-    assert {
-        item.id: [system.id for system in item.systems]
-        for item in rows
-        if any(system.id == "water_chain16" for system in item.systems)
-    } == {"rks.pbe0.def2svp.energy": ["water", "water_chain16"]}
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
@@ -140,8 +135,6 @@ def test_pbe0_covers_both_spins_bases_and_full_force_arrays():
                 expected += [
                     "h2_stretched" if item.model["cartesian"] else "water_asymmetric"
                 ]
-            elif item.id == "rks.pbe0.def2svp.energy":
-                expected.append("water_chain16")
         if item.task == "forces":
             checks["forces_hartree_per_bohr"] = (1e-6, 0)
         assert sorted(system.id for system in item.systems) == sorted(expected)

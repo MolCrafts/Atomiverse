@@ -104,12 +104,12 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
-                     bool allow_spherical) {
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z) {
     if (missing_z)
         *missing_z = 0;
-    // Preserve the starting state of methods without spherical MINAO.
-    if (integrals.spherical() && !allow_spherical)
+    // Spherical-convention packs: the MINAO cross-overlap machinery is
+    // Cartesian. A different guess can select a different SCF solution.
+    if (integrals.spherical())
         return false;
     // ECP packs: the MINAO reference densities are all-electron; projecting
     // them onto a valence-only pack would over-count the (removed) core.
@@ -141,24 +141,18 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
     //        depending on its internal shell_data layout past its lifetime.
     //        Use the already-stored `shells` vector directly.
     const auto& target_shells = integrals.shells;
-    const int n_cart = integrals.n_ao_cart();
-    if (static_cast<int>(target_shells.size()) != n_cart)
-        throw std::runtime_error("MINAO: target shell count != Cartesian AO "
-                                 "count (expected one Shell per AO)");
+    if (static_cast<int>(target_shells.size()) != n_target)
+        throw std::runtime_error(
+            "MINAO: target shell count != n_basis (expected one Shell per AO)");
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
-    RealMatrix S_cross = xt::zeros<double>({n_cart, n_minao});
-    for (int i = 0; i < n_cart; ++i) {
+    RealMatrix S_cross = xt::zeros<double>({n_target, n_minao});
+    for (int i = 0; i < n_target; ++i) {
         for (int j = 0; j < n_minao; ++j) {
             S_cross(i, j) =
                 native::overlap(target_shells[i], minao_aos[j].shell);
         }
     }
-
-    // Only the target index is Cartesian. Project it before solving in
-    // the working metric, since projecting a Cartesian solution is inequivalent.
-    if (integrals.spherical())
-        S_cross = xt::linalg::dot(xt::transpose(integrals.c2s), S_cross);
 
     // ── 4. Solve S_target * mo = S_cross ───────────────────────────────
     //       xt::linalg::solve dispatches to LAPACK dgesv.

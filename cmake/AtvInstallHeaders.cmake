@@ -76,6 +76,9 @@ function(atv_install_headers target)
     if(NOT ATV_BUILD_SEMIEMPIRICAL OR NOT ATV_BUILD_HF)
         list(APPEND excluded "^cpu/multiscale/qmmm_polarizable\\.h$")
     endif()
+    if(NOT ATV_BUILD_FEM OR NOT ATV_BUILD_MD)
+        list(APPEND excluded "^cpu/multiscale/(continuum_tie|elastic_solid|molpy_exchange)\\.h$")
+    endif()
     if(NOT ATV_BUILD_ANALYSIS)
         list(APPEND excluded
             "^cpu/observe/(rdf|rdf_curve|msd|vacf|trajectory_metrics)\\.h$"
@@ -89,7 +92,7 @@ function(atv_install_headers target)
             "^cpu/minimize/(trajectory_writer|final_geometry)\\.h$")
     endif()
     if(NOT ATV_BUILD_MOLPY)
-        list(APPEND excluded "^(cpu|cuda)/(frame|finite_element)/molpy_exchange\\.(h|cuh)$"
+        list(APPEND excluded "^(cpu|cuda)/(frame|finite_element|multiscale)/molpy_exchange\\.(h|cuh)$"
             "^cpu/task/" "^cpu/multiscale/internal/classical_nonbonded\\.h$"
             "^cpu/potentials/(eam|eam_potential|sw)\\.h$" "^molpy\\.hpp$")
     endif()

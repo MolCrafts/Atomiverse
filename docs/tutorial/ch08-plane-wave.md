@@ -244,6 +244,31 @@ share a chemical potential. The reported energy includes the entropy term.
 The resident Γ plan requires Fermi–Dirac filling or fixed collinear spin.
 See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
 
+### Adding periodic dispersion
+
+To include Grimme D2, pass the model when constructing the method.
+For example, reuse the hydrogen frame above with PBE. There is just one
+atom, so its periodic images contribute energy and stress without a net
+D2 force on the atom.
+
+```python
+from atomiverse.pw import D2, GthPseudopotential, PW
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.mix_beta = 0.5
+pw.max_iter = 60
+forces = pw.forces(frame)
+assert pw.last_result.converged
+print(pw.last_result.energy_ha, forces, pw.stress(frame))
+```
+
+`D2()` uses the PBE scale of 0.75 and a 200 Bohr image cutoff.
+For a shorter cutoff and custom C6 (Ry Bohr⁶) and radius (Bohr), see the
+[SiC example](../user-guide/python.md#periodic-grimme-d2).
+
 ## Silicon example
 
 The user-facing entry point is the concrete method `cpu::pw::PW` itself — a
