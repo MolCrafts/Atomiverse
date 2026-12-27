@@ -96,6 +96,7 @@
 ::: ATV::cuda::minimizer::FIRE
 ::: ATV::cuda::minimizer::LBFGS
 ::: ATV::cuda::minimizer::Minimize
+::: ATV::cuda::minimizer::SteepestDescent
 ::: ATV::cuda::PairGaussianCoul
 ::: ATV::cuda::PairLJCut
 ::: ATV::cuda::PairLJCutCoulLong

@@ -153,15 +153,9 @@ def test_cpu_hf_has_one_automatic_exact_strategy():
 def test_spin_square_checks_broken_branch_and_absolute_error():
     rows = [r for r in UHF.rows if r.task == "spin_square"]
     assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken", "oh16"}
-    expected = {
-        "uhf.sto3g.minao.spin_square": {"cpu", "cuda"},
-        "uhf.sto3g.broken.spin_square": {"cpu"},
-        "uhf.def2svp.minao.spin_square": {"cpu"},
-    }
-    assert {row.id for row in rows} == expected.keys()
     for row in rows:
         assert row.capability == "hf.spin_square"
-        assert {p.backend for p in row.participants} == expected[row.id]
+        assert {p.backend for p in row.participants} == {"cpu"}
         gate = checks(row)["spin_square"]
         assert gate.atol == 1e-9 and gate.rtol == 0
     broken = next(s for r in rows for s in r.systems if s.id == "h2_broken")

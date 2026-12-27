@@ -1611,10 +1611,10 @@ opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
 ```
 
-For **steepest descent**, set `device="cpu"` on both objects for a local run.
-The optimizer constructor defaults to `device="cuda"`, which rejects a cap.
+For **steepest descent**, set the same device on the driver and optimizer.
+The example uses `"cpu"`. To run it on a GPU, change both device arguments to `"cuda"`.
 Each mobile atom moves by its acceleration times `alpha` (positive, in
-squared time units). Supply finite positive masses. A positive `max_step`
+squared time units). Supply finite positive mobile masses. A positive `max_step`
 limits the displacement length in run units while preserving the force
 direction. Without a line search an oversized step can increase the energy.
 
