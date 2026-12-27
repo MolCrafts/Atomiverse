@@ -73,8 +73,12 @@ Constructors
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
 
-``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock. For energies set ``rhf.ri`` to ``"J"`` to fit
+``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
+    Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
+    X2C-1e core in energies and analytic forces. The read-only ``x2c``
+    property reports the choice. ECP centers and Hessians are incompatible
+    with X2C. Property operators remain untransformed.
+    For energies set ``rhf.ri`` to ``"J"`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is
     ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations

@@ -11,7 +11,7 @@
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
-#include "atomiverse/cpu/scf/rys_roots.h"
+#include "nuclear_recurrence.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,52 +24,10 @@
 namespace ATV::cpu::scf::internal {
 namespace {
 constexpr double pi = 3.141592653589793238462643383279502884;
-// ipkin raises one leg by one and the Laplacian leg by two.
-constexpr int levels = 2 * kMaxLOrbital + 4;
+using namespace nuclear;
 constexpr int pairCells = kMaxNCartOrbital * kMaxNCartOrbital;
 constexpr int shellKinds = kMaxLOrbital + 1;
 constexpr int pairKinds = shellKinds * shellKinds;
-struct Recurrence {
-    double g[3][levels][levels];
-    void build(int lj, int order, const double* p, const double* a,
-               const double* b, double variance, double factor) {
-        for (int x = 0; x < 3; ++x) {
-            auto& v = g[x];
-            v[0][0] = x == 2 ? factor : 1.;
-            if (order)
-                v[1][0] = (p[x] - a[x]) * v[0][0];
-            for (int i = 1; i < order; ++i)
-                v[i + 1][0] =
-                    i * variance * v[i - 1][0] + (p[x] - a[x]) * v[i][0];
-            for (int j = 1; j <= lj; ++j)
-                for (int i = 0; i <= order - j; ++i)
-                    v[i][j] = v[i + 1][j - 1] + (a[x] - b[x]) * v[i][j - 1];
-        }
-    }
-};
-// libcint nabla operators (electronic derivatives, before the nuclear sign).
-inline double di(const double v[levels][levels], int i, int j, double a) {
-    return (i ? i * v[i - 1][j] : 0.) - 2 * a * v[i + 1][j];
-}
-inline double dj(const double v[levels][levels], int i, int j, double b) {
-    return (j ? j * v[i][j - 1] : 0.) - 2 * b * v[i][j + 1];
-}
-inline double lapj(const double v[levels][levels], int i, int j, double b) {
-    // grad1.c g2=D_J(g0), g3=D_J(g2), evaluated lazily from the
-    // shared g0 table, with exactly the source derivative operator twice.
-    return (j ? j * dj(v, i, j - 1, b) : 0.) - 2 * b * dj(v, i, j + 1, b);
-}
-inline double lapi(const double v[levels][levels], int i, int j, double a) {
-    return (i ? i * di(v, i - 1, j, a) : 0.) - 2 * a * di(v, i + 1, j, a);
-}
-inline double di_lapj(const double v[levels][levels], int i, int j, double a,
-                      double b) {
-    return (i ? i * lapj(v, i - 1, j, b) : 0.) - 2 * a * lapj(v, i + 1, j, b);
-}
-inline double dj_lapi(const double v[levels][levels], int i, int j, double a,
-                      double b) {
-    return (j ? j * lapi(v, i, j - 1, a) : 0.) - 2 * b * lapi(v, i, j + 1, a);
-}
 void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                     const std::vector<native::Atom>& nuclei, double* out) {
     const int n = A.n_cart * B.n_cart, components = 14 + 3 * nuclei.size();
@@ -120,48 +78,39 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                                + db[x] * (la[y] * v[w] + v[y] * la[w]));
                     }
                 }
-            const int order = A.l + B.l + 1, nr = order / 2 + 1;
+            const int order = A.l + B.l + 1;
             for (std::size_t c = 0; c < nuclei.size(); ++c) {
                 const auto& C = nuclei[c];
                 if (C.Z == 0)
                     continue;
-                double x = 0;
-                for (int t = 0; t < 3; ++t)
-                    x += (C.pos[t] - p[t]) * (C.pos[t] - p[t]);
-                double u[kMaxLOrbital + 1], w[kMaxLOrbital + 1];
-                native::rys_roots(nr, z * x, u, w);
-                for (int r = 0; r < nr; ++r) {
-                    const double ru = u[r] / (1 + u[r]);
-                    double q[3];
-                    for (int t = 0; t < 3; ++t)
-                        q[t] = p[t] + ru * (C.pos[t] - p[t]);
-                    // CINTg1e_nuc: roots are u=t²/(1-t²), not t².
-                    g.build(B.l + 1, order, q, A.center, B.center,
-                            .5 / z * (1 - ru), -C.Z * 2 * pi / z * fac * w[r]);
-                    for (int ia = 0; ia < A.n_cart; ++ia)
-                        for (int ib = 0; ib < B.n_cart; ++ib) {
-                            const int k = ia * B.n_cart + ib;
-                            const int* i = ac[ia];
-                            const int* j = bc[ib];
-                            double v[3];
-                            for (int t = 0; t < 3; ++t)
-                                v[t] = g.g[t][i[t]][j[t]];
-                            out[n + k] += v[0] * v[1] * v[2];
-                            for (int t = 0; t < 3; ++t) {
-                                const int y = (t + 1) % 3, s = (t + 2) % 3;
-                                const double da =
-                                    di(g.g[t], i[t], j[t], a) * v[y] * v[s];
-                                const double db =
-                                    dj(g.g[t], i[t], j[t], b) * v[y] * v[s];
-                                out[(8 + t) * n + k] -= da;
-                                out[(11 + t) * n + k] -= db;
-                                // rhf.hcore_generator: -Z*(iprinv+iprinv.T).
-                                // This is the operator derivative, evaluated per root,
-                                // not a translation projection of contracted results.
-                                out[(14 + 3 * c + t) * n + k] += da + db;
-                            }
-                        }
-                }
+                integrate(B.l + 1, order, z, p, A.center, B.center, C.pos,
+                          -C.Z * 2 * pi / z * fac, [&](const Recurrence& root) {
+                              for (int ia = 0; ia < A.n_cart; ++ia)
+                                  for (int ib = 0; ib < B.n_cart; ++ib) {
+                                      const int k = ia * B.n_cart + ib;
+                                      const int* i = ac[ia];
+                                      const int* j = bc[ib];
+                                      const auto v = root.moments(i, j);
+                                      out[n + k] += v[0] * v[1] * v[2];
+                                      for (int t = 0; t < 3; ++t) {
+                                          const int y = (t + 1) % 3,
+                                                    s = (t + 2) % 3;
+                                          const double da =
+                                              di(root.g[t], i[t], j[t], a)
+                                              * v[y] * v[s];
+                                          const double db =
+                                              dj(root.g[t], i[t], j[t], b)
+                                              * v[y] * v[s];
+                                          out[(8 + t) * n + k] -= da;
+                                          out[(11 + t) * n + k] -= db;
+                                          // rhf.hcore_generator: -Z*(iprinv+iprinv.T).
+                                          // This is the operator derivative, evaluated per root,
+                                          // not a translation projection of contracted results.
+                                          out[(14 + 3 * c + t) * n + k] +=
+                                              da + db;
+                                      }
+                                  }
+                          });
             }
         }
 }
