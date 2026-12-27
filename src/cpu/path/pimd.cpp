@@ -128,8 +128,21 @@ void Pimd::validate_() const {
 void Pimd::set_program_builder(ProgramBuilder builder, void* user) {
     if (built_)
         throw std::logic_error("Pimd: set the builder before run");
+    if (builder && tau_centroid_)
+        throw std::invalid_argument("Pimd: PILE requires exact harmonic modes");
     builder_ = builder;
     builder_user_ = user;
+}
+
+void Pimd::set_local_pile(double tau_centroid) {
+    if (built_)
+        throw std::logic_error("Pimd: set local PILE before run");
+    if (builder_)
+        throw std::invalid_argument("Pimd: PILE requires exact harmonic modes");
+    if (!(tau_centroid > 0) || !std::isfinite(tau_centroid))
+        throw std::invalid_argument(
+            "Pimd: tau_centroid must be finite and positive");
+    tau_centroid_ = tau_centroid;
 }
 
 void Pimd::ensure_built_(cpu::Frame& frame) {
@@ -155,6 +168,11 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         if (owner_ != &frame || static_cast<std::size_t>(n) != count
             || n_beads != n_beads_count() || mass != mass_amu_
             || spring != k_spring_ || k_external != trap_
+            || (pile_
+                && (dt != pile_->dt || seed != pile_->seed
+                    || units.thermal_energy(temperature)
+                           != pile_->thermal_energy
+                    || units.kinetic_energy.scale() * mass != pile_->mass))
             || !std::equal(tags, tags + n, original))
             throw std::invalid_argument("Pimd: continue with the same Frame, "
                                         "atom order and parameters");
@@ -169,6 +187,11 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         modes_ = std::make_unique<internal::PimdModes>(
             frame, n_beads, units.kinetic_energy.scale() * mass,
             units.thermal_energy(temperature), spring, k_external, seed);
+        if (tau_centroid_)
+            pile_ = std::make_unique<internal::LocalPile>(
+                n_beads, 3ULL * n, units.kinetic_energy.scale() * mass,
+                units.thermal_energy(temperature), spring, dt, tau_centroid_,
+                seed);
         built_ = true;
         return;
     }
@@ -308,7 +331,15 @@ void Pimd::run(cpu::Frame& frame, int n_blocks) {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd::run: n_blocks must be ≥ 1");
     ensure_built_(frame);
-    if (modes_)
+    if (pile_) {
+        const auto steps =
+            static_cast<std::int64_t>(steps_per_block) * n_blocks;
+        for (std::int64_t step = 0; step < steps; ++step) {
+            pile_->half_step(modes_->v);
+            modes_->advance(dt);
+            pile_->half_step(modes_->v);
+        }
+    } else if (modes_)
         modes_->advance(dt * steps_per_block * n_blocks);
     else
         for (int b = 0; b < n_blocks; ++b)

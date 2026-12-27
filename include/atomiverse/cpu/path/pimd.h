@@ -10,6 +10,7 @@
 
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/path/internal/local_pile.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 #include "atomiverse/cpu/path/ring_polymer_spring.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
@@ -60,6 +61,13 @@ class Pimd {
     /// @param user Borrowed callback data.
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
+    /// @brief Enable local PILE for free or trapped modes before the first run.
+    /// Each step brackets the harmonic rotation with independent Gaussian
+    /// velocity updates. Incompatible with custom bead programs.
+    /// @param tau_centroid Finite positive centroid relaxation time [run time units].
+    /// @return Nothing.
+    void set_local_pile(double tau_centroid);
+
     /// @brief Advance a polymer, continuing on the same Frame and parameters.
     /// @param frame Nonempty equal-mass system in run units, receiving centroid positions.
     /// @param n_blocks Positive number of blocks to advance.
@@ -90,6 +98,8 @@ class Pimd {
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;
     std::unique_ptr<internal::PimdModes> modes_;
+    double tau_centroid_ = 0;
+    std::unique_ptr<internal::LocalPile> pile_;
     const Frame* owner_ = nullptr;
     double trap_ = 0;
     std::unique_ptr<ReplicaSet> band_;

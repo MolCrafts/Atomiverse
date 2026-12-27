@@ -81,3 +81,29 @@ TEST(Pimd, RunRejectsInvalidMassOrChangedFrame) {
     f.span(kAtom_tag)[0]++;
     EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
 }
+
+TEST(Pimd, SetLocalPileRejectsInvalidTimeOrCustomPrograms) {
+    cpu::path::Pimd pimd;
+    auto builder = [](cpu::md::MD&, int, void*) {};
+    pimd.set_program_builder(builder);
+    EXPECT_THROW(pimd.set_local_pile(1), std::invalid_argument);
+    pimd.set_program_builder(nullptr);
+    EXPECT_THROW(pimd.set_local_pile(0), std::invalid_argument);
+    pimd.set_local_pile(1);
+    EXPECT_THROW(pimd.set_program_builder(builder), std::invalid_argument);
+    auto f = free_particle();
+    pimd.run(f, 1);
+    EXPECT_THROW(pimd.set_local_pile(2), std::logic_error);
+}
+
+TEST(Pimd, RunRejectsChangedPileStepOrSeed) {
+    cpu::path::Pimd pimd(3, 1, .01);
+    pimd.set_local_pile(.1);
+    auto f = free_particle();
+    pimd.run(f, 1);
+    pimd.dt = .02;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+    pimd.dt = .01;
+    ++pimd.seed;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
+}
