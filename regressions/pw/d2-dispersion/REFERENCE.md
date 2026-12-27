@@ -56,7 +56,7 @@ and the pseudopotentials it read:
 ```sh
 python3 tools/qe_oracle/pin_periodic_dispersion.py capture \
   --decks regressions/pw/d2-dispersion/qe \
-  --command "<pw.x invocation>" --output regressions/pw/d2-dispersion/pins.jsonl
+  --command 'OMP_NUM_THREADS=4 pw.x -in <case>.in (one MPI rank; pseudopotentials staged next to the deck)' --output regressions/pw/d2-dispersion/pins.jsonl
 ```
 
 on the archived outputs: final `!` energy / 2 (Ha), the ordered total-force
@@ -65,6 +65,19 @@ block / 2 (Ha/Bohr), the total stress × 13.605693122994 / 0.529177210903³
 `Dispersion Correction` (Ry). Each row keeps the quoted QE lines.
 
 ## Check
+
+For the Python CPU replay, use a PW-enabled installation from the repository
+root. Set `TMPDIR` to a writable scratch directory. The client checks all
+nine totals and seven differences, including the unchanged forces for
+`water-self` and exact zero correction for `water-below`. One thread keeps
+the independent SCF replays comparable for these exact checks.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=".:${PYTHONPATH}" \
+  python3 regressions/pw/d2-dispersion/python.py "$TMPDIR/pw-d2-python.jsonl"
+python3 tools/qe_oracle/pin_periodic_dispersion.py check \
+  regressions/pw/d2-dispersion/pins.jsonl "$TMPDIR/pw-d2-python.jsonl"
+```
 
 Run `cpu` / `cuda` on the decks from the source root and compare:
 

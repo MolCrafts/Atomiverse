@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import molpy
@@ -66,15 +67,18 @@ def replay(deck):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python.py OUTPUT.jsonl")
     decks = sorted((HERE / "qe").glob("*.in"))
     pins = oracle.load(HERE / "pins.jsonl")
     if {deck.stem for deck in decks} != CASES or pins.keys() != CASES:
         raise ValueError("expected the nine D2 decks and their QE pins")
     records = {}
-    for deck in decks:
-        record = replay(deck)
-        records[deck.stem] = record
-        print(json.dumps(record, allow_nan=False), flush=True)
+    with Path(sys.argv[1]).open("w") as output:
+        for deck in decks:
+            record = replay(deck)
+            records[deck.stem] = record
+            print(json.dumps(record, allow_nan=False), file=output, flush=True)
 
     report, passed = oracle.compare(records, pins)
     if not passed or sum(len(row["corrections"]) for row in report) != 7:
