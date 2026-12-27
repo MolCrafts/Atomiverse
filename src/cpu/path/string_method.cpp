@@ -33,7 +33,7 @@ void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b,
         auto out = f.span(key);
         const auto left = a.span(key), right = b.span(key);
         for (int i = 0; i < n; ++i)
-            out[i] = (1 - t) * left[i] + t * right[i];
+            out[i] = std::fma(1 - t, left[i], t * right[i]);
     }
 }
 
@@ -62,7 +62,11 @@ void StringMethod::set_force_fn(ForceFn fn) {
 
 void StringMethod::use_muller_brown() { set_force_fn(muller_brown_force); }
 
-void StringMethod::use_double_well() {
+void StringMethod::use_double_well(double coupling) {
+    if (!std::isfinite(coupling) || coupling < 0)
+        throw std::invalid_argument(
+            "StringMethod: coupling must be finite and nonnegative");
+    coupling_ = coupling;
     force_ = {};
     double_well_ = true;
 }
@@ -99,6 +103,7 @@ void StringMethod::image(int i, cpu::Frame& out) const {
 void StringMethod::reparameterize_() {
     const int N = n_images;
     auto& s = arc_;
+    ATV::path::internal::ArcLength length{};
     for (int i = 1; i < N; ++i) {
         const auto& cur = evolved_[i];
         const auto& prev = evolved_[i - 1];
@@ -108,10 +113,10 @@ void StringMethod::reparameterize_() {
             const double dx = cur[a] - prev[a];
             const double dy = cur[n + a] - prev[n + a];
             const double dz = cur[2 * n + a] - prev[2 * n + a];
-            d2 += dx * dx + dy * dy + dz * dz;
+            d2 += std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
         }
-        s[static_cast<size_t>(i)] =
-            s[static_cast<size_t>(i - 1)] + std::sqrt(d2);
+        length = length + ATV::path::internal::ArcLength{std::sqrt(d2), 0};
+        s[i] = length.high;
     }
     const double L = s.back();
     if (!std::isfinite(L))
@@ -132,7 +137,8 @@ void StringMethod::reparameterize_() {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
             auto out = images_[i].span(key);
             for (int a = 0; a < n; ++a)
-                out[a] = (1 - t) * left[offset + a] + t * right[offset + a];
+                out[a] =
+                    std::fma(1 - t, left[offset + a], t * right[offset + a]);
             offset += n;
         }
     }
@@ -153,8 +159,8 @@ void StringMethod::evaluate_() {
                  fz = image.span(kAtom_fz);
             double energy = 0;
             for (int a = 0; a < n; ++a) {
-                const auto value =
-                    ATV::path::internal::double_well(x[a], y[a], z[a]);
+                const auto value = ATV::path::internal::double_well(
+                    x.data(), y.data(), z.data(), a, n, coupling_);
                 energy += value.energy;
                 fx[a] = value.fx;
                 fy[a] = value.fy;
@@ -220,12 +226,7 @@ void StringMethod::evolve_once_() {
             tau[static_cast<size_t>(3 * a + 0)] = tx;
             tau[static_cast<size_t>(3 * a + 1)] = ty;
             tau[static_cast<size_t>(3 * a + 2)] = tz;
-            tnorm += tx * tx + ty * ty + tz * tz;
-        }
-        tnorm = std::sqrt(tnorm);
-        if (tnorm > 0) {
-            for (double& v : tau)
-                v /= tnorm;
+            tnorm += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
         }
         // Project against the same evaluated band for every image.
         auto& im = images_[static_cast<size_t>(i)];
@@ -235,19 +236,19 @@ void StringMethod::evolve_once_() {
         const auto [pos_x, pos_y, pos_z] = positions_[i];
         double fdot = 0;
         for (int a = 0; a < n; ++a) {
-            fdot += force_fx[a] * tau[static_cast<size_t>(3 * a)]
-                    + force_fy[a] * tau[static_cast<size_t>(3 * a + 1)]
-                    + force_fz[a] * tau[static_cast<size_t>(3 * a + 2)];
+            fdot += std::fma(force_fz[a], tau[3 * a + 2],
+                             std::fma(force_fy[a], tau[3 * a + 1],
+                                      std::fma(force_fx[a], tau[3 * a], 0.0)));
         }
+        fdot = tnorm > 0 ? fdot / tnorm : 0;
+        tnorm = std::sqrt(tnorm);
         double fperp2 = 0;
         for (int a = 0; a < n; ++a) {
-            const double fpx =
-                force_fx[a] - fdot * tau[static_cast<size_t>(3 * a)];
-            const double fpy =
-                force_fy[a] - fdot * tau[static_cast<size_t>(3 * a + 1)];
-            const double fpz =
-                force_fz[a] - fdot * tau[static_cast<size_t>(3 * a + 2)];
-            fperp2 += fpx * fpx + fpy * fpy + fpz * fpz;
+            const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);
+            const double fpy = std::fma(-fdot, tau[3 * a + 1], force_fy[a]);
+            const double fpz = std::fma(-fdot, tau[3 * a + 2], force_fz[a]);
+            fperp2 +=
+                std::fma(fpz, fpz, std::fma(fpy, fpy, std::fma(fpx, fpx, 0.0)));
             tau[3 * a] = fpx;
             tau[3 * a + 1] = fpy;
             tau[3 * a + 2] = fpz;
@@ -260,9 +261,9 @@ void StringMethod::evolve_once_() {
         const double scale =
             norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
         for (int a = 0; a < n; ++a) {
-            evolved_[i][a] = pos_x[a] + scale * tau[3 * a];
-            evolved_[i][n + a] = pos_y[a] + scale * tau[3 * a + 1];
-            evolved_[i][2 * n + a] = pos_z[a] + scale * tau[3 * a + 2];
+            evolved_[i][a] = std::fma(scale, tau[3 * a], pos_x[a]);
+            evolved_[i][n + a] = std::fma(scale, tau[3 * a + 1], pos_y[a]);
+            evolved_[i][2 * n + a] = std::fma(scale, tau[3 * a + 2], pos_z[a]);
         }
     }
     if (invalid)

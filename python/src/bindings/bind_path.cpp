@@ -340,11 +340,13 @@ static void bind_string(nb::module_& m, const char* name) {
             "Select the one-particle dimensionless Müller–Brown surface.")
         .def(
             "use_double_well",
-            [](PythonString& s) {
+            [](PythonString& s, double coupling) {
                 s.require_idle();
-                s.method.use_double_well();
+                s.method.use_double_well(coupling);
             },
-            "Sum (x*x-1)**2 + (y*y+z*z)/2 over particles in model units.")
+            nb::arg("coupling") = 0.0,
+            "Sum (x*x-1)**2 + (y*y+z*z)/2 plus coupling*r**2/2 between "
+            "adjacent rows in model units.")
         .def(
             "projected_force",
             [](const PythonString& s, int i) {

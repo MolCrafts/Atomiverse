@@ -415,8 +415,11 @@ requires at least three images including the two endpoints, positive finite
 
 Call `use_muller_brown()` for the dimensionless one-particle model.
 For any number of particles, `use_double_well()` sums
-$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units. Both
-models ignore the Frame unit label when evaluating the surface.
+$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units.
+For a chain, call `path.use_double_well(coupling=0.5)` before `run`.
+This adds $k|r_{i+1}-r_i|^2/2$ for each consecutive pair in Frame row
+order, with no wraparound. The finite nonnegative spring constant $k$
+defaults to zero. Both models ignore the Frame unit label when evaluating the surface.
 
 Use `set_force_fn(fn)` to retain a serial Python evaluator. At each evaluation, write
 finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in

@@ -43,7 +43,8 @@ class StringMethod {
     /// @brief Select the dimensionless one-particle Müller–Brown potential.
     void use_muller_brown();
     /// @brief Select the sum of dimensionless (x²−1)² + (y²+z²)/2 wells.
-    void use_double_well();
+    /// @param coupling Nonnegative spring constant between adjacent rows (model units).
+    void use_double_well(double coupling = 0);
     /// @brief Copy the perpendicular force used for the last update.
     /// @param i Interior image index, starting at one.
     /// @return Atom-major xyz components [energy/length] before redistribution.
@@ -78,6 +79,7 @@ class StringMethod {
     void evolve_once_();
 
     ForceFn force_;
+    double coupling_ = 0;
     bool double_well_ = false;
     std::vector<cpu::Frame> images_;
     std::vector<std::array<const StorageReal*, 3>> positions_;
