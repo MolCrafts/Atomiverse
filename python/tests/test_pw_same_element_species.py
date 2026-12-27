@@ -38,10 +38,22 @@ def solve(case, reverse=False, collapse=False):
     pw = PW(potentials=[UpfPseudopotential(str(ROOT / "nc-f-projectors" / p)) for p in paths],
             ecut_ry=26, k_mesh=1, xc="PBE", qe_pw92=True)
     pw.fft_grid = [36] * 3
-    pw.tol = 1e-10
+    pw.tol = 1e-12
     pw.mix_beta = 0.5
     pw.max_iter = 200
     forces = np.asarray(pw.forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
     return dict(energy=pw.last_result.energy_ha, forces=forces.ravel().tolist(),
                 stress=list(pw.stress(frame)), iterations=pw.last_result.iterations)
+
+
+def test_provider_and_atom_permutations():
+    original = solve("original")
+    for case, reverse in (("original", True), ("permuted", False)):
+        result = solve(case, reverse=reverse)
+        expected = original["forces"]
+        if case == "permuted":
+            expected = expected[3:] + expected[:3]
+        assert result["energy"] == pytest.approx(original["energy"], rel=0, abs=1e-5)
+        np.testing.assert_allclose(result["stress"], original["stress"], rtol=0, atol=2e-3)
+        np.testing.assert_allclose(result["forces"], expected, rtol=0, atol=1e-4)

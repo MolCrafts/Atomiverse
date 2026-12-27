@@ -163,7 +163,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     int extra_bands = 4;
 
     /// @brief Plane-wave DFT using immutable norm-conserving potentials.
-    /// @param potentials Shared providers, one per atomic number in the frame.
+    /// @param potentials Ordered providers indexed by atoms.pw_species or unique Z.
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
@@ -186,7 +186,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief Allocate step helpers and validate Frame species against the
     ///        providers. `run()` calls it lazily and validates every geometry.
     /// @param reference Frame used to validate every atom's identity.
-    /// @throws std::invalid_argument for missing or duplicate element providers.
+    /// @throws std::invalid_argument for invalid slots, missing providers or duplicate Z without atoms.pw_species.
     void build(const cpu::Frame& reference);
 
     /// @brief Plane-wave SCF at the frame's current geometry.
