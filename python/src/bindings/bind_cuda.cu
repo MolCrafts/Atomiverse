@@ -71,6 +71,10 @@
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/electrodes/charging_work.cuh"
+#include "charging_work.h"
+#endif
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
 #include "virtual_sites.h"
@@ -155,6 +159,7 @@ struct CudaEvaluateHandle {
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
+    bool charging_work = false;
     bool requires_charge = false;
     bool requires_type = false;
     bool ran = false;
@@ -169,6 +174,8 @@ struct CudaEvaluateHandle {
 #endif
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
             throw std::runtime_error("Coulomb evaluation requires a charge "
                                      "column in frame['atoms']");
@@ -218,6 +225,16 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
+#ifndef ATV_GPU_HIP
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, cuda::electrodes::ChargingWork& work) {
+            self.require_configurable();
+            self.driver.set_evaluator_ref(work);
+            self.charging_work = self.requires_charge = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#endif
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));
@@ -462,6 +479,7 @@ struct CudaMdHandle {
     std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
     std::vector<cuda::ElectrodeChargeObserver*> electrodes;
+    bool charging_work = false;
     bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
@@ -475,6 +493,8 @@ struct CudaMdHandle {
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         if (!electrodes.empty()) {
             if (!has_molpy_column(*frame, "atoms", "type_id"))
                 throw std::runtime_error(
@@ -725,6 +745,10 @@ void bind_cuda(nb::module_& m) {
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
+#ifndef ATV_GPU_HIP
+    ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(
+        m, "_CudaChargingWork", "cuda");
+#endif
     ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
 #endif
     ATV::python::bind_units(
