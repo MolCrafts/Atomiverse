@@ -45,7 +45,7 @@ def main():
     def record(env):
         # mc1step.kernel calls back after microsteps too. The last call
         # for each macroiteration follows the refreshed CASCI solve.
-        if "de" in env:
+        if "max_offdiag_u" in env:
             macros[env["imacro"]] = {
                 key: env[key]
                 for key in (
