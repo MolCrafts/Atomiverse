@@ -52,6 +52,15 @@ TEST(VoronoiVolume, VolumesRetryDenseSlabs) {
         f.span(ATV::kAtom_z)[i] = 0;
     }
     auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
-    for (int i = 0; i < 514; ++i)
-        EXPECT_NEAR(volumes[i], i == 0 || i == 513 ? 497440. : 10., 1e-6);
+    for (int i = 0; i < 514; ++i) {
+        double expected = i == 0 || i == 513 ? 497440. : 10.;
+        if constexpr (sizeof(ATV::StorageReal) == sizeof(float)) {
+            // Slab boundaries bisect the stored (rounded) coordinates.
+            auto x = f.span(ATV::kAtom_x);
+            double left = i ? x[i - 1] : x[513] - 100.;
+            double right = i == 513 ? 100. : x[i + 1];
+            expected = 5000 * (right - left);
+        }
+        EXPECT_NEAR(volumes[i], expected, 1e-6);
+    }
 }

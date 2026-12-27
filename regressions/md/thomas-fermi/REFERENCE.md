@@ -355,7 +355,10 @@ height is \(|d|/2\). Sum these volumes across the block. For \(K\) planes
 and at most \(M\) vertices per polygon, one pass costs \(O(K^2 M)\)
 per cell plus bin traversal. The grid uses linear storage. Fixed scratch
 holds 512 planes per cell and 64 vertices per face. Overflowing cells
-enter a device queue. Each retry block reuses storage for six box planes
+enter a device queue. Retry blocks share a reusable arena, initially with
+1024 planes and 128 vertices per face per block. Only unresolved rows
+advance to the next queue as capacities quadruple up to the geometric
+bounds. The final tier can hold six box planes
 plus at most eight images per other site (two choices per axis). A plane
 adds at most one vertex to a convex polygon starting from four corners.
 No cap point list is needed because each face is clipped independently.

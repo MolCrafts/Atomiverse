@@ -2,12 +2,12 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/observe/voronoi_volume.cuh"
 #include <algorithm>
 #include <climits>
 #include <cmath>
-#include <cub/device/device_radix_sort.cuh>
 #include <memory>
 #include <string>
 
@@ -30,7 +30,7 @@ struct Grid {
     }
 };
 
-__global__ void index_sites(int n, Grid g, const double* xyz, Point* sites,
+__global__ void index_sites(int n, Grid g, const StorageReal* xyz, Point* sites,
                             int* keys, int* rows) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -136,6 +136,16 @@ __device__ double face_volume(const Plane* planes, int count, int face,
     return fabs(h * area2) / 6;
 }
 
+struct CellMeasure {
+    double radius2, volume;
+};
+
+struct MergeMeasure {
+    __device__ CellMeasure operator()(CellMeasure a, CellMeasure b) const {
+        return {fmax(a.radius2, b.radius2), a.volume + b.volume};
+    }
+};
+
 template <int lanes>
 __device__ void clip_cell(Grid g, double range, double diagonal,
                           const Point* sites, const int* begin, const int* end,
@@ -144,7 +154,9 @@ __device__ void clip_cell(Grid g, double range, double diagonal,
                           int capacity, int* queue) {
 
     __shared__ int count, overflow;
-    __shared__ double radius[threads], volume[threads];
+    using Reduce = cub::BlockReduce<CellMeasure, lanes>;
+    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ CellMeasure cell;
     int lane = threadIdx.x;
     Point origin = sites[row];
     if (lane < 6) {
@@ -206,7 +218,18 @@ __device__ void clip_cell(Grid g, double range, double diagonal,
             }
         }
         __syncthreads();
-        if (count > limit) {
+        if (count <= limit) {
+            CellMeasure local{};
+            for (int i = lane; i < count; i += lanes)
+                local.volume +=
+                    face_volume(planes, count, i, g.length, local.radius2,
+                                &overflow, polygon, capacity);
+            auto aggregate = Reduce(scratch).Reduce(local, MergeMeasure{});
+            if (!lane)
+                cell = aggregate;
+            __syncthreads();
+        }
+        if (count > limit || overflow) {
             if (!lane) {
                 if (queue)
                     queue[1 + atomicAdd(queue, 1)] = row;
@@ -215,27 +238,9 @@ __device__ void clip_cell(Grid g, double range, double diagonal,
             }
             return;
         }
-        double sum = 0, r2 = 0;
-        for (int i = lane; i < count; i += lanes)
-            sum += face_volume(planes, count, i, g.length, r2, &overflow,
-                               polygon, capacity);
-        radius[lane] = r2;
-        volume[lane] = sum;
-        __syncthreads();
-        for (int step = lanes / 2; step; step /= 2) {
-            if (lane < step) {
-                radius[lane] = fmax(radius[lane], radius[lane + step]);
-                volume[lane] += volume[lane + step];
-            }
-            __syncthreads();
-        }
-        if (overflow || range >= diagonal || 4 * radius[0] <= range * range) {
-            if (!lane) {
-                if (overflow && queue)
-                    queue[1 + atomicAdd(queue, 1)] = row;
-                else
-                    out[row] = overflow ? -1 : volume[0];
-            }
+        if (range >= diagonal || 4 * cell.radius2 <= range * range) {
+            if (!lane)
+                out[row] = cell.volume;
             return;
         }
         range = fmin(diagonal, 2 * range);
@@ -261,14 +266,15 @@ __global__ void retry_cells(Grid g, double range, double diagonal,
                             const Point* sites, const int* begin,
                             const int* end, const int* rows, double* out,
                             int* collision, const int* queue, Plane* planes,
-                            int limit, double2* polygons) {
+                            int limit, double2* polygons, int capacity,
+                            int* next) {
     auto block = size_t(blockIdx.x);
     auto lane = block * spill_threads + threadIdx.x;
     for (int i = blockIdx.x; i < queue[0]; i += gridDim.x) {
         clip_cell<spill_threads>(
             g, range, diagonal, sites, begin, end, rows, out, collision,
             queue[i + 1], planes + block * limit, limit,
-            polygons + lane * 2 * (limit + 4), limit + 4, nullptr);
+            polygons + lane * 2 * capacity, capacity, next);
         __syncthreads();
     }
 }
@@ -290,23 +296,26 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const {
     }
     if (n > (INT_MAX - 10) / 8)
         throw std::length_error("VoronoiVolume: too many image planes");
-    int limit = 6 + 8 * (n - 1);
-    size_t stride = sizeof(Plane) * limit
-                    + sizeof(double2) * 2ULL * (limit + 4) * spill_threads;
-    int blocks = std::clamp(int((128ULL << 20) / stride), 1, std::min(n, 128));
+    const int max_images = 6 + 8 * (n - 1);
+    const auto stride = [](int planes, int vertices) {
+        return sizeof(Plane) * planes
+               + sizeof(double2) * 2 * vertices * spill_threads;
+    };
+    // Reuse the same arena at every tier. Only the last tier needs to
+    // accommodate a cell bounded by all possible image planes.
+    const auto largest = stride(max_images, max_images + 4);
+    const auto arena = std::clamp(size_t{128} << 20, largest, largest * n);
+    const auto bytes = n * sizeof(StorageReal);
     double* data = nullptr;
     ATV_CUDA_CHECK(
-        device_malloc(&data, 7ULL * n * sizeof(double)
-                                 + (2ULL * bins + 6ULL * n + 1) * sizeof(int)
-                                 + stride * blocks));
+        device_malloc(&data, arena + 4ULL * n * sizeof(double) + 3 * bytes
+                                 + (2ULL * bins + 7ULL * n + 2) * sizeof(int)));
     std::unique_ptr<double, decltype(&cudaFree)> storage(data, cudaFree);
     auto* planes = reinterpret_cast<Plane*>(data);
-    auto* polygons =
-        reinterpret_cast<double2*>(planes + size_t(blocks) * limit);
-    data += stride * blocks / sizeof(double);
-    auto* sites = reinterpret_cast<Point*>(data + 3 * n);
-    auto* out = data + 6 * n;
-    auto* begin = reinterpret_cast<int*>(out + n);
+    auto* sites = reinterpret_cast<Point*>(data + arena / sizeof(double));
+    auto* out = reinterpret_cast<double*>(sites + n);
+    auto* xyz = reinterpret_cast<StorageReal*>(out + n);
+    auto* begin = reinterpret_cast<int*>(xyz + 3 * n);
     auto* end = begin + bins;
     auto* keys = end + bins;
     auto* rows = keys + n;
@@ -321,18 +330,18 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const {
     ATV_CUDA_CHECK(device_malloc(&temp, bytes_sort));
     std::unique_ptr<unsigned char, decltype(&cudaFree)> workspace(temp,
                                                                   cudaFree);
-    auto bytes = n * sizeof(double);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(data, frame.span(kAtom_x).data(), bytes,
+
+    ATV_CUDA_CHECK(cudaMemcpyAsync(xyz, frame.span(kAtom_x).data(), bytes,
                                    cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(data + n, frame.span(kAtom_y).data(), bytes,
+    ATV_CUDA_CHECK(cudaMemcpyAsync(xyz + n, frame.span(kAtom_y).data(), bytes,
                                    cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(data + 2 * n, frame.span(kAtom_z).data(),
+    ATV_CUDA_CHECK(cudaMemcpyAsync(xyz + 2 * n, frame.span(kAtom_z).data(),
                                    bytes, cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemsetAsync(begin, 0, 2ULL * bins * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemsetAsync(queue, 0, sizeof(int)));
     ATV_CUDA_CHECK(cudaMemsetAsync(collision, 0x7f, n * sizeof(int)));
     int groups = (n + threads - 1) / threads;
-    index_sites<<<groups, threads>>>(n, grid, data, sites, keys, rows);
+    index_sites<<<groups, threads>>>(n, grid, xyz, sites, keys, rows);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(temp, bytes_sort, keys,
                                                    sorted, rows, order, n));
@@ -342,14 +351,30 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const {
     volumes_kernel<<<n, threads>>>(grid, range, diagonal, sites, begin, end,
                                    order, out, collision, queue);
     ATV_CUDA_CHECK(cudaGetLastError());
-    retry_cells<<<blocks, spill_threads>>>(grid, range, diagonal, sites, begin,
-                                           end, order, out, collision, queue,
-                                           planes, limit, polygons);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    auto* next = queue + n + 1;
+    int limit = std::min(2 * max_planes, max_images);
+    int capacity = std::min(2 * max_vertices, max_images + 4);
+    while (true) {
+        const int blocks = std::min(size_t(n), arena / stride(limit, capacity));
+        auto* polygons =
+            reinterpret_cast<double2*>(planes + size_t(blocks) * limit);
+        bool last = limit == max_images && capacity >= max_images + 4;
+        if (!last)
+            ATV_CUDA_CHECK(cudaMemsetAsync(next, 0, sizeof(int)));
+        retry_cells<<<blocks, spill_threads>>>(
+            grid, range, diagonal, sites, begin, end, order, out, collision,
+            queue, planes, limit, polygons, capacity, last ? nullptr : next);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        if (last)
+            break;
+        std::swap(queue, next);
+        limit = std::min<long long>(4LL * limit, max_images);
+        capacity = std::min(4LL * capacity, 4LL + max_images);
+    }
     std::vector<double> result(n);
     std::vector<int> partner(n);
-    ATV_CUDA_CHECK(
-        cudaMemcpyAsync(result.data(), out, bytes, cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(result.data(), out, n * sizeof(double),
+                                   cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpyAsync(partner.data(), collision, n * sizeof(int),
                                    cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
