@@ -129,7 +129,7 @@ The cooperative grid applies the right rotations to H and the Ritz vectors,
 then the conjugate left rotations to H, giving H′ = U† H U. An odd panel
 leaves one column idle per round. A sweep costs O(m³) work in O(m) rounds
 and reuses the residual and overlap buffers for O(m) rotation parameters.
-An O(m²) parallel scan of both off-diagonal triangles after each sweep
+An O(m²) parallel scan of the scheduled pivots after each sweep
 skips the next sweep only if every magnitude is below the same pivot
 threshold used by the rotations. Such a sweep would leave H and the
 Ritz vectors unchanged.
