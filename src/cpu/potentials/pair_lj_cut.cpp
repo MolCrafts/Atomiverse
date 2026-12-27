@@ -217,6 +217,11 @@ void PairLJCut::build(const BuildContext& ctx) {
         short_pairs_.reserve(capacity * (xsimd::batch<double>::size - 1));
         offsets_.reserve(capacity + 1);
         full_rows_.reserve(capacity);
+        inner_.numneigh.resize(capacity);
+        inner_.firstneigh.resize(capacity);
+        inner_.neighbors.reserve(64 * capacity);
+        for (auto& axis : reference_)
+            axis.reserve(2 * capacity);
     }
 }
 
@@ -319,6 +324,7 @@ struct LJCutSimdKernel : LJCutKernel {
     const std::array<int, 2>* short_pairs = nullptr;
     const std::pair<std::size_t, int>* offsets = nullptr;
     const int* full_rows = nullptr;
+    const md::PairList* inner = nullptr;
 
     md::PairTerm masked_term(double r2) const {
         auto t = uniform_term(r2, 1.0);
@@ -373,7 +379,7 @@ struct LJCutSimdKernel : LJCutKernel {
         const auto [begin, first] = offsets[ii_begin];
         const auto [end, last] = offsets[ii_end];
         if (first != last) {
-            auto full = L;
+            auto full = inner ? md::PairRows::of(*inner) : L;
             full.ilist = full_rows;
             walk_rows<Virial, Forces, false>(full, first, last, rows, acc);
         }
@@ -784,6 +790,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
             && nrows <= full_rows_.capacity() && nrows < offsets_.capacity()
             && nrows * (width - 1) <= short_pairs_.capacity()) {
             if (split_source_ != &pairs || split_version_ != pairs.version) {
+                reference_[0].clear();
                 short_pairs_.clear();
                 full_rows_.clear();
                 offsets_.clear();
@@ -803,6 +810,51 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                 }
                 split_source_ = &pairs;
                 split_version_ = pairs.version;
+            }
+            // Prune only full rows, after special exclusions. PairLoop still
+            // partitions the outer rows. A discarded pair cannot enter rc
+            // until at least one explicit endpoint moves half the buffer.
+            const auto count = static_cast<std::size_t>(n_force);
+            if (!full_rows_.empty() && count <= reference_[0].capacity()
+                && f.nlocal() <= static_cast<int>(inner_.numneigh.size())
+                && pairs.neighbors.size() <= inner_.neighbors.capacity()) {
+                const double buffer = 0.03 * cutoff_;
+                bool refresh = reference_[0].size() != count;
+                if (!refresh) {
+                    double max_sq = 0;
+#pragma omp simd reduction(max : max_sq)
+                    for (int i = 0; i < n_force; ++i) {
+                        const double dx = double(simd.px[i]) - reference_[0][i];
+                        const double dy = double(simd.py[i]) - reference_[1][i];
+                        const double dz = double(simd.pz[i]) - reference_[2][i];
+                        max_sq = std::max(max_sq, dx * dx + dy * dy + dz * dz);
+                    }
+                    refresh = max_sq >= 0.25 * buffer * buffer;
+                }
+                if (refresh) {
+                    const double radius = cutoff_ + buffer;
+                    reference_[0].assign(simd.px, simd.px + count);
+                    reference_[1].assign(simd.py, simd.py + count);
+                    reference_[2].assign(simd.pz, simd.pz + count);
+                    inner_.neighbors.clear();
+                    for (int i : full_rows_) {
+                        const int start =
+                            static_cast<int>(inner_.neighbors.size());
+                        inner_.firstneigh[i] = start;
+                        for (int k = 0; k < rows.numneigh[i]; ++k) {
+                            const int j =
+                                rows.neighbors[rows.firstneigh[i] + k];
+                            const double dx = double(simd.px[i]) - simd.px[j];
+                            const double dy = double(simd.py[i]) - simd.py[j];
+                            const double dz = double(simd.pz[i]) - simd.pz[j];
+                            if (dx * dx + dy * dy + dz * dz <= radius * radius)
+                                inner_.neighbors.push_back(j);
+                        }
+                        inner_.numneigh[i] =
+                            static_cast<int>(inner_.neighbors.size()) - start;
+                    }
+                }
+                simd.inner = &inner_;
             }
             simd.short_pairs = short_pairs_.data();
             simd.offsets = offsets_.data();
@@ -871,6 +923,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 void PairLJCut::destroy(const DestroyContext& ctx) {
     (void)ctx;
     special_ = {};
+    inner_ = {};
+    reference_ = {};
     active_lj_types_.clear();
     short_pairs_.clear();
     offsets_.clear();
@@ -884,7 +938,8 @@ std::size_t PairLJCut::memory_bytes() const {
     return special_.memory_bytes() + active_lj_types_.size()
            + short_pairs_.size() * sizeof(short_pairs_[0])
            + offsets_.size() * sizeof(offsets_[0])
-           + full_rows_.size() * sizeof(int);
+           + full_rows_.size() * sizeof(int) + inner_.bytes()
+           + 3 * reference_[1].size() * sizeof(StorageReal);
 }
 
 } // namespace cpu
