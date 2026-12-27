@@ -18,6 +18,7 @@
 ::: ATV::cpu::md::FixFreeze
 ::: ATV::cpu::md::FixGravity
 ::: ATV::cpu::md::FixLincs
+::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::md::FixSpringSelf

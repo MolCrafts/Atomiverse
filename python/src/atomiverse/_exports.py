@@ -33,6 +33,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CASCI": ("atomiverse.scf", "CASCI", "cpu::scf::CASCI<RHF>"),
     "CASCIResult": ("atomiverse.scf", "CASCIResult", "cpu::scf::CASCIResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove", "cpu::mc::CBMCMove"),
+    "CC2": ("atomiverse.scf", "CC2", "cpu::scf::CC2<RHF>"),
+    "CC2Result": ("atomiverse.scf", "CC2Result", "cpu::scf::CC2Result"),
     "CCSD": ("atomiverse.scf", "CCSD", "cpu::scf::CCSD<RHF>"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult", "cpu::scf::CCSDResult"),
     "CG": ("atomiverse.minimizer", "CG", "cpu::minimizer::CG"),
