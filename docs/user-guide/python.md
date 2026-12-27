@@ -1830,6 +1830,13 @@ atoms. The mask and target on `StressConverged` affect only the stopping
 test. It checks selected diagonal pressures with a strict tolerance, so
 check the shear virials separately if they matter for equilibrium.
 
+Use finite, positive values for `alpha0`, `max_strain` and `bulk_mod`.
+The optimizer rejects nonfinite coordinates, forces, energy or virial
+entries before applying a step. A large strain can collapse or reverse the
+cell even when each entry is within the cap. If the proposed determinant
+is nonpositive or nonfinite, the step raises an error before remapping
+the atoms. Reduce `max_strain` and restart from the last valid geometry.
+
 This compressed bond drives xy shear. The printed stress contains the
 **final** extensive virial in eV, ordered xx, yy, zz, xy, xz, yz.
 

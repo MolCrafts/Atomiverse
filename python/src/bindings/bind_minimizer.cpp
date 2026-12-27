@@ -763,7 +763,9 @@ void bind_minimizer(nb::module_& m) {
         "Full-cell (shearable) stress-driven relaxation optimizer.\n\n"
         "A strain tensor eps proportional to the stress is formed from the "
         "WHOLE virial, off-diagonals included (eps_ab = alpha0 W_ab / "
-        "(bulk_mod V), the off-diagonals halved), and the cell matrix h is "
+        "(bulk_mod V) after conversion to run pressure units, the "
+        "off-diagonals "
+        "halved), and the cell matrix h is "
         "updated as h <- (I + eps) h with the atoms mapped affinely. Strain "
         "is the dimensionless relative deformation of the cell, so the cap is "
         "max_strain rather than the cubic relaxers' max_scale: the capped "
@@ -784,7 +786,8 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("bulk_mod") = nb::none(),
             "Construct with the strain gain alpha0, the per-step cap "
             "max_strain on |eps_ab|, and the soft modulus bulk_mod [pressure] "
-            "dividing the step.");
+            "dividing the step. All three must be finite and positive. A step "
+            "with a nonpositive or nonfinite determinant raises RuntimeError.");
 
     nb::class_<cpu::task::JointIsotropicRelaxParams>(
         m, "JointIsotropicRelax",

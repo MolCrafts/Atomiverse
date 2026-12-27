@@ -721,6 +721,15 @@ def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     np.testing.assert_array_equal(h[2], [0, 0, 24])
 
 
+@pytest.mark.parametrize("cap", [0.0, -0.1, np.nan, np.inf])
+def test_triclinic_cell_relax_rejects_invalid_strain_cap(cap: float) -> None:
+    from atomiverse.minimizer import StressConverged, TriclinicCellRelax
+
+    opt = _cell_relax_minimize(TriclinicCellRelax(max_strain=cap), StressConverged())
+    with pytest.raises(RuntimeError, match="TriclinicCellRelax"):
+        opt.run(_dimer_frame(2.0, box_length=24.0), 1)
+
+
 def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
     """JointIsotropicRelax constructs with cell AND atom step knobs.
 
