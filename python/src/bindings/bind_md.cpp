@@ -76,6 +76,7 @@
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
+#include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
@@ -1826,11 +1827,20 @@ void bind_md(nb::module_& m) {
            nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
-                              "Fixed planar LJ wall in run units. Axis 0/1/2, "
+                              "Fixed planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
-        wall.def(nb::init<int, int, double, double, double, double>(),
-                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
-                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
+            wall.def(
+                nb::init<int, int, double, double, double, double, double>(),
+                nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                nb::arg("epsilon"), nb::arg("alpha"), nb::arg("r0"),
+                nb::arg("cutoff"),
+                "Shifted Morse energy with well depth epsilon, inverse length "
+                "alpha and equilibrium distance r0.");
+        else
+            wall.def(nb::init<int, int, double, double, double, double>(),
+                     nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                     nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
             wall.def_prop_ro("last_energy", &Wall::last_energy);
         else {
@@ -1847,6 +1857,7 @@ void bind_md(nb::module_& m) {
     };
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
+    bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
     md.def(
         "set_observer", &MdHandle::set_sites, nb::arg("comp"),
