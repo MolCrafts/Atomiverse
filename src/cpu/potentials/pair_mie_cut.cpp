@@ -70,7 +70,13 @@ PairMieCut::PairMieCut(
                 "mie/cut needs a diagonal for every type starting at 0");
     table_.resize(width_ * width_);
     const auto geometric = [](double x, double y) {
-        return x == y ? x : std::sqrt(x) * std::sqrt(y);
+        if (x == y || x == 0 || y == 0)
+            return std::min(x, y);
+        // Keep the product in range and round only one square root.
+        int ex, ey;
+        const double product = std::frexp(x, &ex) * std::frexp(y, &ey);
+        const int power = ex + ey;
+        return std::ldexp(std::sqrt(std::ldexp(product, power % 2)), power / 2);
     };
     const auto distance = [&](double x, double y) {
         if (mix == "arithmetic")

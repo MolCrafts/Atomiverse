@@ -126,6 +126,13 @@ TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
         std::ldexp(1e-170, 570) * 570 / 564 * std::pow(95., 1. / 94);
     EXPECT_NEAR(energy, expected, 1e-11);
     EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
+
+    // Unequal well depths also underflow if multiplied before scaling.
+    PairMieCut unequal(
+        {{{0, 0}, {0.25e-170, 1, 570, 6}}, {{1, 1}, {4e-170, 1, 570, 6}}}, 3);
+    pt::run_style(unequal, f, energy, stress);
+    EXPECT_NEAR(energy, expected, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
 }
 
 TEST(PairMieCut, LaunchPreservesArithmeticExponentGap) {
