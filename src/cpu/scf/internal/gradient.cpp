@@ -358,12 +358,7 @@ static void accumulate_xc_gradient(
         }
         functional->evaluate(batch, ATV::electronic::XcOrder::First, output);
 
-        // ── 4. Weights ─────────────────────────────────────────────────────
-        xt::xtensor<double, 1> w_arr = xt::zeros<double>({Gs});
-        for (int g = 0; g < G; ++g)
-            w_arr(g) = static_cast<double>(grid.points[start + g].weight);
-
-        // ── 5. XC gradient accumulation (per atom, per direction) ──────────
+        // ── 4. XC gradient accumulation (per atom, per direction) ──────────
         //
         // The KS XC nuclear gradient is the sum of three additive pieces:
         //
@@ -390,8 +385,8 @@ static void accumulate_xc_gradient(
         // Fold the sigma chain rule into per-spin coefficients before
         // differentiating both AO factors (PySCF _gga_grad_sum_).
         for (int g = 0; g < G; ++g) {
-            const int parent = grid.points[start + g].parent_atom;
-            const double w = w_arr(g);
+            const auto& point = grid.points[start + g];
+            const int parent = point.parent_atom;
             const bool sigma = is_gga && rho_a_arr(g) + rho_b_arr(g) >= 1e-20;
             double ca[3]{}, cb[3]{};
             if (sigma)
@@ -424,7 +419,7 @@ static void accumulate_xc_gradient(
                     if (needs_hessian)
                         for (int i = 0; i < 3; ++i)
                             value += second[i] * Hess(g, mu, 3 * d + i);
-                    const double contribution = w * value;
+                    const double contribution = point.weight * value;
                     local(center, d) -= contribution;
                     if (parent >= 0 && parent < natm)
                         local(parent, d) += contribution;
@@ -432,7 +427,7 @@ static void accumulate_xc_gradient(
             }
         }
 
-        // ── 5c. Becke weight-derivative term ───────────────────────────────
+        // ── 4c. Becke weight-derivative term ───────────────────────────────
         //
         // dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * f(g), where the public
         // provider and the built-in mathematical kernels both supply energy per
