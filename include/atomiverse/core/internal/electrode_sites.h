@@ -1,10 +1,25 @@
 #pragma once
 
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace ATV::internal {
+
+inline void validate_charging_work(const std::vector<int>& types,
+                                   const std::vector<double>& potentials) {
+    if (types.size() != potentials.size())
+        throw std::invalid_argument(
+            "ChargingWork: electrode_types and potential_V must have equal "
+            "length");
+    std::set<int> seen;
+    for (int type : types)
+        if (!seen.insert(type).second)
+            throw std::invalid_argument(
+                "ChargingWork: duplicate electrode type "
+                + std::to_string(type));
+}
 
 // Visit sites in tag order. Prescribed group charges take precedence over
 // neutrality and occupy Schur columns in registration order.

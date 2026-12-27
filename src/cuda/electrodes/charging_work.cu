@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/electrode_sites.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -5,7 +6,6 @@
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include <algorithm>
-#include <set>
 #include <stdexcept>
 #include <thrust/binary_search.h>
 #include <thrust/execution_policy.h>
@@ -52,10 +52,7 @@ struct ChargingWork::State {
 ChargingWork::ChargingWork(std::vector<int> types,
                            std::vector<double> potentials)
     : types_(std::move(types)), volts_(std::move(potentials)) {
-    if (types_.size() != volts_.size()
-        || std::set<int>(types_.begin(), types_.end()).size() != types_.size())
-        throw std::invalid_argument(
-            "ChargingWork: give one potential per distinct electrode type");
+    ATV::internal::validate_charging_work(types_, volts_);
 }
 ChargingWork::~ChargingWork() = default;
 ChargingWork::ChargingWork(ChargingWork&&) noexcept = default;

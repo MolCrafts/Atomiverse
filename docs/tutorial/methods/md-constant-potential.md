@@ -24,7 +24,8 @@ changing cell. This refreshes the numerical factors without changing groups.
 Use `cuda::md::ConstPotBO` on one GPU with all atoms local, no ghosts and
 populated `kAtom_type`, `kAtom_tag` and `kAtom_charge` columns. Each tag must
 be unique. The CUDA solver uses dense FP64 Cholesky factors and reserves
-the workspace at build time. The CG solver and its predictor are CPU options.
+the workspace at build time. See the [electrode roadmap](../../roadmap/electrodes.md)
+for solver and predictor availability by backend.
 After a row reorder, `charges()` remains in increasing tag order and the
 Frame charge column follows the current rows.
 

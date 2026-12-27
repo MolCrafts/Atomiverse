@@ -279,6 +279,7 @@ struct ConstPotBO::State {
     cusolverDnHandle_t solver{};
     std::vector<void*> buffers;
     std::vector<int> prescribed;
+    std::vector<double> potentials;
     int work_size = 0;
     double* work = nullptr;
     ~State() {
@@ -451,6 +452,7 @@ void ConstPotBO::build(const BuildContext& ctx) {
     std::vector<double> targets;
     for (int g : st.prescribed)
         targets.push_back(groups_[g].q_target);
+    st.potentials.resize(st.prescribed.size());
     s.conq = !targets.empty();
     if (!s.conq && electroneutrality) {
         targets.push_back(0);
@@ -563,13 +565,14 @@ void ConstPotBO::on_retrieve(const BuildContext& ctx) {
         cudaMemcpy(&target_, s.target, sizeof(double), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(&residual_, s.residual, sizeof(double),
                               cudaMemcpyDeviceToHost));
-    for (size_t e = 0; e < state_->prescribed.size(); ++e) {
-        double v;
-        ATV_CUDA_CHECK(cudaMemcpy(&v, s.lambda + e, sizeof(double),
+    auto& potentials = state_->potentials;
+    if (!potentials.empty())
+        ATV_CUDA_CHECK(cudaMemcpy(potentials.data(), s.lambda,
+                                  potentials.size() * sizeof(double),
                                   cudaMemcpyDeviceToHost));
+    for (size_t e = 0; e < potentials.size(); ++e)
         groups_[state_->prescribed[e]].psi =
-            ctx.runtime.units.electric_potential.inverse(v);
-    }
+            ctx.runtime.units.electric_potential.inverse(potentials[e]);
 }
 void ConstPotBO::destroy(const DestroyContext&) { state_.reset(); }
 } // namespace ATV::cuda::md
