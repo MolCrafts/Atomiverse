@@ -17,7 +17,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
 | Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
-| Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
+| Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [evidence](../../regressions/mc/polymer-pivot-proof) |
 | CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
 | ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
