@@ -67,6 +67,9 @@ namespace cpu {
 namespace semiempirical {
 namespace {
 
+constexpr const char* kDftbSpinHowto =
+    "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;";
+
 /// @brief Density matrix \f$P = f\,C_{occ}C_{occ}^{\mathsf T}\f$ [e].
 ///
 /// A rank-`n_occ` update, i.e. one GEMM. Written as a scalar triple loop this
@@ -2516,7 +2519,6 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         for (int a = 0; a < n_at; ++a)
             for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
                 out.spin[a] += mspin[i];
-
     } else
         out.spin = std::move(mspin);
     out.Ca = &CA;
@@ -2993,7 +2995,6 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
     const SccOutcome outcome = scc.solve(
         host, max_scc, scc_tol,
         [&] {
-            dV.assign(static_cast<std::size_t>(n_at), 0.0);
             for (int a = 0; a < n_at; ++a) {
                 double shift = 0;
                 for (int b = 0; b < n_at; ++b) {
@@ -3007,24 +3008,10 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
                                   el[static_cast<std::size_t>(b)]->hubbard_u);
                     shift += g * dq[static_cast<std::size_t>(b)];
                 }
-                dV[static_cast<std::size_t>(a)] = shift;
+                std::fill(shift_a.begin() + ao0[a],
+                          shift_a.begin() + ao0[a + 1], shift);
             }
-
-            H = H0;
-            for (int a = 0; a < n_at; ++a) {
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int b = 0; b < n_at; ++b) {
-                    const int ib = ao0[static_cast<std::size_t>(b)];
-                    const int nb = el[static_cast<std::size_t>(b)]->n_ao;
-                    const double half = 0.5
-                                        * (dV[static_cast<std::size_t>(a)]
-                                           + dV[static_cast<std::size_t>(b)]);
-                    for (int i = 0; i < na; ++i)
-                        for (int j = 0; j < nb; ++j)
-                            H(ia + i, ib + j) += half * S(ia + i, ib + j);
-                }
-            }
+            apply_shift(H0, S, shift_a, H);
         },
         [&] {
             eigen->solve(H, S);
@@ -3166,13 +3153,6 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     }
     return energy;
 }
-
-namespace {
-
-constexpr const char* kDftbSpinHowto =
-    "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;";
-
-} // namespace
 
 DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity)
     : sk_set(set), charge(net_charge), multiplicity(spin_multiplicity),
