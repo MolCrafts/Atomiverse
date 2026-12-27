@@ -1,0 +1,6 @@
+{"source": "10.1016/S0009-2614(99)01123-9", "units": "metal", "kb": 8.617333262145177e-05, "temperatures": [200, 600, 1800, 5400], "k": 5, "r0": 4, "mass": 39.948, "box": 30, "dt": 0.001, "tau": 0.1, "steps": 800, "rounds": 600, "seed": 7, "tail_bound": 1.4176144616077781e-39, "edges": [0.6664292836371228, 0.6659555128701007, 0.6645421156783673], "schedule": 0.6656423040618636, "cold_mean": 0.00862104538405793, "cold_variance": 0.00014864480568842577, "acceptance_se": 4, "energy_se": 5, "seeds": 64, "width_sigma": 9, "probability_atol": 1e-12}
+{"Ti": 200, "Tj": 600, "Ui": 0.1, "Uj": 0.0, "p": 1.0, "draw": 0.99, "accept": true}
+{"Ti": 200, "Tj": 600, "Ui": 0.0, "Uj": 0.0, "p": 1.0, "draw": 0.4, "accept": true}
+{"Ti": 200, "Tj": 600, "Ui": 0.0, "Uj": 0.03, "p": 0.3133445760074662, "draw": 0.2, "accept": true}
+{"Ti": 200, "Tj": 600, "Ui": 0.0, "Uj": 0.03, "p": 0.3133445760074662, "draw": 0.5, "accept": false}
+{"Ti": 200, "Tj": 600, "Ui": 0.0, "Uj": 100.0, "p": 0.0, "draw": 0.0, "accept": false}

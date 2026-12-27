@@ -56,7 +56,7 @@ and the pseudopotentials it read:
 ```sh
 python3 tools/qe_oracle/pin_periodic_dispersion.py capture \
   --decks regressions/pw/d2-dispersion/qe \
-  --command "<pw.x invocation>" --output regressions/pw/d2-dispersion/pins.jsonl
+  --command 'OMP_NUM_THREADS=4 pw.x -in <case>.in (one MPI rank; pseudopotentials staged next to the deck)' --output regressions/pw/d2-dispersion/pins.jsonl
 ```
 
 on the archived outputs: final `!` energy / 2 (Ha), the ordered total-force
@@ -65,6 +65,19 @@ block / 2 (Ha/Bohr), the total stress × 13.605693122994 / 0.529177210903³
 `Dispersion Correction` (Ry). Each row keeps the quoted QE lines.
 
 ## Check
+
+For the Python CPU replay, use a PW-enabled installation from the repository
+root. Set `TMPDIR` to a writable scratch directory. The client checks all
+nine totals and seven differences, including the unchanged forces for
+`water-self` and exact zero correction for `water-below`. One thread keeps
+the independent SCF replays comparable for these exact checks.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=".:${PYTHONPATH}" \
+  python3 regressions/pw/d2-dispersion/python.py "$TMPDIR/pw-d2-python.jsonl"
+python3 tools/qe_oracle/pin_periodic_dispersion.py check \
+  regressions/pw/d2-dispersion/pins.jsonl "$TMPDIR/pw-d2-python.jsonl"
+```
 
 Run `cpu` / `cuda` on the decks from the source root and compare:
 
@@ -106,3 +119,29 @@ energy, forces and stress, through the same path as PW D3.
 Host: one pass over pairs and translations. CUDA: one block row per pair,
 translations strided over blocks, enqueued on the solver stream before the
 SCF with the D3 two-body reduction and publication.
+
+## Displaced SiC supercell benchmark
+
+With the Python package installed and QE 7.6 `pw.x` on PATH, run from the
+repository root with OpenMP affinity unset.
+
+```bash
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 python -m benchmarks.periodic.pw_d2 --system sic16 --repeat 5
+```
+
+The benchmark repeats `sic-on.in` twice along each lattice vector (16 atoms,
+32 bands, 32³ FFT grid). It sets QE `conv_thr` and `diago_thr_init` to
+1e-9 Ry and uses the replay's 1e-9 density tolerance. These convergence
+measures differ. Each alternating pair, including warmup, must pass the
+same total energy, force and stress limits as the archived decks.
+
+When atomic guesses are insufficient, the CPU Davidson solver seeds the
+lowest kinetic modes. For a reflection-invariant operator it completes any
+split pair and uses the orthonormal columns
+`(e_q + e_-q)/sqrt(2)` and `i(e_q - e_-q)/sqrt(2)`, keeping self-partners
+as unit columns. This unitary rotation preserves the pair's span and makes
+each column conjugate symmetric, so the existing real projected solver
+can be used. Without reflection symmetry the unit columns remain complex
+basis vectors. For B kinetic seeds over G modes, direct initialization
+costs O(GB) including zero fill, avoiding O(GB²) Gram-Schmidt work.
+Incoming trial orbitals still undergo both projection passes.

@@ -9,6 +9,7 @@
 /// Algorithm transplanted from LAMMPS `src/comm_brick.cpp` sendlist
 /// (checkout `970d4ba`). Triclinic fractional slabs and periodic self copies
 /// follow src/comm_brick.cpp at a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
+/// Nonperiodic reach follows CommBrick::setup, src/comm_brick.cpp at e8c4c278a8.
 /// Copyright (2003) Sandia Corporation. GPL-2.0-only.
 
 #include "atomiverse/cpu/communication/halo.h"
@@ -161,6 +162,14 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd,
                         "Halo: cuts must be finite and increasing");
         }
 
+        // CommBrick::setup caps nonperiodic reach at procgrid[d] - 1.
+        if (!box.periodic()[d]) {
+            if (dd.dims[d] != 1)
+                throw std::invalid_argument(
+                    "Halo: cannot partition an open axis");
+            continue;
+        }
+
         // LAMMPS periodic brick can traverse an entire ring and reach its own
         // images. A full ring covers one face height even for nonuniform cuts.
         const double layers =
@@ -283,10 +292,8 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box,
             }
         }
 
-        // An axis needing no hop at all (undecomposed, or a zero-width shell)
-        // still keeps one `sendself` placeholder pair, so every axis owns a
-        // contiguous, non-empty run of swaps.
-        pairs[d] = std::max(rounds[d], 1);
+        // Only periodic axes have self images.
+        pairs[d] = box.periodic()[d] ? std::max(rounds[d], 1) : 0;
     }
 
     // Imposed round counts also enter here; validate before mutating an

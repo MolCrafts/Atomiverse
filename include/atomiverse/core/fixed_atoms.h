@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
+#include <stdexcept>
 
 namespace ATV::minimizer {
 
@@ -16,5 +17,13 @@ namespace ATV::minimizer {
 /// @endcode
 inline constexpr ColKey<int> kAtomFixed{"atoms", "fixed", kDynamicFieldId,
                                         ColDType::Int};
+
+namespace internal {
+inline void require_fixed_value(int value) {
+    if (value != 0 && value != 1)
+        throw std::invalid_argument(
+            "Set atoms.fixed to 0 (mobile) or 1 (fixed) on each atom.");
+}
+} // namespace internal
 
 } // namespace ATV::minimizer

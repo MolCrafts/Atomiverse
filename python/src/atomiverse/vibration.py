@@ -1,4 +1,4 @@
-"""Harmonic vibrational analysis (mirrors the ``cpu/vibration/`` backend dir).
+"""Harmonic vibrational analysis.
 
 What this computes
 ------------------
@@ -12,7 +12,7 @@ independent oscillations, the **normal modes**, each with one characteristic
 frequency; those frequencies are reported as **wavenumbers** (a frequency
 divided by the speed of light, the unit spectroscopy quotes, [cm⁻¹]).
 
-``Hessian`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
+``Hessian.run(frame)`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
 coordinate a little either way and takes the difference of the forces,
 rather than differentiating the energy expression analytically. Concretely
 it displaces every Cartesian coordinate by ``±h`` (``h`` is fixed at 1e-3 Å),
@@ -24,8 +24,8 @@ source's, so an electronic-structure evaluator on a large molecule is
 expensive by construction.
 
 =========================================  ==============================
-``Hessian(...)``                           the finite-difference driver
-``HessianResult``                          what ``run()`` returns
+``Hessian(...)``                           the molecular vibration driver
+``HessianResult``                          the result of either path
 =========================================  ==============================
 
 The mode count is the PROJECTED one
@@ -44,9 +44,18 @@ geometry is a saddle point and not a minimum — comes back as a NEGATIVE
 wavenumber (the universal ``imaginary_freq=False`` chemistry convention),
 and ``n_imaginary`` counts them.
 
-A force source is required
---------------------------
-The force slot takes any bound energy/force source and has NO default: a run
+Using a supplied Hessian
+------------------------
+Call ``Hessian().run_from_cartesian(frame, hessian_ev_ang2)`` with a finite,
+symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
+as x, y, z for each atom in Frame order. The driver uses standard masses
+from ``atomic_number`` and returns mass-weighted modes in columns. This
+call leaves the force plan unbuilt and skips thermochemistry. Its zero
+thermochemistry fields are placeholders.
+
+Finite differences require a force source
+-----------------------------------------
+The force slot has no default: a run
 with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
 ``NeighborList``; an electronic-structure evaluator does not::
@@ -136,33 +145,68 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-This is MOLECULAR vibrational analysis — free-molecule translations and
-rotations are projected out. Periodic phonons are a different calculation
-and are not bound. Analytic (non-finite-difference) Hessians are likewise
-not on this surface.
+For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
+Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
+including translations. Assign unit reciprocal coordinates to
+``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
+path for a ``PhononDispersionResult`` in cm⁻¹.
 
-Vibrational analysis is CPU-only: there is no ``device=`` argument.
-Both names exist on an extension built with the ``vib`` module
+These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.
 """
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "vib")
 
-#: Central finite-difference Hessian driver — ``cpu::vib::Hessian``.
-#: ``Hessian(temperature=298.15 [K], pressure=1.01325 [bar],
-#: multiplicity=1, symmetry_number=1, frequency_tsv="", mode_xyz_prefix="")``
-#: — all defaulted; the two empty paths mean "write no files".
-Hessian = _cpp.Hessian
 
-#: Result of ``Hessian.run()`` — ``cpu::vib::HessianResult``: wavenumbers
+def Hessian(
+    temperature: float = 298.15,
+    pressure: float = 1.01325,
+    multiplicity: int = 1,
+    symmetry_number: int = 1,
+    frequency_tsv: str = "",
+    mode_xyz_prefix: str = "",
+    *,
+    device: str = "cpu",
+):
+    """Compute molecular modes with a 0.001 Å displacement on CPU or CUDA.
+
+    Set temperature in K, pressure in bar, spin multiplicity and rotational
+    symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
+    or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
+    CPU also supports run_from_cartesian(frame, hessian_ev_ang2) for supplied
+    symmetric float64 curvature in eV/Å². CPU accepts AM1, IPEA and optional
+    TSV and XYZ output paths. CUDA uses
+    metal units. run(frame) preserves the frame and returns HessianResult.
+    """
+    native = backend_type(device, "Hessian", "_CudaHessian")
+    if device == "cuda":
+        if frequency_tsv or mode_xyz_prefix:
+            raise ValueError("CUDA Hessian does not support frequency_tsv or mode_xyz_prefix")
+        return native(temperature, pressure, multiplicity, symmetry_number)
+    return native(temperature, pressure, multiplicity, symmetry_number, frequency_tsv, mode_xyz_prefix)
+
+
+#: Result of either Hessian method — ``cpu::vib::HessianResult``: wavenumbers
 #: [cm^-1], Cartesian Hessian [eV/A^2], normal modes, and rigid-rotor /
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
 
-__all__ = ["Hessian", "HessianResult"]
+Phonon = _cpp.Phonon
+PhononResult = _cpp.PhononResult
+PhononDispersion = _cpp.PhononDispersion
+PhononDispersionResult = _cpp.PhononDispersionResult
+
+__all__ = [
+    "Hessian",
+    "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
+]

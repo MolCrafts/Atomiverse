@@ -30,8 +30,25 @@ def cases():
         yield f"branch_{sign}", axes + [(1, -1, sign * 0.0001)], -sign * 3.1
         yield f"near_zero_{sign}", axes + [(1, 1, sign * 0.0001)], 0.7
 
+    # Dyadic coordinates with D = C - 3A/2. Both normals are tilted.
+    c = (0.75, 1.5, -0.5)
+    for index, center in ((31, 0.7), (10, -0.7)):
+        a = (1.125 + index * 2**-30, 0.5, 1.25)
+        d = tuple(x - 1.5 * y for x, y in zip(c, a))
+        tilted = [a, (0, 0, 0), c]
+        yield f"tilted_trans_{index}", tilted + [d], center
+    for sign in (-1, 1):
+        for power in (5, 12):
+            endpoint = (d[0], d[1], d[2] + sign * 2**-power)
+            yield f"tilted_branch_{sign}_{power}", tilted + [endpoint], sign * 3.1
 
-def pin(platform, name, points, center):
+    # Preserve all bits of D. Translating D before storage would round it.
+    t = -5 * 2**-53
+    points = [(1, 1, 0), (0, 0, 0), (2, 0, 2), (0.5 + t, -0.5 + t, 1)]
+    yield "tilted_trans_subtraction", points, 0.5, 2.0, False
+
+
+def pin(platform, name, points, center, spring=SPRING, translate=True):
     count = len(points)
     system = mm.System()
     for _ in TAGS:
@@ -50,7 +67,7 @@ def pin(platform, name, points, center):
             force = mm.CustomTorsionForce(expression)
             force.addTorsion(0, 1, 2, 3)
         if group:
-            force.addGlobalParameter("k", SPRING * KJ_MOL_PER_EV * scale**2)
+            force.addGlobalParameter("k", spring * KJ_MOL_PER_EV * scale**2)
             force.addGlobalParameter("x0", center / scale)
         force.setUsesPeriodicBoundaryConditions(True)
         force.setForceGroup(group)
@@ -60,7 +77,8 @@ def pin(platform, name, points, center):
     # one lattice vector to exercise minimum imaging, including the tilt.
     unwrapped = points + [(3, 4, 5), (2, 3, 4), (6, 2, 3)][: 5 - count]
     positions = list(unwrapped)
-    positions[count - 1] = [a - b for a, b in zip(points[-1], CELL[1])]
+    if translate:
+        positions[count - 1] = [a - b for a, b in zip(points[-1], CELL[1])]
     context = mm.Context(system, mm.VerletIntegrator(0.001), platform)
     context.setPositions(positions * unit.angstrom)
     cv = context.getState(getEnergy=True, groups={0}).getPotentialEnergy()
@@ -83,7 +101,7 @@ def pin(platform, name, points, center):
         "platform": platform.getName(),
         "name": name,
         "count": count,
-        "k": SPRING,
+        "k": spring,
         "center": center,
         "tags": TAGS,
         "cell": CELL,

@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
+#include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
@@ -63,6 +64,7 @@
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
+#include "atomiverse/cuda/dynamics/fix_lincs.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
@@ -956,6 +958,25 @@ inline std::vector<Case> cases() {
              s.set_observer(settle_waters<cuda::md::FixSettle>(u));
          },
          kMesh});
+    out.push_back(
+        {"LincsXH",
+         System::ethane,
+         [](cpu::md::MD& s, const Style& u) {
+             s.set_integrator(cpu::md::VelocityVerlet{u.time(kDt2fs)});
+             cpu::md::FixLincs lincs{u.time(kDt2fs),
+                                     cuda::md::FixLincs::default_tolerance()};
+             lincs.constrain_bond(1, kCH);
+             s.set_observer(std::move(lincs));
+         },
+         [](cuda::md::MD& s, const Style& u) {
+             s.set_integrator(cuda::md::VelocityVerlet{u.time(kDt2fs)});
+             cuda::md::FixLincs lincs{u.time(kDt2fs),
+                                      cuda::md::FixLincs::default_tolerance()};
+             lincs.constrain_bond(1, kCH);
+             s.set_observer(std::move(lincs));
+         },
+         kMesh,
+         {kCH, 6, 0}});
     out.push_back(
         {"RattleXH", System::ethane,
          [](cpu::md::MD& s, const Style& u) {

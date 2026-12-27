@@ -19,8 +19,8 @@ arguments and public members (no `*Config` bag, no factory). Energies land on
 - Coulomb is always a separate component (`cpu::PairCoulCut`, or `CoulLong` +
   a reciprocal partner).
 
-All sections are CPU single points (CUDA rows are ○ on the force-field
-roadmap). The case also registers the sections `coul_soft_dimer` and
+For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md).
+The archived pair case also registers the sections `coul_soft_dimer` and
 `lj_soft_dimer` (see `case.cmake`), which have no section on this page.
 
 Case: `ctest -R '^forcefield/pair-styles$'` — sources and oracle record in [`regressions/forcefield/pair-styles/`](../../../regressions/forcefield/pair-styles/). One section of the case per `##` heading below: `atv_regressions --case forcefield/pair-styles --section <name>`.
@@ -354,6 +354,55 @@ Na force; the \(E_{\mathrm{vdwl}}\) / \(E_{\mathrm{coul}}\) split is recorded in
 - LAMMPS `pair_style born`, `pair_style coul/cut`, `pair_style hybrid/overlay`
 - F. G. Fumi, M. P. Tosi, *J. Phys. Chem. Solids* **25**, 31 (1964); M. P. Tosi, F. G. Fumi, *J. Phys. Chem. Solids* **25**, 45 (1964)
 - Roadmap: `docs/roadmap/force-fields.md` (Born–Mayer–Huggins / Fumi–Tosi)
+
+## Fixed LJ 9-3 and 12-6 walls in Python
+
+Register one face per plane. Here a single argon atom lies between two
+different walls. The same objects report the reaction after a single point
+and after a Verlet step.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.md import FixWallLJ93, FixWallLJ126
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0], dtype=np.uint64))
+for key, value in zip(("x", "y", "z", "mass"), (10.0, 10.0, 7.0, 39.948)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+low = FixWallLJ93(axis=2, side=-1, wall_pos=4, epsilon=0.010338, sigma=3.6, cutoff=12)
+high = FixWallLJ126(2, 1, 12, 0.010338, 3.6, 12)
+point = av.Evaluate(units="metal")
+md = av.MD(units="metal")
+md.set_integrator(av.VelocityVerlet(0.001))
+for driver in (point, md):
+    driver.set_evaluator(low)
+    driver.set_evaluator(high)
+point.run(frame)
+print(frame.meta["energy"], low.last_reaction, high.last_reaction)
+md.run(frame, 1)
+print(frame["atoms"]["fz"], low.last_reaction, high.last_reaction)
+```
+
+Axes 0, 1 and 2 mean x, y and z. A low face (−1) requires every atom
+above the plane along that axis. A high face (+1) requires every atom
+below it. Contact or crossing raises an error. In metal units the plane,
+sigma and cutoff are in Å, epsilon in eV and the timestep in ps. Use
+positive epsilon, sigma and cutoff. Energy is shifted to zero at the
+cutoff. The interior force is unchanged and both quantities vanish at
+and beyond the cutoff.
+
+The read-only `last_reaction` is the signed force on the plane along
+the positive axis (eV/Å here), opposite to the sum of that face's forces
+on local atoms. It starts at zero and updates after each successful
+face evaluation. Drivers retain registered faces. Use a single rank
+without the MPI launcher.
 
 ## steele-wall-argon — Steele 10-4-3 continuum wall, single Ar (LAMMPS `fix wall/lj1043`) {#steele-wall-argon}
 

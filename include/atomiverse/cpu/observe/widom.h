@@ -22,10 +22,14 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace cuda {
+class Widom;
+}
 namespace cpu {
 
 /// @brief Test-particle interaction model for Widom ΔU.
@@ -39,37 +43,40 @@ enum class WidomPotential {
 /// @brief Widom insertion Observer — Frame-immutable free-energy estimator.
 ///
 /// Bind at MD or MC `end_of_step` (default), or call `sample(frame)` once on a
-/// fixed host. Results: `mu_ex()` [eV], `boltzmann_avg()` = ⟨e^{−βΔU}⟩.
+/// fixed host. Standalone snapshots use reduced LJ units with k_B = 1.
+/// A driver sets the run unit system at build time.
 class Widom : public Observer {
   public:
-    double temperature = 300.0; ///< Host temperature [K] (must be > 0).
+    double temperature =
+        300.0;              ///< Host temperature [temperature] (must be > 0).
     int n_trials = 1000;    ///< Ghost insertions per sample call (must be > 0).
     std::uint64_t seed = 1; ///< RNG seed for insertion positions.
     WidomPotential potential = WidomPotential::lj_cut;
-    double epsilon = 0.0104; ///< LJ well depth [eV] (lj_cut only).
-    double sigma = 3.4;      ///< LJ σ or HS diameter [Å] (must be > 0).
-    double cutoff = 8.5;     ///< LJ cutoff [Å]; ignored for hard_sphere.
+    double epsilon = 0.0104; ///< LJ well depth [energy] (lj_cut only).
+    double sigma = 3.4;      ///< LJ σ or HS diameter [length] (must be > 0).
+    double cutoff = 8.5;     ///< LJ cutoff [length]; ignored for hard_sphere.
 
-    /// @brief Construct with ASE-ish LJ defaults; set members before use.
+    /// @brief Construct with default LJ parameters.
     Widom() = default;
 
     /// @brief Construct a cut-and-shifted LJ Widom estimator.
-    /// @param temperature_K Host temperature [K].
-    /// @param epsilon_ev LJ ε [eV].
-    /// @param sigma_a LJ σ [Å].
-    /// @param cutoff_a Cutoff [Å].
+    /// @param temperature_K Host temperature [temperature].
+    /// @param epsilon_ev LJ ε [energy].
+    /// @param sigma_a LJ σ [length].
+    /// @param cutoff_a Cutoff [length].
     /// @param n_trials Ghost insertions per launch/sample.
     /// @param seed RNG seed.
     Widom(double temperature_K, double epsilon_ev, double sigma_a,
           double cutoff_a, int n_trials = 1000, std::uint64_t seed = 1);
 
     /// @brief Construct a hard-sphere Widom estimator.
-    /// @param temperature_K Host temperature [K].
-    /// @param diameter_a Hard-sphere diameter σ [Å].
+    /// @param temperature_K Host temperature [temperature].
+    /// @param diameter_a Hard-sphere diameter σ [length].
     /// @param n_trials Ghost insertions per launch/sample.
     /// @param seed RNG seed.
+    /// @param tag Must be WidomPotential::hard_sphere.
     Widom(double temperature_K, double diameter_a, int n_trials,
-          std::uint64_t seed, WidomPotential /*tag*/);
+          std::uint64_t seed, WidomPotential tag);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
     bool requires_full_frame() const override { return true; }
@@ -88,30 +95,34 @@ class Widom : public Observer {
     /// @param frame Host configuration (positions + box); not modified.
     void sample(const Frame& frame);
 
-    /// @brief Reset running averages (keeps parameters and RNG seed reseeded).
+    /// @brief Clear totals and restart the seeded insertion sequence.
     void reset();
 
-    /// @brief Excess chemical potential μ_ex [eV].
-    /// @return −kT ln⟨e^{−βΔU}⟩; NaN if no successful Boltzmann mass
-    ///         (⟨e⟩ = 0, e.g. all HS insertions overlap).
+    /// @brief Excess chemical potential μ_ex [energy].
+    /// @return −kT ln⟨e^{−βΔU}⟩; NaN until a finite insertion energy is sampled.
     double mu_ex() const;
 
     /// @brief Running average ⟨exp(−β ΔU)⟩ (dimensionless).
+    /// @return Mean weight or zero before sampling. Finite energies can give
+    ///         zero or infinity by rounding without affecting mu_ex().
     double boltzmann_avg() const;
 
     /// @brief Number of ghost insertions accumulated so far.
+    /// @return Attempts since reset, including overlaps.
     long long n_insertions() const { return n_insertions_; }
 
   private:
+    // Share the snapshot RNG and running statistics.
+    friend class cuda::Widom;
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
-    double delta_u_(const Frame& frame, double x, double y, double z) const;
-    void accumulate_frame_(const Frame& frame);
+    void validate_snapshot_(const Frame& frame) const;
+    void accumulate_frame_(const Frame& frame, bool snapshot);
 
-    double v_shift_ = 0; ///< Hard LJ at cutoff [eV].
+    double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};
     long long n_insertions_ = 0;
-    double sum_boltz_ = 0; ///< Σ exp(−β ΔU)
+    observe::internal::WidomWeights weights_{};
 };
 
 } // namespace cpu

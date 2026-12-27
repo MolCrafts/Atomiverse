@@ -2,9 +2,9 @@
 /// @brief CPU Langevin thermostat -- LAMMPS-equivalent `fix langevin`.
 #pragma once
 
+#include "atomiverse/core/langevin.h"
+
 #include "atomiverse/cpu/component/timestep_protocol.h"
-#include <cmath>
-#include <stdexcept>
 
 #include <cstdint>
 #include <string>
@@ -85,9 +85,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
     void set_timestep(double dt) override {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixLangevin: timestep must be finite and positive");
+        ATV::md::internal::validate_langevin_timestep(dt);
         dt_ = dt;
     }
 
@@ -97,7 +95,9 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     ///                it folds to `T_start`, a constant-T thermostat.
     /// @param damp    Damping time constant [fs] (LAMMPS `damp`).
     ///                Effective friction γ = 1 / damp.
-    /// @param dt      Timestep [fs].
+    /// @param dt      Timestep in run time units if no component publishes one.
+    ///                The integrator's published timestep overrides dt for the
+    ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed; reproducible across rank counts.
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed);
@@ -116,17 +116,20 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before registration.
     FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
-        nfirst_ = nfirst;
-        nlast_ = nlast;
+        ramp_.set_run_span(nfirst, nlast);
         return *this;
     }
 
-    /// @return Live thermostat setpoint [K] — for diagnostics / observers.
+    /// @brief Setup uses the current step. Each Verlet or outer rRESPA
+    /// step uses its end temperature, including the final ramp endpoint.
+    /// @return Live thermostat setpoint [temperature] — for diagnostics / observers.
     ///         Equals `T_start` until the first `launch()` of a ramped run.
     double T_target() const noexcept { return T_live_; }
 
     std::string name() const override { return "fix_langevin"; }
     /* role via Thermostat base */
+    /// @brief Apply setup and production forces on the outermost level.
+    bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
     bool provides_force() const override { return true; }
@@ -142,18 +145,13 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     void launch(const cpu::LaunchContext& ctx) override;
 
   private:
-    double T_start_; ///< Ramp start temperature [K] (LAMMPS `t_start`).
-    double T_stop_;  ///< Ramp end temperature [K] (LAMMPS `t_stop`).
+    ATV::md::internal::LangevinRamp ramp_;
     double damp_;
     double dt_;
     std::uint32_t seed_;
-
-    // Temperature-ramp run span (LAMMPS `update->beginstep` / `endstep`).
-    std::int64_t nfirst_ = 0; ///< First MD step of the run.
-    std::int64_t nlast_ = 0;  ///< Last MD step of the run.
     /// @brief Live thermostat setpoint [K], interpolated each step from
-    /// the ramp; equals `T_start_` when no ramp is active.
-    double T_live_ = 0.0;
+    /// the ramp; equals `T_start` when no ramp is active.
+    double T_live_;
 };
 
 } // namespace md

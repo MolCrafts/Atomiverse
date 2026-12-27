@@ -8,66 +8,94 @@ Shares one SCF solver with [Kohn–Sham DFT](dft.md): the 2×2 product
 
 ## Current benchmark evidence
 
-The status block below is generated from the new HF benchmark catalog and
-the complete GH200 acceptance record (campaign `2026-10-26-gh200`).
-Its 20-row method/backend matrix (campaign `2026-10-26-gh200`)
-records accuracy, full-call time and hardware. All 60 required numerical cells
-passed. Public reachability, numerical acceptance, source/build qualification
-and CUDA-only trace qualification remain distinct evidence requirements.
+### Molecular RHF and UHF on CPU
 
-The first campaigns use a dirty frozen source snapshot and retain
-`build_verified=false`; missing native oracles and unmigrated cases stay
-explicit. Consequently this bootstrap evidence does not award official ✓/⚡.
-The technical inventory below describes APIs/envelopes and carries no separate
-hand-maintained status symbols.
+The eight-thread x86_64 campaign compared energies and analytic gradients
+with PySCF 2.15.1 across 23 workloads. The four CPU marks below use its
+verified build receipt. See the
+[inputs and tolerances](https://github.com/MolCrafts/Atomiverse/blob/420973073ca8031378cf09f992ca9ef8cb28af84/regressions/scf/hf-clean/REFERENCE.md).
+The CUDA marks remain partial. Their numerical evidence comes from the
+separate GH200 campaign described below.
 
 <!-- benchmark-evidence:start -->
 
-Campaign `2f1b284cb0b74db1b52b9b82e632d6ec`; profile `linux-aarch64-cpu8-acceptance`; tier `acceptance`.
+Campaign `a96c63e4461d43e3a94c8e94443f843d`; profile `linux-x86_64-cpu8-performance`; tier `performance`.
+
+Verified clean build from commit `420973073ca8031378cf09f992ca9ef8cb28af84`.
+Source tree SHA-256 `fb4fbbeb19110d5faaca9ea584bdf8126dfe5bb3b800a91f41ca0f6a1db0694d`.
+Binary SHA-256 `a06ae2d12356e89862eda4c767d4c89c65ab9fa34aa82bbc99c281006c6d8e4b`.
 
 Numerical acceptance and roadmap qualification are separate. A local dirty or unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
-| `hf.rhf.energy` | RHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rhf.gradient` | RHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.energy` | UHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.gradient` | UHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rohf.energy` | ROHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.rohf.gradient` | ROHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
+| `hf.rhf.energy` | RHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.rhf.gradient` | RHF analytic gradient | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.uhf.energy` | UHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.uhf.gradient` | UHF analytic gradient | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+
+<!-- benchmark-evidence:end -->
+
+### Molecular ROHF on CPU
+
+The CPU checkmarks for ROHF molecular energy (`hf.rohf.energy`) and analytic
+gradient (`hf.rohf.gradient`) come from campaign
+`d71a0d1461c146fea6e011d39267cd0e` (profile `linux-x86_64-cpu1-acceptance`).
+It used commit `840d153e9` with `dirty=false` and `build_verified=true`.
+
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
+| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+
+### GH200 acceptance and other HF evidence
+
+Campaign `2f1b284cb0b74db1b52b9b82e632d6ec` used the
+`linux-aarch64-cpu8-acceptance` profile at the acceptance tier
+(`2026-10-26-gh200`). All 60 required numerical cells in its 20-row
+matrix passed, including CUDA energies and analytic gradients for both
+RHF and UHF. The frozen source was dirty and `build_verified=false`.
+CUDA-only trace qualification remains incomplete. This campaign awards
+no official marks.
+
+The remaining catalogue entries retain their acceptance results and
+separately reported checks.
+
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Native CPU force exists; PySCF GHF.nuc_grad_method raises NotImplementedError. No custom derivative or archived golden is substituted as a live native oracle. |
+| `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.complex.energy` | Complex spinor HF / X2C | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public complex-spinor oracle/engine adapters remain to be migrated. |
 | `hf.dhf.energy` | Dirac Coulomb HF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic molecular rows not migrated. |
 | `hf.delta_scf` | Delta-SCF / MOM / IMOM | ◐ | ◐ | CPU and CUDA STO-3G energies, spin occupations and densities checked against PySCF 2.15.1 for N₂ and water. Live benchmark migration pending. |
+| `hf.delta_scf.lowdin` | Excited UHF Löwdin charge and spin | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; PySCF 2.15.1 populations in regressions/scf/uhf/delta-scf/lowdin.jsonl await live benchmark migration. |
 | `hf.rhf.hessian` | RHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
+|  | RHF dipole and traceless quadrupole via Python Evaluate | ✓ | ○ | MultipoleObserver at the nuclear charge centre, PySCF 2.15.1 [evidence](../../regressions/scf/properties) |
 | `hf.uhf.hessian` | UHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 | `hf.rohf.hessian` | ROHF finite-difference Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows. |
-| `hf.polarizability` | RHF static polarizability | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Response rows not migrated. |
+| `hf.polarizability` | RHF static polarizability | ◐ | ◐ | CPU C++ and Python response checked against PySCF 2.15.1 finite fields for water, H₂ and Ar through f shells (1e−5 a.u.). CUDA C++ and Python use dense device CPHF. Official benchmark qualification pending. |
 | `hf.stability` | HF stability analysis | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Noncollinear H3 does not substitute for general stability-analysis rows. |
 | `hf.periodic.gamma` | Gamma-point periodic RHF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Periodic lattice/truncation model and independent oracle not migrated. |
-| `hf.periodic.krhf` | k-point RHF | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CPU and partial CUDA public periodic surfaces need separate matched model and residency rows. |
+| `hf.periodic.krhf` | k-point RHF | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Standalone Fermi filling has a paired PySCF 2.15.1 client. Nested CUDA smearing and benchmark qualification remain open. |
 | `hf.periodic.kuhf` | k-point UHF | ◐ | ◐ | Standalone CPU and CUDA Frame runs checked on three H₂/STO-3G cases against PySCF 2.15.1. Benchmark migration remains open. |
-| `hf.diis` | DIIS | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Using DIIS in molecular rows does not validate its full independent capability envelope. |
-| `hf.damping` | Linear damping | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Damping control-grid rows not migrated. |
-| `hf.level_shift` | Level shift | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Shifted-SCF branch and matched oracle not migrated. |
+| `hf.diis` | DIIS | ✓ | ◐ | CPU RHF history depths 2 and 8 with starts 1 and 4 checked against PySCF 2.15.1. CUDA numerical coverage pending. [evidence](../../regressions/scf/rhf) |
+| `hf.damping` | Linear damping | ✓ | ○ | RHF density damping with PySCF energy checks on water and a 16-water chain. [evidence](../../regressions/scf/rhf/damping) |
+| `hf.level_shift` | Level shift | ✓ | ◐ | RHF core-guess updates and converged water energies against PySCF 2.15.1. CUDA qualification pending. [evidence](../../regressions/scf/rhf) |
 | `hf.soscf` | SOSCF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Second-order convergence rows not migrated. |
 | `hf.orthogonalization` | Canonical orthogonalization | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Linear-dependence threshold/canonical pruning rows not migrated. |
 | `hf.guess` | Hcore / MINAO initial guesses | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Occupied ANO-RCC data cover H through F. Missing auxiliary data trigger a Hcore warning with Z. F lacks a target STO-3G entry. The paired CPU/CUDA replay in regressions/scf/uhf covers twelve STO-3G MINAO cases through O. The explicit O2 Hcore control is CPU-only. Official initial-density rows remain pending. |
 | `hf.aspc` | ASPC density prediction | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent trajectory warm-start rows not migrated. |
-| `hf.spin_square` | Spin squared analysis | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; GHF Pab noncollinearity is not a complete S2 analysis benchmark. |
+| `hf.spin_square` | Spin squared analysis | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
 | `hf.spherical` | Spherical AO transformations | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; PySCF pins cover s through g coefficients and contracted spherical g blocks. Standalone live transformation rows remain pending. |
 | `hf.ri_j` | RI-J | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Auxiliary basis and matched RI model not migrated. |
 | `hf.ri_jk` | RI-JK | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Auxiliary basis and matched RI model not migrated. |
 | `hf.cfmm` | CFMM-J | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CFMM accuracy/resource/scaling rows not migrated. |
 | `hf.native_rys` | Native Rys ERI | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending. |
 | `hf.device_eri` | Device ERI | ○ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; not implemented; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending. |
-| `hf.ecp` | Effective core potentials | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; ECP model and semi-numerical force scope not migrated. |
+| `hf.ecp` | Effective core potentials | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public CPU RHF energies and electron counts for I₂ and AuH checked against PySCF 2.15.1 in regressions/scf/relativistic. Live campaign and force qualification remain pending. |
 | `hf.x2c` | X2C one-electron | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic Hamiltonian/gradient rows not migrated. |
 | `hf.diagonalization` | SCF diagonalization | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Molecular SCF rows do not replace eigen residual, orthogonality and shared-capacity boundary tests. |
 | `hf.ghf.direct_spinor` | Direct-SCF spinor GHF | ○ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; not implemented |
-
-<!-- benchmark-evidence:end -->
 
 ## 1. Molecular Hartree–Fock
 
@@ -83,7 +111,7 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | UHF / ROHF / GHF analytic gradient | `forces(Frame&)`. CUDA UHF uses `launch_uhf_forces_sp` on STO-3G l ≤ 1 (same envelope as the energy). ROHF and GHF gradients stay on the CPU |
 | RHF / UHF analytic Hessian | CPHF: `Hessian<RHF>::run(Frame&)` / `Hessian<UHF>::run(Frame&)` (`pyscf.hessian.rhf` / `uhf`) |
 | ROHF Hessian | `Hessian<ROHF>::run(Frame&)` — `central_difference_nuclear_hessian` of analytic `forces` (not CPHF; PySCF has no `hessian.ROHF`) |
-| RHF static polarizability | `Polarizability<RHF>::run()` after `RHF::run` (no Frame). Not an SCF method |
+| RHF static polarizability | C++ `Polarizability<RHF>::run()` after `RHF::run(frame)`. CUDA C++ `RHF::polarizability(frame)`. Python `RHF.polarizability(frame)` or `CudaRHF.polarizability(frame)` runs RHF once and returns a 3 × 3 tensor in atomic units. |
 | Stability analysis | `Stability<RHF>::run` after `RHF::run` (Seeger–Pople). Not an SCF method |
 
 ### Gaps
@@ -97,7 +125,7 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | Capability | Public implementation notes |
 | --- | --- |
 | Γ-point periodic RHF | Truncated lattice; `RHF.periodic`; short-range erfc gate |
-| k-point periodic RHF | CUDA: no standing device regression (case removed). `cpu::scf::KRHF` : `cpu::Driver<scf::Phase>` + `cpu::HF` and `cuda::scf::KRHF` : `cuda::Driver<scf::Phase>` + `cuda::DriverNode` + `cuda::HF` (not `MeanFieldMethod`). Stages fock, mix, diagonalize, density, check; mix is the identity (no DIIS). Absolute energy change is a Criterion on `ConvergenceMetrics`; `Driver::converged()` is the verdict. The method does not assign convergence. `KRHF{basis, k_mesh, charge = 0, tol = 1e-9, max_iter = 40}` : `run(Frame&)` / `run(const Frame&)`. Orthorhombic cell, s functions, Monkhorst–Pack mesh, FFT Coulomb/exchange with Ewald exchange divergence. `run(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV]; `run(const Frame&)` writes nothing; `energy()` [Ha]; `iterations()`. CPU `requires_full_frame()` is true. Nested `on(phase).add` accumulates energy. Device step is Coulomb, exchange, Fock, `zheevd`, occupation, density. l > 0 throws (`krhf_ao_lgt0`). `provides_force()` is false; `forces(Frame&)` throws (`krhf_nuclear_forces`). Tutorial: [k-point HF](../tutorial/methods/scf-periodic-hf.md#periodic-kpoint-hf) |
+| k-point periodic RHF | Both standalone methods accept a trailing `sigma_ha = 0`. Positive widths use a common chemical potential and check free energy and occupations. See `regressions/scf/periodic-hf/krhf-fermi.cpp` for the PySCF 2.15.1 comparison. Standalone CUDA builds grids and matrices on the device. The default stages use bounded graph replay at both zero and positive widths and preserve the first accepted density’s totals. Positive widths require the default stages and criterion. Nested CUDA requires integer filling. `cpu::scf::KRHF` : `cpu::Driver<scf::Phase>` + `cpu::HF` and `cuda::scf::KRHF` : `cuda::Driver<scf::Phase>` + `cuda::DriverNode` + `cuda::HF` (not `MeanFieldMethod`). Stages fock, mix, diagonalize, density, check; mix is the identity (no DIIS). Absolute energy change is a Criterion on `ConvergenceMetrics`; `Driver::converged()` is the verdict. The method does not assign convergence. `KRHF{basis, k_mesh, charge = 0, tol = 1e-9, max_iter = 40, sigma_ha = 0}` : `run(Frame&)` / `run(const Frame&)`. Orthorhombic cell, s functions, Monkhorst–Pack mesh, FFT Coulomb/exchange with Ewald exchange divergence. `run(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV]; `run(const Frame&)` writes nothing; `energy()` [Ha]; `iterations()`. CPU `requires_full_frame()` is true. Nested `on(phase).add` accumulates energy. Device step is Coulomb, exchange, Fock, diagonalization, occupation, density. l > 0 throws (`krhf_ao_lgt0`). `provides_force()` is false; `forces(Frame&)` throws (`krhf_nuclear_forces`). Tutorial: [k-point HF](../tutorial/methods/scf-periodic-hf.md#periodic-kpoint-hf) |
 | k-point UHF periodic HF | `cpu::scf::KUHF` : `cpu::Driver<scf::Phase>` + `cpu::HF` (not `MeanFieldMethod`). Stages fock, mix, diagonalize, density, check; mix is the identity (no DIIS). Absolute energy change is a Criterion on `ConvergenceMetrics`; `Driver::converged()` is the verdict. The method does not assign convergence. `KUHF{basis, k_mesh, n_alpha, n_beta, charge = 0, tol = 1e-9, max_iter = 40}` : `run(Frame&)` / `run(const Frame&)`. Same orthorhombic s-function FFTDF envelope as KRHF. `n_alpha` / `n_beta` are mesh totals (`KUHF.nelec`; spin is not scaled by the number of k-points). Fock is `J = Ja+Jb`, `vhf = J-K` per spin (`KUHF.get_veff`); occupation fill is 1 (`get_occ`). `run(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV]; `run(const Frame&)` writes nothing; `energy()` [Ha]; `iterations()`. CPU `requires_full_frame()` is true. Nested `on(phase).add` accumulates energy. l > 0 throws (`krhf_ao_lgt0`). `provides_force()` is false; `forces(Frame&)` throws (`kuhf_nuclear_forces`). Both Frame fields hold the total contribution. The archive in `regressions/scf/periodic-hf` covers triplets along a and c and a closed-shell control. Standalone `cuda::scf::KUHF` accepts the same constructor and Frame overloads. It exposes `electronic_energy()` [Ha] and `occupations()` in spin, k, band order. CUDA uses static host assembly and FP64 graph replay with device convergence. Nested accumulation is CPU only. |
 
 PW/GPW product paths are semi-local DFT — see [DFT § Periodic](dft.md#4-periodic-kohnsham).

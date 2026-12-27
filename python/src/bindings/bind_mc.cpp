@@ -28,6 +28,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
@@ -38,10 +39,15 @@
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/observe/widom.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/observe/widom.h"
+#endif
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
@@ -428,11 +434,62 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
              "exists yet.");
 }
 
+template <class Estimator>
+void bind_widom(nb::module_& m, const char* name) {
+    nb::class_<Estimator>(
+        m, name,
+        "Single-species snapshot insertion in reduced lj units (kB = 1). "
+        "Use one estimator per sampling thread.")
+        .def(nb::init<double, double, double, double, int, std::uint64_t>(),
+             nb::arg("temperature"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+             "Cut-and-shifted Lennard-Jones interaction.")
+        .def(
+            nb::init<double, double, int, std::uint64_t, cpu::WidomPotential>(),
+            nb::arg("temperature"), nb::arg("diameter"), nb::arg("n_trials"),
+            nb::arg("seed"), nb::arg("potential"),
+            "Use WidomPotential.hard_sphere with center exclusion distance "
+            "diameter.")
+        .def(
+            "sample",
+            [](Estimator& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto host = cpu::internal::materialize(
+                    *ref, cpu::internal::EmptyHost::allow);
+                units::require_frame_units(host, units::Style::lj);
+                nb::gil_scoped_release release;
+                self.sample(host);
+            },
+            nb::arg("frame"),
+            "Accumulate n_trials on a periodic lj Frame without modifying it. "
+            "Nonfinite coordinates raise ValueError before any trials.")
+        .def("reset", &Estimator::reset,
+             "Clear the totals and restart the seeded sequence.")
+        .def_prop_ro("boltzmann_avg", &Estimator::boltzmann_avg,
+                     "Mean insertion weight, zero before sampling. May "
+                     "underflow to zero or overflow to infinity.")
+        .def_prop_ro("mu_ex", &Estimator::mu_ex,
+                     "Excess chemical potential in reduced energy units, NaN "
+                     "until a finite insertion energy is sampled.")
+        .def_prop_ro("n_insertions", &Estimator::n_insertions,
+                     "Total attempts, including overlaps.");
+}
+
 } // namespace
 
 /// @brief Register the Monte Carlo surface on the `_atomiverse` module.
 /// @param m The extension module under construction.
 void bind_mc(nb::module_& m) {
+    nb::enum_<cpu::WidomPotential>(m, "WidomPotential",
+                                   "Ghost interaction model.")
+        .value("lj_cut", cpu::WidomPotential::lj_cut)
+        .value("hard_sphere", cpu::WidomPotential::hard_sphere);
+
+    bind_widom<cpu::Widom>(m, "Widom");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_widom<ATV::cuda::Widom>(m, "_CudaWidom");
+#endif
+
     // ── Movers ──
     //
     // Bound as the real C++ components, not as task-spec params mirrors: MC
@@ -554,7 +611,10 @@ void bind_mc(nb::module_& m) {
              nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
-        "Exchange the locations of two unbonded atoms.")
+        "Draw uniformly from fixed tag pairs and swap positions and images. "
+        "Both atoms must be unbonded or have a single bond of the same type "
+        "to a common third atom. Neither may occur in an angle, dihedral or "
+        "improper. Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
     nb::class_<cpu::mc::ReptationMove, cpu::Mover>(
         m, "ReptationMove",
@@ -568,12 +628,13 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Terminal configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path after its first tag. Side branches stay fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Fixed-endpoint configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path interior. Endpoints and side branches stay "
+        "fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
 

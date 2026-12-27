@@ -54,14 +54,38 @@ therefore need their own comparison.
 
 ## Public replay
 
-Configure an FP64 build with EVALUATE, NEIGHBOR and POTENTIALS and
+For the Python replay, install the FP64 extension with POTENTIALS,
+NEIGHBOR and EVALUATE and its matching molpy. The CPU zero-step MD replay
+requires `ATV_BUILD_MD=ON`. Both CUDA replays require `ATV_BUILD_CUDA=ON`
+and `ATV_BUILD_MD=ON`, including `--device cuda` alone. That command uses
+Evaluate, whose CUDA neighbor and damped Coulomb setters are built with MD.
+
+From the repository root run
+
+```sh
+export ATV_LOG_LEVEL=warn
+client=regressions/forcefield/damped-coulomb/replay.py
+python -B "$client"
+python -B "$client" --driver md
+python -B "$client" --device cuda
+python -B "$client" --device cuda --driver md
+```
+
+Each invocation checks all 68 keys. The default is CPU `Evaluate.run(frame)`.
+MD uses velocity Verlet with `run(frame, 0)` and requests the CUDA virial
+through a pressure recorder writing to the null device. For the edited
+case it reuses the driver and Frame, resolves the bond endpoints by tag
+after sorting and zeros the last two charges by tag. Each line reports
+the values and the largest fraction of the allowed error. A missing key,
+nonfinite value or excess error fails the comparison.
+
+For the C++ replay, configure an FP64 build with EVALUATE, NEIGHBOR and POTENTIALS and
 `-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/forcefield/damped-coulomb/replay.cmake"`.
 Build the optional `damped_replay` target and run it with
 `ATV_LOG_LEVEL=off`. The client uses `Evaluate::run(Frame&)` with skin
 0.5, maps forces by tag and reruns the mixed case after charge edits.
 Match all 68 rows by style, alpha and case. Compare each energy and force
-component to LAMMPS at 1e−8 relative, with the same check on each virial as
-a diagnostic. Use 1e−12 absolute only for exactly zero references.
+component and all six virial components to LAMMPS at 1e−8 relative. Use 1e−12 absolute only for exactly zero references.
 FP64 backend comparisons use 1e−9 relative for all components with the
 same zero convention.
 

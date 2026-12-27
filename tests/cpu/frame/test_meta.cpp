@@ -31,6 +31,26 @@ TEST(MetaMap, InsertAddsOwnedEntry) {
     EXPECT_TRUE(frame.meta.contains(kNLocal.key));
 }
 
+TEST(MetaMap, MergeMissingTransfersNodesAndInvalidatesBothMapsOnChange) {
+    cpu::MetaMap prepared, destination;
+    prepared.insert(kEnergy, 2.);
+    destination.insert(kEnergy, 1.);
+    prepared.insert(kDipole, {});
+    auto src = prepared.ref(kDipole);
+    auto dst = destination.ref(kEnergy);
+    const auto* storage = src.data();
+    destination.merge_missing(prepared);
+    EXPECT_TRUE(src.stale());
+    EXPECT_TRUE(dst.stale());
+    EXPECT_EQ(&destination.get(kDipole), storage);
+    EXPECT_FALSE(prepared.contains(kDipole.key));
+    EXPECT_EQ(prepared.get(kEnergy), 2.);
+    EXPECT_EQ(destination.get(kEnergy), 1.);
+    dst = destination.ref(kEnergy);
+    destination.merge_missing(prepared);
+    EXPECT_FALSE(dst.stale());
+}
+
 TEST(MetaMap, GetRejectsAbsentKey) {
     cpu::Frame frame(1);
     constexpr MetaKey<std::string> absent{"absent", true};

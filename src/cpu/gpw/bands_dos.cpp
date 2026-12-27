@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -31,6 +32,30 @@ using internal::CplxMatrix;
 using internal::KPoint;
 using Cplx = std::complex<double>;
 
+// Bands always borrows the mesh. Dos commits its replacement on success.
+struct MeshOverride {
+    GpwDft& method;
+    int mesh[3];
+    std::vector<std::array<double, 3>> points;
+    std::vector<double> weights;
+    bool commit = false;
+
+    explicit MeshOverride(GpwDft& m)
+        : method(m), mesh{m.k_mesh[0], m.k_mesh[1], m.k_mesh[2]} {
+        points.swap(m.k_points);
+        weights.swap(m.k_point_weights);
+    }
+    ~MeshOverride() {
+        if (!commit) {
+            std::copy_n(mesh, 3, method.k_mesh);
+            points.swap(method.k_points);
+            weights.swap(method.k_point_weights);
+        }
+    }
+    MeshOverride(const MeshOverride&) = delete;
+    MeshOverride& operator=(const MeshOverride&) = delete;
+};
+
 constexpr double kBuildScreen = 1e-12;
 
 std::vector<GridBasisFunction>
@@ -40,34 +65,6 @@ flatten_basis(const std::vector<GpwAtom>& atoms) {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
     return basis;
-}
-
-/// GTH Gaussian ionic cores (same form as gpw_solver.cpp ionic_density).
-std::vector<double> ionic_density_grid(const UniformGrid& grid,
-                                       const std::vector<GpwAtom>& atoms,
-                                       bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> n(static_cast<std::size_t>(ng), 0.0);
-#pragma omp parallel for schedule(static)
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
-        for (const auto& a : atoms) {
-            const double s2 = a.rloc * a.rloc;
-            const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-            double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                   dz = r[2] - a.pos[2];
-            if (periodic) {
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-            }
-            s += norm * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-        }
-        n[static_cast<std::size_t>(g)] = s;
-    }
-    return n;
 }
 
 std::vector<KPoint>
@@ -176,50 +173,57 @@ XcOnGridSpin eval_xc_spin(xc::XCType xc, const UniformGrid& grid,
     }
 }
 
+struct Edge {
+    double energy = 0;
+    int k = -1;
+    int band = -1;
+};
+
+struct SpectralEdges {
+    Edge valence, conduction;
+
+    void scan(const std::vector<std::vector<double>>& evals, int n_occ) {
+        if (evals.empty() || n_occ < 1)
+            throw std::invalid_argument(
+                "GPW spectrum requires occupied states");
+        const auto occ = static_cast<std::size_t>(n_occ);
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            const auto& row = evals[i];
+            if (row.size() < occ)
+                throw std::invalid_argument(
+                    "GPW spectrum: band count < n_occ at a k-point");
+            if (valence.k < 0 || row[occ - 1] > valence.energy)
+                valence = {row[occ - 1], static_cast<int>(i), n_occ - 1};
+            if (row.size() > occ
+                && (conduction.k < 0 || row[occ] < conduction.energy))
+                conduction = {row[occ], static_cast<int>(i), n_occ};
+        }
+    }
+
+    void publish(auto& out) const {
+        out.e_vbm_ha = valence.energy;
+        out.e_cbm_ha = conduction.k < 0 ? valence.energy : conduction.energy;
+        out.gap_ha = out.e_cbm_ha - out.e_vbm_ha;
+    }
+};
+
 } // namespace
 
 double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
                          int n_occ, double& e_vbm, double& e_cbm, int& vbm_k,
                          int& cbm_k, int& vbm_b, int& cbm_b) {
-    if (evals.empty())
-        throw std::invalid_argument("gpw::gap_from_spectrum: empty spectrum");
-    if (n_occ < 1)
-        throw std::invalid_argument(
-            "gpw::gap_from_spectrum: n_occ must be >= 1");
-
-    e_vbm = -1e300;
-    e_cbm = 1e300;
-    vbm_k = cbm_k = 0;
-    vbm_b = cbm_b = 0;
-    bool have_vbm = false;
-    bool have_cbm = false;
-
-    for (std::size_t ik = 0; ik < evals.size(); ++ik) {
-        const int nb = static_cast<int>(evals[ik].size());
-        if (nb < n_occ)
-            throw std::invalid_argument(
-                "gpw::gap_from_spectrum: band count < n_occ at a k-point");
-        const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
-        if (!have_vbm || v > e_vbm) {
-            e_vbm = v;
-            vbm_k = static_cast<int>(ik);
-            vbm_b = n_occ - 1;
-            have_vbm = true;
-        }
-        if (nb > n_occ) {
-            const double c = evals[ik][static_cast<std::size_t>(n_occ)];
-            if (!have_cbm || c < e_cbm) {
-                e_cbm = c;
-                cbm_k = static_cast<int>(ik);
-                cbm_b = n_occ;
-                have_cbm = true;
-            }
-        }
-    }
-    if (!have_vbm || !have_cbm)
+    SpectralEdges edges;
+    edges.scan(evals, n_occ);
+    if (edges.conduction.k < 0)
         throw std::invalid_argument(
             "gpw::gap_from_spectrum: need occupied and empty states "
             "(raise n_bands above n_occ)");
+    e_vbm = edges.valence.energy;
+    e_cbm = edges.conduction.energy;
+    vbm_k = edges.valence.k;
+    cbm_k = edges.conduction.k;
+    vbm_b = edges.valence.band;
+    cbm_b = edges.conduction.band;
     return e_cbm - e_vbm;
 }
 
@@ -282,36 +286,31 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     }
     reject_unsupported(method);
 
-    std::vector<std::array<double, 3>> path = kfrac;
-    if (path.empty()) {
-        Bands tmp;
-        tmp.set_diamond_path(4);
-        path = tmp.kfrac;
-    }
-    if (path.empty())
-        throw std::invalid_argument("gpw::Bands::compute: empty k-path");
+    for (std::size_t i = 0; i < kfrac.size(); ++i)
+        for (double coordinate : kfrac[i])
+            if (!std::isfinite(coordinate))
+                throw std::invalid_argument("gpw::Bands::compute: kfrac["
+                                            + std::to_string(i)
+                                            + "] must have finite coordinates");
+
+    Bands defaults;
+    if (kfrac.empty())
+        defaults.set_diamond_path();
+    const auto& path = kfrac.empty() ? defaults.kfrac : kfrac;
 
     // ── 1. Multi-k SCF density ──────────────────────────────────────────
     // Pure Γ (k_mesh={1,1,1} and empty k_points) has no P_k payload — force
     // the k path via an explicit Γ point so the density lives on P_k.
     const bool pure_gamma = method.k_points.empty() && method.k_mesh[0] == 1
                             && method.k_mesh[1] == 1 && method.k_mesh[2] == 1;
-    std::vector<std::array<double, 3>> saved_kpts = method.k_points;
-    std::vector<double> saved_kw = method.k_point_weights;
-    int saved_mesh[3] = {method.k_mesh[0], method.k_mesh[1], method.k_mesh[2]};
+    std::optional<MeshOverride> override_mesh;
     if (pure_gamma) {
+        override_mesh.emplace(method);
         method.k_points = {{0.0, 0.0, 0.0}};
         method.k_point_weights = {1.0};
     }
-
-    const GpwResult scf = method.run(frame);
-
-    // Restore method k settings (path is independent of the SCF mesh).
-    method.k_points = saved_kpts;
-    method.k_point_weights = saved_kw;
-    method.k_mesh[0] = saved_mesh[0];
-    method.k_mesh[1] = saved_mesh[1];
-    method.k_mesh[2] = saved_mesh[2];
+    const GpwResult& scf = method.run(frame);
+    override_mesh.reset();
 
     if (scf.P_k.empty() || scf.k_frac.empty()
         || static_cast<int>(scf.P_k.size()) != scf.n_kpts)
@@ -343,10 +342,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
 
     const UniformGrid grid =
         make_uniform_grid(method.cell_bohr().data(), method.cutoff_ry);
-    const std::vector<double> n_ion =
-        ionic_density_grid(grid, atoms, /*periodic=*/true);
-    const std::vector<double> v_locsr =
-        local_pp_grid(grid, atoms, /*periodic=*/true);
+    std::vector<double> v_locsr;
+    const auto n_ion = cpu::gpw::internal::ionic_density(
+        grid, atoms, /*periodic=*/true, &v_locsr);
 
     std::vector<KPoint> scf_kpts = kpoints_from_frac(scf.k_frac, scf.k_weights);
     const int nk_scf = static_cast<int>(scf_kpts.size());
@@ -463,54 +461,15 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
 
     // Gap character for fixed-occupation paths only (metallic: E_F is the pin).
     if (!use_smear) {
-        if (!uks && n_bands > method.n_occ) {
-            out.gap_ha = gap_from_spectrum(
-                out.eigenvalues_ha, method.n_occ, out.e_vbm_ha, out.e_cbm_ha,
-                out.vbm_k, out.cbm_k, out.vbm_band, out.cbm_band);
-        } else if (uks) {
-            // Joint α/β VBM–CBM (integer-fill seed), same policy as Dos.
-            double e_vbm = -1e300;
-            double e_cbm = 1e300;
-            bool have_vbm = false;
-            bool have_cbm = false;
-            int vk = 0, ck = 0, vb = 0, cb = 0;
-            auto scan = [&](const std::vector<std::vector<double>>& ev,
-                            int n_occ) {
-                for (std::size_t ik = 0; ik < ev.size(); ++ik) {
-                    const auto& row = ev[ik];
-                    if (n_occ > 0 && static_cast<int>(row.size()) >= n_occ) {
-                        const double v =
-                            row[static_cast<std::size_t>(n_occ - 1)];
-                        if (!have_vbm || v > e_vbm) {
-                            e_vbm = v;
-                            vk = static_cast<int>(ik);
-                            vb = n_occ - 1;
-                            have_vbm = true;
-                        }
-                    }
-                    if (static_cast<int>(row.size()) > n_occ) {
-                        const double c = row[static_cast<std::size_t>(n_occ)];
-                        if (!have_cbm || c < e_cbm) {
-                            e_cbm = c;
-                            ck = static_cast<int>(ik);
-                            cb = n_occ;
-                            have_cbm = true;
-                        }
-                    }
-                }
-            };
-            scan(out.eigenvalues_ha, method.n_alpha);
-            scan(out.eigenvalues_beta_ha, method.n_beta);
-            if (have_vbm && have_cbm) {
-                out.e_vbm_ha = e_vbm;
-                out.e_cbm_ha = e_cbm;
-                out.gap_ha = e_cbm - e_vbm;
-                out.vbm_k = vk;
-                out.cbm_k = ck;
-                out.vbm_band = vb;
-                out.cbm_band = cb;
-            }
-        }
+        SpectralEdges edges;
+        edges.scan(out.eigenvalues_ha, uks ? method.n_alpha : method.n_occ);
+        if (uks)
+            edges.scan(out.eigenvalues_beta_ha, method.n_beta);
+        edges.publish(out);
+        out.vbm_k = edges.valence.k;
+        out.vbm_band = edges.valence.band;
+        out.cbm_k = edges.conduction.k;
+        out.cbm_band = edges.conduction.band;
     }
     return out;
 }
@@ -563,9 +522,16 @@ double integrate_dos_to(const std::vector<double>& energy,
     if (energy.size() < 2)
         throw std::invalid_argument("integrate_dos_to: need >= 2 bins");
 
-    const double de =
-        (energy.back() - energy.front())
-        / static_cast<double>(static_cast<int>(energy.size()) - 1);
+    if (std::isnan(e_cut))
+        throw std::invalid_argument("integrate_dos_to: NaN cutoff");
+    for (std::size_t i = 0; i < energy.size(); ++i) {
+        if (!std::isfinite(energy[i]) || (i && energy[i] <= energy[i - 1]))
+            throw std::invalid_argument("integrate_dos_to: expected finite, "
+                                        "strictly increasing energies");
+        if (!std::isfinite(dos[i]))
+            throw std::invalid_argument(
+                "integrate_dos_to: expected finite DOS");
+    }
     double integ = 0;
     for (std::size_t i = 0; i + 1 < energy.size(); ++i) {
         if (energy[i] > e_cut)
@@ -575,7 +541,7 @@ double integrate_dos_to(const std::vector<double>& energy,
         const double d1 = dos[i];
         const double d2 = dos[i + 1];
         if (e2 <= e_cut) {
-            integ += 0.5 * (d1 + d2) * de;
+            integ += 0.5 * (d1 + d2) * (e2 - e1);
         } else {
             const double t = (e_cut - e1) / (e2 - e1);
             const double d_c = d1 + t * (d2 - d1);
@@ -644,9 +610,9 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
     if (n_bands < 0)
         throw std::invalid_argument("Dos::compute: n_bands must be >= 0");
 
+    std::optional<MeshOverride> override_mesh;
     if (!use_method_k_list) {
-        method.k_points.clear();
-        method.k_point_weights.clear();
+        override_mesh.emplace(method);
         method.k_mesh[0] = k_mesh;
         method.k_mesh[1] = k_mesh;
         method.k_mesh[2] = k_mesh;
@@ -662,7 +628,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
             "pass use_method_k_list with a non-Γ GpwDft::k_mesh / k_points). "
             "Example: dos.k_mesh = 2; dos.compute(method, frame);");
 
-    const GpwResult scf = method.run(frame);
+    const GpwResult& scf = method.run(frame);
 
     if (scf.eps_k.empty() || scf.k_weights.empty() || scf.n_kpts < 1)
         throw std::runtime_error(
@@ -702,22 +668,9 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
                                         + std::to_string(n_use) + ") < n_occ ("
                                         + std::to_string(method.n_occ) + ")");
 
-        if (n_use > method.n_occ) {
-            int vk = 0, ck = 0, vb = 0, cb = 0;
-            out.gap_ha = gap_from_spectrum(evals, method.n_occ, out.e_vbm_ha,
-                                           out.e_cbm_ha, vk, ck, vb, cb);
-        } else {
-            // Only occupied spectrum: VBM = max of band n_occ-1; no CBM.
-            out.e_vbm_ha = -1e300;
-            for (const auto& row : evals) {
-                const double v =
-                    row[static_cast<std::size_t>(method.n_occ - 1)];
-                if (v > out.e_vbm_ha)
-                    out.e_vbm_ha = v;
-            }
-            out.e_cbm_ha = out.e_vbm_ha;
-            out.gap_ha = 0;
-        }
+        SpectralEdges edges;
+        edges.scan(evals, method.n_occ);
+        edges.publish(out);
 
         std::vector<double> flat_e, flat_w;
         flatten_spectrum(evals, scf.k_weights, n_use, flat_e, flat_w);
@@ -736,6 +689,8 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
 
         const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
         out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+        if (override_mesh)
+            override_mesh->commit = true;
         return out;
     }
 
@@ -753,40 +708,10 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
         throw std::invalid_argument(
             "Dos::compute: n_bands must cover max(n_alpha, n_beta)");
 
-    // Joint VBM / CBM over α+β (integer-fill seed).
-    {
-        double e_vbm = -1e300;
-        double e_cbm = 1e300;
-        bool have_vbm = false;
-        bool have_cbm = false;
-        const auto scan = [&](const std::vector<std::vector<double>>& ev,
-                              int n_occ) {
-            for (const auto& row : ev) {
-                if (n_occ > 0 && static_cast<int>(row.size()) >= n_occ) {
-                    const double v = row[static_cast<std::size_t>(n_occ - 1)];
-                    if (!have_vbm || v > e_vbm) {
-                        e_vbm = v;
-                        have_vbm = true;
-                    }
-                }
-                if (static_cast<int>(row.size()) > n_occ) {
-                    const double c = row[static_cast<std::size_t>(n_occ)];
-                    if (!have_cbm || c < e_cbm) {
-                        e_cbm = c;
-                        have_cbm = true;
-                    }
-                }
-            }
-        };
-        scan(evals, method.n_alpha);
-        scan(evals_b, method.n_beta);
-        if (have_vbm)
-            out.e_vbm_ha = e_vbm;
-        if (have_cbm && have_vbm) {
-            out.e_cbm_ha = e_cbm;
-            out.gap_ha = e_cbm - e_vbm;
-        }
-    }
+    SpectralEdges edges;
+    edges.scan(evals, method.n_alpha);
+    edges.scan(evals_b, method.n_beta);
+    edges.publish(out);
 
     std::vector<double> flat_a, flat_b, flat_w, flat_all, flat_w_all;
     flatten_spectrum(evals, scf.k_weights, n_use, flat_a, flat_w);
@@ -819,6 +744,8 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
 
     const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
     out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+    if (override_mesh)
+        override_mesh->commit = true;
     return out;
 }
 
