@@ -1,9 +1,13 @@
 #pragma once
 #include "atomiverse/cpu/path/string_method.h"
+#include <memory>
 namespace ATV::cuda::path {
 /// @brief Fixed-image CUDA string on native double-well or single-particle Müller–Brown surfaces.
 class StringMethod final : private cpu::path::StringMethod {
     using Base = cpu::path::StringMethod;
+
+    struct Workspace;
+    std::shared_ptr<Workspace> workspace_;
 
     // Keep the retrieved planes intact. Only image() copies the topology.
     std::vector<double> band_;

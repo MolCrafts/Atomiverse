@@ -166,7 +166,15 @@ __global__ void finish(Band b, Handle h, BigInt budget, double tol) {
     cudaGraphSetConditional(h, s.enabled && s.completed % chunk != 0);
 }
 
-struct Workspace {
+} // namespace
+
+struct StringMethod::Workspace {
+    // All scalar arguments captured by the graph, plus the allocation shape.
+    int device, atoms, images;
+    bool well;
+    double step, tolerance;
+    BigInt budget;
+
     minimizer::internal::Batch batch;
     GraphRing graphs;
     cudaStream_t stream = nullptr, side = nullptr;
@@ -185,7 +193,7 @@ struct Workspace {
         cudaFree(data);
     }
 };
-} // namespace
+
 BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     ready_ = false;
     const int n = start.nlocal(), m = n_images;
@@ -194,11 +202,40 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     validate_endpoints_(start, end);
     if (!double_well_ && n != 1)
         throw std::invalid_argument("Müller–Brown requires one particle");
-    Workspace w;
-    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&w.stream, cudaStreamNonBlocking));
-    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&w.side, cudaStreamNonBlocking));
+    int device;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    // Check out the cache until retrieval succeeds. Copies never run the
+    // same executable concurrently, and a failed run retires its workspace.
+    auto cache = std::move(workspace_);
+    const bool reuse = cache && cache.use_count() == 1
+                       && cache->device == device && cache->atoms == n
+                       && cache->images == m && cache->well == double_well_
+                       && cache->step == step && cache->budget == max_iter
+                       && cache->tolerance == f_tol;
+    if (!reuse) {
+        cache.reset();
+        cache.reset(
+            new Workspace{device, n, m, double_well_, step, f_tol, max_iter},
+            [](Workspace* old) {
+                int current = old->device;
+                cudaGetDevice(&current);
+                if (current != old->device)
+                    cudaSetDevice(old->device);
+                delete old;
+                cudaSetDevice(current);
+            });
+    }
+    auto& w = *cache;
+    if (!reuse) {
+        ATV_CUDA_CHECK(
+            cudaStreamCreateWithFlags(&w.stream, cudaStreamNonBlocking));
+        ATV_CUDA_CHECK(
+            cudaStreamCreateWithFlags(&w.side, cudaStreamNonBlocking));
+        w.batch.prepare(false, w.stream);
+    } else {
+        w.batch.restart();
+    }
     auto stream = w.stream;
-    w.batch.prepare(false, stream);
     Control control{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(w.batch.device, &control, sizeof(control),
                                    cudaMemcpyHostToDevice, stream));
@@ -206,9 +243,11 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
               flat = (size + width - 1) / width,
               images = (m + width - 1) / width;
     const size_t plane = 3ULL * size;
-    ATV_CUDA_CHECK(
-        device_malloc(&w.data, (4 * plane + 6ULL * m + 1) * sizeof(double)));
-    ATV_CUDA_CHECK(device_malloc(&w.left, m * sizeof(int)));
+    if (!reuse) {
+        ATV_CUDA_CHECK(device_malloc(&w.data, (4 * plane + 6ULL * m + 1)
+                                                  * sizeof(double)));
+        ATV_CUDA_CHECK(device_malloc(&w.left, m * sizeof(int)));
+    }
     auto x = w.data, e = x + 4 * plane;
     Band b{n,
            m,
@@ -227,12 +266,6 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
            e + 6LL * m,
            w.left,
            w.batch.device};
-    size_t reduce = 0, scan = 0;
-    ATV_CUDA_CHECK(
-        cub::DeviceReduce::Max(nullptr, reduce, b.norm, b.maximum, m, stream));
-    ATV_CUDA_CHECK(
-        cub::DeviceScan::InclusiveSum(nullptr, scan, b.arc, b.arc, m, stream));
-    ATV_CUDA_CHECK(device_malloc(&w.scratch, std::max(reduce, scan)));
     images_ = {start, end};
     count_ = m;
     auto& host = band_;
@@ -249,32 +282,41 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         }
     }
     expand<<<flat, width, 0, stream>>>(b);
-    w.graphs.build([&](int) {
-        ATV_CUDA_CHECK(
-            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-        graph_capture::splice_conditional(
-            stream, w.side, cudaGraphCondTypeWhile,
-            [&](Handle h) { enter<<<1, 1, 0, stream>>>(b.state, h); },
-            [&](cudaStream_t lane, Handle h) {
-                ATV_CUDA_CHECK(
-                    cudaMemsetAsync(e, 0, 5ULL * m * sizeof(double), lane));
-                evaluate<<<blocks, width, 0, lane>>>(b, double_well_, false);
-                project<<<blocks, width, 0, lane>>>(b);
-                ATV_CUDA_CHECK(cub::DeviceReduce::Max(w.scratch, reduce, b.norm,
-                                                      b.maximum, m, lane));
-                advance<<<flat, width, 0, lane>>>(b, step);
-                distances<<<blocks, width, 0, lane>>>(b);
-                lengths<<<images, width, 0, lane>>>(b);
-                ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
-                    w.scratch, scan, b.arc, b.arc, m, lane));
-                brackets<<<images, width, 0, lane>>>(b);
-                redistribute<<<flat, width, 0, lane>>>(b);
-                finish<<<1, 1, 0, lane>>>(b, h, max_iter, f_tol);
-            });
-        cudaGraph_t graph;
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-        return graph;
-    });
+    if (!reuse) {
+        size_t reduce = 0, scan = 0;
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, reduce, b.norm,
+                                              b.maximum, m, stream));
+        ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(nullptr, scan, b.arc,
+                                                     b.arc, m, stream));
+        ATV_CUDA_CHECK(device_malloc(&w.scratch, std::max(reduce, scan)));
+        w.graphs.build([&](int) {
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(
+                stream, cudaStreamCaptureModeThreadLocal));
+            graph_capture::splice_conditional(
+                stream, w.side, cudaGraphCondTypeWhile,
+                [&](Handle h) { enter<<<1, 1, 0, stream>>>(b.state, h); },
+                [&](cudaStream_t lane, Handle h) {
+                    ATV_CUDA_CHECK(
+                        cudaMemsetAsync(e, 0, 5ULL * m * sizeof(double), lane));
+                    evaluate<<<blocks, width, 0, lane>>>(b, double_well_,
+                                                         false);
+                    project<<<blocks, width, 0, lane>>>(b);
+                    ATV_CUDA_CHECK(cub::DeviceReduce::Max(
+                        w.scratch, reduce, b.norm, b.maximum, m, lane));
+                    advance<<<flat, width, 0, lane>>>(b, step);
+                    distances<<<blocks, width, 0, lane>>>(b);
+                    lengths<<<images, width, 0, lane>>>(b);
+                    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+                        w.scratch, scan, b.arc, b.arc, m, lane));
+                    brackets<<<images, width, 0, lane>>>(b);
+                    redistribute<<<flat, width, 0, lane>>>(b);
+                    finish<<<1, 1, 0, lane>>>(b, h, max_iter, f_tol);
+                });
+            cudaGraph_t graph;
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+            return graph;
+        });
+    }
     for (BigInt remaining = max_iter; remaining > 0;) {
         auto count = w.batch.next_chunk(remaining);
         if (!count)
@@ -302,6 +344,7 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         if (!std::isfinite(host[3 * plane + i]))
             throw std::runtime_error("StringMethod: nonfinite energy");
     converged_ = std::sqrt(host.back()) < f_tol;
+    workspace_ = std::move(cache);
     ready_ = true;
     return control.completed;
 }
