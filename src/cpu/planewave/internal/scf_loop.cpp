@@ -66,7 +66,7 @@ void require_secondary_scf(const PW& method) {
 
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
-    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion);
+    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.qe_pw92);
     // SCF control
     p.tol = m.tol;
     p.max_iter = m.max_iter;
