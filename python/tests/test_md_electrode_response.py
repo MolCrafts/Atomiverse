@@ -87,12 +87,19 @@ def test_registration_releases_solver_with_driver():
     second.set_observer(bo)
 
 
-def test_run_requires_every_electrode_type():
+@pytest.mark.parametrize(
+    ("second_type", "error", "message"),
+    [
+        (9, RuntimeError, "electrode type 9"),
+        (1, ValueError, "duplicate electrode type 1"),
+    ],
+)
+def test_run_requires_distinct_present_electrode_types(second_type, error, message):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    sim.set_observer(ConstPotBO(1).add_electrode(1, 0).add_electrode(9, 1))
-    with pytest.raises(RuntimeError, match="electrode type 9"):
+    sim.set_observer(ConstPotBO(1).add_electrode(1, 0).add_electrode(second_type, 1))
+    with pytest.raises(error, match=message):
         sim.run(cell(), 1)
 
 

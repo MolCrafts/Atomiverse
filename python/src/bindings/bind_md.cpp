@@ -919,9 +919,10 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian constant-potential charge solve before forces. Configure "
-        "groups before running. Each type must occur in the Frame. A solver "
-        "can be attached to only one live MD driver.")
+        "CPU Gaussian constant-potential charge solve before forces. "
+        "Register each electrode type only once before running. Each type "
+        "must occur among owned atoms in the Frame. A solver can be attached "
+        "to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",

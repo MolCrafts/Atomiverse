@@ -473,9 +473,11 @@ class MD:
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
-        Register each observer instance once. Each electrode type must
-        occur in the Frame. These live components require a charge
-        column and cannot be serialized into an MPI task.
+        Register each observer instance once. Register each electrode type
+        only once and ensure it occurs among owned atoms in the Frame.
+        These Python components require a local CPU driver and a charge
+        column. They cannot be serialized into an MPI task. For CUDA,
+        use the C++ ``ATV::cuda::md::ConstPotBO`` component.
         """
         local = isinstance(
             component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
