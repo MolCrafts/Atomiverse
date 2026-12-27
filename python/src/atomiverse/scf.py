@@ -221,6 +221,11 @@ also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). 
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
+Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
+local correlation (LibXC 139 and 12). It includes no nonlocal vdW-DF
+correlation, dispersion correction or exact exchange. Set
+``method.grid = "MatchPySCF"`` for the level-3 molecular reference grid.
+
 For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
 with PBE correlation. Use ``forces(frame)`` for analytic forces including
 the response of the atom-centred grid.

@@ -502,6 +502,11 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = RKS(basis="STO-3G", xc="OptB88VdW")
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
 
@@ -538,6 +543,13 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
+        assert method.grid == "SG0"
+        method.grid = "MatchPySCF"
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         solver = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")
         assert solver.xc == "PW86PBE"

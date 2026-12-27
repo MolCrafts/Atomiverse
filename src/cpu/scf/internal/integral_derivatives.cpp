@@ -31,6 +31,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -282,17 +283,44 @@ static std::vector<int> shell_owner(const std::vector<native::Shell>& shells,
 /// @brief dO^sph[A,d] = c2sᵀ · dO^cart[A,d] · c2s. `c2s` is (n_cart, n_sph).
 static xt::xtensor<double, 4>
 deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
-                   const xt::xtensor<double, 2>& c2s, int n_sph) {
-    const auto ct = xt::transpose(c2s);
+                   const xt::xtensor<double, 2>& c2s) {
+    // Each spherical AO has support only on its own Cartesian shell.
+    // Keep every nonzero coefficient of the stored transform, including
+    // normalization, in Cartesian order for both sides of the product.
+    const int n_cart = static_cast<int>(c2s.shape(0));
+    const int n_sph = static_cast<int>(c2s.shape(1));
+    std::vector<std::vector<std::pair<int, double>>> columns(n_sph);
+    for (int j = 0; j < n_sph; ++j)
+        for (int k = 0; k < n_cart; ++k)
+            if (c2s(k, j) != 0.0)
+                columns[j].emplace_back(k, c2s(k, j));
+
     const int natm = static_cast<int>(d_cart.shape(0));
-    xt::xtensor<double, 4> d_sph = xt::zeros<double>({natm, 3, n_sph, n_sph});
-    for (int a = 0; a < natm; ++a) {
-        for (int d = 0; d < 3; ++d) {
-            const xt::xtensor<double, 2> blk =
-                xt::view(d_cart, a, d, xt::all(), xt::all());
-            xt::view(d_sph, a, d, xt::all(), xt::all()) =
-                xt::linalg::dot(ct, xt::linalg::dot(blk, c2s));
-        }
+    xt::xtensor<double, 4> d_sph = xt::empty<double>({natm, 3, n_sph, n_sph});
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        // One row of C^T dO per worker. The right product then reads
+        // only the entries used by its output column.
+        std::vector<double> row(n_cart);
+#ifdef _OPENMP
+#pragma omp for collapse(3) schedule(static)
+#endif
+        for (int a = 0; a < natm; ++a)
+            for (int d = 0; d < 3; ++d)
+                for (int i = 0; i < n_sph; ++i) {
+                    std::fill(row.begin(), row.end(), 0.0);
+                    for (const auto& [k, coeff] : columns[i])
+                        for (int l = 0; l < n_cart; ++l)
+                            row[l] += coeff * d_cart(a, d, k, l);
+                    for (int j = 0; j < n_sph; ++j) {
+                        double sum = 0;
+                        for (const auto& [l, coeff] : columns[j])
+                            sum += row[l] * coeff;
+                        d_sph(a, d, i, j) = sum;
+                    }
+                }
     }
     return d_sph;
 }
@@ -449,11 +477,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     // basis-independent and untouched. After this the dS/dT/dV blocks align
     // with the spherical P/W that ScfGradient::compute contracts against.
     if (ipack.spherical()) {
-        const int n_sph = ipack.n_basis;
-        dS = deriv_to_spherical(dS, ipack.c2s, n_sph);
-        dT = deriv_to_spherical(dT, ipack.c2s, n_sph);
-        dV = deriv_to_spherical(dV, ipack.c2s, n_sph);
-        this->n_basis = n_sph;
+        dS = deriv_to_spherical(dS, ipack.c2s);
+        dT = deriv_to_spherical(dT, ipack.c2s);
+        dV = deriv_to_spherical(dV, ipack.c2s);
+        this->n_basis = ipack.n_basis;
     }
 }
 
@@ -521,7 +548,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     }
 
     if (ipack.spherical())
-        return deriv_to_spherical(dW, ipack.c2s, ipack.n_basis);
+        return deriv_to_spherical(dW, ipack.c2s);
     return dW;
 }
 
