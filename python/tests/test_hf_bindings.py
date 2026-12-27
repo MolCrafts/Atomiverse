@@ -221,13 +221,17 @@ def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
     assert real.meta["units_style"] == "real"
     assert real.meta["energy"] == pytest.approx(first * 27.211386245988 * 23.060547830619, abs=1e-8)
 
-@pytest.mark.parametrize("reference", [scf.UHF, scf.ROHF])
-def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference):
+
+@pytest.mark.parametrize(
+    "reference, constructor",
+    [(scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2), (scf.UHF, scf.MP2), (scf.ROHF, scf.MP2)],
+)
+def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference, constructor):
     mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
     mf.init_guess = "minao"
     mf.conv_tol_grad = 1e-11
     mf.diis_space = 12
-    method = scf.MP2(mf)
+    method = constructor(mf)
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
     result = method.run(frame)
     assert isinstance(result, scf.MP2Result)

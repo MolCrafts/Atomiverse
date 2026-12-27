@@ -26,7 +26,9 @@ Background: [Ch. 7 Correlation](../ch07-correlation.md),
 
 ## Compare UMP2 and ROMP2 on triplet oxygen
 
-Pass either reference to `scf.MP2`. Each call to `run` solves the reference
+Use `scf.UMP2(uhf)` for UHF and `scf.ROMP2(rohf)` for ROHF. The generic
+`scf.MP2(mf)` selects the same method from the reference type.
+Each call to `run` solves the reference
 again at the Frame geometry. Use MINAO to reach the low-energy triplet
 with nine α and seven β electrons. The UHF solution has independent spin
 orbitals. ROHF shares its spatial orbitals between spins.
@@ -47,12 +49,12 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-for reference in (scf.UHF, scf.ROHF):
+for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
     mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
     mf.init_guess = "minao"
     mf.conv_tol_grad = 1e-11
     mf.diis_space = 12
-    result = scf.MP2(mf).run(frame)
+    result = method(mf).run(frame)
     print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os,
           result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV

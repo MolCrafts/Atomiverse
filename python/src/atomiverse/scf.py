@@ -166,7 +166,8 @@ Constructors
 
 ``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
-    UHF and ROHF require frozen=0 and unit scales. ROHF uses unprojected
+    For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
+    Both require frozen=0 and unit scales. ROHF uses unprojected
     doubles with diagonal spin-Fock denominators (no iterative singles).
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh HF followed by MP2.
@@ -362,9 +363,9 @@ class MP2(_cpp.MP2):
         if os_scale != 1.0 or ss_scale != 1.0:
             raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
         if isinstance(rhf, _cpp.UHF):
-            return _cpp._UMP2(rhf, frozen)
+            return _cpp.UMP2(rhf, frozen)
         if isinstance(rhf, _cpp.ROHF):
-            return _cpp._ROMP2(rhf, frozen)
+            return _cpp.ROMP2(rhf, frozen)
         if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
             return CudaMP2(rhf, frozen=frozen)
         raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")

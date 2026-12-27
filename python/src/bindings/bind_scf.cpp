@@ -1724,9 +1724,9 @@ void bind_scf(nb::module_& m) {
     bind_single_point(rohf);
 
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
-        m, "_UMP2", "All-electron MP2 on a UHF reference.", "uhf");
+        m, "UMP2", "All-electron MP2 on a UHF reference.", "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
-        m, "_ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
+        m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(
