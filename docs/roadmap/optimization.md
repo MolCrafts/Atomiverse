@@ -22,7 +22,7 @@ flag. Legend: [Roadmap index](index.md).
 | Internal / redundant internals | ✓ | ✓ | Single-rank, fixed-cell C++ `InternalCoordinates` with optional Cartesian anchors. Wilson matrix and OpenMM checks in `regressions/minimizer/internal-coordinates/`. |
 | Variable-cell (iso / aniso / joint atom+cell) | ✓ | ✓ | C++ Minimize on both backends, Python cell optimizers on CPU. Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
-| Constrained opt | ○ | ○ | |
+| Constrained opt | ◐ | ◐ | Single-rank fixed-cell distance constraints by bond type with projected gradients. Analytic and OpenMM checks in `regressions/minimizer/distance-constraints-opt/`. |
 
 CPU PME/PPPM use `FFTW_ESTIMATE` plans, so a minimization or trajectory is
 bit-reproducible across processes for a given thread count (a timed
@@ -38,7 +38,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Replica storage and expansion | ✓ | ✓ | Linear and identity bands preserve global tags, stop collectively and collapse to one image. CUDA replay supports harmonic bonds and graph-capturable band operations only. Analytic case in `regressions/path/replica-storage/` |
-| CI-NEB | ✓ | ○ | |
+| CI-NEB | ✓ | ○ | [evidence](../../regressions/path/chain-of-states) |
 | Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in `regressions/path/saddle-search`. |
 | Growing string | ✓ | ○ | |
 | IRC | ✓ | ○ | |

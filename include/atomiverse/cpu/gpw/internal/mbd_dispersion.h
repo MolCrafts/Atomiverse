@@ -12,7 +12,7 @@
 ///      (Ewald dipole tensor + Brillouin-zone k-mesh average when periodic).
 ///
 /// PBE defaults: β = 0.83, Fermi a = 6. Free-atom α₀ / C₆ / R_vdW from
-/// `basis_data/ts_tables.h`.
+/// `core/dispersion/internal/ts_tables.h`.
 ///
 /// Ionic forces \(F_A = -\partial E_{\mathrm{MBD}}/\partial R_A\) are the
 /// negative gradient of this geometry-only energy (product path uses high-order
@@ -23,8 +23,6 @@
 
 #include <array>
 #include <vector>
-
-#include "atomiverse/cpu/gpw/basis_data/ts_tables.h"
 
 namespace ATV {
 namespace cpu {
