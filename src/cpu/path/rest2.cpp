@@ -74,9 +74,6 @@ struct Rest2::Pairs final : PairPotential {
     void compute(const LaunchContext& ctx) override {
         const auto& f = ctx.frame;
         const int* owner = ctx.runtime.md.image_owner;
-        fprintf(stderr, "REST2 n=%d total=%d pairs=%d x=%g q=%g eps=%g\n",
-                f.nlocal(), f.n_total(), ctx.runtime.md.pair_list->total_pairs,
-                f.span(kAtom_x)[0], f.span(kAtom_charge)[0], h.epsilon_);
         if (f.n_total() > f.nlocal()
             && (!owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error("Rest2 requires a local image map");
@@ -143,6 +140,7 @@ struct Rest2::State {
                                                 "bonds between distinct tags");
             }
         }
+        f.rebuild_tag_index(0, f.nlocal());
         f.build_special_list();
     }
     void match(const State& other) const {
@@ -176,9 +174,9 @@ struct Rest2::State {
                 1, 0, false));
             md.set_evaluator(Pairs(h, w, sums));
             md.set_integrator(cpu::md::VelocityVerlet{0.001});
+            md.enable_profiling(ProfileLevel::off);
+            md.build();
             md.run(f, 0);
-            fprintf(stderr, "REST2 after n=%d E=%g f=%g\n", f.nlocal(),
-                    f.meta.get(kEnergy), f.span(kAtom_fx)[0]);
         }
         energy = {};
         for (auto& s : sums)
