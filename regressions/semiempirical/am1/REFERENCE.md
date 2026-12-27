@@ -446,9 +446,10 @@ matrix. Replay the graph on that matrix and on order 768 with diagonal
 set the device error on replay. Replay with zero coupling also checks a
 fully degenerate spectrum without assuming a unique eigenbasis.
 
-To reproduce the large capture case, use `make_frame(128)[0]` and
-`CONTROLS` from `benchmarks/perf/semiempirical/nddo_forces/run.py`.
-Call each method's `run(frame)` and `forces(frame)` on fresh instances.
+From the repository root, run
+`python -m regressions.semiempirical.nddo_large` with a CUDA-enabled Python
+build. It uses `make_frame(128)` and `CONTROLS` from the NDDO forces benchmark
+and calls each method’s `run(frame)` and `forces(frame)` on fresh instances.
 The 384 atoms give 768 orbitals. Check convergence and the reported iteration count
 for all eight calls. Compare each energy and all 1152 force components per
 method against the CPU call at 1e-9 relative with no absolute allowance.
