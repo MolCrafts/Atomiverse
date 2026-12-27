@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/cpu/replica/replica_set.h"
+#include <array>
 #include <span>
 
 namespace ATV::cpu::path::internal {
@@ -22,6 +23,9 @@ class RpmdContraction {
     int p_, m_, n_;
     // IdentityReplication requires two replicas. A centroid needs only one.
     std::vector<Frame> copies_;
+    // Refresh these pointers serially after evaluator setup or column changes.
+    std::vector<std::array<StorageReal*, 3>> physical_q_, contracted_q_;
+    std::vector<std::array<AccReal*, 3>> physical_f_, contracted_f_;
     std::vector<double> projection_, expansion_, slow_;
 };
 
