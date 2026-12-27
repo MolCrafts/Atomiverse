@@ -69,6 +69,30 @@ def reference():
     return [r for r in rows if r["run"] == "nominal"]
 
 
+def check_static():
+    """Reproduce the archived water pin and oxygen-x derivative gate."""
+    run = WaterMD(WATER, 0.1)
+    force = run.method.forces(run.frame)
+    np.testing.assert_allclose(
+        run.frame.meta["energy"], -110.9589675208, atol=1e-4, rtol=0
+    )
+    energies = []
+    h = 1e-4
+    for displacement in (-h, h):
+        geometry = WATER.copy()
+        geometry[0, 0] += displacement
+        displaced = WaterMD(geometry, 0.1)
+        displaced.method.run(displaced.frame)
+        energies.append(displaced.frame.meta["energy"])
+    np.testing.assert_allclose(
+        force[0, 0],
+        (energies[0] - energies[1]) / (2 * h),
+        atol=1e-5,
+        rtol=0,
+        equal_nan=False,
+    )
+
+
 def replay(rows):
     drifts = []
     for steps in (8, 16, 32):
@@ -131,4 +155,5 @@ def replay(rows):
 
 
 if __name__ == "__main__":
+    check_static()
     replay(reference())
