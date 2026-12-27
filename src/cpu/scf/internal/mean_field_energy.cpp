@@ -18,20 +18,20 @@ MeanFieldEnergy mean_field_energy_at_density(
     double e_exact_exchange, double v_nuc, double e_solvent,
     double e_pcm_fock_half) {
     if (!is_hf) {
-        // Keep the traces in extended precision until the large one-electron
-        // and Coulomb terms cancel. Rounding each to double first can cost
-        // an entire SCF energy tolerance on a large molecule.
-        long double one = xt::sum<long double>(Hcore * P_alpha)();
+        // Accumulate each trace in extended precision, then form the total
+        // from the same double-precision components that we publish.
+        long double one_trace = xt::sum<long double>(Hcore * P_alpha)();
         if (!restricted)
-            one += xt::sum<long double>(Hcore * P_beta)();
-        const long double coulomb =
+            one_trace += xt::sum<long double>(Hcore * P_beta)();
+        const double one = one_trace;
+        const double coulomb =
             0.5L
             * (restricted ? xt::sum<long double>(J * P_alpha)()
                           : xt::sum<long double>(J * (P_alpha + P_beta))());
         // KS does not use the Fock half-trace, so add the full solvent term.
         const double total =
             one + coulomb + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;
-        return {total, static_cast<double>(one), static_cast<double>(coulomb)};
+        return {total, one, coulomb};
     }
 
     double E_total, E_one;
