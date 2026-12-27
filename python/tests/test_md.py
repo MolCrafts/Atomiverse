@@ -522,6 +522,22 @@ class TestThermostatsAndNpt:
         sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
         return sim
 
+    def test_langevin_continues_noise_with_integrator_timestep(self, argon_frame):
+        def trajectory(chunks, thermostat_dt):
+            frame = _independent_argon_frame(argon_frame)
+            sim = MD(device="cpu", units="metal")
+            sim.set_integrator(VelocityVerlet(_FS))
+            sim.set_thermostat(Langevin(80, 80, 0.1, thermostat_dt, 42))
+            for steps in chunks:
+                sim.run(frame, steps)
+            return np.stack([frame["atoms"][k] for k in ("vx", "vy", "vz", "fx", "fy", "fz")])
+
+        expected = trajectory([7], _FS)
+        assert np.any(expected)
+        np.testing.assert_allclose(
+            trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False
+        )
+
     def test_langevin_nvt_smoke(self, argon_frame):
         sim = self._lj_nvt(Langevin(10.0, 10.0, 100.0 * _FS, 0.001 * _FS, 7))
         sim.run(argon_frame, 5)
