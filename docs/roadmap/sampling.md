@@ -45,5 +45,5 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
 | FEP (same soft-core path) | ✓ | ○ | [evidence](../../regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
-| Widom insertion | ✓ | ○ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) |
+| Widom insertion | ✓ | ◐ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) Reduced LJ snapshots on CPU and CUDA via Widom.sample. End-of-step observer on CPU only. |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |
