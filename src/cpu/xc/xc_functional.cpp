@@ -129,33 +129,34 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 // libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
 struct PW92Params {
-    double A, alpha1, beta1, beta2, beta3, beta4;
+    double A_mod, A_original, alpha1, beta1, beta2, beta3, beta4;
 };
 
 // Paramagnetic (Table I, ζ = 0)
-static constexpr PW92Params kPW92_P = {0.0310907, 0.21370, 7.5957,
-                                       3.5876,    1.6382,  0.49294};
+static constexpr PW92Params kPW92_P = {0.0310907, 0.031091, 0.21370, 7.5957,
+                                       3.5876,    1.6382,   0.49294};
 // Ferromagnetic (Table I, ζ = 1)
-static constexpr PW92Params kPW92_F = {0.01554535, 0.20548, 14.1189,
-                                       6.1977,     3.3662,  0.62517};
+static constexpr PW92Params kPW92_F = {0.01554535, 0.015545, 0.20548, 14.1189,
+                                       6.1977,     3.3662,   0.62517};
 // Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
-                                       3.6231,    0.88026, 0.49671};
+static constexpr PW92Params kPW92_A = {0.0168869, 0.016887, 0.11125, 10.357,
+                                       3.6231,    0.88026,  0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
 template <bool Original = false, typename T>
 static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
     using std::log;
     using std::sqrt;
+    const double A = Original ? p.A_original : p.A_mod;
     T sqrt_rs = sqrt(rs);
     T rs_3_2 = rs * sqrt_rs;
     const T rs2 = rs * rs; // Every published PW92 channel has p=1.
 
     // q1 = 2A(β1 √rs + β2 rs + β3 rs^{3/2} + β4 rs^{p+1})
     T q1 =
-        2.0 * p.A
+        2.0 * A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
-    T dq1_drs = 2.0 * p.A
+    T dq1_drs = 2.0 * A
                 * (0.5 * p.beta1 / sqrt_rs + p.beta2 + 1.5 * p.beta3 * sqrt_rs
                    + 2.0 * p.beta4 * rs);
 
@@ -170,8 +171,8 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
 
     // G = -2A(1 + α1 rs) q2
     T prefactor = 1.0 + p.alpha1 * rs;
-    G = -2.0 * p.A * prefactor * q2;
-    dG_drs = -2.0 * p.A * (p.alpha1 * q2 + prefactor * dq2_drs);
+    G = -2.0 * A * prefactor * q2;
+    dG_drs = -2.0 * A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
 
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
@@ -183,10 +184,7 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
     constexpr double curvature = Original ? 1.709921 : kFppZero;
     const double zeta = spin.zeta;
     double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
-    auto channelP = kPW92_P;
-    if constexpr (Original)
-        channelP.A = 0.031091;
-    pw92_G<Original>(rs, channelP, ecP, decP_drs);
+    pw92_G<Original>(rs, kPW92_P, ecP, decP_drs);
     double fz, dfz;
     spin.interpolation(fz, dfz);
     // Zero spin-interpolation weights remove both polarized channels and
@@ -197,14 +195,8 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
         dec_dz = 0;
         return;
     }
-    auto channelF = kPW92_F;
-    if constexpr (Original)
-        channelF.A = 0.015545;
-    pw92_G<Original>(rs, channelF, ecF, decF_drs);
-    auto channelA = kPW92_A;
-    if constexpr (Original)
-        channelA.A = 0.016887;
-    pw92_G<Original>(rs, channelA, ac, dac_drs);
+    pw92_G<Original>(rs, kPW92_F, ecF, decF_drs);
+    pw92_G<Original>(rs, kPW92_A, ac, dac_drs);
     // The stiffness row's G function gives -α_c; negate to get α_c.
     ac = -ac;
     dac_drs = -dac_drs;

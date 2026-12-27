@@ -361,11 +361,12 @@ static std::vector<int> shell_owner(const std::vector<native::Shell>& shells,
 /// @brief dO^sph[A,d] = c2sᵀ · dO^cart[A,d] · c2s. `c2s` is (n_cart, n_sph).
 static xt::xtensor<double, 4>
 deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
-                   const xt::xtensor<double, 2>& c2s, int n_sph) {
+                   const xt::xtensor<double, 2>& c2s) {
     // Each spherical AO has support only on its own Cartesian shell.
     // Keep every nonzero coefficient of the stored transform, including
     // normalization, in Cartesian order for both sides of the product.
     const int n_cart = static_cast<int>(c2s.shape(0));
+    const int n_sph = static_cast<int>(c2s.shape(1));
     std::vector<std::vector<std::pair<int, double>>> columns(n_sph);
     for (int j = 0; j < n_sph; ++j)
         for (int k = 0; k < n_cart; ++k)
@@ -591,11 +592,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     // basis-independent and untouched. After this the dS/dT/dV blocks align
     // with the spherical P/W that ScfGradient::compute contracts against.
     if (ipack.spherical()) {
-        const int n_sph = ipack.n_basis;
-        dS = deriv_to_spherical(dS, ipack.c2s, n_sph);
-        dT = deriv_to_spherical(dT, ipack.c2s, n_sph);
-        dV = deriv_to_spherical(dV, ipack.c2s, n_sph);
-        this->n_basis = n_sph;
+        dS = deriv_to_spherical(dS, ipack.c2s);
+        dT = deriv_to_spherical(dT, ipack.c2s);
+        dV = deriv_to_spherical(dV, ipack.c2s);
+        this->n_basis = ipack.n_basis;
     }
 }
 
@@ -722,7 +722,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     }
 
     if (ipack.spherical())
-        return deriv_to_spherical(dW, ipack.c2s, ipack.n_basis);
+        return deriv_to_spherical(dW, ipack.c2s);
     return dW;
 }
 
