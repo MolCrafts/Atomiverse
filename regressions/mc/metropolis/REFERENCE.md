@@ -194,7 +194,7 @@ panels is converged far below the statistical tolerance.
 | Quantity | Value |
 |---|---|
 | Potential | LJ 12-6, cut AND shifted at r_c = 2.5σ |
-| ε, σ | 120, 3.4 |
+| ε/k_B, σ | 120 K, 3.4 Å (argon-flavoured) |
 | T* | 1.5 (supercritical — no phase boundary anywhere near) |
 | Box | L = 12σ, V = 1728σ³ |
 | z·σ³ | 0.010 and 0.030 (⟨N⟩ ≈ 18 and 55) |
