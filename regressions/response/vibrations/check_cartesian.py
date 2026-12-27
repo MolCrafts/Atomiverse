@@ -56,7 +56,6 @@ def replay(devices, files):
         check_modes,
         curvature,
         reference,
-        refined_curvature,
         spring_pins,
     )
 
@@ -83,8 +82,7 @@ def replay(devices, files):
                     if "energy_ev" in p
                 }
                 xyz = np.asarray(case["xyz"], dtype=float)
-                h, _ = refined_curvature(case, records, xyz)
-                exact, bound = reference(case, records, xyz)
+                h, exact, bound = reference(case, records, xyz)
             else:
                 h, bound = curvature(case)
                 if "curvature" in case:
@@ -99,6 +97,7 @@ def replay(devices, files):
                     np.testing.assert_equal(
                         (data["id"], data["reverse"]), (case["id"], reverse)
                     )
+                    np.testing.assert_equal(data["device"], "cuda" if i else "cpu")
                     np.testing.assert_equal(data["n_atoms"], len(case["Z"]))
                     np.testing.assert_equal(data["linear"], len(case["Z"]) == 2)
                     np.testing.assert_array_equal(data["thermo"], np.zeros(10))

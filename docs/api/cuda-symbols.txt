@@ -36,6 +36,7 @@
 ::: ATV::cuda::scf::UHF::determinant
 ::: ATV::cuda::semiempirical::GasteigerCharges
 ::: ATV::cuda::single_point
+::: ATV::cuda::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Widom
 ::: ATV::cuda::xc::xc_cam_grid
 ::: ATV::cuda::xc::xc_pbe_spin_grid
