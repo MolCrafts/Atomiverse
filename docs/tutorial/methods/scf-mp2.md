@@ -63,6 +63,29 @@ print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
 print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
 ```
 
+## Spin scaling with a restricted reference
+
+Reuse the water Frame above with a fresh STO-3G reference. Each call runs
+RHF and computes both spin channels once.
+
+```python
+rhf = scf.RHF("STO-3G", tol=1e-12)
+rhf.conv_tol_grad = 1e-8
+scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).run(frame)
+sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).run(frame)
+print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
+print(sos.e_corr_os, sos.e_corr_ss, sos.e_tot)  # Ha
+print(frame.meta["energy"])  # SOS total in eV
+```
+
+The keyword-only coefficients are finite, dimensionless and read-only.
+Both default to 1 for ordinary MP2. Combine them with `frozen=N` to exclude
+the N lowest occupied orbitals. The raw channels remain available even
+when a coefficient is zero. Grimme SCS and Jung SOS use the same formula,
+`e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. The total adds
+`rhf.energy()` to this correlation. The Frame stores the latest total in
+its own units.
+
 ## CUDA closed-shell MP2
 
 Bind a CUDA RHF reference that outlives the correlation object:

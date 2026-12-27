@@ -122,10 +122,14 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
-``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
+``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
+    For RHF, finite coefficients weight the raw channels as
+    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
+    Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both
+    coefficients to be 1 in this Python interface.
     On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
@@ -266,8 +270,10 @@ if hasattr(_cpp, "CudaRHF"):
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
 
-        def __new__(cls, rhf, frozen=0):
+        def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
             if isinstance(rhf, CudaRHF):
+                if os_scale != 1.0 or ss_scale != 1.0:
+                    raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 

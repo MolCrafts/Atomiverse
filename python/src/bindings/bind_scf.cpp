@@ -672,9 +672,12 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
-    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
+    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>, nullptr,
+                       true>(
         m, "MP2",
-        "Closed-shell MP2. Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "
+        "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
+        "e_corr_ss. "
+        "Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "
         "fit.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;

@@ -18,7 +18,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | ROMP2 | ✓ | ○ | UMP2 on ROHF reference |
 | Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable |
 | RI-MP2 | ✓ | ○ | Closed-shell RHF with RI-J or RI-JK, def2-universal-jkfit and optional frozen core. Five energies pinned to PySCF DFRMP2. [evidence](../../regressions/scf/ri-mp2) |
-| SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks |
+| SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks C++ `MP2::os_scale` / `ss_scale` on both backends, including CUDA canonical RHF energy with SCS water pins and spin-channel kernel checks. Python `scf.MP2(rhf, os_scale=1.2, ss_scale=1/3)` on CPU, (1.3, 0) for SOS. PySCF water pins within 1e-8 Ha. CUDA Python accepts unit scales only. [evidence](../../regressions/scf/mp2) |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
 | ROMP2 gradient | ○ | ○ | |
 | MP2 Hessian | ○ | ○ | |
