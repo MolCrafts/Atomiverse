@@ -69,11 +69,9 @@ after strain. This case tests a specified mesh, not convergence with mesh size.
 
 For restricted fixed occupations, the first and accepted Davidson solves
 include an independent seed pool. Intermediate CPU sweeps may start with
-the previous orbitals at the same k point. Trial sweeps use the existing
-adaptive band threshold, starting at 1e-3 Ha and tightening to a tenth
-of the smallest density residual, with the same guard digits as below.
+the previous orbitals at the same k point, with the same residual target.
 The independent pool returns near convergence to catch band crossings.
-Both backends reduce the final working band threshold
+Both backends reduce the working band threshold
 from 0.1·tol to max(1e-13, 1e-4·tol) Ha when this tightens the solve.
 This limits the orbital error that Pulay extrapolation carries into small
 force and shear components. The SCF energy uses
