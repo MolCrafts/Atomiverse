@@ -9,10 +9,11 @@ using basis_data::Dftb3obElement;
 using basis_data::Dftb3obPair;
 void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ,
                    double fill, linalg::RealMatrix& P);
-void build_density_weighted(const linalg::RealMatrix& C,
-                            const linalg::RealVector& eps_orb, int n_ao,
-                            int n_occ, double fill, linalg::RealMatrix& P,
-                            linalg::RealMatrix& W, std::vector<double>& scaled);
+/// Build only the energy-weighted density when SCC already supplied P.
+void weighted_density(const linalg::RealMatrix& C,
+                      const linalg::RealVector& eps_orb, int n_ao, int n_occ,
+                      double fill, linalg::RealMatrix& W,
+                      std::vector<double>& scaled);
 void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S,
                  int n_ao, std::vector<double>& out);
 double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b);
