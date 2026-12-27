@@ -308,6 +308,20 @@ by replaying the force phase through `Context::reeval_forces`, and $\alpha$ is
 a dimensionless multiplier on the quasi-Newton direction $p = -Hg$ (initial
 trial 1.0). `alpha0` is only consulted in `Fixed` mode.
 
+**Starting at a minimum.** When opposing forces cancel to roundoff and
+the predicted energy drop is below floating-point resolution, L-BFGS can
+leave the starting coordinates unchanged for up to two iterations. The
+first measurement has no energy difference yet. The second lets
+`ForceConverged` check the measured energy change, displacement and forces
+against your tolerances. Allow at least two iterations for this check.
+If the criterion asks to continue, a nonzero descent direction goes through
+the usual line search. An exhausted search still stops with
+`converged=False` and `stop_reason="lbfgs_line_search_failed"`.
+
+For a runnable Python example with a bonded pair at its exact minimum, run
+`python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py`
+from the checkout with Atomiverse and molpy installed.
+
 The first argument is the **mode**, not a tolerance:
 
 ```cpp
