@@ -420,6 +420,14 @@ $\omega n\times r_{ij} + n(n\cdot v_{ij})$. Conservation of linear momentum
 fixes the common translation. This costs constant work per water and avoids
 cancellation when a symmetric kick projects to pure translation.
 
+The position correction divides differences of rotated coordinates by
+the timestep. At the roundoff scale of this operation (16 double epsilons
+times the O–H length divided by the timestep), reconstruct coincident
+velocities together before adding the common translation. For an unresolved
+H–H difference the two equal masses share the mean O–H projection.
+The relative bond-direction check uses the stored velocities of all three
+pairs and requires a ratio below 1e-8.
+
 For free rotation about the H–H axis $(1,2,2)/3$, the hydrogens have
 equal velocities. Project their difference directly because the O–H
 projections coincide. With no external torque, the relative oxygen speed

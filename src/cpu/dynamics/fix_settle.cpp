@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -380,6 +381,11 @@ void FixSettle::settle_velocities_(Frame& f) const {
     const auto z = f.span(kAtom_z);
     const auto mass = f.span(kAtom_mass);
     const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
+    // The position stage subtracts two body-frame coordinates of order
+    // d_oh and divides by dt. Allow for rounding in the two rotations
+    // and the difference of the resulting site displacements.
+    const double resolution =
+        16 * std::numeric_limits<double>::epsilon() * d_oh_ / dt_;
     int singular = 0;
     double worst = 0.0; // largest |e·Δv| / |Δv| left after the solve
 #pragma omp parallel for schedule(static) reduction(max : singular, worst)
@@ -433,6 +439,19 @@ void FixSettle::settle_velocities_(Frame& f) const {
             tangent[c] = {omega * t.x + vn * normal.x,
                           omega * t.y + vn * normal.y,
                           omega * t.z + vn * normal.z};
+        }
+        // Reconstruct coincident velocities together. Otherwise adding
+        // translation rounds each component of a vanishing difference
+        // independently, destroying its direction in the stored columns.
+        for (auto& t : tangent)
+            if (dot(t, t) <= resolution * resolution)
+                t = {};
+        if (dot(tangent[2], tangent[2]) == 0.0) {
+            // Equal hydrogen masses give equal weights in the mean.
+            const Vec3 mean{0.5 * (tangent[0].x + tangent[1].x),
+                            0.5 * (tangent[0].y + tangent[1].y),
+                            0.5 * (tangent[0].z + tangent[1].z)};
+            tangent[0] = tangent[1] = mean;
         }
         // Recover one shared translation by conservation of momentum.
         // Add it last so a pure stretch gives three identical velocities.

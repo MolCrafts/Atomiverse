@@ -145,6 +145,23 @@ TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
     EXPECT_NEAR(bond_rv(0, 1), 0.0, 1e-6);
 }
 
+TEST(FixSettle, LaunchFinalIntegrateRejectsRotationLostInStorage) {
+    auto f = tip3p_ideal();
+    // The x translation swallows the x component of the rotation.
+    // The surviving y differences alone stretch the O-H bonds.
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_vx)[i] = 1e16;
+        f.span(kAtom_vy)[i] = f.span(kAtom_x)[i];
+    }
+    cpu::md::FixSettle settle(1.0, kDOH, kDHH);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0}),
+        std::runtime_error);
+}
+
 TEST(FixSettle, LaunchFinalIntegrateConservesMomentumForSymmetricKick) {
     auto f = tip3p_ideal();
     for (int i = 0; i < 3; ++i) {
