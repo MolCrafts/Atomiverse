@@ -65,7 +65,10 @@ python -B "$S/paired_md.py" pme "$R" "$P" "$B/cpu" "$deadline"
 ## Reading the evidence
 
 The start record identifies the host, product, verifier and load. The
-prerequisite record gives the child interval and checks. Each trial records
+runner reads the entire successful child log and verifies all eight dimer
+records or all 32 PME records before timing. It checks their identities
+and finite results in replay order. Only failure diagnostics use a log tail.
+The prerequisite record gives the child interval and checks. Each trial records
 PID, monotonic start and end, wall_s including setup, exit, case, engine,
 version, rep, steps, settings, seconds and potential energy pe. All trials
 use one thread and 46,656 atoms. Each starts in a fresh process.
@@ -75,7 +78,8 @@ use one thread and 46,656 atoms. Each starts in a fresh process.
   Four LAMMPS dimers check Evaluate and MD with exact zeros and 1e-8 relative
   tolerance. One seed-424 fluid supplies the binary arrays and LAMMPS data.
   The zero, mixed and positive cases each time 40 steps after three untimed
-  steps. Seconds covers the public run call. Warm-up time and bond energy
+  steps. Both workers report the settings they use from harmonic_bulk.py.
+  The runner compares them with the archived requirements. Seconds covers the public run call. Warm-up time and bond energy
   are warm and ebond.
 * PME checks the archived regression and the bulk Ewald bounds 12 and 16
   at cutoff 14 (1e-12 relative), then cutoff 12 against 14 (1e-8).

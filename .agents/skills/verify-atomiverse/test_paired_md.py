@@ -1,12 +1,12 @@
 """Verification-only checks. Run directly on testbox with Python -B."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import paired_md as md
 
@@ -15,19 +15,19 @@ class Schedule(unittest.TestCase):
     def setUp(self):
         self.plan = md.schedule("pme")
         self.rows = [
-            dict(
-                case=case,
-                rep=rep,
-                engine=engine,
-                steps=steps,
-                settings=md.settings(case, engine),
-                start=i * 150,
-                end=i * 150 + 130,
-                seconds=100,
-                pe=-1,
-                exit=0,
-                version=20250722 if engine != "cpu" else "cpu",
-            )
+            {
+                "case": case,
+                "rep": rep,
+                "engine": engine,
+                "steps": steps,
+                "settings": md.settings(case, engine),
+                "start": i * 150,
+                "end": i * 150 + 130,
+                "seconds": 100,
+                "pe": -1,
+                "exit": 0,
+                "version": 20250722 if engine != "cpu" else "cpu",
+            }
             for i, (case, rep, engine, steps) in enumerate(self.plan)
         ]
 
@@ -76,6 +76,21 @@ class Schedule(unittest.TestCase):
                     [*self.rows[:4], dict(target, **{field: value}), *self.rows[5:]],
                 )
 
+    def test_missing_prerequisites(self):
+        for stage in ("generate", "qualify"):
+            with self.assertRaisesRegex(ValueError, "prerequisites"):
+                md.check_prerequisites(stage, [])
+
+    def test_harmonic_settings(self):
+        for case in ("zero", "mixed", "positive"):
+            actual = md.harmonic_bulk.settings(case)
+            self.assertEqual(actual, md.settings(case, "cpu"))
+            row = dict(
+                self.rows[0], case=case, settings=dict(actual, dt=0.1), warm=1, ebond=1
+            )
+            with self.assertRaisesRegex(ValueError, "settings"):
+                md.validate([(case, 0, "cpu", 5)], [row])
+
     def test_diagnostic_overlap(self):
         self.rows[3]["start"] = self.rows[2]["end"] - 1
         with self.assertRaisesRegex(ValueError, "overlap"):
@@ -117,10 +132,24 @@ class Isolation(unittest.TestCase):
                     tmp,
                     time.monotonic() + 30,
                 )
-                self.assertEqual(result, [dict(name=name)])
+                self.assertEqual(result, [{"name": name}])
                 self.assertGreaterEqual(interval["start"], last)
                 self.assertGreaterEqual(interval["wall_s"], 0.02)
                 last = interval["end"]
+
+    def test_verbose_success_keeps_every_record(self):
+        code = (
+            "import json\n"
+            "for k in range(8): print(json.dumps(dict(check=k))); print('log'*3200)"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            _, records = md.child(
+                [sys.executable, "-B", "-c", code],
+                os.environ,
+                tmp,
+                time.monotonic() + 60,
+            )
+        self.assertEqual(records, [{"check": k} for k in range(8)])
 
     def test_timeout_and_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

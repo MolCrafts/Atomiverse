@@ -4,7 +4,6 @@ import argparse
 import json
 import math
 import os
-from pathlib import Path
 import re
 import runpy
 import shutil
@@ -14,6 +13,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
+
+import harmonic_bulk
 
 HERE = Path(__file__).resolve().parent
 PRODUCT = "afbab02fff90b2231695d11f085b45186a1f9edc"
@@ -35,14 +37,14 @@ def schedule(workload):
         return [("pme", rep, engine, 5) for rep in range(6) for engine in MESH]
     return [
         (case, rep, engine, 40)
-        for case in REST
+        for case in harmonic_bulk.REST
         for rep in range(1, 6)
         for engine in ("cpu", "oracle")
     ]
 
 
 def settings(case, engine):
-    common = dict(n=46656, threads=1, units="lj", integrator="nve")
+    common = {"n": 46656, "threads": 1, "units": "lj", "integrator": "nve"}
     if case == "pme":
         return dict(
             common,
@@ -130,14 +132,65 @@ def child(argv, env, cwd, deadline):
             proc.wait()
             raise
         end = time.monotonic()
-        out.seek(max(0, out.tell() - 65536))
-        output = out.read().decode(errors="replace")
-    if status:
-        raise ValueError(f"exit {status}: {output[-2000:]}")
-    records = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
-    return dict(
-        pid=proc.pid, start=start, end=end, wall_s=end - start, exit=status
-    ), records
+        if status:
+            out.seek(max(0, out.tell() - 65536))
+            tail = out.read().decode(errors="replace")[-2000:]
+            raise ValueError(f"exit {status}: {tail}")
+        out.seek(0)
+        records = [json.loads(line) for line in out if line.startswith(b"{")]
+    return {
+        "pid": proc.pid,
+        "start": start,
+        "end": end,
+        "wall_s": end - start,
+        "exit": status,
+    }, records
+
+
+def check_prerequisites(stage, records):
+    if stage == "generate":
+        expected = [
+            {"api": api, "end": end, "r0": r0, "lammps": 20250722}
+            for r0 in (0, 1.2)
+            for end in ("4 4 4", "4.75 4.5 4.25")
+            for api in ("Evaluate", "MD")
+        ]
+    else:
+        expected = []
+        for case in ("ortho", "tilted", "dimer"):
+            expected.extend({"case": case, "kmax": k} for k in (12, 16))
+            expected.extend(
+                {"case": case, "driver": api, "spacing": spacing, "order": order}
+                for api in ("Evaluate", "MD")
+                for spacing, order in ((0.75, 6), (0.25, 10), (0.18, 12))
+            )
+        meshes = [("ewald", 12), ("ewald-cutoff", 16)]
+        meshes.extend(
+            (method, size)
+            for method, mesh in MESH.items()
+            for size in (mesh, mesh * 5 // 4)
+        )
+        expected.extend(
+            {"method": method, "mesh": size, "n": 46656, "lammps": 20250722}
+            for method, size in meshes
+        )
+    if len(records) != len(expected):
+        raise ValueError(
+            f"{stage} prerequisites: expected {len(expected)}, got {len(records)}"
+        )
+    for record, identity in zip(records, expected, strict=True):
+        if not identity.items() <= record.items():
+            raise ValueError(f"{stage} prerequisites: expected {identity}")
+        if stage == "generate":
+            values = record["got"]
+            if len(values) != 14:
+                raise ValueError("incomplete dimer prerequisites")
+        elif "kmax" in identity:
+            values = [record["change"]]
+        else:
+            values = [record[k] for k in ("energy", "force", "virial")]
+        if not all(map(math.isfinite, values)):
+            raise ValueError("nonfinite prerequisites")
 
 
 def origin(module, root):
@@ -150,8 +203,8 @@ def worker(product, case, engine, steps):
         raise ValueError("thread settings")
     if engine != "oracle":
         import atomiverse
-        from atomiverse._binding import _cpp
         import molpy
+        from atomiverse._binding import _cpp
 
         src, deps, *_ = os.environ["PYTHONPATH"].split(os.pathsep)
         origin(atomiverse, src)
@@ -160,8 +213,7 @@ def worker(product, case, engine, steps):
     if case != "pme":
         if engine == "generate":
             dimers(product)
-        sys.argv = ["harmonic_bulk.py", engine, case, str(steps)]
-        runpy.run_path(str(HERE / "harmonic_bulk.py"))
+        harmonic_bulk.run(engine, case, steps)
         return
     sys.path.insert(0, str(product / "benchmarks/compare/pme-proof"))
     import run as p
@@ -325,9 +377,11 @@ def replay(args, work):
     lmp = deps.parent / "oracles/lammps"
     plan = schedule(args.workload)
     rows = []
-    case = plan[0][0]
-    prep = "qualify" if case == "pme" else "generate"
-    for index, (case, rep, engine, steps) in enumerate([(case, -1, prep, 0), *plan]):
+    first_case = plan[0][0]
+    prep = "qualify" if first_case == "pme" else "generate"
+    for index, (case, rep, engine, steps) in enumerate(
+        [(first_case, -1, prep, 0), *plan]
+    ):
         budget(rows, plan[len(rows) :], deadline - time.monotonic())
         env = dict(
             os.environ, **THREADS, PYTHONPATH=f"{src}:{deps}/python", TMPDIR=str(work)
@@ -348,15 +402,16 @@ def replay(args, work):
             deadline,
         )
         if index == 0:
+            check_prerequisites(prep, records)
             emit(stage=prep, checks=records, **interval)
             continue
         (result,) = records
-        config = settings(case, engine)
-        if result["n"] != config["n"] or (
-            case != "pme"
-            and (result["bonds"] != config["bonds"] or result["r0"] != config["r0"])
-        ):
-            raise ValueError("input mismatch")
+        if case == "pme":
+            config = settings(case, engine)
+            if result["n"] != config["n"]:
+                raise ValueError("input mismatch")
+        else:
+            config = result["settings"]
         row = dict(
             interval,
             rep=rep,
@@ -433,7 +488,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.build.parent) as tmp:
             replay(args, Path(tmp))
         emit(stage="done", load=os.getloadavg())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI records every rejection before exiting
         emit(
             stage="rejected",
             reason=f"{type(exc).__name__}: {exc}",
