@@ -172,3 +172,20 @@ Compare the minimum of each time column within a case. The thresholds
 measure different residuals, so these are timings at matched observable
 accuracy, not identical stopping tests. See the
 [deck settings and convergence protocol](../../regressions/pw/pbe-family/REFERENCE.md#public-python-pw).
+
+## Isolated GPW water
+
+With the GPW Python extension and molpy installed, set `ATV_BENCH_CP2K` to
+CP2K 2026.2 and `CP2K_DATA_DIR` to its data directory. From the repository root run
+
+```sh
+python -m benchmarks run --method gpw --tier acceptance --system gpw-mt-product-boundary --out mt-water --no-snapshot --threads 8
+```
+
+This selection compares public CPU `GpwDft.forces` and its converged energy
+with live CP2K for centered, lower-face, upper-face, corner and padded water
+and a 12-atom tetramer. The isolated Martyna–Tuckerman decks request energy
+and forces only. The [water gates](../../regressions/gpw/rks/REFERENCE.md#isolated-gaussian-product-boundaries)
+allow 1e-3 Ha in energy and 1e-3 Ha/Bohr per force component. The net force
+must lie within 5e-4 Ha/Bohr of the archived CP2K vector. Its norm must also
+stay below that limit for centered water, padded water and the tetramer.

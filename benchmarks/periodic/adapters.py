@@ -765,3 +765,51 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
         }
 
     return run
+
+
+def mt_water_adapter(row: Row, system: System, participant: Participant, threads: int):
+    """Run a fresh isolated mixed-species GPW calculation through the public binding."""
+    import molpy
+    import numpy as np
+    from atomiverse import _atomiverse, gpw
+
+    model = row.model
+    binary = Path(_atomiverse.__file__)
+    identity = file_hash(binary)
+
+    def run():
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.ortho(np.diag(model["cell_vectors_angstrom"]).tolist())
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.array(system.atomic_numbers, dtype=np.uint32))
+        atoms.insert("mass", np.array(model["atomic_masses_amu"]))
+        for axis, values in zip("xyz", zip(*system.positions_angstrom), strict=True):
+            atoms.insert(axis, np.array(values))
+        frame["atoms"] = atoms
+        method = gpw.GpwDft(
+            [gpw.Kind(z, model["basis"], pp) for z, pp in model["potentials"]],
+            model["cutoff_ry"], model["xc"], nonperiodic=model["nonperiodic"],
+            ngrids=model["ngrids"], rel_cutoff=model["rel_cutoff"],
+            eps_default=model["eps_default"], tol=model["tol"], residual_tol=model["tol"],
+            max_iter=model["max_iter"], mix=model["mix"],
+        )
+        method.build(frame)
+        forces = method.forces(frame) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
+        result = method.last_result
+        if not result.converged:
+            raise NotConverged("Isolated water GPW SCF did not converge")
+        net = forces.sum(axis=0)
+        error = math.dist(net, model["reference_net"])
+        if error > 5e-4 or (model["bound_net"] and math.hypot(*net) > 5e-4):
+            raise ScientificFailure(f"Isolated water net force {net} differs from CP2K by {error} Ha/Bohr")
+        return {
+            "observables": {"energy_hartree": result.e_total, "forces_hartree_per_bohr": forces.tolist()},
+            "metadata": {
+                "binary_path": str(binary), "binary_sha256": identity,
+                "engine": participant.engine, "requested_threads": threads,
+                "iterations": result.iters, "net_force_error": error,
+            },
+        }
+
+    return run
