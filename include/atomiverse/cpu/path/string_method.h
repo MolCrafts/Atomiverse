@@ -16,7 +16,7 @@ class StringMethod {
   public:
     /// @brief Interior + endpoints count (≥ 3).
     int n_images = 12;
-    /// @brief Steepest-descent step [length/force].
+    /// @brief Maximum steepest-descent step [length/force].
     double step = 0.01;
     /// @brief Outer iterations.
     int max_iter = 200;
@@ -25,7 +25,7 @@ class StringMethod {
 
     /// @brief Configure a fixed number of images.
     /// @param n_images Image count (≥ 3).
-    /// @param step Steepest-descent step [length/force].
+    /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = 0.01,

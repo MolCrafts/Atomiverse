@@ -86,3 +86,21 @@ TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages) {
     EXPECT_EQ(sm.run(at(0, 0), at(1, 0)), 1);
     EXPECT_TRUE(sm.converged());
 }
+
+TEST(StringMethod, RunBoundsSteepUpdatesSymmetrically) {
+    cpu::path::StringMethod sm(4, 1., 1, 0.);
+    sm.set_force_fn([](cpu::Frame& f) {
+        f.meta.get(kEnergy) = -10 * f.span(kAtom_y)[0];
+        f.span(kAtom_fx)[0] = f.span(kAtom_fz)[0] = 0;
+        f.span(kAtom_fy)[0] = 10;
+    });
+    sm.run(at(0, 0), at(3, 0));
+    // Segments after limiting have lengths sqrt(1.25), 1, sqrt(1.25).
+    const double outer = std::sqrt(1.25);
+    const double y = 0.5 * (2 * outer + 1) / (3 * outer);
+    for (int i : {1, 2}) {
+        cpu::Frame image;
+        sm.image(i, image);
+        EXPECT_NEAR(image.span(kAtom_y)[0], y, 1e-7);
+    }
+}

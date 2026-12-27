@@ -180,7 +180,7 @@ void StringMethod::evolve_once_() {
             for (double& v : tau)
                 v /= tnorm;
         }
-        // F_perp = F − (F·τ) τ ; step x += step * F_perp
+        // Project against the same evaluated band for every image.
         auto& im = images_[static_cast<size_t>(i)];
         double fdot = 0;
         for (int a = 0; a < n; ++a) {
@@ -198,12 +198,28 @@ void StringMethod::evolve_once_() {
             const double fpz = im.span(kAtom_fz)[a]
                                - fdot * tau[static_cast<size_t>(3 * a + 2)];
             fperp2 += fpx * fpx + fpy * fpy + fpz * fpz;
-            im.span(kAtom_x)[a] += step * fpx;
-            im.span(kAtom_y)[a] += step * fpy;
-            im.span(kAtom_z)[a] += step * fpz;
+            tau[3 * a] = fpx;
+            tau[3 * a + 1] = fpy;
+            tau[3 * a + 2] = fpz;
         }
-        max_fperp = std::max(max_fperp, std::sqrt(fperp2));
+        const double norm = std::sqrt(fperp2);
+        if (!std::isfinite(norm) || !std::isfinite(tnorm))
+            throw std::runtime_error(
+                "StringMethod: nonfinite projected update");
+        max_fperp = std::max(max_fperp, norm);
+        // Bound a steep step to half the local spacing (a quarter chord).
+        const double scale =
+            norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
+        for (int a = 0; a < n; ++a) {
+            scratch_[i].span(kAtom_x)[a] =
+                im.span(kAtom_x)[a] + scale * tau[3 * a];
+            scratch_[i].span(kAtom_y)[a] =
+                im.span(kAtom_y)[a] + scale * tau[3 * a + 1];
+            scratch_[i].span(kAtom_z)[a] =
+                im.span(kAtom_z)[a] + scale * tau[3 * a + 2];
+        }
     }
+    images_.swap(scratch_);
     reparameterize_();
     converged_ = (max_fperp < f_tol);
 }
