@@ -46,6 +46,14 @@ def test_run_keeps_temporary_face_across_exact_contact():
         assert [frame["atoms"][k][0] for k in ("x", "vx", "y", "vy")] == [x, vx, y, 0.5]
 
 
+def test_run_rejects_open_axis_without_wall(argon_frame):
+    argon_frame.box = molpy.Box.cube(8, pbc=[True, True, False])
+    driver = MD(units="lj")
+    driver.set_evaluator(FixEfield(0, 0, 0))
+    with pytest.raises(RuntimeError, match="requires periodicity"):
+        driver.run(argon_frame, 0)
+
+
 def test_run_slab_preserves_open_axis_and_lateral_images():
     from atomiverse import NeighborList, PairLJCut
 
