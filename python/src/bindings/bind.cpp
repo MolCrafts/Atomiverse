@@ -12,6 +12,9 @@
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -38,7 +41,6 @@
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
 #include "endpoint_energies.h"
-#include "frame_guards.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -47,6 +49,7 @@
 #endif
 #endif
 #include "atv_source_stamp.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/nanobind.h>
@@ -230,12 +233,12 @@ NB_MODULE(_atomiverse, m) {
 #endif
     struct EvaluateHandle {
         bool qm_mask = false;
+        bool requires_charge = false;
 #ifdef ATV_HAS_POTENTIALS
         using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
-        bool requires_charge = false;
 #endif
 #ifdef ATV_HAS_MD
         bool charging_work = false;
@@ -341,6 +344,12 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Component& method) {
                 self.driver.set_evaluator_ref(method);
+#ifdef ATV_HAS_HF
+                if (dynamic_cast<ATV::cpu::QmmmElectrostatic*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge = true;
+                }
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
                 if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method)) {
@@ -373,11 +382,11 @@ NB_MODULE(_atomiverse, m) {
                     require_charging_work_inputs(*frame,
                                                  self.driver.units().name());
 #endif
+#endif
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
-#endif
                 // The capsule has already been checked. Keep molpy's NumPy
                 // views alive until their data has crossed into the Frame.
                 using View = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
@@ -385,6 +394,10 @@ NB_MODULE(_atomiverse, m) {
                 std::vector<View> owners;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask) {
+                    for (const char* field : {"type_id", "atomic_number"})
+                        if (!has_molpy_column(*frame, "atoms", field))
+                            throw std::runtime_error(
+                                std::string("QM/MM requires atoms.") + field);
                     nb::object atoms = obj["atoms"];
                     for (const char* key :
                          {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",

@@ -837,6 +837,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_canonicalization.cpp
         src/cpu/scf/internal/x2c.cpp
         # Multiscale electrostatic QM/MM (esmm-qmmm-03) — HF engine required.
+        src/cpu/multiscale/nuclear_site_engine.cpp
         src/cpu/multiscale/qmmm_electrostatic.cpp
         src/cpu/scf/stages/fock_stage.cpp
         src/cpu/scf/stages/mix_stage.cpp

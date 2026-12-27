@@ -1786,6 +1786,58 @@ void bind_scf(nb::module_& m) {
     bind_single_point(rks);
     bind_ks_grid(rks);
 
+    using ATV::cpu::NuclearSiteEngine;
+    using ATV::cpu::QmmmElectrostatic;
+    nb::class_<NuclearSiteEngine>(
+        m, "NuclearSiteEngine",
+        "Bare nuclear Z times MM charge over distance, including reciprocal "
+        "forces. No electrons, QM internal energy or MM self energy.")
+        .def(nb::init<>());
+    nb::class_<QmmmElectrostatic, ATV::cpu::Component>(
+        m, "QmmmElectrostatic",
+        "Embedded QM energy and optional shifted cross LJ for Evaluate. "
+        "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
+        "use run lengths. A site within embed_cutoff of any real QM atom "
+        "interacts with the whole region. Use a dedicated engine.")
+        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(),
+             nb::arg("cross_lj"), nb::arg("lj_cutoff"), nb::arg("embed_cutoff"))
+        .def(
+            "set_engine",
+            [](QmmmElectrostatic& self, MethodHandle<RHF>& engine) {
+                self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Retain an RHF engine for relaxed embedding.")
+        .def(
+            "set_engine",
+            [](QmmmElectrostatic& self, MethodHandle<RKS>& engine) {
+                self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Retain an RKS engine for relaxed embedding.")
+        .def(
+            "set_engine",
+            [](QmmmElectrostatic& self, NuclearSiteEngine& engine) {
+                self.set_engine_ref(engine);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Retain a nuclear-only cross interaction engine.")
+        .def_prop_rw(
+            "link_scale",
+            [](QmmmElectrostatic& self) { return self.link_scale(); },
+            [](QmmmElectrostatic& self, double g) { self.link_scale() = g; },
+            "Fraction of the cut bond from QM to MM, strictly between zero and "
+            "one.")
+        .def("last_qm_energy", &QmmmElectrostatic::last_qm_energy,
+             "Engine energy in run units.")
+        .def("last_vdw_energy", &QmmmElectrostatic::last_vdw_energy,
+             "Cross LJ energy in run units.")
+        .def("last_n_links", &QmmmElectrostatic::last_n_links,
+             "Number of link hydrogens.")
+        .def("last_force_residual", &QmmmElectrostatic::last_force_residual,
+             "Frame force sum after embedding scatter, before cross LJ, in run "
+             "units.");
+
     using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
     nb::class_<RestrictedTDA>(
         m, "RKSTDA",
