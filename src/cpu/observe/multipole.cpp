@@ -3,13 +3,12 @@
 
 #include "atomiverse/cpu/observe/multipole.h"
 
-#include <numeric>
+#include <algorithm>
 #include <stdexcept>
 
-#include <xtensor-blas/xlinalg.hpp>
-
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/internal/one_electron.h"
+#include "atomiverse/cpu/scf/internal/scf_moments.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV {
@@ -17,12 +16,19 @@ namespace cpu {
 
 MultipoleObserver::MultipoleObserver(scf::MeanFieldOutputs handle)
     : handle_(std::move(handle)) {
-    prepare_units_(units::PhysicalUnits::from_style("electronic"));
+    prepare_(units::PhysicalUnits::from_style("electronic"));
 }
 void MultipoleObserver::build(const BuildContext& ctx) {
-    prepare_units_(ctx.runtime.units.physical());
+    prepare_(ctx.runtime.units.physical());
 }
-void MultipoleObserver::prepare_units_(const units::PhysicalUnits& run) {
+void MultipoleObserver::prepare_(const units::PhysicalUnits& run) {
+    // Keep the nodes private until a converged result exists.
+    if (!pending_.contains(kDipole.key))
+        pending_.insert(kDipole, {});
+    if (!pending_.contains(kQuadrupole.key))
+        pending_.insert(kQuadrupole, {});
+    if (!pending_.contains(kMultipoleOrigin.key))
+        pending_.insert(kMultipoleOrigin, {});
     const units::Unit bohr{units::length_dimension,
                            1.e-10 * units::kBohrInAngstrom, 0};
     const units::Unit electron{units::charge_dimension,
@@ -72,30 +78,89 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     for (int c = 0; c < 3; ++c)
         origin_ang_[c] = origin[c] * units::kBohrInAngstrom;
 
-    // Tr(P Cᵀ M C) = Tr((C P Cᵀ) M). Transform the density once
-    // for all nine Cartesian moment matrices.
-    const scf::MultipoleIntegrals ints{shells.data(),
-                                       static_cast<int>(shells.size()), origin};
-    auto density = det.density_total();
-    if (handle_.c2s && handle_.c2s->size()) {
-        const auto& C = *handle_.c2s;
-        const linalg::RealMatrix cp = xt::linalg::dot(C, density);
-        density = xt::linalg::dot(cp, xt::transpose(C));
-    }
-    if (density.shape() != ints.dipole(0).shape())
+    using Spin = scf::SlaterDeterminant::Spin;
+    const auto n =
+        det.coefficients(Spin::alpha).shape()[0] / (det.generalized() ? 2 : 1);
+    const auto* transform = handle_.c2s.get();
+    const bool spherical = transform && transform->size();
+    if (spherical ? transform->shape()[0] != shells.size()
+                        || transform->shape()[1] != n
+                  : shells.size() != n)
         throw std::invalid_argument(
             "MultipoleObserver: density and Cartesian AO dimensions differ");
 
-    // Symmetric operators permit a contiguous dot in either storage order.
-    const auto contract = [&](const auto& op) {
-        return std::inner_product(
-            density.data(), density.data() + density.size(), op.data(), 0.0);
+    // The basis is only available after the evaluator runs. Fixed shell
+    // tiles bound scratch independently of the number of AOs and orbitals.
+    double m1[3] = {}, m2[6] = {};
+    const int nc = static_cast<int>(shells.size());
+    const auto centered = [&](int start) {
+        auto block = scf::internal::shell_block(shells[start], start);
+        if (block.l < 0 || block.l > scf::kMaxLOrbital
+            || start + block.n_cart > nc)
+            throw std::invalid_argument(
+                "MultipoleObserver: incomplete orbital shell");
+        for (int d = 0; d < 3; ++d)
+            block.center[d] -= origin[d];
+        return block;
     };
-    double m1[3], m2[6];
-    for (int a = 0; a < 3; ++a)
-        m1[a] = contract(ints.dipole(a));
-    for (int k = 0; k < 6; ++k)
-        m2[k] = contract(ints.second(k));
+    // Each transform row has support only on its own spherical shell.
+    const auto accumulate = [&](const auto& A, int sa, const auto& B, int sb,
+                                Spin spin) {
+        const auto channel = det.generalized() ? Spin::alpha : spin;
+        const auto& coeff = det.coefficients(channel);
+        const auto& occ = det.occupations(channel);
+        const auto offset = det.generalized() && spin == Spin::beta ? n : 0;
+        for (std::size_t k = 0; k < occ.size(); ++k) {
+            if (occ(k) == 0.)
+                continue;
+            const auto project = [&](const auto& block, int start,
+                                     double* out) {
+                for (int i = 0; i < block.n_cart; ++i) {
+                    const int row = block.ao_start + i;
+                    if (!spherical) {
+                        out[i] = coeff(offset + row, k);
+                        continue;
+                    }
+                    out[i] = 0.;
+                    for (int j = start; j < start + 2 * block.l + 1; ++j)
+                        out[i] += (*transform)(row, j) * coeff(offset + j, k);
+                }
+            };
+            double left[width], right[width];
+            project(A, sa, left);
+            project(B, sb, right);
+            const double weight = (det.restricted() ? 2. : 1.) * occ(k);
+            for (int i = 0; i < A.n_cart; ++i)
+                for (int j = 0; j < B.n_cart; ++j)
+                    density_[i * B.n_cart + j] += weight * left[i] * right[j];
+        }
+    };
+    for (int a = 0, sa = 0; a < nc;) {
+        const auto A = centered(a);
+        if (spherical && sa + 2 * A.l + 1 > static_cast<int>(n))
+            throw std::invalid_argument(
+                "MultipoleObserver: incomplete spherical shell");
+        for (int b = 0, sb = 0; b <= a;) {
+            const auto B = centered(b);
+            const int count = A.n_cart * B.n_cart;
+            std::fill_n(density_.begin(), count, 0.);
+            accumulate(A, sa, B, sb, Spin::alpha);
+            if (!det.restricted())
+                accumulate(A, sa, B, sb, Spin::beta);
+            scf::internal::moment_block(A, B, moments_.data());
+            for (int ij = 0; ij < count; ++ij) {
+                const double weight = (a == b ? 1. : 2.) * density_[ij];
+                for (int k = 0; k < 3; ++k)
+                    m1[k] += weight * moments_[(1 + k) * count + ij];
+                for (int k = 0; k < 6; ++k)
+                    m2[k] += weight * moments_[(4 + k) * count + ij];
+            }
+            b += B.n_cart;
+            sb += 2 * B.l + 1;
+        }
+        a += A.n_cart;
+        sa += 2 * A.l + 1;
+    }
 
     // Nuclear moments about the same origin.
     double n1[3] = {}, n2[6] = {};
@@ -133,15 +198,10 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     }
     for (int a = 0; a < 6; ++a)
         quadrupole[a] = quadrupole_to_run_(quad_au_[a]);
-    auto put = [&]<class T>(MetaKey<T> key, const T& value) {
-        if (frame.meta.contains(key.key))
-            frame.meta.set(key, value);
-        else
-            frame.meta.insert(key, value);
-    };
-    put(kDipole, dipole);
-    put(kQuadrupole, quadrupole);
-    put(kMultipoleOrigin, frame_origin);
+    frame.meta.merge_missing(pending_);
+    frame.meta.set(kDipole, dipole);
+    frame.meta.set(kQuadrupole, quadrupole);
+    frame.meta.set(kMultipoleOrigin, frame_origin);
 }
 
 std::array<double, 3> MultipoleObserver::dipole_debye() const {

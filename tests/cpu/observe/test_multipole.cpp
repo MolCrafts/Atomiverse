@@ -160,3 +160,24 @@ TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits) {
     for (int i = 0; i < 6; ++i)
         EXPECT_NEAR(quad[i], theta[i] * b * b, 1e-12);
 }
+
+TEST(MultipoleObserver, LaunchReusesStorageAcrossTransformedDensities) {
+    const double center[3] = {1., 0., 0.};
+    OneAtomSystem sys{center};
+    auto transform =
+        std::make_shared<xt::xtensor<double, 2>>(xt::ones<double>({1, 1}));
+    auto outputs = sys.handle();
+    outputs.c2s = transform;
+    MultipoleObserver obs{outputs};
+    auto frame = one_atom_frame(0., 0., 0., 2);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, frame, 0, 0};
+    obs.launch(lc);
+    auto dipole = frame.meta.ref(kDipole);
+    EXPECT_NEAR(obs.dipole_au()[0], -2., 1e-12);
+    (*transform)(0, 0) = 0.5;
+    obs.launch(lc);
+    EXPECT_FALSE(dipole.stale());
+    EXPECT_NEAR(obs.dipole_au()[0], -0.5, 1e-12);
+    EXPECT_NEAR(dipole.get()[0], -0.5 * units::kBohrInAngstrom, 1e-12);
+}

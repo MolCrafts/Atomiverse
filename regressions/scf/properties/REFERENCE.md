@@ -412,10 +412,14 @@ the dipole and second moment matrix M. Compare (3M − I tr M)/2 in the order
 xx, xy, xz, yy, yz, zz. The absolute tolerance for every dipole and quadrupole
 component, including zeros, is 1e-6 in atomic units.
 
-The observer contracts all nine symmetric operators with one density.
-For a spherical basis, cyclic invariance of the trace gives
-Tr(P Cᵀ A C) = Tr((C P Cᵀ) A). Transforming P once costs two matrix products.
-Each remaining contraction costs O(n²) for n Cartesian basis functions.
+The observer shifts shell centres to the nuclear charge centre before calling
+`scf::internal::moment_block`. For each shell pair A,B it forms only the tile
+P_AB = Σᵢ fᵢ (C_A u_Ai)(C_B u_Bi)ᵀ. Here u is the MO coefficient vector,
+f includes spin occupancy and C is the shell's spherical-to-Cartesian map
+(identity for Cartesian bases). This is the AB block of C P Cᵀ by linearity.
+The same tile contracts all nine operators. Symmetry doubles off-diagonal
+shell pairs. For bounded shell size and contraction length this costs
+O(n² n_occ) work for n Cartesian AOs and constant scratch space.
 
 Run `python regressions/scf/properties/rhf_multipoles.py` from the repository
 root with the HF extension installed. The replay converts metal units to
