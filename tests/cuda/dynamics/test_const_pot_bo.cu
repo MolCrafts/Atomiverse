@@ -2,6 +2,7 @@
 #include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
 #include "cpu/dynamics/electrode_registration_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
+#include <limits>
 
 namespace {
 using namespace ATV;
@@ -115,6 +116,14 @@ TEST(ConstPotBO, LaunchProjectsGlobalChargeAcrossIonTiles) {
     for (double q : bo.charges())
         EXPECT_NEAR(q, target / 2, 1e-12);
 }
+TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTarget) {
+    ConstPotBO bo(2);
+    EXPECT_THROW(
+        bo.add_electrode_charge(1, std::numeric_limits<double>::quiet_NaN()),
+        std::invalid_argument);
+    EXPECT_THROW(bo.electrode_potential(0), std::out_of_range);
+}
+
 TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(32);

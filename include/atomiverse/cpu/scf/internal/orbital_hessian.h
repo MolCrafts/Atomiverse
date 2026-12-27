@@ -60,6 +60,8 @@ struct DirectRpaResult {
     RealMatrix Y;
 };
 
+class ExactJK;
+
 /// @brief The closed-shell MO orbital Hessian A/B kernel: constructor does
 ///        the occ-virt MO-ERI transform once; members provide matrix-free
 ///        σ± products and explicit dense (A ± B) builds per channel.
@@ -72,12 +74,14 @@ class OrbitalHessian {
     /// @param eri_ao Dense AO two-electron tensor (μν|λσ) [Hartree] in the
     ///               determinant's working AO dimension (spherical count for
     ///               spherical-convention bases — same dimension as C rows).
+    /// @param cache Optional bare working-basis cache in place of eri_ao.
     /// @throws std::invalid_argument on an unrestricted determinant,
     ///         fractional occupations, an AO-dimension mismatch between C
     ///         and `eri_ao`, or n_virt = 0 (no orbital rotations exist —
     ///         e.g. He/STO-3G; no fallback).
     OrbitalHessian(const SlaterDeterminant& det,
-                   const xt::xtensor<double, 4>& eri_ao);
+                   const xt::xtensor<double, 4>& eri_ao,
+                   const ExactJK* cache = nullptr);
 
     /// @brief Number of occupied spatial orbitals (f_i = 1 columns).
     /// @return n_occ (dimensionless count).
@@ -88,6 +92,14 @@ class OrbitalHessian {
     /// @brief Dimension of the occ-virt rotation space.
     /// @return n_occ · n_virt (dimensionless count).
     int n_ov() const { return no_ * nv_; }
+
+    /// @brief Matrix-free TDA product without the XC kernel.
+    /// @param v Dimensionless trial amplitudes indexed by a·n_occ + i.
+    /// @param ch Excitation channel (singlet or triplet).
+    /// @param alpha_hf Exact-exchange fraction in [0, 1].
+    /// @return A·v [Hartree].
+    /// @throws std::invalid_argument when v.size() != n_ov().
+    RealVector sigma_A(const RealVector& v, Channel ch, double alpha_hf) const;
 
     /// @brief Matrix-free product σ = (A + B)_ch · v.
     /// @param v  Trial vector, length n_ov(), composite index a·n_occ + i

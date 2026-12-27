@@ -14,7 +14,13 @@ Harmonic = _cpp.BondHarmonic
 #: keeps polymer chains from crossing through each other.
 Fene = _cpp.BondFene
 
-__all__ = ["Harmonic", "Fene"]
+#: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
+FeneExpand = _cpp.BondFeneExpand
+
+#: Unshifted Morse bonds, one (D0, alpha, r0) row per bond type.
+Morse = _cpp.BondMorse
+
+__all__ = ["Harmonic", "Fene", "FeneExpand", "Morse"]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2

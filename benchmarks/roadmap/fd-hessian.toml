@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Cartesian finite-difference Hessian"
+scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."

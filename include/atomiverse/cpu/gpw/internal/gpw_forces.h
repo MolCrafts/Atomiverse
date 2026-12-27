@@ -64,7 +64,8 @@ std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms,
 /// Rounding at a half-cell boundary can switch the nearest projector image.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local);
+                  const int m[3], double reach, bool with_local,
+                  bool with_nonlocal = true);
 
 /// @brief Pulay density for Γ forces and stress from the final raw KS solve.
 /// @param C Canonical AO coefficients, one orbital per column.

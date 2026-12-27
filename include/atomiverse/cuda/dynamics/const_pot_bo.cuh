@@ -33,7 +33,7 @@ class ConstPotBO : public Component {
     ConstPotBO add_electrode(int type, double psi, double width) &&;
     /// @brief Prescribe a group total instead of a potential.
     /// @param type Frame type ID.
-    /// @param q Group charge [e].
+    /// @param q Finite group charge [e].
     /// @return This solver.
     ConstPotBO& add_electrode_charge(int type, double q) &;
     ConstPotBO add_electrode_charge(int type, double q) &&;

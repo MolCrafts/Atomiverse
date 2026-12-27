@@ -1,0 +1,6 @@
+Silicon Gamma phonons
+&INPUTPH
+ prefix='si', outdir='./', fildyn='si.dyn', epsil=.false.,
+ tr2_ph=1.0d-14, niter_ph=80, amass(1)=28.085
+/
+0 0 0

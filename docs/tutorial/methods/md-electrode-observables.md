@@ -49,6 +49,8 @@ Keep the electrode geometry fixed. Configure all groups and neutrality
 before running. By default the electrode charges sum to zero. With
 `bo.global_electroneutrality = True` the sum also includes electrolyte
 charges. Set `bo.electroneutrality = False` to disable projection.
+A [prescribed group charge](md-constant-charge.md) also disables projection
+for all groups.
 The driver retains the live components locally. They cannot be serialized
 into an MPI task.
 
@@ -505,7 +507,7 @@ arithmetic).
 
 Planar slab electrostatic potential profile \(\Psi(z)\) for classical electrode
 / electric-double-layer (EDL) slabs. `cpu::PotentialProfile` is a
-frame-immutable Observer that bins `kAtom_charge` along \(z\) into a planar
+charge observer that bins `kAtom_charge` along \(z\) into a planar
 density \(\rho(z)\) and integrates the planar Poisson equation in MD metal units
 to \(E_z(z)\) [V/Å] and \(\Psi(z)\) [V]. Gauge: \(\Psi(z_{\min})=0\),
 \(E_z(z_{\min})=0\) at the left edge of the bin window. The gate pins the
@@ -531,7 +533,7 @@ with
 k_{\mathrm{e}} = 14.399645\,\mathrm{eV\cdot Å\cdot e^{-2}}
 \]
 
-(`units::coulomb`, LAMMPS metal `qqr2e`), \(\rho\) [e/Å³], \(E_z\) [V/Å],
+(rounded for the archived metal example), \(\rho\) [e/Å³], \(E_z\) [V/Å],
 \(\Psi\) [V]. Ideal infinite parallel-plate capacitor with surface charge
 \(\pm\sigma\):
 
@@ -601,35 +603,61 @@ charged bins is \(\pm 0.01\) e/Å³.
 Poisson; time-averaged running \(\langle\rho\rangle\), \(\langle\Psi\rangle\)
 over MD trajectories (single-shot / per-launch profiles only).
 
-### Usage
+### Measure a capacitor in Python
 
-```cpp
-cpu::Frame frame(2);
-// atom 0: z=5.5 Å, q=+1 e; atom 1: z=14.5 Å, q=-1 e
-frame.box = cpu::Box::orthorhombic(10.0, 10.0, 20.0);
+Set `frame.box` to an orthorhombic box before running local MD. The observer
+needs a finite, positive cross-sectional area \(L_x L_y\) to convert charge
+to density. `PotentialProfile` raises `ValueError` at construction unless both
+bounds are finite and the bin count and computed width are finite and positive.
 
-cpu::PotentialProfile obs(/*n_bins=*/20, /*z_min=*/0.0, /*z_max=*/20.0);
+Give each atom an explicit
+`charge`, even for a neutral atom. The zero applied field keeps the two
+charges stationary. The observer measures the field from the binned
+charges without applying it to the atoms.
 
-cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, 0.0, /*type=*/1});
-sim.set_observer_ref(obs);
-sim.build();
-sim.run(frame, 1);
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixEfield, PotentialProfile
+from atomiverse.md.integrator import VelocityVerlet
 
-// Members [e/Å³], [V/Å], [V]
-const auto& rho = obs.rho();              // bin 5 → +0.01; bin 14 → −0.01
-const auto& Ez  = obs.field();            // mid-gap bin 9 → E_gap
-const auto& Psi = obs.psi();              // bin 0 → 0; bin 19 → ΔΨ
-const double drop = obs.potential_drop(); // Ψ(z_max) − Ψ(z_min)
-const double drop_meta = frame.meta.get(kPotentialDrop);
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+for key in ("x", "y"):
+    atoms.insert(key, np.full(2, 5.0))
+atoms.insert("z", np.array([5.5, 14.5]))
+for key in ("vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([10.0, 10.0, 20.0])
+
+profile = PotentialProfile(n_bins=20, z_min=0.0, z_max=20.0)
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.001))
+sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
+sim.set_observer(profile)
+sim.run(frame, 1)
+print(profile.z_center(5), profile.rho[5], profile.field[5], profile.psi[5])
+print(profile.potential_drop, frame.meta["potential_drop"])
 ```
 
-The scalar drop lands on `kPotentialDrop`; full profiles live on the members
-`rho()`, `field()`, `psi()`. Files: `potential_profile.h`,
-`src/cpu/observe/potential_profile.cpp` (bin charges, planar Poisson, meta
-write-back), `frame_schema.h` (`kPotentialDrop`), unit tests in
-`tests/cpu/observe/test_potential_profile.cpp`.
+In `metal`, distances are in Å, density in e/Å³, field in V/Å and
+potential in V. Both field and potential start at zero at `z_min`.
+The 20 bins cover `[0, 20)` with `dz = 1`. Both sheet centers sample
+half the gap field of 1.8095128179806 V/Å. The right edge minus left
+edge gives −16.2856153618254 V with the current SI conversion.
+The archived table below uses the rounded constant. In reduced `lj`
+units the Coulomb constant is one and the drop is −1.1309733552923256.
+
+MD keeps the observer alive. Each step replaces the profiles and the
+scalar drop. Each read of `rho`, `field` or `psi` gives an independent
+list that survives subsequent steps and deletion of the observer.
+Keep a reference to the observer to read it after releasing the driver.
 
 ### Validation (oracle: literature)
 
@@ -641,7 +669,7 @@ on the two-sheet geometry above.
 
 | Quantity | Atomiverse gate / pin | Literature closed form | Tol | Notes |
 | -------- | --------------------: | ---------------------: | --- | ----- |
-| Continuum \(E_{\mathrm{gap}}\) [V/Å] | **1.80951275785204** | \(4\pi k_{\mathrm{e}}\sigma\) | **1e-14** | `units::coulomb` identity |
+| Continuum \(E_{\mathrm{gap}}\) [V/Å] | **1.80951275785204** | \(4\pi k_{\mathrm{e}}\sigma\) | **1e-14** | rounded constant identity |
 | \(E_z\) mid-gap bin 9 [V/Å] | **1.80951275785204** | same \(E_{\mathrm{gap}}\) | **1e-12** | \(z=9.5\) Å |
 | \(E_z\) vacuum left bin 0 | **0** | 0 outside plates | **1e-12** | left of \(+Q\) sheet |
 | \(E_z\) vacuum right bin 19 | **0** | 0 outside plates | **1e-12** | right of \(-Q\) sheet |
@@ -684,3 +712,50 @@ PY
 - **Left-edge gauge.** \(\Psi(z_{\min})=0\) and \(E_z(z_{\min})=0\) assume a
   vacuum / neutralized reference at the left window edge; asymmetric or charged
   systems need a gauge choice consistent with that assumption.
+
+## Sum fixed charges by electrode type
+
+Use `ElectrodeChargeObserver` to measure the charges already on the Frame.
+Supply a nonempty list of distinct `type_id` values. Each completed step
+replaces the totals in request order. An absent type contributes zero.
+Only the constant-potential solver requires each of its groups to be populated.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ElectrodeChargeObserver, units
+from atomiverse.md import MD, FixEfield
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(4, 20.0))
+atoms.insert("z", np.array([16., 18., 22., 24.]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.array([2, 2, 5, 7], dtype=np.uint32))
+atoms.insert("charge", np.array([0.25, 0.25, -0.75, 0.25]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+obs = ElectrodeChargeObserver([5, 9, 7, 2])
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.1))
+sim.set_evaluator(FixEfield(0, 0, 0))
+sim.set_observer(obs)
+sim.run(frame, 1)
+print(obs.total_charges)  # [-0.75, 0.0, 0.25, 0.5] in e
+print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
+```
+
+`total_charges` returns a snapshot of all `n_electrodes` totals. Indices
+start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
+the first three totals, padded with zeros for shorter lists.
+
+Both getters use the driver's run units. Frame metadata uses the Frame's
+source units. Here both use `metal`, so all charges are in elementary
+charges (e). With the same Frame and an `si` driver, the getters return
+coulombs and the metadata stays in e.
+
+Use a local driver because this observer cannot be serialized into an MPI task.

@@ -54,7 +54,8 @@ void electrode_sites(const std::vector<Group>& groups, const Types& types,
             if (groups[i].type == groups[g].type)
                 throw std::invalid_argument(
                     "ConstPotBO: duplicate electrode type "
-                    + std::to_string(groups[g].type));
+                    + std::to_string(groups[g].type)
+                    + ". Please register each type once.");
         throw MissingTypeError(
             "ConstPotBO: no atoms assigned to electrode type "
             + std::to_string(groups[g].type)

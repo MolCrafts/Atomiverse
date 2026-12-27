@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <span>
+#include <stdexcept>
 
 #include "atomiverse/cpu/scf/basis_set.h" // AuxBasis
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -71,13 +72,14 @@ class HamiltonianBuilder {
     ///                   `ri != RI::None` throws (J route is exclusive).
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (default 1e-9).
+    /// @param restricted Use tighter screening for restricted KS energy differences.
     void prepare(const internal::IntegralView& integrals, bool is_hf,
                  GridLevel grid_level, int n_radial, int n_angular,
                  const MolecularGrid* fixed_grid, RI ri = RI::None,
                  AuxBasis aux_basis = AuxBasis::Def2JKFIT,
                  Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
                  double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0,
-                 bool mpi = false);
+                 bool mpi = false, bool restricted = false);
 
     /// Exact J/K in the working AO basis for several densities in one
     /// integral pass, also for nonsymmetric spin blocks (incremental per
@@ -87,6 +89,14 @@ class HamiltonianBuilder {
     }
 
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
+
+    /// @brief Borrow the fit until the next prepare().
+    /// @return Whitened Cartesian AO pairs by spherical auxiliary function.
+    [[nodiscard]] const RealMatrix& fitted_pairs() const {
+        if (!df_)
+            throw std::logic_error("SCF density fitting was not prepared");
+        return df_->b_tensor();
+    }
 
     /// @brief Build F from the current α/β densities.
     /// @details Method-dispatched F = Hcore + J − αK + V_xc.

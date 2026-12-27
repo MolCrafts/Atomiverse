@@ -139,6 +139,8 @@ ConstPotBO ConstPotBO::add_electrode(int type, double psi, double eta_e) && {
 }
 
 ConstPotBO& ConstPotBO::add_electrode_charge(int type, double q_total) & {
+    if (!std::isfinite(q_total))
+        throw std::invalid_argument("ConstPotBO: q_total must be finite [e]");
     groups_.push_back(ElectrodeGroup{type, /*psi=*/0.0, /*eta=*/0.0,
                                      /*const_charge=*/true, q_total});
     return *this;

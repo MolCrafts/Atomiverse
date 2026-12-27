@@ -1,7 +1,5 @@
 # Constant-charge electrodes
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 **Constant-charge (conq) electrode control** is the dual of constant potential:
 each electrode's **total charge** \(Q_e\) is prescribed, the per-site
 distribution is solved from the same Gaussian elastance matrix, and the uniform
@@ -17,9 +15,62 @@ charges. Register the component with
 with `bo.electrode_potential(e)` using the zero-based registration index.
 See [mixed control](md-constant-potential.md#mixed-control) for a complete program.
 
-Case: `ctest -R '^md/constant-charge$'` — sources and oracle record in [`regressions/md/constant-charge/`](../../../regressions/md/constant-charge/). One section of the case per `##` heading below: `atv_regressions --case md/constant-charge --section <name>`.
+## Set group charges in Python
 
-## Oracle
+Use a local MD driver with a charge column in e. Register each electrode
+type once, before the first run. The type selects all sites that share a
+total charge. A nonfinite `q_total` raises `ValueError` before registration.
+Group indices start at zero in registration order, even if
+the Frame lists the sites in a different order.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import units
+from atomiverse.md import ConstPotBO, FixEfield, MD
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+atoms.insert("x", np.full(2, 18.0))
+atoms.insert("y", np.full(2, 20.0))
+atoms.insert("z", np.array([23.0, 18.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([2, 1], dtype=np.uint32))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+bo = ConstPotBO(eta=2.0)  # inverse angstroms
+bo.add_electrode_charge(1, -0.25).add_electrode_charge(2, 0.25)
+sim = MD(units="metal")
+sim.set_integrator(VelocityVerlet(0.1))
+sim.set_evaluator(FixEfield(0, 0, 0))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(frame["atoms"]["charge"])  # +0.25, -0.25 e in input order
+print(bo.total_charge(0), bo.electrode_potential(0))  # -0.25 e, about -5.025 V
+print(bo.delta_psi, bo.solve_residual)  # about 10.049 V and zero to roundoff
+```
+
+A zero-step run solves the initial charges. Read the same fields after
+each subsequent run for the latest solution. The voltage is the last
+group's potential minus the first. The residual is the largest absolute
+site error in the potential equation (eV/e in metal units).
+
+To hold the second group at a given voltage instead, replace the second
+registration with `add_electrode(2, 1.0)` for 1 V. Any prescribed charge
+disables neutrality projection for the entire solve. Choose the targets
+accordingly. Keep electrode sites fixed in this example. The zero field
+provides no forces for the electrolyte.
+
+## Historical parallel-plate evidence
+
+The archived C++ case in `regressions/md/constant-charge/` uses the same
+pre-force solve. Commands for the retired regression runner are historical.
+
+### Oracle
 
 **LAMMPS** ELECTRODE package, 3 Nov 2022: the madelung example log
 `log.1Dec2022.madelung-ewald-ew3dc.g++.1` plus `graph-il/in.conq`
@@ -111,7 +162,7 @@ half-range 250 (real-space elastance — not full `ewald/electrode`).
    extrapolation of the lattice sum reproduces 651.81 V; at \(R = 250\) the
    real-space tail leaves −0.8%.
 
-### Code
+### Archived C++ example (historical API)
 
 Select `metal` units so the box lengths are in Å, charges in e and potentials
 in volts. The default Lennard-Jones units are reduced. In metal units,
