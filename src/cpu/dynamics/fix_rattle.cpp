@@ -362,9 +362,11 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
-    // A complete Frame is available here before the first neighbor build.
-    // Distributed clusters need ghosts, which only exist after exchange.
-    if (algorithm_ == Algorithm::Rattle && !cpu::multi_rank_dd(rt)) {
+    // Explicit run(0) prepares the input before neighbor construction.
+    // A direct start must keep the incoming velocities for the first kick
+    // and drift. Distributed clusters still need ghosts after exchange.
+    if (algorithm_ == Algorithm::Rattle && rt.md.setup_only
+        && !cpu::multi_rank_dd(rt)) {
         const cpu::LaunchContext setup{
             ctx.runtime, ctx.frame, slot_of(ATV::md::Phase::initial_integrate),
             0};

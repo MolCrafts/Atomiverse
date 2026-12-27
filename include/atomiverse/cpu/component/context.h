@@ -175,6 +175,9 @@ struct DynamicsServices {
     /// SHAKE solvers borrowing the integrator's final drift, linked at build.
     md::DistanceConstraints* shake = nullptr;
 
+    /// True at component build when the initial MD call requests zero steps.
+    bool setup_only = false;
+
     /// @brief True only while the final step of the current `run(n_steps)`
     /// call is executing. Set by the Dynamics driver loop before the last
     /// `step_once`, cleared otherwise. Lets cadence-gated end-of-step

@@ -51,7 +51,9 @@ LAMMPS prepares the next drift in `FixRattle::final_integrate` through
 the displacement divided by the timestep to half-step velocities and
 projects velocities after the final kick. Compare completed states because
 the two methods store the constraint impulse at different stages.
-At startup the coordinate correction has no timestep impulse.
+An initial single-rank CPU `run(frame, 0)` corrects coordinates without
+a timestep impulse and projects velocities before force evaluation. A
+positive first step count preserves the input for the first kick and drift.
 
 For edge a, let B be the signed edge-atom incidence matrix, r the current
 minimum-image separation, s the pre-drift separation and M the diagonal
@@ -60,8 +62,9 @@ A λ = (d² − |r|²)/2 with A_ab = C_ab (r_a · s_b). Apply
 M⁻¹ Bᵀ (λ s) to positions. For velocities use r in place of s and
 right-hand side −r · Δv. These are the linearized squared-distance
 equations and their time derivatives, respectively. The two-bond solve
-uses the 2 by 2 determinant as in `FixRattle::vrattle3`. Other clusters
-and ill-conditioned blocks use sequential corrections. Each sweep costs
+uses the 2 by 2 determinant as in `FixRattle::vrattle3`. Three-row blocks
+use the determinant expansion below. Larger clusters and ill-conditioned
+blocks use sequential corrections. Each sweep costs
 linear work in the number of edges. Recheck the actual updated coordinates
 and velocities, with at most 500 sweeps.
 

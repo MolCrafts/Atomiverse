@@ -38,8 +38,9 @@ namespace md {
 /// Nosé–Hoover rechecks the transformed bond after the initial kick.
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
-/// half-kick. On one rank FixRattle projects the input state before neighbor
-/// setup. Two coupled constraints use a direct solve for each correction.
+/// half-kick. On one rank an initial run(frame, 0) projects the input state
+/// before neighbor setup. Two or three coupled constraints use a direct
+/// solve for each correction when the matrix is well conditioned.
 ///
 /// LINCS (FixLincs) runs RATTLE's two stages and shares its bindings, virial
 /// convention and initial virial, but replaces the projection sweeps

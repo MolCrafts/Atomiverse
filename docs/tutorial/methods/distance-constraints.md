@@ -55,9 +55,11 @@ This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical
 forces are computed. It removes relative radial velocity while preserving
-linear momentum. There is no drift impulse for this initial repair. For
-distributed input, supply positions and velocities that already satisfy
-the constraints.
+linear momentum. There is no drift impulse for this initial repair.
+Starting directly with a positive step count uses the supplied velocities
+for the first kick and drift and projects velocities after the final kick.
+For a direct start or distributed input, supply positions and velocities
+that already satisfy the constraints.
 
 ```python
 import molpy

@@ -129,10 +129,21 @@ TEST(FixRattle, NConstraintsCountsOneConstraintPerHeldBond) {
     EXPECT_EQ(rattle.n_constraints(ctx, f), 7);
 }
 
+TEST(FixRattle, BuildPreservesIncomingVelocityForFirstDrift) {
+    auto f = make_clusters();
+    auto rattle = make_rattle();
+    cpu::Context ctx;
+    f.span(kAtom_vx)[9] = 0.1;
+    rattle.build({ctx, f});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[8], 0.0);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[9], 0.1);
+}
+
 TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     auto f = make_clusters();
     auto rattle = make_rattle(1e-12);
     cpu::Context ctx;
+    ctx.md.setup_only = true;
     f.span(kAtom_x)[9] += 0.002;
     f.span(kAtom_vx)[9] = 0.1;
     f.span(kAtom_vy)[9] = -0.3;
