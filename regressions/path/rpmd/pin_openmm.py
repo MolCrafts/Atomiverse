@@ -1,0 +1,68 @@
+"""Print Reference RPMD copy states in nm, ps, Da and kJ/mol."""
+
+import json
+import sys
+import numpy as np
+import openmm as mm
+
+
+def context(data, factor, platform):
+    system = mm.System()
+    bonds = mm.HarmonicBondForce()
+    for i, m in enumerate(data["mass"]):
+        system.addParticle(m)
+        if i:
+            bonds.addBond(i - 1, i, data["r0"], 2 * data["K"])
+    system.addForce(bonds)
+    integrator = mm.RPMDIntegrator(
+        data["beads"], data["temperature_K"], 1.0, data["dt_ps"] / factor
+    )
+    integrator.setApplyThermostat(False)
+    ctx = mm.Context(system, integrator, mm.Platform.getPlatformByName(platform))
+    for b in range(data["beads"]):
+        integrator.setPositions(b, np.array(data["q"]) + b * np.array(data["dq"]))
+        integrator.setVelocities(b, np.array(data["v"]) + b * np.array(data["dv"]))
+    return ctx, integrator
+
+
+if __name__ == "__main__":
+    with open(sys.argv[1]) as stream:
+        data = json.load(stream)
+    for factor in (1, 2, 4):
+        ctx, integrator = context(data, factor, "Reference")
+        last = 0
+        for step in data["samples"]:
+            if step > last:
+                integrator.step((step - last) * factor)
+            last = step
+            states = [
+                integrator.getState(
+                    b,
+                    getPositions=True,
+                    getVelocities=True,
+                    getForces=True,
+                    getEnergy=True,
+                )
+                for b in range(data["beads"])
+            ]
+            print(
+                json.dumps(
+                    dict(
+                        version=mm.__version__,
+                        platform=ctx.getPlatform().getName(),
+                        factor=factor,
+                        step=step,
+                        q=[
+                            s.getPositions(asNumpy=True)._value.tolist() for s in states
+                        ],
+                        v=[
+                            s.getVelocities(asNumpy=True)._value.tolist()
+                            for s in states
+                        ],
+                        f=[s.getForces(asNumpy=True)._value.tolist() for s in states],
+                        potential=[s.getPotentialEnergy()._value for s in states],
+                        H=integrator.getTotalEnergy()._value,
+                    )
+                )
+            )
+        del ctx, integrator
