@@ -60,9 +60,19 @@ from the repository root against the checked-in pins.
 ```bash
 cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
 python regressions/semiempirical/gfn0-xtb/public.py "${cases[@]}"
+# With a CUDA extension and device
+python regressions/semiempirical/gfn0-xtb/public.py --cuda "${cases[@]}"
 ```
 
-The client reuses one `Evaluate` per molecule, displaces the first atom by
+Each device uses an independent Frame and a concrete `av.GFN0(device=...)`.
+The client compares `last_energy()` with the Frame energy and copies each
+result before reuse. For both geometries and both force settings, `--cuda`
+reports two checks per observable. Every component must meet
+`abs(CUDA - CPU) <= 1e-9 * abs(CPU)`, including exact agreement at zero.
+The separate C++ check allows an additional absolute 1e-12 in metal units.
+A failure of either check makes the replay fail.
+
+The client reuses one `Evaluate` per molecule and device, displaces the first atom by
 0.025 Å along x and restores it, and seeds every charge with 42 e before
 each call. It applies the same absolute limits above to the restored
 geometry and checks conservation at both geometries. Switching off

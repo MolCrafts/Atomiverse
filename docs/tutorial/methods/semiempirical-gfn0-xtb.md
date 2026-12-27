@@ -1,7 +1,5 @@
 # GFN0-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN0-xTB (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019) is the
 non-self-consistent member of the GFN-xTB family: one electronegativity
 equilibration (EEQ) solve and one extended-Hückel diagonalization of a CN- and
@@ -17,7 +15,10 @@ integers. The net molecular charge in units of the elementary charge is
 fixed at construction and defaults to zero. Choose a charge that gives a
 positive even valence electron count.
 
-This example evaluates distorted water with coordinates in Å.
+This example evaluates distorted water with coordinates in Å. The selector
+returns a concrete native method. Its read-only `device` must match the
+driver. Set the variable to `"cuda"` for a CUDA build or use the default
+`"cpu"`. Requesting an unavailable binding raises `ValueError`.
 
 ```python
 import atomiverse as av
@@ -33,9 +34,10 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
-method = av.GFN0(charge=0)
+device = "cpu"
+method = av.GFN0(charge=0, device=device)
 method.with_forces = True
-driver = av.Evaluate(units="metal").set_evaluator(method)
+driver = av.Evaluate(device=device, units="metal").set_evaluator(method)
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 print(frame["atoms"]["charge"])  # e
@@ -46,7 +48,7 @@ Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
 the Hamiltonian. D4 uses separate internal charges. For energy and charges
 alone, leave `with_forces` at its default of `False`. A single evaluation
-can also use `av.single_point(frame, av.GFN0())`. On a named method,
+can also use `av.single_point(frame, method, device=device)`. On a named method,
 `method.last_energy()` returns its most recent total energy in eV.
 
 ## C++ entry points
@@ -64,7 +66,9 @@ case's `REFERENCE.md`. See also [Ch. 17 Semiempirical AM1](../ch17-semiempirical
 (SE product surface; GFN-xTB is a sibling family) and
 [Ch. 14 Vibrations](../ch14-vibrations.md) (`cpu::vib::Hessian` FD driver).
 
-Case: `ctest -R '^semiempirical/gfn0-xtb$'` — sources and oracle record in [`regressions/semiempirical/gfn0-xtb/`](../../../regressions/semiempirical/gfn0-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/gfn0-xtb --section <name>`.
+To check the five archived xTB 6.8.0 cases, follow the
+[Python replay instructions](../../../regressions/semiempirical/gfn0-xtb/REFERENCE.md#python-replay).
+Use `--cuda` to compare both devices on the same geometries.
 
 ## Method
 

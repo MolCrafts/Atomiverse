@@ -1,6 +1,6 @@
 chapter = "semiempirical.md"
 label = "GFN0-xTB molecular energy, EEQ charges and analytic forces"
-scope = "Public C++ Evaluate and CPU Python Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
+scope = "Public C++ and Python Evaluate on CPU and CUDA in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
