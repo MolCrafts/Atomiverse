@@ -315,7 +315,7 @@ __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
 // one triangle so both projections see exactly the same symmetric matrix.
 __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
                                          double weight, const double* veff,
-                                         ScatterSum V) {
+                                         double* V) {
     const int a = blockIdx.x * grid_warps + threadIdx.y;
     if (a >= cbg.n_active)
         return;
@@ -325,7 +325,7 @@ __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
         const double vi = vw * cbg.fv[i];
         for (auto j = i + threadIdx.x; j < end; j += 32) {
             const int u = cbg.fu[i], v = cbg.fu[j];
-            V.add(min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
+            atomicAdd(V + min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
         }
     }
 }
@@ -437,9 +437,6 @@ struct GpwForceWorkspace::Impl {
         weight = input.weight;
         upload_basis(input, cbg);
         rho = allocate<double>(input.npts, true);
-        // Projection and force scatters run in sequence on this stream.
-        fraction =
-            allocate<unsigned long long>(std::max(nb * nb, 3 * na), true);
     }
 };
 GpwForceWorkspace::GpwForceWorkspace() = default;
@@ -493,6 +490,8 @@ void GpwForceWorkspace::build(
     candidate->core_pairs = candidate->upload(core_pairs);
     candidate->core_count = core_pairs.size();
     candidate->force = candidate->allocate<double>(3 * atoms.size(), true);
+    candidate->fraction =
+        candidate->allocate<unsigned long long>(3 * atoms.size(), true);
     force_check(cudaStreamSynchronize(stream), "cold force-table upload fence");
     impl_ = std::move(candidate);
 }
@@ -532,17 +531,12 @@ void GpwForceWorkspace::integrate(const double* veff, double* V) const {
                 "zero compact potential");
     if (!state.cbg.n_active)
         return;
-    const ScatterSum sum{V, state.fraction};
-    force_check(cudaMemsetAsync(state.fraction, 0, nn * sizeof(*state.fraction),
-                                state.stream),
-                "zero compact potential residuals");
+    // Accumulate each AO pair once in FP64 and mirror the rounded value.
+    // Only force scatters need the extra fractional word for cancellation.
     compact_potential_kernel<<<(state.cbg.n_active - 1) / grid_warps + 1,
                                dim3(32, grid_warps), 0, state.stream>>>(
-        state.cbg, state.nb, state.weight, veff, sum);
+        state.cbg, state.nb, state.weight, veff, V);
     force_check(cudaGetLastError(), "compact potential projection");
-    finish_scatter<<<(nn + kBlock - 1) / kBlock, kBlock, 0, state.stream>>>(sum,
-                                                                            nn);
-    force_check(cudaGetLastError(), "finish compact potential");
     complete_symmetric_kernel<<<(nn + kBlock - 1) / kBlock, kBlock, 0,
                                 state.stream>>>(state.nb, V);
     force_check(cudaGetLastError(), "complete compact potential");
