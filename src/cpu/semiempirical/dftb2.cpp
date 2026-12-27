@@ -2218,10 +2218,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
-    // Last-iterate densities for the energy assembly after SCC; Wk is the
-    // energy-weighted twin the Pulay (−∂S) force term contracts against.
-    std::vector<CplxMatrix> Pk(nk);
-    std::vector<CplxMatrix> Wk(nk);
+    // Keep each density and its eigensystem together until the SCC verdict.
+    std::vector<CplxMatrix> Pk(nk), Ck(nk);
+    std::vector<std::vector<double>> eps_k(nk);
     std::vector<double> dV;
     std::vector<double> q_ao;
 
@@ -2243,9 +2242,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 CplxMatrix Hk;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
                 auto sol = diagonalize_fock_k(Hk, Lk[ik]);
-                const CplxMatrix& C = sol.second;
-
-                occupied_product_k(C, C, n_occ, Pk[ik]);
+                eps_k[ik] = std::move(sol.first);
+                Ck[ik] = std::move(sol.second);
+                occupied_product_k(Ck[ik], Ck[ik], n_occ, Pk[ik]);
                 // Only diag(PS) enters Mulliken populations. Hermiticity
                 // lets both rows stream contiguously.
                 for (int mu = 0; mu < n_ao; ++mu) {
@@ -2279,35 +2278,21 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     residual = outcome.residual;
     require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
 
-    // Rebuild final densities from the converged dq (last Pk is from the
-    // residual check with dq_out; re-evaluate once for energy consistency).
-    // Σ_i n_i ε_i (k-weighted) is accumulated here — the DFTB+ "Band energy"
-    // line, which is NOT the Tr(ρH⁰) that assembles the total below.
+    // As at Γ, dq is the Mulliken output of the accepted P. Use those
+    // same eigenpairs for the band sum and Pulay density. Another solve
+    // at dq would produce a different P whose charges were never checked.
     double e_band_neps = 0;
-    {
-        std::vector<double> dV(n, 0.0);
-        for (int a = 0; a < n_at; ++a) {
-            double shift = 0;
-            for (int b = 0; b < n_at; ++b)
-                shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-            dV[static_cast<std::size_t>(a)] = shift;
-        }
-        for (std::size_t ik = 0; ik < nk; ++ik) {
-            CplxMatrix Hk;
-            apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-            auto sol = diagonalize_fock_k(Hk, Lk[ik]);
-            const std::vector<double>& eps_k = sol.first;
-            const CplxMatrix& C = sol.second;
-            occupied_product_k(C, C, n_occ, Pk[ik]);
-            CplxMatrix weighted = C;
-            for (int mu = 0; mu < n_ao; ++mu)
-                for (int o = 0; o < n_occ; ++o)
-                    weighted(mu, o) *= eps_k[static_cast<std::size_t>(o)];
-            occupied_product_k(weighted, C, n_occ, Wk[ik]);
+    std::vector<CplxMatrix> Wk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
+        CplxMatrix C = std::move(Ck[ik]);
+        CplxMatrix weighted = C;
+        for (int mu = 0; mu < n_ao; ++mu)
             for (int o = 0; o < n_occ; ++o)
-                e_band_neps +=
-                    kpts[ik].weight * 2.0 * eps_k[static_cast<std::size_t>(o)];
-        }
+                weighted(mu, o) *= eps_k[ik][static_cast<std::size_t>(o)];
+        occupied_product_k(weighted, C, n_occ, Wk[ik]);
+        for (int o = 0; o < n_occ; ++o)
+            e_band_neps +=
+                kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
     }
 
     double e_band = 0;

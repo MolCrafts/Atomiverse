@@ -1379,6 +1379,11 @@ give P = 2CC† and W = 2C diag(ε) C†. BLAS forms these products.
 Only diag(PS) enters the Mulliken populations, so contracting rows with
 conjugated overlap rows takes quadratic work. Diagonalization remains
 cubic per k and iteration, with quadratic storage per k.
+As in the restricted Γ solve, the restricted mesh retains the eigenpairs
+that produced the accepted Mulliken populations. The band sum and Pulay
+density W use those eigenpairs, so P, W and the reported charges all
+describe the same iterate. This saves one diagonalization per k after
+convergence without changing the charge residual or mixing rule.
 
 The CPU Anderson mixer divides its residual Gram block by the largest
 absolute entry before solving the constrained Pulay system. This positive
