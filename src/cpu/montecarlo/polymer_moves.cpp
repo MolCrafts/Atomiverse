@@ -904,11 +904,24 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
     const std::vector<int> moving(path.begin() + 1, path.begin() + end);
-    for (std::size_t i = 1; i < end; ++i) {
-        const std::size_t degree = i + 1 == path.size() ? 1 : 2;
-        if (topology.neighbors[path[i]].size() != degree)
+    // bonded_path already established every consecutive edge. Any extra
+    // edge within the selection is a duplicate or a chord. Off-path beads
+    // stay fixed and contribute only through the full trial energy.
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto& edges = topology.neighbors[path[i]];
+        const auto degree =
+            std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
+                const int neighbor = edge.first;
+                if ((i > 0 && neighbor == path[i - 1])
+                    || (i + 1 < path.size() && neighbor == path[i + 1]))
+                    return true;
+                return std::find(path.begin(), path.end(), neighbor)
+                       != path.end();
+            });
+        if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
-                "CBMC requires a branch-free regrown segment");
+                "CBMC path must have exactly one bond between consecutive "
+                "tags and no other internal bonds");
     }
 
     std::vector<Vec3> old(path.size());

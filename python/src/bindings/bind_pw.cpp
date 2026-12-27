@@ -314,7 +314,8 @@ void bind_pw(nb::module_& m) {
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh.")
+            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")

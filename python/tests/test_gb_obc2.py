@@ -55,6 +55,11 @@ def test_run_requires_atom_fields(missing):
         driver.run(_frame(missing=missing))
 
 
+def test_single_point_requires_charges():
+    with pytest.raises(RuntimeError, match="charge"):
+        av.single_point(_frame(missing="charge"), GbObc2([1.5], [0.8]))
+
+
 def test_run_cutoff_requires_list():
     gb = GbObc2([1.5], [0.8], GbObc2.Mode.CutoffPeriodic, 5)
     with pytest.raises(RuntimeError, match="neighbor"):
