@@ -408,9 +408,10 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
   energy-only DFTB+U (no +U forces/stress), and TD-DFTB excitation energies.
   DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
-  external evidence remains open. DFTB3 uses a restricted mixed parameter
-  setup with internal snapshots and FD derivative checks, not a completed
-  external DFTB3 Hamiltonian match.
+  external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
+  closed-shell energy, gross charges and nuclear forces. The separate
+  mixed-set MioSketch calculation remains undamped.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. Existing xtb cases pass; GFN2 still needs
   tight external full-force-vector validation before its CUDA migration.

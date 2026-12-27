@@ -148,6 +148,10 @@ GFN0 = _cpp.GFN0
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
 
+#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+DFTB3 = _cpp.DFTB3
+#: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
+k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
 #: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
 #: ``method.with_forces = True`` before ``single_point(frame, method)``
@@ -190,6 +194,8 @@ __all__ = [
     "DFTB0",
     "GFN0",
     "DFTB2",
+    "DFTB3",
+    "k3obHubbardDerivsHa",
     "GFN2",
     "DftbBoundary",
     "DftbSkSet",

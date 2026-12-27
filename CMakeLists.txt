@@ -378,6 +378,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
+        src/cpu/semiempirical/dftb_3ob_sk.cpp
+        src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
