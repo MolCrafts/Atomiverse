@@ -159,7 +159,7 @@ class UhfStage : public cuda::Component {
 class UhfConverged : public cuda::Criterion {
   public:
     bool contributes_to_convergence() const override { return true; }
-    internal::UhfAcceptance device_policy() const {
+    internal::UhfAcceptance scf_policy() const {
         return {contributes_to_convergence()};
     }
     explicit UhfConverged(UhfEngineSlot* slot) : slot_(slot) {}
@@ -541,7 +541,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             ctx.stream = stream;
             step_stages_(ctx, frame, step);
         },
-        criterion->device_policy(), cap, conv_tol_grad);
+        criterion->scf_policy(), cap, conv_tol_grad);
     const int iters = final.count;
     iterations_ = iters;
     if (this->publish_verdict_(final.decision) == Verdict::Stop)
