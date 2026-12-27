@@ -506,7 +506,7 @@ static constexpr auto angular_layouts = [] {
 static thread_local std::vector<double> tls_swap_scratch;
 
 // Pair geometry follows libcint CINTset_pairdata (provenance below).
-using PrimitivePair = internal::RysPair::Primitive;
+using PrimitivePair = ATV::cpu::scf::internal::RysPair::Primitive;
 static void prepare_pairs(const ShellBlock& a, const ShellBlock& b,
                           std::vector<PrimitivePair>& pairs) {
     pairs.clear();
