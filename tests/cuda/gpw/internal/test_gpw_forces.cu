@@ -263,6 +263,42 @@ CollocateGridDesc resident_test_grid() {
 }
 } // namespace
 
+TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation) {
+    using ATV::cuda::gpw::internal::AoForceEntry;
+    using ATV::cuda::gpw::internal::GpwForceWorkspace;
+    ResidentTestStream execution;
+    ResidentTestBuffers scientific;
+    ATV::cpu::gpw::CompactBasisGrid empty;
+    empty.npts = 8;
+    empty.off = {0};
+    const std::vector<double> unit{1}, zero(8, 0);
+    auto* matrix = scientific.upload(unit, execution.stream);
+    auto* potential = scientific.upload(zero, execution.stream);
+    // Include both signs of half a coarse tick and many fractional carries.
+    std::vector<AoForceEntry> entries;
+    for (int sign : {-1, 1}) {
+        const int lane = sign < 0 ? 0 : 1;
+        entries.push_back({lane, 0, 1, 0});
+        entries.push_back({lane, 0, sign * 0x1p-60, 0});
+        entries.push_back({lane, 0, -1, 0});
+        for (int i = 0; i < 257; ++i)
+            entries.push_back({lane, 0, sign * 0x1p-13, 0});
+        entries.push_back({lane, 0, -sign * 257 * 0x1p-13, 0});
+    }
+    GpwForceWorkspace workspace;
+    workspace.build(resident_test_grid(), empty, empty, {0},
+                    std::vector<DeviceForceAtom>(1), entries, {},
+                    execution.stream);
+    workspace.evaluate(matrix, matrix, potential, potential, false);
+    double force[3];
+    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force),
+                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaStreamSynchronize(execution.stream));
+    EXPECT_EQ(force[0], -0x1p-60);
+    EXPECT_EQ(force[1], 0x1p-60);
+    EXPECT_EQ(force[2], 0);
+}
+
 TEST(GpwForceWorkspace, BuildGridRejectsMalformedSparseTables) {
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
     ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
@@ -345,6 +381,52 @@ TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
     check_cuda(cudaStreamSynchronize(boundary.stream));
     for (int i = 0; i < 9; ++i)
         EXPECT_NEAR(matrix[i], expected[i], 1e-14);
+}
+
+TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp) {
+    constexpr int n = 35;
+    ATV::cpu::gpw::CompactBasisGrid basis;
+    basis.npts = 1;
+    basis.gidx = {0};
+    basis.off = {0, n};
+    for (int i = 0; i < n; ++i) {
+        basis.fu.push_back(i);
+        basis.fv.push_back(1);
+    }
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, n, boundary.stream);
+    workspace.collocate(
+        buffers.upload(std::vector<double>(n * n, 1), boundary.stream));
+    double value;
+    check_cuda(cudaMemcpyAsync(&value, workspace.d_rho(), sizeof(value),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    EXPECT_DOUBLE_EQ(value, n * n);
+}
+
+TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation) {
+    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {0, 1, 2},
+                                                .off = {0, 1, 2, 3},
+                                                .fu = {0, 0, 0},
+                                                .fv = {1, 1, 1},
+                                                .npts = 3,
+                                                .weight = 1};
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, 1, boundary.stream);
+    const auto* field =
+        buffers.upload(std::vector<double>{1, 0x1p-60, -1}, boundary.stream);
+    auto* output = buffers.upload(std::vector<double>{0}, boundary.stream);
+    workspace.integrate(field, output);
+    workspace.integrate(field, output);
+    double value;
+    check_cuda(cudaMemcpyAsync(&value, output, sizeof(value),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    EXPECT_EQ(value, 0x1p-60);
 }
 
 TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {

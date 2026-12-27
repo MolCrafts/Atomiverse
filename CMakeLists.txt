@@ -1085,6 +1085,7 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
         src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
         src/cpu/gpw/periodic_wannier.cpp
         src/cpu/gpw/berry_polarization.cpp
@@ -1112,6 +1113,7 @@ if(ATV_BUILD_GPW)
             src/cuda/gpw/internal/multigrid_transfer.cu
             src/cuda/gpw/internal/ks_chain.cu
             src/cuda/gpw/internal/gpw_forces.cu
+            src/cuda/gpw/internal/periodic_d2.cu
             src/cuda/gpw/internal/ao_diis_eigen.cu
             src/cuda/gpw/internal/product_weight_pack.cu
             src/cuda/gpw/internal/kpoint_collocate.cu
