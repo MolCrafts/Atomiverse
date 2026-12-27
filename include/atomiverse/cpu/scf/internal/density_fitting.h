@@ -24,7 +24,7 @@
 ///   * the Cholesky factorization V = L·Lᵀ and its whitening factor
 ///     W = L⁻¹ (W·V·Wᵀ = I, V⁻¹ = Wᵀ·W) — the "V^{-1/2}" of the RI-K
 ///     B route; a near-singular metric throws per `lindep_threshold`,
-///   * B^P_μν = Σ_Q W_PQ (μν|Q), stored (n_aux × n_ao²).
+///   * B^P_μν = Σ_Q W_PQ (μν|Q), stored (n_ao² × n_aux).
 ///
 /// Auxiliary angular convention: def2-universal-jkfit is a SPHERICAL
 /// basis family, so the auxiliary index P is transformed to real
@@ -88,7 +88,7 @@ class DensityFitting {
     ///        rows [Hartree^1/2] — `RealMatrix` is column-major, so each
     ///        auxiliary column is one contiguous n_ao² slice (the M_P
     ///        matrix). Σ_P B_{μν,P} B_{λσ,P} is the fitted (μν|λσ).
-    ///        Exposed for unit-level inspection.
+    ///        Borrowed by RI-MP2 after SCF convergence.
     const RealMatrix& b_tensor() const { return B_; }
 
     /// @brief The whitening factor W = L⁻¹ of V = L·Lᵀ: lower-triangular,
@@ -132,6 +132,12 @@ class DensityFitting {
     /// +1, the rest with −1 (level-3 BLAS per auxiliary block).
     RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
 
+    // Half-open ν support of each μ tile across all auxiliary slices.
+    struct Support {
+        int begin, end;
+    };
+    static constexpr int kTile = 32;
+    std::vector<Support> support_;
     int n_ao_ = 0;
     int n_aux_ = 0;
     double lindep_threshold_;

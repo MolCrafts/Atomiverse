@@ -629,9 +629,14 @@ struct LJCutSimdKernel : LJCutKernel {
                 }
             }
 
-            double fi_x = xsimd::reduce_add(acc_fix);
-            double fi_y = xsimd::reduce_add(acc_fiy);
-            double fi_z = xsimd::reduce_add(acc_fiz);
+            double fi_x = 0, fi_y = 0, fi_z = 0;
+            // Rows shorter than one batch have only the scalar tail.
+            if (jj != 0) {
+                fi_x = xsimd::reduce_add(acc_fix);
+                fi_y = xsimd::reduce_add(acc_fiy);
+                fi_z = xsimd::reduce_add(acc_fiz);
+            }
+
             // ── Scalar tail (last jnum % W neighbors) ──────────────
             for (; jj < jnum; ++jj) {
                 const int j = nb[jj];

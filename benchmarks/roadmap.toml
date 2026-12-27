@@ -41,6 +41,16 @@ cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
 
 [[capabilities]]
+id = "forcefield.bond-fene-expand"
+chapter = "force-fields.md"
+label = "Expanded FENE bond"
+scope = "Signed offset spring and repulsive core in local Evaluate and MD with physical virials."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/bond-fene-expand and bulk chains in benchmarks/compare/bond-fene-expand."
+
+[[capabilities]]
 id = "forcefield.bond-morse"
 chapter = "force-fields.md"
 label = "Morse bond"
@@ -176,6 +186,17 @@ cuda_rows = ["rmp2.sto3g.energy"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
+
+[[capabilities]]
+id = "post-hf.ri-mp2.energy"
+chapter = "post-hf.md"
+label = "Closed-shell molecular RI-MP2 energy"
+scope = "Fitted RHF and all-electron RI-MP2 for water and eight waters with spherical def2-SVP and def2-universal-jkfit."
+rows = ["ri_mp2.def2svp.energy"]
+cpu_rows = ["ri_mp2.def2svp.energy"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MP2 on RI-JK RHF matches PySCF DFRMP2 for five energies within 1e-8 Ha. Frozen-core and RI-J pins are in regressions/scf/ri-mp2."
 
 [[capabilities]]
 id = "post-hf.selected-ci.energy"
@@ -791,6 +812,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "md.brownian"
+chapter = "molecular-dynamics.md"
+label = "Brownian dynamics"
+scope = "Single-rank Python MD with isotropic Gaussian translation and a uniform field in reduced units. Positions only."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 drift and Gaussian moments plus Einstein diffusion in regressions/md/brownian. The existing CUDA kernel lacks this Python entry point."
+
+[[capabilities]]
 id = "excited-states.rks-tddft"
 chapter = "excited-states.md"
 label = "Full LR-TDDFT (RKS)"
@@ -819,6 +850,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."
+
+[[capabilities]]
+id = "excited-states.uks-tda"
+chapter = "excited-states.md"
+label = "Spin-conserving UKS TDA"
+scope = "Five LSDA roots of triplet O2 and doublet H2O+ in Cartesian STO-3G through Python UKSTDA."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/uks-tda.py. No live UKS-TDA adapter."
 
 [[capabilities]]
 id = "excited-states.uhf-tda"
@@ -890,6 +931,15 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+[[capabilities]]
+id = "excited-states.g0w0-spectral"
+chapter = "excited-states.md"
+label = "G0W0 (spectral)"
+scope = "Molecular RHF with complete direct-RPA screening and nonlinear quasiparticle roots."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF GWExact pins for H2 and water are archived in regressions/scf/green-function. No live campaign adapter."
 
 [[capabilities]]
 id = "excited-states.ip-adc2"
@@ -980,6 +1030,26 @@ cpu = "implemented"
 cuda = "implemented"
 reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
 [[capabilities]]
+id = "cbmc-growth"
+chapter = "sampling.md"
+label = "Terminal CBMC"
+scope = "Regrow a flexible path after its first tag with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
+id = "cbmc-endpoint"
+chapter = "sampling.md"
+label = "Fixed-endpoint CBMC"
+scope = "Regrow a flexible path interior between two anchors with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
 id = "mc-nvt"
 chapter = "sampling.md"
 label = "Canonical Metropolis translations"
@@ -1043,7 +1113,7 @@ reason = "Public C++ comparison against PySCF and an analytic site pair in regre
 id = "multiscale.gb-obc2"
 chapter = "multiscale.md"
 label = "Classical OBC-II and ACE implicit solvent"
-scope = "Single-rank C++ Evaluate and CPU Python Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+scope = "Single-rank C++ Evaluate and repeated CPU Python Evaluate with shuffled molpy rows. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -1148,6 +1218,15 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. Native timing case only."
+[[capabilities]]
+id = "optimization.basin-hopping"
+chapter = "optimization.md"
+label = "Basin / minima hopping"
+scope = "Single-rank fixed-cell Metropolis basin hopping with a borrowed Minimize."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic double-well replay in regressions/minimizer/basin-hopping. No live benchmark row."
 
 [[capabilities]]
 id = "optimization.fr-cg-python"
@@ -1168,6 +1247,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. No live benchmark row."
+
+[[capabilities]]
+id = "sampling.fep.public"
+chapter = "sampling.md"
+label = "Paired soft-core perturbation windows"
+scope = "Local Python SoftCorePerturbation for one LJSoft or CoulSoft term at fixed coordinates, including both energies, B minus A and both coupling derivatives."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference windows in regressions/sampling/free-energy. The paired Python driver uses CPU Evaluate."
 
 [[capabilities]]
 id = "sampling.rmsd.virial"
