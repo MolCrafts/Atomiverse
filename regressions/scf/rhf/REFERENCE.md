@@ -1148,7 +1148,15 @@ derivative and subtract it from the other atom. Other quartets share
 one Rys grid for three derivatives. For B Cartesian tuples the bare
 derivative workspace per worker holds at most 9B doubles, reused across
 quartets, or 3B for the lone shell. The density and exchange weights
-and screening thresholds are unchanged.
+are unchanged.
+
+Native CPU two-electron gradients use a tighter Schwarz screening
+threshold of 1e-15, down from 1e-13. The Schwarz bound on an integral
+does not bound its nuclear derivative. For H₂ at 16 Bohr in STO-3G,
+the old threshold discarded the weak AB shell pair in `(AA|AB)` even
+though PySCF 2.15.1 gives a derivative of −2.804598407587943e-11 Ha/Bohr
+with respect to the z coordinate of B. The tighter threshold retains
+this contribution.
 
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
