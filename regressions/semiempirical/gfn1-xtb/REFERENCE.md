@@ -379,9 +379,15 @@ barriers separate rounds. The grid size follows the number of column
 elements up to the device residency limit, with grid-stride loops beyond
 it. Each sweep costs O(N³) work with O(N²) scratch. Orthogonal similarity
 preserves the eigenvalues. The device compares the off-diagonal Frobenius
-norm to eight FP64 epsilons times the original norm and ranks the diagonal
-with column index as a tie breaker. The four-index molecular HF size bound
-does not apply to these two-index matrices.
+norm to eight FP64 epsilons times the original norm. Through order 215,
+the grid keeps the rotation table in shared memory and uses a CUB radix
+sort for eigenpairs. Larger two-index matrices use global scratch for
+rotations and rank the diagonal with column index as a tie breaker.
+
+For fixed-geometry GFN1 evaluations in mixed and single precision,
+Evaluate supplies the original FP64 positions and restores them on exit.
+Even the mixed pair of FP32 coordinates and corrections can lose low bits
+of a host position. The retry test checks exact preservation.
 
 At each geometry the first SCC solve starts in the symmetric inverse
 square root of the overlap S. Subsequent solves use the previous orbitals

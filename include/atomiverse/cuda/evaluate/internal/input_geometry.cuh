@@ -7,12 +7,12 @@
 
 namespace ATV::cuda::driver::internal {
 /// Fixed-geometry evaluators that need the original coordinates when the
-/// resident Frame stores only FP32. Evaluate supplies them once after build.
+/// Frame stores coordinates in FP32 columns. Evaluate supplies them once after build.
 struct InputGeometry {
     struct Position {
         double x[3];
     };
-    // Retrieval writes back FP32 positions on a successful solve.
+    // Even an FP32 primary plus an FP32 correction can lose low FP64 bits.
     // Restore the unchanged single-point input on both exit paths.
     struct Snapshot {
         cpu::Frame& frame;
