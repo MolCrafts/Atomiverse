@@ -50,7 +50,7 @@ TEST(PathDriver, RunSelectsFirstMaximumAfterOneEvaluation) {
     driver.set_evaluator(gpu::BondHarmonic{{1}, {2}});
     driver.on(path::Phase::search_direction).add(MarkImages{}, 0);
     driver.build();
-    EXPECT_EQ(driver.run(initial, expansion, 1), 1);
+    EXPECT_EQ(driver.run(initial, expansion, 1000), 1);
     EXPECT_TRUE(driver.converged());
     EXPECT_EQ(initial.meta.get(kStep), expected.meta.get(kStep));
     EXPECT_EQ(initial.meta.get(kEnergy), expected.meta.get(kEnergy));

@@ -1,5 +1,6 @@
 #include "atomiverse/cuda/path/path_driver.cuh"
 
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include <cub/device/device_reduce.cuh>
 #include <thrust/iterator/transform_iterator.h>
 
@@ -94,11 +95,22 @@ __global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end,
         b.image[3 * i + d] = a.image[3 * i + d];
 }
 
+using minimizer::internal::Batch;
+using minimizer::internal::TraceBlock;
+
+// A second graph may already be queued when the first one converges.
+__global__ void enter_chunk(const int* enabled,
+                            cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle, *enabled);
+}
+
 __global__ void all_replicas_converged(Progress* p, int count, int budget,
+                                       int* enabled,
                                        cudaGraphConditionalHandle handle) {
     ++p->completed;
-    cudaGraphSetConditional(handle,
-                            p->satisfied != count && p->completed < budget);
+    *enabled = p->satisfied != count && p->completed < budget;
+    cudaGraphSetConditional(
+        handle, *enabled && p->completed % TraceBlock::capacity != 0);
 }
 
 __global__ void gather(ReplicaBand band, Progress* p, Frame out, int n) {
@@ -174,6 +186,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
     if (max_iter <= 0)
         return 0;
     cpu::Frame staging(frame);
+    Batch batch;
     Storage storage;
     Progress result{};
     ReplicaBand band{};
@@ -254,6 +267,19 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         cudaGraphConditionalHandle handle;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
             &handle, storage.graph, 1, cudaGraphCondAssignDefault));
+        batch.prepare(false, stream);
+        auto enabled = &batch.device->enabled;
+        int running = 1;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(enabled, &running, sizeof(int),
+                                       cudaMemcpyHostToDevice, stream));
+        cudaGraphNode_t guard;
+        cudaKernelNodeParams entry{};
+        void* args[] = {&enabled, &handle};
+        entry.func = reinterpret_cast<void*>(enter_chunk);
+        entry.gridDim = entry.blockDim = dim3(1);
+        entry.kernelParams = args;
+        ATV_CUDA_CHECK(
+            cudaGraphAddKernelNode(&guard, storage.graph, nullptr, 0, &entry));
         cudaGraphNodeParams node{};
         node.type = cudaGraphNodeTypeConditional;
         node.conditional.type = cudaGraphCondTypeWhile;
@@ -261,7 +287,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         node.conditional.size = 1;
         cudaGraphNode_t loop;
         ATV_CUDA_CHECK(
-            cudaGraphAddNode(&loop, storage.graph, nullptr, nullptr, 0, &node));
+            cudaGraphAddNode(&loop, storage.graph, &guard, nullptr, 1, &node));
         cudaGraph_t captured{};
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
             stream, node.conditional.phGraph_out[0], nullptr, nullptr, 0,
@@ -279,7 +305,8 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
                                      slot_of(Phase::COUNT));
             ATV_CUDA_CHECK(cub::DeviceReduce::Sum(
                 scratch, sum_bytes, band.converged, &p->satisfied, m, stream));
-            all_replicas_converged<<<1, 1, 0, stream>>>(p, m, max_iter, handle);
+            all_replicas_converged<<<1, 1, 0, stream>>>(p, m, max_iter, enabled,
+                                                        handle);
         } catch (...) {
             active = owner;
             cudaStreamEndCapture(stream, &captured);
@@ -292,7 +319,14 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         initialize<<<(m + 255) / 256, 256, 0, stream>>>(
             band, owner, frame.meta.get(kStep), linear ? params : nullptr);
         expand<<<dim3(tiles, m), 256, 0, stream>>>(band, owner, end, n);
-        ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
+        for (BigInt remaining = max_iter; remaining > 0;) {
+            auto chunk = batch.next_chunk(remaining);
+            if (!chunk)
+                break;
+            ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
+            batch.publish(stream);
+            remaining -= chunk;
+        }
         // CUB ArgMax returns the first occurrence on equal energies.
         if (linear)
             ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(
