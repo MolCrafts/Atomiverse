@@ -3736,21 +3736,24 @@ internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
     const bool singlet = response.channel == TdDftbChannel::singlet;
     constexpr double zero = 0.0;
     // DSYEVR overwrites its input. Keep the public matrix intact and read
-    // its row-major lower triangle as column-major upper. Only singlet
-    // dipoles need eigenvectors, and only for the requested lowest roots.
+    // its row-major lower triangle as column-major upper.
+    // For a majority of roots, let DSYEVR use its full-spectrum solver
+    // instead of bisecting each selected eigenvalue. This computes fewer
+    // than twice the requested roots and keeps small windows selective.
+    const int last = n_states > n_pair / 2 ? n_pair : n_states;
     auto omega = response.casida_ev2;
     const char job = singlet ? 'V' : 'N';
     constexpr int first = 1, query = -1;
     lambda.resize(n_pair);
     if (singlet)
-        vectors.resize(n_pair * n_states);
+        vectors.resize(n_pair * last);
     double unused = 0;
     double* F = singlet ? vectors.data() : &unused;
-    std::vector<int> support(2 * n_states);
+    std::vector<int> support(2 * last);
     int found = 0, info = 0, liwork = 0;
     double worksize = 0;
     dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &n_states, &zero, &found, lambda.data(), F, &n_pair,
+            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
             support.data(), &worksize, &query, &liwork, &query, &info);
     if (info)
         throw std::runtime_error(
@@ -3759,12 +3762,14 @@ internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
     std::vector<double> work(lwork);
     std::vector<int> iwork(liwork);
     dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &n_states, &zero, &found, lambda.data(), F, &n_pair,
+            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
             support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
-    if (info || found != n_states)
+    if (info || found != last)
         throw std::runtime_error(
             "DFTB2::td_casida: DSYEVR failed to return requested roots");
     lambda.resize(n_states);
+    if (singlet)
+        vectors.resize(n_pair * n_states);
 }
 
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,

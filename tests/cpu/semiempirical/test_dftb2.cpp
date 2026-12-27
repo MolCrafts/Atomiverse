@@ -312,6 +312,11 @@ TEST(CasidaRoots, ConstructorSelectsLowestEigenpairsByChannel) {
     response.casida_ev2 = matrix;
     for (auto channel : {TdDftbChannel::singlet, TdDftbChannel::triplet}) {
         response.channel = channel;
+        const CasidaRoots first(response, 1);
+        ASSERT_EQ(first.lambda.size(), 1u);
+        EXPECT_NEAR(first.lambda.front(), 1, 1e-11);
+        EXPECT_EQ(first.vectors.size(),
+                  channel == TdDftbChannel::singlet ? 3u : 0u);
         const CasidaRoots low(response, 2);
         EXPECT_EQ(response.casida_ev2, matrix);
         ASSERT_EQ(low.lambda.size(), 2u);

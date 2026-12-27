@@ -107,8 +107,10 @@ empty. The Hermitian Casida eigenproblem [eV²]
 \qquad \Omega F = \omega^2 F
 \]
 
-is solved with LAPACK `DSYEVR`, which selects the requested lowest roots by
-index. Only singlets request eigenvectors for oscillator strengths.
+is solved with LAPACK `DSYEVR`. For up to half the spectrum, the solver
+selects the lowest roots by index. For larger requests it solves the full
+spectrum and retains only the requested lowest roots.
+Only singlets request eigenvectors for oscillator strengths.
 The excitation energies are \(\omega_n=\sqrt{\lambda_n}\).
 Singlet oscillator strengths are length-form from pair dipoles
 \(\boldsymbol{\mu}_{ia}=\sum_A q^{ia}_A\mathbf{R}_A\); triplets are
