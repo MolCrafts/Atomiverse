@@ -50,8 +50,10 @@ importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.MC`` raises ``AttributeError`` with the
 same message.
 
-Monte Carlo is CPU-only: there is no ``device=`` argument on these
-constructors.
+The equilibrium ``MC`` constructors run on the CPU and take no ``device``
+argument. For kinetic Monte Carlo on CUDA, use ``KMC(device="cuda")``
+with fixed ``StateTransitions`` and ``LinearKineticSolver``. The ``Widom``
+estimator also accepts ``device="cuda"``.
 
 Units
 -----
