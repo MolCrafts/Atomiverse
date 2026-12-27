@@ -99,6 +99,7 @@
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
 #include "atomiverse/cpu/observe/potential_profile.h"
+#include "atomiverse/cpu/observe/species_density_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dfield.h"
@@ -300,6 +301,9 @@ struct MdHandle {
         require_configurable_("set_observer");
         constexpr bool charge_observer =
             std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
+        constexpr bool solver_observer =
+            std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+            || std::is_same_v<Observer, cpu::ElastanceObserver>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -308,16 +312,16 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (charge_observer
+        } else if constexpr (charge_observer || solver_observer
                              || std::is_same_v<Observer,
-                                               cpu::ChargeChargeAutocorr>
-                             || std::is_same_v<Observer,
-                                               cpu::ElastanceObserver>) {
-            if constexpr (charge_observer) {
+                                               cpu::SpeciesDensityProfile>) {
+            if constexpr (charge_observer)
                 observe_charge_ = true;
-            } else if (observer.solver() != electrode_solver_)
-                throw std::invalid_argument(
-                    "register the same ConstPotBO with MD.set_observer first");
+            if constexpr (solver_observer) {
+                if (observer.solver() != electrode_solver_)
+                    throw std::invalid_argument("register the same ConstPotBO "
+                                                "with MD.set_observer first");
+            }
             if (!electrode_observers_.insert(&observer).second)
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");
@@ -1105,6 +1109,64 @@ void bind_md(nb::module_& m) {
             "than 1e-6 Å under periodic images raise RuntimeError with their "
             "row indices.");
 
+    using cpu::SpeciesDensityProfile;
+    nb::class_<SpeciesDensityProfile, cpu::Component>(
+        m, "SpeciesDensityProfile",
+        "Bin distinct atoms.type_id values in [z_min, z_max) at step end. "
+        "Lengths use run units. Snapshot rows follow species_types.")
+        .def(nb::init<std::vector<int>, int, double, double>(),
+             nb::arg("species_types"), nb::arg("n_bins"), nb::arg("z_min"),
+             nb::arg("z_max"))
+        .def_prop_ro("n_species", &SpeciesDensityProfile::n_species,
+                     "Number of selected types.")
+        .def_prop_ro("n_bins", &SpeciesDensityProfile::n_bins, "Bins per type.")
+        .def_prop_ro("dz", &SpeciesDensityProfile::dz, "Bin width [length].")
+        .def_prop_ro("n_samples", &SpeciesDensityProfile::n_samples,
+                     "Steps since reset.")
+        .def("z_center", &SpeciesDensityProfile::z_center, nb::arg("i"),
+             "Center of zero-based bin i [length].")
+        .def_prop_ro(
+            "species_types",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<int> types(p.n_species());
+                for (std::size_t s = 0; s < types.size(); ++s)
+                    types[s] = p.species_type(s);
+                return types;
+            },
+            "Type IDs in constructor order.")
+        .def_prop_ro(
+            "binned_counts",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<long> counts(p.n_species());
+                for (std::size_t s = 0; s < counts.size(); ++s)
+                    counts[s] = p.binned_count(s);
+                return counts;
+            },
+            "Last in-window atom totals per type.")
+        .def_prop_ro(
+            "density",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<std::vector<double>> rows(p.n_species());
+                for (std::size_t s = 0; s < rows.size(); ++s)
+                    rows[s].assign(p.density(s), p.density(s) + p.n_bins());
+                return rows;
+            },
+            "Last number density by type and bin [length^-3].")
+        .def_prop_ro(
+            "mean_density",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<std::vector<double>> rows(p.n_species());
+                for (std::size_t s = 0; s < rows.size(); ++s) {
+                    rows[s].reserve(p.n_bins());
+                    for (int i = 0; i < p.n_bins(); ++i)
+                        rows[s].push_back(p.mean_density(s, i));
+                }
+                return rows;
+            },
+            "Mean of individually normalized snapshots [length^-3].")
+        .def("reset", &SpeciesDensityProfile::reset,
+             "Clear the mean and sample count, retaining the last snapshot.");
+
     using cpu::md::ClassicalPolarization;
     nb::class_<ClassicalPolarization, cpu::Component>(
         m, "ClassicalPolarization",
@@ -1845,6 +1907,10 @@ void bind_md(nb::module_& m) {
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
              "into the MPI task payload.")
+        .def("set_observer",
+             &MdHandle::set_local_observer_<SpeciesDensityProfile>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a species density profile for local MD.")
         .def("set_observer",
              &MdHandle::set_local_observer_<ClassicalPolarization>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),

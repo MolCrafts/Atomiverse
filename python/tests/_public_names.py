@@ -210,6 +210,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "set_units": ("atomiverse.md", "set_units"),
     "single_point": ("atomiverse.driver", "single_point"),
     "SoftCorePerturbation": ("atomiverse.perturbation", "SoftCorePerturbation"),
+    "SpeciesDensityProfile": ("atomiverse.md", "SpeciesDensityProfile"),
     "Stability": ("atomiverse.scf", "Stability"),
     "StabilityResult": ("atomiverse.scf", "StabilityResult"),
     "StateTransitions": ("atomiverse.montecarlo", "StateTransitions"),

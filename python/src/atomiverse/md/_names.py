@@ -26,6 +26,7 @@ FixWallLJ93 = _cpp.FixWallLJ93
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 QEq = _cpp.QEq
+SpeciesDensityProfile = _cpp.SpeciesDensityProfile
 VirtualSites = _cpp.VirtualSites
 VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum
