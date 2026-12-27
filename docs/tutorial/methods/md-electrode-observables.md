@@ -49,6 +49,8 @@ Keep the electrode geometry fixed. Configure all groups and neutrality
 before running. By default the electrode charges sum to zero. With
 `bo.global_electroneutrality = True` the sum also includes electrolyte
 charges. Set `bo.electroneutrality = False` to disable projection.
+A [prescribed group charge](md-constant-charge.md) also disables projection
+for all groups.
 The driver retains the live components locally. They cannot be serialized
 into an MPI task.
 

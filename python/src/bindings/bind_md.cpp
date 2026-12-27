@@ -920,9 +920,8 @@ void bind_md(nb::module_& m) {
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
         "Gaussian electrode solve before forces at fixed potential or charge. "
-        "Configure "
-        "groups before running. Each type must occur in the Frame. A solver "
-        "can be attached to only one live MD driver.")
+        "Configure groups before running. Each type must occur in the Frame. "
+        "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",
