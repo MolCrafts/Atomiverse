@@ -566,7 +566,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
-    cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
+    const auto density_target =
+        !use_smear && !spin_polarized && fft_grid[0]
+            ? cpu::pw::internal::fixed_grid_density_target(tol)
+            : AccReal(tol);
+    cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
     // Fixed band residual threshold of every non-adaptive band solve; the
     // restricted smeared loop below schedules it with BandTolerance (CPU same).
     const double band_target = cpu::pw::internal::band_residual_target(tol);
@@ -852,7 +856,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_target, false, 0);
+                solver.solve(
+                    ws.eigenvalues, 40,
+                    cpu::pw::internal::fixed_band_solve_target(band_target),
+                    false, 0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -866,9 +873,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         };
         loop_->density = [&](int iter) { den.collect(); };
         loop_->mix = [&](int iter) {
-            // DensityBuilder::finish, first half
-            den.mix(iter); // pulay_mix (host solve of the ≤ 8×8 DIIS system)
-            const auto s = den.reduce(static_cast<double>(vol_bohr));
+            // Match iteration_energy and DensityBuilder::finish. Pulay can
+            // make the update small even when the SCF residual is large.
+            const auto s = den.reduce(static_cast<double>(vol_bohr), true);
+            den.mix(iter);
 
             // The shared logger reads ws.E_xc; every other host density-side
             // array is stale after W2 and is deliberately never read again.

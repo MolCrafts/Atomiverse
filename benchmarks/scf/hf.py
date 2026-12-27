@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 HARTREE_IN_EV = 27.211386245988
 BOHR_IN_ANGSTROM = 1.0 / 1.8897261245650618
+_TZVPPD_COMMUTATOR_LIMIT = 1e-11
 
 
 class BindingMissing(RuntimeError):
@@ -96,7 +97,8 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     physical_basis = basis.removesuffix("-Cartesian")
     model = dict(method=method, comparison_class="matched_accuracy", basis=physical_basis,
                  cartesian=basis in {"STO-3G", "6-31G", "6-31G*", "def2-TZVPPD-Cartesian"},
-                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-10 if physical_basis == "def2-TZVPPD" else 1e-8, max_cycle=200,
+                 init_guess=guess, conv_tol=1e-12, max_cycle=200,
+                 conv_tol_grad=_TZVPPD_COMMUTATOR_LIMIT if physical_basis == "def2-TZVPPD" else 1e-8,
                  damping=0.7 if method == "GHF" else 0.0,
                  diis_space=6 if method == "GHF" else 8,
                  diis_start_cycle=5 if method == "GHF" else 1,
@@ -215,6 +217,19 @@ def _checked_forces(row: Row, system: System, forces, *, oracle: bool):
     return forces.tolist()
 
 
+def _checked_rhf_hessian(matrix, natoms):
+    import numpy as np
+
+    if matrix.shape != (3 * natoms, 3 * natoms) or not np.isfinite(matrix).all():
+        raise ScientificFailure("Invalid RHF Cartesian Hessian")
+    if np.max(np.abs(matrix - matrix.T)) > 1e-6:
+        raise ScientificFailure("RHF Hessian violates permutation symmetry")
+    for axis in range(3):
+        if np.max(np.abs(matrix[:, axis::3].sum(axis=1))) > 1e-6:
+            raise ScientificFailure(f"RHF Hessian violates translation along {'xyz'[axis]}")
+    return matrix.tolist()
+
+
 def _checked_spin_square(system: System, energy: float, s2: float) -> float:
     if not math.isfinite(s2):
         raise ScientificFailure("Nonfinite spin squared")
@@ -247,6 +262,20 @@ def _selected_state(row, solver, total, coefficients, alpha, beta, *, converged,
     settings = {"correlation": type(solver).__name__, "ci": controls,
                 "dimensions": list(coefficients.shape), "norm": norm, "residual_hartree": residual}
     return observables, settings
+
+
+def _seed_result(spins, overlap, metadata, basis):
+    np = importlib.import_module("numpy")
+    # Compare in unit-normalized Cartesian coordinates, preserving Tr(P S).
+    scale = np.sqrt(np.diag(overlap))
+    density = np.asarray(spins)
+    normalized = density * np.outer(scale, scale)
+    traces = np.einsum("sij,ji->s", density, overlap)
+    if not np.isfinite(normalized).all() or not np.isfinite(traces).all():
+        raise ScientificFailure("Nonfinite UHF seed")
+    observed = dict(initial_guess="minao", iterations=0, basis=basis, nao=len(scale), breaksym=0)
+    return {"observables": {"spin_density": normalized.tolist(), "spin_electrons": traces.tolist()},
+            "metadata": {**metadata, "resolved_settings": observed}}
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -293,7 +322,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 17: 35.45, 18: 39.948, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 9: 18.998, 10: 20.180, 11: 22.990,
+                  12: 24.305, 13: 26.982, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.45, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -322,6 +352,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            if row.task == "initial_density":
+                a, b, overlap = solver.initial_density(frame, with_overlap=True)
+                return _seed_result((a, b), overlap, meta, solver.basis)
             if row.task == "hessian" and correlation_method == "MP2":
                 correlation = post_hf_cls(solver)
                 solver.set_threads(threads)
@@ -370,6 +403,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
                 if frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
+            elif row.task == "hessian":
+                solver.set_threads(threads)
+                h = getattr(scf, prefix + "RHFHessian")(solver).run(frame)
             elif row.task == "polarizability":
                 alpha = solver.polarizability(frame)
                 if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
@@ -387,7 +423,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 if row.task == "forces" and not solver.last_force_on_device():
                     raise ScientificFailure("CUDA force workload reported a CPU force fallback")
             hf_energy = float(solver.energy())
-            if not solver.converged() or not np.isfinite(hf_energy):
+            if row.task == "initial_energy":
+                if solver.iterations() != 1 or not np.isfinite(hf_energy):
+                    raise ScientificFailure("Expected one finite UHF input-density energy")
+            elif not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
             # Full CI and NEVPT2 leave the reference energy on the Frame.
             if correlation_method == "CASSCF":
@@ -450,6 +489,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     second_order_energy_hartree=result.e_corr_mp2, third_order_energy_hartree=result.e_corr_mp3)
+            if row.task == "hessian":
+                observables["hessian"] = _checked_rhf_hessian(h * BOHR_IN_ANGSTROM**2 / HARTREE_IN_EV, len(xyz))
             if row.task == "forces":
                 forces = force_ev_a * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
                 observables["forces_hartree_per_bohr"] = _checked_forces(row, system, forces, oracle=False)
@@ -469,7 +510,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 solver_type=type(solver).__name__, cavity="hard burial",
                                 conv_tol_grad=math.sqrt(kwargs["tol"]), **kwargs)
                 return {"observables": observables, "metadata": {**meta, "resolved_settings": observed}}
-            observed = dict(iterations=int(solver.iterations()), converged=True,
+            observed = dict(iterations=int(solver.iterations()), converged=bool(solver.converged()),
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
                             solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
@@ -504,12 +545,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     observed["level_shift"] = solver.level_shift
                 observed["density_criterion"] = "not_exposed"
             else:
-                tol = float(solver.tol)
+                tol = observed["tol"]
+                orbital_limit = 1e-11 if row.task == "polarizability" else math.sqrt(tol)
+                if method == "RHF" and row.model["basis"] == "def2-TZVPPD":
+                    orbital_limit = min(orbital_limit, _TZVPPD_COMMUTATOR_LIMIT)
                 observed.update(
                     initial_guess="hcore" if method == "RHF" else "minao",
                     initial_guess_observability="documented native policy for declared H/O systems; no public guess getter",
                     level_shift=float(solver.level_shift),
-                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=1e-11 if row.task == "polarizability" else math.sqrt(tol),
+                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=orbital_limit,
                     criterion_observability="native CUDA convergence contract; final residual values not exposed",
                     conv_tol_grad="not_exposed; requested CPU control not applied",
                     damping="not_exposed", diis_space="not_exposed", diis_start_cycle="not_exposed",
@@ -638,10 +682,17 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None or tdscf is not None or row.task == "stability" or row.capability == "hf.damping":
+        if correlation_method is not None or tdscf is not None or row.task in {"stability", "hessian"} or row.capability == "hf.damping":
             mf.chkfile = None
         try:
             dm0 = None
+            if row.task in {"initial_energy", "initial_density"}:
+                mf.max_cycle = 0
+                mf.chkfile = None
+                dm0 = (mf.init_guess_by_1e(breaksym=0) if mf.init_guess == "1e"
+                       else mf.init_guess_by_minao(breaksym=0))
+                if row.task == "initial_density":
+                    return _seed_result(dm0, mf.get_ovlp(), meta, mol.basis)
             if row.model["neel"]:
                 # Canonical localized Neel input, not an alternative GHF solver:
                 # one up moment per H AO, rotated by theta_mu=2*pi*mu/3.
@@ -657,9 +708,18 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
             energy = float(mf.kernel(dm0=dm0))
-            if not mf.converged or not np.isfinite(energy):
+            if row.task == "initial_energy":
+                if not np.isfinite(energy):
+                    raise ScientificFailure("Nonfinite PySCF input-density energy")
+            elif not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "hessian":
+                from pyscf import hessian
+                mf.conv_tol_cpscf = row.model["conv_tol_cpscf"]
+                raw = hessian.RHF(mf).kernel()
+                h = raw.transpose(0, 2, 1, 3).reshape(3 * mol.natm, -1)
+                observables["hessian"] = _checked_rhf_hessian(h, mol.natm)
             if row.task == "polarizability":
                 from tools.pyscf_oracle.pin_rhf_polarizability import field_records
 
@@ -837,7 +897,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             settings = dict(initial_guess=mf.init_guess, damping=float(mf.damp), diis_space=int(mf.diis_space),
                             diis_start_cycle=int(mf.diis_start_cycle), conv_tol=float(mf.conv_tol),
                             conv_tol_grad=float(mf.conv_tol_grad), cartesian=bool(mol.cart), nao=int(mol.nao_nr()),
-                            converged=True, iterations=getattr(mf, "cycles", None),
+                            converged=bool(mf.converged), max_cycle=mf.max_cycle, iterations=getattr(mf, "cycles", None),
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)

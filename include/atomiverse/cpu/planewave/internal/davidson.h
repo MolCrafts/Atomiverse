@@ -27,12 +27,13 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 struct PWKMesh;
 
+/// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct ProjectorPanel {
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
 
-    void bind(const PWWorkspace& ws, int columns);
+    void prepare(PWKPointView point, int bands);
 };
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
@@ -47,13 +48,23 @@ class DavidsonSolver {
     ///                 callers pass `band_residual_target(tol)` or a
     ///                 `BandTolerance` value (convergence.h).
     /// @param max_iter Maximum Davidson expansion sweeps.
-    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
-        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
+    /// @param adaptive_restart Retain the full Ritz space when a frozen
+    /// solve falls behind the geometric residual reduction needed to finish.
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50,
+                   bool adaptive_restart = false)
+        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter),
+          adaptive_restart_(adaptive_restart) {}
 
     /// @brief Size FFT and block scratch for the solve.
     /// @param ws Workspace with the FFT grid.
     /// @param mesh All k-spheres visited by the staged solver.
     void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
+
+    /// @brief Prepare the independent starting pool before SCF launch.
+    /// @param ws Workspace bound to one local k point.
+    /// @param seeds Geometry-specific cache for this point.
+    void prepare_seeds(const PWWorkspace& ws,
+                       std::vector<std::complex<AccReal>>& seeds);
 
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
@@ -65,14 +76,19 @@ class DavidsonSolver {
     /// geometry, k-sphere and band count for the duration of an SCF solve.
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
+    /// @param panel Prepacked operator for the current SCF k-point.
+    /// @param converge_trial Require the scheduled residual even on a warm
+    /// fixed-occupation trial, where all bands contribute to the density.
     void step(PWWorkspace& ws,
               std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false);
+              bool predict = false, ProjectorPanel* panel = nullptr,
+              bool converge_trial = false);
 
   private:
     int n_bands_;
     AccReal tol_;
     int max_iter_ = 50;
+    bool adaptive_restart_;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
     ProjectorPanel panel_;

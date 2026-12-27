@@ -10,6 +10,7 @@
 ::: ATV::cuda::mc::TranslateMove
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
+::: ATV::cuda::path::Pimd
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ
@@ -38,3 +39,4 @@
 ::: ATV::cuda::single_point
 ::: ATV::cuda::Widom
 ::: ATV::cuda::xc::xc_cam_grid
+::: ATV::cuda::xc::xc_pbe_spin_grid

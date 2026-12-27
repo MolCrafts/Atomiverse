@@ -5,8 +5,8 @@
 namespace ATV::cpu::scf::internal::exact_jk_detail {
 namespace {
 
-void exchange_distinct(int n, const double* p, double* k, double w, int a,
-                       int b, int c, int d) {
+inline void exchange_distinct(int n, const double* p, double* k, double w,
+                              int a, int b, int c, int d) {
     // For distinct pair rows, pair exchange supplies each transpose.
     // Keep one triangle, counting both contributions to its diagonal.
     const auto add = [=](int i, int q, int r, int s) {

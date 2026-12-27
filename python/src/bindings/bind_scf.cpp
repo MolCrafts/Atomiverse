@@ -339,7 +339,10 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial guess when no compatible converged density is available.")
+            "Initial density policy ('hcore' or 'minao'). MINAO projects "
+            "neutral atomic occupations without rescaling the trace. "
+            "Unsupported target packs use Hcore. Applies when no compatible "
+            "converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
@@ -470,26 +473,25 @@ void bind_single_point(
 }
 
 /// The Python Hessian keeps its reference alive via nb::keep_alive.
-struct KsHessian {
-    std::variant<MethodHandle<ATV::cpu::scf::RKS>*,
-                 MethodHandle<ATV::cpu::scf::UKS>*>
-        reference;
+template <typename... Methods>
+struct ScfHessian {
+    std::variant<MethodHandle<Methods>*...> reference;
 
     template <typename Method>
-    explicit KsHessian(MethodHandle<Method>& ks) : reference(&ks) {}
+    explicit ScfHessian(MethodHandle<Method>& ref) : reference(&ref) {}
 
     auto run(nb::object frame) const {
         return std::visit(
-            [&]<typename Method>(MethodHandle<Method>* ks) {
-                ks->completed = false;
+            [&]<typename Method>(MethodHandle<Method>* ref) {
+                ref->completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
                 ATV::cpu::vib::HessianResult result;
                 {
                     nb::gil_scoped_release release;
                     result =
-                        ATV::cpu::scf::Hessian<Method>{ks->method}.run(work);
-                    if (!ks->method.converged())
+                        ATV::cpu::scf::Hessian<Method>{ref->method}.run(work);
+                    if (!ref->method.converged())
                         throw std::runtime_error(
                             "Hessian::run: restored SCF did not converge");
                 }
@@ -498,7 +500,7 @@ struct KsHessian {
                 const auto& h = result.hessian;
                 auto matrix = to_matrix_array({h.data(), h.size()},
                                               h.shape()[0], h.shape()[1]);
-                ks->mark_completed();
+                ref->mark_completed();
                 return matrix;
             },
             reference);
@@ -1049,6 +1051,17 @@ void bind_scf(nb::module_& m) {
              "Return the lowest n_states roots (1 to n_occ * n_virt) in eV, "
              "transition dipoles in atomic units and dimensionless strengths. "
              "An unstable channel raises RuntimeError.");
+    using RHFHessian = ScfHessian<RHF>;
+    nb::class_<RHFHessian>(
+        m, "RHFHessian",
+        "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
+        .def("run", &RHFHessian::run, nb::arg("frame"),
+             "Run fresh RHF and nuclear CPHF. Return an independent float64 "
+             "(3N, 3N) array in eV/Å², atom-major xyz order. Write the RHF "
+             "energy to frame.meta['energy'] in the Frame units.");
+
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
     nb::class_<StabilityResult>(
@@ -1521,6 +1534,31 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     uhf.def(
+        "initial_density",
+        [](const MethodHandle<UHF>& self, nb::object frame,
+           bool with_overlap) -> nb::tuple {
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            ATV::cpu::scf::RealMatrix overlap;
+            auto seed = [&] {
+                nb::gil_scoped_release release;
+                return self.method.initial_density(
+                    work, with_overlap ? &overlap : nullptr);
+            }();
+            const auto n = seed.P_alpha.shape()[0];
+            auto array = [n](const auto& matrix) {
+                return to_matrix_array({matrix.data(), matrix.size()}, n, n);
+            };
+            if (with_overlap)
+                return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta),
+                                      array(overlap));
+            return nb::make_tuple(array(seed.P_alpha), array(seed.P_beta));
+        },
+        nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
+        "Return owned (alpha, beta) cold-start densities in native AO order. "
+        "With with_overlap=True append the AO overlap S. No SCF iterations, "
+        "history reuse or changes to the frame or last result.");
+    uhf.def(
         "with_lowdin",
         [](MethodHandle<UHF>& self, bool enabled) -> MethodHandle<UHF>& {
             self.options.delta_scf_lowdin = enabled;
@@ -1942,6 +1980,7 @@ void bind_scf(nb::module_& m) {
         "the latest solve completes and converges. Otherwise raises "
         "RuntimeError.");
 
+    using KsHessian = ScfHessian<RKS, UKS>;
     nb::class_<KsHessian>(m, "ScfHessian",
                           "Cartesian energy Hessian of an RKS or UKS "
                           "reference. Keeps the method alive.")

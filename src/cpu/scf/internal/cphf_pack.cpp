@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <cblas.h>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -160,9 +161,12 @@ void CphfPack::solve() {
     U_ = xt::zeros<double>({n3, nov});
     iterations_ = 0;
 
+    // Every nuclear perturbation uses the same singlet operator. Assemble
+    // it once so PCG need not gather and combine three integral blocks
+    // per matrix-vector product. Its storage is at most n_AO^4 / 16 doubles.
+    const RealMatrix Aplus = oh_.dense_plus(Channel::singlet);
     if (nov <= dense_threshold) {
         // Dense direct solve: one factorization for all right-hand sides.
-        const RealMatrix Aplus = oh_.dense_plus(Channel::singlet);
         RealMatrix rhs = xt::zeros<double>({nov, n3});
         for (int x = 0; x < n3; ++x)
             for (int p = 0; p < nov; ++p)
@@ -196,7 +200,10 @@ void CphfPack::solve() {
         const double tol_eff = cg_tol * std::max(1.0, b_norm) / b_norm;
         const RealVector u = linalg::solve_pcg(
             [&](const RealVector& v) {
-                return oh_.sigma_plus(v, Channel::singlet);
+                RealVector Av = RealVector::from_shape({v.size()});
+                cblas_dgemv(CblasColMajor, CblasNoTrans, nov, nov, 1.0,
+                            Aplus.data(), nov, v.data(), 1, 0.0, Av.data(), 1);
+                return Av;
             },
             diag, b, tol_eff, cg_max_iter);
         ++iterations_;

@@ -111,6 +111,48 @@ once the iteration is stable enough for CDIIS.
 
 ## Initial guesses
 
+UHF defaults to Hcore. To inspect the energy of a MINAO start, run one
+iteration with zero damping. The first energy uses the input density.
+The orbitals have already advanced when the call returns.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([11], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
+method.init_guess = "minao"
+alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
+print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
+method.damping = 0.0
+method.run(frame)
+print(method.energy())  # about -161.78346344 Ha for neutral Na
+```
+
+By default, `alpha, beta = method.initial_density(frame)` returns two
+independent arrays in native AO order. Add `with_overlap=True` to get
+the metric for electron counts. Like `run`, `initial_density` reads the
+geometry in the Frame’s declared units. It ignores previous densities and
+leaves the Frame and any previous SCF result unchanged.
+
+MINAO projects occupied ANO-RCC orbitals onto a full-rank Cartesian
+all-electron basis. Each populated UHF spin channel starts with half the
+projected density. Ghosts contribute only target orbitals. Projection can
+lose norm, and changing the molecular charge leaves the neutral atomic
+occupations unchanged. Spherical or ECP targets use Hcore. A missing
+auxiliary element also triggers a warning with its atomic number. The
+orbital basis must independently cover every atom. See the
+[HF roadmap](../roadmap/hartree-fock.md) for element coverage.
+
 ### Theory
 
 SCF is local. The guess chooses the basin and the starting distance to a
@@ -119,7 +161,7 @@ stationary point.
 | Guess | Idea |
 |---|---|
 | Hcore | Diagonalise \(T+V_{ne}\). Always available; poorest. |
-| MINAO / SAD | Superposition of atomic densities (default). |
+| MINAO / SAD | Projection of neutral atomic densities. |
 | Extended Hückel | Empirical \(F\); one diagonalisation → orbitals (H–Ar tables). |
 | SAP | Superposition of atomic potentials; density-free (\(Z\le 118\)). |
 

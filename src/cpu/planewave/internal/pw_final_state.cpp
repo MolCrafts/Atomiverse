@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
@@ -96,9 +97,11 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     const bool spin = method.spin_polarized;
     const bool smear = method.smearing != electronic::Smearing::none;
     const int nk = static_cast<int>(mesh.kg.kpoints.size());
-    if (!trial_k.empty() && (spin || trial_k.size() != mesh.kg.kpoints.size()))
+    const int ns = spin ? 2 : 1;
+    if (!trial_k.empty()
+        && ((spin && !smear) || trial_k.size() != ns * mesh.kg.kpoints.size()))
         throw std::invalid_argument(
-            "PW final bands: invalid restricted k seeds");
+            "PW final bands: invalid spin/k seed count");
     if (nk < 1 || mesh.gv_k.size() != static_cast<std::size_t>(nk)
         || mesh.kg.weights.size() != static_cast<std::size_t>(nk)
         || ions.species.empty()
@@ -135,13 +138,13 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     if (final_band_count < 0 || (final_band_count && final_band_count < bands))
         throw std::invalid_argument(
             "PW final bands: requested bands omit filling states");
+    const auto scf_bands = static_cast<std::size_t>(bands);
     bands = std::max(bands, final_band_count);
     for (const auto& gv : mesh.gv_k)
         if (gv.count() < bands)
             throw std::invalid_argument(
                 "PW final bands: bands exceed full G basis");
     const auto mpi = layout();
-    const int ns = spin ? 2 : 1;
     const int occupied[2] = {spin ? na : ions.n_elec / 2, nb};
     FinalBandState result;
     if (!smear && spin)
@@ -159,8 +162,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
     // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target),
-                            kFinalSolveSweeps);
+    DavidsonSolver davidson(bands,
+                            final_band_solve_target(target, !spin && !smear),
+                            kFinalSolveSweeps, spin && smear);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;
@@ -179,14 +183,19 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             xc.step_spin(ws, method.xc);
         else
             xc.step(ws, method.xc);
+        // Fixed closed shells certify against the requested density grid.
+        // Other paths reuse the alias-free orbital grid for the scalar FFT.
+        auto& check = !spin && !smear ? ws : orbitals;
         FFTWBuffer<fftw_complex> residual_work(
-            static_cast<std::size_t>(orbitals.nr));
+            static_cast<std::size_t>(check.nr));
         for (int s = 0; s < ns; ++s) {
             ws.bind({grid.modes});
             if (spin)
                 ws.V_xc_G = ws.V_xc_spin_G[s];
             // The orbital grid resolves every V_eff(G - G') matrix element.
             // Reapply H independently below with the unpruned scalar FFT.
+            if (&check != &orbitals)
+                veff.step(ws);
             veff.step(ws, &orbitals);
             for (int ik = mpi.rank; ik < nk; ik += mpi.size) {
                 FinalBandBlock block;
@@ -200,8 +209,15 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     continue;
                 }
                 orbitals.bind(mesh.point(ik));
-                if (!trial_k.empty())
-                    orbitals.wfc = trial_k[ik];
+                if (!trial_k.empty()) {
+                    const auto& seed = trial_k[s * nk + ik];
+                    if (seed.dimension() != 2 || seed.shape(0) < scf_bands
+                        || seed.shape(1)
+                               != static_cast<std::size_t>(orbitals.n_g))
+                        throw std::invalid_argument(
+                            "PW final bands: invalid local seed shape");
+                    orbitals.wfc = seed;
+                }
                 davidson.step(orbitals);
                 ++result.local_band_solves;
                 if (orbitals.eigenvalues.size()
@@ -232,12 +248,13 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     std::fill_n(block.occupations.begin(), occupied[s],
                                 spin ? 1 : 2);
                 }
-                std::vector<Complex> hpsi(orbitals.n_g);
+                check.bind(mesh.point(ik));
+                std::vector<Complex> hpsi(check.n_g);
                 for (int b = 0; b < bands; ++b) {
                     const auto* c =
                         orbitals.wfc.data()
                         + static_cast<std::size_t>(b) * orbitals.n_g;
-                    pw_apply_h(orbitals, c, hpsi.data(), residual_work.data());
+                    pw_apply_h(check, c, hpsi.data(), residual_work.data());
                     AccReal norm2 = 0, coefficient_norm2 = 0;
                     for (int g = 0; g < orbitals.n_g; ++g) {
                         norm2 +=
@@ -291,9 +308,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
             result.auxiliary_mu_ha = RestrictedBands::refine_mu(
                 spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);
-        const auto fill = electronic::fill_occupations(
+        const auto fill = fill_pw_spectrum(
             spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
-            method.mp_order, degeneracy);
+            method.mp_order, degeneracy, ions.n_elec);
         result.auxiliary_entropy = fill.entropy;
         result.auxiliary_electron_count = fill.n_occ;
         for (auto& block : result.local_blocks) {

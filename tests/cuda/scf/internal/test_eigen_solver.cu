@@ -127,6 +127,27 @@ std::string order_trace(int n) { return "order n=" + std::to_string(n); }
 
 } // namespace
 
+#ifndef ATV_GPU_HIP
+TEST(EigenSolver, EnqueueDistributesJacobiAcrossResidentBlocks) {
+    for (int n : {33, 65, 215}) {
+        SCOPED_TRACE(order_trace(n));
+        Harness h(n);
+        cudaGraph_t graph;
+        ATV_CUDA_CHECK(
+            cudaStreamBeginCapture(h.stream, cudaStreamCaptureModeThreadLocal));
+        h.solver.enqueue({h.stream, h.frame, 0}, h.ws);
+        ATV_CUDA_CHECK(cudaStreamEndCapture(h.stream, &graph));
+        cudaGraphNode_t node;
+        std::size_t count = 1;
+        ATV_CUDA_CHECK(cudaGraphGetNodes(graph, &node, &count));
+        cudaKernelNodeParams params{};
+        ATV_CUDA_CHECK(cudaGraphKernelNodeGetParams(node, &params));
+        ATV_CUDA_CHECK(cudaGraphDestroy(graph));
+        EXPECT_GT(params.gridDim.x, 1u);
+    }
+}
+#endif
+
 TEST(EigenSolver, StepSolvesTridiagonalSpectrumAndEigenvectors) {
     // 216: molecular HF rejects n>215 before this helper. The independent
     // generic synthetic SCF helper retains its larger-matrix library

@@ -47,7 +47,9 @@ namespace ATV {
 namespace cpu {
 namespace pw {
 
+class PW;
 namespace internal {
+std::array<double, 6> pw_stress_fd_impl(const Frame&, const PW&, double);
 struct StressProbe;
 struct FinalBandState;
 struct PWSetup;
@@ -130,9 +132,9 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        sizing with additional XC padding.
     std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
-    ///        Davidson bands stop at the residual norm
+    ///        The Davidson residual target is bounded by
     ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
-    ///        restricted smeared SCF reaches it through `BandTolerance`.
+    ///        restricted fixed-occupation SCF uses up to three guard digits.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -303,6 +305,9 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
   private:
     friend class internal::Derivatives;
     friend struct internal::StressProbe;
+    friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame&,
+                                                             const PW&, double);
+    PWResult& run_native_(const Frame& frame, const PW* spin_reference);
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress,
@@ -390,7 +395,9 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang = 1e-3);
 /// @brief Strain finite-difference cell stress oracle [eV/Å³] (Voigt).
 ///
 /// Central differences of SCF energy under symmetric strain at fixed
-/// fractional coordinates (12 SCF solves). Dual-gate oracle for
+/// fractional coordinates. For spin PBE-family MP1, one central SCF seeds
+/// the twelve independent strained SCFs to follow the same magnetic state.
+/// Other settings require only the twelve strained SCFs. Dual-gate oracle for
 /// `PW::stress` when the cutoff mode sets remain unchanged. This helper
 /// re-enumerates the hard cutoff at each sample; modes crossing the cutoff
 /// can produce discontinuous finite differences. The production NSCF path

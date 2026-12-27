@@ -98,11 +98,10 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedHf) {
     // parameters the FockStage ctor forwards. The discrete and (retired) config
     // entries share one private core, so this is bit-identical by construction.
     HamiltonianBuilder hb;
-    hb.prepare(ints, /*is_hf=*/true, cpu::scf::GridLevel::SG0,
+    hb.prepare(ints, /*is_hf=*/true, cpu::xc::XCType::LSDA, -1.0,
+               cpu::scf::GridLevel::SG0,
                /*n_radial=*/50, /*n_angular=*/110, /*fixed_grid=*/nullptr);
-    FockResult ref = hb.step(ints, /*restricted=*/true, /*is_hf=*/true,
-                             cpu::xc::XCType::LSDA,
-                             /*hybrid_alpha_override=*/-1.0, P, P);
+    FockResult ref = hb.step(ints, /*restricted=*/true, P, P);
 
     // Under test: the config-free discrete FockStage on the same P.
     RealMatrix F_a, F_b, J;
@@ -142,11 +141,10 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedKs) {
     // same parameters the FockStage ctor forwards. The discrete and (retired) KS
     // config entries share one private core, so this is bit-identical.
     HamiltonianBuilder hb;
-    hb.prepare(ints, /*is_hf=*/false, cpu::scf::GridLevel::SG0,
+    hb.prepare(ints, /*is_hf=*/false, cpu::xc::XCType::LSDA, -1.0,
+               cpu::scf::GridLevel::SG0,
                /*n_radial=*/50, /*n_angular=*/110, /*fixed_grid=*/nullptr);
-    FockResult ref = hb.step(ints, /*restricted=*/true, /*is_hf=*/false,
-                             cpu::xc::XCType::LSDA,
-                             /*hybrid_alpha_override=*/-1.0, P, P);
+    FockResult ref = hb.step(ints, /*restricted=*/true, P, P);
 
     RealMatrix F_a, F_b, J;
     double e_xc = 0, e_exact = 0, int_na = 0, int_nb = 0;

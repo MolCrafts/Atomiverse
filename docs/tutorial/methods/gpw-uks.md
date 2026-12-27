@@ -64,6 +64,52 @@ Related: closed-shell GPW on [gpw-rks](gpw-rks.md#gpw-forces-water);
 narrative [Ch. 9 GPW](../ch09-gpw.md); roadmap
 [`docs/roadmap/dft.md`](../../roadmap/dft.md).
 
+## Python spin populations
+
+For a neutral Γ-point calculation with fixed occupations, count the valence
+electrons contributed by each GTH potential. Here three H atoms each
+contribute one electron. A doublet with positive spin projection has two
+alpha electrons and one beta electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.ortho([6.35012653104, 5.82094932012, 5.2917721092])
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 1.008))
+xyz = np.array([[1.2, 1.1, 1.0], [2.1, 1.6, 1.3], [1.6, 2.25, 1.8]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+frame["atoms"] = atoms
+
+h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = gpw.GpwDft([h], 80, "PBE", n_alpha=2, n_beta=1,
+                    tol=1e-10, eps_default=1e-10)
+method.build(frame)
+forces = method.forces(frame)
+result = method.last_result
+assert result.converged
+assert abs(sum(result.mulliken_spin) - 1) < 1e-8
+print(result.e_total, forces)
+```
+
+Lengths are in Å. The result energy is in Ha, the Frame energy in eV and
+forces in eV/Å. For energy alone, use `result = method.run(frame)`.
+Each result retains its own per-atom alpha minus beta Mulliken populations
+in electrons. Swapping the counts reverses the signed spin. One spin
+channel may be empty. Two zeros request restricted occupations, which
+require an even electron total and give an empty spin list.
+
+With the default Γ mesh and no smearing, `build(frame)` rejects explicit
+counts whose sum differs from the neutral valence total. Correct the
+counts or species and build successfully before calling either method.
+The neutrality check does not apply to explicit k lists or larger meshes.
+
 ## Common setup
 
 ### GPW

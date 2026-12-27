@@ -1032,7 +1032,7 @@ and [gpw-blyp-water](#gpw-blyp-water), so only the functional changes.
 `perf_exempt`; \(T_{\mathrm{ATV}}\) ≈ 20.8 s RPBE, ≈ 5.9 s PBE twin (OMP=4,
 Release).
 
-## Periodic energy and forces in Python
+## Periodic energy, forces and diagonal stress in Python
 
 With `ATV_BUILD_GPW=ON`, use one `Kind` per atomic number. This example uses
 the periodic H₂ cell of the PBE-family reference. The cell has zero origin
@@ -1062,6 +1062,9 @@ method.build(frame)
 forces = method.forces(frame)
 print(method.last_result.e_total, method.last_result.iters)
 print(frame.meta["energy"], forces)
+sigma = method.stress(frame)
+print(sigma[:3])  # xx, yy, zz in eV/Å³
+np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
 ```
 
 For energy alone, call `result = method.run(frame)` after `build`. Check
@@ -1074,7 +1077,20 @@ For concurrent calculations, give each worker its own `GpwDft` and Frame.
 Each calling thread reuses its integration buffers across SCF iterations.
 
 Reuse the method at new positions. Call `build` again if the ordered atomic
-numbers change. The Python interface assumes a neutral closed shell with
-even valence, fixed occupations, Γ sampling, a periodic orthorhombic cell
-and one density grid with the local potential on that grid. Spin polarization,
-smearing, other k points, isolated cells and stress are outside this interface.
+numbers change. Use a periodic orthorhombic cell and a single density grid.
+Energy and forces also support spin populations (`n_alpha`, `n_beta`),
+k-point sampling (`k_mesh` or explicit points and weights) and Fermi–Dirac
+smearing (`degauss_ry`).
+
+For `stress`, use a closed shell with even valence, fixed occupations and
+the default Γ mesh, without explicit k points. The method runs one SCF
+and evaluates opposite strains along each cell axis at fixed density matrix.
+Compression is positive. The independent float64 array has shape `(6,)`
+in order xx, yy, zz, xy, xz, yz. The three shear entries are zero
+placeholders. Use only the first three values for physical comparisons.
+The returned stress is always in eV/Å³. Each successful call writes the
+energy to `frame.meta["energy"]` and the extensive virial (stress times
+volume) to `frame.meta["stress"]`, preserving forces. Both metadata values
+use the Frame's energy units (eV for `electronic`, kcal/mol for `real`).
+If the SCF fails to converge, `stress` raises `RuntimeError` and leaves
+the Frame unchanged.

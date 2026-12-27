@@ -576,11 +576,10 @@ GradientResult ScfGradient::compute(const Frame& frame,
         // here: HF for ROHF, KS (J + Vxc_σ ± hybrid K) for ROKS.
         // hybrid_alpha_override = -1 → method default exchange fraction.
         HamiltonianBuilder hb;
-        hb.prepare(integrals, /*is_hf=*/!is_ks, grid_level_, n_radial_,
-                   n_angular_, /*fixed_grid=*/nullptr);
+        hb.prepare(integrals, /*is_hf=*/!is_ks, xc_type_, -1.0, grid_level_,
+                   n_radial_, n_angular_, /*fixed_grid=*/nullptr);
         const FockResult fock =
-            hb.step(integrals, /*restricted=*/false, /*is_hf=*/!is_ks, xc_type_,
-                    /*hybrid_alpha_override=*/-1.0, Pa, Pb, functional_);
+            hb.step(integrals, /*restricted=*/false, Pa, Pb, functional_);
         // Occupied-MO projector O = Σ_{i<nocc} c_i c_iᵀ (C_a is the shared
         // RO MO set; the first n_alpha columns are occupied-α, the first
         // n_beta are doubly-occupied).

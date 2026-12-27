@@ -328,6 +328,23 @@ class TestPwKnobRoundTrip:
         pw.fft_grid = (60, 64, 72)
         assert tuple(pw.fft_grid) == (60, 64, 72)
 
+    @pytest.mark.parametrize("axis", range(3))
+    def test_fft_grid_rejects_undersized_axis(self, axis: int) -> None:
+        pw = _si2_method()
+        grid = [24, 28, 30]
+        grid[axis] = 2
+        pw.fft_grid = grid
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.run(_si2_frame(_STRETCH))
+
+    def test_forces_rechecks_grid_after_run(self) -> None:
+        frame = _si2_frame(_STRETCH)
+        pw = _si2_method()
+        assert pw.run(frame).converged
+        pw.fft_grid = (24, 2, 30)
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.forces(frame)
+
     def test_spin_knobs_roundtrip(self) -> None:
         """Collinear switch + multiplicity (pw_solver.h:126-130)."""
         pw = _si2_method()
@@ -377,6 +394,30 @@ class TestPwForces:
     because a class-scoped fixture written as an instance method binds an
     instance pytest throws away before the tests run.
     """
+
+    def test_forces_recertify_spin_bands_after_geometry_change(self) -> None:
+        """An empty minority seed still requires four frozen roots per spin."""
+        frame = _h_atom_frame()
+        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=1, xc="PBE")
+        pw.spin_polarized = True
+        pw.multiplicity = 2
+        pw.smearing = "methfessel_paxton"
+        pw.mp_order = 1
+        pw.extra_bands = 3
+        pw.degauss = 0.04
+        pw.fft_grid = [72] * 3
+        pw.mix_beta = 0.35
+        pw.tol = 1e-9
+        pw.max_iter = 250
+        for length in (4.21, 4.3):
+            frame.box = molpy.Box(molpy.core.Cell.matrix(
+                [[length, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+            ))
+            forces = pw.forces(frame)
+            assert pw.last_result.converged
+            assert pw.last_result.n_elec_occ == pytest.approx(1.0, abs=1e-7)
+            assert pw.last_result.magnetization > 0.99
+            np.testing.assert_allclose(forces, np.zeros((1, 3)), atol=1e-5)
 
     @pytest.fixture(scope="class")
     @staticmethod

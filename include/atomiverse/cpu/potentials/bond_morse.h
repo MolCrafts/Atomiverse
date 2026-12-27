@@ -42,6 +42,9 @@ class BondMorse final : public Potential {
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate the requested Morse bond forces, energy and virial.
     /// @param ctx Driver evaluation context.
+    /// @throws std::runtime_error If an owned row's bond count is outside
+    /// [0, kBondPerAtom] when rebuilding the topology. All counts are checked
+    /// before reading tuples or changing the cache.
     void launch(const LaunchContext& ctx) override;
     /// @brief Release the resolved topology.
     /// @param ctx Driver teardown context.
