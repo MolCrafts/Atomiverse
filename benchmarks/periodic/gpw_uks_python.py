@@ -98,6 +98,8 @@ def timing(row, repeats, cp2k, runs):
     for _ in range(runs):
         load_before = os.getloadavg()
         cpu = solve(row, repeats, True, residual_tol=row.model["tol"])
+        np.testing.assert_allclose(sum(cpu.pop("spin")), copies, atol=1e-8, rtol=0)
+        np.asarray_chkfinite(cpu.pop("forces_hartree_per_bohr"))
         with TemporaryDirectory() as cwd:
             Path(cwd, "input.inp").write_text(deck)
             start = time.perf_counter()
@@ -147,7 +149,7 @@ def main():
     parser.add_argument(
         "--cp2k", help="time PBE against this executable instead of checking pins"
     )
-    parser.add_argument("--repeat-cell", type=int, default=2)
+    parser.add_argument("--repeat-cell", type=int, default=3)
     parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
     if args.runs < 1 or args.repeat_cell < 1:
@@ -169,12 +171,13 @@ def main():
         record = {"case": name, "cp2k": pin["engine_version"]}
         for call in ("run", "forces"):
             data = solve(row, 1, call == "forces")
+            required = ["energy_hartree"]
+            if call == "forces":
+                required.append("forces_hartree_per_bohr")
+            tolerances = {c.observable: c.atol for c in row.checks}
             checks = {
-                c.observable: compare_values(
-                    data[c.observable], pin[c.observable], c.atol, 0
-                )
-                for c in row.checks
-                if c.observable in data
+                key: compare_values(data[key], pin[key], tolerances[key], 0)
+                for key in required
             }
             checks["spin"] = compare_values(sum(data["spin"]), 1, 1e-8, 0)
             failed |= any(not check["pass"] for check in checks.values())
