@@ -57,7 +57,7 @@ std::vector<size_t> free_axes(const Frame& f) {
     return axes;
 }
 
-double norm(const Vector& v) {
+double checked_norm(const Vector& v) {
     double result = xt::linalg::norm(v);
     if (!std::isfinite(result))
         throw std::domain_error("Nonfinite search vector");
@@ -111,10 +111,10 @@ Vector modal_step(const Vector& values, const Vector& gradient,
         for (size_t i = 0; i < p.size(); ++i)
             p[i] =
                 numerator[i] / (std::max(floor, std::abs(values[i])) + shift);
-        return norm(p);
+        return checked_norm(p);
     };
     if (solve(0) > radius) {
-        double lo = 0, hi = norm(numerator) / radius;
+        double lo = 0, hi = checked_norm(numerator) / radius;
         for (int i = 0; i < 60; ++i) {
             double mid = std::midpoint(lo, hi);
             if (solve(mid) > radius)
@@ -236,7 +236,7 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
         mode_.assign(previous.begin(), previous.end());
         spectrum_.assign(values.begin(), values.end());
         curvature_ = xt::sum(values * mode * mode)();
-        gradient_norm_ = norm(g);
+        gradient_norm_ = checked_norm(g);
         converged_ = internal::saddle(gradient_norm_, gradient_tol_, curvature_,
                                       curvature_tol_, spectrum_);
         if (converged_ || iterations_ == max_iter || gradient_norm_ == 0)
@@ -262,14 +262,14 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
                 break;
             evaluate(trial, work);
             Vector change = xt::linalg::dot(U, values * p);
-            double error = norm(Vector(work - g - change))
-                           / std::max(gradient_norm_, norm(change));
+            double error = checked_norm(Vector(work - g - change))
+                           / std::max(gradient_norm_, checked_norm(change));
             if (error > .5) {
                 ++rejections_;
                 radius *= .5;
                 continue;
             }
-            if (error < .1 && norm(p) >= .95 * radius)
+            if (error < .1 && checked_norm(p) >= .95 * radius)
                 radius = std::min(max_radius_, 2 * radius);
             frame = trial;
             g = work;
