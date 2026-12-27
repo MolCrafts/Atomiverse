@@ -17,6 +17,11 @@ python "$case_dir/replay.py"
 OMP_NUM_THREADS=4 python "$case_dir/time_attempt.py"
 ```
 
+Replay also runs two consecutive proposals per slot ordering through
+`REST2.run`. The first draw is zero and exchanges the configurations.
+For the second draw the reversed slot record supplies the probability and
+decision, with the two slots interchanged in each energy pair.
+
 The deck in `tools/openmm_oracle/rest2.py` uses periodic CustomNonbondedForce
 and CustomBondForce. See OpenMM revision b399af4725573963b46d6c1083fdcf7a37615857,
 `platforms/reference/src/ReferenceKernels.cpp` (the two custom kernels'

@@ -4,14 +4,14 @@ import json
 from pathlib import Path
 import molpy
 import numpy as np
-from atomiverse.path import Rest2
+from atomiverse.path import REST2
 
 HERE = Path(__file__).parent
 DATA = json.loads((HERE / "input.json").read_text())
 
 
-def model(d):
-    return Rest2(
+def model(d, **ladder):
+    return REST2(
         *(
             d[k]
             for k in (
@@ -23,7 +23,8 @@ def model(d):
                 "spring",
                 "length",
             )
-        )
+        ),
+        **ladder,
     )
 
 
@@ -67,8 +68,10 @@ def replay():
             ).flatten()
         )
 
-    for line in (HERE / "openmm.jsonl").read_text().splitlines():
-        r = json.loads(line)
+    records = [
+        json.loads(line) for line in (HERE / "openmm.jsonl").read_text().splitlines()
+    ]
+    for r in records:
         _, mask, bonds = next(c for c in DATA["cases"] if c[0] == r["case"])
         i, j = r["slots"]
         li, lj = [r["lambdas"][s] for s in (i, j)]
@@ -94,6 +97,25 @@ def replay():
                 delta -= DATA["box"] * np.rint(delta / DATA["box"])
                 vir = delta.T @ state["forces"]
                 check(f.meta["stress"], vir[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
+        # Draw zero swaps x and y. The second trial is the opposite slot
+        # record with the two energies of each pair listed in reverse order.
+        reverse = next(
+            row
+            for row in records
+            if row["case"] == r["case"] and row["slots"] == [j, i]
+        )
+        x = frame(DATA, DATA["x"], mask, bonds)
+        y = frame(DATA, DATA["y"], mask, bonds, True)
+        ladder = model(DATA, replicas=[y], lambdas=[li, lj])
+        first, second = ladder.run(x, 2, draws=r["draws"])
+        assert first.accepted == r["accept"][0]
+        assert second.accepted == reverse["accept"][1]
+        check([first.ui_x, first.uj_y, first.ui_y, first.uj_x], r["energies"])
+        check([second.uj_y, second.ui_x, second.uj_x, second.ui_y], reverse["energies"])
+        check(
+            [first.probability, second.probability],
+            [r["probability"], reverse["probability"]],
+        )
         print(r["version"], r["case"], li, lj, "max relative error", max(errors))
 
 

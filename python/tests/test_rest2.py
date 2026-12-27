@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 
-from atomiverse.path import Rest2
+from atomiverse.path import REST2, Rest2
 
 
 def replica(r, mask=(1, 0)):
@@ -82,3 +82,22 @@ def test_attempt_cancels_isolated_solvent_before_rounding():
     assert wet.ui_x > 1e20
     assert wet.probability == bare.probability
     assert not wet.accepted and not bare.accepted
+
+
+def test_run_exchanges_alternating_neighbors_across_calls():
+    x, y, z, w = (replica(r) for r in (2.0, 1.0, 3.0, 4.0))
+    h = REST2(300, 0, 1, 5, 1, 0, 0, replicas=[y, z, w], lambdas=[1, 0.75, 0.5, 0.25])
+    decisions = h.run(frame=x, n_exchanges=3, draws=[0] * 5)
+    assert all(d.accepted for d in decisions)
+    assert [f["atoms"]["x"][1] for f in (x, y, z, w)] == [4, 1, 3, 2]
+    assert h.run(x, 1, draws=[0])[0].accepted
+    assert [f["atoms"]["x"][1] for f in (x, y, z, w)] == [4, 3, 1, 2]
+
+
+def test_run_rejects_bad_replay_before_exchange():
+    x, y = replica(2.0), replica(1.0)
+    h = Rest2(300, 0, 1, 5, 1, 0, 0, replicas=[y], lambdas=[1, 0.25])
+    for draws in ([0], [0, 1]):
+        with pytest.raises(ValueError, match="draw"):
+            h.run(x, 2, draws=draws)
+    assert x["atoms"]["x"][1] == 2

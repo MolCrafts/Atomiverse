@@ -3156,17 +3156,21 @@ argument optional and already at its C++ default:
 ## REST2 solute tempering
 
 Use `atomiverse.path.Rest2` (also `atomiverse.Rest2`) to evaluate a configuration
-or replay one exchange between two fixed-temperature slots. Supply the
-configurations, slot lambdas and uniform draw yourself. The operation does
-not propagate dynamics or change the bath parameters.
-Both operations reject singular nonbonded overlaps before publishing results.
+or exchange configurations at fixed temperature. For a ladder, pass all Frames
+except slot zero as `replicas` and one lambda per slot. Call `run` with slot zero
+and the number of exchange rounds. Each round pairs adjacent slots starting
+at index 0 or 1, alternating across calls. Two slots pair every round.
+The returned list contains one decision per pair in proposal order. Each
+attempt updates both Frames in place without propagating dynamics. Supply
+one uniform draw per pair for replay or set a constructor `seed` for random draws.
+All operations reject singular nonbonded overlaps before publishing results.
 Exchange probabilities use only the solute and mixed energy differences. The
 four reported energies still include solvent contributions.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import Rest2
+from atomiverse.path import REST2, Rest2
 
 
 def replica(distance):
@@ -3192,6 +3196,10 @@ print(h.evaluate(x, lambda_=1.0))
 result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
 print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
 print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
+
+ladder = REST2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3,
+               replicas=[y], lambdas=[1.0, 0.25], seed=42)
+print([d.accepted for d in ladder.run(x, n_exchanges=3)])
 ```
 
 Use metal units (Å, eV, elementary charges, amu and K). Each periodic
