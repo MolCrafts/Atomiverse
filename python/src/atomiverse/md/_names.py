@@ -19,11 +19,11 @@ FixShake = _cpp.FixShake
 FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
-FixWallLJ126 = _cpp.FixWallLJ126
-FixWallLJ93 = _cpp.FixWallLJ93
+from ._sites import FixWallLJ126 as FixWallLJ126
+from ._sites import FixWallLJ93 as FixWallLJ93
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 QEq = _cpp.QEq
-VirtualSites = _cpp.VirtualSites
+from ._sites import VirtualSites as VirtualSites
 VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum

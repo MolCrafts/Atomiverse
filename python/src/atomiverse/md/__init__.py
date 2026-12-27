@@ -85,6 +85,12 @@ _CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
     "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
 )
 
+_SITE_AND_WALL_TYPES = {
+    **_device_types("VirtualSites", "_CudaVirtualSites"),
+    **_device_types("FixWallLJ93", "_CudaFixWallLJ93"),
+    **_device_types("FixWallLJ126", "_CudaFixWallLJ126"),
+}
+
 # Escape-hatch phase builder dispatch
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -117,7 +123,9 @@ class PhaseBuilder:
                 f"Cannot add {type(component).__name__} to a phase. "
                 f"Supported: {supported}"
             )
-        add = getattr(self._cpp, method_name)
+        add = getattr(self._cpp, method_name, None)
+        if add is None:
+            raise TypeError("CUDA MD.on supports only FixEfield at post_force")
         if order is None:
             add(component)
         else:
@@ -483,10 +491,12 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        Construct the table and LJ93 or LJ126 walls with the driver's device.
+
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
-        These components require a local CPU driver.
+        PotentialProfile and LJ1043 require a local CPU driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -507,18 +517,15 @@ class MD:
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
         """
-        local = isinstance(
-            component,
-            (
-                _cpp.FixWallLJ1043,
-                _cpp.FixWallLJ126,
-                _cpp.FixWallLJ93,
-                _cpp.PotentialProfile,
-                _cpp.VirtualSites,
-            ),
-        )
+        local = isinstance(component, (_cpp.FixWallLJ1043, _cpp.PotentialProfile))
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
+        if type(component) in _SITE_AND_WALL_TYPES:
+            self._require_same_device(
+                type(component).__name__.removeprefix("_Cuda"),
+                _SITE_AND_WALL_TYPES[type(component)],
+            )
+            local = True
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if type(component) in (
             _cpp.ChargeChargeAutocorr,
@@ -730,7 +737,7 @@ class MD:
     def on(self, phase: str) -> PhaseBuilder:
         """Escape hatch: explicit phase binding.
 
-        Prefer categorical setters. *phase* is one of:
+        CUDA accepts only FixEfield at post_force. On CPU *phase* is one of:
         ``initial_integrate``, ``pre_force``, ``force``, ``post_force``,
         ``final_integrate``, ``end_of_step``.
 
@@ -738,8 +745,6 @@ class MD:
         registration entry point, so the refusal lands here rather than at
         ``PhaseBuilder.add``.
         """
-        if self.device == "cuda":
-            raise ValueError("CUDA Python on is not implemented for this molecular slice")
         cpp_phase = _PHASE_MAP.get(phase)
         if cpp_phase is None:
             valid = ", ".join(f'"{p}"' for p in _PHASE_MAP)
