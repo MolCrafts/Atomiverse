@@ -20,6 +20,8 @@ if not 1 <= args.waters <= 125:
 # A compact cluster with a single cut, surrounded by classical sites.
 grid = np.indices((37, 37, 37)).reshape(3, -1).T - 18
 centers = grid[np.argsort((grid**2).sum(axis=1), kind="stable")] * 3.1
+# Break lattice reflection symmetries without changing the bulk density.
+centers[1:] += np.random.default_rng(2026).uniform(-0.12, 0.12, centers[1:].shape)
 water = np.array(DECK["xyz_A"][:3])
 extra = (centers[1 : args.waters, None] + water).reshape(-1, 3)
 solvent = centers[args.waters :]
@@ -62,23 +64,24 @@ for _ in range(args.runs):
     target[:nq] = gradient[:-1]
     target[[0, nq]] += np.array([[1 - row["scale"]], [row["scale"]]]) * gradient[-1]
     energy = row["energy_Ha"] * HA
-    bound = np.zeros_like(target)
-    bound[:nq] = 1e-6 * AU
-    bound[[0, nq]] += np.array([[1 - row["scale"]], [row["scale"]]]) * 1e-6 * AU
-    limit = 1e-8 * HA
     for group in ("lj", "coul"):
         cross = np.asarray(row[group]["forces_kJ_mol_nm"]) / (10 * EV)
         target += cross
-        bound += abs(cross) * 1e-8
         e = row[group]["energy_kJ_mol"] / EV
         energy += e
-        limit += abs(e) * 1e-8
     dr = np.asarray(row["xyz_A"]) - xyz[0]
     moment = dr.T @ target
     oracle = perf_counter() - start
     start = perf_counter()
     _, force, total, run, it, stress = evaluate(row, True, True, deck)
     cpu = perf_counter() - start
+    bound = np.zeros_like(target)
+    bound[:nq] = 1e-6 * AU
+    bound[[0, nq]] += np.array([[1 - row["scale"]], [row["scale"]]]) * 1e-6 * AU
+    limit = 1e-8 * HA
+    for group in ("lj", "coul"):
+        bound += abs(np.asarray(row[group]["forces_kJ_mol_nm"])) * (1e-8 / (10 * EV))
+        limit += abs(row[group]["energy_kJ_mol"]) * (1e-8 / EV)
     voigt = ([0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2])
     print(
         json.dumps(
@@ -98,8 +101,6 @@ for _ in range(args.runs):
         flush=True,
     )
     assert abs(total - energy) <= limit
-    failed = np.argwhere(abs(force-target)>bound)
-    for i,j in failed[:5]:
-        print(i,j,xyz[i],force[i,j],target[i,j],bound[i,j])
-    assert not len(failed)
+    failed = np.argwhere(abs(force - target) > bound)
+    assert not len(failed), failed[:5]
     assert np.all(abs(stress - moment[voigt]) <= (abs(dr).T @ bound)[voigt])

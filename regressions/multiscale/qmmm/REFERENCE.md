@@ -498,3 +498,20 @@ context to the private QM Frame; the electronic stage plan borrows that
 Runtime for each evaluation. Nonconverged evaluations do not scatter results
 or commit ASPC/accepted-density history. CPMD and XL-BOMD are explicitly
 unsupported through this QM/MM entry.
+
+### Full mechanical benchmark
+
+From the repository root with Atomiverse, PySCF and OpenMM installed, run
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m benchmarks.compare.qmmm-mechanical-openmm.full
+```
+
+The default cluster contains eight STO-3G water units after capping.
+One H is a link to a classical parent. Sites occupy a 3.1 Å grid with
+seeded displacements of up to 0.12 Å per axis to avoid reflection planes.
+Use `--waters` to size the QM calculation. Each alternation includes setup,
+the vacuum gradient, projection, both cross groups and the virial. The
+driver time excludes Python input construction. Both solvers use a
+1e-12 Ha energy threshold, a 1e-6 residual threshold and no density test.
+The reference uses PySCF RHF and OpenMM Reference as in the small replay.
