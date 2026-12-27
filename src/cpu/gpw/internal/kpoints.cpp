@@ -161,9 +161,9 @@ CplxMatrix energy_weighted_from_occ(const std::vector<Cplx>& C_occ,
     return W;
 }
 
-double filling_tolerance(electronic::Smearing kind, double electrons,
+double filling_tolerance(ATV::electronic::Smearing kind, double electrons,
                          double residual_ha) {
-    if (kind != electronic::Smearing::fermi_dirac || residual_ha >= 1e-10)
+    if (kind != ATV::electronic::Smearing::fermi_dirac || residual_ha >= 1e-10)
         return 1e-10;
     // At the Hartree scale charge fluctuations should be smaller than
     // the requested commutator residual. Allow roundoff in the weighted sum.

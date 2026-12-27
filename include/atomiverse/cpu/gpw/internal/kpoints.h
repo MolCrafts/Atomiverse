@@ -100,7 +100,7 @@ sample_kpoints(const int mesh[3], bool time_reversal,
 
 /// Bound charge noise in tight thermal SCF solves. Keep the QE count
 /// criterion for ordinary residuals and all non-FD laws.
-double filling_tolerance(electronic::Smearing kind, double electrons,
+double filling_tolerance(ATV::electronic::Smearing kind, double electrons,
                          double residual_ha);
 
 /// Solve one chemical potential for the retained spectra (Ha). Empty beta
