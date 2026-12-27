@@ -1,10 +1,30 @@
-# Paired MD timing
+# Paired MD timing for the archived baseline
 
-Use a clean verification checkout and the product checkout at
-`afbab02fff90b2231695d11f085b45186a1f9edc` (autodev/pme-proof). It includes
-the harmonic fix. The verifier imports that checkout's
-`benchmarks/compare/pme-proof/run.py` and checks the product SHA, FP64 cache,
-build source and imported package locations. The two SHAs are independent.
+These commands reproduce the harmonic and PME workloads at product commit
+`afbab02fff90b2231695d11f085b45186a1f9edc`. The verifier imports that
+revision's `benchmarks/compare/pme-proof/run.py` and checks the product SHA,
+FP64 cache, build source and imported package locations. Record the clean
+verification checkout's SHA separately.
+
+This replay cannot qualify the current `autodev/pme-proof` branch. At
+`cefa923e44090e6bf0f7db973981774a93aed860` its PME benchmark explicitly
+enables component profiling and measures 100 steps after a five-step warm-up.
+The archived revision uses CPU profiling by default and measures five steps.
+Keep the revision and budget checks in force even if the longer schedule
+cannot fit in one job.
+
+## Prepare the baseline
+
+Run once from the verification checkout on the submission host. Create a
+disposable detached baseline on shared storage so all jobs see the same
+sources without moving the shared product checkout. If the path already
+exists, check for an active replay before reusing it.
+
+```bash
+R=/mdata/lijichen/molcrafts/Atomiverse
+P=$R/.tack/tmp/fix-paired-md-timing-client/baseline
+git -C "$R" worktree add --detach "$P" afbab02fff90b2231695d11f085b45186a1f9edc
+```
 
 ## Testbox
 
@@ -16,7 +36,7 @@ replay. Keep each pair on one host. Do not share a running build with a replay.
 ```bash
 set -eo pipefail
 R=/mdata/lijichen/molcrafts/Atomiverse
-P=$R/.tack/worktrees/pme-proof
+P=$R/.tack/tmp/fix-paired-md-timing-client/baseline
 S=/mdata/lijichen/molcrafts/atv-wt/atv-verification/.agents/skills/verify-atomiverse
 B=/tmp/tack-work/atomiverse/fix-paired-md-timing-client
 L=$R/.tack/oracles/lammps
@@ -43,23 +63,31 @@ pins with the external evidence. Write the revision receipt only on success.
   cmp "$B/pme" regressions/longrange/ewald-pme/lammps-20250722.jsonl
 ) & pins=$!
 python -B "$S/test_paired_md.py" & tests=$!
-CTEST_J=64 "$R/.tack/deps/build.sh" "$P" "$B/cpu" 'atv_tests _atomiverse' affected \
+CTEST_J=64 "$R/.tack/deps/build.sh" "$P" "$B/base-cpu" 'atv_tests _atomiverse' affected \
   -DATV_BUILD_CUDA=OFF -DATV_BUILD_KSPACE=ON -DATV_BUILD_PYTHON=ON
 wait "$pins"
 wait "$tests"
-git rev-parse HEAD > "$B/cpu/paired.sha"
+git rev-parse HEAD > "$B/base-cpu/paired.sha"
 ```
 
 For the first replay use the following command.
 
 ```bash
-python -B "$S/paired_md.py" harmonic "$R" "$P" "$B/cpu" "$deadline"
+python -B "$S/paired_md.py" harmonic "$R" "$P" "$B/base-cpu" "$deadline"
 ```
 
 For the second replay run the same setup and this command.
 
 ```bash
-python -B "$S/paired_md.py" pme "$R" "$P" "$B/cpu" "$deadline"
+python -B "$S/paired_md.py" pme "$R" "$P" "$B/base-cpu" "$deadline"
+```
+
+After both jobs finish, remove only the disposable baseline from the
+submission host. Keep the build directory for subsequent checks.
+
+```bash
+git -C /mdata/lijichen/molcrafts/Atomiverse worktree remove \
+  /mdata/lijichen/molcrafts/Atomiverse/.tack/tmp/fix-paired-md-timing-client/baseline
 ```
 
 ## Reading the evidence
@@ -87,7 +115,7 @@ use one thread and 46,656 atoms. Each starts in a fresh process.
   energy, all forces and all virials at both nominal and 25% larger meshes.
   Native PPPM is diagnostic throughout. Rep 0 warms up each engine.
   Seconds uses the MD profile loop or the LAMMPS loop line for five steps.
-  The historical 100-step schedule is a distinct rejection control in
+  The 100-step schedule is a distinct rejection control in
   `test_paired_md.py`. The CLI never converts a requested 100 steps to five.
 
 Only five complete CPU-first pairs per case qualify for the minimum t_s
