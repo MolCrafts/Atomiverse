@@ -150,6 +150,7 @@ Born = _cpp.PairBorn
 #: colloid / screened-plasma model rather than an electrostatic one. For real
 #: charges use :data:`CoulCut` or :mod:`atomiverse.longrange`.
 Yukawa = _cpp.PairYukawa
+#: Screened nuclear repulsion. ZBL(inner, outer) reads atoms.atomic_number.
 ZBL = _cpp.PairZBL
 
 #: Weeks-Chandler-Andersen — LJ 12-6 cut and shifted at r_c = 2^{1/6}σ, so

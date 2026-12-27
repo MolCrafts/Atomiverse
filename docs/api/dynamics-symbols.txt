@@ -55,8 +55,8 @@
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
-::: ATV::cpu::PairZBL
 ::: ATV::cpu::PairTable
+::: ATV::cpu::PairZBL
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
 ::: ATV::cpu::path::Pimd
