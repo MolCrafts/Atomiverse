@@ -465,7 +465,7 @@ total is about 5.1e-6 Ha below CASCI on the RHF orbitals).
 
 ## Closed-shell full CI
 
-External reference from PySCF 2.15.1, Cartesian STO-3G, spin zero, no frozen
+External reference from PySCF 2.15.1 (one thread), Cartesian STO-3G, spin zero, no frozen
 orbitals. The standalone public replay is [fci-sto3g.cpp](fci-sto3g.cpp).
 He is at the origin. H₂ lies along z from 0 to 0.74 Å. Both water cases use
 O (0, 0, 0.1173) and H (0, ±0.7572, −0.4692) in Å.
@@ -486,18 +486,18 @@ and `fci_converged=true`. Energies and residuals below are in Hartree.
 | geom | charge | M | sector | shape | D | e_tot_ha (RHF) | e_fci_ha | e_corr_ha |
 |---|---:|---:|---|---|---:|---:|---:|---:|
 | he | 0 | 1 | (1,1) | 1×1 | 1 | -2.807783957539974 | -2.8077839575399737 | 4.440892098500626e-16 |
-| h2 | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964255 | -1.1372838344885028 | -0.020524527092077305 |
-| h2 (Davidson) | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964255 | -1.1372838344885026 | -0.020524527092077083 |
-| water | 0 | 7 | (5,5) | 21×21 | 441 | -74.96302313846292 | -75.01257824109202 | -0.04955510262909968 |
-| water | 2 | 7 | (4,4) | 35×35 | 1225 | -73.61405608488657 | -73.73147386626802 | -0.1174177813814481 |
+| h2 | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964253 | -1.1372838344885028 | -0.020524527092077527 |
+| h2 (Davidson) | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964253 | -1.1372838344885023 | -0.020524527092077083 |
+| water | 0 | 7 | (5,5) | 21×21 | 441 | -74.96302313846287 | -75.01257824109207 | -0.049555102629199155 |
+| water | 2 | 7 | (4,4) | 35×35 | 1225 | -73.61405608488658 | -73.73147386626799 | -0.11741778138140546 |
 
 | geom | charge | norm | spin_traces (electrons) | residual_ha |
 |---|---:|---:|---|---:|
 | he | 0 | 1.0 | 1.0, 1.0 | 0.0 |
-| h2 | 0 | 1.0 | 1.0, 1.0 | 6.764374123312553e-16 |
-| h2 (Davidson) | 0 | 1.0 | 1.0, 1.0 | 4.517076813122653e-16 |
-| water | 0 | 0.9999999999999998 | 4.999999999999997, 4.999999999999997 | 4.406916153811227e-14 |
-| water | 2 | 1.0000000000000007 | 4.000000000000005, 4.000000000000007 | 6.389056166613093e-14 |
+| h2 | 0 | 1.0 | 1.0, 1.0 | 6.823133296902813e-16 |
+| h2 (Davidson) | 0 | 1.0 | 1.0, 1.0 | 2.422448424882355e-16 |
+| water | 0 | 0.9999999999999998 | 4.999999999999997, 4.999999999999997 | 1.5207027749241213e-14 |
+| water | 2 | 1.0000000000000009 | 4.000000000000009, 4.00000000000001 | 7.14533387053982e-14 |
 
 The reference contracts the electronic Hamiltonian with `absorb_h1e` and
 `contract_2e`, subtracting nuclear repulsion from the total eigenvalue.
@@ -517,30 +517,36 @@ identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
 
-Replay the CPU Python row from the repository root with both packages
-available in the same interpreter.
+Replay the Python row from the repository root with PySCF and a CUDA
+HF build of Atomiverse in the same interpreter.
 
 ```python
 from benchmarks.scf.bench_fci import SPEC
 from benchmarks.scf.hf import atv_adapter, pyscf_adapter
 
 row, = SPEC.rows
-cpu, oracle = row.participants
+participants = {p.id: p for p in row.participants}
 for system in row.systems:
-    actual = atv_adapter(row, system, cpu, 1)()["observables"]
-    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
-    print(system.id, actual, reference)
+    oracle = pyscf_adapter(row, system, participants["pyscf.cpu"], 1)()["observables"]
+    cpu, cuda = [
+        atv_adapter(row, system, participants[name], 1)()["observables"]
+        for name in ("atv.cpu", "atv.cuda")
+    ]
     for check in row.checks:
-        name = check.observable
-        assert abs(actual[name] - reference[name]) <= check.atol
+        key = check.observable
+        for actual in (cpu, cuda):
+            assert abs(actual[key] - oracle[key]) <= check.atol
+        assert abs(cpu[key] - cuda[key]) <= 1e-9 * abs(cpu[key])
     if system.id == "he":
-        assert actual["correlation_energy_hartree"] == 0.0
+        assert cpu["correlation_energy_hartree"] == cuda["correlation_energy_hartree"] == 0.0
 ```
 
-The row calls `scf.FCI(rhf).run(frame)` and PySCF's
+The row calls `scf.FCI(rhf).run(frame)`, `scf.CudaFCI(cuda_rhf).run(frame)`
+and PySCF's
 `fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
-Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
-and 1e-8 for the orbital gradient. PySCF uses all D determinants in
+All start from the core Hamiltonian. CPU and PySCF use RHF thresholds
+of 1e-12 Ha and 1e-8 for the orbital gradient. CudaRHF takes `tol=1e-12`
+for energy and density and uses its native 1e-6 orbital residual threshold. PySCF uses all D determinants in
 `pspace`. Compare RHF, total and correlation energies at **1e-8 Ha**
 absolute tolerance and verify the Frame energy against RHF in eV.
 The separate pin above checks normalization within 1e-10 and also
@@ -559,17 +565,12 @@ M × M³ unfolding times C. Four contractions rotate the transformed axes
 back into chemists' order in O(M⁵) work with two M⁴ buffers. Each thread
 assembles one determinant pair using joined spin masks. The parity of
 occupied bits crossed by each successive substitution gives its sign.
-The lower triangle is mirrored for Jacobi and retained for the residual.
-
-Through D = 215 the RHF eigensolver runs on private CI matrices. For larger
-orders each round pairs disjoint columns using a rotating ring with one
-fixed index and an idle partner for odd D. For pivot b and half diagonal
-difference δ, use t = b / (δ + copysign(hypot(δ,b),δ)), c = 1/√(1+t²)
-and s = tc. Separate kernels apply A ← AJ and A ← JᵀA, accumulating
-V ← VJ. This orthogonal similarity preserves the spectrum. One sweep
-visits every pair once in O(D³) work. A sweep without a pivot exceeding
-1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
-The minimum diagonal selects the column of V for the independent residual
+The original Hamiltonian is retained for the residual. Through D = 215
+the RHF eigensolver runs on private CI matrices. For larger orders,
+cuSOLVER DSYEVDX diagonalizes a copy with index range [1, 1] at final
+retrieval because the library returns the eigenpair count on the host.
+Reduction to tridiagonal form still costs O(D³) with O(D²) storage, but
+only the lowest eigenvector is needed for the independent ‖Hc − Ec‖₂
 and population checks above. No determinant is discarded.
 
 ## SC-NEVPT2 through Python with and without external orbitals

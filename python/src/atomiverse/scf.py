@@ -214,7 +214,9 @@ Constructors
     orbitals and an even electron count. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
 
-``FCI(rhf)``
+``FCI(rhf)`` / ``CudaFCI(rhf)``
+    ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaFCI`` requires ``CudaRHF``. Both keep the reference alive.
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
     determinants). The returned ``FCIResult`` has read-only attributes
@@ -328,6 +330,14 @@ class TDA(_cpp.TDA):
 
 if hasattr(_cpp, "CudaRHF"):
 
+    class FCI(_cpp.FCI):
+        """Full configuration interaction on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaFCI(rhf)
+            return super().__new__(cls)
+
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
 
@@ -338,6 +348,7 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
+    CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
@@ -347,6 +358,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaFCI",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",

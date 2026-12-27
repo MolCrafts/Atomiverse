@@ -491,8 +491,18 @@ def test_rhf_damping_changes_early_density_but_preserves_water_energy():
     assert abs(plain[3] - damped[3]) < 1e-8
 
 
-def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
-    method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
+@pytest.fixture(
+    params=[("FCI", "RHF")] + ([("FCI", "CudaRHF"), ("CudaFCI", "CudaRHF")] if _HAS_CUDA else []),
+    ids=str,
+)
+def fci_classes(request):
+    method, reference = request.param
+    return getattr(scf, method), getattr(scf, reference)
+
+
+def test_fci_keeps_temporary_reference_alive_and_recomputes_geometry(fci_classes):
+    fci, reference = fci_classes
+    method = fci(reference("STO-3G", tol=1e-12))
     gc.collect()
     first = method.run(h2_frame())
     second = method.run(h2_frame(1.1))
@@ -504,10 +514,13 @@ def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
             setattr(first, field, 0.0)
 
 
-def test_cpu_fci_leaves_reference_energy_on_frame():
+def test_fci_leaves_reference_energy_on_frame(fci_classes):
+    fci, reference = fci_classes
     frame = h2_frame()
-    rhf = scf.RHF("STO-3G", tol=1e-12)
-    result = scf.FCI(rhf).run(frame)
+    rhf = reference("STO-3G", tol=1e-12)
+    result = fci(rhf).run(frame)
+    for key, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
+        np.testing.assert_array_equal(frame["atoms"][key], np.full(2, value))
     assert rhf.converged() and result.e_corr < 0
     assert result.e_fci == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
@@ -530,6 +543,28 @@ def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
     frame.meta["energy"] = -314.15
     with pytest.raises(ValueError, match=reason):
         scf.FCI(scf.RHF(basis, tol=1e-12, max_iter=cycles)).run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_fci_requires_cuda_rhf_without_frozen_orbitals():
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.RHF("STO-3G"))
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.CudaUHF("STO-3G", n_alpha=1, n_beta=1))
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.CudaRHF("STO-3G"), frozen=1)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_fci_failure_does_not_publish_reference():
+    frame = diatomic_frame(1.1, element=7, mass=14.007)
+    with pytest.raises(ValueError, match="N_det=14400"):
+        scf.CudaFCI(scf.CudaRHF("STO-3G")).run(frame)
+    assert frame.meta["energy"] == -314.15
+    frame = h2_frame()
+    with pytest.raises(RuntimeError, match="converge"):
+        scf.CudaFCI(scf.CudaRHF("STO-3G", max_iter=1)).run(frame)
     assert frame.meta["energy"] == -314.15
 
 
