@@ -371,6 +371,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1_solver.cpp
         src/cpu/semiempirical/mndo_solver.cpp
         src/cpu/semiempirical/pm3_solver.cpp
@@ -508,9 +509,11 @@ endif()
 
 if(ATV_BUILD_MINIMIZER)
     list(APPEND ATOMIVERSE_SRCS
+        src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/projected_gradient.cpp
         src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
@@ -542,6 +545,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
         src/cpu/path/string_method.cpp
@@ -641,6 +645,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+        endif()
     endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
@@ -693,6 +700,9 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             src/cuda/semiempirical/nddo_fock.cu
@@ -713,6 +723,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/projected_gradient.cu
             src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
@@ -775,6 +786,7 @@ if(ATV_BUILD_HF)
         src/cpu/observe/lowdin.cpp
         src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
+        src/cpu/observe/resp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
         src/cpu/scf/internal/hueckel_guess.cpp
@@ -785,6 +797,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
+        src/cpu/scf/internal/krhf_fermi.cpp
         src/cpu/scf/internal/cfmm_j.cpp
         src/cpu/scf/internal/density_fitting.cpp
         src/cpu/scf/internal/xc_response_kernel.cpp
@@ -813,6 +826,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/post_hf.cpp
         src/cpu/scf/nuclear_hessian.cpp
         src/cpu/scf/response.cpp
+        src/cpu/scf/tkatchenko_scheffler.cpp
+        src/cpu/scf/internal/ts_grid.cpp
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
@@ -847,6 +862,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
+        src/cpu/scf/internal/uccsd_cycle.cpp
         src/cpu/scf/ccsd_spatial.cpp
         src/cpu/scf/eom_ee_ccsd.cpp
         src/cpu/scf/eom_ea_ccsd.cpp
@@ -896,12 +912,19 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lsda_grid.cu
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
+            src/cuda/scf/internal/ts_pairs.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_grid.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -918,6 +941,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_fock.cu
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
+            src/cuda/scf/internal/krhf_fermi.cu
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
@@ -1518,6 +1542,10 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_MD)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_md.cpp)
+        if(ATV_BUILD_PATH)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+        endif()
     endif()
     if(ATV_BUILD_MC)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_mc.cpp)
@@ -1525,8 +1553,12 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_MINIMIZER)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_minimizer.cpp)
     endif()
+    if(ATV_BUILD_PATH)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_path.cpp)
+    endif()
     if(ATV_BUILD_VIB)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp
+            python/src/bindings/bind_phonon.cpp)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)

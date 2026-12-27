@@ -402,6 +402,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                  n_alpha, n_beta, use_smear ? 1 : 0);
 
     // ── Step-helper preparation (grid-sized scratch) ──
+    xc_->configure_spin(*this);
     xc_->prepare(ws);
     veff_->prepare(ws);
     density_->prepare(ws);
@@ -470,9 +471,18 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // ── SCF loop (all product paths → Driver stages) ──
     // Path-local StepFns capture prologue state; drive_stage_loop_ owns
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
+    // Smeared solves share independent Davidson seeds across spins at each
+    // k point, with fresh pools for each geometry. Ritz vectors stay separate.
+    std::vector<std::vector<std::complex<AccReal>>> seeds(use_smear ? n_kpts
+                                                                    : 0);
+    if (use_smear)
+        reset_built_driver_();
+    // After removing internal stages, any remaining user stage or criterion
+    // can observe or accept an iterate, so it needs the full solve.
+    const bool can_predict = use_smear && criteria_.empty() && pending_.empty();
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
-        // f∈[0,1] per (spin,k,band); M = N↑−N↓ is self-consistent.
+        // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
         const int n_bs = n_bands_eff;
         std::vector<xt::xarray<std::complex<AccReal>>> wfc_sk(
             static_cast<std::size_t>(2 * n_kpts));
@@ -489,7 +499,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Keep the last local trial for the independent frozen sweep.
         xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
 
-        reset_built_driver_();
+        bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             update_spin_potential,
@@ -508,7 +518,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        davidson_->step(band_ws);
+                        davidson_->step(band_ws, &seeds[ik], trial_only);
                         evals_sk[sk].assign(band_ws.eigenvalues.begin(),
                                             band_ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
@@ -655,7 +665,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 terms.total += e_ent_ha;
                 const auto residual =
                     density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                loop_converged_ = convergence.step(residual);
+                // A warm subspace can miss a band crossing even at zero
+                // residual. Confirm convergence with independent seeds and
+                // always include them on the last allowed sweep.
+                const bool converged = convergence.step(residual);
+                loop_converged_ = converged && !trial_only;
+                trial_only =
+                    can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
@@ -691,18 +707,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Shared CPU/CUDA band-residual schedule (convergence.h): only a
         // sweep at the final residual target may satisfy the SCF test.
         internal::BandTolerance band_tol{tol};
-        // A new geometry gets new pools, even when sphere sizes agree.
-        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
         internal::RestrictedBands bands(n_kpts);
         int iter_log = 0;
 
-        reset_built_driver_();
-        // User stages and criteria may consume or accept any iterate. Keep
-        // their full-grid semantics; otherwise predict the density on the
-        // smaller PBE grid while the band solve is inexact.
-        const bool can_predict = criteria_.empty() && pending_.empty();
         internal::XcPredictor predictor(
             xc == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
             max_iter);
@@ -1115,7 +1124,10 @@ void PW::electronic_derivatives_(const Frame& frame,
     // and cannot predict whether all minority weights vanish.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
+        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::PZ81
+            && (smearing == electronic::Smearing::none
+                || smearing == electronic::Smearing::fermi_dirac));
     const bool empty_seed =
         spin_polarized && setup_ && setup_->ions.n_elec <= multiplicity - 1;
     const bool qualified_filling =
@@ -1150,6 +1162,7 @@ void PW::electronic_derivatives_(const Frame& frame,
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
         internal::XCBuilder xc_scratch;
+        xc_scratch.configure_spin(*this);
         std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,

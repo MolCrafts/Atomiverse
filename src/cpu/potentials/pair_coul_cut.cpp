@@ -63,58 +63,9 @@ PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13,
 void PairCoulCut::build(const BuildContext& ctx) {
     // LAMMPS `force->qqrd2e` of the run unless the model states its own.
     qqr2e_ = coulomb_ > 0.0 ? coulomb_ : ctx.runtime.units.coulomb_constant();
-    filtered_source_ = nullptr;
     loop_.reset();
 
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    any_special_ = special_.active();
-    special_.clear();
-    if (!any_special_)
-        return;
-    const int n_owners = ctx.frame.nlocal();
-    special_.rebuild(ctx.frame, n_owners);
-}
-
-void PairCoulCut::rebuild_filtered_list(const Frame& f,
-                                        const md::PairList& pairs) {
-    const int n = pairs.inum;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    special_.rebuild(f, f.nlocal());
-
-    filtered_inum_ = n;
-    filtered_numneigh_.assign(f.n_total(), 0);
-    filtered_firstneigh_.assign(f.n_total(), 0);
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_neighbors_.reserve(pairs.total_pairs);
-    filtered_scale_.reserve(pairs.total_pairs);
-
-    const int* numneigh = pairs.numneigh.data();
-    const int* firstneigh = pairs.firstneigh.data();
-    const int* neighbors = pairs.neighbors.data();
-    const TagInt* __restrict tag = f.span(kAtom_tag);
-
-    for (int ii = 0; ii < n; ++ii) {
-        const int i = pairs.ilist[ii];
-        const int off = firstneigh[i];
-        const int jn = numneigh[i];
-        filtered_firstneigh_[i] = static_cast<int>(filtered_neighbors_.size());
-        int kept = 0;
-        for (int jj = 0; jj < jn; ++jj) {
-            const int j = neighbors[off + jj];
-            const double sc = special_.scale_owner(i, tag[j]);
-            if (sc == 0.0)
-                continue;
-            filtered_neighbors_.push_back(j);
-            filtered_scale_.push_back(sc);
-            ++kept;
-        }
-        filtered_numneigh_[i] = kept;
-    }
+    special_.build(ctx.frame, s12_, s13_, s14_);
 }
 
 namespace {
@@ -140,8 +91,7 @@ struct CoulCutKernel {
     double cutoff_sq() const { return rc_sq; }
     Row row(int i) const { return {qqr2e * q[i]}; }
 
-    md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
-        const double sc = scales ? scales[entry] : 1.0;
+    md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
         // E = k qi qj / r, F = E / r^2 * d: one sqrt, one divide.
         const double rinv = 1.0 / std::sqrt(r2);
         const double prefactor = sc * ri.qqi * q[j] * rinv;
@@ -150,12 +100,23 @@ struct CoulCutKernel {
 
     md::PairTerm operator()(const Row& ri, const md::PairSite& p,
                             const md::PairChunk&) const {
-        return term(ri, p.j, p.entry, p.r2);
+        return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (do_virial)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+    }
+
+    // Dispatch once per chunk. A runtime guard inside the SIMD reduction
+    // lost virial terms with GCC 14.3 at -O3 -march=native.
+    template <bool Virial>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -215,14 +176,14 @@ struct CoulCutKernel {
                 acc_fy = acc_fy + v_fyp;
                 acc_fz = acc_fz + v_fzp;
                 acc_e = acc_e + v_pref;
-                // Unconditional batch virial: see PairLJCut's ket loop for why a
-                // branch here is not worth its risk.
-                acc_xx = acc_xx + v_dx * v_fxp;
-                acc_yy = acc_yy + v_dy * v_fyp;
-                acc_zz = acc_zz + v_dz * v_fzp;
-                acc_xy = acc_xy + v_dx * v_fyp;
-                acc_xz = acc_xz + v_dx * v_fzp;
-                acc_yz = acc_yz + v_dy * v_fzp;
+                if constexpr (Virial) {
+                    acc_xx = acc_xx + v_dx * v_fxp;
+                    acc_yy = acc_yy + v_dy * v_fyp;
+                    acc_zz = acc_zz + v_dz * v_fzp;
+                    acc_xy = acc_xy + v_dx * v_fyp;
+                    acc_xz = acc_xz + v_dx * v_fzp;
+                    acc_yz = acc_yz + v_dy * v_fzp;
+                }
                 if (do_forces) {
                     v_fxp.store_aligned(fxp_buf);
                     v_fyp.store_aligned(fyp_buf);
@@ -240,7 +201,7 @@ struct CoulCutKernel {
             double fi_z = xsimd::reduce_add(acc_fz);
             double e_i = xsimd::reduce_add(acc_e);
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
+            if constexpr (Virial) {
                 a_xx = xsimd::reduce_add(acc_xx);
                 a_yy = xsimd::reduce_add(acc_yy);
                 a_zz = xsimd::reduce_add(acc_zz);
@@ -257,7 +218,8 @@ struct CoulCutKernel {
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= rc_sq || r2 == 0.0)
                     continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                const md::PairTerm t =
+                    term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
                 const double fxp = dx * t.fpair;
                 const double fyp = dy * t.fpair;
                 const double fzp = dz * t.fpair;
@@ -269,7 +231,7 @@ struct CoulCutKernel {
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
+                if constexpr (Virial) {
                     a_xx += dx * fxp;
                     a_yy += dy * fyp;
                     a_zz += dz * fzp;
@@ -305,32 +267,21 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    const bool use_filtered = any_special_;
-    if (use_filtered
-        && (filtered_source_ != &pairs || pairs.version != filtered_version_)) {
-        rebuild_filtered_list(f, pairs);
-        filtered_version_ = pairs.version;
-        filtered_source_ = &pairs;
-    }
-    const md::PairRows rows = use_filtered
-                                  ? md::PairRows{filtered_inum_,
-                                                 pairs.ilist.data(),
-                                                 filtered_numneigh_.data(),
-                                                 filtered_firstneigh_.data(),
-                                                 filtered_neighbors_.data(),
-                                                 &filtered_neighbors_,
-                                                 pairs.version}
-                                  : md::PairRows::of(pairs);
+    const auto [rows, scales, direct] = special_.rows(f, pairs);
 
     CoulCutKernel kernel;
     kernel.px = f.span(kAtom_x);
     kernel.py = f.span(kAtom_y);
     kernel.pz = f.span(kAtom_z);
     kernel.q = f.span(kAtom_charge);
-    kernel.scales = use_filtered ? filtered_scale_.data() : nullptr;
+    kernel.scales = scales;
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
-    const md::PairTotals sums = loop_.run(ctx, rows, kernel);
+    const md::PairTotals sums =
+        direct ? loop_.run(ctx, rows,
+                           internal::SpecialPairRows::Direct{
+                               kernel, special_.topology(f)})
+               : loop_.run(ctx, rows, kernel);
 
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;
@@ -339,16 +290,8 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
 }
 
 void PairCoulCut::destroy(const DestroyContext&) {
-    special_.clear();
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_numneigh_.clear();
-    filtered_firstneigh_.clear();
-    filtered_inum_ = 0;
-    filtered_version_ = 0;
-    filtered_source_ = nullptr;
+    special_ = {};
     loop_.reset();
-    any_special_ = false;
 }
 
 } // namespace cpu

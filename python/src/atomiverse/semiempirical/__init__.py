@@ -47,6 +47,7 @@ Use ``device="cuda"`` for the supported native CUDA molecular subset.
 """
 
 from atomiverse._binding import _cpp, require_domain, backend_type
+from .gasteiger import GasteigerCharges
 
 require_domain(__name__, "am1")
 
@@ -113,7 +114,9 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 
 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
+IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
+GFN0 = _cpp.GFN0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
 #:
@@ -165,11 +168,14 @@ __all__ = [
     "MNDO",
     "PM3",
     "AM1BCCCharges",
+    "GasteigerCharges",
     "AM1Result",
     "RM1Result",
     "MNDOResult",
     "PM3Result",
+    "IPEA",
     "DFTB0",
+    "GFN0",
     "DFTB2",
     "DftbBoundary",
     "DftbSkSet",

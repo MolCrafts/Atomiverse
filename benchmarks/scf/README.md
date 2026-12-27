@@ -79,7 +79,7 @@ PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefor
 does not invent a GHF force oracle from archived values or a custom derivative.
 That force capability remains an explicit catalog migration gap. Other HF
 capabilities, including periodic/spinor methods, response and integral/solver
-infrastructure, also remain explicit gaps in [`../roadmap.toml`](../roadmap.toml).
+infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 
 The O2/def2-SVP CPU rows are deliberately retained. Their open-shell
@@ -97,6 +97,12 @@ STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+`--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
+eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
+throughout. Each of the five energies above must agree with PySCF DFRMP2
+within 1e-8 Ha. The [water pins](../../regressions/scf/ri-mp2/REFERENCE.md)
+also cover frozen core, exact exchange and def2-TZVP.
+
 `--method fci` compares fresh closed-shell RHF and full CI for He, H₂,
 water and the water dication in Cartesian STO-3G. Each RHF, total and
 correlation energy must agree with PySCF within 1e-8 Ha. The largest
@@ -106,6 +112,27 @@ case has seven spatial orbitals and 1,225 determinants.
 all-electron canonical MP3. It compares the RHF, total, correlation, second-order
 and third-order energies against PySCF RHF and MO integrals with the NumPy
 [spatial MP3 diagram sum](../../tools/pyscf_oracle/mp3.py).
+
+`--method selected-ci` compares fresh RHF and one adaptive CI root with
+PySCF. Acceptance covers the six [selection and pruning pairs](../../tools/pyscf_oracle/inputs/selected_ci.json)
+on H₂, H₆ and H₈. The energy tolerance is 1e-8 Ha and both ordered mask
+lists must match exactly. Smoke uses H₂. Performance uses H₈ and an
+extended asymmetric H₁₄ chain with the default cutoffs. The
+[replay](../../regressions/scf/selected-ci/REFERENCE.md) checks orbital
+phases and signed amplitudes outside the timed calculation.
+
+To run only this specification from the repository root, use the campaign API.
+
+```python
+from pathlib import Path
+from benchmarks.framework.execution import run_campaign
+from benchmarks.scf.bench_selected_ci import SPEC
+
+bundle = run_campaign([SPEC], tier="acceptance", threads=1, repeats=1,
+                      warmup=0, timeout=300, root=Path.cwd(),
+                      out=Path("build/selected-ci"))
+print(bundle.summary)
+```
 
 ```bash
 python -m benchmarks list
@@ -211,3 +238,22 @@ Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
 have different representations and require their own validation. This command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
+
+## RHF CIS
+
+The smoke tier runs only methane. Acceptance and performance also run
+formaldehyde and the eight-water chain.
+
+Select `--method rhf-cis --tier performance --threads 1 --repeats 5` in the benchmark command above
+with the HF extension and PySCF. Each call converges a fresh Cartesian RHF
+reference, then reuses it for the full singlet and triplet spectra. Methane
+and formaldehyde use the [archived inputs](../../regressions/scf/tddft/cis/REFERENCE.md).
+The eight-water chain has 56 STO-3G functions and 640 occupied–virtual pairs.
+Requesting the full space avoids truncating multiplets and exhausting the
+Davidson subspace on a cluster of low roots. Both engines use an energy
+threshold of 1e-12 Ha and an orbital gradient threshold of 1e-8, with a
+1e-9 residual threshold for iterative TDA. Neither applies a separate density
+threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
+sum of strengths and the dipole product MᵀM. These quantities are unchanged
+by signs or orthogonal mixing within the group. The archived replay also
+checks the individual aligned vectors.

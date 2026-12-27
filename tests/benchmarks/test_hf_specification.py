@@ -12,6 +12,7 @@ import pytest
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
 from benchmarks.scf.bench_rhf import SPEC as RHF
+from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
@@ -29,6 +30,32 @@ def checks(row):
     return {c.observable: c for c in row.checks}
 
 
+def test_correlation_totals_require_finite_consistent_energies():
+    assert hf._correlation_totals(-1, -1.25, -0.25) == {
+        "hf_energy_hartree": -1, "energy_hartree": -1.25, "correlation_energy_hartree": -0.25,
+    }
+    for total in (-1.25 + 2e-10, math.nan, math.inf):
+        with pytest.raises(hf.ScientificFailure):
+            hf._correlation_totals(-1, total, -0.25)
+
+
+@pytest.mark.parametrize("components", [
+    {"opposite_spin_energy_hartree": -0.2, "same_spin_energy_hartree": -0.05},
+    {"second_order_energy_hartree": -0.3, "third_order_energy_hartree": 0.05},
+])
+def test_correlation_observables_require_complete_consistent_components(components):
+    values = hf._correlation_observables(-1, -1.25, -0.25, **components)
+    assert components.items() <= values.items()
+    for invalid in (
+        {},
+        {next(iter(components)): -0.25},
+        dict.fromkeys(components, -0.2),
+        dict.fromkeys(components, math.nan),
+    ):
+        with pytest.raises(hf.ScientificFailure):
+            hf._correlation_observables(-1, -1.25, -0.25, **invalid)
+
+
 def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tmp_path):
     native = ["libcgto.so", "libcint.so.6", "libcgto.dylib"]
     for name in native + ["libcgto.c", "libcgto.so.a"]:
@@ -43,9 +70,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_four_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 6, "rohf": 4, "ghf": 3}
-    assert len({r.id for r in ROWS}) == 24
+def test_hf_matrix_has_four_methods_and_twenty_six_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 8, "rohf": 4, "ghf": 3}
+    assert len({r.id for r in ROWS}) == 26
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
@@ -75,8 +102,21 @@ def test_cpu_hf_has_one_automatic_exact_strategy():
     assert not any(r.task == "forces" for r in GHF.rows)
 
 
+def test_spin_square_checks_broken_branch_and_absolute_error():
+    rows = [r for r in UHF.rows if r.task == "spin_square"]
+    assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken"}
+    for row in rows:
+        assert row.capability == "hf.spin_square"
+        assert {p.backend for p in row.participants} == {"cpu"}
+        gate = checks(row)["spin_square"]
+        assert gate.atol == 1e-9 and gate.rtol == 0
+    broken = next(s for r in rows for s in r.systems if s.id == "h2_broken")
+    with pytest.raises(hf.ScientificFailure, match="broken-symmetry"):
+        hf._checked_spin_square(broken, -0.9108735546, 0.0)
+
+
 def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
-    branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G"]
+    branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G" and r.task != "spin_square"]
     assert {(r.task, r.model["init_guess"]) for r in branches} == {
         ("energy", "minao"), ("forces", "minao"), ("energy", "hcore"), ("forces", "hcore")}
     for row in branches:
@@ -289,3 +329,56 @@ def test_declared_unavailable_ghf_cuda_has_explicit_status_before_engine_import(
     with pytest.raises(hf.CapabilityUnavailable) as failure:
         hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
     assert failure.value.benchmark_status == "not_implemented"
+
+
+def test_cis_tiers_keep_only_methane_in_smoke():
+    methane, formaldehyde, water = RHF_CIS.rows
+    assert methane.systems[0].tiers == ["smoke", "acceptance", "performance"]
+    assert formaldehyde.systems[0].tiers == water.systems[0].tiers == ["acceptance", "performance"]
+
+
+def test_cis_observables_group_degenerate_roots_and_preserve_cartesian_products():
+    energy = np.array([2.0, 2.0000005, 2.1])
+    strength = np.array([0.2, 0.3, 0.4])
+    moments = np.array([[1., 0., 0.], [0., 2., 0.], [1., -1., 0.]])
+    result = hf._cis_observables("singlet", 3, energy, strength, moments)
+    assert result["singlet_energy_ev"] == energy.tolist()
+    assert result["singlet_strength"] == [0.5, 0.4]
+    np.testing.assert_array_equal(result["singlet_gram"], [
+        np.diag([1., 4., 0.]), [[1., -1., 0.], [-1., 1., 0.], [0., 0., 0.]]])
+
+
+def test_cis_observables_reject_even_a_faint_triplet():
+    with pytest.raises(hf.ScientificFailure, match="exactly dark"):
+        hf._cis_observables("triplet", 1, np.ones(1), np.zeros(1), np.full((1, 3), 1e-16))
+
+
+def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightweight_public_engines, monkeypatch):
+    from benchmarks.scf.bench_selected_ci import SPEC
+
+    events, _ = lightweight_public_engines
+    row = SPEC.rows[0]
+
+    class SelectedCI:
+        def __init__(self, rhf, **controls):
+            self.rhf = rhf
+            self.max_strings = 512
+            self.__dict__.update(controls)
+            events.append(("ci", rhf.token))
+
+        def run(self, frame):
+            self.rhf.run(frame)
+            return SimpleNamespace(e_tot=-1, e_corr=0, converged=True, residual=0,
+                                   alpha=np.array([1]), beta=np.array([1]), coefficients=np.ones((1, 1)),
+                                   macrocycles=1, matvecs=2)
+
+    monkeypatch.setattr(hf.importlib.import_module("atomiverse.scf"), "SelectedCI", SelectedCI, raising=False)
+    run = hf.atv_adapter(row, row.systems[0], participant(row, "atv.cpu"), 1)
+    assert events == []
+    for token in range(2):
+        result = run()
+        assert events[-2:] == [("ci", token), ("run", token)]
+        resolved = result["metadata"]["resolved_settings"]
+        assert resolved["ci"] == row.model["ci"]
+        assert resolved["dimensions"] == [1, 1]
+        assert "frozen" not in resolved

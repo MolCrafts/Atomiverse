@@ -5,53 +5,17 @@ The MD and minimization drivers and the components the tutorials mount on them.
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
-::: ATV::cpu::md::MD
+--8<-- "dynamics-symbols.txt"
 
-::: ATV::cpu::md::VelocityVerlet
+::: ATV::cpu::electrodes::ChargingWork
 
-::: ATV::cpu::md::FixLincs
-
-::: ATV::cuda::md::FixLincs
+For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
+call `QEq::run(frame, "metal")` after registering the atom types. In MD,
+attach the component at `pre_force` to refresh charges as atoms move.
 
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq
-
-::: ATV::cpu::md::VirtualSites
-
-::: ATV::cpu::md::VirtualSites::Place
-
-::: ATV::cpu::md::VirtualSites::Redistribute
-
-::: ATV::cuda::md::VirtualSites
-
-::: ATV::cuda::md::VirtualSites::Place
-
-::: ATV::cuda::md::VirtualSites::Redistribute
-
-::: ATV::cpu::md::FixFreeze
-
-::: ATV::cuda::md::FixFreeze
-
-::: ATV::cpu::md::FixMove
-
-::: ATV::cuda::md::FixMove
-
-::: ATV::cpu::md::FixAddForce
-
-::: ATV::cuda::md::FixAddForce
-
-::: ATV::cpu::md::FixEfield
-
-::: ATV::cuda::md::FixEfield
-
-::: ATV::cpu::md::FixOscillatingEfield
-
-::: ATV::cuda::md::FixOscillatingEfield
-
-::: ATV::cpu::md::NeighborList
-
-::: ATV::cpu::PairLJCut
 
 ::: ATV::cpu::PairLJPME
 
@@ -82,14 +46,6 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
-::: ATV::cuda::PairLJCut
-
-::: ATV::cuda::PairLJCutCoulLong
-
-::: ATV::cpu::GbObc2
-
-::: ATV::cuda::GbObc2
-
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -118,35 +74,6 @@ eval.run(f);
 ::: ATV::cuda::PairCoulDSF
 
 ::: ATV::cuda::PairCoulWolf
-
-::: ATV::cpu::PairGaussianCoul
-::: ATV::cuda::PairGaussianCoul
-::: ATV::cpu::PimInducedDipole
-::: ATV::cuda::PimInducedDipole
-
-::: ATV::cpu::PairDpd
-
-::: ATV::cpu::Ewald2D
-
-::: ATV::cuda::Ewald2D
-
-::: ATV::cpu::md::FixWallLJ
-
-::: ATV::cpu::md::FixWallLJ93
-
-::: ATV::cpu::md::FixWallLJ126
-
-::: ATV::cpu::md::FixWallLJ1043
-
-::: ATV::cuda::md::FixWallLJ1043
-
-::: ATV::cuda::md::FixWallLJ
-
-::: ATV::cuda::md::FixWallLJ93
-
-::: ATV::cuda::md::FixWallLJ126
-
-::: ATV::cpu::minimizer::Minimize
 
 ### Variable-cell minimization
 
@@ -219,7 +146,57 @@ has its own optimizer bindings.
 
 ::: ATV::minimizer::kAtomFixed
 
-::: ATV::cpu::minimizer::LBFGS
+::: ATV::cpu::minimizer::ProjectedGradient
+
+::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cuda::minimizer::ProjectedGradient
+
+::: ATV::cuda::minimizer::DistanceConverged
+
+::: ATV::minimizer::kDistanceReaction
+
+::: ATV::minimizer::kProjectedGradient
+
+For fixed-cell minimization on one rank, select distances by Frame bond
+type and keep the topology unchanged. For example, constrain type 1 to
+two length units with an initial scale of 0.1 length units per force unit.
+
+```cpp
+ATV::cpu::minimizer::ProjectedGradient step({{1, 2.0}}, 0.1);
+ATV::cpu::minimizer::Minimize opt;
+opt.set_optimizer_ref(step);
+opt.set_evaluator(ATV::cpu::BondHarmonic{{0.5, 0.0}, {0.0, 0.0}});
+opt.add_criterion(ATV::cpu::minimizer::DistanceConverged{1e-10});
+opt.build();
+opt.run(frame, 500);
+```
+
+Each selected pair must occur once. Use unambiguous minimum images.
+Components with up to 24 active bonds need independent constraint rows.
+Larger components must be trees with at most one fixed atom. A bond
+between two fixed atoms must already have its target length within the
+specified relative tolerance. Three fixed atoms may be collinear when
+all three distances satisfy that check.
+Even a zero-step run projects the starting geometry and evaluates forces.
+The criterion checks maximum relative length error and maximum projected
+atomic force together. If you also register `ATV::cpu::ForceConverged`,
+it checks the absolute energy change and the maximum absolute and RMS
+Cartesian displacement components of mobile atoms between consecutive
+accepted geometries. The initial projected geometry supplies the baseline.
+Periodic wrapping does not count as motion.
+
+For CUDA use the same constructors in `ATV::cuda::minimizer` with
+`DistanceConverged` as the sole criterion. Choose a distance tolerance
+attainable at the coordinate precision. The device freezes the first
+terminal state. The driver stops submitting bounded batches as soon as a
+completed batch reports termination. The returned
+count includes only iterations through that state.
+
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
+`kProjectedGradient` as three-component columns in force units. The
+gradient is zero on fixed rows. The reaction includes only distance
+constraints. `kStress` includes their virial in energy units.
 
 Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
 Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
@@ -238,24 +215,19 @@ line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
 
+In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
+this formula together with `LineSearchMode::Fixed`. Use it locally without
+the MPI launcher. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+shows the fixed displacement per unit force in metal units.
+
 ::: ATV::minimizer::CGFormula
 
 ::: ATV::cpu::minimizer::CG
-
-::: ATV::cpu::minimizer::SteepestDescent
 
 `ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
 uses a fixed step and restarts along the force on a non-descent direction.
 Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
 `ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
-
-::: ATV::cuda::minimizer::Minimize
-
-::: ATV::cuda::minimizer::LBFGS
-
-::: ATV::cuda::minimizer::CG
-
-::: ATV::cuda::minimizer::FIRE
 
 ## Harmonic RMSD restraint
 
@@ -304,6 +276,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Squared cosine angles
+
+::: ATV::cpu::AngleCosineSquared
 
 ## Harmonic impropers
 
@@ -380,3 +356,43 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
+
+## Crystal phonons
+
+::: ATV::cpu::vib::Phonon
+
+::: ATV::cpu::vib::PhononResult
+
+::: ATV::cpu::vib::PhononDispersion
+
+::: ATV::cpu::vib::PhononDispersionResult
+
+## Nudged elastic bands
+
+`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
+Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
+`run(initial_frame, max_iter)`. Both Frames need the same declared units,
+box, unique atom tags, atom types and species where supplied, and matching
+bonds. Supply bond topology only. Interpolation follows Cartesian positions
+in initial tag order. Choose periodic images before calling the method.
+At an energy extremum, the tangent uses the ratio of the two energy
+differences. Short image spacing alone does not invalidate the direction.
+An undefined tangent raises `ValueError`, for example when three consecutive
+images have equal energies or the weighted displacements cancel.
+
+The image count includes both endpoints and must be at least three.
+The spring constant has units of energy per squared length. Band L-BFGS
+retains `memory` curvature pairs and limits each Cartesian displacement to
+`max_step` in length units. After `climb_after` ordinary iterations the
+highest interior image climbs. Its zero-based `climbing_image` index is
+−1 while inactive. Convergence requires every interior atomic projected
+force norm below `ftol` (energy per length) and an active climber when
+requested. The return value is `iterations`. Read `converged` and `images`
+for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+
+::: ATV::cpu::PathDriver
+
+::: ATV::cpu::path::NebCoupling
+
+::: ATV::cpu::path::BandLBFGS

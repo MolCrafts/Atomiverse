@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "GHF analytic gradient"
+scope = "Native CPU force exists; PySCF GHF.nuc_grad_method raises NotImplementedError. No custom derivative or archived golden is substituted as a live native oracle."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Native CPU force exists; PySCF GHF.nuc_grad_method raises NotImplementedError. No custom derivative or archived golden is substituted as a live native oracle."

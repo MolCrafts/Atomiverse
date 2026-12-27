@@ -28,6 +28,7 @@
 namespace ATV {
 namespace cpu {
 namespace pw {
+class PW;
 namespace internal {
 
 /// @brief Computes V_xc(r), E_xc, and V_xc(G) from ρ(G).
@@ -59,6 +60,10 @@ class XCBuilder {
     void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
               Quadrature quadrature = Quadrature::full);
 
+    /// @brief Select the signed-density prescription for the next spin steps.
+    /// @param method Current PW settings, including smearing order.
+    void configure_spin(const PW& method);
+
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.
     ///        GGA functionals use true collinear spin-GGA (spectral ∇ρ_σ);
@@ -89,6 +94,7 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
+    bool qe_lsda_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.

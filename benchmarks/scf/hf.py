@@ -58,22 +58,25 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     from benchmarks.framework.specification import Participant
 
     common = dict(entrypoint="benchmarks.scf.hf:atv_adapter", engine="atomiverse", role="atv")
-    result = [Participant(id="atv.cpu", backend="cpu", required=True,
-                          options={"max_memory_mb": 4000.0}, **common)]
+    cpu = Participant(id="atv.cpu", backend="cpu", required=True,
+                      options={"max_memory_mb": 4000.0}, **common)
+    reference = Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
+                            entrypoint="benchmarks.scf.hf:pyscf_adapter")
+    if task == "spin_square":
+        return [cpu, reference]
     cuda_reason = None
     if method not in {"RHF", "UHF"}:
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"
-    result.append(Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
-                              unavailable_reason=cuda_reason, **common))
-    result.extend([
-        Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
-                    entrypoint="benchmarks.scf.hf:pyscf_adapter"),
+    return [
+        cpu,
+        Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
+                    unavailable_reason=cuda_reason, **common),
+        reference,
         Participant(id="gpu4pyscf.cuda", engine="gpu4pyscf", backend="cuda", role="oracle",
                     entrypoint="benchmarks.scf.hf:pyscf_adapter"),
-    ])
-    return result
+    ]
 
 
 def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
@@ -97,11 +100,17 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     if neel:
         checks.append(Check(observable="spin_mixing_norm", unit="dimensionless", atol=1e-4,
                             justification="Converged alpha/beta AO density block; both engines must also exceed 0.1."))
+    if task == "spin_square":
+        capability = "hf.spin_square"
+        model["conv_tol_grad"] = 1e-10
+        checks.append(Check(observable="spin_square", unit="dimensionless", atol=1e-9,
+                            justification="Occupied spin overlap against PySCF UHF.spin_square()[0]."))
+    else:
+        capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
     selected_systems = systems(*names)
     if basis != "STO-3G":
         for selected in selected_systems:
             selected.tiers = [tier for tier in selected.tiers if tier != "smoke"]
-    capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
     return Row(id=f"{method.lower()}.{suffix}", label=f"{method} {basis} {task} ({guess})",
                capability=capability, task=task, model=model, systems=selected_systems,
                participants=participants(method, basis, task, guess), reference="pyscf.cpu",
@@ -140,20 +149,80 @@ def _shared_libraries(root: Path, *, recursive: bool = False) -> list[Path]:
                    for file in discover(pattern) if file.is_file()})
 
 
-def _correlation_observables(hf, total, correlation, **components):
+def _correlation_totals(hf, total, correlation):
     values = {
         "hf_energy_hartree": float(hf),
         "energy_hartree": float(total),
         "correlation_energy_hartree": float(correlation),
-        **{name: float(value) for name, value in components.items()},
     }
     if (not all(math.isfinite(value) for value in values.values())
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
-                   - values["correlation_energy_hartree"]) > 1e-10
-            or (components and abs(values["correlation_energy_hartree"]
-                                   - sum(values[name] for name in components)) > 1e-10)):
+                   - values["correlation_energy_hartree"]) > 1e-10):
+        raise ScientificFailure("Post-HF energies are nonfinite or inconsistent")
+    return values
+
+
+def _correlation_observables(hf, total, correlation, **components):
+    values = _correlation_totals(hf, total, correlation)
+    if components.keys() not in ({"opposite_spin_energy_hartree", "same_spin_energy_hartree"},
+                                 {"second_order_energy_hartree", "third_order_energy_hartree"}):
+        raise ScientificFailure("Expected a complete MP2 spin or MP3 order decomposition")
+    values.update({name: float(value) for name, value in components.items()})
+    if (not all(math.isfinite(values[name]) for name in components)
+            or abs(values["correlation_energy_hartree"]
+                   - sum(values[name] for name in components)) > 1e-10):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
+
+
+def _cis_observables(channel, count, energy, strength, moments):
+    """Remove phase and degenerate-subspace rotations before componentwise comparison."""
+    np = importlib.import_module("numpy")
+    if (energy.shape != (count,) or strength.shape != (count,) or moments.shape != (count, 3)
+            or not all(np.isfinite(x).all() for x in (energy, strength, moments))
+            or np.any(energy <= 0) or np.any(np.diff(energy) < 0) or np.any(strength < 0)):
+        raise ScientificFailure(f"Invalid {channel} CIS spectrum")
+    if channel == "triplet" and (moments.any() or strength.any()):
+        raise ScientificFailure("RHF triplets must be exactly dark")
+    starts = np.r_[0, np.flatnonzero(np.diff(energy) > 1e-6) + 1]
+    products = moments[:, :, None] * moments[:, None, :]
+    return {f"{channel}_energy_ev": energy.tolist(),
+            f"{channel}_strength": np.add.reduceat(strength, starts).tolist(),
+            f"{channel}_gram": np.add.reduceat(products, starts).tolist()}
+
+
+def _checked_spin_square(system: System, energy: float, s2: float) -> float:
+    if not math.isfinite(s2):
+        raise ScientificFailure("Nonfinite spin squared")
+    if system.id == "h2_broken" and (s2 <= 0.0 or abs(energy + 0.9577067934055414) > 1e-8):
+        raise ScientificFailure("H2 did not reach the pinned broken-symmetry solution")
+    if system.id == "o2_triplet" and abs(energy + 147.6339467854502) > 1e-8:
+        raise ScientificFailure("O2 did not reach the pinned MINAO triplet")
+    return s2
+
+
+def _selected_state(row, solver, total, coefficients, alpha, beta, *, converged, tol, residual=None):
+    import numpy as np
+
+    if not converged:
+        raise NotConverged("Selected CI did not converge")
+    if coefficients.shape != (len(alpha), len(beta)) or not math.isfinite(total):
+        raise ScientificFailure("Invalid selected CI state")
+    norm = float(np.linalg.norm(coefficients))
+    if not abs(norm - 1) <= 1e-12:
+        raise ScientificFailure("Selected CI state is not normalized")
+    if residual is not None and not 0 <= residual <= 1e-6:
+        raise ScientificFailure("Selected CI residual exceeds 1e-6 Ha")
+    controls = {k: getattr(solver, k) for k in (
+        "select_cutoff", "ci_coeff_cutoff", "start_tol", "tol_decay_rate", "level_shift",
+        "max_space", "max_cycle")}
+    controls["tol"] = tol
+    if controls != row.model["ci"]:
+        raise ScientificFailure("Selected CI controls differ from requested settings")
+    observables = {"energy_hartree": float(total), "alpha": alpha.tolist(), "beta": beta.tolist()}
+    settings = {"correlation": type(solver).__name__, "ci": controls,
+                "dimensions": list(coefficients.shape), "norm": norm, "residual_hartree": residual}
+    return observables, settings
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -177,6 +246,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if "ri" in row.model:
+        meta["actual_engine_config"].update(integral_strategy="RI-" + row.model["ri"],
+                                            aux_basis=row.model["aux_basis"])
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["resource_mismatch"] = _thread_mismatch(meta["threadpools"], threads) or (
@@ -194,7 +266,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 2: 4.003, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -217,13 +289,19 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
-            if correlation_method == "FCI":
-                correlation = post_hf_cls(solver)
+            if correlation_method in ("FCI", "SelectedCI"):
+                correlation = post_hf_cls(solver, **row.model.get("ci", {}))
                 result = correlation.run(frame)
             elif post_hf_cls is not None:
+                if "ri" in row.model:
+                    solver.ri = row.model["ri"]
+                    solver.aux_basis = row.model["aux_basis"]
+                    if solver.ri != row.model["ri"] or solver.aux_basis != row.model["aux_basis"]:
+                        raise ScientificFailure("RHF fitting settings disagree with the requested model")
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
-                if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
+                frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
+                if frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
@@ -246,8 +324,33 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
-            if correlation_method == "FCI":
-                observables = _correlation_observables(hf_energy, result.e_fci, result.e_corr)
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
+            if correlation_method == "UCCSD":
+                if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
+                    raise NotConverged("Native UCCSD failed the returned-amplitude check")
+                observables = _correlation_totals(hf_energy, result.e_tot, result.e_corr)
+                observables.update(residual_l2=correlation.residual_l2, residual_max=correlation.residual_max)
+            elif correlation_method == "FCI":
+                observables = _correlation_totals(hf_energy, result.e_fci, result.e_corr)
+            elif row.task == "cis":
+                count = row.model["n_states"]
+                tda = scf.TDA(solver)
+                for channel in scf.ExcitationChannel:
+                    spectrum = tda.run(count, channel)
+                    observables.update(_cis_observables(
+                        channel.name, count, spectrum.energy_ev, spectrum.oscillator_strength,
+                        spectrum.transition_dipole_au))
+            elif row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import atomiverse_stability
+                observables.update(atomiverse_stability(solver))
+            elif correlation_method == "SelectedCI":
+                _correlation_totals(hf_energy, energy, result.e_corr)
+                observables, selected = _selected_state(
+                    row, correlation, energy, result.coefficients, result.alpha, result.beta,
+                    converged=result.converged, tol=correlation.tol, residual=result.residual)
+                selected.update(macrocycles=result.macrocycles, matvecs=result.matvecs,
+                                max_strings=correlation.max_strings)
             elif correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
@@ -272,13 +375,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_mixing_norm"] = norm
             observed = dict(iterations=int(solver.iterations()), converged=True,
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
-                            solver_type=type(solver).__name__, energy_only=row.task != "forces",
+                            solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation_method == "FCI":
                 observed.update(correlation="FCI", frozen=0)
+            elif correlation_method == "SelectedCI":
+                observed.update(selected)
             elif correlation is not None:
-                observed.update(correlation=type(correlation).__name__, frozen=result.frozen,
+                observed.update(correlation=type(correlation).__name__, frozen=frozen,
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
                 observed.update({key: getattr(solver, key) for key in ["max_memory_mb", "init_guess", "damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]})
@@ -314,9 +419,15 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     if cls is None:
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
-    mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
+    ri = row.model.get("ri")
+    mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
+    uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
+    tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
+    sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
+    if sci is not None:
+        ao2mo = importlib.import_module("pyscf.ao2mo")
     if mp3 is not None and (gpu or row.model["frozen"] != 0):
         raise CapabilityUnavailable("The PySCF and NumPy MP3 oracle requires all-electron CPU RHF")
     cp = importlib.import_module("cupy") if gpu else None
@@ -331,7 +442,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    post_hf = mp2 or mp3 or fci
+    post_hf = mp2 or mp3 or fci or uccsd or sci
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
@@ -362,6 +473,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
+        if ri:
+            mf = mf.density_fit(auxbasis=row.model["aux_basis"], only_dfj=ri == "J")
         if gpu and not type(mf).__module__.startswith("gpu4pyscf"):
             raise ScientificFailure("GPU oracle returned a non-GPU solver")
         mf.conv_tol = row.model["conv_tol"]
@@ -371,8 +484,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.diis_start_cycle = row.model["diis_start_cycle"]
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
+        if system.id == "h2_broken":
+            mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None:
+        if correlation_method is not None or tdscf is not None or row.task == "stability":
             mf.chkfile = None
         try:
             dm0 = None
@@ -394,7 +509,23 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
-            if fci is not None:
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
+            if uccsd is not None:
+                correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
+                correlation.conv_tol = 1e-12
+                correlation.conv_tol_normt = 1e-10
+                correlation.max_cycle = 100
+                eris = correlation.ao2mo()
+                corr, t1, t2 = correlation.kernel(eris=eris)
+                delta = correlation.amplitudes_to_vector(*correlation.update_amps(t1, t2, eris))
+                delta -= correlation.amplitudes_to_vector(t1, t2)
+                norm = float(np.linalg.norm(delta))
+                if not correlation.converged or not norm < 1e-10:
+                    raise NotConverged("PySCF UCCSD failed the returned-amplitude check")
+                observables = _correlation_totals(energy, correlation.e_tot, corr)
+                observables.update(residual_l2=norm, residual_max=float(np.max(np.abs(delta))))
+            elif fci is not None:
                 # Without molecular symmetry, singlet=False selects direct_spin1.
                 correlation = fci.FCI(mf, singlet=False)
                 shape = tuple(math.comb(mol.nao, n) for n in mol.nelec)
@@ -404,9 +535,38 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 total, ci = correlation.kernel()
                 if not correlation.converged or ci.shape != shape:
                     raise ScientificFailure("PySCF FCI failed to converge in the complete sector")
-                observables = _correlation_observables(energy, total, total - energy)
+                observables = _correlation_totals(energy, total, total - energy)
+            elif tdscf is not None:
+                count = row.model["n_states"]
+                for channel in ("singlet", "triplet"):
+                    td = tdscf.TDA(mf)
+                    td.singlet = channel == "singlet"
+                    td.nstates = count
+                    td.conv_tol = row.model["td_conv_tol"]
+                    td.max_cycle = row.model["td_max_cycle"]
+                    td.kernel()
+                    if len(td.converged) != count or not all(td.converged):
+                        raise NotConverged(f"PySCF {channel} CIS roots did not converge")
+                    observables.update(_cis_observables(
+                        channel, count, td.e * HARTREE_IN_EV, td.oscillator_strength(),
+                        td.transition_dipole()))
+            elif sci is not None:
+                c = mf.mo_coeff
+                n = c.shape[1]
+                h = c.T @ mf.get_hcore() @ c
+                g = ao2mo.restore(1, ao2mo.kernel(mol, c), n)
+                correlation = sci.SelectedCI(mol)
+                for key, value in row.model["ci"].items():
+                    setattr(correlation, "conv_tol" if key == "tol" else key, value)
+                total, vector = correlation.kernel(h, g, n, mol.nelec, ecore=mol.energy_nuc(), nroots=1)
+                # davidson1 checks sqrt(conv_tol) on the final residual.
+                # The pin recomputes it independently outside the timed call.
+                observables, selected = _selected_state(
+                    row, correlation, total, vector, *vector._strs,
+                    converged=correlation.converged, tol=correlation.conv_tol)
             elif mp2 is not None:
-                correlation = mp2.MP2(mf, frozen=row.model["frozen"])
+                method = mp2.DFRMP2 if ri else mp2.MP2
+                correlation = method(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
                     energy, correlation.e_tot, correlation.e_corr,
@@ -449,9 +609,18 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)
+            elif row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import pyscf_stability
+                roots, diagnostics = pyscf_stability(mf, row.model, participant)
+                observables.update(roots)
+                settings.update(davidson=diagnostics, **participant.options)
+            elif sci is not None:
+                settings.update(selected, checkpoint=False)
             elif correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
-                                frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
+                                frozen=correlation.frozen, ri=bool(ri), with_t2=uccsd is not None, checkpoint=False)
+                if ri:
+                    settings.update(naux=mf.with_df.get_naoaux(), aux_basis=mf.with_df.auxbasis)
             elif mp3 is not None:
                 settings.update(correlation=mp3.__name__ + ".rmp3_corrections",
                                 frozen=0, ri=False, checkpoint=False)

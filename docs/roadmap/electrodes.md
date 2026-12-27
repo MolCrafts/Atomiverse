@@ -20,10 +20,10 @@ under `md`.
 | Per-electrode Ψ + η | ✓ | ○ | |
 | Constant charge (conq) | ✓ | ○ | |
 | Electroneutrality (electrode / global) | ✓ | ○ | |
-| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` |
+| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
-| Electrode atom forces / charging work | ✓ | ○ | |
+| Electrode atom forces / charging work | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Frozen electrode atoms | ✓ | ○ | |
 | QEq (bulk, ≠ electrode) | ✓ | ✓ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |
 | MPI charge halo | ✓ | ○ | `const-pot-charge-halo-mpi` |
@@ -52,11 +52,11 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ○ | |
+| Electrode Q(t) | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
-| Potential profile Ψ(z) | ✓ | ○ | |
-| Voronoi volume / classical P | ✓ | ○ | |
-| C_QQ(τ) / elastance | ◐ | ○ | No standing regression; self-consistency cases removed |
+| Potential profile Ψ(z) | ✓ | ○ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
+| Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) |
+| C_QQ(τ) / elastance | ✓ | ○ | Local Python MD with ConstPotBO, retained group-zero charge covariance, spectral condition and integral capacitance [evidence](../../regressions/md/electrode-observables) |
 
 ## Gaps / out of scope
 
