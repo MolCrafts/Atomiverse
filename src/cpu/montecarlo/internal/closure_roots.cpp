@@ -146,10 +146,18 @@ ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven) {
             return {};
         n = n.normalized();
         auto b = p[3] - p[2];
-        double x = b.dot(p[2].normalized());
+        const auto old_axis = p[2].normalized();
+        const auto old_normal = old_axis.cross(w);
+        if (!(old_normal.norm() > 1e-10))
+            return {};
+        double x = b.dot(old_axis);
         auto v = n.cross(u);
-        double y = (b.dot(w) - x * u.dot(w)) / v.dot(w);
-        double z2 = b.norm_squared() - x * x - y * y;
+        double y = (b.dot(w) - x * u.dot(w)) / u.cross(w).norm();
+        // x is fixed. Difference the two in-plane projections before
+        // squaring to avoid losing the small normal near tangency.
+        double old_y = (b.dot(w) - x * old_axis.dot(w)) / old_normal.norm();
+        double old_z = b.dot(old_normal.normalized());
+        double z2 = old_z * old_z + (old_y - y) * (old_y + y);
         ClosureRoots result;
         if (!(std::abs(z2) > 1e-13 * b.norm_squared()))
             return {};
