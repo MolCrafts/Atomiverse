@@ -336,6 +336,45 @@ class TestUHF:
         )
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "cls, frame_factory, spin, energy, forces",
+    [
+        (
+            RKS,
+            _h2o_pyscf_frame,
+            {},
+            -75.24570061440456,
+            [
+                [0, 0, 0.09995115547451805],
+                [0, 0.042330916810204844, -0.04997557773726102],
+                [0, -0.04233091681020529, -0.049975577737260135],
+            ],
+        ),
+        (
+            UKS,
+            _o2_frame,
+            {"n_alpha": 9, "n_beta": 7},
+            -148.15250376379566,
+            [[0, 0, -0.13352876190430507], [0, 0, 0.1335287619043033]],
+        ),
+    ],
+)
+def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
+    """PySCF 2.15.1 STO-3G pins from regressions/scf/pbe0, with symmetry zeros."""
+    method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
+    method.grid = "MatchPySCF"
+    method.conv_tol_grad = 1e-8
+    assert method.xc == "PBE0"
+    actual = (
+        np.asarray(method.forces(frame_factory()))
+        / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    )
+    assert method.converged()
+    assert method.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+    np.testing.assert_allclose(actual, forces, atol=1e-6, rtol=0)
+
+
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
@@ -822,3 +861,60 @@ class TestTDDFT:
         assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
         assert e[0] > 0 and f[0] > 0
         assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestCPCM:
+    @pytest.mark.parametrize("field", ["eps", "radii_scale"])
+    @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
+    def test_invalid_solvent(self, field, value):
+        from atomiverse import CPCM
+
+        with pytest.raises(ValueError, match=field):
+            CPCM("STO-3G", **{field: value})
+
+    def test_run_updates_frame_and_solvent(self):
+        from atomiverse import CPCM, scf
+
+        assert scf.CPCM is CPCM
+        method = CPCM("6-31G*", tol=1e-10)
+        for _ in range(2):
+            frame = _h2o_pyscf_frame()
+            method.run(frame)
+            assert method.converged() and 0 < method.iterations() <= 100
+            assert math.isfinite(method.e_solvent()) and method.e_solvent() < 0
+            assert math.isfinite(method.energy())
+            assert frame.meta["energy"] == pytest.approx(
+                method.energy() * _HARTREE_IN_EV, abs=1e-9
+            )
+
+    def test_failed_run_invalidates_previous_result(self):
+        from atomiverse import CPCM
+
+        method = CPCM("STO-3G")
+        method.run(_h2o_pyscf_frame())
+        assert method.converged()
+        radical = _make_frame(
+            [7, 1, 1], [14.007, 1.008, 1.008], [(0, 0, 0), (0, 0, 1), (1, 0, 0)]
+        )
+        with pytest.raises(ValueError, match="occupation"):
+            method.run(radical)
+        assert not method.converged()
+        assert method.iterations() == 0
+        for read in (method.energy, method.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+        method.run(_h2o_pyscf_frame())
+        assert method.converged() and method.e_solvent() < 0
+
+    def test_unit_dielectric_recovers_gas_phase(self):
+        from atomiverse import CPCM
+
+        frame = _h2o_pyscf_frame()
+        gas = RHF("STO-3G")
+        vacuum = CPCM("STO-3G", eps=1)
+        gas.run(frame)
+        vacuum.run(frame)
+        assert gas.converged() and vacuum.converged()
+        assert vacuum.e_solvent() == 0
+        assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)

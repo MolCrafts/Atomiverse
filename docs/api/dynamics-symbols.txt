@@ -1,4 +1,5 @@
 ::: ATV::cpu::AngleCharmm
+::: ATV::cpu::AngleFourier
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::ChargeChargeAutocorr
@@ -39,6 +40,7 @@
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::path::Dimer
+::: ATV::cpu::path::HRemd
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PimInducedDipole

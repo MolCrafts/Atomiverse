@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+from functools import partial
 
 import numpy as np
 import pytest
@@ -16,21 +17,24 @@ skip_module_unless("ATV_BUILD_HF")
 scf = pytest.importorskip("atomiverse.scf")
 
 
-def h2_frame(distance=0.74):
+def diatomic_frame(distance=0.74, *, element, mass):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
     atoms.insert("x", np.array([0.0, 0.0], dtype=np.float64))
     atoms.insert("y", np.array([0.0, 0.0], dtype=np.float64))
     atoms.insert("z", np.array([0.0, distance], dtype=np.float64))
-    atoms.insert("mass", np.array([1.008, 1.008], dtype=np.float64))
-    atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.full(2, mass, dtype=np.float64))
+    atoms.insert("atomic_number", np.full(2, element, dtype=np.uint32))
     for name, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
         atoms.insert(name, np.full(2, value, dtype=np.float64))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(20.0)
     frame.meta["energy"] = -314.15
     return frame
+
+
+h2_frame = partial(diatomic_frame, element=1, mass=1.008)
 
 
 def test_cpu_backend_info_reports_compiler_and_observed_team():
@@ -87,6 +91,43 @@ def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
         assert not np.shares_memory(ab, ba)
         with pytest.raises(ValueError, match="spin"):
             method.spin_density_block("up", "beta")
+
+
+def test_rhf_x2c_is_opt_in_and_read_only():
+    assert scf.RHF("STO-3G", 0, 1e-12, 200).x2c is False
+    method = scf.RHF("STO-3G", x2c=True)
+    assert method.x2c is True
+    with pytest.raises(AttributeError):
+        method.x2c = False
+
+
+def test_rhf_x2c_force_and_energy_roundtrip():
+    frame = h2_frame()
+    method = scf.RHF("STO-3G", tol=1e-12, x2c=True)
+    method.run(frame)
+    assert method.converged() and method.iterations() > 0
+    energy = method.energy()
+    assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988, abs=1e-8)
+    forces = np.asarray(method.forces(frame))
+    assert method.converged() and method.energy() == pytest.approx(energy, abs=1e-10)
+    assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988, abs=1e-8)
+    assert forces.shape == (2, 3) and forces[0, 2] > 0
+    for axis, key in enumerate(("fx", "fy", "fz")):
+        np.testing.assert_array_equal(frame["atoms"][key], forces[:, axis])
+    ordinary = scf.RHF("STO-3G", tol=1e-12)
+    ordinary.run(frame)
+    assert energy < ordinary.energy() - 1e-5
+
+
+def test_rhf_x2c_rejects_iodine_ecp_before_frame_writeback():
+    frame = diatomic_frame(2.67, element=53, mass=126.90447)
+    keys = ("x", "y", "z", "atomic_number", "mass", "fx", "fy", "fz")
+    before = {key: np.array(frame["atoms"][key], copy=True) for key in keys}
+    with pytest.raises(RuntimeError, match=r"x2c.*I \(Z=53\)"):
+        scf.RHF("def2-TZVPPD", x2c=True).run(frame)
+    assert frame.meta["energy"] == -314.15
+    for key, values in before.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
 def test_ghf_forces_publish_energy_forces_and_spin_density():

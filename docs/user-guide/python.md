@@ -1132,14 +1132,14 @@ previous result.
 
 ### Closed-shell excitation spectra
 
-Run RKS first, then use full linear-response TDDFT to compute vertical
+Run RKS first, then use Tamm–Dancoff or full linear response to compute vertical
 excitations at that geometry. This example uses H₂ at 0.74 Å and requests
 the only occupied-to-virtual transition in STO-3G.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import ExcitationChannel, RKS, TDDFT
+from atomiverse import ExcitationChannel, RKS, TDA, TDDFT
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -1154,19 +1154,24 @@ frame["atoms"] = atoms
 mf = RKS("STO-3G", "PBE", tol=1e-12)
 mf.grid = "MatchPySCF"
 mf.run(frame)
+tda = TDA(mf)
+print(tda.run(1).energy_ev, tda.run(1, ExcitationChannel.triplet).energy_ev)
 td = TDDFT(mf)
 result = td.run(1)
 print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
 print(td.run(1, ExcitationChannel.triplet).energy_ev)
 ```
 
-`TDDFT` retains the reference. Its latest RKS run must have converged.
+On RKS, `TDA(mf)` selects `RKSTDA` and solves the excitation block alone (`tda=True`). Full `TDDFT` also
+includes de-excitations. Both retain the reference and raise `RuntimeError`
+if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid
 functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
 providers without a response kernel raise `ValueError`.
 
 Request from one through the number of occupied orbitals times the number
-of virtual orbitals. The default channel is `ExcitationChannel.singlet`.
+of virtual orbitals. Counts outside this interval raise `ValueError`.
+The default channel is `ExcitationChannel.singlet`.
 The returned `ExcitedStatesResult` contains independent arrays of ascending
 energies in eV, dimensionless oscillator strengths and length-gauge dipoles
 in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
@@ -1973,6 +1978,7 @@ own.
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
+| `set_evaluator` | `AngleFourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
 | `set_evaluator` | `AngleCosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `AngleCosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
 | `set_evaluator` | `FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
@@ -2070,6 +2076,53 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Fourier angles
+
+Use `atomiverse.potentials.angle.Fourier` (also `atomiverse.AngleFourier`)
+with local `Evaluate` or `MD` on a complete Frame. Register the evaluator
+directly. It has no MPI task serialization or force-field compiler entry.
+
+Each angle contributes `K (C0 + C1 cos θ + C2 cos 2θ)` with no implicit
+half factor. K uses the run's energy units. C0, C1 and C2 are dimensionless.
+Changing C0 shifts energy without changing forces. Supply four nonempty,
+equally long lists of finite numbers. Signed and zero values are allowed.
+Each zero-based angle `type_id` selects the same index in all four lists.
+
+The `atomi`, `atomj` and `atomk` columns index atom rows from zero.
+If either endpoint coincides with the center `atomj` after minimum-image
+wrapping, the driver raises `RuntimeError`.
+Straight and folded angles are valid. The force uses the derivative
+with respect to cos θ, so it needs no division by sin θ.
+
+At this right angle cos θ vanishes and cos 2θ is −1, giving 4 eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Fourier
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
 #### Morse bonds
 
 Use `atomiverse.BondMorse` or `atomiverse.potentials.bond.Morse` with
@@ -2111,6 +2164,35 @@ The bond uses the nearest periodic image. Its energy is zero at `r0` and
 approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance
 and exert zero force. Add any pair interactions separately.
+
+#### Constant-temperature Langevin dynamics
+
+From the repository root, run 12 velocity Verlet steps at 80 K in three
+chunks. In metal units the timestep is 0.001 ps and the damping time is
+0.1 ps. Equal start and stop temperatures keep the target fixed.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(device="cpu", units="metal")
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(80, 80, 0.1, 0.001, 42))
+sim.run(frame, 0)
+for steps in (3, 4, 5):
+    sim.run(frame, steps)
+print(frame.meta["energy"], frame.meta["kinetic"])
+```
+
+Zero steps evaluate the initial forces, including drag and noise. Keep the
+same driver and unedited Frame to continue the seeded trajectory. The
+integrator sets the timestep used for noise scaling. Drag and noise change
+the forces without adding potential energy. At positive temperature the
+Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
+trajectories differ between engines.
 
 #### Langevin temperature ramps with rRESPA
 
@@ -2406,6 +2488,52 @@ argument optional and already at its C++ default:
 | Mass | amu |
 | Temperature | K |
 | Force | eV/Å |
+
+## Hamiltonian replica exchange
+
+`atomiverse.HRemd` runs a ladder of harmonic springs at one temperature.
+It is the same class as `atomiverse.path.HRemd` and requires both the MD and path modules.
+Each replica has just one potential, `0.5 * lambda * (r - center)**2`.
+The minimum-image distance `r` joins two atoms identified by distinct tags.
+Provide a finite positive `atoms.mass` for every atom, including those outside
+the selected pair. If a tag or mass is missing, correct the Frame and retry
+the first call on the same ladder.
+Supply at least two positive spring constants with different adjacent values.
+In `metal` units the center is in Å, stiffnesses in eV/Å², temperature in K
+and both the timestep and CSVR coupling time in ps.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import HRemd
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([73, 11], dtype=np.int32))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("x", np.array([0.0, 4.0]))
+for axis in "yz":
+    atoms.insert(axis, np.zeros(2))
+frame["atoms"] = atoms
+
+ladder = HRemd(73, 11, center=4.0, lambdas=[1.0, 4.0, 16.0],
+               temperature=300.0, dt=0.001, steps_per_exchange=800,
+               seed=11, thermostat_tau=0.1, units="metal")
+ladder.run(frame, n_exchanges=2)
+print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"])
+```
+
+Each call starts with even pairs such as (0, 1) and (2, 3), then alternates
+with odd pairs such as (1, 2). Counters accumulate across calls. The Frame receives
+slot zero's coordinates in input tag order and its potential energy under
+`lambdas[0]`, including after a swap. The virial describes the final coordinates.
+The kinetic energy and kinetic tensor use the final velocities after CSVR,
+even when slot zero rejects a swap or sits out the last round.
+The bath keeps its accumulated heat, so `conserved` equals `energy + kinetic + thermostat_energy`.
+Replica velocities stay internal.
+Continue on that unchanged Frame or construct a new ladder for new inputs.
 
 ## Free and trapped ring polymers
 
