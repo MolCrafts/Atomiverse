@@ -1220,8 +1220,10 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::BerendsenBarostatParams>(
         m, "BerendsenBarostat",
         "Berendsen isotropic barostat (LAMMPS `fix press/berendsen iso`).\n\n"
-        "Each end_of_step it reads the instantaneous pressure from the "
-        "stress tensor and rescales the box edges and every atom position "
+        "After the final kick, pressure uses the kinetic tensor and virial "
+        "at the old volume. The volume ratio is limited to [0.5, 2]. "
+        "Remapping leaves velocities and forces unchanged. It scales "
+        "the box edges and every atom position about the origin "
         "by one common factor, nudging the pressure towards P_target. "
         "Being a plain relaxation it is robust and cheap, but it does NOT "
         "sample a rigorous NPT distribution — use it to equilibrate a box, "

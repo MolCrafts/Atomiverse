@@ -610,6 +610,30 @@ class TestThermostatsAndNpt:
             "Berendsen barostat ran but frame.box is unchanged"
         )
 
+    def test_berendsen_stationary_continuation(self):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "lj"
+        frame.box = molpy.Box.cube(10)
+        atoms = molpy.Block()
+        atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+        atoms.insert("mass", np.ones(2))
+        for axis in "xyz":
+            atoms.insert(axis, np.array([1.0, 6.0]))
+            atoms.insert("v" + axis, np.zeros(2))
+        frame["atoms"] = atoms
+        sim = MD(device="cpu", units="lj")
+        sim.set_integrator(VelocityVerlet(0.002))
+        sim.set_neighbor(NeighborList(2.5, 0.3))
+        sim.set_evaluator(LJCut(1.0, 1.0, 2.5))
+        sim.set_barostat(BerendsenBarostat(0.0, 1.0, 0.002))
+        for steps in (1, 2):
+            sim.run(frame, steps)
+            np.testing.assert_array_equal(frame.box.lengths, [10.0] * 3)
+            for axis in "xyz":
+                np.testing.assert_array_equal(frame["atoms"][axis], [1.0, 6.0])
+                for prefix in ("v", "f"):
+                    np.testing.assert_array_equal(frame["atoms"][prefix + axis], 0.0)
+
     def test_set_barostat_rejects_unknown_type(self):
         sim = MD(units="metal")
         with pytest.raises(TypeError, match="BerendsenBarostat"):
