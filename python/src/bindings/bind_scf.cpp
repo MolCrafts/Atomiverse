@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -705,6 +706,32 @@ void bind_scf(nb::module_& m) {
         .def("run", &run_ci<SelectedCI>, nb::arg("frame"),
              "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
              "publish the total in Frame units.");
+
+    using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
+    using ATV::cpu::scf::G0W0Result;
+    nb::class_<G0W0Result>(
+        m, "G0W0Result",
+        "RHF and quasiparticle spectra in MO order (Hartree). Gap, IP "
+        "(-HOMO) and EA (+LUMO) are in eV. Check converged before use.")
+        .def_ro("qp_energy_ha", &G0W0Result::qp_energy_ha)
+        .def_ro("mf_energy_ha", &G0W0Result::mf_energy_ha)
+        .def_ro("n_occ", &G0W0Result::n_occ)
+        .def_ro("converged", &G0W0Result::converged)
+        .def_ro("gap_ev", &G0W0Result::gap_ev)
+        .def_ro("ip_ev", &G0W0Result::ip_ev)
+        .def_ro("ea_ev", &G0W0Result::ea_ev);
+    nb::class_<SpectralGW>(m, "G0W0",
+                           "Spectral G0W0 with direct-RPA screening on RHF.")
+        .def(
+            "__init__",
+            [](SpectralGW* self, MethodHandle<RHF>& rhf) {
+                new (self) SpectralGW(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Reuse the converged RHF determinant without changing the Frame. "
+             "Return G0W0Result with converged true only if every nonlinear "
+             "root has residual below 1e-8 Hartree.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",

@@ -233,6 +233,71 @@ def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
     assert frame.meta["energy"] == -314.15
 
 
+def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
+    import atomiverse as av
+
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(frame)
+    assert rhf.converged()
+    assert rhf.energy() == pytest.approx(-1.116759307396, abs=1e-6)
+    energy = frame.meta["energy"]
+    assert av.G0W0 is scf.G0W0 and av.G0W0Result is scf.G0W0Result
+    gw = scf.G0W0(rhf)
+    del rhf
+    gc.collect()
+    result = gw.run()
+    assert isinstance(result, scf.G0W0Result) and result.converged
+    assert frame.meta["energy"] == energy
+    assert result.n_occ == 1
+    assert result.mf_energy_ha == pytest.approx([-0.578553859832, 0.671143491914], abs=1e-5)
+    assert result.qp_energy_ha == pytest.approx([-0.596957673490, 0.689547305573], abs=1e-5)
+    assert result.gap_ev == pytest.approx(35.007583892680, abs=1e-4)
+    assert result.ip_ev == pytest.approx(16.244045825851, abs=1e-4)
+    assert result.ea_ev == pytest.approx(18.763538066829, abs=1e-4)
+    homo, lumo = result.qp_energy_ha
+    assert result.gap_ev == pytest.approx((lumo - homo) * 27.211386245988, abs=1e-9)
+    assert lumo - homo > result.mf_energy_ha[1] - result.mf_energy_ha[0]
+    for name in ("qp_energy_ha", "mf_energy_ha", "n_occ", "converged", "gap_ev", "ip_ev", "ea_ev"):
+        with pytest.raises(AttributeError):
+            setattr(result, name, getattr(result, name))
+
+
+def test_cpu_g0w0_water_keeps_all_reference_orbitals_in_order():
+    # PySCF GWExact 2.15.1, regressions/scf/green-function/REFERENCE.md.
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(frame)
+    assert rhf.converged()
+    result = scf.G0W0(rhf).run()
+    assert result.converged and result.n_occ == 5
+    assert rhf.energy() == pytest.approx(-74.963023138463, abs=1e-6)
+    assert result.mf_energy_ha == pytest.approx([
+        -20.241863045167, -1.268161902909, -0.617564542725, -0.453021688282,
+        -0.391236770325, 0.605171883385, 0.741597532761,
+    ], abs=1e-5)
+    assert result.qp_energy_ha == pytest.approx([
+        -20.036423491313, -1.186030709515, -0.616199744189, -0.417155182418,
+        -0.330716155094, 0.608870197065, 0.743903094266,
+    ], abs=1e-5)
+    assert result.gap_ev == pytest.approx(25.567447140059, abs=1e-4)
+    assert result.ip_ev == pytest.approx(8.999245034044, abs=1e-4)
+    assert result.ea_ev == pytest.approx(16.568202106015, abs=1e-4)
+
+
+def test_cpu_g0w0_requires_converged_rhf():
+    with pytest.raises(TypeError):
+        scf.G0W0(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=1)
+    gw = scf.G0W0(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.run()
+    rhf.run(water_frame())
+    assert not rhf.converged()
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.run()
+
+
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 @pytest.mark.parametrize("method", ["MP2", "CudaMP2"])
 def test_cuda_mp2_frozen_water_matches_cpu(method):

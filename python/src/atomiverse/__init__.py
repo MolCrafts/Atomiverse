@@ -110,6 +110,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
+``scf.G0W0``                          ``G0W0``                    ``cpu::scf::G0W0<RHF>``
+``scf.G0W0Result``                    ``G0W0Result``              ``cpu::scf::G0W0Result``
 ``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``
 ``scf.SelectedCIResult``              ``SelectedCIResult``        ``cpu::scf::SelectedCIResult``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
@@ -434,6 +436,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
+    "G0W0": ("atomiverse.scf", "G0W0"),
+    "G0W0Result": ("atomiverse.scf", "G0W0Result"),
     "SelectedCI": ("atomiverse.scf", "SelectedCI"),
     "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
@@ -620,6 +624,8 @@ _PUBLIC: tuple[str, ...] = (
     "IPADC2Result",
     "FCI",
     "FCIResult",
+    "G0W0",
+    "G0W0Result",
     "SelectedCI",
     "SelectedCIResult",
     "RKS",

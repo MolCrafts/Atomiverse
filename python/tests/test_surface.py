@@ -85,6 +85,7 @@ _SCF_METHODS: tuple[str, ...] = (
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
     "ADC", "IPADC2Result",
     "FCI", "FCIResult",
+    "G0W0", "G0W0Result",
     "SelectedCI", "SelectedCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
@@ -223,6 +224,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "IPADC2Result",
         "FCI",
         "FCIResult",
+        "G0W0",
+        "G0W0Result",
         "SelectedCI",
         "SelectedCIResult",
         "RKS",
@@ -423,7 +426,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 163
+        assert len(_CANONICAL_ALL) == 165
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
