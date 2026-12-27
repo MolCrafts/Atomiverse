@@ -435,8 +435,10 @@ void bind_pw(nb::module_& m) {
         .def_rw(
             "mp_order", &PW::mp_order,
             "Methfessel-Paxton expansion order N (default 1), read only "
-            "by the 'methfessel_paxton' smearing. Collinear LSDA at order 1 "
-            "clips the polarization and retains signed density weights.")
+            "by the 'methfessel_paxton' smearing. At order 1, collinear LSDA, "
+            "PBE, PBEsol, RevPBE and RPBE retain signed densities. "
+            "Local polarization is clipped. Gradient correlation vanishes "
+            "outside the physical polarization interval.")
         .def_rw("extra_bands", &PW::extra_bands,
                 "Empty bands beyond ceil(N_e/2) to solve for when smearing "
                 "is on (default 4, per spin channel when collinear). "
