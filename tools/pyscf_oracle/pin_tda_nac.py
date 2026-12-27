@@ -21,13 +21,18 @@ CASES = {
 STEPS = [0.004, 0.002, 0.001, 0.0005]
 
 
+class ScaledDIIS(scf.diis.CDIIS):
+    # Keep small residuals above the absolute DIIS Gram eigenvalue cutoff.
+    def push_err_vec(self, xerr):
+        super().push_err_vec(1e6 * xerr)
+
+
 def solve(z, r, tight, records, basis="sto-3g"):
     mol = gto.M(
         atom=list(zip(z, r)), basis=basis, cart=True, unit="Angstrom", verbose=0
     )
     mf = scf.RHF(mol)
-    if tight:
-        mf = mf.newton()
+    mf.DIIS = ScaledDIIS
     mf.conv_tol, mf.conv_tol_grad = (1e-14, 1e-11) if tight else (1e-12, 1e-10)
     mf.max_cycle = 200
     mf.kernel()
