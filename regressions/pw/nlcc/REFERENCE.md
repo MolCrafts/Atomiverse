@@ -124,3 +124,20 @@ with V the final V_xc (spin: ½(V↑ + V↓)). The augmented XC point virial
 already holds the core volume term. CUDA evaluates the same contractions on
 the device in the closed-form frozen-functional slice; elsewhere it rejects
 NLCC forces and takes stress by strain finite differences.
+
+### Orbital and density grids
+
+The restricted smeared solve reuses the orbital FFT grid for the valence
+density. A product of orbitals at one k-point has frequencies G − G′.
+The existing `compact_band_grid` requires both those differences and the
+density sphere to fit below Nyquist, so sampling the product there recovers
+the same Fourier coefficients. This reduces the per-band transform cost
+from O(N log N) on the padded grid to O(M log M) on the orbital grid,
+M ≤ N. The core and final nonlinear XC quadrature retain the full grid.
+
+During trial SCF sweeps a complete warm Davidson basis may return after
+two corrections if the largest band residual has decreased. These orbitals
+only predict a density for the next Hamiltonian. Before accepting a density
+the solver restores independent seeds and applies the final residual target.
+The frozen-band calculation uses the same compact grid criterion and
+certifies the final residuals independently.
