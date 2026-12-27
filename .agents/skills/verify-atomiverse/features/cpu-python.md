@@ -11,7 +11,10 @@ Use the item's CPU build with Python enabled and its existing domain flags.
 Run the clients with `/opt/atv-venv/bin/python -B` and the matching extension
 in `src/atomiverse` of a scratch copy of the entire `python/` tree. Put the copy's `src` and then
 the main checkout's `.tack/deps/python` on PYTHONPATH. Check the import
-paths before replay. Run pytest on the copied tests. The [wheel smoke
+paths before replay. Run pytest on the copied tests. If the selection includes
+the SQM monomer in `test_semiempirical.py`, link the product's `tools/sqm_oracle`
+at `tools/sqm_oracle` beside the copied `python/` directory. The test resolves
+the fixture relative to its own path. The [wheel smoke
 check](../SKILL.md#launch) can load an older API.
 
 ## Landed on dev
@@ -96,7 +99,7 @@ for pin generation. Keep generated inputs and standalone clients in item scratch
 | gw-exact-python · `excited-states.g0w0-spectral` | Run pytest `tests/test_hf_bindings.py -k cpu_g0w0`. Call `scf.G0W0(rhf).run()` after RHF convergence. Check occupied and virtual roots against `scf/green-function/`. | PySCF GWExact, `confirmation.jsonl` |
 | fep-public · `sampling.fep.public` | Run `sampling/free-energy/fep_public.py`. Reverse the endpoints of `SoftCorePerturbation.run(frame, a, b)` and check tagged coordinates. | OpenMM Reference, `verify-results.jsonl` |
 | brownian-proof · `md.brownian` | Run `md/brownian/check.py` with Brownian as the MD integrator. Keep a force source even for free diffusion, using zero FixEfield. | LAMMPS 20250722, `confirm-674eb5c5c.jsonl` |
-| cbmc · `cbmc-growth`, `cbmc-endpoint` | Pass the regenerated OpenMM JSONL and the compiled trace executable to `mc/cbmc/replay.py`, in that order. Check terminal and bridge proposals with stationary branches. The bulk comparison defaults to bridge pools. | OpenMM Reference and Hastings ratios, `verify-replay.jsonl` |
+| cbmc · `cbmc-growth`, `cbmc-endpoint` | Pass the regenerated OpenMM JSONL and the compiled trace executable to `mc/cbmc/replay.py`, in that order. Check terminal and bridge proposals with stationary branches. For bulk runs pass the compiled scores client and then `terminal` or `bridge` to `benchmarks/compare/cbmc-openmm/compare.py`. Omitting the mode selects bridge. | OpenMM Reference and Hastings ratios, `verify-replay.jsonl` |
 | ri-mp2 · `post-hf.ri-mp2.energy` | Use `benchmarks/scf/bench_ri_mp2.py` via method `ri_mp2`. Set `rhf.ri = "JK"` with def2-universal-jkfit and call `scf.MP2(rhf).run(frame)`. Check both spin contributions and the frozen-core pins in `scf/ri-mp2/`. | PySCF DFRMP2, `live.jsonl` |
 | bond-fene-expand · `forcefield.bond-fene-expand` | Run `benchmarks/compare/bond-fene-expand/replay.py` through Evaluate and MD. Keep WCA neighbors in the bulk case. | LAMMPS 20250722, `dimer.jsonl` |
 | gaussian-coul-python · [Gaussian electrode charge](../../../../docs/roadmap/electrodes.md) | Pipe stdout from `pin_gaussian_coul.py cases.json` in the MetalWalls input directory into `md/constant-potential/gaussian-coul-python.py`. The pin interpreter needs mpmath. Check PairGaussianCoul with and without self energy. | Analytic E2, `run.out` |
@@ -113,6 +116,45 @@ for pin generation. Keep generated inputs and standalone clients in item scratch
 | verlet-proof · `md.velocity-verlet` | Run `md/nve/replay.py`. Check initial forces, both kicks and continuation across wrapped images by tag. | LAMMPS 20250722, `confirm-50bd8c869.jsonl` |
 | conrot-local-proof · `mc-local-closure` | Pipe the compiled sibling `draws.cpp` client's stdout into `mc/metropolis/local_closure/replay.py`. Exercise ConRotMove and ParallelRotationMove on the reversible local branch. | Analytic Jacobians, `confirm.jsonl` |
 | pw86pbe-python · `dft.rks.energy`, `dft.rks.gradient`, `dft.uks.energy`, `dft.uks.gradient` | Use molecular RKS and UKS with `xc="PW86PBE"` in `benchmarks/scf/dft.py`. Select the molecular rows containing `pw86pbe` and check energies and forces. | PySCF and LibXC, `head7-public.log` |
+
+The KMC, stationary L-BFGS and local closure replays above check accuracy.
+None implements `--benchmark`. A successful replay alone supplies no bulk timing.
+
+## Round 10 Morse bonds
+
+Dev `1d45afaa2` adds **bond-morse**. Use the [backend lookup](#backend-lookup)
+with `forcefield.bond-morse` for the CPU and CUDA entries. The CPU replay at
+`f9f385362` covers single-rank Python. The [radial Morse replay](morse.md)
+covers `atomiverse.potentials.pair.Morse` and supplies no CUDA bond evidence.
+
+From the product root, compare the regenerated LAMMPS 20250722 pins with
+the archive, then run the public client with the staged Atomiverse package.
+Use the LAMMPS interpreter only for pin generation.
+
+```bash
+set -eo pipefail
+R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+L=$R/.tack/oracles/lammps
+D=regressions/forcefield/bond-morse
+(
+  export LD_LIBRARY_PATH="$L/lib:${LD_LIBRARY_PATH:-}"
+  "$L/bin/python" -B -c 'import lammps
+sim = lammps.lammps(cmdargs=["-screen", "none", "-log", "none"])
+assert sim.version() == 20250722 and sim.has_style("bond", "morse")
+sim.close()'
+  "$L/bin/python" -B tools/lammps_oracle/pin_bond_morse.py |
+    cmp - "$D/lammps-20250722.jsonl"
+)
+/opt/atv-venv/bin/python -B "$D/proof.py"
+```
+
+Use `atomiverse.potentials.bond.Morse` with per-type depth, inverse length
+and equilibrium distance. The client converts the deck's one-based bond
+types and endpoints to zero-based type IDs and Frame rows. Check all seven
+cases through both `Evaluate.run(frame)` and `MD.run(frame, 0)` for energy,
+bond energy, tag-ordered forces and virial. Doubling the second depth must
+fail the mixed case. See `bond-morse/final/replay.jsonl` and `replay.log`
+under the [evidence root](#landed-on-dev).
 
 ## Branch handoffs
 

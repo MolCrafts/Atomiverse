@@ -5,11 +5,11 @@ before running any commands that launch work.
 
 See [paired MD timing](paired-md-timing.md) for harmonic and PME replays.
 
-See [the round 9 replay index](cpu-python.md#round-9-replays) for the new CPU checks,
-the DampXH handoff and the [catalogue lookup](cpu-python.md#backend-lookup).
+See [Morse bonds](cpu-python.md#round-10-morse-bonds) for the bonded Python replay.
+The [Morse pair](morse.md) uses a different evaluator and different pins.
 
-See [CPU Python replays](cpu-python.md) for landed features, branch handoffs,
-catalogue IDs and verification records.
+See [CPU Python replays](cpu-python.md#round-9-replays) for earlier features,
+the [DampXH handoff](cpu-python.md#branch-handoffs) and the [catalogue lookup](cpu-python.md#backend-lookup).
 
 Start with [WCA](wca.md), [Yukawa](yukawa.md) or [Morse](morse.md) using
 the [local CPU procedure](../SKILL.md#launch). For current states use the
