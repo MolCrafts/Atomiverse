@@ -90,6 +90,18 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
     EXPECT_NEAR(pack[0], 0.5, 1e-12);
     EXPECT_NEAR(pack[1], -0.5, 1e-12);
     EXPECT_NEAR(pack[2], 0.0, 1e-15);
+
+    frame.span(kAtom_type)[0] = 9;
+    frame.span(kAtom_type)[4] = 7;
+    ElectrodeChargeObserver many({2, 11, 1, 9, 7});
+    many.launch(lc);
+    EXPECT_EQ(many.total_charges(),
+              (std::vector<double>{-0.375, 0, 0.375, 0.125, -0.125}));
+    EXPECT_EQ(pack, (MetaF64x3{-0.375, 0, 0.375}));
+    frame.span(kAtom_charge)[0] = 0.75;
+    many.launch(lc);
+    EXPECT_EQ(many.total_charges(),
+              (std::vector<double>{-0.375, 0, 0.375, 0.75, -0.125}));
 }
 
 TEST(ElectrodeChargeObserver, ConstructorRejectsEmptyTypes) {

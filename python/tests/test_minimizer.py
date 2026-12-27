@@ -230,6 +230,32 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     assert "force_converged" in result.stop_reason
 
 
+def test_lbfgs_keeps_stationary_dimer_at_roundoff() -> None:
+    """Exact minimum from regressions/minimizer/lbfgs-stationary-roundoff."""
+    frame = _dimer_frame(1.0, 20.0)
+    frame.meta["units_style"] = "metal"
+    frame["atoms"].insert("type_id", np.ones(2, dtype=np.uint32))
+    bonds = molpy.Block()
+    for key, index in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([index], dtype=np.uint32))
+    frame["bonds"] = bonds
+    opt = Minimize(device="cpu", units="metal")
+    opt.set_optimizer(LBFGS(memory=5, alpha0=1.0, max_ls=40))
+    opt.add_criterion(ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+    opt.set_neighbor(NeighborList(1.5, 0.3))
+    opt.set_evaluator(LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+    opt.set_evaluator(BondHarmonic([57 / 200], [2.0]))
+
+    result = opt.run(frame, 250)
+    assert result.converged and result.stop_reason == "force_converged"
+    assert result.iterations == 2
+    assert abs(frame.meta["energy"] + 0.5526520394549912) <= 1e-12
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"][axis], [0, int(axis == "x")])
+        force = np.asarray(frame["atoms"]["f" + axis])
+        assert np.isfinite(force).all() and np.max(np.abs(force)) <= 1e-9
+
+
 def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
     """A refused registration must leave the launcher payload unchanged."""
     from atomiverse.minimizer import CG
@@ -483,6 +509,24 @@ def test_anisotropic_cell_relax_is_accepted_as_an_optimizer() -> None:
     assert Minimize().set_optimizer(optimizer) is not None
 
 
+@pytest.mark.parametrize("check_x", [False, True])
+def test_anisotropic_run_masks_compressed_axis(check_x: bool) -> None:
+    """Only x bears stress. Holding it fixed leaves a reaction on that axis."""
+    from atomiverse.minimizer import AnisotropicCellRelax, StressConverged
+
+    frame = _dimer_frame(_CELL_DX)  # Keep periodic images outside the cutoff.
+    opt = _cell_relax_minimize(
+        AnisotropicCellRelax(P_target=0, alpha0=_CELL_ALPHA, relax_x=False),
+        StressConverged(sigma_target=0, stol=1e-12, check_x=check_x),
+    )
+    result = opt.run(frame, 1)
+    np.testing.assert_array_equal(frame.box.lengths, [_DIMER_BOX] * 3)
+    assert frame.meta["stress"][0] > 0
+    assert result.iterations == 1
+    assert result.converged is (not check_x)
+    assert result.stop_reason == ("" if check_x else "stress_converged")
+
+
 def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
     """TriclinicCellRelax constructs with its strain knobs.
 
@@ -494,6 +538,20 @@ def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
 
     optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
     assert Minimize().set_optimizer(optimizer) is not None
+
+
+def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
+    """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
+    from atomiverse.minimizer import StressConverged, TriclinicCellRelax
+
+    frame = _dimer_frame(2.0, box_length=24.0)
+    frame["atoms"].insert("y", np.array([4.0, 6.0]))
+    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
+    opt = _cell_relax_minimize(optimizer, StressConverged())
+    assert opt.run(frame, 1).iterations == 1
+    h = np.asarray(frame.box.matrix)
+    assert h[0, 1] == h[1, 0] > 0
+    np.testing.assert_array_equal(h[2], [0, 0, 24])
 
 
 def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
@@ -512,6 +570,33 @@ def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
         bulk_mod=1.0,
     )
     assert Minimize().set_optimizer(optimizer) is not None
+
+
+def test_joint_isotropic_relax_scales_the_atomic_step() -> None:
+    """The affine map acts on both displaced endpoints, reaching exact rest."""
+    from atomiverse.minimizer import JointIsotropicRelax
+
+    frame = _dimer_frame(2, 16)
+    for axis in "xyz":
+        np.asarray(frame["atoms"][axis])[:] += 1
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+
+    opt = Minimize(device="cpu", units="lj")
+    opt.set_optimizer(JointIsotropicRelax(atom_step=0.125, alpha0=384, max_scale=0.125))
+    opt.set_evaluator(BondHarmonic([2], [2.53125]))
+    result = opt.run(frame, 1)
+    assert result.iterations == 1 and not result.converged
+    np.testing.assert_array_equal(frame.box.matrix, 18 * np.eye(3))
+    np.testing.assert_array_equal(frame["atoms"]["x"], [0.984375, 3.515625])
+    for axis in "yz":
+        np.testing.assert_array_equal(frame["atoms"][axis], [1.125, 1.125])
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], [0, 0])
+    assert frame.meta["energy"] == 0
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
 
 
 # ── ac-003: ONE evaluator dispatch table ────────────────────────────
@@ -611,8 +696,9 @@ def test_minimize_dispatch_covers_every_md_type() -> None:
 
 def test_set_evaluator_still_rejects_unknown_type() -> None:
     """Generalizing the dispatch must not make it an accept-all."""
-    with pytest.raises(TypeError, match="PairLJCut"):
+    with pytest.raises(TypeError, match="PairLJCut") as exc:
         Minimize().set_evaluator(object())
+    assert "PairLJPME" not in str(exc.value)
 
 
 # ── A chargeless frame under a Coulomb model is refused ─────────────

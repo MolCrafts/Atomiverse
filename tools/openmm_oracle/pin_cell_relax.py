@@ -1,4 +1,4 @@
-"""Evaluate prescribed periodic dimer geometries on OpenMM Reference."""
+"""Evaluate prescribed periodic cell geometries on OpenMM Reference."""
 
 import json
 import sys
@@ -11,14 +11,20 @@ KJ_MOL_PER_EV = 96.48533212331002
 platform = mm.Platform.getPlatformByName("Reference")
 for case in json.loads(Path(sys.argv[1]).read_text()):
     system = mm.System()
-    system.addParticle(12)
-    system.addParticle(12)
-    a, b, c = (length / 10 for length in case["box_A"])
-    system.setDefaultPeriodicBoxVectors((a, 0, 0), (0, b, 0), (0, 0, c))
+    for _ in case["xyz_A"]:
+        system.addParticle(12)
+    if "vectors_A" in case:
+        system.setDefaultPeriodicBoxVectors(*(case["vectors_A"] * unit.angstrom))
+    else:
+        a, b, c = (length / 10 for length in case["box_A"])
+        system.setDefaultPeriodicBoxVectors((a, 0, 0), (0, b, 0), (0, 0, c))
     if "K_eV_A2" in case:
         bonds = mm.HarmonicBondForce()
         bonds.setUsesPeriodicBoundaryConditions(True)
-        bonds.addBond(0, 1, case["r0_A"] / 10, 200 * case["K_eV_A2"] * KJ_MOL_PER_EV)
+        for i, j in case.get("bonds", [(0, 1)]):
+            bonds.addBond(
+                i, j, case["r0_A"] / 10, 200 * case["K_eV_A2"] * KJ_MOL_PER_EV
+            )
         system.addForce(bonds)
     else:
         lj = mm.NonbondedForce()

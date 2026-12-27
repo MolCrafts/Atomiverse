@@ -1,7 +1,56 @@
 # md/nve
 
-One case; every section below is run by `atv_regressions --case md/nve` and keeps its own oracle record.
+The C++ cases below are archival. The public Python replay runs separately.
 
+## Periodic velocity Verlet through Python MD
+
+External oracle: single-rank LAMMPS 22 Jul 2025 (20250722), reduced LJ units.
+The [input](../../../tools/lammps_oracle/inputs/verlet-proof/in.verlet) sets
+four atoms with masses 1 and 2, shifted LJ at cutoff 2.5, skin 0.3 and
+timestep 0.005 in a periodic cube of side 10. From the repository root,
+regenerate with the LAMMPS Python module, then replay with Atomiverse and molpy:
+
+```sh
+python tools/lammps_oracle/pin_verlet.py > regressions/md/nve/verlet-lammps.jsonl
+python regressions/md/nve/replay.py
+```
+
+[All 21 snapshots](verlet-lammps.jsonl) contain ID-ordered xyz triples,
+signed images, velocities, forces and extensive thermo values. The pin
+requires fresh runs of 20 and 7+13 to reproduce the single-step endpoints.
+Selected output from `get_thermo` with `thermo_modify norm no`:
+
+| step | pe | ke | etotal | nbuild |
+|---:|---:|---:|---:|---:|
+| 0 | -1.5021018082305588 | 5.73205 | 4.2299481917694415 | 0 |
+| 1 | -1.527276043658753 | 5.757221183302833 | 4.22994513964408 | 0 |
+| 16 | -1.9038862482317072 | 6.133626411764736 | 4.2297401635330285 | 1 |
+| 20 | -1.9565916177066374 | 6.186181479468107 | 4.22958986176147 | 1 |
+
+In LAMMPS [stable_22Jul2025/src](https://github.com/lammps/lammps/tree/stable_22Jul2025/src),
+`verlet.cpp` (`Verlet::setup`, `run`) prepares the first force and refreshes
+it after drift via `pair_lj_cut.cpp` (`PairLJCut::compute`).
+In `fix_nve.cpp`, `FixNVE::initial_integrate` advances positions with
+the half-kicked velocity. `final_integrate` completes the velocity using
+the new force. The first drift and completed velocity are checked separately,
+including a direct start without run-zero. A timestep of 0.006 must fail the drift.
+
+The CPU replay shuffles rows and compares by tag. Run-zero must replace stale
+forces and PE and preserve positions and velocities exactly. Initial KE uses
+the supplied masses and velocities. Later KE comes from Frame metadata.
+Positions use x + 10 times the signed image on each axis. Tags 1 and 4 cross
+opposite x faces on step 1 before the rebuild at step 16. Absolute tolerance
+is 1e-8 per position and velocity component, relative tolerance 1e-8 per
+force component and each energy (PE, KE, sum), with zero absolute allowance
+for these relative checks. This short trajectory checks deterministic
+continuation on one rank. It does not measure long-time conservation.
+
+For separate bulk timing, run `OMP_NUM_THREADS=1 python benchmarks/compare/lj-lammps/verlet.py`
+with both modules installed. Five alternating pairs start from the same
+LAMMPS FCC coordinates and seeded velocities at density 0.8442 (23 cells
+per edge, 48,668 atoms). Both warm up for 50 steps and advance another
+100 steps in one timed call with energy evaluated every step. The client
+checks final PE and KE and reports best times and load averages.
 
 ## Reference — LJ argon, NVE energy conservation
 

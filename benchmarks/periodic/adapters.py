@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from typing import TYPE_CHECKING
 
 from benchmarks.framework.provenance import file_hash
+from benchmarks.periodic.cases import QE_LOCAL_XC
 from benchmarks.scf.hf import (
     BOHR_IN_ANGSTROM,
     HARTREE_IN_EV,
@@ -62,29 +63,42 @@ def _observables(energy: float, forces: list, stress: list, n: int, lanes: int) 
 
 
 def check_qe_xc(output: str, xc: str) -> str:
-    """Validate the final XC report, require numeric IDs for PW86PBE."""
-    reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.I)
-    if not reports or reports[-1].split()[0].upper() != xc.upper():
+    """Validate the final XC report, including numeric IDs for local XC and PW86PBE."""
+    xc = QE_LOCAL_XC.get(xc.upper(), xc.upper())
+    reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.IGNORECASE)
+    if not reports or reports[-1].split()[0].upper() != xc:
         raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
     report = reports[-1].strip()
     # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
-    ids = {"PW86PBE": [1, 4, 21, 4, 0, 0], "PBE": [1, 4, 3, 4, 0, 0]}
-    xc = xc.upper()
-    if xc == "PW86PBE" or (xc in ids and "(" in report):
-        actual = [int(i) for i in re.findall(r"\d+", report.partition("(")[2])]
+    ids = {
+        "PW86PBE": [1, 4, 21, 4, 0, 0],
+        "PBE": [1, 4, 3, 4, 0, 0],
+        "PZ": [1, 1, 0, 0, 0, 0],
+        "SLA+VWN+NOGX+NOGC": [1, 2, 0, 0, 0, 0],
+    }
+    if xc in ids and (xc != "PBE" or "(" in report):
+        actual = report.partition("(")[2].removesuffix(")").split()
+        if not all(i.isdecimal() for i in actual):
+            raise ScientificFailure(f"Malformed QE functional IDs in {report}")
+        actual = list(map(int, actual))
         if actual not in (ids[xc], [*ids[xc], 0]):
             raise ScientificFailure(f"Unexpected QE functional IDs in {report}")
     return " ".join(report.split())
 
 
 def qe_observables(
-    output: str, system: System, *, fermi_dirac: bool, mp1: bool = False
+    output: str, system: System, *, fermi_dirac: bool, mp1: bool = False,
+    population: bool = False,
 ) -> tuple[str, dict]:
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
     if "convergence has been achieved" not in output or "JOB DONE." not in output:
         raise NotConverged("QE did not finish a converged SCF")
     # The smearing kind is printed once in the setup summary, before the SCF.
     mp_header = "Methfessel-Paxton smearing" in output
+    if population:
+        counts = re.findall(rf"number of electrons\s*=\s*({NUMBER})(?=\s|$)", output, re.MULTILINE)
+        if len(counts) != 1:
+            raise ScientificFailure("Expected one QE electron count")
     # Earlier SCF iterations can have a different moment and entropy.
     output = output[output.rfind("\n!") + 1:]
     energy = _number(
@@ -149,7 +163,11 @@ def qe_observables(
         for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     ]
     observed = _observables(energy / 2, forces, stress, n, 6)
-    if mp1:
+    if population:
+        observed["electrons"] = _number(counts[0])
+    if system.spin:
+        observed["magnetization"] = moment
+    if mp1 or fermi_dirac:
         observed["entropy_energy_ry"] = entropy
     return version, observed
 
@@ -214,6 +232,37 @@ def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) ->
         raise ScientificFailure("CP2K fractional k points or weights differ from the reference")
 
 
+def cp2k_uks_levels(output: str) -> dict:
+    """Read final H3 alpha 2, beta 1 and beta 2 in Ha, excluding SCF iterations."""
+    if output.count("SCF run converged") != 1 or "NUMERICAL STRESS" in output:
+        raise ScientificFailure("Expected one unstrained UKS SCF")
+    final = output.split("SCF run converged")[1]
+    blocks = re.split(
+        r"^[ \t]*MO\| (ALPHA|BETA) EIGENVALUES AND OCCUPATION NUMBERS[ \t]*$",
+        final, flags=re.MULTILINE,
+    )
+    if blocks[1::2] != ["ALPHA", "BETA"]:
+        raise ScientificFailure("Missing or ambiguous final UKS spin blocks")
+    lines = []
+    levels = []
+    for block, occupied in zip(blocks[2::2], (2, 1), strict=True):
+        table, end, _ = block.partition("MO| Sum:")
+        rows = [line for line in table.splitlines() if re.match(r"\s*MO\|\s+\d", line)]
+        if not end or len(rows) != occupied + 1 or "Eigenvalue [a.u.]" not in table:
+            raise ScientificFailure("Incomplete CP2K orbital table")
+        for index, line in enumerate(rows, 1):
+            row = re.fullmatch(rf"\s*MO\|\s+{index}\s+{TRIPLE}\s*", line)
+            if not row:
+                raise ScientificFailure("Invalid CP2K orbital index or value")
+            ha, ev, occupation = map(_number, row.groups())
+            if not math.isfinite(ha) or not math.isfinite(ev) or occupation != (index <= occupied):
+                raise ScientificFailure("Invalid CP2K orbital energy or occupation")
+            if index == occupied or (occupied == 1 and index == 2):
+                levels.append(ha)
+            lines.append(line)
+    return {"levels_hartree": levels, "mo_lines": lines}
+
+
 def cp2k_h3_plus_u(output: str, basis: str) -> dict:
     """Read unscaled s diagonals and totals in spin, atom, shell order."""
     for pattern in (
@@ -258,7 +307,7 @@ def cp2k_h3_plus_u(output: str, basis: str) -> dict:
 
 
 def cp2k_observables(
-    output: str, system: System, *, stress_kind: str
+    output: str, system: System, *, stress_kind: str | None
 ) -> tuple[str, dict]:
     version = _required(
         r"CP2K\| version string:\s+CP2K version\s+(\S+)", output, "CP2K version"
@@ -302,6 +351,12 @@ def cp2k_observables(
     if [int(row[0]) for row in rows] != list(range(1, n + 1)):
         raise ScientificFailure("CP2K force rows do not match all ordered atoms")
     forces = [[_number(v) for v in row[1:]] for row in rows]
+    if stress_kind is None:
+        # Unstrained companion deck for the H3 UKS orbital pins.
+        data = _observables(energy, forces, [], n, 0)
+        del data["stress"]
+        data.update(cp2k_uks_levels(output))
+        return version, data
     stress_header = _required(
         rf"STRESS\|\s+{stress_kind} stress tensor \[bar\]", final, "CP2K stress"
     )
@@ -389,6 +444,31 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
         return _observables(values[0], forces, values[1 + 3 * n :], n, lanes)
 
     observables = parse("ATV_PERIODIC_RESULT")
+    if row.model.get("xc") in QE_LOCAL_XC:
+        match = _required(rf"^ATV_PW_OCCUPATIONS {TRIPLE}$", output, "PW occupations")
+        count, entropy, moment = map(_number, match.groups())
+        observables["electrons"] = count
+        if not math.isfinite(count) or abs(count - row.model["expected_electrons"]) > 1e-8:
+            raise ScientificFailure("Incorrect PW electron count")
+        if row.model["fermi_dirac"]:
+            observables["entropy_energy_ry"] = entropy
+        elif entropy != 0:
+            raise ScientificFailure("Nonzero entropy for fixed occupations")
+        if system.spin:
+            observables["magnetization"] = moment
+    if row.model.get("uks_levels"):
+        for source in ("RUN", "FORCES"):
+            records = re.findall(rf"^ATV_UKS_{source} (.+)$", output, re.MULTILINE)
+            if len(records) != 1:
+                raise ScientificFailure(f"Expected one UKS {source} spectrum")
+            values = [_number(v) for v in records[0].split()]
+            bands = (len(values) - 1) // 2
+            if bands < 2 or len(values) != 1 + 2 * bands or not all(map(math.isfinite, values)):
+                raise ScientificFailure("Invalid UKS spectrum")
+            if not compare_values(values[0], observables["energy_hartree"], 1e-10, 0)["pass"]:
+                raise ScientificFailure("UKS spectrum and force energies disagree")
+            key = "run_levels_hartree" if source == "RUN" else "levels_hartree"
+            observables[key] = [values[2], values[bands + 1], values[bands + 2]]
     if any(row.model.get("first_atom_image", ())):
         translated = parse("ATV_PERIODIC_TRANSLATED")
         for check in row.checks:
@@ -497,6 +577,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
+                if model.get("uks_levels"):
+                    tokens.append("levels")
                 if "plus_u_shells" in model:
                     tokens.extend(("plus_u", "net", model["u_minus_j_ev"]))
                 if points := model.get("explicit_kpoints"):
@@ -577,10 +659,12 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 binary, cwd=scratch, args=("-in" if qe else "-i", source.name)
             )
         if qe:
-            if model["xc"] in {"PW86PBE", "PBE"}:
+            local_pw = model["xc"] in QE_LOCAL_XC
+            if local_pw or model["xc"] in {"PW86PBE", "PBE"}:
                 check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
-                output, system, fermi_dirac=model["fermi_dirac"]
+                output, system, fermi_dirac=model["fermi_dirac"],
+                population=local_pw,
             )
         else:
             version, observables = cp2k_observables(

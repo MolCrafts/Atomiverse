@@ -59,6 +59,7 @@ class PolarResponse;
 }
 struct RhfLoopState;
 class MP2;
+template <class Method>
 class CCSD;
 class SelectedCI;
 class ADC;
@@ -69,6 +70,10 @@ struct IpRequest;
 template <class Method>
 class TDA;
 template <class Method>
+class DirectRPA;
+template <class Method>
+class TDHF;
+template <class Method>
 class FCI;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
@@ -76,7 +81,7 @@ class FCI;
 /// Closed-shell RHF. Construct with basis (and optional SCF knobs); Frame
 /// in/out only. The self-consistency loop is this Driver. Private device
 /// scratch is released on return. Standalone results retain the device
-/// orbitals, ERIs and shell data for TDA until the next solve or destruction.
+/// orbitals, ERIs and shell data for response methods until the next solve or destruction.
 class RHF : public cuda::Driver<ATV::scf::Phase>,
             public cuda::DriverNode,
             public cuda::HF {
@@ -229,14 +234,18 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    friend class TkatchenkoScheffler;
+    cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
-    friend class CCSD;
+    friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
     void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
                        internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
+    friend class DirectRPA<RHF>;
+    friend class TDHF<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).

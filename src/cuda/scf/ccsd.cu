@@ -37,7 +37,7 @@ struct Packet : internal::CcDiis {
 };
 
 } // namespace
-struct CCSD::Storage {
+struct CCSD<RHF>::Storage {
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
     cublasHandle_t blas{};
@@ -324,10 +324,10 @@ __global__ void trivial(Packet* state, const SystemScalars* scalars) {
 
 } // namespace
 #else
-struct CCSD::Storage {};
+struct CCSD<RHF>::Storage {};
 #endif
-void CCSD::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                           cuda::Frame& frame, bool) {
+void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
+                                cuda::Frame& frame, bool) {
 #if CUDART_VERSION >= 12040
     storage_ = std::make_shared<Storage>();
     auto& store = *storage_;
@@ -375,8 +375,8 @@ void CCSD::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
 #endif
 }
 
-void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                            cuda::Frame& frame, bool) {
+void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
+                                 cuda::Frame& frame, bool) {
 #if CUDART_VERSION >= 12040
     auto& store = *storage_;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -466,7 +466,7 @@ void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
 #endif
 }
 
-double CCSD::retrieve_result_(cuda::Context& ctx) {
+double CCSD<RHF>::retrieve_result_(cuda::Context& ctx) {
 #if CUDART_VERSION >= 12040
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& store = *storage_;
@@ -485,7 +485,7 @@ double CCSD::retrieve_result_(cuda::Context& ctx) {
 #endif
 }
 
-CCSD::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
+CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
     : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
     if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1
         || mf.level_shift != 0)
@@ -494,7 +494,7 @@ CCSD::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
             "tolerance and iteration cap");
 }
 
-cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::run(cpu::Frame& frame) {
     result_ = {};
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
@@ -532,7 +532,7 @@ cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
     }
     return result_;
 }
-cpu::scf::CCSDResult CCSD::run(const cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::run(const cpu::Frame& frame) {
     cpu::Frame scratch(frame);
     return run(scratch);
 }

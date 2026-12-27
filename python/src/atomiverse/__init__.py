@@ -12,130 +12,7 @@ top level re-exports the same objects under LAMMPS-style compound names
 as a convenience (identity, not copies:
 ``atomiverse.PairLJCut is atomiverse.potentials.pair.LJCut``).
 
-=====================================  ==========================  =========================
-Canonical deep path                   Top-level re-export         C++ symbol
-=====================================  ==========================  =========================
-``md.MD``                             ``MD``                      ``cpu::md::MD``
-``md.set_units``                      ``set_units``               ``Driver::set_units`` default
-``md.units_style``                    ``units_style``             ``Driver::units`` default
-``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
-``md.integrator.NVELimit``            ``NVELimit``                ``cpu::md::NVELimit``
-``md.integrator.NoseHooverNH``       ``NoseHooverNH``           ``cpu::md::NoseHooverNH``
-``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
-``md.integrator.NvtSllod``            ``NvtSllod``                ``cpu::md::NvtSllod``
-``md.integrator.GearPC``              ``GearPC``                  ``cpu::md::GearPC``
-``md.thermostat.NoseHoover``          ``NoseHoover``              ``cpu::md::NoseHoover``
-``md.thermostat.Langevin``            ``Langevin``                ``cpu::md::FixLangevin``
-``md.thermostat.CSVR``                ``CSVR``                    ``cpu::md::FixCSVR``
-``md.thermostat.GaussThermostat``     ``GaussThermostat``         ``cpu::md::GaussThermostat``
-``md.thermostat.ConfigurationalThermostat`` ``ConfigurationalThermostat`` ``cpu::md::ConfigurationalThermostat``
-``md.barostat.BerendsenBarostat``     ``BerendsenBarostat``       ``cpu::md::Barostat``
-``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
-``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
-``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
-``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
-``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
-``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
-``minimizer.CG``                      ``CG``                      ``cpu::minimizer::CG``
-``minimizer.FIRE``                    ``FIRE``                    ``cpu::minimizer::FIRE``
-``minimizer.IsotropicCellRelax``      ``IsotropicCellRelax``      ``cpu::minimizer::IsotropicCellRelax``
-``minimizer.AnisotropicCellRelax``    ``AnisotropicCellRelax``    ``cpu::minimizer::AnisotropicCellRelax``
-``minimizer.TriclinicCellRelax``      ``TriclinicCellRelax``      ``cpu::minimizer::TriclinicCellRelax``
-``minimizer.JointIsotropicRelax``     ``JointIsotropicRelax``     ``cpu::minimizer::JointIsotropicRelax``
-``minimizer.ForceConverged``          ``ForceConverged``          ``cpu::ForceConverged``
-``minimizer.PressureConverged``       ``PressureConverged``       ``cpu::PressureConverged``
-``minimizer.StressConverged``         ``StressConverged``         ``cpu::StressConverged``
-``minimizer.MinimizeResult``          ``MinimizeResult``          ``cpu::task::TaskResult``
-``neighbor.NeighborList``             ``NeighborList``            ``cpu::md::NeighborList<>``
-``potentials.pair.LJCut``             ``PairLJCut``               ``cpu::PairLJCut``
-``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
-``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
-``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
-``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
-``potentials.pair.CoulWolf``          ``PairCoulWolf``            ``cpu::PairCoulWolf``
-``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
-``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
-``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
-``potentials.pair.Born``              ``PairBorn``                ``cpu::PairBorn``
-``potentials.pair.Yukawa``            ``PairYukawa``              ``cpu::PairYukawa``
-``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
-``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
-``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
-``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
-``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
-``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
-``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
-``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
-``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
-``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
-``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
-``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
-``potentials.dihedral.Fourier``       ``DihedralFourier``         ``cpu::DihedralFourier``
-``potentials.dihedral.TorsionTerm``   ``TorsionTerm``             ``ATV::TorsionTerm``
-``potentials.improper.Harmonic``      ``ImproperHarmonic``        ``cpu::ImproperHarmonic``
-``potentials.improper.Cvff``          ``ImproperCvff``            ``cpu::ImproperCvff``
-``recorder.Thermo``                   ``Thermo``                  ``cpu::Thermo``
-``recorder.XYZ``                      ``XYZ``                     ``cpu::XyzRecorder``
-``recorder.MrecRecorder``             ``MrecRecorder``            ``cpu::MrecRecorder``
-``montecarlo.MC``                     ``MC``                      ``cpu::mc::MC``
-``montecarlo.KMC``                    ``KMC``                     ``cpu::mc::KMC``
-``montecarlo.Widom``                  ``Widom``                   ``cpu::Widom``
-``montecarlo.WidomPotential``         ``WidomPotential``          ``cpu::WidomPotential``
-``montecarlo.NptMC``                  ``NptMC``                   ``MC::set_npt``
-``montecarlo.GCMC``                   ``GCMC``                    ``MC::set_gcmc``
-``montecarlo.TranslateMove``          ``TranslateMove``           ``cpu::mc::TranslateMove``
-``montecarlo.VolumeMove``             ``VolumeMove``              ``cpu::mc::VolumeMove``
-``montecarlo.InsertDeleteMove``       ``InsertDeleteMove``        ``cpu::mc::InsertDeleteMove``
-``montecarlo.MoveSelector``           ``MoveSelector``            ``cpu::mc::MoveSelector``
-``montecarlo.StateTransitions``       ``StateTransitions``        ``cpu::mc::StateTransitions``
-``montecarlo.LinearKineticSolver``    ``LinearKineticSolver``     ``cpu::mc::LinearKineticSolver``
-``pw.PW``                             ``PW``                      ``cpu::pw::PW``
-``pw.PWResult``                       ``PWResult``                ``cpu::pw::PWResult``
-``scf.RHF``                           ``RHF``                     ``cpu::scf::RHF``
-``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
-``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
-``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
-``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>``
-``scf.ExcitationChannel``             ``ExcitationChannel``       ``cpu::scf::ExcitationChannel``
-``scf.ExcitedStatesResult``           ``ExcitedStatesResult``     ``cpu::scf::ExcitedStatesResult``
-``scf.Stability``                     ``Stability``               ``cpu::scf::Stability<RHF>``
-``scf.StabilityResult``               ``StabilityResult``         ``cpu::scf::StabilityResult``
-``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
-``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
-``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
-``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
-``scf.ADC``                           ``ADC``                     ``cpu::scf::ADC<RHF>``
-``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
-``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
-``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
-``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``
-``scf.SelectedCIResult``              ``SelectedCIResult``        ``cpu::scf::SelectedCIResult``
-``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
-``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
-``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
-``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
-``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
-``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
-``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
-``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
-``semiempirical.GasteigerCharges``    ``GasteigerCharges``        molpy GasteigerModel
-``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
-``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
-``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
-``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
-``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
-``semiempirical.kDftbSpinConstantsPbeHa`` ``kDftbSpinConstantsPbeHa`` ``cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa``
-``vibration.Hessian``                 ``Hessian``                 ``cpu::vib::Hessian``
-``vibration.HessianResult``           ``HessianResult``           ``cpu::vib::HessianResult``
-``finite_element.StaticProblem``      ``StaticProblem``           ``cpu::fem::StaticProblem``
-``finite_element.LinearTetrahedron``  ``LinearTetrahedron``       ``cpu::fem::LinearTetrahedron``
-``finite_element.QuadraticTetrahedron``   ``QuadraticTetrahedron`` ``cpu::fem::QuadraticTetrahedron``
-``finite_element.Elasticity``         ``Elasticity``              ``cpu::fem::Elasticity``
-``finite_element.Conduction``         ``Conduction``              ``cpu::fem::Conduction``
-``finite_element.ConjugateGradient``  ``ConjugateGradient``       ``cpu::fem::ConjugateGradient``
-``finite_element.BandCholesky``       ``BandCholesky``            ``cpu::fem::BandCholesky``
-``driver.single_point``               ``single_point``            ``cpu::single_point``
-=====================================  ==========================  =========================
+<one row per name of _exports.py>
 
 ``RHF`` / ``UHF`` / ``RKS`` / ``UKS`` are the four Gaussian-basis SCF
 (self-consistent field) methods — restricted / unrestricted Hartree-Fock and
@@ -162,15 +39,20 @@ it diagonalizes into. Translations and rotations are projected out, so
 ``frequencies`` holds exactly ``3N-6`` entries (``3N-5`` when linear, none
 at all for a lone atom) in cm⁻¹, and the thermochemistry is reported in
 Hartree relative to an electronic energy of zero.
+For crystals, ``Phonon.run(unit)`` returns the unprojected supercell
+spectrum and force constants in a ``PhononResult``. Reuse them with
+``PhononDispersion.compute(result, unit)`` to obtain a
+``PhononDispersionResult`` along a fractional reciprocal path.
 ``help(atomiverse.vibration)`` gives the frame contract (masses come from
 the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
 no ``device=``.
 
-``StaticProblem`` solves a static finite-element problem on a mesh of
-tetrahedra held by a ``molpy.Frame``. It is assembled from an element, a weak
+``StaticProblem`` solves a static finite-element problem on a mesh held by a
+``molpy.Frame``. It is assembled from an element, a weak
 form and a linear solver; ``help(atomiverse.finite_element)`` gives the parts
-and the mesh columns.
+and the mesh columns. In an ``MD`` run, ``ElasticSolid`` moves such a mesh and
+``ContinuumTie`` ties atoms to it; see ``help(atomiverse.multiscale)``.
 
 ``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
 and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
@@ -193,7 +75,8 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 ``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
+``BondFene``, ``AngleHarmonic`` / ``AngleCosine`` / ``AngleCosineSquared``,
+``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
 ``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
@@ -209,7 +92,7 @@ build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
 spellings and the units.
 
 Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``pw``, ``kspace``,
+``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``gpw``, ``pw``, ``kspace``,
 ``potentials``). On an extension built without that module, importing the
 deep module raises ``MissingDomainError`` (an ``ImportError``) and the
 top-level name raises ``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
@@ -250,347 +133,60 @@ from atomiverse._binding import (
     missing_domain_message,
     require_cpp,
 )
+from atomiverse._exports import COMPUTE_EXPORTS as _COMPUTE_EXPORTS
 
 __version__ = "0.1.0"
 
 # Top-level compute re-exports. Resolved lazily via PEP 562 so the package
 # imports without the extension, and so submodules are not pulled in at
-# import time (avoids stale editable maps and circular loads).
-_COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
-    "MD": ("atomiverse.md", "MD"),
-    "set_units": ("atomiverse.md", "set_units"),
-    "units_style": ("atomiverse.md", "units_style"),
-    "InitVelocity": ("atomiverse.md", "InitVelocity"),
-    "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
-    "NVELimit": ("atomiverse.md.integrator", "NVELimit"),
-    "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
-    "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
-    "NvtSllod": ("atomiverse.md.integrator", "NvtSllod"),
-    "GearPC": ("atomiverse.md.integrator", "GearPC"),
-    "NoseHoover": ("atomiverse.md.thermostat", "NoseHoover"),
-    "Langevin": ("atomiverse.md.thermostat", "Langevin"),
-    "CSVR": ("atomiverse.md.thermostat", "CSVR"),
-    "GaussThermostat": ("atomiverse.md.thermostat", "GaussThermostat"),
-    "ConfigurationalThermostat": (
-        "atomiverse.md.thermostat",
-        "ConfigurationalThermostat",
-    ),
-    "BerendsenBarostat": ("atomiverse.md.barostat", "BerendsenBarostat"),
-    "Minimize": ("atomiverse.minimizer", "Minimize"),
-    "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
-    "LBFGS": ("atomiverse.minimizer", "LBFGS"),
-    "CG": ("atomiverse.minimizer", "CG"),
-    "FIRE": ("atomiverse.minimizer", "FIRE"),
-    "IsotropicCellRelax": ("atomiverse.minimizer", "IsotropicCellRelax"),
-    "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax"),
-    "TriclinicCellRelax": ("atomiverse.minimizer", "TriclinicCellRelax"),
-    "JointIsotropicRelax": ("atomiverse.minimizer", "JointIsotropicRelax"),
-    "ForceConverged": ("atomiverse.minimizer", "ForceConverged"),
-    "PressureConverged": ("atomiverse.minimizer", "PressureConverged"),
-    "StressConverged": ("atomiverse.minimizer", "StressConverged"),
-    "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
-    "NeighborList": ("atomiverse.neighbor", "NeighborList"),
-    "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
-    "BondClass2": ("atomiverse.potentials.bond", "Class2"),
-    "BondClass2Coeff": ("atomiverse.potentials.bond", "Class2Coeff"),
-    "AngleClass2": ("atomiverse.potentials.angle", "Class2"),
-    "AngleClass2Coeff": ("atomiverse.potentials.angle", "Class2Coeff"),
-    "DihedralClass2": ("atomiverse.potentials.dihedral", "Class2"),
-    "ImproperClass2": ("atomiverse.potentials.improper", "Class2"),
-    "DihedralClass2Coeff": ("atomiverse.potentials.dihedral", "Class2Coeff"),
-    "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff"),
-    "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
-    "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
-    "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
-    "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
-    "PairCoulDSF": ("atomiverse.potentials.pair", "CoulDSF"),
-    "PairCoulWolf": ("atomiverse.potentials.pair", "CoulWolf"),
-    "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
-    "PairMorse": ("atomiverse.potentials.pair", "Morse"),
-    "PairBuck": ("atomiverse.potentials.pair", "Buck"),
-    "PairBorn": ("atomiverse.potentials.pair", "Born"),
-    "PairYukawa": ("atomiverse.potentials.pair", "Yukawa"),
-    "PairWCA": ("atomiverse.potentials.pair", "WCA"),
-    "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
-    "CoulLong": ("atomiverse.longrange", "CoulLong"),
-    "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
-    "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
-    "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
-    "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
-    "BondFene": ("atomiverse.potentials.bond", "Fene"),
-    "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
-    "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
-    "FixEfield": ("atomiverse.md", "FixEfield"),
-    "ChargingWork": ("atomiverse.md", "ChargingWork"),
-    "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
-    "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
-    "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
-    "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
-    "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm"),
-    "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic"),
-    "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
-    "Thermo": ("atomiverse.recorder", "Thermo"),
-    "XYZ": ("atomiverse.recorder", "XYZ"),
-    "MrecRecorder": ("atomiverse.recorder", "MrecRecorder"),
-    "MC": ("atomiverse.montecarlo", "MC"),
-    "KMC": ("atomiverse.montecarlo", "KMC"),
-    "Widom": ("atomiverse.montecarlo", "Widom"),
-    "WidomPotential": ("atomiverse.montecarlo", "WidomPotential"),
-    "NptMC": ("atomiverse.montecarlo", "NptMC"),
-    "GCMC": ("atomiverse.montecarlo", "GCMC"),
-    "TranslateMove": ("atomiverse.montecarlo", "TranslateMove"),
-    "VolumeMove": ("atomiverse.montecarlo", "VolumeMove"),
-    "InsertDeleteMove": ("atomiverse.montecarlo", "InsertDeleteMove"),
-    "MoveSelector": ("atomiverse.montecarlo", "MoveSelector"),
-    "TorsionMove": ("atomiverse.montecarlo", "TorsionMove"),
-    "EndMerRotationMove": ("atomiverse.montecarlo", "EndMerRotationMove"),
-    "LibrationMove": ("atomiverse.montecarlo", "LibrationMove"),
-    "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove"),
-    "PivotMove": ("atomiverse.montecarlo", "PivotMove"),
-    "ReptationMove": ("atomiverse.montecarlo", "ReptationMove"),
-    "GeneralizedReptationMove": ("atomiverse.montecarlo", "GeneralizedReptationMove"),
-    "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
-    "ExtendedCBMCMove": ("atomiverse.montecarlo", "ExtendedCBMCMove"),
-    "ConRotMove": ("atomiverse.montecarlo", "ConRotMove"),
-    "ParallelRotationMove": ("atomiverse.montecarlo", "ParallelRotationMove"),
-    "AtomIdentityExchangeMove": ("atomiverse.montecarlo", "AtomIdentityExchangeMove"),
-    "StateTransitions": ("atomiverse.montecarlo", "StateTransitions"),
-    "LinearKineticSolver": ("atomiverse.montecarlo", "LinearKineticSolver"),
-    "AM1": ("atomiverse.semiempirical", "AM1"),
-    "RM1": ("atomiverse.semiempirical", "RM1"),
-    "MNDO": ("atomiverse.semiempirical", "MNDO"),
-    "PM3": ("atomiverse.semiempirical", "PM3"),
-    "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges"),
-    "GasteigerCharges": ("atomiverse.semiempirical", "GasteigerCharges"),
-    "AM1Result": ("atomiverse.semiempirical", "AM1Result"),
-    "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
-    "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
-    "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
-    "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
-    "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
-    "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
-    "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
-    "DftbSpinConstant": ("atomiverse.semiempirical", "DftbSpinConstant"),
-    "kDftbSpinConstantsPbeHa": (
-        "atomiverse.semiempirical",
-        "kDftbSpinConstantsPbeHa",
-    ),
-    "kDftbSpinConstantsLdaHa": (
-        "atomiverse.semiempirical",
-        "kDftbSpinConstantsLdaHa",
-    ),
-    "Hessian": ("atomiverse.vibration", "Hessian"),
-    "HessianResult": ("atomiverse.vibration", "HessianResult"),
-    "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
-    "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
-    "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
-    "Elasticity": ("atomiverse.finite_element", "Elasticity"),
-    "Conduction": ("atomiverse.finite_element", "Conduction"),
-    "ConjugateGradient": ("atomiverse.finite_element", "ConjugateGradient"),
-    "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
-    "single_point": ("atomiverse.driver", "single_point"),
-    "Evaluate": ("atomiverse.driver", "Evaluate"),
-    "PW": ("atomiverse.pw", "PW"),
-    "PWResult": ("atomiverse.pw", "PWResult"),
-    "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
-    "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential"),
-    "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential"),
-    "Stability": ("atomiverse.scf", "Stability"),
-    "StabilityResult": ("atomiverse.scf", "StabilityResult"),
-    "RHF": ("atomiverse.scf", "RHF"),
-    "TDA": ("atomiverse.scf", "TDA"),
-    "ExcitationChannel": ("atomiverse.scf", "ExcitationChannel"),
-    "ExcitedStatesResult": ("atomiverse.scf", "ExcitedStatesResult"),
-    "UHF": ("atomiverse.scf", "UHF"),
-    "ROHF": ("atomiverse.scf", "ROHF"),
-    "GHF": ("atomiverse.scf", "GHF"),
-    "MP2": ("atomiverse.scf", "MP2"),
-    "MP2Result": ("atomiverse.scf", "MP2Result"),
-    "MP3": ("atomiverse.scf", "MP3"),
-    "MP3Result": ("atomiverse.scf", "MP3Result"),
-    "ADC": ("atomiverse.scf", "ADC"),
-    "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
-    "FCI": ("atomiverse.scf", "FCI"),
-    "FCIResult": ("atomiverse.scf", "FCIResult"),
-    "SelectedCI": ("atomiverse.scf", "SelectedCI"),
-    "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult"),
-    "CudaMP2": ("atomiverse.scf", "CudaMP2"),
-    "CudaRHF": ("atomiverse.scf", "CudaRHF"),
-    "CudaRKS": ("atomiverse.scf", "CudaRKS"),
-    "CudaUHF": ("atomiverse.scf", "CudaUHF"),
-    "RKS": ("atomiverse.scf", "RKS"),
-    "TDDFT": ("atomiverse.scf", "TDDFT"),
-    "UKS": ("atomiverse.scf", "UKS"),
-}
+# import time (avoids stale editable maps and circular loads). The names are
+# the lines of `_exports.py`; everything below is derived from them.
 
 # Names whose product module is not the one their deep module needs: the
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
-    "BondClass2": "class2",
-    "BondClass2Coeff": "class2",
-    "AngleClass2": "class2",
-    "AngleClass2Coeff": "class2",
-    "DihedralClass2": "class2",
-    "ImproperClass2": "class2",
-    "DihedralClass2Coeff": "class2",
-    "ImproperClass2Coeff": "class2",
-    "PairLJClass2CoulLong": "class2",
-    "KSpacePME": "kspace",
-    "KSpacePPPM": "kspace",
+    name: row[3] for name, row in _COMPUTE_EXPORTS.items() if len(row) > 3
 }
 
-# The public top-level names. `__all__` is the subset the installed extension
-# carries, computed on first access in `__getattr__`.
-_PUBLIC: tuple[str, ...] = (
-    "MD",
-    "set_units",
-    "units_style",
-    "VelocityVerlet",
-    "NVELimit",
-    "NoseHooverNH",
-    "ParrinelloRahmanNPT",
-    "NvtSllod",
-    "GearPC",
-    "InitVelocity",
-    "NoseHoover",
-    "Langevin",
-    "CSVR",
-    "GaussThermostat",
-    "ConfigurationalThermostat",
-    "BerendsenBarostat",
-    "Minimize",
-    "SteepestDescent",
-    "LBFGS",
-    "CG",
-    "FIRE",
-    "IsotropicCellRelax",
-    "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
-    "ForceConverged",
-    "PressureConverged",
-    "StressConverged",
-    "MinimizeResult",
-    "PairLJCut",
-    "BondClass2",
-    "BondClass2Coeff",
-    "AngleClass2",
-    "AngleClass2Coeff",
-    "DihedralClass2",
-    "ImproperClass2",
-    "DihedralClass2Coeff",
-    "ImproperClass2Coeff",
-    "PairLJClass2CoulLong",
-    "PairLJCutCoulLong",
-    "LJTypeCoeff",
-    "R4TypeCoeff",
-    "PairCoulDSF",
-    "PairCoulWolf",
-    "PairCoulCut",
-    "PairMorse",
-    "PairBuck",
-    "PairBorn",
-    "PairYukawa",
-    "PairWCA",
-    "PairDpd",
-    "CoulLong",
-    "KSpaceEwald",
-    "NeighborList",
-    "BondHarmonic",
-    "BondFene",
-    "AngleHarmonic",
-    "AngleCosine",
-    "FixEfield",
-    "ChargingWork",
-    "ConfigurationalTemperature",
-    "DihedralMultiHarmonic",
-    "DihedralCharmm",
-    "DihedralFourier",
-    "TorsionTerm",
-    "ImproperHarmonic",
-    "ImproperCvff",
-    "Thermo",
-    "XYZ",
-    "MC",
-    "KMC",
-    "Widom",
-    "WidomPotential",
-    "NptMC",
-    "GCMC",
-    "TranslateMove",
-    "VolumeMove",
-    "InsertDeleteMove",
-    "MoveSelector",
-    "TorsionMove",
-    "EndMerRotationMove",
-    "LibrationMove",
-    "DimerFlipMove",
-    "PivotMove",
-    "ReptationMove",
-    "GeneralizedReptationMove",
-    "CBMCMove",
-    "ExtendedCBMCMove",
-    "ConRotMove",
-    "ParallelRotationMove",
-    "AtomIdentityExchangeMove",
-    "StateTransitions",
-    "LinearKineticSolver",
-    "AM1",
-    "RM1",
-    "MNDO",
-    "PM3",
-    "AM1BCCCharges",
-    "GasteigerCharges",
-    "AM1Result",
-    "RM1Result",
-    "MNDOResult",
-    "PM3Result",
-    "DFTB0",
-    "DFTB2",
-    "DftbBoundary",
-    "DftbSkSet",
-    "DftbSpinConstant",
-    "kDftbSpinConstantsPbeHa",
-    "kDftbSpinConstantsLdaHa",
-    "Hessian",
-    "HessianResult",
-    "StaticProblem",
-    "LinearTetrahedron",
-    "QuadraticTetrahedron",
-    "Elasticity",
-    "Conduction",
-    "ConjugateGradient",
-    "BandCholesky",
-    "single_point",
-    "Evaluate",
-    "Stability",
-    "StabilityResult",
-    "RHF",
-    "TDA",
-    "ExcitationChannel",
-    "ExcitedStatesResult",
-    "UHF",
-    "ROHF",
-    "GHF",
-    "MP2",
-    "MP2Result",
-    "MP3",
-    "MP3Result",
-    "ADC",
-    "IPADC2Result",
-    "FCI",
-    "FCIResult",
-    "SelectedCI",
-    "SelectedCIResult",
-    "RKS",
-    "TDDFT",
-    "UKS",
-    "CudaMP2",
-    "CudaRHF",
-    "CudaRKS",
-    "CudaUHF",
+# The public top-level names: every export but the few reachable by attribute
+# only. `__all__` is the subset the installed extension carries, computed on
+# first access in `__getattr__`.
+_PUBLIC: tuple[str, ...] = tuple(
+    name
+    for name in _COMPUTE_EXPORTS
+    if name
+    not in {
+        "GthPseudopotential",
+        "KSpacePME",
+        "KSpacePPPM",
+        "MrecRecorder",
+        "NormConservingPotential",
+        "PW",
+        "PWResult",
+        "UpfPseudopotential",
+    }
 )
+
+
+def _name_table() -> str:
+    """The table of ``help(atomiverse)``: deep path, top-level name, C++ symbol."""
+    head = ("Canonical deep path", "Top-level re-export", "C++ symbol")
+    rows = [
+        (f"``{row[0].removeprefix('atomiverse.')}.{row[1]}``", f"``{name}``", f"``{row[2]}``")
+        for name, row in _COMPUTE_EXPORTS.items()
+    ]
+    widths = [max(map(len, column)) for column in zip(head, *rows)]
+    rule = tuple("=" * width for width in widths)
+    return "\n".join(
+        "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
+        for row in (rule, head, rule, *rows, rule)
+    )
+
+
+if __doc__:  # None under ``python -OO``
+    __doc__ = __doc__.replace("<one row per name of _exports.py>", _name_table())
+del _name_table
 
 
 def _carried(name: str) -> bool:
@@ -620,7 +216,7 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     # Extension must be present before any compute symbol resolves.
     require_cpp()
-    mod_name, attr = _COMPUTE_EXPORTS[name]
+    mod_name, attr = _COMPUTE_EXPORTS[name][:2]
     domain = _NAME_DOMAINS.get(name)
     if domain is not None and not has_domain(domain):
         raise AttributeError(missing_domain_message(f"{__name__}.{name}", domain))

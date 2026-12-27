@@ -187,11 +187,17 @@ most of practice: damping, DIIS, and the level shift.
 
 **Damping** mixes the new density with the old one,
 $P \leftarrow (1-\alpha) P_\mathrm{new} + \alpha P_\mathrm{old}$, trading
-speed for stability. One engine-specific convention to note: Atomiverse damps
-the **density after diagonalization** (`RHF::damping_factor` = fraction
-of *old* density retained), whereas PySCF damps the **Fock matrix before
-DIIS**. Both act only while DIIS is inactive; the difference is deliberate
-and documented on the method.
+speed for stability. Atomiverse applies this mix after diagonalization
+until DIIS has two vectors. In Python, `rhf.damping = 0.4` sets the old
+density fraction (`RHF::damping_factor` in C++). The energy uses the
+incoming density, so this change first affects the second reported energy.
+
+PySCF 2.15.1 mixes the current and previous Fock matrices before
+diagonalization. With `diis_start_cycle = 5` and damping 0.4 it mixes on
+zero-based cycles 1 through 3. Cycle 0 has no previous Fock. With a start
+cycle of 1 the mixing window is empty. Compare converged energies for the
+same state across programs. Intermediate energies and iteration counts
+can differ.
 
 **DIIS** (Pulay's Direct Inversion in the Iterative Subspace) extrapolates
 the Fock matrix from its recent history, choosing the combination that
@@ -208,9 +214,8 @@ $$ F' = F + \lambda\,(S - S\,D_\mathrm{occ}\,S), \qquad
 
 raises every **virtual** orbital eigenvalue by exactly $\lambda$ (Hartree)
 while leaving the occupied ones untouched — the widened gap suppresses
-occupied/virtual swapping. Atomiverse applies it with PySCF `get_fock`
-ordering parity: damping → DIIS extrapolation of the *unshifted* Fock →
-level shift → diagonalize. Two consequences follow. The converged **energy**
+occupied/virtual swapping. Atomiverse extrapolates the *unshifted* Fock with DIIS,
+then applies the level shift before diagonalization. Two consequences follow. The converged **energy**
 is $\lambda$-invariant (measured $|E_{\lambda=0.5} - E_{\lambda=0}| <
 10^{-9}$ Hartree on H₂O/6-31G; PySCF itself shows $2.8\times10^{-14}$), and
 after convergence one extra $\lambda = 0$ diagonalization removes the $+

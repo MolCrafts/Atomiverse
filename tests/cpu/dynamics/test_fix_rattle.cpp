@@ -129,6 +129,68 @@ TEST(FixRattle, NConstraintsCountsOneConstraintPerHeldBond) {
     EXPECT_EQ(rattle.n_constraints(ctx, f), 7);
 }
 
+TEST(FixRattle, BuildRejectsSharedAtomAcrossObservers) {
+    auto f = make_clusters();
+    f.add_bond(3, 8, 2);
+    cpu::Context ctx;
+    ctx.md.setup_only = true;
+    cpu::md::FixRattle methyl(2.0), hydroxyl(2.0), bridge(2.0);
+    methyl.constrain_bond(0, kCH);
+    hydroxyl.constrain_bond(1, kOH);
+    bridge.constrain_bond(2, bond(f, 3, 8));
+    methyl.build({ctx, f});
+    hydroxyl.build({ctx, f});
+    EXPECT_THROW(bridge.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(FixRattle, BuildPreservesIncomingVelocityForFirstDrift) {
+    auto f = make_clusters();
+    auto rattle = make_rattle();
+    cpu::Context ctx;
+    f.span(kAtom_vx)[9] = 0.1;
+    rattle.build({ctx, f});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[8], 0.0);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[9], 0.1);
+}
+
+TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
+    auto f = make_clusters();
+    auto rattle = make_rattle(1e-12);
+    cpu::Context ctx;
+    ctx.md.setup_only = true;
+    f.span(kAtom_x)[9] += 0.002;
+    f.span(kAtom_vx)[9] = 0.1;
+    f.span(kAtom_vy)[9] = -0.3;
+    rattle.build({ctx, f});
+    const double share = 1.008 / (15.999 + 1.008);
+    EXPECT_NEAR(f.span(kAtom_x)[8], 12.0 + share * 0.002, 1e-12);
+    EXPECT_NEAR(bond(f, 8, 9), kOH, 1e-12);
+    for (int i : {8, 9})
+        EXPECT_NEAR(f.span(kAtom_vx)[i], share * 0.1, 1e-12);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[9], -0.3);
+}
+
+TEST(FixRattle, LaunchFinalIntegrateSolvesSharedEndpointInOneCorrection) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(kBox);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_mass)[i] = i + 1;
+        f.span(kAtom_x)[i] = i + 1;
+    }
+    f.rebuild_tag_index(0, 3);
+    f.add_bond(0, 1, 0);
+    f.add_bond(1, 2, 0);
+    cpu::Context ctx;
+    cpu::md::FixRattle fix(1., 1e-12, 2);
+    fix.constrain_bond(0, 1.);
+    fix.build({ctx, f});
+    f.span(kAtom_vx)[2] = 1;
+    fix.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(f.span(kAtom_vx)[i], 0.5, 1e-12);
+    EXPECT_EQ(fix.last_velocity_iters(), 1);
+}
+
 TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     auto f = make_clusters();
     auto rattle = make_rattle();
@@ -144,6 +206,25 @@ TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
         EXPECT_NEAR(bond(f, b[0], b[1]), d, 1e-9) << b[0] << "-" << b[1];
     }
     EXPECT_GE(rattle.last_position_iters(), 1);
+}
+
+TEST(FixRattle, LaunchPostIntegrateLeavesSatisfiedStarArmsStationary) {
+    auto f = make_clusters();
+    auto rattle = make_rattle(1e-4);
+    cpu::Context ctx;
+    rattle.build({ctx, f});
+    rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
+    // Correcting the stretched first arm moves the heavy center by less
+    // than the tolerance on either other arm. Neither needs an impulse.
+    f.span(kAtom_x)[1] += 0.001;
+    rattle.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
+    EXPECT_NE(f.span(kAtom_vx)[1], 0.0);
+    for (int i : {2, 3}) {
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[i], 0.0);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[i], 0.0);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vz)[i], 0.0);
+        EXPECT_LE(std::abs(std::pow(bond(f, 0, i) / kCH, 2) - 1), 1e-4);
+    }
 }
 
 TEST(FixRattle, LaunchPostIntegrateConservesMomentum) {
@@ -177,6 +258,8 @@ TEST(FixRattle, LaunchFinalIntegrateRemovesBondVelocityComponents) {
     }
     rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
     rattle.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    // Both three-bond methyl groups, including the wrapped one.
+    EXPECT_EQ(rattle.last_velocity_iters(), 1);
     for (const auto& b : kBonds) {
         double r[3];
         bond(f, b[0], b[1], r);

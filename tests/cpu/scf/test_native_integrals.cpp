@@ -346,6 +346,16 @@ TEST(NativeIntegrals, NuclearPrimIsSymmetric) {
     EXPECT_NEAR(V_ab, V_ba, 1e-12) << "Nuclear prim must be symmetric";
 }
 
+TEST(NativeIntegrals, NuclearPrimMatchesMixedCartesianMoment) {
+    // For coincident xyz Gaussians and charge, the angular integral of
+    // nx² ny² nz² is 4π/105 and the radial integral of r⁷ exp(-γr²) is 3/γ⁴.
+    const int xyz[3] = {1, 1, 1};
+    const double origin[3] = {};
+    const double gamma = kAlpha + kBeta;
+    EXPECT_NEAR(nuclear_prim(xyz, xyz, gamma, origin, origin, origin, 1.0),
+                4 * M_PI / (35 * std::pow(gamma, 4)), 1e-13);
+}
+
 TEST(NativeIntegrals, NuclearPrimIsPositiveAtProductCenter) {
     // nuclear_prim returns the RAW Coulomb integral (without -Z factor).
     // With nucleus at Gaussian product center → maximum value → positive.
