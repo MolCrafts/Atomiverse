@@ -165,8 +165,9 @@ def _correlation_totals(hf, total, correlation):
 def _correlation_observables(hf, total, correlation, **components):
     values = _correlation_totals(hf, total, correlation)
     if components.keys() not in ({"opposite_spin_energy_hartree", "same_spin_energy_hartree"},
-                                 {"second_order_energy_hartree", "third_order_energy_hartree"}):
-        raise ScientificFailure("Expected a complete MP2 spin or MP3 order decomposition")
+                                 {"second_order_energy_hartree", "third_order_energy_hartree"},
+                                 {"casscf_correlation_hartree", "pt2_hartree"}):
+        raise ScientificFailure("Expected a complete MP2, MP3 or NEVPT2 decomposition")
     values.update({name: float(value) for name, value in components.items()})
     if (not all(math.isfinite(values[name]) for name in components)
             or abs(values["correlation_energy_hartree"]
@@ -420,13 +421,13 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
+            if row.model.get("x2c"):
+                observed.update(x2c=solver.x2c, xuncontract=False)
             if correlation_method == "NEVPT2":
                 observed.update(correlation="NEVPT2", ncas=result.ncas, nelecas=result.nelecas,
                                 ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
                                 casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
-            if row.model.get("x2c"):
-                observed.update(x2c=solver.x2c, xuncontract=False)
-            if correlation_method == "CCSD":
+            elif correlation_method == "CCSD":
                 observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
                                 amplitude_max_abs_tol=correlation.tol)
@@ -724,12 +725,6 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
-            if mrpt is not None:
-                settings.update(correlation="pyscf.mrpt.NEVPT", ncas=mc.ncas, nelecas=sum(mc.nelecas),
-                                ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
-                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0),
-                                casscf_energy_tol=mc.conv_tol, active_density_tol=3 * mc.conv_tol_grad,
-                                checkpoint=False)
             if row.model.get("x2c"):
                 settings.update(x2c=mf.with_x2c is not None, xuncontract=mf.with_x2c.xuncontract)
             if row.task == "cpcm":
@@ -738,7 +733,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("Expected stabilizing PySCF water solvation")
                 observables.update(solvent_hartree=dg, solvent_hartree_per_water=dg / system.atomic_numbers.count(8))
                 settings.update(cavity="SWIG", tesserae=len(mf.with_solvent.surface["grid_coords"]))
-            if cc is not None:
+            if mrpt is not None:
+                settings.update(correlation="pyscf.mrpt.NEVPT", ncas=mc.ncas, nelecas=sum(mc.nelecas),
+                                ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
+                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0),
+                                casscf_energy_tol=mc.conv_tol, active_density_tol=3 * mc.conv_tol_grad,
+                                checkpoint=False)
+            elif cc is not None:
                 settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
                 if correlation is None:
                     settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)
