@@ -299,9 +299,13 @@ explicitly in both programs for a separate comparison.
 For each functional, def2-SVP adds RKS energies on water and forces on water
 and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
 spin) and triplet O₂ (both spins populated). Each force calculation also
-checks the energy.
+checks the energy. PBEsol also includes `water7_oh`, a neutral doublet
+with 40 α and 39 β electrons. Use the same MINAO start for both calls.
+The UKS adapters report ⟨S²⟩ in `metadata["resolved_settings"]["spin_square"]`.
+The PySCF records also give occupations and frontier energies in α, β order.
+A missing frontier level (for example the β HOMO of H₂⁺) is null.
 
-To compare just these 21 def2-SVP calculations with the
+To compare just these 23 def2-SVP calculations with the
 [archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
 run the following from the repository root with the HF-enabled Python package
 and benchmark dependencies installed.
