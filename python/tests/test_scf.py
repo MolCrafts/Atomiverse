@@ -595,6 +595,25 @@ class TestScfFailsLoud:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="requires HF")
+@pytest.mark.parametrize(
+    "z,mass,basis,ecp,alpha",
+    [(3, 6.94, "STO-3G", "", 2), (37, 85.47, "def2-SVP", "def2-ECP", 5)],
+)
+def test_delta_scf_repeated_neutral_doublet(z, mass, basis, ecp, alpha):
+    frame = _make_frame([z], [mass], [(0, 0, 0)])
+    method = UHF(basis, alpha, alpha - 1, max_iter=200).with_lowdin()
+    method.ecp = ecp
+    first = method.delta_scf(frame, alpha - 1, alpha)
+    assert first.delta_e_ev > 0
+    np.testing.assert_allclose(first.lowdin_charge, [0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(first.lowdin_spin, [1], rtol=0, atol=1e-12)
+    repeat = method.delta_scf(frame, alpha - 1, alpha)
+    assert repeat.e_ground == pytest.approx(first.e_ground, rel=0, abs=1e-12)
+    assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, rel=0, abs=1e-10)
+    np.testing.assert_allclose(repeat.lowdin_charge, first.lowdin_charge, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(repeat.lowdin_spin, first.lowdin_spin, rtol=0, atol=1e-12)
+
+
 def test_delta_scf_optional_lowdin_and_result_lifetime():
     from atomiverse.scf import DeltaScfResult, MomStyle
 

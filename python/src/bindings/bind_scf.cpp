@@ -69,7 +69,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-#include "atomiverse/cpu/observe/lowdin.h"
+#include "atomiverse/cpu/observe/internal/lowdin.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -77,6 +77,7 @@
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -92,6 +93,14 @@
 
 namespace {
 
+template <typename Method>
+struct MethodOptions {};
+
+template <>
+struct MethodOptions<ATV::cpu::scf::UHF> {
+    bool delta_scf_lowdin = false;
+};
+
 /// @brief Python-side owner of one concrete mean-field method.
 ///
 /// Holds the C++ method by value; its identity (basis, charge, occupation,
@@ -103,7 +112,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
   public:
     Method method; ///< Concrete C++ method; parameters are members.
 
-    bool delta_scf_lowdin = false; ///< Default for UHF excited populations.
+    [[no_unique_address]] MethodOptions<Method> options;
     // Invalidate before borrowing the next Frame, which can itself fail.
     bool completed = false;
 
@@ -811,7 +820,7 @@ void bind_scf(nb::module_& m) {
     uhf.def(
         "with_lowdin",
         [](MethodHandle<UHF>& self, bool enabled) -> MethodHandle<UHF>& {
-            self.delta_scf_lowdin = enabled;
+            self.options.delta_scf_lowdin = enabled;
             return self;
         },
         nb::arg("enabled") = true, nb::rv_policy::reference_internal,
@@ -839,7 +848,8 @@ void bind_scf(nb::module_& m) {
         [](MethodHandle<UHF>& self, nb::object frame, int from, int to,
            nb::object style, std::optional<bool> request_lowdin) {
             self.completed = false;
-            const bool lowdin = request_lowdin.value_or(self.delta_scf_lowdin);
+            const bool lowdin =
+                request_lowdin.value_or(self.options.delta_scf_lowdin);
             MomStyle selection;
             if (nb::isinstance<nb::str>(style)) {
                 const auto name = nb::cast<std::string>(style);
@@ -865,7 +875,12 @@ void bind_scf(nb::module_& m) {
                         "UHF.delta_scf: excited root collapsed");
                 if (lowdin) {
                     const auto outputs = self.method.result_handle();
-                    charge = ATV::cpu::lowdin_charge(outputs, work);
+                    std::string_view family = self.method.ecp;
+                    if (family.empty())
+                        family = ATV::cpu::scf::internal::default_orbital_ecp(
+                            self.method.basis);
+                    charge = ATV::cpu::internal::lowdin_charge(outputs, work,
+                                                               family);
                     spin = ATV::cpu::lowdin_spin(outputs, work);
                 }
             }
@@ -883,6 +898,8 @@ void bind_scf(nb::module_& m) {
         nb::arg("lowdin") = nb::none(),
         "Promote one alpha electron (zero-based occupied to virtual MO). "
         "Use 'imom' for a frozen reference or 'mom' to update it each cycle. "
+        "Each call starts a fresh ground-state solve. ECP charges use the "
+        "valence nuclear charge. "
         "Return DeltaScfResult and publish the excited energy on success. "
         "lowdin=None uses the with_lowdin setting (off by default). "
         "An explicit bool overrides it for this call only. "

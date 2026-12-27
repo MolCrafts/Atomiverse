@@ -197,6 +197,12 @@ to turn them off again. Pass `lowdin=True` or `lowdin=False` to
 `delta_scf` to override the setting for one call. Both population fields
 are `None` when disabled, which is the default.
 
+Each call starts a fresh ground-state calculation, so you can repeat an
+open-shell promotion on the same instance. For atoms with an effective
+core potential, the charge uses the nuclear charge minus the number of
+replaced core electrons. For example, neutral Rb with def2-ECP has nine
+explicit electrons and a net charge of zero.
+
 Oxygen carries about +0.01227 e and an alpha minus beta population of
 −0.57439 electrons. The two hydrogens balance both totals. Tighten
 `conv_tol_grad` when resolving small population changes. On this root
