@@ -108,11 +108,7 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
       dispersion(dispersion_in) {
     internal::validate_dispersion(dispersion, xc);
-    if (potentials.empty()
-        || std::any_of(potentials.begin(), potentials.end(),
-                       [](const auto& p) { return !p; }))
-        throw std::invalid_argument(
-            "PW: non-null norm-conserving potentials are required");
+    internal::validate_nc_providers(potentials, "PW");
 }
 
 namespace internal {
@@ -342,6 +338,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
             ws.rho_spin_G_old[s].resize({ng});
             ws.V_xc_spin_G[s].resize({ng});
         }
+        // A uniform empty-spin guess can converge to a different magnetic
+        // state across infinitesimal strains. Use QE's GTH atomic seed.
+        if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
+            && smearing == electronic::Smearing::methfessel_paxton
+            && mp_order == 1)
+            internal::seed_gth_spin_density(prob, potentials, ws);
         // Seed spin densities by splitting the atomic total density.
         const AccReal fa =
             (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
@@ -405,7 +407,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
     xc_->configure_spin(*this);
     xc_->prepare(ws);
     veff_->prepare(ws);
-    density_->prepare(ws);
     density_->reset(ws);
     // Davidson subspace: collinear smear uses n_bands_eff states per spin;
     // fixed-occ collinear uses max(N↑,N↓); restricted uses n_bands_eff.
@@ -426,6 +427,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         use_smear || spin_polarized
             ? internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k)
             : ws;
+    density_->prepare(spin_polarized ? ws : band_ws);
     internal::DensityBuilder compact_density;
     const bool compact_spin = spin_polarized && compact.fft;
     if (compact_spin)
@@ -707,6 +709,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Shared CPU/CUDA band-residual schedule (convergence.h): only a
         // sweep at the final residual target may satisfy the SCF test.
         internal::BandTolerance band_tol{tol};
+        // Products of orbitals contain only differences of wave vectors.
+        // The compact grid already resolves these for the local operator.
+        band_ws.mix_beta = ws.mix_beta;
+        band_ws.pulay_depth = ws.pulay_depth;
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
         internal::RestrictedBands bands(n_kpts);
@@ -774,30 +780,33 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*density=*/
             [&]() {
-                const auto saved_point = ws.point();
+                const auto saved_point = band_ws.point();
                 bands.fill(prob.mesh.kg.weights, prob.ions.n_elec, degauss_ha,
                            smear_kind, mp_order);
 
-                density_->begin(ws);
+                density_->begin(band_ws);
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
-                    ws.bind(prob.mesh.point(ik));
-                    ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
+                    band_ws.bind(prob.mesh.point(ik));
+                    band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
                     const auto row = bands.energies(ik);
-                    ws.eigenvalues.resize({row.size()});
-                    std::copy(row.begin(), row.end(), ws.eigenvalues.begin());
+                    band_ws.eigenvalues.resize({row.size()});
+                    std::copy(row.begin(), row.end(),
+                              band_ws.eigenvalues.begin());
 
                     const AccReal weight =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto occ = bands.occupation_row(ik);
                     const int nb = static_cast<int>(occ.size());
-                    density_->accumulate_kpoint(ws, weight, nb, occ.data());
+                    density_->accumulate_kpoint(band_ws, weight, nb,
+                                                occ.data());
                 }
-                ws.bind(saved_point);
+                band_ws.bind(saved_point);
 
 #ifdef ATV_HAS_MPI
                 if (layout.active) {
-                    MPI_Allreduce(MPI_IN_PLACE, density_->accumulation(), ws.nr,
-                                  mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, density_->accumulation(),
+                                  band_ws.nr, mpi_real_type(), MPI_SUM,
+                                  MPI_COMM_WORLD);
                 }
 #endif
             },
@@ -807,7 +816,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 // density; finish() replaces rho_G with the mixed update.
                 const auto terms = internal::iteration_energy(
                     ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
-                const auto residual = density_->finish(ws);
+                if (compact.fft)
+                    compact.rho_G = std::move(ws.rho_G);
+                const auto residual = density_->finish(band_ws);
+                if (compact.fft)
+                    ws.rho_G = std::move(compact.rho_G);
                 loop_converged_ = convergence.step(residual)
                                   && band_tol.at_target()
                                   && !predictor.active();
@@ -1124,7 +1137,10 @@ void PW::electronic_derivatives_(const Frame& frame,
     // and cannot predict whether all minority weights vanish.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
+        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::PZ81
+            && (smearing == electronic::Smearing::none
+                || smearing == electronic::Smearing::fermi_dirac));
     const bool empty_seed =
         spin_polarized && setup_ && setup_->ions.n_elec <= multiplicity - 1;
     const bool qualified_filling =

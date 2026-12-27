@@ -233,3 +233,20 @@ TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
     const auto one = scf::ci_matrix({0}, {1, 2}, make_h2(), make_g2(), 0);
     EXPECT_EQ(one(1, 1), -0.5);
 }
+
+TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
+    // Orbital 0 is a spectator in the coherent 1 -> 2 transition.
+    for (bool alpha : {true, false}) {
+        scf::CiSolution sol;
+        sol.c = {0.6, 0.8};
+        (alpha ? sol.alphas : sol.betas) = {0b011, 0b101};
+        (alpha ? sol.betas : sol.alphas) = {0};
+        xt::xtensor<double, 2> dm;
+        xt::xtensor<double, 4> pair;
+        scf::make_rdm12(sol, 3, dm, pair);
+        EXPECT_DOUBLE_EQ(pair(2, 1, 0, 0), 0.48);
+        EXPECT_DOUBLE_EQ(pair(0, 0, 2, 1), 0.48);
+        EXPECT_DOUBLE_EQ(pair(2, 0, 0, 1), -0.48);
+        EXPECT_DOUBLE_EQ(pair(0, 1, 2, 0), -0.48);
+    }
+}

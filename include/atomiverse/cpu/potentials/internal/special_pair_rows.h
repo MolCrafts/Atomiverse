@@ -46,6 +46,11 @@ class SpecialPairRows {
         Topology topology;
         double cutoff_sq() const { return kernel.cutoff_sq(); }
         int row(int i) const { return i; }
+        bool singular_at_zero(int i, int j) const
+            requires requires { kernel.singular_at_zero(i, j); }
+        {
+            return topology.scale(i, j) != 0 && kernel.singular_at_zero(i, j);
+        }
         md::PairTerm operator()(int i, const md::PairSite& p,
                                 const md::PairChunk&) const {
             const double sc = topology.scale(i, p.j);
@@ -59,6 +64,7 @@ class SpecialPairRows {
         source_ = nullptr;
         weights_ = {s12, s13, s14};
         active_ = s12 != 1 || s13 != 1 || s14 != 1;
+        fractional_ = false;
         if (!active_)
             return;
         const auto owners = static_cast<std::size_t>(frame.capacity());
@@ -69,10 +75,15 @@ class SpecialPairRows {
         neighbors_.reserve(slots);
         for (double weight : weights_)
             if (weight != 0 && weight != 1) {
+                fractional_ = true;
                 scale_.reserve(slots);
                 break;
             }
     }
+
+    // A list rebuild can introduce fractional survivors even when the
+    // current list needs no scale array. Keep the row layout stable.
+    bool has_fractional_weights() const { return fractional_; }
 
     struct View {
         md::PairRows rows;
@@ -134,6 +145,7 @@ class SpecialPairRows {
 
     std::array<double, 3> weights_{};
     bool active_ = false;
+    bool fractional_ = false;
     std::vector<int> neighbors_, numneigh_, firstneigh_;
     std::vector<double> scale_;
     const md::PairList* source_ = nullptr;

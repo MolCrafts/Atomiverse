@@ -18,7 +18,7 @@ be a test, and `## Build and gates` owns presets and domain flags.
    `tests/<path>/test_<stem>.{cpp,cu}` (multi-rank: `tests/mpi/<path>/`),
    suite = class under test, test name = function + direction; add a test
    to the existing file instead of a new topic file, and register a new file
-   with one `atv_unit_test(...)` line in `tests/CMakeLists.txt`. Python tests
+   with one `atv_unit_test(...)` line in `tests/unit_tests.cmake`. Python tests
    go in `python/tests/`, benchmark-framework units in `tests/benchmarks/`.
 3. **Pick the preset for the domain.** Use `cpu-unit` for classical code,
    `cpu-unit-hf` or `cpu-unit-all` otherwise (`CMakePresets.json`); keep a

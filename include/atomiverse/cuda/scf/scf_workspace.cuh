@@ -102,7 +102,14 @@ struct SCFWorkspace {
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
+    bool polar_response = false; ///< Static response needs precise orbitals.
     std::shared_ptr<internal::HermiteIntegrals> hermite;
+    bool response_reference = false; ///< Tight-gradient RHF for propagation.
+
+    /// @brief Mix the transformed Fock and retain the physical AO Fock.
+    bool orthonormal_diis() const {
+        return hermite || response_reference || polar_response;
+    }
 };
 
 } // namespace scf

@@ -97,6 +97,28 @@ TEST_F(DIISMixer, StepPreservesPulayWeightsForTinyRaggedResiduals) {
     EXPECT_EQ(core, physical);
 }
 
+TEST_F(DIISMixer, CanonicalizeUsesTransformedResponseGradient) {
+    ws.response_reference = true;
+    ws.n_occ = 1;
+    ws.C_prime = ws.X;
+    // The occupied projector commutes with the rounded AO core. The
+    // compensated transform still resolves a nonzero occupied-virtual block.
+    const std::array<prec_t, 4> core{1, 0, 0, 2};
+    const std::array<prec_t, 4> transformed{1, 1e-12, 1e-12, 2};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, core.data(), sizeof(core),
+                                   cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.F_prime, transformed.data(),
+                                   sizeof(transformed), cudaMemcpyHostToDevice,
+                                   stream));
+    mixer.canonicalize({stream, frame, 1}, ws);
+    std::array<prec_t, 4> error{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(error.data(), mixer.error(), sizeof(error),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    EXPECT_DOUBLE_EQ(error[1], 2e-12);
+    EXPECT_DOUBLE_EQ(error[2], -2e-12);
+}
+
 TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {
     // Equal residuals confined to different spins give joint weights (1/2,1/2).
     // Their squared norms are below the absolute LU pivot guard.

@@ -6,8 +6,7 @@
 /// only. It does **not** solve for electrode charges (const-pot Component) and
 /// writes no nuclear forces.
 ///
-/// Units: \(\Psi\) [V], \(Q\) [e], energy [eV] with \(1\,e\cdot 1\,\mathrm{V} =
-/// 1\,\mathrm{eV}\).
+/// Applied potentials use the run potential unit. Work is in run energy units.
 #pragma once
 
 #include <string>
@@ -21,10 +20,10 @@ namespace ATV {
 namespace cpu {
 namespace electrodes {
 
-/// @brief Potential bookkeeping \(E_{\mathrm{charge}} = -\sum_i \Psi_i Q_i\) [eV].
+/// @brief Potential bookkeeping \(E_{\mathrm{charge}} = -\sum_i \Psi_i Q_i\) [run energy].
 ///
 /// Select electrode atoms by **type**; each listed type has a fixed applied
-/// potential \(\Psi\) [V]. Types not listed contribute zero. Owned atoms only
+/// potential \(\Psi\) [run potential]. Types not listed contribute zero. Owned atoms only
 /// (`nlocal`); MPI ranks accumulate locally and the existing energy `Reduce`
 /// gathers the global total when multi-rank.
 ///
@@ -34,7 +33,7 @@ namespace electrodes {
 class ChargingWork : public cpu::Potential {
   public:
     /// @param electrode_types Atom types that belong to electrodes.
-    /// @param potential_V     Applied potential \(\Psi\) [V] for each type
+    /// @param potential_V     Applied potential \(\Psi\) [run potential] for each type
     ///                        (same length as `electrode_types`).
     /// @throws std::invalid_argument if lengths differ or a type is repeated.
     ChargingWork(std::vector<int> electrode_types,
@@ -47,7 +46,7 @@ class ChargingWork : public cpu::Potential {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Charging work from the last `launch` [eV].
+    /// @brief Charging work from the last `launch` [run energy].
     /// @return \(-\sum \Psi_i Q_i\) over owned electrode atoms last step.
     double last_work() const { return last_work_; }
 

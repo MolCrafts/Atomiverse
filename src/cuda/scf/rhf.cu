@@ -1,3 +1,4 @@
+#include "atomiverse/core/scf/rt_td.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
@@ -43,6 +44,7 @@
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #ifndef ATV_GPU_HIP
@@ -326,7 +328,9 @@ void RHF::release_engine_() {
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                    bool response_reference,
+                    internal::PolarResponse* response) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -383,7 +387,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle->build(ctx.stream, frame,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
-                                 : nullptr);
+                                 : nullptr,
+                             response_reference, response);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -455,7 +460,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current,
                      Correlation* correlation, bool accumulate,
                      SelectedCI* selected, internal::IpRequest* ip,
-                     internal::EspFit* esp) {
+                     internal::EspFit* esp, const AfterSCF& after,
+                     internal::PolarResponse* response) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -488,7 +494,12 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    assemble_(ctx, frame, host_current);
+    if (response
+        && (post_hf || after || esp || nuclear_forces || loop_->analyze
+            || !point_charges.empty()))
+        throw std::invalid_argument(
+            "Polarizability requires standalone unembedded RHF");
+    assemble_(ctx, frame, host_current, static_cast<bool>(after), response);
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
@@ -519,8 +530,12 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     // begin() takes the occupied-virtual orbital gradient norm.
     const bool through_g = basis == cpu::scf::BasisSet::Def2TZVPPD
                            || basis == cpu::scf::BasisSet::Def2TZVPPDCartesian;
-    loop_->slot.cycle->begin(ctx.stream, through_g ? 1e-11 / std::sqrt(2.)
-                                                   : (esp ? 1e-11 : 0.));
+    const double gradient_limit =
+        after               ? ATV::scf::internal::RTImpulse::gradient_limit
+        : through_g         ? 1e-11 / std::sqrt(2.)
+        : (esp || response) ? 1e-11
+                            : 0.;
+    loop_->slot.cycle->begin(ctx.stream, gradient_limit);
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -554,6 +569,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+#ifndef ATV_GPU_HIP
+    } else if (response) {
+        energy_ha_ = response->retrieve(loop_->slot.cycle->workspace(), frame,
+                                        static_cast<cudaStream_t>(ctx.stream));
+#endif
     } else if (esp) {
         energy_ha_ =
             esp->solve(&loop_->slot.cycle->workspace(), &frame.scalars->energy);
@@ -562,7 +582,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             analysis.enqueue();
         if (nuclear_forces && loop_->embedding)
             loop_->embedding->retrieve(site_forces_, ctx.stream);
+        if (after)
+            after(loop_->slot.cycle->workspace());
         pull_energy_(ctx, frame);
+
         if (loop_->analyze)
             loop_->populations = analysis.result();
 #ifndef ATV_GPU_HIP
@@ -586,14 +609,18 @@ const SCFWorkspace& RHF::reference_() const {
 
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*, internal::EspFit*);
+                                   internal::IpRequest*, internal::EspFit*,
+                                   const AfterSCF&, internal::PolarResponse*);
 #ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<CCSD>(cuda::Context&, cuda::Frame&, int, bool,
-                                    bool, CCSD*, bool, SelectedCI*,
-                                    internal::IpRequest*, internal::EspFit*);
+template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
+                                         bool, bool, CCSD<RHF>*, bool,
+                                         SelectedCI*, internal::IpRequest*,
+                                         internal::EspFit*, const AfterSCF&,
+                                         internal::PolarResponse*);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
-    SelectedCI*, internal::IpRequest*, internal::EspFit*);
+    SelectedCI*, internal::IpRequest*, internal::EspFit*, const AfterSCF&,
+    internal::PolarResponse*);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -633,6 +660,60 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 
+#ifndef ATV_GPU_HIP
+xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            return polarizability(native);
+        });
+    energy_available_ = false;
+    cache_host_types(frame);
+    internal::PolarResponse response;
+    // Keep the electronic geometry in FP64 even with single-mode Frame storage.
+    response.positions_bohr.resize(3 * frame.nlocal());
+    double total = 0;
+    for (int z : host_Z_)
+        total += z;
+    int axis = 0;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+        // Center before evaluating integrals. Subtracting origin * S from
+        // large first moments afterwards loses small transition dipoles.
+        const auto column = frame.span(key);
+        double origin = 0;
+        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+            origin += host_Z_[i] * column[i];
+        origin /= total;
+        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+            response.positions_bohr[3 * i + axis] =
+                (column[i] - origin) * units::kAngstromInBohr;
+        ++axis;
+    }
+    xt::xtensor<double, 2> result = xt::empty<double>({3, 3});
+    try {
+        setup_pass(frame);
+        auto& ctx = backend_->context();
+        ctx.exec.forces_requested = false;
+        ctx.exec.stress_requested = false;
+        drive_loop_<MP2>(ctx, backend_->frame(), max_iter, false, true, nullptr,
+                         false, nullptr, nullptr, nullptr, {}, &response);
+        std::copy_n(response.tensor(), 9, result.data());
+        // The validated packet already contains the energy. Retrieving the
+        // classical Frame would round the caller's coordinates in single mode.
+        release_backend_();
+        frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+            energy_ha_ * units::kHartreeInEv;
+    } catch (...) {
+        energy_available_ = false;
+        try {
+            release_backend_();
+        } catch (...) {
+        }
+        throw;
+    }
+    return result;
+}
+#endif
+
 void RHF::run(cpu::Frame& frame) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
@@ -640,11 +721,17 @@ void RHF::run(cpu::Frame& frame) {
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    run_(frame, {});
+}
+
+void RHF::run_(cpu::Frame& frame, const AfterSCF& after) {
+    energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
-        drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force, /*host_current=*/true);
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
+                         max_iter, compute_force, /*host_current=*/true,
+                         nullptr, false, nullptr, nullptr, nullptr, after);
         this->teardown_pass(frame, compute_force);
     } catch (...) {
         energy_available_ = false;

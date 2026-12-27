@@ -375,6 +375,18 @@ TEST(PairLJCut, LaunchUsesExplicitCrossRowOverMix) {
                                                       pot_test::NoExtra{});
 }
 
+TEST(PairLJCut, LaunchKeepsCrossOnlyTypesWithFractionalWeight) {
+    using namespace typed_lj_cases;
+    const double r = 4.0;
+    pot_test::expect_pair(
+        pot_test::evaluate_typed(
+            pot_test::typed_dimer(0, 1, r, true),
+            cpu::PairLJCut{{{0, 1, kEps01, kSig01}}, kCut01}.set_special_bonds(
+                0.5, 1.0, 1.0)),
+        0.5 * lj_shifted(kEps01, kSig01, kCut01, r),
+        0.5 * lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
 TEST(PairLJCut, SetR4AttractionAddsToLJ) {
     pot_test::expect_r4_attraction_adds_to_lj(typed_lj, pot_test::NoExtra{});
 }
@@ -515,6 +527,46 @@ TEST(PairLJCut, SetSpecialBondsZeroExcludesBondedPairsOfChain) {
     EXPECT_LT(E_with_excl, E_no_excl);
 }
 
+TEST(PairLJCut, LaunchRefreshesShortPartnersBesideFullRowsOnRebuild) {
+    cpu::Frame frame(11);
+    frame.box = cpu::Box::cubic(40);
+    for (int i = 0; i < 11; ++i) {
+        frame.span(kAtom_x)[i] = 1.25 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::md::PairList pairs;
+    pairs.inum = 2;
+    pairs.n_rows = 11;
+    pairs.ilist = {10, 0};
+    pairs.numneigh.assign(11, 0);
+    pairs.numneigh[10] = 1;
+    pairs.numneigh[0] = 9;
+    pairs.firstneigh.assign(11, 0);
+    pairs.firstneigh[10] = 9;
+    pairs.neighbors = {1, 2, 3, 4, 5, 6, 7, 8, 9, 9};
+    pairs.total_pairs = 10;
+    cpu::Context context;
+    context.md.pair_list = &pairs;
+    cpu::PairLJCut lj(1, 1, 12);
+    lj.build({context, frame});
+    double full = 0;
+    for (int j = 1; j <= 9; ++j)
+        full += lj_ref(1, 1, 1.25 * j, 12);
+    for (int partner : {9, 8}) {
+        pairs.neighbors.back() = partner;
+        ++pairs.version;
+        frame.meta.get(kEnergy) = 0;
+        frame.span(kAtom_fx)[10] = 0;
+        lj.launch({context, frame, 0, 0, true, false});
+        const double r = 1.25 * (10 - partner);
+        const double r6 = std::pow(1 / r, 6);
+        EXPECT_NEAR(frame.meta.get(kEnergy), full + lj_ref(1, 1, r, 12), 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fx)[10], 24 * (2 * r6 * r6 - r6) / r,
+                    1e-12);
+    }
+    lj.destroy({context, frame});
+}
+
 TEST(PairLJCut, LaunchKeepsExplicitCentreRowsOfFilteredSubset) {
     cpu::Frame frame(3);
     frame.box = cpu::Box::cubic(20.0);
@@ -574,16 +626,25 @@ TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType) {
 // ── Virial and requests ──────────────────────────────────────────────────
 
 TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop) {
-    cpu::Frame f = pot_test::cluster(1.0);
-    cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
-    const double sig6 = std::pow(kVirialSig, 6.0);
-    pot_test::expect_virial_matches_pair_sum(
-        lj, f, pot_test::kVirialCutoff,
-        [&](int, int, double r2) {
-            const double r6inv = sig6 / (r2 * r2 * r2);
-            return 24.0 * kVirialEps / r2 * (2.0 * r6inv * r6inv - r6inv);
-        },
-        1.0);
+    for (double first_weight : {1.0, 1.5}) {
+        auto f = pot_test::cluster(1.0);
+        // Pair (0, 1) occupies the first SIMD lane.
+        f.rebuild_tag_index(0, f.nlocal());
+        f.add_bond(1, 2, 0);
+        f.build_special_list();
+        cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
+        lj.set_special_bonds(first_weight, 1, 1);
+        const double sig6 = std::pow(kVirialSig, 6.0);
+        pot_test::expect_virial_matches_pair_sum(
+            lj, f, pot_test::kVirialCutoff,
+            [&](int i, int j, double r2) {
+                const double weight = i == 0 && j == 1 ? first_weight : 1;
+                const double r6inv = sig6 / (r2 * r2 * r2);
+                return weight * 24.0 * kVirialEps / r2
+                       * (2.0 * r6inv * r6inv - r6inv);
+            },
+            1.0);
+    }
 }
 
 TEST(PairLJCut, LaunchVirialTraceIsMinusThreeVdEdV) {

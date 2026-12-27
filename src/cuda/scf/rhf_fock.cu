@@ -13,7 +13,9 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
 #include <type_traits>
@@ -25,7 +27,6 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -42,15 +43,6 @@ using cuda::work_t;
 
 namespace scf {
 namespace internal {
-
-// Dense ERI kernels use signed-int linear indices. Check before computing
-// n*n or allocating; widening only the allocation would leave kernel overflow.
-static void require_dense_eri_index_range(int n) {
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n / n)
-        throw std::invalid_argument(
-            "CUDA RHF: dense ERI requires nAO^4 within signed-int index range; "
-            "reduce the basis or system size");
-}
 
 // Level-shift diagonal kernel lives in diis_mixer.cu (CDIIS owns shift).
 
@@ -538,7 +530,8 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
 }
 
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          const double* positions_bohr) {
+                          const double* positions_bohr,
+                          PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
@@ -575,8 +568,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     const int n_shells = n_shells_;
     int n_cart = 0;
     int n_sph = 0;
+    scf.max_l = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
+        scf.max_l = std::max(scf.max_l, L);
         n_cart += cpu::scf::n_cart_of(L);
         n_sph += 2 * L + 1;
     }
@@ -589,6 +584,14 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     if (n_occ_ < 0 || n_occ_ > n)
         throw std::invalid_argument(
             "CUDA RHF: occupied orbital count must be between zero and nAO");
+#ifndef ATV_GPU_HIP
+    if (response) {
+        if (scf.max_l > 3)
+            throw std::invalid_argument(
+                "CUDA polarizability supports shells through f");
+        response->build(n, n_occ_, n_cart, stream);
+    }
+#endif
     int nn = n * n;
     int n4 = nn * nn;
 
@@ -597,16 +600,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     scf.converged = false;
     scf.n_shells = n_shells;
     scf.n_cart = n_cart;
-    scf.max_l = *std::max_element(L_mol_.begin(), L_mol_.end());
     scf.n_prim = n_prim_;
     scf.natm = natm;
-    scf.pure_s_shells = true;
-    for (int s = 0; s < n_shells; ++s) {
-        if (L_mol_[static_cast<std::size_t>(s)] != 0) {
-            scf.pure_s_shells = false;
-            break;
-        }
-    }
+    scf.pure_s_shells = scf.max_l == 0;
 
     // Host AO maps + phys-normed contraction
     std::vector<int> h_ao_start(static_cast<std::size_t>(n_shells));
@@ -681,6 +677,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
+#ifndef ATV_GPU_HIP
+    if (response)
+        positions_bohr = response->positions_bohr.data();
+#endif
     if (positions_bohr) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
                                        3 * natm * sizeof(double),
@@ -748,6 +748,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         scf.d_converged = static_cast<int*>(d_ptr);
     }
     scf.device_sp_shells = !ragged_;
+    // Response needs a stable occupied subspace even for uniform s/p shells.
+    scf.polar_response = response != nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
@@ -768,15 +770,29 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
             scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
             scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells, n, n_prim_,
             natm, stream);
-        ATV::cuda::scf::launch_eri_sp(
-            scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff, scf.d_shell_center,
-            scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
-            n, n_prim_, stream);
+        if (scf.response_reference)
+            internal::launch_response_eri_sp(scf, stream);
+        else
+            ATV::cuda::scf::launch_eri_sp(
+                scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
+                scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
         scf.hermite = std::make_shared<HermiteIntegrals>();
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
                            spherical_, handle, d_T_, d_V_, stream);
     }
+
+#ifndef ATV_GPU_HIP
+    if (response) {
+        auto& offsets = response->offsets;
+        offsets.resize(n_shells + 1);
+        for (int s = 0; s < n_shells; ++s)
+            offsets[s] = ragged_ ? prim_off_[s] : s * n_prim_;
+        offsets.back() = static_cast<int>(nflat);
+        response->prepare_moments(scf, stream);
+    }
+#endif
 
     // Hcore = T + V
     cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t),
@@ -858,7 +874,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    if (ragged_) {
+    if (scf.orthonormal_diis()) {
         // The setup T and V buffers are dead once Hcore is assembled.
         // n^4 <= INT_MAX implies at most 108 two-column tiles.
         const int tiles = cuda::grid_size(n, fock_columns);

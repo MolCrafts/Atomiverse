@@ -5,6 +5,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_density.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -33,6 +34,17 @@ static __global__ void orbital_rotation(double* rotation, const double* eig,
     const double gap = eig[k / virtuals] - eig[occupied + k % virtuals];
     // In a degenerate subspace the linearized rotation is undefined.
     rotation[k] = fabs(rotation[k]) < 1e-7 * fabs(gap) ? rotation[k] / gap : 0.;
+}
+
+// Once the physical commutator is small, average out roundoff from
+// diagonalizing nearly degenerate occupied spaces. Only the AO density
+// feeding the next Fock is damped. The orbital check and response still
+// use the full, orthogonalized eigensolution.
+static __global__ void damp_response_density(double* density, const double* old,
+                                             const double* residual, int nn) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < nn && *residual < 1e-12)
+        density[i] = old[i] + (density[i] - old[i]) / 16.;
 }
 
 /// energy_ev = (0.5 * dot + V_nuc) * Ha→eV.
@@ -83,7 +95,7 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t one = prec_t(1);
     prec_t zero = prec_t(0);
-    if (scf.hermite) {
+    if (scf.orthonormal_diis()) {
         // A few ulps of lost orthogonality in a deep core orbital can move
         // the energy by more than the SCF tolerance. One Newton polar step
         // squares the orthogonality defect without changing the eigenspace.
@@ -116,6 +128,11 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n,
                  scf.C, n, &zero, scf.P, n);
 
+    if (scf.polar_response && ctx.step > 0)
+        damp_response_density<<<cuda::grid_size(nn, cuda::kDefaultBlock),
+                                cuda::kDefaultBlock, 0, stream>>>(
+            scf.P, scf.P_old, scf.d_residual, nn);
+
     // Hcore + F → d_HplusF_
     cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
@@ -126,9 +143,9 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ctx.frame.scalars) {
         if (scf.d_scalar_scratch) {
             cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-            // Hermite CDIIS keeps F(P_old) intact. Evaluate the physical
+            // Orthonormal CDIIS keeps F(P_old) intact. Evaluate the physical
             // trace at that same density, before the extrapolated update.
-            const auto* density = scf.hermite ? scf.P_old : scf.P;
+            const auto* density = scf.orthonormal_diis() ? scf.P_old : scf.P;
             detail::dot(handle, nn, d_HplusF_, 1, density, 1,
                         scf.d_scalar_scratch);
             write_rhf_energy_ev_kernel<<<1, 1, 0, stream>>>(

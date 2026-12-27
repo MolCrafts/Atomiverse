@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV {
@@ -78,9 +79,11 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx) {
         Mat3 hnew = Ipe * h;
         f.box.set_cell(hnew);
         const int n = f.nlocal();
-        auto x = f.span(kAtom_x);
-        auto y = f.span(kAtom_y);
-        auto z = f.span(kAtom_z);
+        auto* __restrict x = f.span(kAtom_x).data();
+        auto* __restrict y = f.span(kAtom_y).data();
+        auto* __restrict z = f.span(kAtom_z).data();
+        const int team = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
         for (int i = 0; i < n; ++i) {
             const double rx = x[i], ry = y[i], rz = z[i];
             x[i] = Ipe(0, 0) * rx + Ipe(0, 1) * ry + Ipe(0, 2) * rz;
