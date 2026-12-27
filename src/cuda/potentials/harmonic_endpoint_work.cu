@@ -51,7 +51,11 @@ struct HarmonicEndpointWork::State {
     int count, ntypes;
     double* host = nullptr;
 
+    StorageReal* positions = nullptr;
+
     ~State() {
+        if (positions)
+            cudaFreeHost(positions);
         if (host)
             cudaFreeHost(host);
     }
@@ -62,10 +66,17 @@ struct HarmonicEndpointWork::State {
 HarmonicEndpointWork::HarmonicEndpointWork() = default;
 HarmonicEndpointWork::~HarmonicEndpointWork() = default;
 
+std::span<StorageReal> HarmonicEndpointWork::staging() {
+    if (!state_)
+        return {};
+    return {state_->positions, state_->xyz.size()};
+}
+
 std::array<double, 2>
 HarmonicEndpointWork::run(const cpu::Frame& frame,
                           const std::vector<cpu::task::BondHarmonicParams>& a,
-                          const std::vector<cpu::task::BondHarmonicParams>& b) {
+                          const std::vector<cpu::task::BondHarmonicParams>& b,
+                          std::span<const StorageReal> coordinates) {
     const int n = frame.nlocal();
     if (!frame.has_bonded())
         return {};
@@ -112,6 +123,8 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
         state->coefficients = coefficients;
         ATV_CUDA_CHECK(cudaMallocHost(&state->host, 2 * sizeof(double)));
         state->xyz.resize(3 * n);
+        ATV_CUDA_CHECK(cudaMallocHost(&state->positions,
+                                      state->xyz.size() * sizeof(StorageReal)));
         state->energy.resize(2);
         state_ = std::move(state);
     }
@@ -123,12 +136,19 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
         cell[k] = frame.box.cell()(k / 3, k % 3);
     Box box;
     box.assign_cell(cell);
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(xyz, frame.span(key).data(),
-                                       n * sizeof(StorageReal),
+    if (!coordinates.empty()) {
+        if (coordinates.size() != d.xyz.size())
+            throw std::invalid_argument("coordinate staging size mismatch");
+        ATV_CUDA_CHECK(cudaMemcpyAsync(xyz, coordinates.data(),
+                                       coordinates.size_bytes(),
                                        cudaMemcpyHostToDevice));
-        xyz += n;
-    }
+    } else
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(xyz, frame.span(key).data(),
+                                           n * sizeof(StorageReal),
+                                           cudaMemcpyHostToDevice));
+            xyz += n;
+        }
     ATV_CUDA_CHECK(cudaMemsetAsync(energy, 0, 2 * sizeof(double)));
     endpoint_energies<<<grid_size(d.count), kDefaultBlock>>>(
         thrust::raw_pointer_cast(d.bonds.data()), d.count,

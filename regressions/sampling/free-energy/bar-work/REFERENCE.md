@@ -29,6 +29,8 @@ Feed each source's (snapshot_id, Frame) pairs to
 drivers. The iterator checks identity and topology before every measurement.
 For harmonic endpoints it resolves bond rows once, skips special-neighbor
 shells and refreshes the coordinates and cell from each validated snapshot.
+After the initial import, CUDA stages the validated coordinate columns in one
+reusable pinned buffer for a single upload per snapshot.
 The first evaluator retains one workspace, including CUDA uploads when
 applicable. Reuse requires identical topology and unchanged spring terms
 on both evaluators. Energies and coordinates are never reused.

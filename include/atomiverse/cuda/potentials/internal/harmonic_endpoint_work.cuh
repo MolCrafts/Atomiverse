@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include <array>
 #include <memory>
+#include <span>
 
 namespace ATV::cuda::internal {
 
@@ -14,11 +15,15 @@ class HarmonicEndpointWork {
     HarmonicEndpointWork();
     ~HarmonicEndpointWork();
 
+    /// Pinned x, y, z columns available after the first bonded run.
+    std::span<StorageReal> staging();
+
     /// Measure both potential energies in run units on one snapshot.
     std::array<double, 2>
     run(const cpu::Frame& frame,
         const std::vector<cpu::task::BondHarmonicParams>& a,
-        const std::vector<cpu::task::BondHarmonicParams>& b);
+        const std::vector<cpu::task::BondHarmonicParams>& b,
+        std::span<const StorageReal> coordinates = {});
 
   private:
     struct State;

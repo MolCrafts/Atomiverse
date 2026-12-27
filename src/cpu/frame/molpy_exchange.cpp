@@ -211,7 +211,8 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 }
 
 void read_geometry(const molrs::FrameRef& src, Frame& frame,
-                   internal::EmptyHost empty_host) {
+                   internal::EmptyHost empty_host,
+                   std::span<StorageReal> staging = {}) {
     validate_exchange_schema(src);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
@@ -223,14 +224,14 @@ void read_geometry(const molrs::FrameRef& src, Frame& frame,
 
     if (n != frame.nlocal())
         throw std::runtime_error("cpu::from_molpy: atom count changed");
-    StorageReal* px = frame.span(kAtom_x).data();
-    StorageReal* py = frame.span(kAtom_y).data();
-    StorageReal* pz = frame.span(kAtom_z).data();
-    for (int i = 0; i < n; ++i) {
-        px[i] = static_cast<StorageReal>(x[i]);
-        py[i] = static_cast<StorageReal>(y[i]);
-        pz[i] = static_cast<StorageReal>(z[i]);
-    }
+    if (!staging.empty() && staging.size() != 3 * x.size())
+        throw std::invalid_argument("coordinate staging size mismatch");
+    auto* px = staging.empty() ? frame.span(kAtom_x).data() : staging.data();
+    auto* py = staging.empty() ? frame.span(kAtom_y).data() : px + n;
+    auto* pz = staging.empty() ? frame.span(kAtom_z).data() : py + n;
+    std::copy_n(x.data(), n, px);
+    std::copy_n(y.data(), n, py);
+    std::copy_n(z.data(), n, pz);
 
     copy_optional_f64(src, "vx", frame.span(kAtom_vx), n);
     copy_optional_f64(src, "vy", frame.span(kAtom_vy), n);
@@ -283,8 +284,9 @@ void read_geometry(const molrs::FrameRef& src, Frame& frame,
 
 } // namespace
 
-void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame) try {
-    read_geometry(src, frame, EmptyHost::reject);
+void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
+                                std::span<StorageReal> staging) try {
+    read_geometry(src, frame, EmptyHost::reject, staging);
     // Validate each snapshot independently, without inheriting metadata.
     Frame metadata;
     decode_molpy_meta(src, metadata.meta);

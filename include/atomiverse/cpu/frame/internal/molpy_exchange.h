@@ -2,6 +2,8 @@
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 
+#include <span>
+
 namespace ATV::cpu::internal {
 
 /// Empty snapshots are meaningful for test-particle insertion.
@@ -13,6 +15,9 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
 
 /// Refresh geometry after the caller has verified identical atom identities
 /// and bonded tables. Only coordinates and box are consumed by endpoint work.
-void refresh_geometry(const molrs::FrameRef& src, Frame& frame);
+/// A supplied staging span receives the three coordinate columns instead of
+/// the frame so a device consumer can import directly into pinned memory.
+void refresh_geometry(const molrs::FrameRef& src, Frame& frame,
+                      std::span<StorageReal> staging = {});
 
 } // namespace ATV::cpu::internal

@@ -26,13 +26,19 @@ void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls,
                     "Evaluate has no MPI task payload; run locally");
             auto source = borrow_molpy_frame(obj);
             auto& frame = workspace.frame;
-            if (!frame)
-                frame.emplace(cpu::internal::materialize(
-                    *source, cpu::internal::EmptyHost::reject, false));
-            else
-                cpu::internal::refresh_geometry(*source, *frame);
-            const auto energies =
-                workspace.work.run(*frame, a.springs, b.springs);
+            auto& work = workspace.work;
+            const auto energies = [&] {
+                if (!frame)
+                    frame.emplace(cpu::internal::materialize(
+                        *source, cpu::internal::EmptyHost::reject, false));
+                else if constexpr (requires { work.staging(); }) {
+                    auto positions = work.staging();
+                    cpu::internal::refresh_geometry(*source, *frame, positions);
+                    return work.run(*frame, a.springs, b.springs, positions);
+                } else
+                    cpu::internal::refresh_geometry(*source, *frame);
+                return work.run(*frame, a.springs, b.springs);
+            }();
             if constexpr (requires { a.ran; })
                 a.ran = b.ran = true;
             return nb::make_tuple(energies[0], energies[1]);
