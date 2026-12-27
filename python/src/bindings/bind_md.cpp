@@ -179,6 +179,7 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.push_back(name);
     }
 
@@ -1634,7 +1635,6 @@ void bind_md(nb::module_& m) {
         "set_evaluator",
         [](MdHandle& self, Gravity& gravity) {
             self.set_local_evaluator(gravity, "FixGravity");
-            self.requires_mass_ = true;
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
