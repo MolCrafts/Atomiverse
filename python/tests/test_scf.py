@@ -425,6 +425,18 @@ class TestROKS:
         with pytest.raises(ValueError, match=message):
             ROKS("STO-3G", alpha, beta).run(_o2_frame())
 
+    @pytest.mark.parametrize("action", ["run", "forces"])
+    def test_spin_contamination_after_failed_solve(self, action: str) -> None:
+        method = ROKS("STO-3G", 9, 7)
+        frame = _o2_frame()
+        method.run(frame)
+        assert abs(method.spin_contamination()) <= 1e-10
+        frame["atoms"]["atomic_number"][:] = [7, 7]
+        with pytest.raises(ValueError, match="inconsistent occupation"):
+            getattr(method, action)(frame)
+        with pytest.raises(RuntimeError, match="converged result"):
+            method.spin_contamination()
+
     def test_forces(self) -> None:
         frame = _o2_frame()
         method = ROKS("STO-3G", 9, 7)

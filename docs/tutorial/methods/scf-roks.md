@@ -43,6 +43,9 @@ print(method.spin_contamination())  # near zero for a pure triplet
 ```
 
 For energy alone, use `method.run(frame)` in place of `method.forces(frame)`.
+If `run()` or `forces()` fails, `spin_contamination()` raises `RuntimeError`
+until a new solve converges.
+
 Each call performs its own SCF. After convergence, `spin_contamination()`
 returns the occupied-orbital overlap deviation from the pure-spin value.
 For the triplet, add 2 to this deviation to obtain ⟨S²⟩.

@@ -972,13 +972,15 @@ void bind_scf(nb::module_& m) {
     roks.def(
         "spin_contamination",
         [](const MethodHandle<ROKS>& self) {
-            if (!self.method.converged())
+            if (!self.completed || !self.method.converged()
+                || !std::isfinite(self.method.energy()))
                 throw std::runtime_error(
                     "ROKS.spin_contamination requires a converged result");
             return self.method.determinant().spin_contamination();
         },
         "Return the determinant overlap deviation <S^2> - S(S+1) after "
-        "convergence.");
+        "the latest solve completes and converges. Otherwise raises "
+        "RuntimeError.");
 #else
     (void)m;
 #endif
