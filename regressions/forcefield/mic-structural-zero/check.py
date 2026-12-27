@@ -47,15 +47,6 @@ def geometry(start):
     return frame
 
 
-def run(start, budget, criterion):
-    frame = geometry(start)
-    opt = Minimize(units="metal")
-    opt.set_optimizer(TriclinicCellRelax(1.0, start["max_strain"], BULK))
-    opt.set_evaluator(Harmonic([start["K_eV_A2"]], [start["r0_A"]]))
-    opt.add_criterion(criterion)
-    return frame, opt.run(frame, budget)
-
-
 def compare(actual, expected, tol=1e-9):
     assert_allclose(actual, expected, rtol=tol, atol=0, equal_nan=False)
 
@@ -82,7 +73,12 @@ def check(start, pin, h, xyz, w, budget):
     )
     compare(frame.meta["stress"], (q.T @ w @ q)[VOIGT], 1e-8)
 
-    frame, result = run(start, budget, StressConverged(stol=1e-8))
+    frame = geometry(start)
+    opt = Minimize(units="metal")
+    opt.set_optimizer(TriclinicCellRelax(1.0, start["max_strain"], BULK))
+    opt.set_evaluator(Harmonic([start["K_eV_A2"]], [start["r0_A"]]))
+    opt.add_criterion(StressConverged(stol=1e-8))
+    result = opt.run(frame, budget)
     assert (result.iterations, result.converged) == (budget, False)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])

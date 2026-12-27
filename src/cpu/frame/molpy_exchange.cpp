@@ -187,18 +187,6 @@ rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
     return rows;
 }
 
-std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
-                                  const char* key, int n,
-                                  const std::vector<TagInt>& tags) {
-    const auto rows = endpoint_rows(src, block, key, n, tags.size());
-    std::vector<TagInt> result;
-    result.reserve(rows.size());
-    for (auto row : rows) {
-        result.push_back(tags[row]);
-    }
-    return result;
-}
-
 template <typename T>
 void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
     std::vector<double> values(static_cast<std::size_t>(n));
@@ -288,24 +276,22 @@ Frame internal::materialize(const molrs::FrameRef& src,
     if (frame.meta.get(kTagIndex).size() != x.size())
         throw std::runtime_error(
             "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
-    const TagInt* atom_tags = frame.span(kAtom_tag).data();
-    const std::vector<TagInt> tags(atom_tags, atom_tags + n);
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
-        const auto owners =
-            endpoint_rows(src, "bonds", "atomi", nb, tags.size());
+        const auto owners = endpoint_rows(src, "bonds", "atomi", nb, x.size());
         const auto partners =
-            endpoint_rows(src, "bonds", "atomj", nb, tags.size());
+            endpoint_rows(src, "bonds", "atomj", nb, x.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
         const auto* types = kind.data();
 
         // molpy already supplies owner rows. Size the fresh Frame once, then
         // append in input order without resolving tags or columns per bond.
-        std::vector<int> degree(tags.size());
+        std::vector<int> degree(x.size());
         int width = 0;
         for (auto row : owners)
             width = std::max(width, ++degree[row]);
         frame.grow_bond_per_atom(width);
+        const auto tags = frame.span(kAtom_tag);
         auto counts = frame.span(kAtom_num_bond);
         auto partner = frame.span(kAtom_bond_atom);
         auto type = frame.span(kAtom_bond_type);
@@ -318,41 +304,44 @@ Frame internal::materialize(const molrs::FrameRef& src,
             type(row, slot) = checked_int(types[k], "topology type_id");
         }
     }
+    // Adding topology can grow the frame. Resolve each block's tags
+    // before appending it, without retaining spans across growth.
+    auto endpoint_tags = [&](const char* block, const char* key, int count) {
+        const auto rows = endpoint_rows(src, block, key, count, x.size());
+        const auto tags = frame.span(kAtom_tag);
+        std::vector<TagInt> result;
+        result.reserve(rows.size());
+        for (auto row : rows)
+            result.push_back(tags[row]);
+        return result;
+    };
     const int na = topology_rows(src, "angles");
     if (na > 0) {
-        auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
-        auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
-        auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
+        auto atomi = endpoint_tags("angles", "atomi", na);
+        auto atomj = endpoint_tags("angles", "atomj", na);
+        auto atomk = endpoint_tags("angles", "atomk", na);
         auto kind = topology_column(src, "angles", "type_id", na);
         const auto* types = kind.data();
         for (int k = 0; k < na; ++k)
             frame.add_angle(atomi[k], atomj[k], atomk[k],
                             checked_int(types[k], "topology type_id"));
     }
-    const int nd = topology_rows(src, "dihedrals");
-    if (nd > 0) {
-        auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-        auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
-        auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
-        auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
-        auto kind = topology_column(src, "dihedrals", "type_id", nd);
+    auto import_torsions = [&](const char* block, auto append) {
+        const int count = topology_rows(src, block);
+        if (!count)
+            return;
+        const auto atomi = endpoint_tags(block, "atomi", count);
+        const auto atomj = endpoint_tags(block, "atomj", count);
+        const auto atomk = endpoint_tags(block, "atomk", count);
+        const auto atoml = endpoint_tags(block, "atoml", count);
+        const auto kind = topology_column(src, block, "type_id", count);
         const auto* types = kind.data();
-        for (int k = 0; k < nd; ++k)
-            frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(types[k], "topology type_id"));
-    }
-    const int ni = topology_rows(src, "impropers");
-    if (ni > 0) {
-        auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
-        auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
-        auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
-        auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
-        auto kind = topology_column(src, "impropers", "type_id", ni);
-        const auto* types = kind.data();
-        for (int k = 0; k < ni; ++k)
-            frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(types[k], "topology type_id"));
-    }
+        for (int k = 0; k < count; ++k)
+            (frame.*append)(atomi[k], atomj[k], atomk[k], atoml[k],
+                            checked_int(types[k], "topology type_id"));
+    };
+    import_torsions("dihedrals", &Frame::add_dihedral);
+    import_torsions("impropers", &Frame::add_improper);
     frame.build_special_list();
 
     if (molrs::frame_has_box(src)) {
