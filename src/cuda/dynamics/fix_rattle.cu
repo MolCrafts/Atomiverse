@@ -85,6 +85,7 @@ struct Lincs {
 } // namespace
 
 struct DistanceConstraints::State {
+    std::vector<bool> endpoints;
     Lincs lincs;
     cudaStream_t side = nullptr;
     void project(const LaunchContext&, Projection, int, int, mixed_t,
@@ -1015,7 +1016,27 @@ void DistanceConstraints::build(const BuildContext& ctx) {
         imj[q] = static_cast<mixed_t>(1.0 / mj);
     }
 
+    auto& md = ctx.runtime.md;
+    std::vector<bool> endpoints;
+    if (velocity_projection_ && !expansion_order_) {
+        endpoints.resize(n_atoms);
+        for (const auto& r : table)
+            endpoints[r.i] = endpoints[r.j] = true;
+        for (auto* other = md.rattle; other; other = other->next_shake_) {
+            if (other == this)
+                continue;
+            for (const auto& r : table)
+                for (int i : {r.i, r.j})
+                    if (other->state_->endpoints[i])
+                        throw std::invalid_argument(
+                            "FixRattle observers share atom tag "
+                            + std::to_string(download(f.atoms.tag + i, 1)[0])
+                            + ". Register all connected rules on one "
+                              "FixRattle.");
+        }
+    }
     destroy({ctx.runtime, ctx.frame});
+    state_->endpoints = std::move(endpoints);
     state_->n_atoms = f.n_atoms();
     state_->n_constraints = static_cast<int>(table.size());
     state_->n_clusters = n_clusters;
@@ -1028,12 +1049,19 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     state_->lambda = upload(std::vector<mixed_t>(table.size(), mixed_t(0)));
     state_->acceleration =
         upload(std::vector<mixed_t>(3 * f.n_atoms(), mixed_t(0)));
-    if (!velocity_projection_) {
-        auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
-        *link = this;
-    }
-    if (!expansion_order_)
+    if (!expansion_order_) {
+        if (velocity_projection_ && md.setup_only) {
+            // Snapshot the input geometry. Repair it before neighbor construction
+            // without turning the initial displacement into a drift impulse.
+            for (auto phase : {ATV::md::Phase::initial_integrate,
+                               ATV::md::Phase::post_integrate,
+                               ATV::md::Phase::final_integrate})
+                project_({ctx.runtime, ctx.frame, slot_of(phase), 0}, 0.);
+        }
+        auto& head = velocity_projection_ ? md.rattle : md.shake;
+        *ShakeChain::find(head, this) = this;
         return;
+    }
 
     // Construct each CSR row directly from its two sorted incidence lists.
     // The map combines both contributions when two rules share both atoms.
@@ -1225,6 +1253,10 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
             solve_shake_(ctx, Velocity::Half);
         return;
     }
+    project_(ctx, 1. / dt_);
+}
+
+void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt) {
     const State& s = *state_;
     if (s.n_clusters == 0)
         return;
@@ -1262,7 +1294,7 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
         rattle_positions<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
             pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref,
-            s.n_clusters, mixed_t(1.0 / dt_), mixed_t(tol_), max_iter_,
+            s.n_clusters, mixed_t(inv_dt), mixed_t(tol_), max_iter_,
             ctx.runtime.host_box, f.force_fault, s.lambda);
     else if (ctx.at(ATV::md::Phase::post_force) && ctx.stress_requested)
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
@@ -1355,7 +1387,8 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
 }
 
 void DistanceConstraints::destroy(const DestroyContext& ctx) {
-    ShakeChain::unlink(ctx.runtime.md.shake, this);
+    auto& md = ctx.runtime.md;
+    ShakeChain::unlink(velocity_projection_ ? md.rattle : md.shake, this);
     cudaFree(state_->offset);
     cudaFree(state_->pair);
     cudaFree(state_->d2);

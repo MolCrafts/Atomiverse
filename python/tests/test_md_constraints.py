@@ -54,7 +54,8 @@ def test_lincs_registers_on_cpu_and_is_refused_on_cuda():
             MD(device="cuda").set_observer(fix)
 
 
-def test_rattle_projects_before_forces_and_continues(bonded_frame):
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def test_rattle_projects_before_forces_and_continues(bonded_frame, device):
     import numpy as np
 
     atoms = bonded_frame["atoms"]
@@ -62,7 +63,7 @@ def test_rattle_projects_before_forces_and_continues(bonded_frame):
     atoms.insert("vx", np.array([0., .2, 0., 0.]))
     for key in ("vy", "vz"):
         atoms.insert(key, np.zeros(4))
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.set_integrator(VelocityVerlet(.001))
     md.set_neighbor(NeighborList(2.5, .3))
     md.set_evaluator(LJCut(1., 1., 2.5, s12=0.))

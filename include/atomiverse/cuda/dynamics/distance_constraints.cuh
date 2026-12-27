@@ -130,6 +130,7 @@ class DistanceConstraints : public cuda::Constraint,
     DistanceConstraints* next_shake_ = nullptr;
     using Velocity = ATV::md::internal::ShakeVelocity;
     using Prediction = std::variant<Velocity, const internal::NhDrift*>;
+    void project_(const LaunchContext& ctx, double inv_dt);
     void solve_shake_(const LaunchContext& ctx, const Prediction& prediction);
     struct Rule {
         int type = 0;
