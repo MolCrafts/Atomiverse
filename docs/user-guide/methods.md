@@ -110,6 +110,19 @@ sim.run(frame, 1000);
 The thermostat takes the timestep too — it integrates its own chain variable on
 the same clock as the integrator, so pass the same `dt`.
 
+For single-level CUDA MD, keep the default neighbor reserve when the density
+can change. If a rebuild outgrows the list during a step, the driver grows
+the list and packed tiles and resumes at the neighbor phase. The drift and
+first half kick run once. This recovery does not cover setup, rRESPA or
+rollback of stateful plugins. The [neighbor growth replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/neighbor-regrow/REFERENCE.md)
+shows how to check a run that grows on its final step.
+
+CUDA PME and PPPM round each charge contribution to the nearest multiple
+of 2⁻⁴⁴ elementary charges before adding it to a grid site. A contribution
+or intermediate sum outside the signed 64-bit range raises an accumulation
+error. The deposited mesh is independent of summation order within range.
+FFT and force results still have floating-point rounding error.
+
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
