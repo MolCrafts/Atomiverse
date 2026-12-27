@@ -361,6 +361,53 @@ CPU↔CUDA agreement at identical settings is asserted end-to-end by
 `pw-cuda-lda-si` (`--device=both`), which also carries the
 ABINIT-class literature window.
 
+## Fixed triplet hydrogen on a k mesh
+
+For two electrons, multiplicity three puts both electrons in the alpha
+channel. The two occupied bands at each of eight equally weighted k points
+give a magnetization of two. Supply the cell vectors as **columns**.
+The following example uses a 6 Ry wavefunction cutoff and a 72³ density
+and XC grid. These small cutoffs are for reproducing the example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import GthPseudopotential, PW
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.2, 2.8]))
+atoms.insert("y", np.array([1.1, 1.9]))
+atoms.insert("z", np.array([1.0, 1.6]))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+))
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
+pw.spin_polarized = True
+pw.multiplicity = 3
+pw.fft_grid = (72, 72, 72)
+pw.tol = 1e-9
+pw.mix_beta = 0.35
+pw.max_iter = 250
+forces = np.asarray(pw.forces(frame)) * 0.529177210903 / 27.211386245988
+result = pw.last_result
+assert result.converged and result.magnetization == 2
+print(result.energy_ha, forces)  # Ha and Ha/Bohr
+```
+
+When comparing to Quantum ESPRESSO, record the initial spin density as
+well as the fixed magnetization. PW starts with zero beta density for
+this triplet. Use `starting_magnetization(1)=1.0` in QE 7.6 to match
+that initial polarization. The result agrees within 1e-5 Ha and 1e-4 Ha/Bohr.
+With that input omitted, QE reports convergence but prints a large SCF
+force correction and misses both limits. The two archived inputs in
+`regressions/pw/empty-spin/pins/` are `pbe-mesh-polarized` and `pbe-mesh`.
+The comparison covers unstrained energy and forces only.
+
 The following numerical material is retained from the source snapshot.
 It was not rerun for this editorial revision; match its input and provenance
 before using it as a validation target.
