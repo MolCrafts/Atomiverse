@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "RRHO thermochemistry"
+scope = "Hessian thermal corrections and entropy components for atoms, linear and nonlinear rotors with explicit rotational symmetry numbers."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived PySCF 2.15.1 comparisons in regressions/response/vibrations. Live benchmark rows pending."

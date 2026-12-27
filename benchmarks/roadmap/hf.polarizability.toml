@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "RHF static polarizability"
+scope = "Response rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Response rows not migrated."

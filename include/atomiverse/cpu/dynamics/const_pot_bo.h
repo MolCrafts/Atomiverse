@@ -119,7 +119,7 @@ class ConstPotBO : public cpu::Component {
     ///        targets summing to \(-q_{\mathrm{elyt}}\) for global
     ///        neutrality).
     /// @param type Atom type of electrode sites.
-    /// @param q_total Prescribed total charge on the group [e].
+    /// @param q_total Finite total charge on the group [e].
     ConstPotBO& add_electrode_charge(int type, double q_total) &;
     ConstPotBO add_electrode_charge(int type, double q_total) &&;
 

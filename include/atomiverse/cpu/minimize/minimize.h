@@ -61,7 +61,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
 namespace ATV {
@@ -124,9 +124,12 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
     /// @return Number of iterations actually executed (≤ `max_iter`).
 #ifdef ATV_HAS_MOLPY
     BigInt run(molrs::FrameRef& frame, BigInt max_iter) {
-        cpu::Frame work = cpu::from_molpy_for_run(frame, this->units().name());
+        cpu::Frame work = cpu::internal::materialize(
+            frame, cpu::internal::EmptyHost::reject, std::move(import_index_),
+            this->units().name());
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
+        import_index_ = std::move(work.meta.get(kTagIndex));
         return iters;
     }
 #endif
@@ -287,6 +290,9 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
         return result;
     }
 
+#ifdef ATV_HAS_MOLPY
+    cpu::TagIndex import_index_;
+#endif
     std::optional<std::string> optimizer_set_;
 };
 

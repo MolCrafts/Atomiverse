@@ -85,6 +85,48 @@ auto tda  = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(3);
 auto tdhf = cpu::scf::TDHF<cpu::scf::RHF>{rhf}.run(3);
 ```
 
+### Run a closed-shell response on the GPU
+
+Compile this CUDA translation unit with HF and CUDA enabled and link it
+against `atomiverse`. It prints the first singlet energy (eV), its
+dimensionless oscillator strength and the first triplet energy (eV).
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/scf/tdhf.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(30);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0.74 * i;
+    }
+    cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
+    mf.with_gradient(false);
+    mf.run(frame);
+    cuda::scf::TDHF<cuda::scf::RHF> response{mf};
+    const auto s = response.run(1);
+    const auto t = response.run(1, cpu::scf::ExcitationChannel::triplet);
+    std::cout << s.energy_ev[0] << ' ' << s.oscillator_strength[0]
+              << ' ' << t.energy_ev[0] << '\n';
+}
+```
+
+Keep the standalone RHF object alive. Each response uses its latest
+converged Cartesian reference. Singlet transition moments include all 15
+Cartesian g components for bases such as `BasisSet::Def2TZVPPDCartesian`.
+Request between one and the number of
+occupied–virtual pairs. The molecular limit is 215 basis functions and
+the response needs device memory quadratic in the pair count even for
+one root. An unstable reference or failed solve raises an exception.
+The rows of `transition_dipole_au` give x, y and z in e·Bohr. Triplets
+have zero electric dipole and oscillator strength. Use debug logging to
+inspect the normalization and coupled residuals.
+
 ### Python example
 
 Use one converged reference for both spin channels. For H₂ in STO-3G there
