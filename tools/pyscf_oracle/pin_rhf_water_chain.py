@@ -8,10 +8,12 @@ import os
 import sys
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pyscf
-from pyscf import gto, scf
+from pyscf import gto, lib, scf
+from pyscf.grad import rhf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
@@ -132,7 +134,21 @@ def solve(settings, waters, width=None):
     gradient = mf.nuc_grad_method()
     diagnostics = {}
     if mode:
-        raw = -(gradient.grad_elec() + gradient.grad_nuc())
+        # Limit promotion to grad_elec's reductions. The native J/K interface
+        # requires doubles, and NumPy itself must stay unchanged.
+        if np.finfo(np.longdouble).nmant <= 52:
+            raise RuntimeError("Precision study requires extended long double")
+        extended = SimpleNamespace(**vars(np))
+        extended.zeros = partial(np.zeros, dtype=np.longdouble)
+        extended.einsum = partial(np.einsum, dtype=np.longdouble)
+        with lib.temporary_env(rhf, numpy=extended):
+            electronic = gradient.grad_elec()
+        coords = mol.atom_coords().astype(np.longdouble)
+        with lib.temporary_env(mol, atom_coords=lambda: coords):
+            nuclear = gradient.grad_nuc()
+        if electronic.dtype != np.longdouble or nuclear.dtype != np.longdouble:
+            raise RuntimeError("PySCF gradient lost extended precision")
+        raw = np.asarray(-(electronic + nuclear), dtype=float)
         forces = gradient.symmetrize(raw) if symmetry else raw
         dm = mf.make_rdm1()
         fock = mf.get_hcore() + mf.get_veff(mol, dm)
@@ -140,6 +156,7 @@ def solve(settings, waters, width=None):
         diagnostics = dict(
             group=mol.groupname,
             cached=mf._eri is not None,
+            reduction_bits=np.finfo(np.longdouble).nmant + 1,
             screening=mf.direct_scf_tol,
             raw_au=raw.tolist(),
             correction_au=(forces - raw).tolist(),
