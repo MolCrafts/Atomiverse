@@ -40,10 +40,6 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
     CasscfCycle compact(ints.view(), det, 0, 1, 2, packed);
     compact.casci();
     EXPECT_LT(xt::amax(xt::abs(cycle.g_mo - compact.g_mo))(), 1e-14);
-    std::vector<double> expanded(cycle.first.size());
-    compact.unpack_pairs(compact.first.data(), expanded.data(), 6);
-    for (std::size_t i = 0; i < expanded.size(); ++i)
-        EXPECT_NEAR(expanded[i], cycle.first[i], 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
     for (int p = 0; p < 3; ++p)
         for (int q = 0; q < 2; ++q)
@@ -53,37 +49,95 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
                                 1e-14);
 }
 
-TEST(CasscfCycle, GradientReusesDensityAndCiStorage) {
+// Two noninteracting electrons in orbital 0, coupled only to orbital 2.
+struct OrbitalInput {
     internal::IntegralWorkspace ints;
-    ints.Hcore = {{-2., 0., 0.1}, {0., -1., 0.}, {0.1, 0., 1.}};
-    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
-    RealMatrix c = xt::eye<double>(3);
-    SlaterDeterminant det(c, {-2, -1, 1}, {1, 0, 0}, 1);
-    CasscfCycle cycle(ints.view(), det, 0, 2, 2);
-    cycle.bfgs.emplace(cycle.pairs.size(), 2, 1e-12);
+    SlaterDeterminant det{
+        RealMatrix(xt::eye<double>(3)), {-2, -1, 1}, {1, 0, 0}, 1};
+
+    OrbitalInput() {
+        ints.Hcore = {{-2., 0., 0.1}, {0., -1., 0.}, {0.1, 0., 1.}};
+        ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    }
+};
+
+TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
+    std::array<double, 36> packed;
+    std::array<double, 54> expanded{};
+    for (std::size_t i = 0; i < packed.size(); ++i)
+        packed[i] = i + 1;
+    cycle.unpack_pairs(packed.data(), expanded.data(), 6);
+    for (int row = 0; row < 6; ++row) {
+        const std::array<int, 9> indices{0, 1, 3, 1, 2, 4, 3, 4, 5};
+        for (int i = 0; i < 9; ++i)
+            EXPECT_EQ(expanded[9 * row + i], packed[6 * row + indices[i]]);
+    }
+}
+
+TEST(CasscfCycle, CasciReusesCiStorage) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
     const auto storage = [&] {
-        return std::array{cycle.C.data(),
-                          cycle.ci.matrix.data(),
-                          cycle.ci.ground.c.data(),
-                          cycle.ci.work.data(),
-                          cycle.ci.eigenvalues.data(),
-                          cycle.active_density.data(),
-                          cycle.active_pair_density.data(),
-                          cycle.density.data(),
-                          cycle.pair_density.data(),
-                          cycle.fock.data()};
+        return std::array{cycle.ci.matrix.data(), cycle.ci.ground.c.data(),
+                          cycle.ci.work.data(), cycle.ci.eigenvalues.data()};
     };
     const auto initial = storage();
     for (auto ptr : initial)
         ASSERT_NE(ptr, nullptr);
-    for (int step = 0; step < 2; ++step) {
-        cycle.rotate();
+    for (int call = 0; call < 2; ++call) {
         cycle.casci();
+        EXPECT_EQ(storage(), initial);
+        EXPECT_NEAR(cycle.e_cas, -4., 1e-14);
+    }
+}
+
+TEST(CasscfCycle, GradientReusesDensityStorage) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
+    cycle.h_mo = input.ints.Hcore;
+    cycle.g_mo.fill(0.);
+    cycle.ci.ground.c.fill(0.);
+    cycle.ci.ground.c(0) = 1.;
+    cycle.e_cas = -4.;
+    cycle.bfgs.emplace(cycle.pairs.size(), 2, 1e-12);
+    const auto storage = [&] {
+        return std::array{
+            cycle.active_density.data(), cycle.active_pair_density.data(),
+            cycle.density.data(), cycle.pair_density.data(), cycle.fock.data()};
+    };
+    const auto initial = storage();
+    for (auto ptr : initial)
+        ASSERT_NE(ptr, nullptr);
+    for (int call = 0; call < 2; ++call) {
         cycle.gradient();
         EXPECT_EQ(storage(), initial);
         EXPECT_NEAR(cycle.density(0, 0), 2., 1e-14);
         EXPECT_NEAR(cycle.pair_density(0, 0, 0, 0), 2., 1e-14);
+        EXPECT_NEAR(cycle.K(2, 0), -1. / 30., 1e-14);
     }
-    EXPECT_LT(cycle.e_cas, -4.);
+}
+
+TEST(CasscfCycle, RotateLowersEnergyInPlace) {
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
+    const auto* initial = cycle.C.data();
+    ASSERT_NE(initial, nullptr);
+    cycle.rotate();
+    EXPECT_EQ(cycle.C.data(), initial);
+    // First BFGS step: -h20 / (h22 - h00).
+    cycle.K(2, 0) = -1. / 30.;
+    cycle.K(0, 2) = 1. / 30.;
+    cycle.have_step = true;
+    cycle.rotate();
+    EXPECT_EQ(cycle.C.data(), initial);
+    // With zero ERIs the closed-shell energy is exactly 2 c0^T H c0.
+    double energy = 0.;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            energy +=
+                2 * cycle.C(i, 0) * input.ints.Hcore(i, j) * cycle.C(j, 0);
+    EXPECT_LT(energy, -4.);
 }
 } // namespace
