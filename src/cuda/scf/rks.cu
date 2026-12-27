@@ -98,6 +98,7 @@ struct RKS::Cycle {
     SolverContext ctx;
     SCFWorkspace w;
     internal::RHFFockDevice integrals;
+    internal::EriPairOrder order;
     internal::DIISMixer mixer{8, 1};
     internal::EigenSolver solver;
     internal::LsdaGrid grid;
@@ -129,7 +130,8 @@ struct RKS::Cycle {
     }
     void setup(const int* z, const cpu::scf::native::Atom* atoms) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
-        integrals.build(ctx, w);
+        order.reserve(stream);
+        integrals.build(ctx, w, order);
         mixer.build(ctx, w);
         solver.build(ctx, w);
         require_blas(cublasCreate(&blas));

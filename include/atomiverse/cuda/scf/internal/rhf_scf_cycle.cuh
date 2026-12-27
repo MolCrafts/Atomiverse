@@ -7,6 +7,7 @@
 /// exactly one stage per call. PySCF `scf.hf.kernel` is the loop shape;
 /// `scf.diis.CDIIS.update` is the mix stage (device CDIIS).
 #pragma once
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <memory>
 #include <vector>
@@ -76,7 +77,7 @@ class RhfScfCycle {
                 bool spherical = false);
 
     /// @brief One-time device workspace allocation.
-    void build(void* stream, cuda::Frame& frame,
+    void build(void* stream, cuda::Frame& frame, EriPairOrder& order,
                const double* positions_bohr = nullptr);
 
     /// @brief Zero the density and DIIS history before the first stage.

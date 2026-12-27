@@ -23,13 +23,12 @@
 #include <limits>
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
-#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
-#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
 #include <cmath>
 #include <stdexcept>
 #include <string>
-#include <thrust/sort.h>
 
 namespace ATV {
 
@@ -1095,24 +1094,45 @@ __global__ void __launch_bounds__(256, 2)
     }
 }
 
-void launch_eri_sp(double* ERI, const double* shell_alpha,
-                   const double* shell_coeff, const double* shell_centers,
-                   const int* shell_L, const int* /*shell_ao_start*/,
-                   const int* ao_shell, const int* ao_cart, int /*n_shells*/,
-                   int n_ao, int n_prim, void* stream) {
+void internal::EriPairOrder::reserve(void* stream) {
+    // Dense ERIs use signed int offsets. Cover every legal geometry,
+    // including species changes, without reading the parent Frame here.
+    constexpr int n = 215; // floor(INT_MAX^(1/4))
+    constexpr int count = n * (n + 1) / 2;
+    if (!scratch.empty())
+        return;
+    keys.resize(2 * count);
+    indices.resize(2 * count);
+    auto* key = thrust::raw_pointer_cast(keys.data());
+    auto* pair = thrust::raw_pointer_cast(indices.data());
+    std::size_t bytes = 0;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        nullptr, bytes, key, key + count, pair, pair + count, count, 0, 64,
+        static_cast<cudaStream_t>(stream)));
+    scratch.resize(bytes);
+}
+
+void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
+                   const double* shell_alpha, const double* shell_coeff,
+                   const double* shell_centers, const int* shell_L,
+                   const int* /*shell_ao_start*/, const int* ao_shell,
+                   const int* ao_cart, int /*n_shells*/, int n_ao, int n_prim,
+                   void* stream) {
     auto s = static_cast<cudaStream_t>(stream);
     const int count = n_ao * (n_ao + 1) / 2;
     constexpr int threads = cuda::kDefaultBlock;
-    // Setup only. Sort the O(n²) pair list once for all O(n⁴) quartets.
-    thrust::device_vector<double> keys(count);
-    thrust::device_vector<int> pairs(count);
+    if (order.indices.size() / 2 < static_cast<std::size_t>(count))
+        throw std::logic_error("ERI pair storage missing or too small");
+    auto* keys = thrust::raw_pointer_cast(order.keys.data());
+    auto* pairs = thrust::raw_pointer_cast(order.indices.data());
     eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
-        thrust::raw_pointer_cast(keys.data()),
-        thrust::raw_pointer_cast(pairs.data()), shell_alpha, shell_centers,
-        shell_L, ao_shell, ao_cart, n_ao, n_prim);
+        keys, pairs, shell_alpha, shell_centers, shell_L, ao_shell, ao_cart,
+        n_ao, n_prim);
     ATV_CUDA_CHECK(cudaGetLastError());
-    thrust::sort_by_key(thrust::cuda::par_nosync.on(s), keys.begin(),
-                        keys.end(), pairs.begin());
+    std::size_t bytes = order.scratch.size();
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        thrust::raw_pointer_cast(order.scratch.data()), bytes, keys,
+        keys + count, pairs, pairs + count, count, 0, 64, s));
     // Occupancy-capped grid + grid-stride (skill: choose-launch-configuration).
     int blocks_per_sm = 0;
     cudaOccupancyMaxActiveBlocksPerMultiprocessor(
@@ -1127,7 +1147,7 @@ void launch_eri_sp(double* ERI, const double* shell_alpha,
                            : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim, thrust::raw_pointer_cast(pairs.data()), count);
+        ao_cart, n_ao, n_prim, pairs + count, count);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

@@ -212,6 +212,7 @@ struct RhfLoopState {
             internal::free_workspace_device(reference);
     }
     internal::NuclearIdentity identity;
+    internal::EriPairOrder order;
     std::vector<double> positions_bohr;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
@@ -383,7 +384,9 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
         loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
                                                     tol, max_iter, level_shift);
     }
-    loop_->slot.cycle->build(ctx.stream, frame,
+    if (host_current && basis == cpu::scf::BasisSet::STO3G)
+        loop_->order.reserve(ctx.stream);
+    loop_->slot.cycle->build(ctx.stream, frame, loop_->order,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
                                  : nullptr);
@@ -617,6 +620,8 @@ template int RHF::drive_loop_<internal::FCIDevice>(
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->build_borrowed_(ctx, frame);
+    if (basis == cpu::scf::BasisSet::STO3G)
+        loop_->order.reserve(ctx.stream);
 }
 
 int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {

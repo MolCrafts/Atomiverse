@@ -4,6 +4,7 @@
 /// Takes **discrete host matrices** (S, Hcore, ERI), not an integral pack/bag.
 /// Owned by `the concrete method (cuda::scf::RHF) private cycle` only.
 #pragma once
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <vector>
 
@@ -111,7 +112,7 @@ class RHFFockDevice {
                   const double* coeff_atom, int n_occ,
                   double level_shift = 0.0);
 
-    void build(const SolverContext& ctx, SCFWorkspace& ws,
+    void build(const SolverContext& ctx, SCFWorkspace& ws, EriPairOrder& order,
                const double* positions_bohr = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);

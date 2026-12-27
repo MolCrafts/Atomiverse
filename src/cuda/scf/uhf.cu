@@ -180,6 +180,7 @@ struct UhfLoopState {
     std::vector<double> positions_bohr;
     std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
+    internal::EriPairOrder order;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
     UhfStage fock;
@@ -335,8 +336,10 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle =
         make_device_solver(host_Z_.data(), natm, n_alpha, n_beta, charge, tol,
                            max_iter, level_shift);
+    if (host_current)
+        loop_->order.reserve(ctx.stream);
     loop_->slot.cycle->build(
-        ctx.stream, frame,
+        ctx.stream, frame, loop_->order,
         loop_->positions_bohr.empty() ? nullptr : loop_->positions_bohr.data());
 }
 
@@ -536,6 +539,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     release_reference_();
     this->build_borrowed_(ctx, frame);
+    loop_->order.reserve(ctx.stream);
 }
 
 int UHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {

@@ -48,6 +48,12 @@ containing g or higher shells is excluded even when HF supports it.
 CUDA restricted NPA starts from a projected MINAO density for uniform
 s/p shells with tabulated elements. Other restricted cases start from
 the core Hamiltonian.
+
+CUDA NPA skips force assembly even when the reference has `compute_force`
+enabled. Existing force columns on the host Frame keep their previous
+values. CUDA UHF also releases the converged reference after NPA.
+Call `uhf.run(frame)` again before a response calculation that needs it.
+
 Population and alpha minus beta spin are in electrons. Charge uses the
 Frame charge unit. A deficient overlap or an ambiguous shell partition
 raises an exception. See the [tested bases and references](../roadmap/multiscale.md#1-atomic-charges).
