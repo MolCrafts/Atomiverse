@@ -1235,6 +1235,69 @@ def test_nevpt2_rejects_invalid_reference_and_active_space():
             method.run(h2_frame(), *dimensions)
 
 
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+@pytest.mark.parametrize("name", ["ADC", "CudaADC"])
+def test_cuda_adc_retains_reference_and_uses_current_geometry(name):
+    import atomiverse
+
+    adc = getattr(atomiverse, name)(rhf=scf.CudaRHF("STO-3G", tol=1e-12))
+    gc.collect()
+    assert type(adc) is scf.CudaADC is atomiverse.CudaADC
+    frame = h2_frame()
+    keys = ("x", "y", "z", "atomic_number", "mass", "fx", "fy", "fz")
+    before = {key: np.array(frame["atoms"][key], copy=True) for key in keys}
+    first = adc.ip_adc2(frame)
+    assert type(first) is atomiverse.IPADC2Result
+    assert len(first.energy_ev) == 1
+    core = adc.cvs_ip_adc2(frame=frame, n_core=1)
+    assert type(core) is atomiverse.IPADC2Result
+    assert core.energy_ev == pytest.approx(first.energy_ev, rel=1e-9, abs=0)
+    assert core.e_corr_mp2_ha == pytest.approx(first.e_corr_mp2_ha, rel=1e-9, abs=0)
+    assert frame.meta["energy"] == -314.15
+    for key, values in before.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    assert adc.ip_adc2(h2_frame(1.1)).energy_ev != pytest.approx(first.energy_ev)
+    assert adc.ip_adc2(frame, n_states=1).energy_ev == pytest.approx(first.energy_ev)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_adc_rejects_wrong_reference_and_unconverged_rhf():
+    with pytest.raises(TypeError):
+        scf.CudaADC(scf.RHF("STO-3G"))
+    with pytest.raises(TypeError):
+        scf.ADC(scf.CudaUHF("STO-3G", n_alpha=1, n_beta=1))
+    with pytest.raises(RuntimeError, match="did not converge"):
+        scf.ADC(scf.CudaRHF("STO-3G", max_iter=1)).ip_adc2(water_frame())
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_adc_rejects_invalid_counts():
+    adc = scf.CudaADC(scf.CudaRHF("STO-3G"))
+    frame = h2_frame()
+    for count in (-1, 0, 2):
+        with pytest.raises(ValueError, match="core"):
+            adc.cvs_ip_adc2(frame, n_core=count)
+        with pytest.raises(ValueError, match="root count"):
+            adc.ip_adc2(frame, n_states=count)
+    for count in (-1, 0, 3):
+        with pytest.raises(ValueError, match="root count"):
+            adc.cvs_ip_adc2(frame, 1, n_states=count)
+
+    # Formaldehyde with all eight occupied orbitals selected has 264 configurations.
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([6, 8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([12.0, 16.0, 1.0, 1.0]))
+    atoms.insert("x", np.zeros(4))
+    atoms.insert("y", np.array([0.0, 0.0, 0.943, -0.943]))
+    atoms.insert("z", np.array([0.0, 1.21, -0.587, -0.587]))
+    formaldehyde = molpy.Frame()
+    formaldehyde["atoms"] = atoms
+    formaldehyde.box = molpy.Box.cube(30.0)
+    formaldehyde.meta["units_style"] = "electronic"
+    with pytest.raises(ValueError, match="root count"):
+        adc.cvs_ip_adc2(formaldehyde, n_core=8, n_states=17)
+
+
 def test_adc_retains_completed_rhf_and_preserves_frame():
     import atomiverse
 

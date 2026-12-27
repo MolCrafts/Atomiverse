@@ -678,7 +678,13 @@ With the HF Python extension and matching molpy installed, run
 reads `ip_adc2.jsonl`, the six PySCF outputs below compacted with `jq -c .`.
 It checks each spectrum, the all-occupied projection, repeated CVS calls and
 the unchanged Frame energy. The core weights are PySCF diagnostics only.
-Adding `--ordinary-as-cvs` must fail with a water core IP mismatch.
+Add `--cuda` with an FP64 CUDA build to run each record through both
+Python interfaces. Each CUDA call solves RHF on the read-only Frame.
+The replay checks device execution, unchanged input columns and energy,
+and agreement with CPU to 1e-9 relative with zero absolute tolerance
+for RHF energy, MP2 correlation and every root. Adding `--ordinary-as-cvs`
+substitutes ordinary roots on the selected backend (CUDA with `--cuda`,
+CPU otherwise) and must fail with a water core IP mismatch.
 
 Both inputs are neutral singlets in Cartesian STO-3G. Positions in Å are
 O(0,0,0.1173), H(0,±0.7572,−0.4692) for water and C(0,0,0),

@@ -282,7 +282,7 @@ at entries 0 and 49 of `energy_ev`.
 
 ### Ionization energies from Python
 
-Run closed-shell RHF once on a molpy Frame. Coordinates here are in Å.
+For CPU calculations, run closed-shell RHF once on a molpy Frame. Coordinates here are in Å.
 The same reference gives both valence and core ionizations.
 
 ```python
@@ -318,11 +318,28 @@ are in ascending order. `ADC` keeps the reference alive and reads its most
 recent calculation. Finish each call before rerunning RHF. Neither projection
 reruns RHF or changes `frame.meta["energy"]`.
 
+For CUDA, reuse the water Frame above. Passing a `CudaRHF` to `ADC` selects
+`CudaADC`. You can also construct `CudaADC(rhf)` directly. Both constructors
+retain the reference. Each method runs fresh RHF on the supplied geometry,
+leaves the Frame unchanged and returns the same `IPADC2Result` fields.
+Finish each call before using the reference again.
+
+```python
+from atomiverse import ADC, CudaRHF
+
+adc = ADC(CudaRHF("STO-3G", tol=1e-12, max_iter=200))
+ordinary = adc.ip_adc2(frame, n_states=5)
+core = adc.cvs_ip_adc2(frame, n_core=1)
+print(ordinary.energy_ev, core.energy_ev, core.e_corr_mp2_ha)
+```
+
 Both methods default to one root. For o occupied and v virtual
 orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
 count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals
 recovers ordinary IP for the same requested roots. Large spectra can require
-a dense matrix of this dimension.
+a dense matrix of this dimension. CUDA limits requests to 16 roots when
+the space exceeds 215 configurations. Use c = o to determine the space
+size for ordinary ionizations, which also have a limit of o roots.
 
 ### System and oracle
 
