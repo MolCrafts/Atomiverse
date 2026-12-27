@@ -38,6 +38,7 @@
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
+::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::Pimd
