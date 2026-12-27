@@ -211,70 +211,28 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
                     M(I, D, L, A) += 2.0 * ovvo(L, A, D, I); // LADI
                 }
 
-    // 020: second-order t2 × v terms (PySCF radc_ee get_imds)
-    // Helper: accumulate all t2 contractions into M.
-    auto add = [&](int I, int D, int L, int A, double v) {
-        M(I, D, L, A) += v;
-    };
-
-    // Compact loop form of the einsums in get_imds (adc(2) only).
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            for (int L = 0; L < nocc; ++L) {
-                for (int A = 0; A < nvir; ++A) {
-                    double s = 0.0;
-                    for (int i = 0; i < nocc; ++i) {
-                        for (int a = 0; a < nvir; ++a) {
-                            // t[I,i,D,a] * v terms and permutations
-                            const double t_IiDa = t(I, i, D, a);
-                            const double t_iIDa = t(i, I, D, a);
-                            const double t_LiAa = t(L, i, A, a);
-                            const double t_iLAa = t(i, L, A, a);
-                            // ovvo[L,A,a,i] = (LA|ai) = LAai
-                            const double v_LAai = ovvo(L, A, a, i);
-                            const double v_iAaL = ovvo(i, A, a, L);
-                            const double v_IDai = ovvo(I, D, a, i);
-                            const double v_iDaI = ovvo(i, D, a, I);
-
-                            // First block (v_cece = ovvo)
-                            s += 2.0 * t_IiDa * v_LAai;
-                            s -= t_IiDa * v_iAaL;
-                            s += 2.0 * t_LiAa * v_IDai;
-                            s -= t_LiAa * v_iDaI;
-                            s -= t_iIDa * v_LAai;
-                            s += t_iIDa * v_iAaL;
-                            s -= t_iLAa * v_IDai;
-                            s += t_iLAa * v_iDaI;
-
-                            // Second block (v_ceec = ovvo, half factors)
-                            s -= v_LAai * t_IiDa;
-                            s += 0.5 * v_LAai * t_iIDa;
-                            s += 0.5 * v_iAaL * t_IiDa;
-                            s -= 0.5 * v_iAaL * t_iIDa;
-                            s -= t_LiAa * v_IDai;
-                            s += 0.5 * t_LiAa * v_iDaI;
-                            s += 0.5 * t_iLAa * v_IDai;
-                            s -= 0.5 * t_iLAa * v_iDaI;
-                            s -= t_IiDa * v_LAai;
-                            s += 0.5 * t_IiDa * v_iAaL;
-                            s += 0.5 * t_iIDa * v_LAai;
-
-                            // Repeated trailing block from PySCF
-                            s += 2.0 * t_IiDa * v_LAai;
-                            s -= t_IiDa * v_iAaL;
-                            s += 2.0 * t_LiAa * v_IDai;
-                            s -= t_LiAa * v_iDaI;
-                            s -= t_iIDa * v_LAai;
-                            s -= t_iLAa * v_IDai;
-                            s -= t_LiAa * v_IDai;
-                            s += 0.5 * t_LiAa * v_iDaI;
-                            s += 0.5 * t_iLAa * v_IDai;
-                        }
+    // Collect the non-diagonal get_imds terms by (ID,ia). The coefficients
+    // of (t, exchanged t) × (v, exchanged v) are (2,-1,-1,1/2), so the
+    // contribution is P + Pᵀ with P = (2t - t_ex)(v - v_ex/2)ᵀ.
+    const auto size = static_cast<std::size_t>(ns);
+    xt::xtensor<double, 2> product({size, size});
+    {
+        xt::xtensor<double, 2> amplitudes({size, size}),
+            integrals({size, size});
+        for (int I = 0; I < nocc; ++I)
+            for (int D = 0; D < nvir; ++D)
+                for (int i = 0; i < nocc; ++i)
+                    for (int a = 0; a < nvir; ++a) {
+                        const int row = idx_ia(I, D, nvir);
+                        const int col = idx_ia(i, a, nvir);
+                        amplitudes(row, col) =
+                            2.0 * t(I, i, D, a) - t(i, I, D, a);
+                        integrals(row, col) =
+                            ovvo(I, D, a, i) - 0.5 * ovvo(i, D, a, I);
                     }
-                    add(I, D, L, A, s);
-                }
-            }
-        }
+        // Column-major BLAS sees the transpose of each packed array.
+        linalg::internal::gemm('T', 'N', ns, ns, ns, 1.0, integrals.data(), ns,
+                               amplitudes.data(), ns, 0.0, product.data(), ns);
     }
 
     // Diagonal blocks: M[:,a,:,a] += tmp_IL ; M[i,:,i,:] += tmp_DA
@@ -345,13 +303,11 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
                 M(i, D, i, A) += tmp_DA(D, A);
 
     // Flatten M[I,D,L,A] → row (I*nvir+D), col (L*nvir+A)
-    xt::xtensor<double, 2> Mss = xt::zeros<double>(
-        {static_cast<std::size_t>(ns), static_cast<std::size_t>(ns)});
-    for (int I = 0; I < nocc; ++I)
-        for (int D = 0; D < nvir; ++D)
-            for (int L = 0; L < nocc; ++L)
-                for (int A = 0; A < nvir; ++A)
-                    Mss(idx_ia(I, D, nvir), idx_ia(L, A, nvir)) = M(I, D, L, A);
+    xt::xtensor<double, 2> Mss({size, size});
+    for (int p = 0; p < ns; ++p)
+        for (int q = 0; q < ns; ++q)
+            Mss(p, q) =
+                M.data()[p * size + q] + (product(p, q) + product(q, p));
     return Mss;
 }
 

@@ -91,6 +91,18 @@ correction directions between restarts. Storage for vectors and images
 remains O(D k). Once every requested residual meets the threshold, stop
 without requiring convergence of the two unrequested neighbours.
 
+### ADC(2) and ADC(2)-x singles intermediate
+
+In PySCF's `radc_ee.get_imds`, group the second-order terms that couple
+both occupied and virtual indices by the contracted pair `ia`. Pack
+`T[ID,ia] = 2 t[I,i,D,a] - t[i,I,D,a]` and
+`V[ID,ia] = (ID|ai) - (iD|aI)/2`. Expanding `P = T Vᵀ` gives the four
+direct and exchange coefficients 2, −1, −1 and 1/2. Interchanging the
+external pairs ID and LA gives the remaining terms, so add `P + Pᵀ`
+once to the singles matrix. The occupied-only and virtual-only corrections
+remain separate. For o occupied and v virtual orbitals the product costs
+O(o³v³) with O(o²v²) temporary storage.
+
 ### ADC(2)-x doubles contractions
 
 For each trial vector, reshape its doubles part as `Y[IJ,CD]`. Occupied
