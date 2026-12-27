@@ -1281,6 +1281,23 @@ def main() -> int:
                 grad.cphf_conv_tol = args.cphf_conv_tol
             if args.cphf_max_cycle is not None:
                 grad.cphf_max_cycle = args.cphf_max_cycle
+            from pyscf import lib
+
+            # PySCF 2.15.1 cphf.solve_nos1 floors the squared Krylov
+            # cutoff at machine epsilon, above tight residual targets.
+            krylov = lib.krylov
+            residuals = {}
+
+            def checked_krylov(aop, b, **kwargs):
+                tol = kwargs["tol"]
+                kwargs["lindep"] = min(kwargs["lindep"], tol**2 * 1e-4)
+                x = krylov(aop, b, **kwargs)
+                residual = float(np.linalg.norm(aop(x) + x - b))
+                if not residual <= tol:
+                    raise RuntimeError(f"CPHF residual {residual} exceeds {tol}")
+                residuals[state] = residual
+                return x
+
             gradients = {}
             for state in args.td_grad_states:
                 if not 1 <= state <= len(td.e) or (
@@ -1289,11 +1306,12 @@ def main() -> int:
                     raise ValueError("Request the selected root and its neighbors")
                 if np.count_nonzero(abs(td.e - td.e[state - 1]) < 1e-6) != 1:
                     raise ValueError(f"Unresolved TDA state {state}")
-                g = grad.kernel(state=state)
+                with lib.temporary_env(lib, krylov=checked_krylov):
+                    g = grad.kernel(state=state)
                 if g.shape != (mol.natm, 3) or not np.isfinite(g).all():
                     raise RuntimeError("Invalid TDA gradient")
                 gradients[state] = g.tolist()
-            out.update(total_gradients_ha_bohr=gradients, scf_cycles=mf.cycles,
+            out.update(total_gradients_ha_bohr=gradients, cphf_residuals=residuals, scf_cycles=mf.cycles,
                        cphf_conv_tol=grad.cphf_conv_tol, cphf_max_cycle=grad.cphf_max_cycle,
                        symbols=[mol.atom_symbol(i) for i in range(mol.natm)],
                        positions_angstrom=mol.atom_coords(unit="Angstrom").tolist())
