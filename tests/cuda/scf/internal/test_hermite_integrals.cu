@@ -118,6 +118,46 @@ TEST_F(HermiteIntegrals, ForcesMatchesCpuFourthCenterDerivative) {
     }
 }
 
+TEST_F(HermiteIntegrals, ForcesMatchesCpuLoneCenterInEachPosition) {
+    // Four identical s functions, one displaced. Extract the P32 P10
+    // coefficient with symmetric densities of both signs. This cancels
+    // one-body terms and leaves four direct minus two exchange integrals,
+    // all equal because the other three functions coincide.
+    ws.n = ws.n_shells = 4;
+    for (int lone = 0; lone < 4; ++lone) {
+        SCOPED_TRACE(lone);
+        std::vector<int> atoms(4, 0);
+        atoms[3 - lone] = 1; // canonical order (32|10)
+        ATV::cuda::scf::internal::HermiteIntegrals cart;
+        cart.build(ws, {0, 0, 0, 0}, atoms, {1, 1, 1, 1}, {0, 0, 0, 0}, false,
+                   nullptr, ws.S + nn, ws.S + 2 * nn, nullptr);
+        double cross[6] = {};
+        for (int x : {-1, 1})
+            for (int y : {-1, 1}) {
+                matrices[3 * nn + 14] = matrices[3 * nn + 11] = x;
+                matrices[3 * nn + 4] = matrices[3 * nn + 1] = y;
+                cart.forces(ws, nullptr);
+                thrust::host_vector<double> got = matrices;
+                for (int k = 0; k < 6; ++k)
+                    cross[k] += x * y * got[5 * nn + k] / 4;
+            }
+        cpu::scf::native::ShellBlock shells[4] = {a, a, a, a};
+        shells[lone] = b;
+        for (auto& shell : shells) {
+            shell.l = 0;
+            shell.n_cart = 1;
+        }
+        double grad[3] = {};
+        cpu::scf::native::rys_eri_block_deriv(shells[0], shells[1], shells[2],
+                                              shells[3], lone, grad);
+        for (int d = 0; d < 3; ++d) {
+            double force = -2 * grad[d] * units::kHartreePerBohrInEvPerAngstrom;
+            EXPECT_NEAR(cross[2 * d + 1], force, 1e-9 * std::abs(force));
+            EXPECT_NEAR(cross[2 * d], -force, 1e-9 * std::abs(force));
+        }
+    }
+}
+
 TEST_F(HermiteIntegrals, BuildTransformsContractedGPair) {
     contracted_pair();
     ws.n = 18;
