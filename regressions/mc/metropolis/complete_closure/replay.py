@@ -103,9 +103,17 @@ def replay(case, streams):
             weights.append(r["pi"])
             assert abs(r["pi"] - sum(r["flux"]) - r["self_flux"]) < 1e-14
             for j in range(n):
-                draw = next(d for d in streams[i] if d[2][n][0] == j)
-                _, errors = trial(case, i, k, draw)
-                maximum = np.maximum(maximum, errors)
+                # Check every intervening rejection too. Never inspect u to
+                # choose a seed. Keep going to check the accepted endpoint.
+                for draw in streams[i]:
+                    if draw[2][n][0] != j:
+                        continue
+                    final, errors = trial(case, i, k, draw)
+                    maximum = np.maximum(maximum, errors)
+                    if final == (1 - i, j):
+                        break
+                else:
+                    raise AssertionError(("unseen endpoint", name, i, k, j))
     count = (
         16384
         if name in ("local", "parallel", "asymmetric") and "--quick" not in sys.argv

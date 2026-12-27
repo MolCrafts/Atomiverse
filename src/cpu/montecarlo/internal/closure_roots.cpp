@@ -28,8 +28,8 @@ struct Search {
     ClosureRoots roots;
     int budget = 100000;
 
-    bool visit(Triple mid, double h) {
-        if (--budget < 0 || h < 1e-12)
+    bool visit(Triple mid, double h, int depth = 0) {
+        if (--budget < 0 || depth > 64 || h < 1e-12)
             return false;
         std::array<Vec3, 3> p, v;
         for (int i = 0; i < 3; ++i) {
@@ -62,16 +62,25 @@ struct Search {
             std::array<Vec3, 3> adj{first, jac[2].cross(jac[0]),
                                     jac[0].cross(jac[1])};
             Triple next;
-            double displacement = 0, lipschitz = 0, uncertainty = 0;
+            double displacement = 0, lipschitz = 0, uncertainty = 0, defect = 0;
             for (int i = 0; i < 3; ++i) {
                 double step = 0, error = 0, bound = 0;
+                // Include the linear remainder I - A J as well as the
+                // quadratic Taylor bound for a rounded preconditioner A.
+                Vec3 row = Vec3::zeros();
+                row[i] = 1;
                 for (int j = 0; j < 3; ++j) {
                     double a = adj[j][i] / det;
+                    row = row - jac[j] * a;
                     step += a * value[j];
                     bound += std::abs(a) * curvature[j];
                     error += std::abs(a) * roundoff[j];
                 }
-                if (std::abs(step) > h + error + 0.5 * bound * h * h)
+                double residual =
+                    std::abs(row[0]) + std::abs(row[1]) + std::abs(row[2]);
+                defect = std::max(defect, residual);
+                if (std::abs(step)
+                    > h * (1 + residual) + error + 0.5 * bound * h * h)
                     return true;
                 uncertainty = std::max(uncertainty, error);
                 next[i] = mid[i] - step;
@@ -79,13 +88,14 @@ struct Search {
                 lipschitz = std::max(lipschitz, bound);
             }
             double radius = std::max(h, 1.25 * displacement);
-            if (lipschitz * radius < 0.35 && displacement < 0.81 * radius) {
+            if (defect < 0.01 && lipschitz * radius < 0.35
+                && displacement < 0.81 * radius) {
                 // The map is a contraction into this cube. Its Taylor
                 // remainder encloses the only root in the next cube.
-                double smaller =
-                    0.5 * lipschitz * radius * radius + uncertainty;
+                double smaller = 0.5 * lipschitz * radius * radius
+                                 + defect * radius + uncertainty;
                 if (smaller > 2 * uncertainty)
-                    return visit(next, std::max(1e-10, smaller));
+                    return visit(next, std::max(1e-10, smaller), depth + 1);
                 return record(next, radius - displacement, smaller);
             }
         }
@@ -93,7 +103,7 @@ struct Search {
             auto child = mid;
             for (int i = 0; i < 3; ++i)
                 child[i] += mask & (1 << i) ? h / 2 : -h / 2;
-            if (!visit(child, h / 2))
+            if (!visit(child, h / 2, depth + 1))
                 return false;
         }
         return true;
@@ -134,7 +144,7 @@ ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven) {
     if (!(scale > 0))
         return {};
     std::array<Vec3, 8> p;
-    for (size_t i = 0; i < original.size(); ++i)
+    for (std::size_t i = 0; i < original.size(); ++i)
         p[i] = (original[i] - original[1]) / scale;
     Vec3 start = (driven - original[1]) / scale;
     if (original.size() == 6) {

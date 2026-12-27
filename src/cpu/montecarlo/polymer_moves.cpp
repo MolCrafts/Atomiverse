@@ -705,12 +705,12 @@ struct Closure {
           direction(tail_direction(original)), normal(tail_normal(original)),
           tangent(direction.cross(normal)) {}
 
-    Vec3 tail_direction(const std::vector<Vec3>& points) const {
+    Vec3 tail_direction(std::span<const Vec3> points) const {
         const auto i = points.size() - (parallel ? 3 : 2);
         return (points[i + 1] - points[i]).normalized();
     }
 
-    Vec3 tail_normal(const std::vector<Vec3>& points) const {
+    Vec3 tail_normal(std::span<const Vec3> points) const {
         const auto i = points.size() - 3;
         const Vec3 a = points[i + 1] - points[i];
         const Vec3 b = points[i + 2] - points[i + 1];
@@ -722,7 +722,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureVector<N> residual(const std::vector<Vec3>& points) const {
+    ClosureVector<N> residual(std::span<const Vec3> points) const {
         const Vec3 dr = tail_direction(points) - direction;
         if constexpr (N == 5) {
             const Vec3 dx = (points[points.size() - 2] - anchor) / scale;
@@ -734,7 +734,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureMatrix<N> derivatives(const std::vector<Vec3>& points) const {
+    ClosureMatrix<N> derivatives(std::span<const Vec3> points) const {
         ClosureMatrix<N> a{};
         const Vec3 dir = tail_direction(points);
         const std::size_t anchor_index = points.size() - 2;
@@ -759,7 +759,7 @@ struct Closure {
         return a;
     }
 
-    bool closed(const std::vector<Vec3>& points) const {
+    bool closed(std::span<const Vec3> points) const {
         constexpr double tolerance = 1e-10;
         if (!((tail_direction(points) - direction).norm() < tolerance))
             return false;
@@ -836,7 +836,9 @@ complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
     auto old = solve(geometry.derivatives<N>(original), zero);
     if (!old || !std::isfinite(*old))
         return std::nullopt;
-    auto trial = original;
+    std::array<Vec3, 8> scratch;
+    std::span<Vec3> trial(scratch.data(), original.size());
+    std::copy(original.begin(), original.end(), trial.begin());
     int forward = 0;
     double selected = 0;
     for (bool reverse : {false, true}) {
@@ -855,8 +857,9 @@ complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
             if (!geometry.closed(trial))
                 return std::nullopt;
             bool admissible = true;
-            for (size_t i = 1; i < trial.size(); ++i) {
-                for (size_t gap = 1; gap <= std::min<size_t>(2, i); ++gap) {
+            for (std::size_t i = 1; i < trial.size(); ++i) {
+                for (std::size_t gap = 1; gap <= std::min<std::size_t>(2, i);
+                     ++gap) {
                     auto d = trial[i] - trial[i - gap];
                     if (!(std::abs(d.norm()
                                    - (original[i] - original[i - gap]).norm())
@@ -873,7 +876,7 @@ complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
                 return std::nullopt;
             if (reverse) {
                 bool recovered = true;
-                for (size_t i = 2; i < 6; ++i)
+                for (std::size_t i = 2; i < 6; ++i)
                     recovered &=
                         (trial[i] - original[i]).norm() < 1e-8 * geometry.scale;
                 matches += recovered;
