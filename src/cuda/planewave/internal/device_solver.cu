@@ -1988,11 +1988,9 @@ __global__ void publish_certificate(const DavidsonState* panel,
 }
 } // namespace
 
-void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out,
-                                           double* spectrum,
-                                           FinalBandStatus* status,
-                                           double tolerance,
-                                           const cufftDoubleComplex* trial) {
+void DeviceBandSolver::enqueue_final_bands(
+    FinalBandDestination out, double* spectrum, FinalBandStatus* status,
+    double tolerance, const cufftDoubleComplex* trial, bool restricted_fixed) {
     if (bound_k_ < 0 || out.expected_k != bound_k_ || out.ng != ng_
         || out.bands != n_bands_ || !out.coefficients || !out.residual_work
         || !out.device_norms || !spectrum || !status || !(tolerance > 0)
@@ -2000,8 +1998,10 @@ void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out,
         throw std::invalid_argument("invalid device final-band destination");
     // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
     // so the independent Hψ − εψ recheck is not decided by roundoff.
-    enqueue_solve(cpu::pw::internal::kFinalSolveSweeps,
-                  cpu::pw::internal::final_band_solve_target(tolerance), trial);
+    enqueue_solve(
+        cpu::pw::internal::kFinalSolveSweeps,
+        cpu::pw::internal::final_band_solve_target(tolerance, restricted_fixed),
+        trial);
     enqueue_norms(out);
     auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
     certify_bands<<<n_blocks(n_bands_), kBlock, 0, stream_>>>(

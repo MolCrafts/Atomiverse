@@ -11,9 +11,22 @@ TEST(Convergence, BandResidualTargetIsTenthOfScfTolerance) {
     EXPECT_EQ(band_residual_target(1e-8), AccReal(1e-8) * AccReal(0.1));
 }
 
+TEST(Convergence, FixedBandSolveTargetPreservesTighterRequests) {
+    using ATV::cpu::pw::internal::fixed_band_solve_target;
+    EXPECT_EQ(fixed_band_solve_target(AccReal(1e-7)),
+              AccReal(1e-7) * AccReal(1e-3));
+    EXPECT_EQ(fixed_band_solve_target(AccReal(1e-12)), AccReal(1e-13));
+    EXPECT_EQ(fixed_band_solve_target(AccReal(1e-14)), AccReal(1e-14));
+}
+
 TEST(Convergence, FinalBandSolveTargetIsHalfTheCertifiedResidual) {
     EXPECT_EQ(final_band_solve_target(AccReal(1e-12)),
               AccReal(1e-12) * AccReal(0.5));
+}
+
+TEST(Convergence, FinalBandSolveTargetKeepsGuardDigitsAndCertificationMargin) {
+    EXPECT_EQ(final_band_solve_target(AccReal(1e-12), true), AccReal(1e-13));
+    EXPECT_EQ(final_band_solve_target(AccReal(1e-14), true), AccReal(0.5e-14));
 }
 
 TEST(BandTolerance, ConstructorStartsLooseAboveTarget) {

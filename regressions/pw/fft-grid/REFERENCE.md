@@ -68,7 +68,10 @@ but still passes those numerical limits. The ordered mesh assertions in
 after strain. This case tests a specified mesh, not convergence with mesh size.
 
 For restricted fixed occupations, each Davidson solve starts from the
-independent seed pool at the requested band tolerance. The SCF energy uses
+independent seed pool. Both backends reduce the working band threshold
+from 0.1·tol to max(1e-13, 1e-4·tol) Ha when this tightens the solve.
+This limits the orbital error that Pulay extrapolation carries into small
+force and shear components. The SCF energy uses
 the input density that generated the potential. The stopping test measures
 ‖ρ_out − ρ_in‖₂ before Pulay mixing, so damping a step cannot by itself
 satisfy the tolerance. Compare the two FP64 replays at 1e-9 relative per

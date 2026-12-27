@@ -416,7 +416,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
             n_dav, internal::band_residual_target(tol), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(internal::band_residual_target(tol));
+    const auto band_target = internal::band_residual_target(tol);
+    davidson_->set_tolerance(
+        use_smear || spin_polarized
+            ? band_target
+            : internal::fixed_band_solve_target(band_target));
     // V(G-G') needs only the actual Fourier support, whereas nonlinear
     // XC quadrature retains the padded setup grid. Use a smaller smooth
     // even length only if both V and every k-sphere difference fit strictly

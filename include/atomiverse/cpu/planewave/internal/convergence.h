@@ -9,6 +9,7 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <algorithm>
 
 namespace ATV {
 namespace cpu {
@@ -17,8 +18,8 @@ namespace internal {
 
 /// @brief Final Davidson band-residual norm per unit SCF density tolerance.
 ///
-/// Every PW band solve on both backends (CPU `DavidsonSolver`, CUDA
-/// `DeviceBandSolver`) stops a band at ‖Hψ − εψ‖₂ < 0.1·tol [Ha], where tol is
+/// The common upper bound for CPU and CUDA band solves is
+/// ‖Hψ − εψ‖₂ < 0.1·tol [Ha], where tol is
 /// the SCF tolerance on the unmixed density L2 residual. The factor keeps the
 /// band error an order of magnitude under the density error it feeds, the
 /// same ratio QE applies between `ethr` and the density error
@@ -31,6 +32,17 @@ inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
 /// @return Band residual norm threshold [Ha].
 inline AccReal band_residual_target(double scf_tolerance) {
     return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
+}
+
+/// @brief Working residual for restricted fixed-occupation Davidson sweeps.
+/// @param target Upper bound on the band residual [Ha].
+/// @return Working threshold [Ha], never looser than @p target.
+///
+/// Pulay extrapolates densities formed from independently restarted bands.
+/// Leave three guard digits for the resulting orbital error in derivatives.
+/// Stop adding guard digits at 1e-13 Ha, near the FP64 residual floor.
+inline AccReal fixed_band_solve_target(AccReal target) {
+    return std::min(target, std::max(AccReal(1e-13), target * AccReal(1e-3)));
 }
 
 /// @brief Ratio of a final band solve's stopping residual to the residual it is
@@ -52,9 +64,14 @@ inline constexpr int kFinalSolveSweeps = 40;
 
 /// @brief Stopping residual of a final band solve certified at `certified`.
 /// @param certified Band residual norm the solve is checked against [Ha].
-/// @return kFinalSolveMargin · certified [Ha].
-inline AccReal final_band_solve_target(AccReal certified) {
-    return certified * kFinalSolveMargin;
+/// @param restricted_fixed Keep the SCF guard digits for fixed closed shells.
+/// @return Working residual [Ha] with at least the final-solve margin.
+inline AccReal final_band_solve_target(AccReal certified,
+                                       bool restricted_fixed = false) {
+    const auto limit = certified * kFinalSolveMargin;
+    return restricted_fixed
+               ? std::min(limit, fixed_band_solve_target(certified))
+               : limit;
 }
 
 /// @brief Adaptive Davidson residual schedule for SCF iterations.
