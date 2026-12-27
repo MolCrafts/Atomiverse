@@ -155,6 +155,11 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
             raise ScientificFailure(f"{row.id}: unexpected PW state {result}")
         require_close("grid", pw.fft_grid, settings["fft_grid"])
         require_close("cutoff", pw.ecut_ry, settings["ecutwfc"])
+        require_close(
+            "density cutoff",
+            pw.ecutrho_ry,
+            settings["ecutrho"] if ecutrho_ry is None else ecutrho_ry,
+        )
         require_close("electrons", result.n_elec_occ, model["expected_electrons"], 1e-8)
         require_close("energy", frame.meta["energy"], result.energy * 13.605693, 1e-9)
         require_close("cell", frame.box.matrix, cell)

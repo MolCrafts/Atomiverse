@@ -143,6 +143,9 @@ void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
 void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
                            PWWorkspace& ws);
 
+/// Resolve and validate the density cutoff in Ry for a fresh basis.
+double resolve_ecutrho_ry(double ecut, std::optional<double> rho);
+
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
 ///        atomic wavefunctions and the initial density.

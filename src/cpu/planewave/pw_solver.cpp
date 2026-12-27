@@ -109,11 +109,8 @@ PW::PW(std::vector<
        ATV::pw::Dispersion dispersion_in, bool qe_pw92_in,
        std::optional<double> rho)
     : potentials(std::move(pp)), ecut_ry(ecut),
-      ecutrho_ry(rho.value_or(4 * ecut)), k_mesh(k), xc(xc_in),
+      ecutrho_ry(internal::resolve_ecutrho_ry(ecut, rho)), k_mesh(k), xc(xc_in),
       dispersion(dispersion_in), qe_pw92(qe_pw92_in) {
-    if (!(ecut > 0) || !std::isfinite(ecutrho_ry) || ecutrho_ry < 4 * ecut)
-        throw std::invalid_argument("PW requires positive ecut_ry and finite "
-                                    "ecutrho_ry >= 4 * ecut_ry");
     if (qe_pw92 && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
             "PW: qe_pw92 requires PBE-family correlation");
