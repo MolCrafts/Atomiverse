@@ -9,6 +9,7 @@
 /// test_orbital_cube_writer.cpp in cube_writer_test_helpers.h.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <filesystem>
 #include <stdexcept>
@@ -41,7 +42,8 @@ TEST(DensityCubeWriter, LaunchWritesDensityIntegratingToElectronCount) {
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};
     auto handle = scf.result_handle();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_h2.cube";
+    auto tmp = std::filesystem::temp_directory_path()
+               / ("atv_rho_h2_" + std::to_string(::getpid()) + ".cube");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
 
@@ -76,7 +78,8 @@ TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState) {
     // 1e-6 precision.
     cube_test::expect_oracle_separates_iterations();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_steps.cube";
+    auto tmp = std::filesystem::temp_directory_path()
+               / ("atv_rho_steps_" + std::to_string(::getpid()) + ".cube");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};
