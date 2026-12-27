@@ -30,9 +30,10 @@ inline constexpr double kForceFixedResolution = 1.0 / kForceFixedScale;
 inline constexpr double kFixedLimit = 9223372036854775808.0;
 
 /// @brief Residual ticks per coarse tick in FP64.
-/// Half a tick is below 5e-25, resolving 1e-15 diffuse forces to 1e-9.
+/// Two rounded deposits lose at most one tick (< 1e-25), resolving
+/// a 1e-16 force after cancellation to 1e-9 relative.
 /// Carry whole ticks before accumulation so each residual is sub-tick.
-inline constexpr long long kResidualScale = 1LL << 38;
+inline constexpr long long kResidualScale = 1LL << 42;
 
 namespace force_codec {
 /// @brief Storage representations supported by the force columns.

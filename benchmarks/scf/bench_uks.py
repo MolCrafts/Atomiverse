@@ -16,6 +16,7 @@ SPEC = Method(
             "RPBE",
             "OptB88VdW",
             "PW86PBE",
+            "PW92",
             "PBE0",
             "CAMB3LYP",
         ]

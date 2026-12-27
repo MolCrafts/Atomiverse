@@ -1,4 +1,4 @@
-"""Check the CPU quadratic client's stdout against the OpenMM Reference deck."""
+"""Check the quadratic client's stdout against the OpenMM Reference deck."""
 
 import json
 import math
@@ -24,7 +24,7 @@ def check(lines):
         for value, target in zip((energy, fx, fy, fz), expected, strict=True):
             if not math.isclose(float(value), target, rel_tol=1e-9, abs_tol=0):
                 raise ValueError(f"{case} step {step}: got {value}, expected {target}")
-    print(f"Matched {len(pins)} CPU states against OpenMM Reference")
+    print(f"Matched {len(pins)} states against OpenMM Reference")
 
 
 if __name__ == "__main__":

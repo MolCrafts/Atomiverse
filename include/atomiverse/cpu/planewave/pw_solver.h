@@ -234,6 +234,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
+    /// BLYP uses the analytic tensor for Fermi-Dirac RKS and UKS only.
     /// Admitted LSDA/PBE-family RKS/UKS fixed, FD, Gaussian or MP1 ensembles use
     /// a closed-form six-component orbital-functional virial and one unstrained
     /// final-band sweep, shared with forces in a combined request. MP1 retains

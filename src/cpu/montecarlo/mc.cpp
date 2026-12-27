@@ -124,8 +124,8 @@ void MC::validate_components() const {
     this->require_energy();
     if (!this->outcome_)
         throw std::runtime_error(
-            "MC requires an equilibrium outcome policy (set_nvt, set_npt "
-            "or set_gcmc)");
+            "MC requires an equilibrium outcome policy (set_nvt, set_npt, "
+            "set_gcmc or set_outcome)");
 }
 
 bool MC::phase_wants_forces(Phase phase) const {

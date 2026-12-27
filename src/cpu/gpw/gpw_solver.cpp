@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/gpw/internal/diis_gate.h"
 #include "atomiverse/core/real_harmonics.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
@@ -53,6 +54,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/ot.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
+#include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 #include "atomiverse/cpu/gpw/internal/ts_dispersion.h"
@@ -1304,7 +1306,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                          [layout](double* values, int count) {
                              layout.sum_history(values, count);
                          });
-    const double kDiisErrTolK = cfg.residual_tol;
     double e_prev = 0.0;
     const bool periodic_cell = !cfg.nonperiodic;
 
@@ -2189,13 +2190,10 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                             err_norm, nk);
                 }
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = kDiisErrTolK;
-                skip = !no_stop && has_prev && std::abs(dE) < cfg.tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
+                                                        err_norm, cfg.tol,
+                                                        cfg.residual_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_k]() {
@@ -2534,7 +2532,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                            [layout](double* values, int count) {
                                layout.sum_history(values, count);
                            });
-    const double kDiisErrTolK = cfg.residual_tol;
     double e_prev = 0.0;
 
     // Dudarev multi-k setup (empty plus_u → no-op).
@@ -3722,13 +3719,10 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                                  err_norm, nk, n_a, n_b);
                 }
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = kDiisErrTolK;
-                skip = !no_stop && has_prev && std::abs(dE) < cfg.tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
+                                                        err_norm, cfg.tol,
+                                                        cfg.residual_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_a_k, err_b_k]() {
@@ -3918,14 +3912,6 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // RKS and UKS (total density ρ=ρα+ρβ). `d3`, `d3bj`, `d4`, `ts`, `mbd`,
     // `xdm`, `vdw_df`, `vdw_df2`, and `rvv10` are pairwise mutually exclusive.
     double e_d3 = 0.0;
-    const int n_disp_flags =
-        (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
-        + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0)
-        + (cfg.vdw_df ? 1 : 0) + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
-    if (n_disp_flags > 1)
-        throw std::runtime_error(
-            "GPW: d3, d3bj, d4, ts, xdm, mbd, vdw_df, vdw_df2, and rvv10 are "
-            "mutually exclusive — set only one");
     if (cfg.hirshfeld) {
         if (!(cfg.ts || cfg.mbd))
             throw std::runtime_error(
@@ -5451,8 +5437,35 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 // ── GpwDft — the public solver face over run_gpw_scf_impl ────────
 
+void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term,
+                                      GpwResult& result) {
+    result.e_disp += term.energy_ha;
+    result.e_total += term.energy_ha;
+    d2_forces = std::move(term.forces_ha_bohr);
+    d2_virial = term.virial_ha;
+}
+
+static void validate_gpw_dispersion(const GpwDft& cfg) {
+    if (cfg.d2) {
+        pw::internal::validate_dispersion(*cfg.d2, cfg.xc);
+        if (cfg.nonperiodic)
+            throw std::invalid_argument("GPW D2 requires periodic boundaries");
+    }
+    const int n_disp_flags = int(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0)
+                             + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
+                             + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0)
+                             + (cfg.mbd ? 1 : 0) + (cfg.vdw_df ? 1 : 0)
+                             + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
+    if (n_disp_flags > 1)
+        throw std::runtime_error("GPW: d2, d3, d3bj, d4, ts, xdm, mbd, vdw_df, "
+                                 "vdw_df2, and rvv10 are "
+                                 "mutually exclusive — set only one");
+}
+
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
+    if (d2)
+        validate_gpw_dispersion(*this);
     if (ngrids < 1)
         throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
     if (ngrids > 1 && !std::isfinite(rel_cutoff))
@@ -5647,13 +5660,16 @@ std::vector<std::size_t> GpwResult::fixed_rks_columns() const {
 }
 
 GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
-               std::vector<double> subgrid_cutoffs)
+               std::vector<double> subgrid_cutoffs,
+               std::optional<ATV::pw::D2> dispersion)
     : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
       cutoff_ry(cutoff_ry), xc(xc),
-      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())) {}
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
+      d2(std::move(dispersion)) {}
 
-GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional)
-    : GpwDft(std::move(species), 280.0, functional) {
+GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional,
+               std::optional<ATV::pw::D2> dispersion)
+    : GpwDft(std::move(species), 280.0, functional, {}, std::move(dispersion)) {
     ngrids = 4;
 }
 
@@ -5661,8 +5677,9 @@ GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
 
 GpwResult&
-GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
-                   const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
+GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
+                   const RealMatrix* guess_C, const RealMatrix* guess_P,
+                   const RealMatrix* guess_P_beta,
                    const std::vector<linalg::CplxMatrix>* guess_P_k,
                    const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
     if (solving_)
@@ -5672,6 +5689,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
         explicit SolveScope(bool& value) : active(value) { active = true; }
         ~SolveScope() { active = false; }
     } solve_scope(solving_);
+    validate_gpw_dispersion(*this);
     if (!built_)
         throw std::logic_error(
             "GpwDft::run called before build() — validate the "
@@ -5735,6 +5753,24 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, guess_C, guess_P,
                             guess_P_beta, guess_P_k, guess_P_k_beta);
+    if (d2 && source_frame) {
+        // A round trip through Bohr can move a pair across the inclusive cutoff.
+        workspace.apply_d2(internal::periodic_d2(*source_frame, *d2), result);
+    } else if (d2) {
+        // Finite-difference probes supply displaced atoms directly in Bohr.
+        Frame sites(static_cast<int>(geometry->atoms.size()));
+        constexpr double ang = units::kBohrInAngstrom;
+        sites.box =
+            Box::orthorhombic(cell_[0] * ang, cell_[1] * ang, cell_[2] * ang);
+        for (int i = 0; i < sites.nlocal(); ++i) {
+            const auto& atom = geometry->atoms[i];
+            sites.span(kAtom_atomic_number)[i] = atom.z;
+            sites.span(kAtom_x)[i] = atom.pos[0] * ang;
+            sites.span(kAtom_y)[i] = atom.pos[1] * ang;
+            sites.span(kAtom_z)[i] = atom.pos[2] * ang;
+        }
+        workspace.apply_d2(internal::periodic_d2(sites, *d2), result);
+    }
     result_ = std::move(result);
     workspace_ = std::move(workspace);
     geometry_ = std::move(geometry);
@@ -5878,7 +5914,8 @@ GpwResult& GpwDft::run(const Frame& frame) {
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
     cell_ = internal::cell_from_box(frame.box);
-    return run_atoms_(internal::GpwDftAccess::atoms_from_frame(*this, frame));
+    return run_atoms_(&frame,
+                      internal::GpwDftAccess::atoms_from_frame(*this, frame));
 }
 
 GpwResult& GpwDft::run(Frame& frame) {
@@ -6015,7 +6052,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
                  nested_budget_};
         nested_active_ = true;
         nested_budget_ = budget;
-        run_atoms_(atoms, pC, pP, pPb, pPk, pPkb);
+        run_atoms_(&frame, atoms, pC, pP, pPb, pPk, pPkb);
     }
     const GpwResult& res = result_;
     // Prepare every requested derivative before publishing any Frame channel.
@@ -6114,8 +6151,8 @@ GpwDftAccess::run(GpwDft& m, const std::vector<GpwAtom>& atoms,
                   const RealMatrix* guess_P_beta,
                   const std::vector<linalg::CplxMatrix>* guess_P_k,
                   const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
-    return m.run_atoms_(atoms, guess_C, guess_P, guess_P_beta, guess_P_k,
-                        guess_P_k_beta);
+    return m.run_atoms_(nullptr, atoms, guess_C, guess_P, guess_P_beta,
+                        guess_P_k, guess_P_k_beta);
 }
 
 RealMatrix GpwDftAccess::overlap(const GpwDft& m,
@@ -6133,7 +6170,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     // method's configuration (reconverged FD oracles and
     // the analytic-force cold solve all go through here, so a new member is
     // added in exactly one place).
-    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
+    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry, m.d2);
     p.cell_ = m.cell_;
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;
@@ -6491,7 +6528,8 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     // DIIS history lives in the mix Op (reset via MixStage::set_reset).
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1);
+        use_diis ? diis_depth : 1,
+        ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
 
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix,
@@ -6507,12 +6545,9 @@ bool GpwDft::drive_gamma_rks_diis_(
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                skip = !no_stop && has_prev && std::abs(dE) < tol
-                       && err_norm < diis_err_tol;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(
+                           prev_energy, e_total, err_norm, tol, diis_err_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, diis, use_diis]() {
@@ -6570,7 +6605,8 @@ bool GpwDft::drive_gamma_uks_diis_(
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
         use_diis ? diis_depth : 1);
 
-    // Keep S/X on members for residual (same as RKS).
+    // Keep both residuals through the coupled mix stage.
+    RealMatrix err_a, err_b;
     loop_S_ = S;
     loop_X_ = X;
 
@@ -6579,16 +6615,14 @@ bool GpwDft::drive_gamma_uks_diis_(
          use_diis, mix, n_alpha, n_beta, nb, tol, diis_err_tol, do_dftu,
          level_shift](bool& skip, double& e_total, double& err_norm,
                       double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, tol,
+            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol,
                                    diis_err_tol]() {
                 auto [Ha, Hb, e] = build_uks_H(Pa, Pb);
-                *Ha_raw = Ha;
-                *Hb_raw = Hb;
+                *Ha_raw = std::move(Ha);
+                *Hb_raw = std::move(Hb);
                 e_total = e;
-                const RealMatrix err_a =
-                    linalg::diis_error(Ha, Pa, loop_S_, loop_X_);
-                const RealMatrix err_b =
-                    linalg::diis_error(Hb, Pb, loop_S_, loop_X_);
+                diis->error_into(*Ha_raw, Pa, loop_S_, &loop_X_, err_a);
+                diis->error_into(*Hb_raw, Pb, loop_S_, &loop_X_, err_b);
                 err_norm = 0.0;
                 for (const double v : err_a)
                     err_norm = std::max(err_norm, std::abs(v));
@@ -6602,27 +6636,12 @@ bool GpwDft::drive_gamma_uks_diis_(
                                      : std::abs(e_total - prev_energy),
                                  err_norm);
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = diis_err_tol;
-                skip = !no_stop && has_prev && std::abs(dE) < tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(
+                           prev_energy, e_total, err_norm, tol, diis_err_tol);
                 prev_energy = e_total;
-                // Stash dual H for mix Op (reuse loop_H_ / loop_err_ not enough).
-                loop_H_ = std::move(Ha);
-                loop_H_ext_ = std::move(Hb); // temp: β raw H before mix
             };
-            // Hold mixed H and dual err in shared slots via members:
-            // loop_H_ = Ha, loop_H_ext_ temporarily Hb then mixed Ha;
-            // use loop_err_ for err_a and loop_C_ unused until dens.
-            // Dedicated dual mix state:
             MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw]() {
-                RealMatrix err_a =
-                    linalg::diis_error(*Ha_raw, Pa, loop_S_, loop_X_);
-                RealMatrix err_b =
-                    linalg::diis_error(*Hb_raw, Pb, loop_S_, loop_X_);
                 if (use_diis) {
                     // Both spin equations form one coupled fixed point.
                     std::tie(loop_H_, loop_H_ext_) =

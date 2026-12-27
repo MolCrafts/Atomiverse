@@ -3,7 +3,7 @@
 import json
 
 from lammps import lammps
-from pin_radial import INPUT, WCA, run
+from pin_radial import INPUT, WCA, observables, run
 
 interaction = (INPUT / "in.fene-expand").read_text()
 cut = float(WCA)
@@ -46,4 +46,11 @@ for name, origin, end, delta in cases:
         else:
             assert name != "fatal"
         print(json.dumps(record, allow_nan=False))
+sim.commands_string((INPUT / "in.fene-expand-types").read_text())
+print(
+    json.dumps(
+        dict(lammps=sim.version(), case="two-types", values=observables(sim)),
+        allow_nan=False,
+    )
+)
 sim.close()

@@ -61,6 +61,35 @@ full third order and exponent-4 short-range damping for every pair with
 hydrogen, including H–H. The long-range Coulomb interaction stays intact.
 The on-site directed coefficient is half the Hubbard derivative.
 
+## Periodic 3ob-3-1 at Γ
+
+Choose `boundary=av.DftbBoundary.lattice` explicitly. The default
+`cluster` ignores the cell regardless of its size. For the water Frame above,
+this example uses a 4.8 Å cubic cell and reports eV, elementary charges and
+eV/Å.
+
+```python
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(4.8)
+periodic = av.DFTB3(av.DftbSkSet.threeob, boundary=av.DftbBoundary.lattice)
+periodic.hubbard_du_ha = av.k3obHubbardDerivsHa
+periodic.scc_tol = 1e-10
+periodic.max_scc = 200
+forces = periodic.forces(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], forces)
+```
+
+Use a positive-volume cell periodic in all three directions. Skew cells are
+allowed. Keep the cell fixed within a driver run. Start a new run after changing
+the cell so the evaluator can rebuild the bond and reciprocal image lists.
+Keep the cell neutral and closed shell with H, C, N and O only.
+The Hamiltonian, overlap and repulsion include periodic images. Ewald
+summation handles the Coulomb tail and DampXH acts on short-range screening.
+Changing the supercell changes Γ sampling. Compare against the same supercell
+in DFTB+. This option supplies no stress, spin polarization, dispersion or
+additional k points. The historical MioSketch calculation retains its
+undamped finite image sum.
+
 ## Historical mixed-set examples
 
 Self-consistent-charge **DFTB3** (Gaus, Cui, Elstner, *J. Chem. Theory
@@ -103,7 +132,7 @@ named reasons:
    parameter set"). The engine `ATV_WARN`s. This is a user-declared pairing,
    not a DFTB+-reproducible Hamiltonian.
 2. **MioSketch omits \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
-   `DampXHExponent`).** Select `threeob` for the damped molecular Hamiltonian.
+   `DampXHExponent`).** Select `threeob` for the damped cluster or lattice Hamiltonian.
 
 The real gates are the homonuclear reduction to the DFTB+ 24.1 / mio-1-1 H–H
 pin of [`dftb2-dftbplus-energy-pin`](semiempirical-dftb2.md#dftb2-dftbplus-energy-pin)

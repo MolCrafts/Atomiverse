@@ -1,6 +1,7 @@
 """Alternate periodic SCC-DFTB2 calculations on diamond carbon or polar water."""
 
 import argparse
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -11,15 +12,15 @@ import tempfile
 import time
 
 import atomiverse as av
-import molpy
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "regressions/semiempirical/dftb2"))
+from dftb2_carbon import diamond_cell
 from dftb2_k import DECK, method, water_cell
 
 sys.path.insert(0, str(ROOT / "tools/tb_oracle"))
-from pin_dftb2_k import BOHR, HA, tagged
+from pin_dftb2_k import BOHR, GEN_SCALE, HA, scale_gen, tagged
 
 
 def main():
@@ -40,7 +41,8 @@ def main():
     repeat = args.repeat if args.repeat is not None else (3 if args.water else 4)
     if repeat < 1:
         p.error("--repeat must be positive")
-    hsd = DECK.read_text().replace("PLACEHOLDER_SK_DIR", str(args.sk_dir.resolve()))
+    deck = DECK if args.water else DECK.with_name("diamond.hsd")
+    hsd = deck.read_text().replace("PLACEHOLDER_SK_DIR", str(args.sk_dir.resolve()))
     # List one representative per inversion pair in Monkhorst-Pack order.
     if args.water:
         frame = water_cell(repeat)
@@ -54,33 +56,19 @@ def main():
             mesh = (1, 1, 1)
             points = "0 0 0 1"
             weights = [1]
+        hsd = re.sub(
+            r"KPointsAndWeights = \{[^}]*\}",
+            f"KPointsAndWeights = {{\n    {points}\n  }}",
+            hsd,
+        )
     else:
-        # Shift the second fcc sublattice so that forces are nonzero.
-        fcc = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
-        basis = np.vstack((fcc, fcc + 0.25)) * 3.567
-        basis[4:, 0] += 0.01
-        origins = np.indices((repeat,) * 3).reshape(3, -1).T * 3.567
-        xyz = (origins[:, None, :] + basis).reshape(-1, 3)
-        atoms = dict(zip("xyz", xyz.T.copy()))
-        atoms["atomic_number"] = np.full(len(xyz), 6, dtype=np.uint32)
-        frame = molpy.Frame({"atoms": atoms})
+        frame = diamond_cell(repeat)
         length = 3.567 * repeat
-        frame.box = molpy.Box.cube(length)
-        frame.meta["units_style"] = "electronic"
         species = "C"
         mesh = (2, 2, 2)
-        points = "\n    ".join(
-            f"-0.25 {y} {z} 1" for y in (-0.25, 0.25) for z in (-0.25, 0.25)
-        )
         weights = [0.25] * 4
-        hsd = hsd.replace("O = p; H = s", "C = p")
     block = frame["atoms"]
     n = len(block["x"])
-    hsd = re.sub(
-        r"KPointsAndWeights = \{[^}]*\}",
-        f"KPointsAndWeights = {{\n    {points}\n  }}",
-        hsd,
-    )
     common = dict(
         atoms=n,
         orbitals=n * (2 if args.water else 4),
@@ -102,14 +90,18 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "dftb_in.hsd").write_text(hsd)
-        with (work / "geo.gen").open("w") as gen:
-            print(n, f"S\n{species}", file=gen)
-            for i, (z, x, y, zc) in enumerate(
-                zip(*(block[key] for key in ("atomic_number", "x", "y", "z"))), 1
-            ):
-                print(i, 2 if z == 1 else 1, x, y, zc, file=gen)
-            print("0 0 0", file=gen)
-            np.savetxt(gen, np.eye(3) * length)
+        gen = StringIO()
+        print(n, f"S\n{species}", file=gen)
+        for i, (z, x, y, zc) in enumerate(
+            zip(*(block[key] for key in ("atomic_number", "x", "y", "z"))), 1
+        ):
+            print(i, 2 if z == 1 else 1, x, y, zc, file=gen)
+        print("0 0 0", file=gen)
+        np.savetxt(gen, np.eye(3) * length)
+        geometry = gen.getvalue()
+        if not args.water:
+            geometry = scale_gen(geometry, GEN_SCALE)
+        (work / "geo.gen").write_text(geometry)
         for trial in range(-1, 5):
             d = method()
             d.k_mesh = mesh

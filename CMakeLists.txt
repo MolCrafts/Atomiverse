@@ -381,6 +381,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
+        src/cpu/semiempirical/dftb3_lattice.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
         src/cpu/semiempirical/mio_sk_block.cpp
@@ -425,6 +426,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
+        src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
     )
 endif()
@@ -446,6 +448,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
@@ -455,6 +458,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
+        src/cpu/dynamics/fix_wall_morse.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/fix_rattle.cpp
@@ -462,6 +466,8 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_settle.cpp
         src/cpu/dynamics/virtual_sites.cpp
         src/cpu/dynamics/const_pot_bo.cpp
+        src/cpu/dynamics/const_pot_bo_2d.cpp
+        src/cpu/electrodes/gaussian_ewald_2d.cpp
         src/cpu/dynamics/const_pot_cg.cpp
         src/cpu/dynamics/qeq.cpp
         src/cpu/dynamics/const_pot_maze.cpp
@@ -527,6 +533,9 @@ if(ATV_BUILD_FEM)
 endif()
 
 if(ATV_BUILD_MINIMIZER)
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/minimize/minima_hopping.cpp)
+    endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
@@ -630,6 +639,7 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
             src/potentials/class2/lj_class2_table.cpp)
     endif()
+    list(APPEND ATOMIVERSE_SRCS src/potentials/mie_cut.cpp)
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})
 endif()
 
@@ -659,6 +669,7 @@ if(ATV_BUILD_GPU)
     list(APPEND ATOMIVERSE_SRCS
         src/cuda/scf/hamiltonian.cu
         src/cuda/linalg/eigen_solver.cu
+        src/cuda/linalg/eigen_solver_jacobi.cu
         src/cuda/scf/eigen_solver.cu
         src/cuda/scf/density_builder.cu
         src/cuda/scf/convergence_check.cu
@@ -668,6 +679,7 @@ if(ATV_BUILD_GPU)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
         if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/kmc.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/observe/widom.cu)
         endif()
     endif()
@@ -696,6 +708,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_freeze.cu
             src/cuda/dynamics/fix_settle.cu
+            src/cuda/dynamics/fix_spring_self.cu
             src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
             src/cuda/dynamics/fix_dfield.cu
@@ -718,8 +731,9 @@ if(ATV_BUILD_GPU)
             src/cuda/record/pressure_series.cu
             src/cuda/dynamics/barostat.cu
         )
-        # The CUDA `*.mrec` recorder appends through cpu::MrecWriter, so
-        # it follows the same IO gate.
+    endif()
+    # Both MD and Minimize can record through cpu::MrecWriter.
+    if(ATV_BUILD_MD OR ATV_BUILD_MINIMIZER)
         if(ATV_BUILD_IO)
             list(APPEND ATOMIVERSE_SRCS src/cuda/record/mrec_recorder.cu)
         endif()
@@ -754,6 +768,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
         if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/nddo_graph.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/dftb0.cu)
         endif()
@@ -845,6 +860,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
+        src/cpu/scf/internal/cvs_eom_ip.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp
         src/cpu/scf/internal/cc_diis.cpp
         src/cpu/scf/internal/ci_engine.cpp
@@ -1073,6 +1089,7 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
         src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
         src/cpu/gpw/periodic_wannier.cpp
         src/cpu/gpw/berry_polarization.cpp
@@ -1100,6 +1117,7 @@ if(ATV_BUILD_GPW)
             src/cuda/gpw/internal/multigrid_transfer.cu
             src/cuda/gpw/internal/ks_chain.cu
             src/cuda/gpw/internal/gpw_forces.cu
+            src/cuda/gpw/internal/periodic_d2.cu
             src/cuda/gpw/internal/ao_diis_eigen.cu
             src/cuda/gpw/internal/product_weight_pack.cu
             src/cuda/gpw/internal/kpoint_collocate.cu
@@ -1166,6 +1184,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
+        src/cpu/planewave/internal/metallic_response.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
         src/cpu/planewave/internal/poisson.cpp
         src/cpu/planewave/internal/xc_builder.cpp

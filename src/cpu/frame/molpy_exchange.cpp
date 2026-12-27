@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -92,31 +93,14 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
     // So do the line-notation facts molpy states on a parsed or embedded
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
-    auto atoms = validate_columns(src, "atoms",
-                                  {"x",
-                                   "y",
-                                   "z",
-                                   "vx",
-                                   "vy",
-                                   "vz",
-                                   "fx",
-                                   "fy",
-                                   "fz",
-                                   "mass",
-                                   "charge",
-                                   "atomic_number",
-                                   "pw_species",
-                                   "type_id",
-                                   "type",
-                                   "element",
-                                   "formal_charge",
-                                   "h_count",
-                                   "is_aromatic",
-                                   "tag",
-                                   "ix",
-                                   "iy",
-                                   "iz"},
-                                  fixed, qm_mask, intermediate);
+    auto atoms = validate_columns(
+        src, "atoms", {"x",       "y",           "z",          "vx",
+                       "vy",      "vz",          "fx",         "fy",
+                       "fz",      "mass",        "charge",     "atomic_number",
+                       "type_id", "type",        "element",    "formal_charge",
+                       "h_count", "is_aromatic", "tag",        "ix",
+                       "iy",      "iz",          "group_mask", "pw_species"},
+        fixed, qm_mask, intermediate);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -402,6 +386,15 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                       std::numeric_limits<int>::max(),
                       frame.span(kAtomPwSpecies), n);
     }
+    if (has_column(columns, "group_mask")) {
+        frame.block("atoms").insert(kAtomGroupMask.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, columns, "group_mask",
+                      std::numeric_limits<int>::max(),
+                      frame.span(kAtomGroupMask), n);
+    }
+
     if (views.qm_intermediate && has_column(columns, "qm_intermediate")) {
         frame.block("atoms").insert(kAtomQmIntermediate.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,

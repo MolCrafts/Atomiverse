@@ -76,8 +76,9 @@ Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
 PAW and spin-orbit potentials are refused.
 Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
-with fixed occupations for signed frequencies in cm⁻¹ and Cartesian force
-constants in eV/Å².
+for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
+Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
+(order 1) and converge ``extra_bands`` at the chosen ``degauss`` in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;

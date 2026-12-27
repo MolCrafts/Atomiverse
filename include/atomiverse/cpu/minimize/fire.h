@@ -34,10 +34,14 @@ namespace minimizer {
 ///
 /// Algorithm knobs are public members with ASE-aligned FIRE-1.0 defaults.
 /// Mutate them before `opt.build()`. No `*Config` bag and no factory.
+///
+/// The pseudo-timestep is not a time in the run's units: the update is
+/// unit-mass with no unit factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is a
+/// length per force in the run's units.
 class FIRE : public cpu::Optimizer {
   public:
-    double dt0 = 0.1;    ///< Initial pseudo-timestep [fs].
-    double dt_max = 1.0; ///< Maximum pseudo-timestep [fs].
+    double dt0 = 0.1;    ///< Initial pseudo-timestep (dt²: length/force).
+    double dt_max = 1.0; ///< Maximum pseudo-timestep (dt²: length/force).
     int n_min = 5;       ///< Steps with P>0 before growing Δt (Bitzek N_min).
     double f_inc = 1.1;  ///< Δt growth factor when accelerating.
     double f_dec = 0.5;  ///< Δt shrink factor when P ≤ 0.
@@ -69,12 +73,12 @@ class FIRE : public cpu::Optimizer {
   private:
     std::optional<int> mobile_;
     // Runtime FIRE state (reset in build / on migration).
-    double dt_ = 0.1;    ///< Current pseudo-timestep [fs].
+    double dt_ = 0.1;    ///< Current pseudo-timestep (dt²: length/force).
     double alpha_ = 0.1; ///< Current mixing α (dimensionless).
     int n_pos_ = 0;      ///< Consecutive steps with P > 0.
     BigInt step_ = 0;    ///< Completed search_direction count.
 
-    std::vector<double> v_;      ///< Private pseudo-velocity [Å/fs], 3N.
+    std::vector<double> v_;      ///< Private pseudo-velocity (dt·F), 3N.
     std::vector<double> x_prev_; ///< Geometry at previous step [Å], 3N.
     bool has_prev_ = false;
     bool x_prev_valid_ = false;

@@ -100,6 +100,7 @@ class Evaluate:
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
         self._gasteiger = None
+        self._qeq = None
         self._has_terms = False
         self._multipole_source = None
         self._has_sw = False
@@ -132,6 +133,9 @@ class Evaluate:
         (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
         The origin is the nuclear charge centre. All values use run units.
 
+        Mount QEq alone to replace only atoms.charge using the driver units.
+        Read the constrained objective from the method's qeq_energy.
+
         Register QmmmOniom at most once. Combining it with PairLJCut or
         PairLJCutCoulLong raises ValueError in either order. A separate
         PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
@@ -143,6 +147,8 @@ class Evaluate:
             raise ValueError("Evaluator and driver must use the same device")
         if self._gasteiger is not None:
             raise ValueError("Gasteiger requires a separate Evaluate pass")
+        if self._qeq is not None:
+            raise ValueError("QEq requires a separate Evaluate pass")
         if multipoles:
             if self._multipole_source is not None:
                 raise ValueError("Only one multipole source is allowed")
@@ -150,6 +156,14 @@ class Evaluate:
                 raise ValueError("Multipoles require a CPU RHF evaluator")
             self._cpp.set_rhf_multipoles(method)
             self._multipole_source = method
+        elif has_domain("md") and isinstance(
+            method, backend_type(self.device, "QEq", "_CudaQEq")
+        ):
+            if self._has_terms:
+                raise ValueError("QEq requires a separate Evaluate pass")
+            self._qeq = method
+            self._built = False
+            return self
         elif has_domain("am1"):
             from atomiverse.semiempirical.gasteiger import GasteigerCharges
 
@@ -226,7 +240,8 @@ class Evaluate:
     def build(self) -> None:
         if self._has_sw and self.units_style != "metal":
             raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
-        self._cpp.build()
+        if self._qeq is None:
+            self._cpp.build()
         self._built = True
 
     def run(self, frame: object) -> None:
@@ -254,7 +269,9 @@ class Evaluate:
             raise RuntimeError(
                 f"{self._charge_source} requires a charge column in frame['atoms']"
             )
-        if self._gasteiger is not None:
+        if self._qeq is not None:
+            self._qeq.run(frame, units=self.units_style)
+        elif self._gasteiger is not None:
             self._gasteiger._evaluate(self._cpp, frame)
         else:
             self._cpp.run(frame)

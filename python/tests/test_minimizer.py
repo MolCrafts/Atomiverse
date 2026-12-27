@@ -230,7 +230,10 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     assert "force_converged" in result.stop_reason
 
 
-def test_lbfgs_keeps_stationary_dimer_at_roundoff() -> None:
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
+def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
     """Exact minimum from regressions/minimizer/lbfgs-stationary-roundoff."""
     frame = _dimer_frame(1.0, 20.0)
     frame.meta["units_style"] = "metal"
@@ -239,7 +242,7 @@ def test_lbfgs_keeps_stationary_dimer_at_roundoff() -> None:
     for key, index in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
         bonds.insert(key, np.array([index], dtype=np.uint32))
     frame["bonds"] = bonds
-    opt = Minimize(device="cpu", units="metal")
+    opt = Minimize(device=device, units="metal")
     opt.set_optimizer(LBFGS(memory=5, alpha0=1.0, max_ls=40))
     opt.add_criterion(ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
     opt.set_neighbor(NeighborList(1.5, 0.3))
@@ -274,13 +277,26 @@ if hasattr(_cpp, "_CudaMinimize"):
         opt = Minimize(device="cuda")
         with pytest.raises(TypeError, match="fixed_fletcher_reeves=True"):
             opt.set_optimizer(av.CG())
-        with pytest.raises(TypeError, match="SteepestDescent"):
-            opt.set_optimizer(LBFGS())
         with pytest.raises(ValueError, match="same device"):
-            opt.set_evaluator(LJCut(1, 1, 3))
+            opt.set_evaluator(CoulCut(3))
         opt.set_optimizer(SteepestDescent())
         with pytest.raises(ValueError, match="set_optimizer already configured"):
             opt.set_optimizer(av.CG(fixed_fletcher_reeves=True))
+
+    @pytest.mark.parametrize("optimizer_first", [True, False])
+    @pytest.mark.parametrize("optimizer", [av.CG(fixed_fletcher_reeves=True), av.FIRE()])
+    def test_cuda_lj_requires_lbfgs(optimizer_first, optimizer) -> None:
+        opt = Minimize(device="cuda")
+        pair = LJCut(1, 1, 3)
+        if optimizer_first:
+            opt.set_optimizer(optimizer)
+            with pytest.raises(ValueError, match="requires LBFGS"):
+                opt.set_evaluator(pair)
+        else:
+            opt.set_evaluator(pair)
+            with pytest.raises(ValueError, match="requires LBFGS"):
+                opt.set_optimizer(optimizer)
+            opt.set_optimizer(LBFGS())
 
     def test_cuda_cell_registration() -> None:
         opt = Minimize(device="cuda")
@@ -344,7 +360,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
     @pytest.mark.parametrize("optimizer_first", [True, False])
     @pytest.mark.parametrize(
         "optimizer",
-        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax()],
+        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax(), LBFGS()],
     )
     def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
         from atomiverse.minimizer import SteepestDescent

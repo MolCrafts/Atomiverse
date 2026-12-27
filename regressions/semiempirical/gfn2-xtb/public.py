@@ -15,13 +15,15 @@ ENERGY_TOL_EV = {
     "h2o_gfn2_offeq_grad": 1e-2,
     "h2o_gfn2_rotated_grad": 5e-4,
     "formamide_gfn2_grad": 5e-4,
+    "gly24_gfn2_grad": 5e-4,
+    "gly53_gfn2_grad": 5e-4,
 }
 
 
 def molecule(symbols, xyz):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box.cube(20.0)
+    frame.box = molpy.Box.cube(max(20.0, 2 * np.ptp(xyz, axis=0).max() + 10.0))
     atoms = molpy.Block()
     numbers, masses = zip(*(SPECIES[s] for s in symbols))
     atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
@@ -36,11 +38,20 @@ def check(pin):
     name = pin["case"]
     frame = molecule(pin["atoms"], np.asarray(pin["xyz_bohr"]) / ANGSTROM_BOHR)
     method = atv.GFN2()
+    if "etemp_K" in pin:
+        method.scc_tol = pin["wf_tol_e"]
+        method.max_scc = pin["max_iterations"]
+        atv.single_point(frame, method)
+        assert 0 <= method.last_scc_residual < method.scc_tol
+        energy_only = frame.meta["energy"]
+        assert abs(energy_only - pin["energy_Eh"] * HARTREE_EV) <= ENERGY_TOL_EV[name]
     method.with_forces = True
     atv.single_point(frame, method)
     if not 0 <= method.last_scc_residual < method.scc_tol:
         raise ValueError(f"{name}: SCC did not converge")
 
+    if "etemp_K" in pin:
+        assert abs(energy_only - frame.meta["energy"]) <= pin["scf_tol_Eh"] * HARTREE_EV
     forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     reference = -np.array(pin["gradient_Eh_bohr"]) * HARTREE_EV * ANGSTROM_BOHR
     if reference.shape != (len(pin["atoms"]), 3) or forces.shape != reference.shape:
@@ -48,7 +59,7 @@ def check(pin):
     delta = np.abs(forces - reference)
     de = abs(frame.meta["energy"] - pin["energy_Eh"] * HARTREE_EV)
     if not de <= ENERGY_TOL_EV[name] or not np.all(delta <= 1e-3):
-        raise AssertionError(f"{name}: dE={de} eV, |dF|={delta} eV/Å")
+        raise AssertionError(f"{name}: dE={de} eV, max |dF|={delta.max()} eV/Å")
     q = np.asarray(pin["charges_e"])
     if q.shape != (len(pin["atoms"]),):
         raise ValueError(f"{name}: incomplete Mulliken charges")
@@ -67,6 +78,7 @@ def check(pin):
                 "case": name,
                 "xtb": pin["xtb"],
                 "iterations": method.last_scc_iterations,
+                "residual": method.last_scc_residual,
                 "abs_dE_eV": de,
                 "max_dq_e": errors,
                 "max_dF_eV_A": delta.max(),
