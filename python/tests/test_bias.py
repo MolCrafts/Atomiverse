@@ -176,6 +176,7 @@ def test_collinear_angle_after_bond_subtraction(image):
 
 def _rmsd_frame(tags, xyz):
     frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     atoms.insert("tag", np.array(tags, dtype=np.int32))
     atoms.insert("mass", np.ones(len(tags)))

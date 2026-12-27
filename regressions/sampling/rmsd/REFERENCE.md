@@ -46,6 +46,21 @@ to OpenMM at 1e-8 relative error (FP64 backend parity target 1e-9).
 For a zero reference use 1e-12 absolute in the indicated units. No
 denominator floor applies to nonzero values.
 
+## Python replay
+
+With PATH, EVALUATE and MD enabled, run from the repository root
+
+```sh
+python regressions/sampling/rmsd/rmsd_python.py
+```
+
+The replay constructs the selection from the reference Frame alone and
+checks both row orders through `Evaluate.run(frame)` and `MD.run(frame, 0)`.
+It matches forces by returned tag, checks the window and Frame energies
+separately and applies the bounds above to every component, including
+the six virial entries. The last two records use the saved moving
+geometries. The continuation test below also integrates the trajectory.
+
 ## Fit and derivative
 
 OpenMM's `platforms/reference/src/ReferenceKernels.cpp`,

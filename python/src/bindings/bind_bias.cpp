@@ -42,7 +42,8 @@ void bind_bias(nb::module_& m) {
     nb::class_<RmsdCV>(
         m, "RmsdCV",
         "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
-        "positions (angstroms if unannotated). On one rank, fit the same "
+        "positions converted from units_style to angstroms. On one rank, fit "
+        "the same "
         "tags with equal weights by translation and proper rotation.")
         .def(
             "__init__",
