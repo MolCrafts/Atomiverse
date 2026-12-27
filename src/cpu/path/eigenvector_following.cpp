@@ -105,7 +105,9 @@ Vector track_mode(const Vector& values, Vector overlap) {
 Vector modal_step(const Vector& values, const Vector& gradient,
                   const Vector& mode, double floor, double radius) {
     const double climb = 2 * xt::linalg::dot(gradient, mode)();
-    Vector numerator = climb * mode - gradient;
+    Vector numerator = gradient;
+    for (size_t i = 0; i < gradient.size(); ++i)
+        numerator[i] = climb * mode[i] - gradient[i];
     Vector p = gradient;
     auto solve = [&](double shift) {
         for (size_t i = 0; i < p.size(); ++i)
@@ -178,6 +180,15 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
                             coordinates.data() + (d + 1) * tags.size(),
                             f.span(positions[d]).data()))
                 throw std::domain_error("Evaluator moved atoms");
+        for (auto key : {kAtom_type, kAtom_atomic_number}) {
+            const bool present = frame.has("atoms", key.key);
+            if (present != f.has("atoms", key.key)
+                || (present
+                    && !std::equal(frame.span(key).data(),
+                                   frame.span(key).data() + tags.size(),
+                                   f.span(key).data())))
+                throw std::domain_error("Evaluator changed atom identities");
+        }
         if (!std::isfinite(f.meta.get(kEnergy)))
             throw std::domain_error("Supply finite energy");
         const std::array cols{f.span(kAtom_fx), f.span(kAtom_fy),
@@ -194,7 +205,7 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
         for (int i = 0; i < frame.nlocal(); ++i)
             if (!std::isfinite(frame.span(key)[i]))
                 throw std::domain_error("Nonfinite position");
-    Vector g = xt::zeros<double>({n}), work = g, previous = g, plus = g;
+    Vector g = xt::zeros<double>({n}), work = g, previous = g, scratch = g;
     evaluate(trial, g);
     frame = trial;
     double radius = radius_;
@@ -216,10 +227,10 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
                     trial.span(key)[row] = probe;
                     evaluate(trial, work);
                     if (sign == 1)
-                        plus = work;
+                        scratch = work;
                 }
                 for (size_t i = 0; i < n; ++i) {
-                    const double derivative = (plus[i] - work[i]) / (2 * h);
+                    const double derivative = (scratch[i] - work[i]) / (2 * h);
                     H(i, j) = scale == 1 ? derivative
                                          : (4 * derivative - H(i, j)) / 3;
                 }
@@ -271,9 +282,12 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
             if (!moved)
                 break;
             evaluate(trial, work);
-            Vector linear = values * p;
-            Vector change = xt::linalg::dot(U, linear);
-            double error = checked_norm(Vector(work - g - change))
+            for (size_t i = 0; i < n; ++i)
+                scratch[i] = values[i] * p[i];
+            Vector change = xt::linalg::dot(U, scratch);
+            for (size_t i = 0; i < n; ++i)
+                scratch[i] = work[i] - g[i] - change[i];
+            double error = checked_norm(scratch)
                            / std::max(gradient_norm_, checked_norm(change));
             if (error > .5) {
                 ++rejections_;

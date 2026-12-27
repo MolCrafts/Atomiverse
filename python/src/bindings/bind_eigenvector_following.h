@@ -25,6 +25,9 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
             *src, cpu::internal::EmptyHost::reject, {}, std::nullopt, extra,
             cpu::internal::FixedAtoms::import_mask);
         if (molrs::frame_has_block(*src, "fixed_axes")) {
+            if (!has_molpy_column(*src, "atoms", "tag"))
+                throw std::invalid_argument(
+                    "Supply atoms.tag when using fixed_axes");
             const auto count = molrs::frame_block_n_rows(*src, "fixed_axes");
             frame.blocks.emplace("fixed_axes", cpu::Block(count));
             for (auto key : cpu::path::internal::fixed_axes) {
@@ -63,6 +66,16 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                                    f.span(kAtom_tag).data()))
                     throw std::invalid_argument(
                         "Evaluator changed atom tags or order");
+            }
+            for (auto key : {"type_id", "atomic_number"}) {
+                const bool present = has_molpy_column(*base, "atoms", key);
+                if (present != has_molpy_column(*ref, "atoms", key)
+                    || (present
+                        && !std::ranges::equal(
+                            molrs::frame_column_u64(*base, "atoms", key),
+                            molrs::frame_column_u64(*ref, "atoms", key))))
+                    throw std::invalid_argument(
+                        "Evaluator changed atom identities");
             }
             for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
                 auto values = molrs::frame_column_f64(*ref, key.block, key.key);

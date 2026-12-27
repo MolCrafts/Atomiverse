@@ -65,9 +65,10 @@ def test_run_rejects_invalid_axis_masks(tags, y):
         method.run(frame, 0)
 
 
-@pytest.mark.parametrize("fault", ["energy", "fz", "tag", "x"])
+@pytest.mark.parametrize("fault", ["energy", "fz", "tag", "x", "atomic_number"])
 def test_run_isolates_callback_and_requires_fresh_outputs(fault):
     frame = geometry()
+    frame["atoms"].insert("atomic_number", np.array([1, 2], dtype=np.uint32))
     frame.meta["energy"] = 1.0
     for key in ("fx", "fy", "fz"):
         frame["atoms"][key] = np.ones(2)
@@ -78,7 +79,7 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
         for key in ("fx", "fy", "fz"):
             if key != fault:
                 image["atoms"][key] = np.zeros(2)
-        if fault in ("tag", "x"):
+        if fault in ("tag", "x", "atomic_number"):
             image["atoms"][fault] = image["atoms"][fault][::-1].copy()
 
     method = EigenvectorFollowing()
