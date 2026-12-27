@@ -111,7 +111,9 @@ __global__ void settle_snapshot(Positions pos, const int3* __restrict__ rows,
     r[8] = r[2] + h2z;
 }
 
-__global__ void settle_positions(Positions pos,
+__global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx,
+                                 mixed_t* __restrict__ vy,
+                                 mixed_t* __restrict__ vz, mixed_t inv_dt,
                                  const mixed_t* __restrict__ mass,
                                  const int3* __restrict__ rows,
                                  const mixed_t* __restrict__ ref, int n_waters,
@@ -194,22 +196,28 @@ __global__ void settle_positions(Positions pos,
     // Constrained positions in the body frame (eq. A12).
     const mixed_t xa3d = -ya2d * sinthe;
     const mixed_t ya3d = ya2d * costhe;
-    const mixed_t za3d = za1d;
     const mixed_t xb3d = xb2d * costhe - yb2d * sinthe;
     const mixed_t yb3d = xb2d * sinthe + yb2d * costhe;
-    const mixed_t zb3d = zb1d;
     const mixed_t xc3d = -xb2d * costhe - yc2d * sinthe;
     const mixed_t yc3d = -xb2d * sinthe + yc2d * costhe;
-    const mixed_t zc3d = zc1d;
 
-    auto place = [&](mixed_t xd, mixed_t yd, mixed_t zd, int row) {
-        pos.store(row, {com.x + ex.x * xd + ey.x * yd + ez.x * zd,
-                        com.y + ex.y * xd + ey.y * yd + ez.y * zd,
-                        com.z + ex.z * xd + ey.z * yd + ez.z * zd});
+    // Compute the displacement in the unwrapped COM frame, then apply it
+    // to the original image. Only the in-plane impulse belongs in the
+    // half-step velocity. Normal roundoff would survive final projection.
+    auto place = [&](mixed_t xd, mixed_t yd, mixed_t zd, V3 predicted,
+                     V3 original, int row) {
+        const V3 d{ex.x * xd + ey.x * yd + ez.x * zd - predicted.x,
+                   ex.y * xd + ey.y * yd + ez.y * zd - predicted.y,
+                   ex.z * xd + ey.z * yd + ez.z * zd - predicted.z};
+        pos.store(row, {original.x + d.x, original.y + d.y, original.z + d.z});
+        const mixed_t out = dot(ez, d);
+        vx[row] += (d.x - out * ez.x) * inv_dt;
+        vy[row] += (d.y - out * ez.y) * inv_dt;
+        vz[row] += (d.z - out * ez.z) * inv_dt;
     };
-    place(xa3d, ya3d, za3d, o);
-    place(xb3d, yb3d, zb3d, a);
-    place(xc3d, yc3d, zc3d, b);
+    place(xa3d, ya3d, za1d, a1, o1, o);
+    place(xb3d, yb3d, zb1d, b1, pa, a);
+    place(xc3d, yc3d, zc1d, c1, pb, b);
 }
 
 __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
@@ -329,9 +337,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
 } // namespace
 
 FixSettle::FixSettle(double dt, double d_oh, double d_hh)
-    : dt_(dt), d_oh_(d_oh), d_hh_(d_hh), state_(std::make_unique<State>()) {
-    if (!(dt > 0.0))
-        throw std::invalid_argument("cuda::md::FixSettle: dt must be > 0");
+    : d_oh_(d_oh), d_hh_(d_hh), state_(std::make_unique<State>()) {
+    set_timestep(dt);
     if (!(d_oh > 0.0) || !(d_hh > 0.0))
         throw std::invalid_argument(
             "cuda::md::FixSettle: distances must be > 0");
@@ -455,8 +462,9 @@ void FixSettle::launch(const LaunchContext& ctx) {
             f.force_fault);
     else if (ctx.at(ATV::md::Phase::post_integrate))
         settle_positions<<<grid, block, 0, stream>>>(
-            pos, a.mass, state_->rows, state_->ref, nw, mixed_t(d_oh_),
-            mixed_t(d_hh_), ctx.runtime.host_box, f.force_fault);
+            pos, a.vx, a.vy, a.vz, mixed_t(1.0 / dt_), a.mass, state_->rows,
+            state_->ref, nw, mixed_t(d_oh_), mixed_t(d_hh_),
+            ctx.runtime.host_box, f.force_fault);
     else if (ctx.at(ATV::md::Phase::final_integrate))
         settle_velocities<<<grid, block, 0, stream>>>(
             pos, a.vx, a.vy, a.vz, a.mass, state_->rows, nw,
