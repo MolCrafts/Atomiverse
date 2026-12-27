@@ -15,14 +15,14 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | [evidence](../../regressions/mc/metropolis) |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
-| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
+| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
 | CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction |
+| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
 | Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
-| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles |
+| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
 | Gibbs / Wang–Landau | ○ | ○ | |
 
 ## 2. Enhanced sampling
