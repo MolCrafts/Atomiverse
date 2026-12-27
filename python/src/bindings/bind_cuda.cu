@@ -10,8 +10,10 @@
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
-#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cuda/potentials/ewald_2d.cuh"
+#endif
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
 #include "atomiverse/cuda/potentials/gb_obc1.cuh"
 #include "atomiverse/cuda/potentials/gb_obc2.cuh"
 #include "obc_bindings.h"
@@ -742,13 +744,15 @@ void bind_cuda(nb::module_& m) {
 #ifdef ATV_HAS_NEIGHBOR
     bind_cuda_neighbor(eval);
 #endif
-#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#ifdef ATV_HAS_POTENTIALS
     nb::class_<cuda::Ewald2D>(
         m, "_CudaEwald2D", "Complete open-z Coulomb term for a neutral slab.")
         .def(nb::init<double, double, double>(), nb::arg("alpha"),
              nb::arg("cutoff"), nb::arg("accuracy") = 1e-16)
         .def_prop_ro("device", [](const cuda::Ewald2D&) { return "cuda"; });
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::Ewald2D, true>(eval);
+#endif
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
     auto first =
         nb::class_<cuda::GbObc1>(m, "_CudaGbObc1",
                                  "Zero-salt OBC-I with ACE for CUDA Evaluate. "
@@ -1070,7 +1074,7 @@ void bind_cuda(nb::module_& m) {
             "One continuous run.");
     bind_cuda_classical(md);
     bind_cuda_neighbor(md);
-#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#ifdef ATV_HAS_POTENTIALS
     bind_cuda_evaluator<CudaMdHandle, cuda::Ewald2D, true>(md);
 #endif
     md.def(
