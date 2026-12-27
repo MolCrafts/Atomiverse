@@ -11,6 +11,8 @@ def pin(geometry, basis, cart, spin):
     mol = _mol(geometry, basis, 0, spin, cart)
     mf = scf.UHF(mol) if spin else scf.RHF(mol)
     mf.init_guess = "minao"
+    if spin:
+        mf.init_guess_breaksym = 0  # Match the equal initial spin densities.
     mf.conv_tol = 1e-12
     mf.conv_tol_grad = 1e-10
     mf.max_cycle = 200
