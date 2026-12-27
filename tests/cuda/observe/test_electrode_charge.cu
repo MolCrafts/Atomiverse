@@ -6,6 +6,20 @@
 
 using namespace ATV;
 
+TEST(ElectrodeChargeObserver, BuildRejectsMissingOwnedAtomTypes) {
+    ATV::cuda::Frame frame;
+    frame.n_local_ = frame.n_atoms_ = 1;
+    ATV::cuda::Context ctx;
+    ATV::cuda::ElectrodeChargeObserver obs({1});
+    try {
+        obs.build({ctx, frame});
+        FAIL() << "Accepted owned atoms without types";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(atom_field_how_to("type")),
+                  std::string::npos);
+    }
+}
+
 TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange) {
     cpu::Frame host(514);
     host.box = cpu::Box::cubic(20);
