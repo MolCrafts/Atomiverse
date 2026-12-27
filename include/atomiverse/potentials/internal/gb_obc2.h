@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,30 +26,36 @@ struct ObcModel {
     double cutoff, gamma, dielectric_difference;
 
     ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc,
-             double solute, double solvent, double tension)
+             double solute, double solvent, double tension,
+             const char* name = "GbObc2")
         : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc),
           gamma(tension) {
         if (radii.empty() || radii.size() != scales.size())
             throw std::invalid_argument(
-                "GbObc2: supply a radius and screen for each type");
+                std::string(name)
+                + ": supply a radius and screen for each type");
         for (const auto* table : {&radii, &scales})
             for (double value : *table)
                 if (!std::isfinite(value) || value <= 0)
-                    throw std::invalid_argument("GbObc2: radii and screens "
-                                                "must be finite and positive");
+                    throw std::invalid_argument(
+                        std::string(name)
+                        + ": radii and screens "
+                          "must be finite and positive");
         if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent)
             || solvent <= 0 || !std::isfinite(gamma) || gamma < 0)
-            throw std::invalid_argument(
-                "GbObc2: supply positive dielectrics and "
-                "nonnegative surface tension");
+            throw std::invalid_argument(std::string(name)
+                                        + ": supply positive dielectrics and "
+                                          "nonnegative surface tension");
         if (!std::isfinite(cutoff)
             || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
             throw std::invalid_argument(
-                "GbObc2: use zero for NoCutoff or a positive cutoff");
+                std::string(name)
+                + ": use zero for NoCutoff or a positive cutoff");
         dielectric_difference = 1 / solvent - 1 / solute;
     }
 
-    std::vector<ObcType> types(const auto& units) const {
+    std::vector<ObcType> types(const auto& units,
+                               const char* name = "GbObc2") const {
         const double nm = units.length_from_angstrom(10);
         const double tension =
             gamma * 1000
@@ -58,8 +65,8 @@ struct ObcModel {
             const double a = radii[i] - 0.009 * nm,
                          surface = radii[i] + 0.14 * nm;
             if (!(a > 0))
-                throw std::invalid_argument(
-                    "GbObc2: radius must exceed 0.009 nm");
+                throw std::invalid_argument(std::string(name)
+                                            + ": radius must exceed 0.009 nm");
             types[i] = {radii[i], a, a * scales[i],
                         4 * std::numbers::pi * tension * surface * surface};
         }
@@ -68,17 +75,21 @@ struct ObcModel {
 };
 
 // OpenMM ReferenceObc::computeBornRadii / computeBornEnergyForces, b399af4.
-// All lengths are in the same units. The derivative pass needs only
-// -d(T/2)/dr: moving-limit terms cancel, including under full containment.
-template <bool derivative>
+// In OBC-II the moving limits cancel in -d(T/2)/dr. OpenMM's
+// customgbforces.py GBSAOBC1Force omits the containment term 1/a-l,
+// so the OBC-I derivative loses l² when b fully encloses a.
+template <bool derivative, bool obc1 = false>
 ATV_OBC_HD inline double obc_screen(double a, double b, double r) {
     if (a >= r + b)
         return 0;
     const double l = 1 / fmax(a, fabs(r - b)), u = 1 / (r + b);
     const double diff = l * l - u * u, log_ratio = log(u / l);
-    if constexpr (derivative)
-        return (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
-    const double containment = a < b - r ? 1 / a - l : 0;
+    if constexpr (derivative) {
+        const double slope =
+            (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
+        return obc1 && a < b - r ? slope - l * l : slope;
+    }
+    const double containment = !obc1 && a < b - r ? 1 / a - l : 0;
     return containment + (l - u) / 2
            + ((b * b - r * r) * diff + 2 * log_ratio) / (8 * r);
 }
@@ -87,12 +98,16 @@ struct ObcRadius {
     double radius, chain;
 };
 
+template <bool obc1 = false>
 ATV_OBC_HD inline ObcRadius obc_radius(double radius, double a, double sum) {
     const double psi = a * sum;
-    const double t = tanh(psi * (1 + psi * (-0.8 + 4.85 * psi)));
+    const double square = psi * psi;
+    const double t = tanh(
+        psi * (obc1 ? 0.8 + 2.909125 * square : 1 + psi * (-0.8 + 4.85 * psi)));
+    const double slope =
+        obc1 ? 0.8 + 8.727375 * square : 1 + psi * (-1.6 + 14.55 * psi);
     const double born = 1 / (1 / a - t / radius);
-    return {born, born * born * a * (1 - t * t)
-                      * (1 + psi * (-1.6 + 14.55 * psi)) / radius};
+    return {born, born * born * a * (1 - t * t) * slope / radius};
 }
 
 struct ObcPair {

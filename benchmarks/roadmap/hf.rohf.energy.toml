@@ -1,0 +1,15 @@
+chapter = "hartree-fock.md"
+label = "ROHF molecular energy"
+scope = "Cartesian STO-3G and spherical def2-SVP open-shell molecules."
+rows = [
+    "rohf.sto3g.energy",
+    "rohf.def2svp.energy",
+]
+cpu_rows = [
+    "rohf.sto3g.energy",
+    "rohf.def2svp.energy",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."

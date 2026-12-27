@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <span>
+#include <stdexcept>
 
 #include "atomiverse/cpu/scf/basis_set.h" // AuxBasis
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -87,6 +88,14 @@ class HamiltonianBuilder {
     }
 
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
+
+    /// @brief Borrow the fit until the next prepare().
+    /// @return Whitened Cartesian AO pairs by spherical auxiliary function.
+    [[nodiscard]] const RealMatrix& fitted_pairs() const {
+        if (!df_)
+            throw std::logic_error("SCF density fitting was not prepared");
+        return df_->b_tensor();
+    }
 
     /// @brief Build F from the current α/β densities.
     /// @details Method-dispatched F = Hcore + J − αK + V_xc.
