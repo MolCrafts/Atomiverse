@@ -102,11 +102,8 @@ void NDDOSolver::set_scf_controls(int max_iter, double density_tol,
                                     "and positive finite SCF tolerances");
     config_.max_iter = max_iter;
     // The stage criterion and physical result must use the same threshold.
-    config_.density_tol =
-        config_.multiplicity > 1
-            ? std::min(density_tol,
-                       ATV::semiempirical::internal::kUhfDensityLimit)
-            : density_tol;
+    config_.density_tol = ATV::semiempirical::internal::nddo_density_tolerance(
+        density_tol, config_.multiplicity > 1);
     config_.energy_tol = energy_tol;
 }
 

@@ -246,6 +246,11 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
+    const auto publish = [&] {
+        if (ctx.exec.forces_requested)
+            workspace_->compute_forces(frame, stream);
+        workspace_->publish(frame, stream, accumulate);
+    };
     if (multiplicity > 1) {
 #ifdef ATV_GPU_HIP
         // Stream order protects the pinned flags until their callback returns.
@@ -336,9 +341,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         ATV_CUDA_CHECK(cudaGraphInstantiate(&scf.exec, scf.graph, 0));
         ATV_CUDA_CHECK(cudaGraphLaunch(scf.exec, stream));
 #endif
-        if (ctx.exec.forces_requested)
-            workspace_->compute_forces(frame, stream);
-        workspace_->publish(frame, stream, accumulate);
+        publish();
         // The criterion reads the exact iteration count from device metrics.
         this->poll_criteria_(0, frame, ctx);
     } else {
@@ -352,9 +355,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         throw std::runtime_error(
             "CUDA AM1 SCF did not converge or encountered invalid data");
     if (multiplicity == 1) {
-        if (ctx.exec.forces_requested)
-            workspace_->compute_forces(frame, stream);
-        workspace_->publish(frame, stream, accumulate);
+        publish();
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
     if (ctx.exec.forces_requested)

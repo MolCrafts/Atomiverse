@@ -1071,7 +1071,7 @@ void NddoStep::launch(const cuda::LaunchContext& ctx) {
 void NddoConverged::judge_spins(cudaStream_t stream) const {
     spin_verdict<<<1, 1, 0, stream>>>(
         work_.metrics,
-        std::min(density_tol, ATV::semiempirical::internal::kUhfDensityLimit),
+        ATV::semiempirical::internal::nddo_density_tolerance(density_tol, true),
         energy_tol);
     ATV_CUDA_CHECK(cudaGetLastError());
 }

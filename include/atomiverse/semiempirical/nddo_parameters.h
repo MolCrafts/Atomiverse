@@ -3,11 +3,14 @@
 #pragma once
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_result.h"
+#include <algorithm>
 
 namespace ATV::semiempirical {
 namespace internal {
 // Forces respond linearly to projector errors even when the energy is stationary.
-inline constexpr double kUhfDensityLimit = 1e-13;
+constexpr double nddo_density_tolerance(double requested, bool unrestricted) {
+    return unrestricted ? std::min(requested, 1e-13) : requested;
+}
 
 // Nalpha + Nbeta = electrons, Nalpha - Nbeta = multiplicity - 1.
 // Keep the solvers' existing exception types for invalid Frame inputs.
