@@ -243,7 +243,8 @@ __global__ void residual(System s, double beta) {
         double d = s.out[i] - s.q[i];
         if (!isfinite(d))
             atomicCAS(&st.error, 0, -3);
-        atomic_max_nonneg(&st.metrics.residual, fabs(d));
+        else
+            atomic_max_nonneg(&st.metrics.residual, fabs(d));
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
         int slot = row * m + i;
         s.diff[slot] = d;

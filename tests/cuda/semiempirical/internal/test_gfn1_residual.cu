@@ -11,6 +11,7 @@ struct Trial {
     int iterations = 1;
     int active = 1;
     Verdict vote = Verdict::Continue;
+    Verdict unmasked = Verdict::Continue;
     int error = 0;
     bool more = false;
 };
@@ -47,8 +48,10 @@ TEST(SccResidual, DevicePolicyRejectsInvalidAndRequiresStrictConvergence) {
     ASSERT_EQ(cudaMemcpy(d, host, sizeof(host), cudaMemcpyHostToDevice),
               cudaSuccess);
     auto policy = Residual(tol).device_policy();
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count; ++i) {
         policy(&d[i].metrics, 0, &d[i].active, &d[i].vote, nullptr);
+        policy(&d[i].metrics, 0, nullptr, &d[i].unmasked, nullptr);
+    }
     finish_trials<<<1, count>>>(d);
     ASSERT_EQ(cudaMemcpy(host, d, sizeof(host), cudaMemcpyDeviceToHost),
               cudaSuccess);
@@ -56,10 +59,6 @@ TEST(SccResidual, DevicePolicyRejectsInvalidAndRequiresStrictConvergence) {
     for (int i = 0; i < count; ++i) {
         SCOPED_TRACE(i);
         const auto& t = host[i];
-        if (!t.active) {
-            EXPECT_EQ(t.vote, Verdict::Continue);
-            continue;
-        }
         ATV::cpu::semiempirical::internal::SccResidual cpu(inputs[i], tol);
         Verdict expected = Verdict::Stop;
         try {
@@ -67,6 +66,13 @@ TEST(SccResidual, DevicePolicyRejectsInvalidAndRequiresStrictConvergence) {
         } catch (const std::runtime_error&) {
             // The device reports the CPU exception as a terminal vote.
             EXPECT_FALSE(std::isfinite(inputs[i]) && inputs[i] >= 0);
+        }
+        EXPECT_EQ(t.unmasked, expected);
+        if (!t.active) {
+            EXPECT_EQ(t.vote, Verdict::Continue);
+            EXPECT_EQ(t.error, 0);
+            EXPECT_FALSE(t.more);
+            continue;
         }
         EXPECT_EQ(t.vote, expected);
         EXPECT_EQ(t.error, errors[i]);
