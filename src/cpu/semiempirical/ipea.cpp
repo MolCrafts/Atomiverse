@@ -766,6 +766,20 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
                 H(i, j) = C(i, j) * occ[j] * eps(j);
         linalg::internal::gemm('N', 'T', n, n, occupied, 1., H.data(), n,
                                C.data(), n, 0., out.W.data(), n);
+        // H is elementwise proportional to S. An exactly isolated AO is
+        // a one-dimensional block of both density matrices. Its off-block
+        // eigensolver noise would otherwise multiply nonzero dS.
+        for (int i = 0; i < n; ++i) {
+            bool coupled = false;
+            for (int j = 0; j < n && !coupled; ++j)
+                coupled = i != j && sys.S(j, i) != 0;
+            if (!coupled)
+                for (int j = 0; j < n; ++j)
+                    if (i != j) {
+                        out.P(i, j) = out.P(j, i) = 0;
+                        out.W(i, j) = out.W(j, i) = 0;
+                    }
+        }
     }
     return out.energy_eh;
 }

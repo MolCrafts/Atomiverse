@@ -11,6 +11,7 @@ class Gfn1Geometry : public ::testing::Test {
   protected:
     struct Data {
         G::Atom atoms[2] = {{1, 0.5, 1, 0}, {1, 0.5, 1, 0}};
+        bool coupled[7];
         int offsets[3] = {0, 3, 5}, centers[5] = {0, 0, 0, 1, 1};
         G::Shell shells[5] = {{0, 1, 0, 1, -1, 0.5, 0, 1},
                               {1, 3, 0, 1, 0, 0, 0, 1},
@@ -79,11 +80,14 @@ TEST_F(Gfn1Geometry, GradientUsesIpeaExtraShellAndLinearScreening) {
     host.w[4] = host.w[24] = 0;
     ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice),
               cudaSuccess);
+    g.coupled = d->coupled;
     g.ipea = {5, d->offsets, d->centers};
     g.update(2, 7, nullptr);
     g.gradient(2, 7, d->p, d->w, d->v, d->q, d->scratch, d->grad, nullptr);
     ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost),
               cudaSuccess);
+    EXPECT_FALSE(host.coupled[2]);
+    EXPECT_TRUE(host.coupled[1]);
     EXPECT_DOUBLE_EQ(host.gamma[2 * 5 + 4], .5);
     EXPECT_DOUBLE_EQ(host.gamma[2], 1.);
     EXPECT_DOUBLE_EQ(host.grad[0].x[0], .03125);

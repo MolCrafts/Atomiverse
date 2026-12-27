@@ -155,6 +155,18 @@ __global__ void cn_response(G g, int m, int n, const double* p,
         response[a] = total;
 }
 
+// An isolated AO forms its own exact block in S and H. The off-block
+// density and energy-weighted density vanish even when dS is nonzero.
+__global__ void coupled_rows(G g, int n) {
+    int i = blockIdx.x;
+    bool coupled = false;
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+        coupled |= i != j && g.overlap[i * n + j] != 0;
+    int any = __syncthreads_or(coupled);
+    if (!threadIdx.x)
+        g.coupled[i] = any;
+}
+
 __global__ void contract_gradient(G g, int nat, int n, const double* p,
                                   const double* w, const double* potential,
                                   const double* q, const double* response,
@@ -193,6 +205,8 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p,
                     h * g.scale[ij] + 0.5 * (potential[i] + potential[j]);
                 for (int x = u.ao; x < u.ao + u.size; ++x)
                     for (int y = v.ao; y < v.ao + v.size; ++y) {
+                        if (g.coupled && (!g.coupled[x] || !g.coupled[y]))
+                            continue;
                         const int xy = x * n + y;
                         radial += 2 * p[xy] * h * slope * g.overlap[xy];
                         for (int k = 0; k < 3; ++k)
@@ -218,17 +232,19 @@ void Gfn1Geometry::update(int nat, int nao, cudaStream_t stream) const {
     const int m = ipea.count ? ipea.count : 2 * nat;
     const int blocks = grid_size(m * m);
     if (ds)
-        matrices<true><<<blocks, kDefaultBlock, 0, stream>>>(
-            *this, ipea.count ? ipea.count : 2 * nat, nao);
+        matrices<true><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao);
     else
-        matrices<false><<<blocks, kDefaultBlock, 0, stream>>>(
-            *this, ipea.count ? ipea.count : 2 * nat, nao);
+        matrices<false><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void Gfn1Geometry::gradient(int nat, int nao, const double* p, const double* w,
                             const double* v, const double* q, double* scratch,
                             Vector* result, cudaStream_t stream) const {
+    if (coupled) {
+        coupled_rows<<<nao, kDefaultBlock, 0, stream>>>(*this, nao);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
     cn_response<<<nat, kDefaultBlock, 0, stream>>>(
         *this, ipea.count ? ipea.count : 2 * nat, nao, p, scratch);
     ATV_CUDA_CHECK(cudaGetLastError());

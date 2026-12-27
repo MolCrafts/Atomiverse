@@ -746,6 +746,8 @@ struct internal::Gfn1Workspace {
         if constexpr (ipea)
             s.g.ipea = {m, allocate(a + 1, offsets.data()),
                         allocate(m, centers.data())};
+        if constexpr (ipea)
+            s.g.coupled = allocate<bool>(n);
         s.offset = allocate<int>(m + 1);
         s.ao_shell = allocate<int>(n);
         s.size = allocate<int>(a);
