@@ -272,8 +272,7 @@ void CasscfCycle::rotate() {
 }
 
 void CasscfCycle::unpack_pairs(const double* source, double* dest,
-                               std::size_t rows) const {
-    const auto n = C.shape(0);
+                               std::size_t rows, std::size_t n) {
     for (std::size_t row = 0; row < rows; ++row) {
         for (std::size_t c = 0; c < n; ++c)
             for (std::size_t d = 0; d <= c; ++d)
@@ -305,7 +304,7 @@ void CasscfCycle::casci() {
              first.data() + static_cast<std::size_t>(i) * cube, width, C.data(),
              n_mo, 0, half, width);
         if (!packed_eri.empty())
-            unpack_pairs(half, second.data(), m);
+            unpack_pairs(half, second.data(), m, n);
         for (int j = 0; j < m; ++j)
             gemm('N', 'T', n, m, n, 1, second.data() + j * n * n, n, C.data(),
                  n_mo, 0,

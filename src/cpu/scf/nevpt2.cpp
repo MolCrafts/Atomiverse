@@ -24,19 +24,9 @@ namespace scf {
 NEVPT2Result nevpt2_energy(CasscfCycle& cycle) {
     const auto& ints = cycle.ints;
     const int ncas = cycle.ncas;
-    // Only the converged PT2 step needs the full quarter transform.
-    std::span<const double> first = cycle.first;
-    std::vector<double> expanded;
-    if (!cycle.packed_eri.empty() && (cycle.ncore || ncas != cycle.n_mo)) {
-        const auto ao = cycle.C.shape(0);
-        const auto rows = (cycle.ncore + ncas) * ao;
-        expanded.resize(rows * ao * ao);
-        cycle.unpack_pairs(first.data(), expanded.data(), rows);
-        first = expanded;
-    }
-    const double correction =
-        internal::nevpt2_correction(cycle.h_mo, first, cycle.ci.ground,
-                                    cycle.ncore, ncas, ints.V_nuc, cycle.C);
+    const double correction = internal::nevpt2_correction(
+        cycle.h_mo, cycle.first, cycle.ci.ground, cycle.ncore, ncas, ints.V_nuc,
+        cycle.C, !cycle.packed_eri.empty());
     return {cycle.e_cas + correction,
             correction,
             cycle.e_cas,

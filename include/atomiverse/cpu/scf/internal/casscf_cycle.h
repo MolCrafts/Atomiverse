@@ -71,8 +71,8 @@ struct CasscfCycle {
     std::span<const double> packed_eri;
     std::vector<double> first, second, third;
     // Restore the symmetric AO pair in each contiguous triangular row.
-    void unpack_pairs(const double* source, double* dest,
-                      std::size_t rows) const;
+    static void unpack_pairs(const double* source, double* dest,
+                             std::size_t rows, std::size_t n);
     xt::xtensor<double, 4> ijkp; ///< (pk|ij), with p contiguous.
     xt::xtensor<double, 2> h_eff;
     xt::xtensor<double, 4> g_act;

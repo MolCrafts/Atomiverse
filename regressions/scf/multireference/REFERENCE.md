@@ -648,8 +648,10 @@ quartets (a discarded shell pair or a Schwarz product below the cutoff).
 This visits O(shell pairs²) bounds and restores all eight ERI permutations
 without repeating retained integrals. Store (ab|cd) with c ≥ d through
 the first two contractions, using n² n(n+1)/2 values for n AOs. Restore
-the symmetric pair for the next contraction and expand the quarter
-transform only once for PT2. A screened spherical cache still
+the symmetric pair for the next contraction. In PT2 both the Fock and
+canonical orbital transformations unpack one symmetric (ib|cd) matrix
+at a time. For m core and active orbitals this takes O(m n³) work per
+pass and O(n²) extra space instead of O(m n³). A screened spherical cache still
 requires the full working-basis transform.
 
 The generalized Fock contraction reads the last transform directly as

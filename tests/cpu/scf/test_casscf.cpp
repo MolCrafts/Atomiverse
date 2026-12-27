@@ -62,13 +62,11 @@ struct OrbitalInput {
 };
 
 TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow) {
-    OrbitalInput input;
-    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2);
     std::array<double, 36> packed;
     std::array<double, 54> expanded{};
     for (std::size_t i = 0; i < packed.size(); ++i)
         packed[i] = i + 1;
-    cycle.unpack_pairs(packed.data(), expanded.data(), 6);
+    CasscfCycle::unpack_pairs(packed.data(), expanded.data(), 6, 3);
     for (int row = 0; row < 6; ++row) {
         const std::array<int, 9> indices{0, 1, 3, 1, 2, 4, 3, 4, 5};
         for (int i = 0; i < 9; ++i)

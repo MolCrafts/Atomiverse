@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
+#include <array>
 #include <gtest/gtest.h>
 
 namespace {
@@ -12,6 +13,11 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionGroupsSpinsAndRepeatedParticles) {
         for (int j = 0; j < 2; ++j)
             g(i, 1 - i, j, 1 - j) = 0.2;
     CiSolution ci{-2, {1.0}, {1}, {1}};
+    // For i = 0 each b stores (00,10,11) in triangular order.
+    const std::array<double, 6> packed{0, 0, 0, 0, 0.2, 0};
+    EXPECT_NEAR(internal::nevpt2_correction(h, packed, ci, 0, 1, 0,
+                                            xt::eye<double>(2), true),
+                -2 * 0.09 / 2.8 - 0.04 / 5.6, 1e-13);
     // Virtual Fock energy is 2 - (10|01).
     EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 0, 1, 0,
                                             xt::eye<double>(2)),

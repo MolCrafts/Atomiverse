@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -26,7 +27,8 @@ struct Pattern {
 
 double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                          const CiSolution& ci, int core, int active,
-                         double nuclear, const Matrix& coefficients) {
+                         double nuclear, const Matrix& coefficients,
+                         bool packed) {
     const int n = static_cast<int>(h0.shape(0)), virt = core + active;
     if (!core && virt == n)
         return 0;
@@ -42,8 +44,19 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
     // Contract the remaining density index directly against (i b|c d).
     // J accumulates in (c,d), K in (b,d), with the same spin-summed density.
     const int ao = static_cast<int>(coefficients.shape(0));
-    if (first.size() < static_cast<std::size_t>(virt) * ao * ao * ao)
+    const auto width = packed ? ao * (ao + 1) / 2 : ao * ao;
+    if (first.size() < static_cast<std::size_t>(virt) * ao * width)
         throw std::invalid_argument("NEVPT2: incomplete CASSCF integral block");
+    // Each pass consumes one (i b|c d) matrix at a time. Keep the
+    // expanded pair in cache instead of writing the full quarter transform.
+    std::vector<double> scratch(packed ? ao * ao : 0);
+    const auto pair_block = [&](int i, int b) -> const double* {
+        const auto* source = first.data() + (i * ao + b) * width;
+        if (!packed)
+            return source;
+        CasscfCycle::unpack_pairs(source, scratch.data(), 1, ao);
+        return scratch.data();
+    };
     Matrix potential = xt::zeros<double>({ao, ao});
     std::vector<double> weight(ao);
     for (int i = 0; i < virt; ++i) {
@@ -53,14 +66,16 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                 for (int j = core; j < virt; ++j)
                     weight[b] += coefficients(b, j) * dm(i - core, j - core);
         }
-        for (int b = 0; b < ao; ++b)
+        for (int b = 0; b < ao; ++b) {
+            const auto* matrix = pair_block(i, b);
             for (int c = 0; c < ao; ++c) {
-                const double* row = first.data() + ((i * ao + b) * ao + c) * ao;
+                const double* row = matrix + c * ao;
                 for (int d = 0; d < ao; ++d) {
                     potential(c, d) += weight[b] * row[d];
                     potential(b, d) -= 0.5 * weight[c] * row[d];
                 }
             }
+        }
     }
     const Matrix fock = h0 + mo_hcore(potential, coefficients, n);
     Matrix rotation = xt::eye<double>(n);
@@ -118,9 +133,8 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
     for (int i = 0; i < virt; ++i) {
         for (int b = 0; b < ao; ++b) {
             // (i b|c d) -> (i b|j d) -> (i b|q j)
-            gemm('N', 'T', ao, virt, ao, 1,
-                 first.data() + (i * ao + b) * ao * ao, ao, canonical.data(), n,
-                 0, half.data(), ao);
+            gemm('N', 'T', ao, virt, ao, 1, pair_block(i, b), ao,
+                 canonical.data(), n, 0, half.data(), ao);
             gemm('T', 'T', virt, n, ao, 1, half.data(), ao, canonical.data(), n,
                  0, block.data() + b * n * virt, virt);
         }
