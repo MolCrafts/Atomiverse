@@ -6,7 +6,7 @@
 #include <cfloat>
 
 namespace ATV::electronic::internal {
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PBE_HD __host__ __device__
 #else
 #define ATV_PBE_HD
@@ -56,7 +56,7 @@ inline constexpr double kEndpointLn2Lo = 1.90821492927058770002e-10;
 // by the minority phi derivative. Preserve the residual of 1+x when
 // reducing it to 2^k (1+f), with 1+f between sqrt(1/2) and sqrt(2).
 ATV_PBE_HD inline double endpoint_log1p(double x) {
-#ifdef __CUDA_ARCH__
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     if (x <= -1 || !std::isfinite(x))
         return std::log1p(x);
     int k = 0;
@@ -91,7 +91,7 @@ ATV_PBE_HD inline double endpoint_log1p(double x) {
 // exponential before scaling by 2^k and subtracting one. Using exp(y)
 // directly can round to the opposite side of the final midpoint.
 ATV_PBE_HD inline double pbe_ratio(double y) {
-#ifdef __CUDA_ARCH__
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     constexpr double ln2 = kEndpointLn2Hi + kEndpointLn2Lo;
     if (y < -1.5 * ln2 && y > -56 * ln2) {
         const int k = static_cast<int>(y / ln2 - 0.5);
@@ -207,14 +207,20 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                  dv = q > DBL_EPSILON ? (2. / 3) * (1 / V) : 0;
     // LibXC f_zeta_dev uses log1p on the majority branch to avoid losing
     // the quadratic spin correction around the unpolarized limit.
-    const double up =
-        std::expm1((4. / 3) * (p < .5 ? std::log(u) : endpoint_log1p(z)));
-    const double down =
-        std::expm1((4. / 3) * (q < .5 ? std::log(v) : endpoint_log1p(-z)));
-    constexpr double norm = 1.92366105093153631976;
-    const double f = norm * (up + down);
-    const double df = norm * (4. / 3)
-                      * ((p > DBL_EPSILON ? U : 0) - (q > DBL_EPSILON ? V : 0));
+    constexpr double power = 4. / 3, norm = 1.92366105093153631976;
+    const double up = power * (p < .5 ? std::log(u) : endpoint_log1p(z));
+    const double down = power * (q < .5 ? std::log(v) : endpoint_log1p(-z));
+    const double f = norm * (std::expm1(up) + std::expm1(down));
+    // Differentiate the same log1p expression on the majority branch.
+    // Replacing exp(up)/(1+z) by cbrt(p) loses bits in the PBE cancellation.
+    const double df = norm
+                      * ((p >= .5 ? power * std::exp(up) / (1 + z) : 0)
+                         - (q >= .5 ? power * std::exp(down) / (1 - z) : 0));
+    // At most one spin fraction is below 1/2. Keep its direct derivative
+    // separate until after applying the PW92 product rule.
+    const double minority = norm
+                            * ((p < .5 && p > DBL_EPSILON ? power * U : 0)
+                               - (q < .5 && q > DBL_EPSILON ? power * V : 0));
     const double n13 = endpoint_cbrt(n);
     const double rs = 0.62035049089940001667 * (1 / n13), root = std::sqrt(rs);
     const auto P = pw92_log1p(rs, root, kPW92_P);
@@ -227,7 +233,9 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double radial =
         P.radial
         + f * ((F.radial - P.radial) * z4 - stiffness * A.radial * (1 - z4));
-    const double spin = df * (z4 * gap - offset) + 4 * z * z * z * f * gap;
+    const double spin = (minority * (z4 * gap) - offset * minority)
+                        - offset * df + (z4 * gap) * df
+                        + 4 * (z * z * z) * (f * gap);
 
     // LibXC f_pbe_p_dev combines PW92 and H inside a single logarithm.
     // Keep the two phi derivatives separate through the product rule.

@@ -28,7 +28,7 @@ The comparison exits nonzero for any failed point or field. Absolute
 or relative tolerance is 1e-12 per component with exact structural zeros.
 The default probe checks the analytic total from public
 `cpu::xc::evaluate_xc` and the exchange tuple separately. The native replay
-requires the historical 38 disagreements plus the four dense cases in each mode, with both
+requires the historical 38 disagreements plus the six dense cases in each mode, with both
 field checks and the raw slope retained. In a CUDA build with the same
 project include, build `spin_cuda` and pipe its output for the same deck to
 `compare.py`. It evaluates exact Gram triples on device and contracts the
@@ -93,7 +93,13 @@ the denominator with respect to the reduced gradient and the PBE
 coefficient separately, as in `tp2_dev_k` and `pbe_H_g_dev_k`. Combining
 these terms before rounding shifts the potential by 1.82e-12 Ha.
 
-With Native, both experiments disagree at 42 of 54 points. The ordinary pair and
+At densities 8.48 and 1e-14 with majority squared gradient 0.01 and
+other gradients zero, the minority potential is -0.38629207991676245 Ha
+and -0.38629207991312448 Ha after spin interchange. The majority derivative
+uses the same log1p argument as the interpolation in LibXC `f_zeta_dev`.
+Its algebraic cube-root form loses precision in the final cancellation.
+
+With Native, both experiments disagree at 44 of 56 points. The ordinary pair and
 its spin swap pass. At a=0.2, b=0, zero gradients, LibXC 7.2.2 correlation
 gives vb=-0.24797588864295025 Ha. With aa=0.02 it gives
 118.17896142791409 Ha. Exchange vb is zero in both cases. The native

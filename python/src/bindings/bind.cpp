@@ -82,7 +82,7 @@ void bind_xc(nb::module_& m);
 #endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
-#ifdef ATV_HAS_CUDA
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 void bind_cuda_xc(nb::module_& m);
 #endif
 #endif
@@ -536,7 +536,7 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
-#ifdef ATV_HAS_CUDA
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_cuda_xc(m);
 #endif
 #endif

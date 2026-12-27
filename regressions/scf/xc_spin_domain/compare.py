@@ -18,7 +18,7 @@ for line in (case / "libxc.jsonl").read_text().splitlines():
     ):
         raise ValueError(key)
     pins[key] = row
-if len(pins) != 216:
+if len(pins) != 224:
     raise ValueError("incomplete pin set")
 
 policy = sys.argv[1:] or ["analytic"]
@@ -30,7 +30,7 @@ if policy not in (["analytic"], ["native"]) or sys.stdin.readline().split() != [
 native = policy == ["native"]
 deck = (case / "points.tsv").read_text().splitlines()
 width = {line.split()[0]: 12 for line in deck}
-if len(width) != 54 or len(deck) != 54:
+if len(width) != 56 or len(deck) != 56:
     raise ValueError("invalid point deck")
 width.update(signed=5, kink=5, raw=2)
 
@@ -63,6 +63,8 @@ for mode in ("default", "adjusted"):
         "flat_dense_swap",
         "gradient_dense",
         "gradient_dense_swap",
+        "minority_dense",
+        "minority_dense_swap",
     }
     dense_errors = set()
     points = {}
