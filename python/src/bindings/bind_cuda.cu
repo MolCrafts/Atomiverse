@@ -54,6 +54,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -72,6 +73,7 @@
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
+#include "atomiverse/cuda/dynamics/fix_spring_self.cuh"
 #include "atomiverse/cuda/dynamics/fix_wall_lj.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
@@ -518,6 +520,13 @@ cuda_multi_harmonic_rows(const cpu::task::DihedralMultiHarmonicParams& p) {
 #endif
 #ifdef ATV_HAS_MD
 struct CudaMdHandle {
+    using Spring = cuda::md::FixSpringSelf;
+    inline static std::set<Spring*> attached_springs;
+    std::vector<Spring*> springs;
+    ~CudaMdHandle() {
+        for (auto* spring : springs)
+            attached_springs.erase(spring);
+    }
     // Native MD retains a pointer to its host boundary across chunks. Preserve
     // that Frame address and its Python owner until after the driver dies.
     // Langevin and the MTK NPT integrator are declared before the driver so
@@ -976,6 +985,24 @@ void bind_cuda(nb::module_& m) {
     ATV::python::bind_qeq<cuda::md::QEq>(m, "_CudaQEq");
 #endif
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    using Spring = CudaMdHandle::Spring;
+    nb::class_<Spring>(m, "_CudaFixSpringSelf",
+                       "Harmonic restraints to initial unwrapped positions.")
+        .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("direction") = "xyz", nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const Spring&) { return "cuda"; })
+        .def_prop_ro("last_energy", &Spring::last_energy);
+    md.def(
+        "set_evaluator",
+        [](CudaMdHandle& self, Spring& spring) {
+            self.require_configurable();
+            if (self.attached_springs.contains(&spring))
+                throw nb::value_error("FixSpringSelf already attached to MD");
+            self.driver.set_evaluator_ref(spring);
+            self.springs.push_back(&spring);
+            self.attached_springs.insert(&spring);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     md.attr("_integration_epsilon") =
         std::numeric_limits<cuda::mixed_t>::epsilon();
     md.attr("_force_epsilon") = std::numeric_limits<cuda::force_t>::epsilon();
