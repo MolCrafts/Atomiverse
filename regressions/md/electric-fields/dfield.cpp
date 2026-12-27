@@ -1,4 +1,4 @@
-// Standalone public MD replay. Feed the PRB93 records from constant_d_pins.py.
+// Standalone public MD replay. Feed the PRB93 records from pin_crossings.py.
 #include <algorithm>
 #include <array>
 #include <cmath>

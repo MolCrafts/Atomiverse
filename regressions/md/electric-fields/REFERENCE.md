@@ -550,7 +550,7 @@ in printed order and compare corresponding output columns using the
 component tolerances below.
 
 ```sh
-python3 tools/metalwalls_oracle/inputs/literature/constant_d_pins.py | grep '^PRB93' | ./dfield
+python3 regressions/md/electric-fields/pin_crossings.py | ./dfield
 ```
 
 The periodic cell has lengths (10, 12, 14). In tag order the three unit
