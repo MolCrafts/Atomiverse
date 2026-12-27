@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/multiscale/link_atom.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 
 namespace ATV {
 namespace cpu {
@@ -480,7 +481,7 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
 }
 
 void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm,
-                         bool accumulate) {
+                         bool accumulate, bool vacuum_virial) {
     auto& frame = ctx.frame;
     const bool forces_requested =
         accumulate && ctx.forces_requested && ctx.runtime.exec.forces_requested;
@@ -494,15 +495,34 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm,
         && !ctx.runtime.exec.trial_evaluation)
         engine_->reset_history();
 
-    cpu::LaunchContext lctx{
-        ctx.runtime,
-        *qm_frame_,
-        ctx.stage,
-        ctx.step,
-        forces_requested,
-        ctx.stress_requested && ctx.runtime.exec.stress_requested};
+    const bool tally = accumulate && vacuum_virial && ctx.stress_requested
+                       && ctx.runtime.exec.stress_requested;
+    cpu::LaunchContext lctx{ctx.runtime,
+                            *qm_frame_,
+                            ctx.stage,
+                            ctx.step,
+                            forces_requested || tally,
+                            ctx.stress_requested
+                                && ctx.runtime.exec.stress_requested};
     engine_->evaluate(lctx);
     e_qm = energy_from_qm_(qm_frame_->meta.get(kEnergy));
+    if (tally) {
+        // R_H is affine in the two parent positions, so its moment already
+        // equals the sum of both projected moments in the same image.
+        const auto x = qm_frame_->span(kAtom_x);
+        const auto y = qm_frame_->span(kAtom_y);
+        const auto z = qm_frame_->span(kAtom_z);
+        const auto fx = qm_frame_->span(kAtom_fx);
+        const auto fy = qm_frame_->span(kAtom_fy);
+        const auto fz = qm_frame_->span(kAtom_fz);
+        md::Voigt6 moment;
+        for (int i = 1; i < n_fqm_; ++i)
+            moment.add_pair(x[i] - x[0], y[i] - y[0], z[i] - z[0], fx[i], fy[i],
+                            fz[i]);
+        for (double& component : moment.v)
+            component = sign_ * energy_from_qm_(component);
+        moment.flush_to(frame.meta.get(kStress));
+    }
     if (accumulate)
         scatter_(frame, forces_requested, e_qm);
 }

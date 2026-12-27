@@ -85,7 +85,9 @@ class QmSubsystem {
     /// @param ctx Parent launch context; only the Frame is replaced for QM.
     /// @param[out] e_qm QM energy written this step [eV] (before scatter).
     /// @param accumulate False for a diagnostic energy that cancels exactly.
-    void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
+    /// @param vacuum_virial Include the capped vacuum molecule in requested stress.
+    void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true,
+                bool vacuum_virial = false);
 
     int last_n_links() const {
         return static_cast<int>(resolved_links_.size());

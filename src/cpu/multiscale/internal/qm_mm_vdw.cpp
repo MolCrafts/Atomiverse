@@ -7,6 +7,7 @@
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 
 namespace ATV {
 namespace cpu {
@@ -63,8 +64,8 @@ double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows,
 
 std::pair<double, double> QmMmVdw::cross(Frame& frame,
                                          const std::vector<int>& qm_rows,
-                                         bool forces_requested,
-                                         double coulomb) const {
+                                         bool forces_requested, double coulomb,
+                                         bool stress_requested) const {
     const int n = static_cast<int>(frame.nlocal());
     if (qm_rows.empty() || n == 0)
         return {};
@@ -86,6 +87,7 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
         coulomb == 0 ? nullptr : frame.span(kAtom_charge).data();
     const bool image = !frame.box.is_orthorhombic() || frame.box.length(0) > 0
                        || frame.box.length(1) > 0 || frame.box.length(2) > 0;
+    md::Voigt6 moment;
     double lj = 0, electrostatic = 0;
     for (int iq : qm_rows) {
         const int ti = type[iq];
@@ -136,12 +138,16 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
                 const double ec = qi ? qi * charge[j] * std::sqrt(inv2) : 0;
                 electrostatic += ec;
                 lj += 4 * p.eps * (s * s - s) - p.shift;
-                if (fx) {
+                if (fx || stress_requested) {
                     const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
                     // Round once so both atoms receive opposite pair forces.
                     const double px = std::fma(f, dx, 0.0);
                     const double py = std::fma(f, dy, 0.0);
                     const double pz = std::fma(f, dz, 0.0);
+                    if (stress_requested)
+                        moment.add_pair(dx, dy, dz, px, py, pz);
+                    if (!fx)
+                        continue;
                     qx.add(-px);
                     fx[j] += px;
                     qy.add(-py);
@@ -158,6 +164,8 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
             fz[iq] += qz.value();
         }
     }
+    if (stress_requested)
+        moment.flush_to(frame.meta.get(kStress));
     return {lj, electrostatic};
 }
 

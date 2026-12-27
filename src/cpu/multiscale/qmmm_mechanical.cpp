@@ -20,11 +20,12 @@ void QmmmMechanical::build(const BuildContext& ctx) {
 }
 
 void QmmmMechanical::launch(const LaunchContext& ctx) {
-    sub_.launch(ctx, e_qm_);
+    sub_.launch(ctx, e_qm_, /*accumulate=*/true, /*vacuum_virial=*/true);
     std::tie(e_vdw_, e_coul_) =
         vdw_.cross(ctx.frame, sub_.qm_rows(),
                    ctx.forces_requested && ctx.runtime.exec.forces_requested,
-                   ctx.runtime.units.coulomb_constant());
+                   ctx.runtime.units.coulomb_constant(),
+                   ctx.stress_requested && ctx.runtime.exec.stress_requested);
     ctx.frame.meta.get(kEnergy) += last_mm_energy();
 }
 

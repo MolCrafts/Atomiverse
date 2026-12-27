@@ -36,12 +36,13 @@ class QmMmVdw {
     /// @param frame Parent frame, including classical charges on both sides.
     /// @param qm_rows Increasing rows from QmSubsystem's mask scan.
     /// @param forces_requested Accumulate opposite forces in run units.
+    /// @param stress_requested Add cross-pair moments to the frame virial.
     /// @param coulomb Run Coulomb prefactor, zero for LJ alone.
     /// @return Shifted LJ and unshifted Coulomb energies in run units.
     std::pair<double, double> cross(Frame& frame,
                                     const std::vector<int>& qm_rows,
-                                    bool forces_requested,
-                                    double coulomb) const;
+                                    bool forces_requested, double coulomb,
+                                    bool stress_requested = false) const;
 
     double cutoff() const { return cutoff_; }
 
