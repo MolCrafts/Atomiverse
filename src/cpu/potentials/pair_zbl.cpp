@@ -178,11 +178,19 @@ void PairZBL::launch(const LaunchContext& ctx) {
                 // Unpopulated intervals have zero slope. ZBL is repulsive.
                 if (c[1] != 0) {
                     const double u = x - (b + 0.5);
-                    double value = c[7], slope = 0;
-                    for (int n = 6; n >= 0; --n) {
-                        slope = std::fma(slope, u, value);
-                        value = std::fma(value, u, c[n]);
+                    // P(u) = E(u²) + u O(u²). Evaluate the two cubics
+                    // and their derivatives in independent Horner chains.
+                    const double v = u * u;
+                    double even = c[6], odd = c[7], de = 0, dodd = 0;
+                    for (int n = 4; n >= 0; n -= 2) {
+                        de = std::fma(de, v, even);
+                        dodd = std::fma(dodd, v, odd);
+                        even = std::fma(even, v, c[n]);
+                        odd = std::fma(odd, v, c[n + 1]);
                     }
+                    const double value = std::fma(u, odd, even);
+                    const double slope =
+                        std::fma(2 * u, std::fma(u, dodd, de), odd);
                     return {-2 * index_scale * slope * conversion,
                             value * conversion};
                 }
