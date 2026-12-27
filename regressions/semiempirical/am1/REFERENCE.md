@@ -575,7 +575,15 @@ count). It also checks that mounting the valid CH₂ triplet in
 
 The unrestricted replay is independent of the closed-shell cases in
 `python_nddo.py`. It compares cold and warm energies, warm forces and
-forces after recovery from a one-iteration failure. For the H doublet and
+forces after recovery from a one-iteration failure. For every OpenMOPAC
+case, two iterations must fail from a cold start and suffice for both a
+warm energy and warm forces. Moving the first atom by +0.05 Å along x must
+exhaust the same budget. Restoring the original geometry must then recover
+the pinned forces within two iterations using the accepted spin densities.
+The backend comparison includes heat within 1e-6 kcal/mol and populations
+within 1e-8 e. A zero CPU force component requires an exact CUDA zero.
+
+For the H doublet and
 H₂ triplet (0.9 Å), α spans the whole basis and β is empty, so P = I and
 each H has population one within 1e-10 e. For isolated H, Coulomb and
 exchange cancel, leaving the AM1 hydrogen 1s parameter −11.396427 eV
@@ -594,3 +602,26 @@ tolerance at 1e-13. Near stationarity energy errors are quadratic in
 orbital rotations, while force errors remain first order. Resolving the
 projectors more tightly prevents a small energy change from ending the
 iteration while small force components still depend on the SCF history.
+
+The 14-atom aminoperoxy doublet in `inputs/aminoperoxy.mop` extends the
+aminoalkoxy deck by one oxygen at (6.096, 0.885, 0) Å. Its 32 orbitals
+hold 19 α and 18 β electrons. OpenMOPAC 23.2.5 prints −30841.40333 kcal/mol
+with the same PULAY controls. All 42 gradient components agree with
+Richardson extrapolation of the displaced heats within 2.13e-7 eV/Å.
+The displacements are ±0.001, ±0.0005 and ±0.00025 Å along each axis.
+
+Run the matching fresh and reused density benchmarks from a build with
+`ATV_BUILD_BENCHMARKS=ON`. Replace `.cpu` with `.cuda` for the device case.
+
+```sh
+bin/atv_perf run --case semiempirical.nddo-uhf.cpu --variant peroxy-cold --size 3 --threads 1
+bin/atv_perf run --case semiempirical.nddo-uhf.cpu --variant peroxy-warm --size 3 --threads 1
+```
+
+For an iteration audit, append `ITER PL` to the first line of a copy of
+the deck. Read `NO. OF ITERATIONS` in OUT. The AUX cycle count measures
+SCF calls. In OpenMOPAC `src/SCF/iter.F90`, unrestricted unequal occupations
+set PLTEST to 0.001 independently of SCFCRT. The energy test uses heat
+changes in kcal/mol with a rounding floor. These controls differ from
+Atomiverse's spin and total density tests and eV energy threshold, so
+the two timings cannot establish equal-threshold performance.
