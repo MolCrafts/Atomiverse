@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -73,6 +74,19 @@ def pin(case, parameters, acc, vipea=False):
     print(json.dumps(record, allow_nan=False))
 
 
+@contextmanager
+def staged_ipea(parameters):
+    """Select the verified IPEA file under xtb's GFN1 lookup name."""
+    with tempfile.TemporaryDirectory() as directory:
+        staged = Path(directory) / "param_gfn1-xtb.txt"
+        shutil.copyfile(parameters, staged)
+        if hashlib.sha256(staged.read_bytes()).hexdigest() != (
+            "08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122"
+        ):
+            raise ValueError("unexpected IPEA parameters")
+        yield directory
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parameters", type=Path, required=True)
@@ -90,13 +104,7 @@ if __name__ == "__main__":
     ]
     if args.include_methane:
         cases += ["ch4_ipea", "ch4_ipea_offeq_grad"]
-    with tempfile.TemporaryDirectory() as directory:
-        staged = Path(directory) / "param_gfn1-xtb.txt"
-        shutil.copyfile(args.parameters, staged)
-        if hashlib.sha256(staged.read_bytes()).hexdigest() != (
-            "08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122"
-        ):
-            parser.error("unexpected IPEA parameters")
+    with staged_ipea(args.parameters) as directory:
         for name in cases:
             pin(args.inputs / name, directory, args.acc)
         if args.include_vipea:
