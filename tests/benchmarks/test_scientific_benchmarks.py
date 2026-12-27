@@ -274,6 +274,23 @@ def test_roadmap_command_updates_only_the_evidence_block(tmp_path, monkeypatch, 
     assert cli.main() == 0
 
 
+def test_catalog_maps_every_method_row():
+    from benchmarks import __main__ as cli
+
+    assert cli.catalog_check(cli.methods())["capabilities"]
+
+
+@pytest.mark.parametrize("text", ["rows = [", 'chapter = "dft.md"\n'])
+def test_catalog_error_names_the_capability_file(text, tmp_path, monkeypatch):
+    from benchmarks import __main__ as cli
+
+    (tmp_path / "benchmarks/roadmap").mkdir(parents=True)
+    (tmp_path / "benchmarks/roadmap/example.energy.toml").write_text(text)
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="example.energy.toml"):
+        cli.capabilities()
+
+
 def test_numerical_failure_remains_visible_in_roadmap():
     data = bundle()
     data.cells[0].observations[0].observables["energy"] = 2

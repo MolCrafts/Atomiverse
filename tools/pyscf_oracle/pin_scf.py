@@ -72,6 +72,18 @@ def _mol(geom: str, basis: str, charge: int, spin: int, cart: bool | None):
     from pyscf import gto
 
     presets = {
+        "znh2": "Zn 0 0 0; H 0 0 1.5; H 0.25 0 -1.5",
+        "water3": """
+O 0 0 0
+H 0 0.7572 0.5865
+H 0 -0.7572 0.5865
+O 0 0 3
+H 0.7572 0 3.5865
+H -0.7572 0 3.5865
+O 3 0.4 1
+H 3 1.1572 1.5865
+H 3 -0.3572 1.5865
+""",
         "water": """
 O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
@@ -310,7 +322,7 @@ def main() -> int:
         help="Pin matched level-3 RKS quadrature and LDA point values",
     )
     p.add_argument(
-        "--channel", choices=("singlet", "triplet"), help="RHF TDA or RKS TDDFT excitation spin"
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA, TDHF or RKS TDDFT excitation spin"
     )
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
@@ -330,11 +342,11 @@ def main() -> int:
         args.ncvs is not None or args.ip_space is not None
     ):
         p.error("--ncvs and --ip-space require ip-adc2")
-    restricted_response = args.method in ("tda", "rks-tddft")
+    restricted_response = args.method in ("tda", "tdhf", "rks-tddft")
     if not restricted_response and any(
         x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
     ):
-        p.error("--channel and --td-* require tda or rks-tddft")
+        p.error("--channel and --td-* require tda, tdhf or rks-tddft")
     if restricted_response and (args.spin or args.nstates < 1):
         p.error("Restricted response requires spin zero and a positive root count")
 
@@ -674,6 +686,8 @@ def main() -> int:
         # RKS(xc='hf') (gw_exact asserts a DFT mean-field object).
         # Local import keeps `np` bound even though later branches also
         # `import numpy as np` (which makes np function-local in Python).
+        from unittest.mock import patch
+
         import numpy as np
         from pyscf.gw import gw_exact
         from pyscf import tdscf as tdscf_mod
@@ -682,15 +696,48 @@ def main() -> int:
         mf.xc = "hf"
         mf.conv_tol = args.conv_tol
         e = float(mf.kernel())
+        if not mf.converged:
+            raise RuntimeError("GWExact requires converged HF orbitals")
         nocc = int(mol.nelectron // 2)
         nvir = int(mf.mo_coeff.shape[1] - nocc)
         td = tdscf_mod.dRPA(mf)
-        td.nstates = max(1, nocc * nvir)
+        requested = nocc * nvir
+        if requested <= 0:
+            raise ValueError("GWExact needs occupied and virtual orbitals")
+        td.nstates = requested
         td.verbose = 0
         td.kernel()
+        if (len(td.e) != requested or len(td.xy) != requested
+                or np.size(td.converged) != requested or not np.all(td.converged)):
+            raise RuntimeError("Incomplete direct-RPA spectrum")
         ge = gw_exact.GWExact(mf, tdmf=td)
+        ge.eta = 1e-8
+        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
+        if not ge.converged:
+            raise RuntimeError("Stock GWExact failed, refusing reference energies")
+        out["stock_qp_energy_ha"] = ge.mo_energy.tolist()
+        residuals = []
+        newton = gw_exact.newton
+
+        def strict_root(func, x0, *, tol, maxiter):
+            # Evaluate PySCF's own quasiparticle equation at each returned root.
+            out["stock_root_tol"] = tol
+            out["root_maxiter"] = maxiter
+            root = newton(func, x0, tol=1e-8, maxiter=maxiter)
+            residuals.append(float(abs(func(root))))
+            return root
+
+        with patch.object(gw_exact, "newton", strict_root):
+            ge.kernel()
+        if (not ge.converged or len(residuals) != nocc + nvir
+                or not np.all(np.asarray(residuals) < 1e-8)):
+            raise RuntimeError("GWExact root failure or excessive residual")
+        out.update(scf_converged=bool(mf.converged), drpa_converged=bool(np.all(td.converged)),
+                   gw_converged=bool(ge.converged), requested_states=requested,
+                   returned_states=len(td.e), eta_ha=ge.eta, linearized=ge.linearized,
+                   root_tol_override=1e-8, root_residuals_ha=residuals)
         qp = np.asarray(ge.mo_energy, dtype=float)
         homo = nocc - 1
         lumo = nocc
@@ -1232,7 +1279,12 @@ def main() -> int:
             )
         if m == "rks-tddft":
             out.update(scf_cycles=mf.cycles, grid_points=len(mf.grids.weights))
-        td.kernel()
+        if m == "tdhf" and args.geom == "znh2":
+            # Span all pairs initially to resolve the nearly degenerate singlets.
+            nocc = mol.nelectron // 2
+            td.kernel(x0=td.get_init_guess(mf, nocc * (mol.nao - nocc)))
+        else:
+            td.kernel()
         if m == "uhf-tda":
             if not len(td.e) or not all(td.converged):
                 raise RuntimeError("UHF-TDA roots did not converge")
@@ -1254,6 +1306,22 @@ def main() -> int:
                     f"Invalid restricted response roots: {td.e}, converged={td.converged}"
                 )
             out["transition_dipole_au"] = td.transition_dipole().tolist()
+        if m == "tdhf":
+            # PySCF normalizes to 1/2. Apply its channel-specific H directly
+            # and transform the lower (negative) block to P,Q residuals.
+            vind, _ = tdscf.rhf.gen_tdhf_operation(mf, singlet=td.singlet)
+            xy = np.sqrt(2.0) * np.asarray(td.xy).reshape(td.nstates, -1)
+            x, y = np.split(xy, 2, axis=1)
+            residual = vind(xy) - td.e[:, None] * xy
+            upper, lower = np.split(residual, 2, axis=1)
+            norm = np.linalg.norm(residual, axis=1)
+            out.update(
+                metric=np.sum(x**2 - y**2, axis=1).tolist(),
+                residual_plus_ha=np.linalg.norm(upper - lower, axis=1).tolist(),
+                residual_minus_ha=np.linalg.norm(upper + lower, axis=1).tolist(),
+                residual_ha=norm.tolist(),
+                scaled_residual_ha=(norm / np.linalg.norm(xy, axis=1)).tolist(),
+            )
         out["excitation_ha"] = [float(x) for x in td.e]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in td.e]
         if hasattr(td, "converged"):

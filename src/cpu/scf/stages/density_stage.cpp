@@ -139,14 +139,12 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         return;
     }
 
-    // Local mirrors of the shipping solver's names (scf_solver.cpp:293-348).
-    // The wired P references are old-in/new-out: cache the OLD density so the
-    // HF energy branches read it after the reference has been overwritten.
+    // Keep the input density until its energy has been evaluated.
     const RealMatrix& Hcore_cm = Hcore_;
     const RealMatrix& F_alpha = F_alpha_;
     const RealMatrix& F_beta = F_beta_;
-    const RealMatrix P_alpha = P_alpha_; // OLD α density
-    const RealMatrix P_beta = P_beta_;   // OLD β density
+    const RealMatrix& P_alpha = P_alpha_; // OLD α density
+    const RealMatrix& P_beta = P_beta_;   // OLD β density
     const int n = n_basis_;
     const double damping = damping_;
     const bool restricted = restricted_;
@@ -189,14 +187,11 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         P_beta_next = restricted ? P_alpha_new : P_beta_new;
     }
 
-    // 6. Energy evaluation — the four-branch functional, shared verbatim with
-    // the fixed-density (Car-Parrinello) evaluation. The HF branches read the
-    // density the Fock was built from (`P_alpha`/`P_beta`, OLD); the KS
-    // branches read this iteration's output (`P_alpha_new`/`P_beta_new`).
+    // As in PySCF dft/rks.py and dft/uks.py energy_elec, contract Hcore
+    // and J with the same density used for the grid and exact exchange.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
         restricted, is_hf, Hcore_cm, F_alpha, F_beta, J_, P_alpha, P_beta,
-        P_alpha_new, P_beta_new, e_xc_grid_, e_exact_exchange_, v_nuc_,
-        e_solvent_, e_pcm_fock_half_);
+        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
 
     // Publish: new density (old-in/new-out) and the branch energies.
     P_alpha_ = P_alpha_next;

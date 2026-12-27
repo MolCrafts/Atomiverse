@@ -79,7 +79,7 @@ PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefor
 does not invent a GHF force oracle from archived values or a custom derivative.
 That force capability remains an explicit catalog migration gap. Other HF
 capabilities, including periodic/spinor methods, response and integral/solver
-infrastructure, also remain explicit gaps in [`../roadmap.toml`](../roadmap.toml).
+infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 
 The O2/def2-SVP CPU rows are deliberately retained. Their open-shell
@@ -96,6 +96,12 @@ jobs or provision hardware.
 STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
+
+`--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
+eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
+throughout. Each of the five energies above must agree with PySCF DFRMP2
+within 1e-8 Ha. The [water pins](../../regressions/scf/ri-mp2/REFERENCE.md)
+also cover frozen core, exact exchange and def2-TZVP.
 
 `--method fci` compares fresh closed-shell RHF and full CI for He, H₂,
 water and the water dication in Cartesian STO-3G. Each RHF, total and

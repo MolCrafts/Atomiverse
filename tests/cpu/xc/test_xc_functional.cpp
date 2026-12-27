@@ -201,7 +201,7 @@ TEST(XcFunctional, PbeParametersRejectsOtherFunctionals) {
 
 TEST(XcFunctional, EvaluateXcReturnsZeroBelowDensityCutoff) {
     // Below ρ_min = 1e-12, all outputs are zero.
-    for (const auto type : {XCType::LSDA, XCType::PADE}) {
+    for (const auto type : {XCType::LSDA, XCType::PADE, XCType::PZ81}) {
         auto out = evaluate_xc(type, 1e-14, 1e-14);
         EXPECT_EQ(out.energy_density, 0.0) << static_cast<int>(type);
         EXPECT_EQ(out.vrho_alpha, 0.0) << static_cast<int>(type);
@@ -212,6 +212,50 @@ TEST(XcFunctional, EvaluateXcReturnsZeroBelowDensityCutoff) {
 // ═════════════════════════════════════════════════════════════════════════
 // evaluate_xc: LSDA (Slater exchange + VWN5 correlation)
 // ═════════════════════════════════════════════════════════════════════════
+
+TEST(XcFunctional, EvaluateXcPz81UsesOriginalFitsAndFiniteSpinLimits) {
+    constexpr auto type = XCType::PZ81;
+    EXPECT_FALSE(is_gga(type));
+    EXPECT_EQ(hybrid_exchange_fraction(type), 0);
+    EXPECT_EQ(hybrid_pt2_fraction(type), 0);
+    // Original PZ81 Table XII. The rational fit includes r_s = 1.
+    for (double r : {.5, 1., 2.}) {
+        const double n = .75 / std::acos(-1.) / (r * r * r);
+        const double ex = -.75 * std::cbrt(3 * n / std::acos(-1.));
+        const double p =
+            r < 1 ? (.0311 + .002 * r) * std::log(r) - .048 - .0116 * r
+                  : -.1423 / (1 + 1.0529 * std::sqrt(r) + .3334 * r);
+        const double q =
+            r < 1 ? (.01555 + .0007 * r) * std::log(r) - .0269 - .0048 * r
+                  : -.0843 / (1 + 1.3981 * std::sqrt(r) + .2611 * r);
+        const auto closed = evaluate_xc(type, n / 2, n / 2);
+        EXPECT_NEAR(closed.energy_density / n, ex + p, 1e-14);
+        EXPECT_EQ(closed.vrho_alpha, closed.vrho_beta);
+        const auto edge = evaluate_xc(type, n, 0);
+        EXPECT_NEAR(edge.energy_density / n, std::cbrt(2.) * ex + q, 1e-14);
+        EXPECT_NEAR(edge.vrho_alpha - edge.vrho_beta,
+                    4. / 3 * std::cbrt(2.)
+                        * (ex + (q - p) / (std::cbrt(2.) - 1)),
+                    1e-13);
+        for (double b : {0., 1e-20 * n, .3 * n}) {
+            const auto up = evaluate_xc(type, n - b, b);
+            const auto down = evaluate_xc(type, b, n - b);
+            EXPECT_EQ(up.energy_density, down.energy_density);
+            EXPECT_EQ(up.vrho_alpha, down.vrho_beta);
+            EXPECT_EQ(up.vrho_beta, down.vrho_alpha);
+            if (b < 1e-19 * n)
+                EXPECT_NEAR(up.vrho_beta, edge.vrho_beta, 1e-6);
+            if (r != 1) {
+                const double h = n * 1e-5;
+                EXPECT_NEAR(up.vrho_alpha,
+                            (evaluate_xc(type, n - b + h, b).energy_density
+                             - evaluate_xc(type, n - b - h, b).energy_density)
+                                / (2 * h),
+                            1e-9);
+            }
+        }
+    }
+}
 
 TEST(XcFunctional, EvaluateXcLsdaMatchesSlaterPlusVwn5Unpolarized) {
     // LSDA f_xc == independent Slater + VWN5 over a log-spaced sweep plus the
@@ -631,7 +675,8 @@ TEST(BuiltinXc, EvaluateBatchMatchesEvaluateXc) {
     std::array<double, 4> a{0.3, 0.7, 1.0, 0.0}, b{0.2, 0.1, 0.0, 0.0};
     std::array<double, 4> aa{0.1, 0.2, 0.3, 0.0}, ab{0.02, 0.01, 0, 0},
         bb{0.04, 0.03, 0, 0};
-    for (auto type : {XCType::LSDA, XCType::PBE, XCType::BLYP, XCType::B3LYP}) {
+    for (auto type : {XCType::LSDA, XCType::PBE, XCType::PW86PBE, XCType::BLYP,
+                      XCType::B3LYP}) {
         BuiltinXc functional(type);
         XcBatch in;
         in.rho_alpha = a;
@@ -719,6 +764,9 @@ TEST(XcFunctional, EvaluateXcPw86PbePreservesSpinInterchangeAtEndpoints) {
     }
 }
 
-TEST(BuiltinXc, ConstructorRejectsPlaneWaveOnlyExchange) {
-    EXPECT_THROW((void)BuiltinXc(XCType::PW86PBE), std::invalid_argument);
+TEST(BuiltinXc, ConstructorSelectsPw86PbeGga) {
+    using I = ATV::electronic::XcIngredients;
+    const BuiltinXc functional(XCType::PW86PBE);
+    EXPECT_EQ(functional.type(), XCType::PW86PBE);
+    EXPECT_EQ(functional.ingredients(), I::Rho | I::Sigma);
 }

@@ -32,7 +32,7 @@ def test_selection_rejects_invalid_hf_catalogue(monkeypatch, fault):
         capabilities[0]["rows"].append("unknown")
     else:
         capabilities[0]["cpu_rows"].pop()
-    monkeypatch.setattr("benchmarks.scf.hf_clean.tomllib.load", lambda stream: catalog)
+    monkeypatch.setattr("benchmarks.scf.hf_clean.capabilities", lambda: capabilities)
     with pytest.raises(ValueError, match="HF|chapter"):
         selection()
 

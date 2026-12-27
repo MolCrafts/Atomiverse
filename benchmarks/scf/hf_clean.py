@@ -1,11 +1,10 @@
 """Qualify the molecular RHF/UHF CPU catalogue against live PySCF."""
 
 import argparse
-import tomllib
 from collections import Counter
 from pathlib import Path
 
-from benchmarks.__main__ import ROOT
+from benchmarks.__main__ import ROOT, capabilities
 from benchmarks.framework.build import verify_receipt
 from benchmarks.framework.comparison import complete_samples
 from benchmarks.framework.execution import run_campaign, write_json
@@ -20,17 +19,11 @@ PARTICIPANTS = {"atv.cpu", "pyscf.cpu"}
 def selection():
     specs = (bench_rhf.SPEC, bench_uhf.SPEC)
     # The CLI validates all domains together. This campaign qualifies only HF.
-    with (ROOT / "benchmarks/roadmap.toml").open("rb") as stream:
-        catalog = tomllib.load(stream)
-    if catalog.get("schema") != "atomiverse.benchmark-catalog/1":
-        raise ValueError("Unsupported catalogue")
-    catalog["capabilities"] = [
-        c for c in catalog["capabilities"] if c["id"] in CAPABILITIES
-    ]
-    capabilities = catalog["capabilities"]
-    if Counter(c["id"] for c in capabilities) != Counter(CAPABILITIES):
+    entries = [c for c in capabilities() if c["id"] in CAPABILITIES]
+    catalog = {"schema": "atomiverse.benchmark-catalog/1", "capabilities": entries}
+    if Counter(c["id"] for c in entries) != Counter(CAPABILITIES):
         raise ValueError("Missing or duplicate HF capability")
-    for capability in capabilities:
+    for capability in entries:
         if not (ROOT / "docs/roadmap" / capability["chapter"]).is_file():
             raise ValueError(f"Missing roadmap chapter for {capability['id']}")
     policy = {}
@@ -67,7 +60,7 @@ def selection():
     expected = Counter((r.capability, r.id) for spec in selected for r in spec.rows)
     for field in ("rows", "cpu_rows"):
         if (
-            Counter((c["id"], rid) for c in capabilities for rid in c[field])
+            Counter((c["id"], rid) for c in entries for rid in c[field])
             != expected
         ):
             raise ValueError(f"Incomplete or conflicting HF {field}")
