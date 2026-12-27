@@ -13,6 +13,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <cmath>
 #include <cstddef>
@@ -367,8 +368,7 @@ TEST(NativeIntegrals, NuclearPrimIsPositiveAtProductCenter) {
     EXPECT_GT(V, 0.0) << "Raw nuclear integral (without -Z) must be positive";
 }
 
-TEST(NativeIntegrals,
-     NuclearBlockNearProductCenterMatchesNuclearAndCoincidentLimit) {
+TEST(NativeIntegrals, NuclearBlockMatchesScalarIntegralsAndCoincidentLimit) {
     // T=(alpha+beta)|P-C|^2=1.8e-12 is just above the old upward-only
     // threshold: cancellation in F_1 and F_2 corrupted the p-shell block.
     const double alpha = 1.0, beta = 0.8, coefficient = 1.0;
@@ -390,6 +390,34 @@ TEST(NativeIntegrals,
             EXPECT_NEAR(block[3 * i + j], i == j ? coincident_limit : 0.0,
                         2e-12)
                 << "component=" << i << ',' << j;
+        }
+    }
+
+    // Exercise every total order, including mixed derivatives at the upper
+    // bound, with a probe displaced from the product center on all axes.
+    namespace scf = ATV::cpu::scf;
+    const Atom probe{1, {1.2, -0.7, 0.4}};
+    for (int la = 0; la <= scf::kMaxLOrbital; ++la) {
+        for (int lb = 0; lb <= la; ++lb) {
+            const ShellBlock left{
+                1, &alpha, &coefficient, {0, 0, 0}, la, scf::n_cart_of(la), 0};
+            const ShellBlock right{1,
+                                   &beta,
+                                   &coefficient,
+                                   {1, 0.5, 0.3},
+                                   lb,
+                                   scf::n_cart_of(lb),
+                                   left.n_cart};
+            double values[scf::kMaxNCart * scf::kMaxNCart]{};
+            nuclear_block(left, right, &probe, 1, values);
+            for (int i = 0; i < left.n_cart; ++i)
+                for (int j = 0; j < right.n_cart; ++j) {
+                    const Shell a{1, &alpha, &coefficient, {0, 0, 0}, la, i};
+                    const Shell b{1, &beta, &coefficient, {1, 0.5, 0.3}, lb, j};
+                    EXPECT_NEAR(values[i * right.n_cart + j],
+                                nuclear(a, b, &probe, 1), 2e-14)
+                        << la << ',' << lb << " component=" << i << ',' << j;
+                }
         }
     }
 }

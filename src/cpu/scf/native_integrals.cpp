@@ -1188,7 +1188,7 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
 
     const int imax = A.l;
     const int jmax = B.l;
-    const int Lmax_dir = imax + jmax; // max Hermite index per axis
+    const int order = imax + jmax;
 
     for (int p = 0; p < A.n_prim; ++p) {
         for (int q = 0; q < B.n_prim; ++q) {
@@ -1239,38 +1239,29 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                     PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
                 const double T = gamma * PC2;
 
-                // Boys functions F_0..F_{Ltot_max} — Ltot_max = 3 * Lmax_dir.
-                // Lmax_dir = imax+jmax <= 2*kMaxLOrbital, so Ltot_max <= 6*kMaxLOrbital
-                // (18 for f-shells) and Fm needs 6*kMaxLOrbital+1 = 19 entries.
-                const int Ltot_max = 3 * Lmax_dir;
-                constexpr int kBoysN = 6 * kMaxLOrbital + 1; // 19 for f
-                double Fm[kBoysN];
-                boys_fn_vec(T, Ltot_max, Fm);
-
-                // R_tab[m][t][u][v] — McMurchie–Davidson recurrence.
-                // m ∈ [0, Ltot_max] ≤ 6*kMaxLOrbital; t, u, v ∈ [0, Lmax_dir]
-                // ≤ 2*kMaxLOrbital. No zero-init needed: the recurrence only
-                // reads entries it has already written.
-                constexpr int kRm = 6 * kMaxLOrbital + 1; // 19 for f
-                constexpr int kRd = 2 * kMaxLOrbital + 1; // 7 for f
-                double R_tab[kRm][kRd][kRd][kRd];
+                // Each Cartesian pair has total degree la + lb. The scatter
+                // needs t + u + v <= order, and raising a derivative lowers
+                // m by one, so m + t + u + v never exceeds order.
+                constexpr int dim = 2 * kMaxLOrbital + 1;
+                double Fm[dim];
+                boys_fn_vec(T, order, Fm);
+                double R_tab[dim][dim][dim][dim];
                 double pow_neg2g = 1.0;
                 const double neg2g = -2.0 * gamma;
-                for (int m = 0; m <= Ltot_max; ++m) {
+                for (int m = 0; m <= order; ++m) {
                     R_tab[m][0][0][0] = pow_neg2g * Fm[m];
                     pow_neg2g *= neg2g;
                 }
-                for (int m = Ltot_max - 1; m >= 0; --m) {
-                    const int max_tuv = Ltot_max - m;
-                    for (int t = 1; t <= Lmax_dir && t <= max_tuv; ++t) {
+                for (int m = order - 1; m >= 0; --m) {
+                    const int max_tuv = order - m;
+                    for (int t = 1; t <= max_tuv; ++t) {
                         R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
                         if (t >= 2)
                             R_tab[m][t][0][0] +=
                                 (t - 1) * R_tab[m + 1][t - 2][0][0];
                     }
-                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t) {
-                        for (int u = 1; u <= Lmax_dir && t + u <= max_tuv;
-                             ++u) {
+                    for (int t = 0; t <= max_tuv; ++t) {
+                        for (int u = 1; t + u <= max_tuv; ++u) {
                             R_tab[m][t][u][0] =
                                 PC[1] * R_tab[m + 1][t][u - 1][0];
                             if (u >= 2)
@@ -1278,11 +1269,9 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                                     (u - 1) * R_tab[m + 1][t][u - 2][0];
                         }
                     }
-                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t) {
-                        for (int u = 0; u <= Lmax_dir && t + u <= max_tuv;
-                             ++u) {
-                            for (int v = 1;
-                                 v <= Lmax_dir && t + u + v <= max_tuv; ++v) {
+                    for (int t = 0; t <= max_tuv; ++t) {
+                        for (int u = 0; t + u <= max_tuv; ++u) {
+                            for (int v = 1; t + u + v <= max_tuv; ++v) {
                                 R_tab[m][t][u][v] =
                                     PC[2] * R_tab[m + 1][t][u][v - 1];
                                 if (v >= 2)
