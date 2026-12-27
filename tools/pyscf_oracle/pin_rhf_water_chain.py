@@ -41,9 +41,12 @@ def solve(waters, settings):
         density = state["norm_ddm"]
         residual = math.sqrt(2) * state["norm_gorb"]
         history.append(
-            dict(
-                energy=state["e_tot"], delta=delta, density=density, commutator=residual
-            )
+            {
+                "energy": state["e_tot"],
+                "delta": delta,
+                "density": density,
+                "commutator": residual,
+            }
         )
         return (
             delta < settings.tol
@@ -57,28 +60,28 @@ def solve(waters, settings):
         raise RuntimeError(
             f"{waters} waters failed after {mf.cycles} cycles: {history[-2:]}"
         )
-    return dict(
-        pyscf=pyscf.__version__,
-        waters=waters,
-        atoms_angstrom=geometry,
-        basis=mol.basis,
-        cart=mol.cart,
-        charge=mol.charge,
-        spin=mol.spin,
-        guess=mf.init_guess,
-        tol=mf.conv_tol,
-        density_tol=settings.density_tol,
-        commutator_tol=settings.commutator_tol,
-        max_cycle=mf.max_cycle,
-        level_shift=mf.level_shift,
-        damp=mf.damp,
-        cycles=mf.cycles,
-        first=history[0],
-        last=history[-2],
-        canonical=history[-1],
-        energy_ha=mf.e_tot,
-        forces_au=(-mf.nuc_grad_method().kernel()).tolist(),
-    )
+    return {
+        "pyscf": pyscf.__version__,
+        "waters": waters,
+        "atoms_angstrom": geometry,
+        "basis": mol.basis,
+        "cart": mol.cart,
+        "charge": mol.charge,
+        "spin": mol.spin,
+        "guess": mf.init_guess,
+        "tol": mf.conv_tol,
+        "density_tol": settings.density_tol,
+        "commutator_tol": settings.commutator_tol,
+        "max_cycle": mf.max_cycle,
+        "level_shift": mf.level_shift,
+        "damp": mf.damp,
+        "cycles": mf.cycles,
+        "first": history[0],
+        "last": history[-2],
+        "canonical": history[-1],
+        "energy_ha": mf.e_tot,
+        "forces_au": (-mf.nuc_grad_method().kernel()).tolist(),
+    }
 
 
 if __name__ == "__main__":
