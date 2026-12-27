@@ -937,9 +937,11 @@ void bind_md(nb::module_& m) {
             nb::arg("frame"),
             "Return a list of volumes in Å³ in molpy.Frame row order. "
             "The input is unchanged. Supply physical units and a zero-origin, "
-            "fully periodic orthorhombic box. An empty frame or invalid box "
-            "raises ValueError. Sites closer than 1e-6 Å under periodic "
-            "images raise RuntimeError with their row indices.");
+            "fully periodic orthorhombic box. Empty frames and missing or "
+            "triclinic boxes raise ValueError. Missing coordinates, nonzero "
+            "origins and partial periodicity raise RuntimeError. Sites closer "
+            "than 1e-6 Å under periodic images raise RuntimeError with their "
+            "row indices.");
 
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
