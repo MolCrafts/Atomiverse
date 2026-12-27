@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu {
 
@@ -85,7 +86,65 @@ void BondMorse::launch(const LaunchContext& ctx) {
         [&](int c, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
-            for (int t = begin; t < end; ++t) {
+            const bool force = ctx.forces_requested,
+                       stress = ctx.stress_requested;
+            const auto scatter = [&](int i, int j, double dx, double dy,
+                                     double dz, double scale) {
+                const double fx = scale * dx, fy = scale * dy, fz = scale * dz;
+                if (force) {
+                    rows.fx[i] += fx;
+                    rows.fx[j] -= fx;
+                    rows.fy[i] += fy;
+                    rows.fy[j] -= fy;
+                    rows.fz[i] += fz;
+                    rows.fz[j] -= fz;
+                }
+                if (stress)
+                    virial.add_pair(dx, dy, dz, fx, fy, fz);
+            };
+            // Keep images and shared-endpoint updates in tuple order. Batch
+            // the independent square roots, exponentials and divisions.
+            using B = xsimd::batch<double>;
+            constexpr int W = B::size;
+            int t = begin;
+            B sum(0.);
+            for (; end - t >= W; t += W) {
+                alignas(64) double dx[W], dy[W], dz[W], depth[W], alpha[W],
+                    r0[W], prefactor[W], scale[W];
+                for (int k = 0; k < W; ++k) {
+                    const auto* bond = tuples + 3 * (t + k);
+                    const int i = bond[0], j = bond[1];
+                    const auto& p = coeffs_[bond[2]];
+                    dx[k] = double(x[i]) - x[j];
+                    dy[k] = double(y[i]) - y[j];
+                    dz[k] = double(z[i]) - z[j];
+                    f.box.min_image(dx[k], dy[k], dz[k]);
+                    depth[k] = p.depth;
+                    alpha[k] = p.alpha;
+                    r0[k] = p.r0;
+                    prefactor[k] = p.prefactor;
+                }
+                const B bx = B::load_aligned(dx), by = B::load_aligned(dy),
+                        bz = B::load_aligned(dz);
+                const B r = xsimd::sqrt(bx * bx + by * by + bz * bz);
+                const B q = xsimd::exp(-B::load_aligned(alpha)
+                                       * (r - B::load_aligned(r0))),
+                        u = B(1.) - q;
+                sum += B::load_aligned(depth) * u * u;
+                if (!force && !stress)
+                    continue;
+                const auto overlap = r == B(0.);
+                const B denom = xsimd::select(overlap, B(1.), r);
+                xsimd::select(overlap, B(0.),
+                              B::load_aligned(prefactor) * u * q / denom)
+                    .store_aligned(scale);
+                for (int k = 0; k < W; ++k) {
+                    const auto* bond = tuples + 3 * (t + k);
+                    scatter(bond[0], bond[1], dx[k], dy[k], dz[k], scale[k]);
+                }
+            }
+            energy = xsimd::reduce_add(sum);
+            for (; t < end; ++t) {
                 const int i = tuples[3 * t], j = tuples[3 * t + 1];
                 const auto& p = coeffs_[tuples[3 * t + 2]];
                 double dx = double(x[i]) - x[j], dy = double(y[i]) - y[j],
@@ -94,20 +153,8 @@ void BondMorse::launch(const LaunchContext& ctx) {
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 const double q = std::exp(-p.alpha * (r - p.r0)), u = 1 - q;
                 energy += p.depth * u * u;
-                if (r == 0 || (!ctx.forces_requested && !ctx.stress_requested))
-                    continue;
-                const double scale = p.prefactor * u * q / r;
-                const double fx = scale * dx, fy = scale * dy, fz = scale * dz;
-                if (ctx.forces_requested) {
-                    rows.fx[i] += fx;
-                    rows.fx[j] -= fx;
-                    rows.fy[i] += fy;
-                    rows.fy[j] -= fy;
-                    rows.fz[i] += fz;
-                    rows.fz[j] -= fz;
-                }
-                if (ctx.stress_requested)
-                    virial.add_pair(dx, dy, dz, fx, fy, fz);
+                if (r != 0 && (force || stress))
+                    scatter(i, j, dx, dy, dz, p.prefactor * u * q / r);
             }
             forces.store(c, energy, virial);
         });
