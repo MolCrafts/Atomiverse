@@ -310,6 +310,41 @@ void bind_single_point(
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
             });
+    if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
+                  || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
+        const auto bind_lowdin = [&](const char* name, auto observe,
+                                     const char* doc) {
+            cls.def(
+                name,
+                [observe](const Handle& self, nb::object frame) {
+                    const auto& method = self.method;
+                    if (!self.completed || !method.has_result()
+                        || !method.converged()
+                        || !std::isfinite(method.energy()))
+                        throw std::runtime_error(
+                            "Löwdin analysis requires a converged solve");
+                    auto ref = borrow_molpy_frame(frame);
+                    const auto work = ATV::cpu::from_molpy(*ref);
+                    std::vector<double> values;
+                    {
+                        nb::gil_scoped_release release;
+                        values = observe(method.result_handle(), work);
+                    }
+                    return to_vector_array(values);
+                },
+                nb::arg("frame"), doc);
+        };
+        bind_lowdin("lowdin_charge", ATV::cpu::lowdin_charge,
+                    "Return ordinary Löwdin charges in Frame charge units as a "
+                    "fresh float64 array in atom order. Pass the same geometry "
+                    "and species as the latest converged run or forces call.");
+        bind_lowdin(
+            "lowdin_spin", ATV::cpu::lowdin_spin,
+            "Return ordinary Löwdin alpha minus beta populations in "
+            "electrons as a fresh float64 array in atom order. Pass the "
+            "same geometry and species as the latest converged run or "
+            "forces call.");
+    }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
         const auto spin_square = [](const Handle& self) {
