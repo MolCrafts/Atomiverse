@@ -314,18 +314,31 @@ TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum) {
     }
 }
 
-TEST(TDHFPack, RpaNormalizesXtXMinusYtYToOne) {
+TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations) {
     auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
     OrbitalHessian h{syn.det, syn.eri};
-    TDHFPack pack{h, Channel::singlet};
-    const auto roots = pack.rpa(3);
-    for (int s = 0; s < 3; ++s) {
-        double xx = 0.0, yy = 0.0;
-        for (int r = 0; r < h.n_ov(); ++r) {
-            xx += roots.X(s, r) * roots.X(s, r);
-            yy += roots.Y(s, r) * roots.Y(s, r);
+    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+        const auto plus = h.dense_plus(ch), minus = h.dense_minus(ch);
+        for (int threshold : {0, h.n_ov()}) {
+            TDHFPack pack{h, ch};
+            pack.dense_threshold = threshold;
+            const auto roots = pack.rpa(3);
+            for (int s = 0; s < 3; ++s) {
+                SCOPED_TRACE(::testing::Message()
+                             << "threshold " << threshold << " root " << s);
+                const RealVector x = xt::view(roots.X, s, xt::all());
+                const RealVector y = xt::view(roots.Y, s, xt::all());
+                const RealVector p = x + y, q = x - y;
+                EXPECT_GT(xt::linalg::norm(y), 1e-6);
+                EXPECT_NEAR(xt::linalg::dot(p, q)(), 1.0, 1e-10);
+                const RealVector rp =
+                    xt::linalg::dot(plus, p) - roots.omega(s) * q;
+                const RealVector rm =
+                    xt::linalg::dot(minus, q) - roots.omega(s) * p;
+                EXPECT_LT(xt::linalg::norm(rp), 1e-9);
+                EXPECT_LT(xt::linalg::norm(rm), 1e-9);
+            }
         }
-        EXPECT_NEAR(xx - yy, 1.0, 1e-10) << "root " << s;
     }
 }
 

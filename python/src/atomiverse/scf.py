@@ -168,9 +168,13 @@ memory snapshots are not peak-memory measurements.
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
+also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
+with PBE correlation. Use ``forces(frame)`` for analytic forces including
+the response of the atom-centred grid.
 
 Convergence
 -----------
@@ -220,26 +224,10 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "hf")
 
-RHF = _cpp.RHF
-ExcitationChannel = _cpp.ExcitationChannel
-ExcitedStatesResult = _cpp.ExcitedStatesResult
-Stability = _cpp.Stability
-StabilityResult = _cpp.StabilityResult
-RESPCharges = _cpp.RESPCharges
-UHF = _cpp.UHF
-RKS = _cpp.RKS
-RKSTDA = _cpp.RKSTDA
-TDDFT = _cpp.TDDFT
-UKS = _cpp.UKS
-UKSTDA = _cpp.UKSTDA
-ROHF = _cpp.ROHF
-GHF = _cpp.GHF
-backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
-__all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
-__all__ += ["Stability", "StabilityResult"]
-__all__ += ["RKSTDA", "TDDFT", "UKSTDA"]
-__all__ += ["RESPCharges"]
+from atomiverse import _scf_names
+from atomiverse._scf_names import *  # noqa: F403
+
+__all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
 
 class TDA(_cpp.TDA):
@@ -250,56 +238,34 @@ class TDA(_cpp.TDA):
     """
 
     def __new__(cls, rhf):
-        if isinstance(rhf, RKS):
-            return RKSTDA(rhf)
+        if isinstance(rhf, _cpp.RKS):
+            return _cpp.RKSTDA(rhf)
         return super().__new__(cls)
 
 
-if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
-    if hasattr(_cpp, "CudaRHF"):
-        class MP2(_cpp.MP2):
-            """MP2 on the supplied RHF reference, including fitted CPU references."""
-
-            def __new__(cls, rhf, frozen=0):
-                if isinstance(rhf, CudaRHF):
-                    return CudaMP2(rhf, frozen=frozen)
-                return super().__new__(cls)
-    else:
-        MP2 = _cpp.MP2
-
-    MP2Result = _cpp.MP2Result
-    __all__ += ["MP2", "MP2Result"]
-
-if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
-    SelectedCI = _cpp.SelectedCI
-    SelectedCIResult = _cpp.SelectedCIResult
-    __all__ += ["SelectedCI", "SelectedCIResult"]
-
-if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
-    ADC = _cpp.ADC
-    IPADC2Result = _cpp.IPADC2Result
-    __all__ += ["ADC", "IPADC2Result"]
-
-if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
-    MP3 = _cpp.MP3
-    MP3Result = _cpp.MP3Result
-    __all__ += ["MP3", "MP3Result"]
-
-if hasattr(_cpp, "G0W0") and hasattr(_cpp, "G0W0Result"):
-    G0W0 = _cpp.G0W0
-    G0W0Result = _cpp.G0W0Result
-    __all__ += ["G0W0", "G0W0Result"]
-
-if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
-    FCI = _cpp.FCI
-    FCIResult = _cpp.FCIResult
-    __all__ += ["FCI", "FCIResult"]
-
 if hasattr(_cpp, "CudaRHF"):
+
+    class MP2(_cpp.MP2):
+        """MP2 on the supplied RHF reference, including fitted CPU references."""
+
+        def __new__(cls, rhf, frozen=0):
+            if isinstance(rhf, CudaRHF):
+                return CudaMP2(rhf, frozen=frozen)
+            return super().__new__(cls)
+
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
+    CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += [
+        "CudaMP2",
+        "CudaRHF",
+        "CudaRKS",
+        "CudaUHF",
+        "CudaUCCSD",
+        "cuda_backend_info",
+        "cuda_synchronize",
+    ]
