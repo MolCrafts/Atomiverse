@@ -246,13 +246,16 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int max_iter = 300;
 
     std::vector<RealVector> V, W; // orthonormal subspace and A·V products
+    auto append = [&](RealVector&& direction) {
+        W.push_back(0.5 * (plus_(direction) + minus_(direction)));
+        V.push_back(std::move(direction));
+    };
     for (int idx = 0; idx < n; ++idx) {
         if (gaps(idx) > cutoff)
             continue;
         RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
         b(idx) = 1.0;
-        V.push_back(b);
-        W.push_back(0.5 * (plus_(b) + minus_(b)));
+        append(std::move(b));
     }
 
     const int max_subspace =
@@ -308,7 +311,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
             V.swap(x);
             W.swap(ax);
         }
-        bool expanded = false;
+        const auto initial_size = V.size();
         if (!all_conv && m < n) {
             for (int s = 0; s < k; ++s) {
                 if (std::sqrt(vdot(res[static_cast<std::size_t>(s)],
@@ -325,22 +328,19 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                     t(r) = res[static_cast<std::size_t>(s)](r) / denom;
                 }
                 if (orthonormalize_against(t, V) > 0.0) {
-                    V.push_back(t);
-                    W.push_back(0.5 * (plus_(t) + minus_(t)));
-                    expanded = true;
+                    append(std::move(t));
                 }
             }
         }
         // Finite-difference XC can leave a residual inside the current
         // span. Complete the basis one independent direction at a time
         // if none of the preconditioned corrections survived projection.
-        if (!all_conv && m < n && !expanded) {
+        if (!all_conv && m < n && V.size() == initial_size) {
             for (int r = 0; r < n; ++r) {
                 RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
                 t(r) = 1.0;
                 if (orthonormalize_against(t, V) > 0.0) {
-                    V.push_back(t);
-                    W.push_back(0.5 * (plus_(t) + minus_(t)));
+                    append(std::move(t));
                     break;
                 }
             }

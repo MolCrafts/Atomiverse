@@ -978,41 +978,29 @@ void bind_scf(nb::module_& m) {
     bind_single_point(rks);
     bind_ks_grid(rks);
 
-    using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
-    nb::class_<RestrictedTDA>(
+    auto bind_response = []<typename Response>(nb::class_<Response> cls) {
+        cls.def(
+               "__init__",
+               [](Response* self, MethodHandle<RKS>& mf) {
+                   new (self) Response(mf.method);
+               },
+               nb::arg("mf"), nb::keep_alive<1, 2>())
+            .def("run", &Response::run, nb::arg("n_states"),
+                 nb::arg("channel") = ExcitationChannel::singlet,
+                 nb::call_guard<nb::gil_scoped_release>(),
+                 "Return the lowest 1 to n_occ * n_virtual roots in eV after "
+                 "mf.run(frame). Triplet transition dipoles and oscillator "
+                 "strengths are zero.");
+    };
+    bind_response(nb::class_<ATV::cpu::scf::TDA<RKS>>(
         m, "RKSTDA",
         "Tamm-Dancoff response on a retained, converged RKS reference. "
-        "Supports local, GGA and global hybrid kernels.")
-        .def(
-            "__init__",
-            [](RestrictedTDA* self, MethodHandle<RKS>& mf) {
-                new (self) RestrictedTDA(mf.method);
-            },
-            nb::arg("mf"), nb::keep_alive<1, 2>())
-        .def("run", &RestrictedTDA::run, nb::arg("n_states"),
-             nb::arg("channel") = ExcitationChannel::singlet,
-             nb::call_guard<nb::gil_scoped_release>(),
-             "Return the lowest 1 to n_occ * n_virtual roots in eV after "
-             "mf.run(frame). Triplet intensities vanish.");
-
-    using Response = ATV::cpu::scf::TDDFT<RKS>;
-    nb::class_<Response>(
+        "Supports local, GGA and global hybrid kernels."));
+    bind_response(nb::class_<ATV::cpu::scf::TDDFT<RKS>>(
         m, "TDDFT",
         "Full linear response on a converged RKS reference. Supports local, "
         "GGA and global hybrid kernels. Range-separated exchange is "
-        "unsupported.")
-        .def(
-            "__init__",
-            [](Response* self, MethodHandle<RKS>& mf) {
-                new (self) Response(mf.method);
-            },
-            nb::arg("mf"), nb::keep_alive<1, 2>())
-        .def("run", &Response::run, nb::arg("n_states"),
-             nb::arg("channel") = ExcitationChannel::singlet,
-             nb::call_guard<nb::gil_scoped_release>(),
-             "Return the lowest 1 to n_occ * n_virtual roots after "
-             "mf.run(frame). "
-             "Triplet transition dipoles and oscillator strengths are zero.");
+        "unsupported."));
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
         m, "UKS",
