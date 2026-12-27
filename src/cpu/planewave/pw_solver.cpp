@@ -929,6 +929,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
         int iter_log = 0;
 
         reset_built_driver_();
+        // As in the smeared solve, only unobservable trial sweeps may
+        // predict from the preceding Ritz block. Independent seeds must
+        // be restored before accepting a density (possible band crossing).
+        const bool adaptive = criteria_.empty() && pending_.empty();
+        internal::BandTolerance band_tol{tol};
+        bool trial = false;
+        seeds.resize(n_kpts);
+        ws.wfc_k.resize(n_kpts);
         ensure_driver_built_(
             /*veff=*/
             [&]() {
@@ -938,13 +946,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*diag=*/
             [&]() {
+                trial = adaptive && !band_tol.at_target()
+                        && iter_log + 1 < max_iter;
+                davidson_->set_tolerance(
+                    trial ? band_tol.current()
+                          : internal::band_residual_target(tol));
                 const auto saved_point = ws.point();
                 density_->begin(ws);
                 e_band = 0;
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
-                    davidson_->step(ws);
+                    auto& orbitals = ws.wfc_k[ik];
+                    std::swap(ws.wfc, orbitals);
+                    davidson_->step(ws, &seeds[ik], trial);
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_bands_r; ++b)
@@ -952,6 +967,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                     density_->accumulate_kpoint(ws, weight, n_bands_r);
 
+                    std::swap(ws.wfc, orbitals);
                     ws.bind(saved_point);
                 }
 
@@ -975,7 +991,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                loop_converged_ = convergence.step(residual) && !trial;
+                band_tol.tighten(residual);
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =

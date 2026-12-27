@@ -126,7 +126,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///        Davidson bands stop at the residual norm
     ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
-    ///        restricted smeared SCF reaches it through `BandTolerance`.
+    ///        restricted SCF can reach it through `BandTolerance`.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
