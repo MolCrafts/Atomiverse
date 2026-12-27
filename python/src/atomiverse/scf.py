@@ -24,6 +24,13 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+For RKS and UKS, ``method.init_guess = "minao"`` projects neutral atomic
+densities into the target basis. Spherical bases such as def2-SVP use the
+projection for all-electron systems with real centers H through F when
+orthogonalization retains every direction. Other spherical cases start
+from the core Hamiltonian. Set ``method.init_guess = "hcore"`` explicitly
+to reproduce that starting point when comparing different SCF solutions.
+
 For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
 before ``run(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital

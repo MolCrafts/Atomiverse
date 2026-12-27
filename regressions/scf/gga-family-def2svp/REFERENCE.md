@@ -37,3 +37,25 @@ with zero relative tolerance. All 21 energies must agree within 1e-8 Ha and
 each Cartesian component of the 12 force arrays within 1e-6 Ha/Bohr.
 The adapter first checks the Frame energy within 1e-10 Ha and the returned
 forces against the Frame columns within 1e-8 eV/Å.
+
+## Spherical MINAO starting density
+
+The initial density follows PySCF's `scf.hf.init_guess_by_minao` and
+`scf.addons.project_mo_nr2nr`. With Cartesian-to-spherical coefficients C
+and Cartesian cross-overlap B against the minimal basis, solve
+S A = Cᵀ B using the spherical target overlap S. Only the target index
+transforms. The projected density is A diag(occupations) Aᵀ, without
+renormalization. This costs O(N³) once for a full-rank N-function basis.
+Using the core Hamiltonian instead can lead to a different stationary
+solution or extra iterations of both Coulomb and grid integration.
+
+The water unit test checks the overlap trace and Frobenius norm of the
+initial density to 1e-6, the Cartesian MINAO test tolerance.
+
+```python
+{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"4157791:Sun Dec 27 09:56:28 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"ad404aa5ce6142959ad3136a3f5888e2","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"ad404aa5ce6142959ad3136a3f5888e2"}
+```
+
+```text
+2.15.1 24 9.986265399988273 3.1506766448927674
+```

@@ -237,6 +237,10 @@ density. Both the energy change and the orbital residual must pass their
 thresholds before the solver reports convergence.
 
 PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
+The def2-SVP cases use `solver.init_guess = "minao"` in both programs.
+The starting density comes from neutral atoms projected onto the spherical
+basis. To investigate distinct stationary solutions, request `"hcore"`
+explicitly in both programs for a separate comparison.
 For each functional, def2-SVP adds RKS energies on water and forces on water
 and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
 spin) and triplet O₂ (both spins populated). Each force calculation also
