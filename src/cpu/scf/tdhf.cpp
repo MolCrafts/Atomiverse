@@ -1249,13 +1249,15 @@ build_uks_lsda_casida_A(const SlaterDeterminant& det,
 
     using linalg::internal::gemm;
     constexpr int tile = XCGridBasis::kBlockSize;
-    RealMatrix ao = RealMatrix::from_shape({n_basis, tile});
+    RealMatrix ao = RealMatrix::from_shape({std::size_t(n_basis), tile});
     RealMatrix occupied =
-        RealMatrix::from_shape({tile, std::max(w.noa, w.nob)});
-    RealMatrix virt = RealMatrix::from_shape({tile, std::max(w.nva, w.nvb)});
-    RealMatrix alpha = RealMatrix::from_shape({tile, w.na});
-    RealMatrix beta = RealMatrix::from_shape({tile, w.nb});
-    RealMatrix weighted = RealMatrix::from_shape({tile, std::max(w.na, w.nb)});
+        RealMatrix::from_shape({tile, std::size_t(std::max(w.noa, w.nob))});
+    RealMatrix virt =
+        RealMatrix::from_shape({tile, std::size_t(std::max(w.nva, w.nvb))});
+    RealMatrix alpha = RealMatrix::from_shape({tile, std::size_t(w.na)});
+    RealMatrix beta = RealMatrix::from_shape({tile, std::size_t(w.nb)});
+    RealMatrix weighted =
+        RealMatrix::from_shape({tile, std::size_t(std::max(w.na, w.nb))});
     double aa[tile], ab[tile], bb[tile];
 
     for (int g = 0; g < G;) {
