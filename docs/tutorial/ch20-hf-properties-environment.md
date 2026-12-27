@@ -116,6 +116,7 @@ Atomic charges are conventions, not observables.
 |---|---|
 | Mulliken | Split overlap populations |
 | Löwdin | Symmetrically orthogonalise, then partition |
+| Hirshfeld | Divide a sampled density in proportion to neutral Gaussian densities |
 | MK / CHELPG | Fit exterior electrostatic potential (ESP) |
 
 Löwdin uses unit-normalised AOs here so Cartesian d/f norms cancel. ESP
@@ -190,6 +191,146 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 | CHELPG | −0.8050 | −0.8050 | \(10^{-3}\) |
 
 Regression: `h2o_charges_pyscf`.
+
+### Restrained ESP charges from samples
+
+Use `RESPCharges` when you have an electrostatic potential and want to
+limit large fitted charges on poorly sampled atoms. In atomic units, set
+\(A_{ki}=1/|r_k-R_i|\). The fit minimizes
+
+\[
+\tfrac12\|Aq-V\|_2^2 + \sum_i a_i(\sqrt{q_i^2+0.01}-0.1)
+\quad\text{subject to}\quad \sum_i q_i=Q.
+\]
+
+The default weight is 0.0005 on heavy atoms and zero on hydrogen.
+Set `ihfree=False` to restrain all atoms or `qwt=0` for ordinary ESP.
+The width is fixed at 0.1 e. Supply one molecule with independent sites.
+Equivalence groups, frozen charges, multiple conformers and a second
+fitting stage are outside this model.
+
+This two-site example uses synthetic samples. The `electron` unit style
+takes positions in bohr, potentials in **volts** and charges in e.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RESPCharges
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electron"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 1.8]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+frame["atoms"] = atoms
+probes = [[-3.0, 0.0, 0.0], [4.8, 0.0, 0.0]]
+q = RESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
+print(q)
+```
+
+The fit returns a list in atom order and leaves the Frame unchanged.
+Use the Frame's length, potential and charge units. For an unannotated
+Frame use Å, Hartree/e and e. In C++ include
+`atomiverse/cpu/observe/resp_charges.h` and call
+`ATV::cpu::RESPCharges{}.fit_potential(values, probes, frame, total)`.
+Optional trailing potential and grid units override the sample units.
+In a restrained fit, the probes and total charge must uniquely determine
+the exempt hydrogen charges for fixed heavy-atom charges. For example,
+four exempt hydrogens require at least three independent probes. A singular
+restrained system or failure to converge in 24 updates raises a runtime error.
+The C++ header `atomiverse/cpu/observe/resp_charges.h` is installed with
+`ATV_BUILD_HF=ON`.
+
+### QEq charges at fixed geometry
+
+Use QEq when you have force-field electronegativities and hardnesses
+and want partial charges without an electronic density. Register each
+`atoms.type_id` explicitly. Atoms of the same element can have different
+types. This example uses illustrative parameters in metal units (Å, eV, e).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+model = av.QEq(cutoff=2.0, qtot=0.25)
+model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
+model.run(frame, units="metal")
+print(model.charges, model.net_charge, model.qeq_energy)
+print(np.asarray(frame["atoms"]["charge"]))
+```
+
+The target defaults to zero. Supply `chi` in energy per charge and
+positive `eta` in energy per charge squared. The off-diagonal interaction
+is the Coulomb constant divided by minimum-image distance through the
+inclusive cutoff and zero beyond it. When Frame and run units differ,
+QEq finds the minimum-image displacement in Frame units and converts it
+to run units before checking the cutoff. The complete hardness matrix must
+be positive definite. Avoid coincident sites. For periodic cells where spatial
+bins can exclude distant pairs and each sum of off-diagonal couplings
+is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
+Other geometries use dense Cholesky (quadratic storage, cubic time).
+
+Each call replaces only `atoms.charge` in the Frame's units and row
+order. The model reports charges and the full minimized energy in the
+run units, including electronegativity and hardness contributions.
+Omitting `units` selects `av.units_style()`. Repeat the call after editing
+the geometry. It evaluates neither forces nor an MD step.
+
+### Hirshfeld charges from a density grid
+
+CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
+header also requires a GPU build. Link this C++20 example to `atomiverse`.
+Two hydrogen atoms share one electron equally by symmetry. The single sample represents
+a voxel of one cubic bohr at the midpoint, so each charge is +0.5 e.
+
+```cpp
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/hirshfeld.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    constexpr double b = units::kBohrInAngstrom;
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = (2 * i - 1) * b;
+    }
+    cpu::DensityGrid grid{1, 1, 1, 0, 0, 0, b, b, b, {1}};
+    constexpr double beta[] = {0, 1};
+    for (double q : cpu::hirshfeld_charge(frame, grid, beta))
+        std::cout << q << '\n';
+}
+```
+
+For the device call, include `atomiverse/cuda/observe/hirshfeld.cuh` and
+use `ATV::cuda::hirshfeld_charge` with the same arguments. Both return
+charges in local Frame order and Frame charge units. Unannotated Frames
+use Å and e. Supply all atoms of one molecule and a positive exponent
+`beta[Z]` in bohr⁻² for each species. Index zero is unused.
+
+For a molecular calculation supply finite, nonnegative spin-summed
+samples in e/bohr³, with z varying fastest. Each axis starts at its
+origin and advances by length divided by sample count, excluding the
+upper endpoint. Grid origins and lengths always use Å. Refine spacing
+and padding independently until the charges stabilize. The partition
+preserves the sampled electron count without rescaling. A single
+Gaussian per neutral atom limits the reference shapes. The result is
+a net charge, distinct from a GPW volume ratio.
 
 ---
 

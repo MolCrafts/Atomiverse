@@ -228,10 +228,13 @@ struct VibHandle {
 
 } // namespace
 
+void bind_phonon(nb::module_& m);
+
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
 /// @param m The extension module under construction.
 void bind_vib(nb::module_& m) {
+    bind_phonon(m);
     using cpu::vib::HessianResult;
 
     // ── Result ──
@@ -426,8 +429,8 @@ void bind_vib(nb::module_& m) {
         "plan is compiled exactly once, so every setter raises RuntimeError "
         "afterwards. A different configuration means a new Hessian object.\n\n"
         "This is molecular vibrational analysis — free-molecule translations "
-        "and rotations are projected out. Periodic phonons are a different "
-        "calculation and are not bound.");
+        "and rotations are projected out. Use Phonon for "
+        "periodic crystals.");
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
         self.driver.set_units(style);
     });

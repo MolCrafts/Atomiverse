@@ -20,8 +20,17 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/potentials/ewald_2d.h"
+#include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "damped_coulomb_setters.h"
 #include "radial_setters.h"
+#include "result_array.h"
 #include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
@@ -66,6 +75,58 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Gaussian = cpu::PairGaussianCoul;
+    nb::class_<Gaussian>(
+        m, "PairGaussianCoul",
+        "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "
+        "In metal units cutoff is in Å and eta_by_type holds inverse widths "
+        "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
+        "Cover every type or pass [] for all points. Gaussian self energy "
+        "is included by default. Charges come from the frame.")
+        .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
+             nb::arg("eta_by_type"), nb::arg("include_self") = true)
+        .def_prop_ro("cutoff",
+                     [](const Gaussian& term) { return term.pair_cutoff(); })
+        .def_prop_ro("eta_by_type", &Gaussian::eta_by_type)
+        .def_prop_ro("include_self", &Gaussian::include_self);
+
+    using Gb = cpu::GbObc2;
+    auto gb = nb::class_<Gb>(
+        m, "GbObc2",
+        "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
+        "screening scales by type_id. Cutoff uses run lengths, solute and "
+        "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+        "Cutoff modes include the boundary. Use a half list with cutoff plus "
+        "skin strictly greater than the OBC-II cutoff. "
+        "Read results after a successful run and before the next evaluation.");
+    nb::enum_<Gb::Mode>(gb, "Mode")
+        .value("NoCutoff", Gb::Mode::NoCutoff)
+        .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
+        .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    gb.def(nb::init<std::vector<double>, std::vector<double>, Gb::Mode, double,
+                    double, double, double>(),
+           nb::arg("radii"), nb::arg("scales"),
+           nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = 0.,
+           nb::arg("solute") = 1., nb::arg("solvent") = 78.3,
+           nb::arg("gamma") = 2.25936)
+        .def_prop_ro(
+            "born_radii",
+            [](const Gb& term) { return to_vector_array(term.born_radii()); },
+            nb::rv_policy::move,
+            "Copy of Born radii in run lengths, aligned with radius_tags.")
+        .def_prop_ro(
+            "radius_tags",
+            [](const Gb& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
+                auto tags = term.radius_tags();
+                return to_owned_array<Tags>(tags, {tags.size()});
+            },
+            nb::rv_policy::move, "Copy of atom tags paired with born_radii.")
+        .def_prop_ro("polar_energy", &Gb::polar_energy,
+                     "Polar energy in run units.")
+        .def_prop_ro("ace_energy", &Gb::ace_energy,
+                     "Surface energy in run units.");
+
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
         "One Lennard-Jones type-pair row (LAMMPS `pair_coeff i j eps sigma "
@@ -284,6 +345,31 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
 
+    using Tip4p = cpu::PairLJCutTip4pCut;
+    nb::class_<Tip4p>(
+        m, "PairLJCutTip4pCut",
+        "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
+        "and charges, and theta_hoh in radians. An oxygen with tag t needs "
+        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
+        .def(nb::init<int, int, double, double, double, double, double, double,
+                      double>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
+             nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
+             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
+        .def(
+            "set_special_bonds",
+            [](Tip4p& pair, double s12, double s13, double s14) -> Tip4p& {
+                return pair.set_special_bonds(s12, s13, s14);
+            },
+            nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+            nb::rv_policy::reference_internal,
+            "Set shared LJ and Coulomb shell weights and return self.")
+        .def("neighbor_cutoff", &Tip4p::neighbor_cutoff,
+             "Required neighbor reach before skin.")
+        .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
+        .def("qdist", &Tip4p::qdist,
+             "Equilibrium O to M distance in run length units.");
+
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",
         "Fused typed Lennard-Jones + Ewald real-space Coulomb (LAMMPS "
@@ -385,6 +471,10 @@ void bind_potentials(nb::module_& m) {
 
     auto soft_properties = [](auto& cls) {
         using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def("_unmounted_copy", [](Params p) {
+            p.mounted.reset();
+            return p;
+        });
         cls.def_prop_rw(
                "lambda_", [](const Params& p) { return p.coupling; },
                [](Params& p, double value) { p.set_lambda(value); },
@@ -587,6 +677,18 @@ void bind_potentials(nb::module_& m) {
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
 
+    nb::class_<cpu::BondFeneExpand, cpu::Component>(
+        m, "BondFeneExpand",
+        "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
+        "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
+        "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("delta"));
+
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
         "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
@@ -684,6 +786,26 @@ void bind_potentials(nb::module_& m) {
             nb::arg("K"), nb::arg("chi0"),
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
+
+    auto damped = [&]<class Pair>(const char* name, const char* doc) {
+        nb::class_<ATV::python::DampedParams<Pair>>(m, name, doc)
+            .def(
+                nb::init<double, double, double, double, double,
+                         std::optional<double>>(),
+                nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.,
+                nb::arg("s13") = 1., nb::arg("s14") = 1.,
+                nb::arg("coulomb") = nb::none(),
+                "Finite alpha >= 0 [inverse length], cutoff > 0 [length], "
+                "shell weights in [0,1]. Use a finite positive Coulomb "
+                "constant "
+                "or None for run units. Requires charges and a neighbor list.");
+    };
+    damped.template operator()<cpu::PairCoulDSF>(
+        "PairCoulDSF", "Damped shifted force Coulomb (LAMMPS coul/dsf), "
+                       "including self energy.");
+    damped.template operator()<cpu::PairCoulWolf>(
+        "PairCoulWolf", "Wolf Coulomb (LAMMPS coul/wolf), with independent "
+                        "shifts and self energy.");
 
     nb::class_<cpu::task::PairCoulCutParams>(
         m, "PairCoulCut",
@@ -906,6 +1028,17 @@ void bind_potentials(nb::module_& m) {
             "Explicit (K0, K1, K2), or None when derived from grid_spacing.");
 #endif
 
+    nb::class_<cpu::Ewald2D>(
+        m, "Ewald2D",
+        "Complete Coulomb interaction for a neutral orthorhombic slab, "
+        "periodic in xy and open in z. Use once with a half neighbor list "
+        "in local Evaluate or fixed-cell MD. No CoulLong or k-space partner.")
+        .def(nb::init<double, double, double>(), nb::arg("alpha"),
+             nb::arg("cutoff"), nb::arg("accuracy") = 1e-16,
+             "Screening alpha [inverse run length], real cutoff [run length] "
+             "and dimensionless reciprocal Gaussian tail threshold.")
+        .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
+
     nb::class_<cpu::task::KSpaceEwaldParams>(
         m, "KSpaceEwald",
         "Reciprocal-space half of an Ewald split evaluated as the direct "
@@ -954,7 +1087,10 @@ void bind_potentials(nb::module_& m) {
             "cgs/micro/nano 0.1).");
 
     nb::class_<cpu::task::BondHarmonicParams>(
-        m, "BondHarmonic", "Harmonic bond potential V = K(r - r0)^2.")
+        m, "BondHarmonic",
+        "Harmonic bond potential V = K(r - r0)^2. For r0 = 0 the force on "
+        "i is -2K times the minimum-image displacement xi - xj. At coincidence "
+        "CPU evaluation gives zero force and virial and retains K*r0^2.")
         .def(
             "__init__",
             [](cpu::task::BondHarmonicParams* p, std::vector<double> K,
@@ -983,6 +1119,20 @@ void bind_potentials(nb::module_& m) {
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
+
+    nb::class_<cpu::AngleCosineSquared, cpu::Component>(
+        m, "AngleCosineSquared",
+        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
+        "Supply K in run energy units and theta0 in radians per angle type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("theta0"));
+    nb::class_<cpu::AngleCharmm, cpu::Component>(
+        m, "AngleCharmm",
+        "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
+        "(energy/length²), r0 (length) per type, including half factors.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",

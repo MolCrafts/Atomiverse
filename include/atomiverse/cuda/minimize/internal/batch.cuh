@@ -22,6 +22,7 @@ struct State {
     int enabled = 1;
     int failure = 0;
     bool internal_invalid = false, internal_exhausted = false;
+    bool distance_failed = false;
     ForceFault fault;
     BigInt completed = 0;
     driver::internal::DeviceVerdict decision;
@@ -48,8 +49,11 @@ struct Batch {
     std::vector<ATV::minimizer::OptRecord>* trace = nullptr;
     ~Batch();
 
+    // Host components can request a stop during launch. Retire each
+    // submission before allowing another such side effect.
+    bool single_step = false;
+
   private:
-    static constexpr int window = 2;
     int* enabled = nullptr; // pinned completion word, reused in stream order
     std::mutex mutex;
     std::condition_variable space;

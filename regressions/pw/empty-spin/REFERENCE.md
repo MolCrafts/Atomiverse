@@ -1,6 +1,6 @@
 # Collinear LSDA with an initially empty minority
 
-The nine `pins/*/input.in` decks and adjacent `pin.json` records are external
+The ten `pins/*/input.in` decks and adjacent `pin.json` records are external
 Quantum ESPRESSO 7.6 results. Each record includes the PWSCF banner, hashes
 of the binary, deck, GTH potential, output and XML, the printed `! total
 energy` (Ry, including the smearing correction), all total `force =` rows
@@ -27,6 +27,30 @@ one chemical potential. Controls use Fermi–Dirac at .02 Ry and Gaussian at
 | lsda-mp-atom-gamma-0.025 | -0.91013283 | -1.527633404646285e-10 |
 | lsda-mp-atom-mesh-0.025 | -0.86397744 | -6.471170649637161e-6 |
 | lsda-mp-atom-gamma-0.04 | -0.91011389 | -8.715324422684736e-5 |
+| lsda-mp-atom-mesh-0.04 | -0.86367705 | -0.0014124776231617653 |
+
+## Signed-density convention
+
+QE 7.6 printed `! total energy = -0.86367705 Ry` and
+`smearing contrib. (-TS) = 0.00025697 Ry` for the .04 Ry mesh.
+The XML gives 10 SCF steps, μ = −0.1680390364891959 Ha,
+band energy −0.2275370768748728 Ha and demet 0.0001284874709097772 Ha.
+The weighted spin populations are 1.0014124776231697 and
+−0.0014124776231617653 electrons. Refill the XML eigenvalues with one
+shared μ and spin degeneracy one. Apply the k weight once per orbital.
+
+For spin densities a, b let n = a + b and m = a − b. QE 7.6
+`XClib/xc_wrapper_lda_lsda.f90` and `qe_drivers_lda_lsda.f90` use
+ζ = clip(m/|n|, −1, 1), with zero energy and potentials for
+|n| ≤ 1e−10 Bohr⁻³. Evaluate Slater + VWN5 at |n|(1 ± ζ)/2.
+Opposite signs give full polarization, and two negative inputs give
+(−b, −a). These identities avoid division and cancellation at the
+endpoint. As in `PW/src/v_of_rho.f90`, integrate n times the energy
+per particle and contract the potentials with the original a and b.
+This takes constant work per grid sample in the existing XC sweep.
+Clipping the polarization gives the QE potentials, which need not be
+the derivatives of the clipped energy outside the physical domain.
+Both independent strain checks therefore remain important.
 
 ## Comparison
 
@@ -55,7 +79,7 @@ regenerate a selected pin and compare it (use fresh output directories).
 
 ```sh
 case_dir=regressions/pw/empty-spin
-name=lsda-mp-atom-mesh-0.025
+name=lsda-mp-atom-mesh-0.04
 mkdir decks logs
 python3 "$case_dir/decks.py" decks --stable
 python3 tools/qe_oracle/inputs/pw-spin-smear-stress/capture.py "$(command -v pw.x)" \
@@ -67,7 +91,7 @@ For offline replay, use the archived pin and its adjacent input deck.
 
 ```sh
 case_dir=regressions/pw/empty-spin
-name=lsda-mp-atom-mesh-0.025
+name=lsda-mp-atom-mesh-0.04
 mkdir archived-logs
 python3 "$case_dir/check.py" ./empty_probe "$case_dir/pins/$name/pin.json" archived-logs
 ```
@@ -82,7 +106,20 @@ The `fd` invocation runs the independent full-SCF deformations. The
 Unconstrained H₂ can relax to zero magnetization. No collapsed solution
 counts here. At .002 Ry MP1 the original H decks have tiny nonzero QE
 tails where the native occupations vanish. No exactly empty MP1 pin is
-claimed. The 4.21 Å mesh at .04 Ry gives QE 7.6 −0.86367705 Ry and misses
-the energy limit by an absolute error of 1.36e-4 Ha. The PBE-family
+claimed. The PBE-family
 sweep also encountered final eigenproblem residual failures and energy
 disagreements. These trials do not qualify additional settings.
+
+## Fourier support of the spin orbitals
+
+The local part of QE's `h_psi` needs only V(G−G′). The Fourier coefficient
+of the density in `sum_band` is
+ρ(Q) = Ω⁻¹ Σₙₖ wₖ fₙₖ Σ_G cₙₖ*(G)cₙₖ(G+Q).
+For each axis let D bound the absolute retained density indices and E bound
+the index span of each k sphere. A transform length greater than twice
+max(D, E) prevents a periodic image of a difference from contributing to a
+retained mode. The solver uses a shorter smooth even length when available
+and otherwise keeps the supplied length. Each orbital transform then costs
+O(M log M) for M points on this grid. Signed weights survive even when
+their sum vanishes. The full grid still sets the nonlinear XC quadrature,
+the independent final eigenpair check and the frozen-density stress.

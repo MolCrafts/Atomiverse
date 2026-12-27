@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from atomiverse._binding import _cpp
-from atomiverse._units import STYLES, set_units, units_style
+from atomiverse._units import STYLES
+from atomiverse._units import set_units as set_units, units_style as units_style
 
 
 @dataclass(frozen=True)
