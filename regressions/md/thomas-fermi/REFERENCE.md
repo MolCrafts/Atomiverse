@@ -339,8 +339,10 @@ control move the middle slab site to 2.1 Å. The volumes become 56.8, 40
 and 63.2 Å³, so the original per-row check fails while the sum stays 160 Å³.
 
 A CUDA block builds one cell. Periodic bins supply image displacements
-\(d\) within an expanding radius, initially 2.2 times the mean spacing
-\((V/N)^{1/3}\) or the coincidence threshold, whichever is larger. Within
+\(d\) within an expanding radius, initially \(\sqrt{3}\) times the mean spacing
+\((V/N)^{1/3}\) or the coincidence threshold, whichever is larger. This starts
+at the diagonal of an equal-volume cube to limit the number of candidate
+planes in compact cells. Within
 the self-image cuboid, an image with any component at or beyond a full period
 is dominated by the image one period closer on that axis. Thus one wrap
 per axis suffices. After clipping, if the largest vertex norm is \(R\),

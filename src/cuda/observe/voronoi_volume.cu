@@ -353,7 +353,9 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const {
                                                    sorted, rows, order, n));
     bin_ranges<<<groups, threads>>>(n, sorted, begin, end);
     ATV_CUDA_CHECK(cudaGetLastError());
-    double range = std::max(1e-6, 2.2 * spacing);
+    // Start with twice the circumradius of a cube of volume V/N.
+    // clip_cell expands this bound whenever the actual vertices require it.
+    double range = std::max(1e-6, std::sqrt(3.0) * spacing);
     volumes_kernel<<<n, threads>>>(grid, range, diagonal, sites, begin, end,
                                    order, out, collision, queue);
     ATV_CUDA_CHECK(cudaGetLastError());
