@@ -1,7 +1,19 @@
 chapter = "hartree-fock.md"
 label = "DIIS"
-scope = "Using DIIS in molecular rows does not validate its full independent capability envelope."
-rows = []
-cpu = "pending_migration"
+scope = "Spherical def2-SVP RHF on water with independent CDIIS histories and activation cycles."
+rows = [
+    "rhf.def2svp.diis.s2.c1",
+    "rhf.def2svp.diis.s2.c4",
+    "rhf.def2svp.diis.s8.c1",
+    "rhf.def2svp.diis.s8.c4",
+]
+cpu_rows = [
+    "rhf.def2svp.diis.s2.c1",
+    "rhf.def2svp.diis.s2.c4",
+    "rhf.def2svp.diis.s8.c1",
+    "rhf.def2svp.diis.s8.c4",
+]
+cuda_rows = []
+cpu = "implemented"
 cuda = "pending_migration"
-reason = "Using DIIS in molecular rows does not validate its full independent capability envelope."
+reason = "PySCF trajectories and occupied spaces in regressions/scf/rhf distinguish history depth from activation."

@@ -105,7 +105,7 @@ void host_ref_spin(XCType type, double ra, double rb, double gax, double gay,
     double saa = gax * gax + gay * gay + gaz * gaz;
     double sbb = gbx * gbx + gby * gby + gbz * gbz;
     double sab = gax * gbx + gay * gby + gaz * gbz;
-    const auto out = evaluate_xc(type, ra, rb, saa, sab, sbb, endpoint);
+    const auto out = evaluate_xc(type, ra, rb, saa, sab, sbb, false, endpoint);
     vxa = active_a ? out.vrho_alpha : 0.0;
     vxb = active_b ? out.vrho_beta : 0.0;
     exc = out.energy_density / rtot;
@@ -665,8 +665,8 @@ TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
                                  1e-12 * std::max(1., std::abs(v[k]))))
                 << "point=" << i << " channel=" << k;
     }
-    const auto ref =
-        ATV::cpu::xc::evaluate_xc(XCType::PBE, .2, 0, .01, 0, 0, analytic);
+    const auto ref = ATV::cpu::xc::evaluate_xc(XCType::PBE, .2, 0, .01, 0, 0,
+                                               false, analytic);
     EXPECT_NEAR(raw[0][1], ref.vrho_beta, 1e-12 * std::abs(ref.vrho_beta));
     for (int i : {0, 2}) {
         EXPECT_EQ(pw[i][1], 0.);

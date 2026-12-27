@@ -15,7 +15,7 @@ void bind_xc(nb::module_& m) {
         [](const std::string& xc, double a, double b, double aa, double ab,
            double bb, PbeEndpoint endpoint) {
             const auto v = ATV::cpu::xc::evaluate_xc(xc_from_name(xc), a, b, aa,
-                                                     ab, bb, endpoint);
+                                                     ab, bb, false, endpoint);
             return nb::make_tuple(v.energy_density, v.vrho_alpha, v.vrho_beta,
                                   v.vsigma_aa, v.vsigma_ab, v.vsigma_bb);
         },

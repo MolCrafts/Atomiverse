@@ -67,6 +67,9 @@
 
 namespace ATV {
 namespace cpu {
+namespace internal {
+struct Mulliken;
+}
 
 namespace electronic {
 class ASPCPredictor; // Kolafa density extrapolator (aspc_predictor.h)
@@ -206,6 +209,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class ATV::cpu::electronic::CarParrinelloMethod;
     template <typename Method>
     friend class ATV::cpu::electronic::XlBomdMethod;
+    friend struct ATV::cpu::internal::Mulliken;
     template <typename Method>
     friend class MP2;
     friend class RKS;
@@ -468,8 +472,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
     cpu::EmbeddingEngine* as_embedding() override { return this; }
     void reset_history() override;
-    void set_embedding_sites(std::vector<cpu::EmbeddingSite> sites) override {
-        point_charges = std::move(sites);
+    std::vector<cpu::EmbeddingSite>&
+    embedding_sites(std::size_t capacity) override {
+        point_charges.reserve(capacity);
+        return point_charges;
     }
     void set_site_self_energy(bool enabled) override {
         embed_self_energy = enabled;
@@ -788,6 +794,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
             *ints_shells_sp_,
             ints_shell_data_,
             ints_shell_atom_,
+            central_jk_,
         };
     }
 
@@ -970,6 +977,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         std::make_shared<std::vector<native::Shell>>()};
     std::vector<std::vector<double>> ints_shell_data_;
     std::vector<int> ints_shell_atom_;
+    const internal::ExactJK* central_jk_ = nullptr;
     std::shared_ptr<xt::xtensor<double, 2>> ints_c2s_sp_{
         std::make_shared<xt::xtensor<double, 2>>()};
 

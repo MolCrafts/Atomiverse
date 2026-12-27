@@ -232,7 +232,21 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
     for (int b = 0; b < 3; ++b)
         for (int p = 0; p < nov; ++p)
             rhs(p, b) = -B(b, p);
+    const auto checked_norm = [](const RealMatrix& m) {
+        if (!xt::all(xt::isfinite(m)))
+            throw std::runtime_error(
+                "Polarizability::run: nonfinite CPHF matrix");
+        return xt::linalg::norm(m, xt::linalg::normorder::inf);
+    };
+    const double h_norm = checked_norm(Aplus);
+    const double b_norm = checked_norm(rhs);
     const RealMatrix U = xt::linalg::solve(Aplus, rhs);
+    const double scale = h_norm * checked_norm(U) + b_norm;
+    const RealMatrix residual = xt::linalg::dot(Aplus, U) - rhs;
+    // Cross multiplication also requires an exact zero residual at zero scale.
+    if (!std::isfinite(scale) || checked_norm(residual) > 1e-11 * scale)
+        throw std::runtime_error(
+            "Polarizability::run: excessive CPHF residual");
 
     // α_ab = −4 Σ_ai U^b_ai ⟨a|r_a|i⟩  [a.u.].
     xt::xtensor<double, 2> alpha = xt::zeros<double>({3, 3});
@@ -243,10 +257,15 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
                 acc += U(p, b) * B(a, p);
             alpha(a, b) = -4.0 * acc;
         }
-    // Exact symmetry up to solver noise — enforce it.
+    if (!xt::all(xt::isfinite(alpha)))
+        throw std::runtime_error("Polarizability::run: nonfinite response");
+    // Check reciprocity on the raw tensor before removing roundoff.
     for (int a = 0; a < 3; ++a)
         for (int b = 0; b < a; ++b) {
-            const double s = 0.5 * (alpha(a, b) + alpha(b, a));
+            if (std::abs(alpha(a, b) - alpha(b, a)) > 1e-10)
+                throw std::runtime_error(
+                    "Polarizability::run: asymmetric response");
+            const double s = 0.5 * alpha(a, b) + 0.5 * alpha(b, a);
             alpha(a, b) = s;
             alpha(b, a) = s;
         }

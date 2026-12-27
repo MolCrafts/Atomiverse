@@ -69,6 +69,10 @@ class QmmmOniom : public Potential {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Whether both low terms include truncated Coulomb.
+    /// @return True when the parent Frame must supply charges.
+    bool with_coulomb() const { return low_.with_coulomb(); }
+
     double last_high_energy() const { return e_high_; }
     double last_low_real_energy() const { return e_low_real_; }
     double last_low_model_energy() const { return e_low_model_; }

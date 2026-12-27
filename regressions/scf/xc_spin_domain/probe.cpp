@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     while (std::cin >> label) {
         if (!(std::cin >> a >> b >> aa >> ab >> bb))
             return 1;
-        auto p = evaluate_xc(XCType::PBE, a, b, aa, ab, bb, endpoint);
+        auto p = evaluate_xc(XCType::PBE, a, b, aa, ab, bb, false, endpoint);
         double ea = 0, eb = 0, va = 0, vb = 0, sa = 0, sb = 0;
         if (endpoint == electronic::PbeEndpoint::Libxc722Analytic) {
             electronic::internal::PbeSpinValue x;

@@ -11,7 +11,8 @@ qualification from CPU/CUDA parity or ordinary positive-density tests.
 Use `ATV::electronic::PbeEndpoint::Libxc722Analytic` to evaluate polarized
 PBE at nonnegative spin densities with a physical gradient Gram matrix.
 The default `Native` convention preserves existing calculations, including
-GPW. Other functionals reject the analytic selector. No LibXC installation
+GPW. The C++ `qe_pw92` flag affects only native evaluation. The analytic
+selector always uses LibXC’s PW92 coefficients. Other functionals reject the analytic selector. No LibXC installation
 is required for evaluation.
 
 ```cpp
@@ -20,7 +21,7 @@ is required for evaluation.
 
 int main() {
     using namespace ATV::cpu::xc;
-    const auto point = evaluate_xc(XCType::PBE, 0.2, 0, 0.02, 0, 0,
+    const auto point = evaluate_xc(XCType::PBE, 0.2, 0, 0.02, 0, 0, false,
         ATV::electronic::PbeEndpoint::Libxc722Analytic);
     std::cout << point.vrho_beta << '\n'; // about 118.179 Ha
 }
@@ -133,7 +134,7 @@ in Ha and three Gram derivatives in Ha·Bohr⁵, ordered aa, ab, bb.
 from atomiverse import xc
 
 policy = xc.PbeEndpoint.Libxc722Analytic
-f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, endpoint=policy)
+f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, false, endpoint=policy)
 print(vb)  # about -0.247975889 Ha
 ```
 

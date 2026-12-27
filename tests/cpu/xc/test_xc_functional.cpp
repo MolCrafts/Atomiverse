@@ -409,6 +409,21 @@ TEST(XcFunctional, EvaluateXcPbeSelectsActiveSideAtDensityCutoffs) {
     }
 }
 
+TEST(XcFunctional, EvaluateXcUsesQePw92OnlyOnRequest) {
+    // QE 7.6 XClib pw(rs=2, iflag=1), Ha per electron.
+    constexpr double rho = 3.0 / (32.0 * kPi);
+    const auto exchange = SlaterRef::compute(rho / 2, rho / 2);
+    const auto qe = evaluate_xc(XCType::PBE, rho / 2, rho / 2, 0, 0, 0, true);
+    EXPECT_NEAR((qe.energy_density - exchange.energy_density) / rho,
+                -0.044759590030785945, 1e-12);
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    EXPECT_EQ(
+        evaluate_xc(XCType::PBE, rho, 0, 0, 0, 0, true, analytic).vrho_beta,
+        evaluate_xc(XCType::PBE, rho, 0, 0, 0, 0, false, analytic).vrho_beta);
+    const auto native = evaluate_xc(XCType::PBE, rho / 2, rho / 2);
+    EXPECT_GT(std::abs(qe.energy_density - native.energy_density), 1e-10);
+}
+
 TEST(XcFunctional, EvaluateXcPbeAtZeroGradientStaysNearLsda) {
     // PBE with σ=0 has F_x = 1 and H = 0, but its LSDA base is PW92 while
     // LSDA mode uses VWN5: the two differ by O(1e-4 Ha), never by more than
@@ -851,7 +866,7 @@ TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins) {
     using ATV::electronic::PbeEndpoint;
     constexpr auto analytic = PbeEndpoint::Libxc722Analytic;
     auto point = [&](double a, double b, double aa = 0, double bb = 0) {
-        return evaluate_xc(XCType::PBE, a, b, aa, 0, bb, analytic);
+        return evaluate_xc(XCType::PBE, a, b, aa, 0, bb, false, analytic);
     };
     constexpr double d = 1e-15;
     EXPECT_EQ(point(std::nextafter(d, 0.), 0).vsigma_ab, 0.);
@@ -864,16 +879,16 @@ TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins) {
     EXPECT_DOUBLE_EQ(x.vsigma_ab, 2 * x.vsigma_bb);
     EXPECT_DOUBLE_EQ(
         evaluate_xc(XCType::PBE, .2, 0, .02).vrho_beta,
-        evaluate_xc(XCType::PBE, .2, 0, .02, 0, 0, PbeEndpoint::Native)
+        evaluate_xc(XCType::PBE, .2, 0, .02, 0, 0, false, PbeEndpoint::Native)
             .vrho_beta);
 }
 
 TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint) {
     using ATV::electronic::PbeEndpoint;
-    EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0,
+    EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0, false,
                              PbeEndpoint::Libxc722Analytic),
                  std::invalid_argument);
-    EXPECT_THROW(
-        evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, static_cast<PbeEndpoint>(99)),
-        std::invalid_argument);
+    EXPECT_THROW(evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, false,
+                             static_cast<PbeEndpoint>(99)),
+                 std::invalid_argument);
 }

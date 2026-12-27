@@ -30,7 +30,7 @@ inline void cpu(const double* data, double* result, int n,
         }
         double a = std::max(0., data[i]), b = std::max(0., data[i + n]);
         auto v = ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PBE, a, b, aa,
-                                           ab, bb, endpoint);
+                                           ab, bb, false, endpoint);
         result[i] = v.energy_density / (a + b);
         result[i + n] = v.vrho_alpha;
         result[i + 2 * n] = b > 0 ? v.vrho_beta : 0;

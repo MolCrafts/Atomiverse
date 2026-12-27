@@ -10,9 +10,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -67,12 +65,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                 peak = std::max(peak, std::abs(value));
         const ShellBlockPairList bpl{integrals, 1e-15 / (peak * peak)};
         const int n_pairs = static_cast<int>(bpl.pairs.size());
-        const int nT =
-#ifdef _OPENMP
-            omp_get_max_threads();
-#else
-            1;
-#endif
+        const int nT = omp_get_max_threads();
         std::vector<xt::xtensor<double, 2>> grad_local(
             nT, xt::zeros<double>({static_cast<std::size_t>(natm),
                                    static_cast<std::size_t>(3)}));
@@ -84,17 +77,11 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             return Paa(i, j) * Paa(k, l) + Pbb(i, j) * Pbb(k, l)
                    + Pab(i, j) * Pab(k, l) + Pba(i, j) * Pba(k, l);
         };
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
         {
             std::vector<double> deriv_A, deriv_B, deriv_C;
-#ifdef _OPENMP
             auto& Gl = grad_local[omp_get_thread_num()];
 #pragma omp for schedule(static, 1)
-#else
-            auto& Gl = grad_local[0];
-#endif
             for (int left = 0; left < n_pairs; ++left) {
                 const auto& bra = bpl.pairs[left];
                 const int ia = bra.si, ib = bra.sj;
@@ -321,12 +308,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 
     // Same-center terms can dwarf the net gradient. Keep guard digits through
     // cancellation and assign shell-pair rows cyclically for repeatable sums.
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<long double, 2>> grad_local(
         nT, xt::zeros<long double>(
                 {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
@@ -336,16 +318,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
               "blocks={} block_pairs={}",
               natm, n, bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Gl = grad_local[tid];
         const auto& bp_l = bpl.pairs[left];
         const auto& Bsi = bpl.blocks[bp_l.si];

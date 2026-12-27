@@ -69,18 +69,19 @@ separately reported checks.
 | `hf.dhf.energy` | Dirac Coulomb HF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic molecular rows not migrated. |
 | `hf.delta_scf` | Delta-SCF / MOM / IMOM | ◐ | ◐ | CPU and CUDA STO-3G energies, spin occupations and densities checked against PySCF 2.15.1 for N₂ and water. Live benchmark migration pending. |
 | `hf.delta_scf.lowdin` | Excited UHF Löwdin charge and spin | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; PySCF 2.15.1 populations in regressions/scf/uhf/delta-scf/lowdin.jsonl await live benchmark migration. |
+|  | Ground-state RHF and UHF Mulliken charge and spin in Python | ✓ | ○ | RHF.mulliken() and UHF.mulliken() with PySCF 2.15.1, including spherical cc-pVDZ for H and O. [evidence](../../regressions/scf/properties/mulliken-ground) |
 | `hf.rhf.hessian` | RHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 |  | RHF dipole and traceless quadrupole via Python Evaluate | ✓ | ○ | MultipoleObserver at the nuclear charge centre, PySCF 2.15.1 [evidence](../../regressions/scf/properties) |
 | `hf.uhf.hessian` | UHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 | `hf.rohf.hessian` | ROHF finite-difference Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows. |
-| `hf.polarizability` | RHF static polarizability | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Response rows not migrated. |
+| `hf.polarizability` | RHF static polarizability | ◐ | ◐ | CPU C++ and Python response checked against PySCF 2.15.1 finite fields for water, H₂ and Ar through f shells (1e−5 a.u.). CUDA C++ and Python use dense device CPHF. Official benchmark qualification pending. |
 | `hf.stability` | HF stability analysis | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Noncollinear H3 does not substitute for general stability-analysis rows. |
 | `hf.periodic.gamma` | Gamma-point periodic RHF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Periodic lattice/truncation model and independent oracle not migrated. |
 | `hf.periodic.krhf` | k-point RHF | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Standalone Fermi filling has a paired PySCF 2.15.1 client. Nested CUDA smearing and benchmark qualification remain open. |
 | `hf.periodic.kuhf` | k-point UHF | ◐ | ◐ | Standalone CPU and CUDA Frame runs checked on three H₂/STO-3G cases against PySCF 2.15.1. Benchmark migration remains open. |
-| `hf.diis` | DIIS | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Using DIIS in molecular rows does not validate its full independent capability envelope. |
+| `hf.diis` | DIIS | ✓ | ◐ | CPU RHF history depths 2 and 8 with starts 1 and 4 checked against PySCF 2.15.1. CUDA numerical coverage pending. [evidence](../../regressions/scf/rhf) |
 | `hf.damping` | Linear damping | ✓ | ○ | RHF density damping with PySCF energy checks on water and a 16-water chain. [evidence](../../regressions/scf/rhf/damping) |
-| `hf.level_shift` | Level shift | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Shifted-SCF branch and matched oracle not migrated. |
+| `hf.level_shift` | Level shift | ✓ | ◐ | RHF core-guess updates and converged water energies against PySCF 2.15.1. CUDA qualification pending. [evidence](../../regressions/scf/rhf) |
 | `hf.soscf` | SOSCF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Second-order convergence rows not migrated. |
 | `hf.orthogonalization` | Canonical orthogonalization | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Linear-dependence threshold/canonical pruning rows not migrated. |
 | `hf.guess` | Hcore / MINAO initial guesses | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Occupied ANO-RCC data cover H through F. Missing auxiliary data trigger a Hcore warning with Z. F lacks a target STO-3G entry. The paired CPU/CUDA replay in regressions/scf/uhf covers twelve STO-3G MINAO cases through O. The explicit O2 Hcore control is CPU-only. Official initial-density rows remain pending. |
@@ -111,7 +112,7 @@ separately reported checks.
 | UHF / ROHF / GHF analytic gradient | `forces(Frame&)`. CUDA UHF uses `launch_uhf_forces_sp` on STO-3G l ≤ 1 (same envelope as the energy). ROHF and GHF gradients stay on the CPU |
 | RHF / UHF analytic Hessian | CPHF: `Hessian<RHF>::run(Frame&)` / `Hessian<UHF>::run(Frame&)` (`pyscf.hessian.rhf` / `uhf`) |
 | ROHF Hessian | `Hessian<ROHF>::run(Frame&)` — `central_difference_nuclear_hessian` of analytic `forces` (not CPHF; PySCF has no `hessian.ROHF`) |
-| RHF static polarizability | `Polarizability<RHF>::run()` after `RHF::run` (no Frame). Not an SCF method |
+| RHF static polarizability | C++ `Polarizability<RHF>::run()` after `RHF::run(frame)`. CUDA C++ `RHF::polarizability(frame)`. Python `RHF.polarizability(frame)` or `CudaRHF.polarizability(frame)` runs RHF once and returns a 3 × 3 tensor in atomic units. |
 | Stability analysis | `Stability<RHF>::run` after `RHF::run` (Seeger–Pople). Not an SCF method |
 
 ### Gaps
@@ -153,4 +154,4 @@ PW/GPW product paths are semi-local DFT — see [DFT § Periodic](dft.md#4-perio
 
 **Bases:** STO-3G, 6-31G, 6-31G\*, 6-31+G\*, def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, cc-pVDZ.
 STO-3G, the Pople sets and def2-TZVPPD-Cartesian are Cartesian. def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, and
-cc-pVDZ are spherical. cc-pVDZ is tabulated for hydrogen only.
+cc-pVDZ are spherical. cc-pVDZ is tabulated for H and O.

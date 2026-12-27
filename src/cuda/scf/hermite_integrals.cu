@@ -9,6 +9,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "cublas_dispatch.cuh"
+#include "internal/esp_fit.cuh"
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -471,16 +472,10 @@ void transform(cublasHandle_t handle, Basis b, double* temp, const double* src,
 }
 } // namespace
 
-struct HermiteIntegrals::Storage {
-    Basis b{};
-    cublasHandle_t handle{};
-    Tile *pair, *quartet;
-    int np, nq, capacity, blocks, stride, *offsets;
-    double *scratch, *temp, *partial;
-    void* reduction = nullptr;
-    size_t bytes = 0;
+namespace {
+struct TileStorage {
     std::vector<void*> allocations;
-    ~Storage() {
+    ~TileStorage() {
         for (auto ptr : allocations)
             cudaFree(ptr);
     }
@@ -497,6 +492,17 @@ struct HermiteIntegrals::Storage {
         ATV_CUDA_CHECK(cudaMemcpyAsync(ptr, v.data(), v.size() * sizeof(T),
                                        cudaMemcpyHostToDevice, stream));
     }
+};
+
+} // namespace
+struct HermiteIntegrals::Storage : TileStorage {
+    Basis b{};
+    cublasHandle_t handle{};
+    Tile *pair, *quartet;
+    int np, nq, capacity, blocks, stride, *offsets;
+    double *scratch, *temp, *partial;
+    void* reduction = nullptr;
+    size_t bytes = 0;
 };
 
 HermiteIntegrals::HermiteIntegrals() : data_(std::make_unique<Storage>()) {}
@@ -666,5 +672,232 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
             stream));
     finish<<<b.atoms, 3, 0, stream>>>(b, ws.d_gradient);
     ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+// One Cartesian shell product, independent of the sampling grid.
+struct EspPrimitive {
+    Shell a, b;
+    int i, j;
+};
+
+namespace {
+constexpr int pair_tile = 16;
+
+__global__ void esp_shells(SCFWorkspace w, Shell* shells) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= w.n_cart || w.d_ao_cart[i])
+        return;
+    int s = w.d_ao_shell[i], l = w.d_shell_L[s];
+    shells[s] = {l,
+                 w.d_shell_atom[s],
+                 w.d_nprim ? w.d_nprim[s] : w.n_prim,
+                 w.d_prim_off ? w.d_prim_off[s] : s * w.n_prim,
+                 i,
+                 0,
+                 (l + 1) * (l + 2) / 2,
+                 0};
+}
+
+// Count first, then scatter directly into angular groups. No host pair list.
+__global__ void esp_groups(const Shell* shells, int n, int* counters,
+                           EspPrimitive* pairs) {
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    int i = int((sqrt(8. * k + 1) - 1) * .5);
+    Shell a = shells[i], b = shells[k - i * (i + 1) / 2];
+    int first = atomicAdd(counters + a.l + b.l, a.count * b.count);
+    if (pairs)
+        for (int p = 0; p < a.count; ++p)
+            for (int q = 0; q < b.count; ++q)
+                pairs[first + p * b.count + q] = {a, b, a.offset + p,
+                                                  b.offset + q};
+}
+
+__device__ Power esp_power(int l, int component) {
+    int yz = int((sqrt(8. * component + 1) - 1) * .5);
+    int z = component - yz * (yz + 1) / 2;
+    return {l - yz, yz - z, z};
+}
+
+__global__ void contract_esp(Basis basis, const EspPrimitive* pairs,
+                             double* data, int width) {
+    __shared__ Axis axes[3];
+    auto pair = pairs[blockIdx.x];
+    Shell a = pair.a, b = pair.b;
+    Product product(basis, a, b, pair.i, pair.j, axes, false);
+    double* row = data + size_t(blockIdx.x) * width;
+    if (threadIdx.x == 0) {
+        row[0] = product.p;
+        for (int d = 0; d < 3; ++d)
+            row[d + 1] = product.center[d];
+    }
+    for (int i = threadIdx.x + 4; i < width; i += blockDim.x)
+        row[i] = 0;
+    __syncthreads();
+    for (int k = threadIdx.x; k < a.nc * b.nc; k += blockDim.x) {
+        int i = k / b.nc, j = k % b.nc;
+        int r = a.cart + i, c = b.cart + j;
+        if (r < c)
+            continue;
+        double w = (basis.p[r + c * basis.nc]
+                    + (r == c ? 0 : basis.p[c + r * basis.nc]))
+                   * product.factor * (2 * units::pi / product.p);
+        HermitePair h(axes, esp_power(a.l, i), esp_power(b.l, j));
+        for (int x = 0; x <= h.end[0]; ++x)
+            for (int y = 0; y <= h.end[1]; ++y)
+                for (int z = 0; z <= h.end[2]; ++z)
+                    atomicAdd(row + 4 + index3(x, y, z),
+                              w * h.e[0][x] * h.e[1][y] * h.e[2][z]);
+    }
+}
+
+// Descending total degree permits an in-place Boys layer. Each source
+// has lower degree and therefore still belongs to the previous layer.
+template <int L>
+__device__ double evaluate_esp(const double* row, const double* point) {
+    double p = row[0], x = row[1] - point[0], y = row[2] - point[1],
+           z = row[3] - point[2];
+    double f[L + 1], r[size_through(L)];
+    boys_sequence(L, p * (x * x + y * y + z * z), f);
+    double scale = 1;
+    for (int m = 0; m <= L; m++) {
+        f[m] *= scale;
+        scale *= -2 * p;
+    }
+    r[0] = f[L];
+    for (int m = L - 1; m >= 0; --m) {
+        for (int l = L - m; l > 0; --l)
+            for (int i = l; i >= 0; --i)
+                for (int j = l - i; j >= 0; --j) {
+                    int k = l - i - j;
+                    int t = i ? i : j ? j : k;
+                    double d = i ? x : j ? y : z;
+                    int a = i > 0, b = !i && j, c = !i && !j;
+                    double v = d * r[index3(i - a, j - b, k - c)];
+                    if (t > 1)
+                        v += (t - 1)
+                             * r[index3(i - 2 * a, j - 2 * b, k - 2 * c)];
+                    r[index3(i, j, k)] = v;
+                }
+        r[0] = f[m];
+    }
+    double val = 0;
+    for (int i = 0; i < size_through(L); ++i)
+        val += row[4 + i] * r[i];
+    return val;
+}
+
+template <int L>
+__global__ void esp_tiles(const double* data, int count, const double* probes,
+                          int n, double* partial, int stride) {
+    constexpr int width = 4 + size_through(L);
+    __shared__ double tile[pair_tile * width];
+    int first = blockIdx.y * pair_tile, live = min(pair_tile, count - first);
+    for (int i = threadIdx.x; i < live * width; i += blockDim.x)
+        tile[i] = data[size_t(first) * width + i];
+    __syncthreads();
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    double v = 0;
+    for (int i = 0; i < live; ++i)
+        v += evaluate_esp<L>(tile + i * width, probes + 3ull * k);
+    partial[size_t(k) * stride + blockIdx.y] = v;
+}
+__global__ void esp_segments(int* offsets, int n, int stride) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i <= n)
+        offsets[i] = i * stride;
+}
+} // namespace
+
+void EspFit::prepare_pairs(const SCFWorkspace& w) {
+    int n = w.n_shells * (w.n_shells + 1) / 2;
+    // Scratch lives only until the grouped primitive list is complete.
+    TileStorage scratch;
+    Shell* shells;
+    int* counters;
+    scratch.allocate(shells, w.n_shells);
+    scratch.allocate(counters, 9);
+    ATV_CUDA_CHECK(cudaMemsetAsync(counters, 0, sizeof(counts_), stream_));
+    esp_shells<<<(w.n_cart + threads - 1) / threads, threads, 0, stream_>>>(
+        w, shells);
+    esp_groups<<<(n + threads - 1) / threads, threads, 0, stream_>>>(
+        shells, n, counters, nullptr);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(counts_, counters, sizeof(counts_),
+                                   cudaMemcpyDeviceToHost, stream_));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
+    int starts[9], total = 0;
+    size_t words = 0;
+    for (int l = 0; l < 9; ++l) {
+        starts[l] = total;
+        total += counts_[l];
+        words += size_t(counts_[l]) * (4 + size_through(l));
+        stride_ += (counts_[l] + pair_tile - 1) / pair_tile;
+    }
+    ATV_CUDA_CHECK(device_malloc(&pairs_, sizeof(EspPrimitive) * total));
+    ATV_CUDA_CHECK(device_malloc(&descriptors_, sizeof(double) * words));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(counters, starts, sizeof(starts),
+                                   cudaMemcpyHostToDevice, stream_));
+    esp_groups<<<(n + threads - 1) / threads, threads, 0, stream_>>>(
+        shells, n, counters, pairs_);
+    batch_ = std::min(points_, std::max(1, (1 << 23) / stride_));
+    ATV_CUDA_CHECK(device_malloc(&partial_, sizeof(double) * batch_ * stride_));
+    ATV_CUDA_CHECK(device_malloc(&offsets_, sizeof(int) * (batch_ + 1)));
+    esp_segments<<<batch_ / threads + 1, threads, 0, stream_>>>(
+        offsets_, batch_, stride_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(nullptr, bytes_, partial_,
+                                                   potential_, batch_, offsets_,
+                                                   offsets_ + 1, stream_));
+    ATV_CUDA_CHECK(device_malloc(&reduction_, bytes_));
+}
+
+const double* EspFit::electronic_potential(const SCFWorkspace& w,
+                                           double* density) {
+    Basis b{};
+    b.alpha = w.d_shell_alpha;
+    b.coeff = w.d_shell_coeff;
+    b.pos = w.d_atom_pos;
+    b.nc = w.n_cart;
+    b.p = density;
+    auto pairs = pairs_;
+    auto data = descriptors_;
+    for (int l = 0; l < 9; ++l) {
+        int count = counts_[l], width = 4 + size_through(l);
+        if (!count)
+            continue;
+        contract_esp<<<count, threads, 0, stream_>>>(b, pairs, data, width);
+        pairs += count;
+        data += size_t(width) * count;
+    }
+    for (int start = 0; start < points_;) {
+        int n = std::min(batch_, points_ - start);
+        data = descriptors_;
+        auto partial = partial_;
+        auto group = [&]<int L>() {
+            int count = counts_[L];
+            for (int first = 0; first < count;) {
+                int live = std::min(count - first, 65535 * pair_tile);
+                int tiles = (live + pair_tile - 1) / pair_tile;
+                esp_tiles<L><<<dim3((n + threads - 1) / threads, tiles),
+                               threads, 0, stream_>>>(
+                    data, live, grid_d_ + 3ull * start, n, partial, stride_);
+                data += size_t(live) * (4 + size_through(L));
+                partial += tiles;
+                first += live;
+            }
+        };
+        [&]<size_t... L>(std::index_sequence<L...>) {
+            (group.template operator()<L>(), ...);
+        }(std::make_index_sequence<9>{});
+        ATV_CUDA_CHECK(cudaGetLastError());
+        ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
+            reduction_, bytes_, partial_, potential_ + start, n, offsets_,
+            offsets_ + 1, stream_));
+        start += n;
+    }
+    return potential_;
 }
 } // namespace ATV::cuda::scf::internal

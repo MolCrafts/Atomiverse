@@ -960,7 +960,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -1724,7 +1724,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     constexpr AccReal kOccThr = AccReal(1e-8);
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -2294,7 +2294,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
             local.fft =
                 std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
             local.V_eff_r = ws.V_eff_r;
-            XCBuilder kernel;
+            XCBuilder kernel(method.qe_pw92);
             if (use_gga)
                 kernel.prepare(local);
             FFTWBuffer<fftw_complex> grid(static_cast<std::size_t>(nr));
@@ -2461,7 +2461,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -3292,7 +3292,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
     constexpr AccReal kOccThr = AccReal(1e-8);
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
