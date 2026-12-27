@@ -92,7 +92,7 @@ def compare(spin, participants=("cpu", "pyscf"), repeats=5):
                         basis=basis,
                         cart=True,
                         pyscf=pyscf.__version__ if backend == "pyscf" else None,
-                        threads=os.environ["OMP_NUM_THREADS"],
+                        threads=int(os.environ["OMP_NUM_THREADS"]),
                         guess="minao",
                         energy_tol=tol,
                         gradient_tol=None if backend == "cuda" else grad,
@@ -115,5 +115,5 @@ def compare(spin, participants=("cpu", "pyscf"), repeats=5):
 
 
 if __name__ == "__main__":
-    for multiplicity_minus_one in (0, 1):
-        compare(multiplicity_minus_one, ("cpu", sys.argv[1] if len(sys.argv) > 1 else "pyscf"))
+    for spin in (0, 1):
+        compare(spin, ("cpu", sys.argv[1] if len(sys.argv) > 1 else "pyscf"))

@@ -165,9 +165,9 @@ eigenvectors of the symmetric constrained system.
 
 ### Ordinary Löwdin populations in Python
 
-After a converged `RHF` or `UHF` calculation, use the same Frame with
-unchanged species and positions. Both methods read the retained density
-without running SCF again or changing the Frame. A failed or unconverged
+After a converged `run(frame)` or `forces(frame)`, pass a Frame with the
+same ordered species and positions. Both observations leave the Frame
+unchanged and reuse the last solve. A failed or unconverged
 `run` or `forces` call makes the populations unavailable until the next
 successful solve.
 
@@ -201,6 +201,30 @@ hf.run(frame)
 print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
 print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
 ```
+
+For the same OH Frame, the CUDA call sequence is
+
+```python
+from atomiverse.scf import CudaUHF
+
+gpu = CudaUHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+gpu.run(frame)
+print(gpu.lowdin_spin(frame))
+print(gpu.lowdin_charge(frame))
+```
+
+Use `CudaRHF` for closed shells with a Cartesian basis. `CudaUHF` requires
+STO-3G with only s and p shells. A spherical RHF solve does not retain
+these populations. The Python CUDA methods compute **both** arrays during
+each standalone Cartesian solve, even if neither is read. This adds one
+overlap diagonalisation and two occupied-orbital matrix products. Reads
+use the retained arrays without transferring device data again.
+
+A different Frame with matching centers (within 10⁻⁸ bohr per coordinate)
+is valid. A mismatched read raises an exception and leaves the result
+available. A new solve attempt or a calculation that replaces the reference
+(such as polarizability or MP2) invalidates both arrays. Finish that call
+before reusing the same solver and run standalone HF again to refresh them.
 
 Each call returns an independent one-dimensional NumPy float64 array in
 Frame atom order. Charges use the Frame charge unit. Spin counts α minus β

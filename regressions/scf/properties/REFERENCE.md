@@ -485,7 +485,21 @@ With the HF-enabled Python package installed, replay all six cases with
 `python -m pytest python/tests/test_scf.py -k TestLowdin`. The Python
 methods `lowdin_charge(frame)` and `lowdin_spin(frame)` read the converged
 RHF or UHF result with `tol=1e-12` and `max_iter=200`. The five Cartesian
-cases also set `conv_tol_grad=1e-12`.
+CPU cases also set `conv_tol_grad=1e-12`. With the CUDA Python extension
+the same test runs `CudaRHF` on all four water bases and `CudaUHF` on OH.
+It compares each component to CPU at relative tolerance 1e-9 with zero
+absolute tolerance, as well as checking the external pins and sums.
+AuH with def2-ECP is a CPU check only.
+
+Run `python -m benchmarks.scf.lowdin` for alternating CPU and PySCF solves
+or append `cuda` for CPU and CUDA. Use the same thread counts. The 32-water
+chain and the doublet with one terminal hydrogen removed each start from
+MINAO. Compare `total_s` (fresh solve through both observations), since
+CUDA includes the paired analysis in `scf_s`. The CPU and PySCF energy
+and gradient thresholds are 1e-10 Ha and 1e-8. CUDA exposes a single
+1e-10 tolerance for the energy change and density residual with an
+internal orbital bound. It has no independent gradient setting, so
+iteration counts and stopping criteria can differ.
 
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
 with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
