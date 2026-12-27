@@ -712,6 +712,76 @@ std::vector<Cplx> couple_projectors(const GpwAtom& at,
 
 } // namespace
 
+void add_local_k(std::vector<CplxMatrix>& matrices,
+                 const std::vector<GridBasisFunction>& basis,
+                 const std::vector<GpwAtom>& atoms, const double L[3],
+                 const std::vector<KPoint>& kpts, double eps) {
+    // Fix the operator in the home cell. Both AOs may have several
+    // images overlapping it, including in a small primitive cell.
+    struct Image {
+        Prim gaussian;
+        double coeff;
+        std::array<int, 3> cell;
+    };
+    for (const auto& atom : atoms) {
+        if (atom.cloc.empty())
+            continue;
+        std::vector<std::vector<Image>> images(basis.size());
+        const double tail = std::sqrt(-2 * std::log(eps)) * atom.rloc;
+#pragma omp parallel for schedule(dynamic)
+        for (size_t i = 0; i < basis.size(); ++i) {
+            for (const auto& p : basis[i]) {
+                const double radius = basis_function_radius({p}, eps) + tail;
+                int lo[3], hi[3];
+                for (int d = 0; d < 3; ++d) {
+                    const double offset = atom.pos[d] - p.center[d];
+                    lo[d] = std::ceil((offset - radius) / L[d]);
+                    hi[d] = std::floor((offset + radius) / L[d]);
+                }
+                for (int x = lo[0]; x <= hi[0]; ++x)
+                    for (int y = lo[1]; y <= hi[1]; ++y)
+                        for (int z = lo[2]; z <= hi[2]; ++z) {
+                            Image im{{p.alpha, {}, {p.l[0], p.l[1], p.l[2]}},
+                                     p.coeff,
+                                     {x, y, z}};
+                            double r2 = 0;
+                            for (int d = 0; d < 3; ++d) {
+                                im.gaussian.center[d] =
+                                    p.center[d] + im.cell[d] * L[d];
+                                double delta =
+                                    im.gaussian.center[d] - atom.pos[d];
+                                r2 += delta * delta;
+                            }
+                            if (r2 <= radius * radius)
+                                images[i].push_back(im);
+                        }
+            }
+        }
+#pragma omp parallel for schedule(dynamic)
+        for (size_t i = 0; i < basis.size(); ++i) {
+            for (size_t j = i; j < basis.size(); ++j) {
+                for (const auto& a : images[i])
+                    for (const auto& b : images[j]) {
+                        double v =
+                            a.coeff * b.coeff
+                            * gth_local_sr(a.gaussian, b.gaussian, atom.pos,
+                                           atom.rloc, atom.cloc);
+                        for (size_t k = 0; k < kpts.size(); ++k) {
+                            double phase = 0;
+                            for (int d = 0; d < 3; ++d)
+                                phase +=
+                                    kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
+                            matrices[k](i, j) +=
+                                v * std::polar(1., kTwoPi * phase);
+                        }
+                    }
+                for (auto& v : matrices)
+                    v(j, i) = std::conj(v(i, j));
+            }
+        }
+    }
+}
+
 void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const std::vector<GridBasisFunction>& basis,
                        const std::vector<GpwAtom>& atoms,

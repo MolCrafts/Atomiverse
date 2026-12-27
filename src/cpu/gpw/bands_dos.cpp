@@ -129,10 +129,6 @@ void reject_unsupported(const GpwDft& m) {
         throw std::invalid_argument(
             "gpw::Bands: nonperiodic (MT) cells are not supported "
             "(need a periodic orthorhombic cell)");
-    if (!m.local_pp_on_grid)
-        throw std::invalid_argument(
-            "gpw::Bands: requires local_pp_on_grid=true "
-            "(grid-collocated GTH local SR PP)");
     if (m.ngrids > 1)
         throw std::invalid_argument(
             "gpw::Bands: multigrid NSCF is not product yet "
@@ -344,7 +340,10 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         make_uniform_grid(method.cell_bohr().data(), method.cutoff_ry);
     std::vector<double> v_locsr;
     const auto n_ion = cpu::gpw::internal::ionic_density(
-        grid, atoms, /*periodic=*/true, &v_locsr);
+        grid, atoms, /*periodic=*/true,
+        method.local_pp_on_grid ? &v_locsr : nullptr);
+    if (!method.local_pp_on_grid)
+        v_locsr.resize(grid.npts());
 
     std::vector<KPoint> scf_kpts = kpoints_from_frac(scf.k_frac, scf.k_weights);
     const int nk_scf = static_cast<int>(scf_kpts.size());
@@ -410,6 +409,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
                                 method.cell_bohr().data(), mimg, kBuildScreen,
                                 path_kpts);
 
+    if (!method.local_pp_on_grid)
+        internal::add_local_k(Vnl_k, basis, atoms, method.cell_bohr().data(),
+                              path_kpts, method.eps_default);
     const internal::KpointBasisGrid kbg_path =
         internal::build_kpoint_basis_grid(grid, basis, path_kpts,
                                           method.eps_default);

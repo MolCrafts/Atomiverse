@@ -446,7 +446,7 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
-            bool spectra = false;
+            bool spectra = false, grid_local = true;
             int samples = 0, spectral_levels = 0, alpha = 2, beta = 1;
             double degauss = 0, mix = 0;
             int extra_bands = 0;
@@ -475,6 +475,8 @@ int main() {
                         throw std::invalid_argument(
                             "Invalid GPW spectral case");
                     spectra = true;
+                } else if (option == "analytic_local") {
+                    grid_local = false;
                 } else if (option == "levels") {
                     levels = true;
                 } else if (option == "plus_u") {
@@ -549,7 +551,7 @@ int main() {
                 method.max_iter = max_iter;
                 method.tol = tol;
                 method.nonperiodic = false;
-                method.local_pp_on_grid = true;
+                method.local_pp_on_grid = grid_local;
                 method.use_ot = false;
                 if (!default_grid)
                     method.ngrids = ngrids;

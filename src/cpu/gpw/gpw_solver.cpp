@@ -1062,6 +1062,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
                                 cfg.cell_bohr().data(), mimg, kBuildScreen,
                                 kpts);
+    if (!cfg.local_pp_on_grid)
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
+                              cfg.eps_default);
     k_setup_mark_early("Vnl_k");
 
     // Canonical orthogonalization per k (drops near-null Bloch directions).
@@ -1533,13 +1536,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         res.e_kinetic = e_kin;
         res.e_nonlocal = 0.0;
         res.e_loc_sr = e_nl + e_locgrid;
-        std::fprintf(
-            stderr,
-            "grid %d kin %.10f nl %.10f loc %.10f hartree %.10f self %.10f xc "
-            "%.10f rho %.10f ion %.10f\n",
-            grid.n[0], e_kin, e_nl, e_locgrid, ks.e_hartree, e_self, ks.e_xc,
-            std::accumulate(rho.begin(), rho.end(), 0.) * grid.weight(),
-            std::accumulate(n_ion.begin(), n_ion.end(), 0.) * grid.weight());
         res.e_es = ks.e_hartree - e_self + e_core_overlap;
         res.e_xc = ks.e_xc;
         const double e_ks =
@@ -2330,6 +2326,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
                                 cfg.cell_bohr().data(), mimg, kBuildScreen,
                                 kpts);
+    if (!cfg.local_pp_on_grid)
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
+                              cfg.eps_default);
 
     std::vector<internal::KOrth> orth;
     orth.reserve(static_cast<std::size_t>(nk));
@@ -5603,8 +5602,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         // multi-k UKS (gpw-uks-multigrid-kpoints; per-spin Bloch D/V stacks).
         if (nonperiodic)
             reject("nonperiodic (Martyna-Tuckerman) boundaries");
-        if (!local_pp_on_grid)
-            reject("the analytic per-pair local PP (local_pp_on_grid=false)");
+
         if (level_shift != 0.0)
             reject("level shifting");
         // Nonlocal vdW (vdw_df / vdw_df2 / rvv10) is product on closed-shell

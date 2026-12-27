@@ -61,6 +61,7 @@ def inputs(case, pin):
             "degauss_ry": 0.02 if na else 0,
             "extra_bands": 4 if na else 0,
             "mix": 0.4 if na else 0.5,
+            "local_pp_on_grid": not na,
         },
         samples,
         16 if na else 12,
@@ -115,6 +116,8 @@ def deck(case, pin, backend="cpu"):
     )
     for row in mesh:
         fields.extend(row)
+    if not settings["local_pp_on_grid"]:
+        fields.append("analytic_local")
     if points:
         fields.extend(["general", len(points)])
         for point, w in zip(points, settings["k_point_weights"], strict=True):

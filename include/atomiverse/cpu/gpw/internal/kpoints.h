@@ -168,6 +168,12 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                              std::vector<CplxMatrix>& S_k,
                              std::vector<CplxMatrix>& T_k);
 
+/// Add the analytic GTH short-range potential to each Bloch matrix.
+void add_local_k(std::vector<CplxMatrix>& matrices,
+                 const std::vector<GridBasisFunction>& basis,
+                 const std::vector<GpwAtom>& atoms, const double L[3],
+                 const std::vector<KPoint>& kpts, double eps);
+
 /// @brief Phased Kleinman-Bylander GTH nonlocal matrices V_nl^k (adds onto
 ///        `V_k`, which must be pre-sized nb × nb per k).
 ///
