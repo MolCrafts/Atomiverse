@@ -243,12 +243,7 @@ struct EspGrid {
             ATV_CUDA_CHECK(cudaMemcpy(result.data(), coords.data().get(),
                                       size * sizeof(Points::value_type),
                                       cudaMemcpyDeviceToHost));
-        units::Conversion length(
-            units::PhysicalUnits::from_style("electronic").length(),
-            cpu::internal::esp_data_units(frame).length());
-        for (auto& p : result)
-            for (auto& x : p)
-                x = length(x);
+        cpu::internal::grid_to_frame_units(result, frame);
         return result;
     }
 };

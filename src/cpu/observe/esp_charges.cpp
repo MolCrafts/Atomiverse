@@ -36,7 +36,7 @@ using scf::RealVector;
 
 using internal::bondi_radius;
 using internal::esp_data_units;
-using Sites = internal::EspSites;
+using internal::EspSites;
 
 double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
     const double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
@@ -44,7 +44,8 @@ double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
 }
 
 /// @brief QM ESP V_k = Σ_A Z_A/|R_A−r_k| − Tr(P·⟨1/|r−r_k|⟩) [Hartree/e]
-std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
+std::vector<double> qm_esp(const MeanFieldOutputs& outputs,
+                           const EspSites& sites,
                            const std::vector<std::array<double, 3>>& grid_ang) {
     const auto blocks = scf::blocks_from_shells(*outputs.shells);
     auto V = scf::internal::electronic_potential(
@@ -66,7 +67,7 @@ std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
 std::vector<double>
 constrained_fit(const std::vector<double>& V,
                 const std::vector<std::array<double, 3>>& grid_ang,
-                const Sites& sites, double q_tot) {
+                const EspSites& sites, double q_tot) {
     if (V.size() != grid_ang.size())
         throw std::invalid_argument(
             "esp_charges: potential samples (" + std::to_string(V.size())
@@ -135,7 +136,8 @@ constrained_fit(const std::vector<double>& V,
 }
 
 /// @brief Handle guard + total charge q_tot = Σ Z − N_el for the fit entries.
-double check_handle_q_tot(const MeanFieldOutputs& outputs, const Sites& sites) {
+double check_handle_q_tot(const MeanFieldOutputs& outputs,
+                          const EspSites& sites) {
     if (!outputs.result || !outputs.shells || !outputs.ready)
         throw std::invalid_argument(
             "esp_charges: null MeanFieldOutputs (did you forget "
@@ -165,7 +167,7 @@ std::vector<double> fit_molecular(const Model& model,
             value = charge(value);
         return result;
     }
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const double q_tot = check_handle_q_tot(outputs, sites);
     const auto g = model.grid(frame);
     const auto V = qm_esp(outputs, sites, g);
@@ -186,7 +188,8 @@ std::vector<double> fit_supplied(std::vector<double> values,
     for (auto& point : points)
         for (auto& value : point)
             value = length(value);
-    auto result = constrained_fit(values, points, Sites{frame}, charge(q_tot));
+    auto result =
+        constrained_fit(values, points, EspSites{frame}, charge(q_tot));
     for (auto& value : result)
         value = charge.inverse(value);
     return result;
@@ -195,7 +198,7 @@ std::vector<double> fit_supplied(std::vector<double> values,
 } // namespace
 
 std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
     std::vector<std::array<double, 3>> pts;
@@ -227,12 +230,7 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
             }
         }
     }
-    const auto source = esp_data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(native.length(), source.length());
-    for (auto& point : pts)
-        for (auto& value : point)
-            value = length(value);
+    internal::grid_to_frame_units(pts, frame);
     return pts;
 }
 
@@ -252,7 +250,7 @@ MKCharges::fit_potential(const std::vector<double>& V,
 
 std::vector<std::array<double, 3>>
 ChelpgCharges::grid(const Frame& frame) const {
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
     internal::check_chelpg(natm, spacing_ang, band_ang);
@@ -308,12 +306,7 @@ ChelpgCharges::grid(const Frame& frame) const {
                 if (outside_all && near_one)
                     pts.push_back(p);
             }
-    const auto source = esp_data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(native.length(), source.length());
-    for (auto& point : pts)
-        for (auto& value : point)
-            value = length(value);
+    internal::grid_to_frame_units(pts, frame);
     return pts;
 }
 

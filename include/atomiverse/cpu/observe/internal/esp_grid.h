@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::internal {
@@ -77,6 +78,16 @@ struct EspSites {
         }
     }
 };
+
+inline void grid_to_frame_units(std::span<std::array<double, 3>> points,
+                                const Frame& frame) {
+    const units::Conversion length(
+        units::PhysicalUnits::from_style("electronic").length(),
+        esp_data_units(frame).length());
+    for (auto& point : points)
+        for (auto& value : point)
+            value = length(value);
+}
 
 inline int mk_count(double density, double r) {
     const double count = std::ceil(density * 4.0 * kPi * r * r);
