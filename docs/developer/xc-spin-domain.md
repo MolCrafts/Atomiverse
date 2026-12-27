@@ -36,6 +36,13 @@ takes the same final selector after `SpinDensityPolicy`. Select
 `PositivePart` for the projected map below or `RawFunctional` for
 prepared inputs with both potentials retained.
 
+At zero gradient the analytic sigma derivatives can remain nonzero even
+when the grid flux vanishes. For example, at spin densities $(0, 6\times 10^{-7})$,
+the beta-beta derivative is about 0.931461689528 in atomic units
+after exchange and correlation nearly cancel. At $(2.4, 0)$ the raw beta
+potential is about -0.345873482951 Ha. `PositivePart` masks that potential
+because the beta density is zero.
+
 ## Why the raw-energy derivative proposal was not adopted
 
 A retained PBE probe at alpha density 0.2 and beta density -0.01 has analytic

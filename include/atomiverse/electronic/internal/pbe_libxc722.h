@@ -90,11 +90,15 @@ ATV_PBE_HD inline double endpoint_log1p(double x) {
 // PBE uses 1-exp(y). For k <= -2 the oracle rounds the reduced
 // exponential before scaling by 2^k and subtracting one. Using exp(y)
 // directly can round to the opposite side of the final midpoint.
-ATV_PBE_HD inline double pbe_ratio(double y) {
+struct PbeExponential {
+    double value, minus_one;
+};
+
+ATV_PBE_HD inline PbeExponential pbe_exponential(double y) {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     constexpr double ln2 = kEndpointLn2Hi + kEndpointLn2Lo;
-    if (y < -1.5 * ln2 && y > -56 * ln2) {
-        const int k = static_cast<int>(y / ln2 - 0.5);
+    if (y > -56 * ln2 && y < 19.5 * ln2) {
+        const int k = static_cast<int>(y / ln2 + std::copysign(0.5, y));
         const double hi = y - k * kEndpointLn2Hi, lo = k * kEndpointLn2Lo;
         const double x = hi - lo, c = (hi - x) - lo;
         const double h = 0.5 * x, z = x * h, z2 = z * z;
@@ -106,11 +110,32 @@ ATV_PBE_HD inline double pbe_ratio(double y) {
                      - z * 2.01099218183624371326e-07);
         const double t = 3 - r * h;
         const double e = z * ((r - t) / (6 - x * t));
-        const double residual = (x * (e - c) - c) - z;
-        return 1 - std::ldexp(1 - (residual - x), k);
+        const double error = x * (e - c) - c;
+        const double residual = error - z;
+
+        // The spin derivative needs exp(y) rounded independently. Retain
+        // the low bits of 1+x and x²/2 before adding the smaller terms.
+        const double base = 1 + x;
+        const double tail = (1 - base) + x;
+        const double value =
+            std::ldexp(base + ((tail + z) + (std::fma(h, x, -z) - error)), k);
+        double minus_one;
+        if (k == 0)
+            minus_one = x - (x * e - z);
+        else if (k == -1)
+            minus_one = 0.5 * (x - residual) - 0.5;
+        else if (k == 1)
+            minus_one = x < -0.25 ? -2 * (residual - (x + 0.5))
+                                  : 1 + 2 * (x - residual);
+        else if (k < 0)
+            minus_one = std::ldexp(1 - (residual - x), k) - 1;
+        else
+            minus_one =
+                std::ldexp((1 - std::ldexp(1., -k)) - (residual - x), k);
+        return {value, minus_one};
     }
 #endif
-    return -std::expm1(y);
+    return {std::exp(y), std::expm1(y)};
 }
 
 struct PW92Params {
@@ -244,7 +269,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                      beta = kPbeParameters.beta;
     const double phi2 = phi * phi, phi3 = phi2 * phi, scale = phi3 * gamma;
     const double inverse = (1 / gamma) * (1 / phi3), y = ec * inverse;
-    const double e = std::expm1(-y), ratio = pbe_ratio(y);
+    const auto forward = pbe_exponential(y), backward = pbe_exponential(-y);
+    const double e = backward.minus_one, ratio = -forward.minus_one;
     const double coefficient = (beta * (1 / gamma)) / e;
     const double reduced = (1 / rs) * (0.0393725328092147864 * (1 / phi2));
     const double xt2 = (n13 / (n * n * n)) * (aa + 2 * ab + bb);
@@ -254,9 +280,9 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double inv = 1 / denom, inv2 = 1 / (denom * denom);
     const double arg = ratio * inv, logterm = endpoint_log1p(-arg);
     const double corr = scale * logterm, weight = scale * (1 / (1 - arg));
-    const double ht =
-        (1 + 2 * coefficient * t) * (coefficient * inv2) * (ratio * weight);
-    const double expy = std::exp(y);
+    const double slope = (1 + 2 * coefficient * t) * (coefficient * inv2);
+    const double ht = slope * (ratio * weight);
+    const double expy = forward.value;
     // Both -expm1(y) and expm1(-y) have spin derivative -exp(±y) dy/dz.
     // Keep LibXC's product order for the two spin fractions.
     const auto spin_derivative = [&](double exponential) {
@@ -267,16 +293,15 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                - spin * (inverse * exponential) - phi_weight * (dv * ec);
     };
     const double dratio = spin_derivative(expy);
-    const double dc =
-        -spin_derivative(std::exp(-y)) * ((beta * (1 / gamma)) * (1 / (e * e)));
+    const double dc = -spin_derivative(backward.value)
+                      * ((beta * (1 / gamma)) * (1 / (e * e)));
     // tp2_dev_k and pbe_H_g_dev_k differentiate t and the coefficient
     // separately. Factoring out t changes rounding before cancellation.
     const double gradient_scale = 0.0393725328092147864 * (1 / phi3);
     const double dt = ((dv * (1 / rs)) * gradient_scale) * xt2
                       - (du * (gradient_scale * (1 / rs))) * xt2;
     const double dinv =
-        dt * (-(1 + 2 * coefficient * t) * (coefficient * inv2))
-        + inv2 * (-coefficient * (dc * (t * t)) - dc * polynomial);
+        -dt * slope + inv2 * (-coefficient * (dc * (t * t)) - dc * polynomial);
     const double prefactor = 1.5 * (logterm * gamma);
     // Retain LibXC's product rule even when denom rounds to one. Reducing
     // to PW92 there loses the rounding of the large minority phi terms.
@@ -287,7 +312,9 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                           + ratio * inv2 * (1 + 2 * coefficient * t) * t
                                 * coefficient * (1 + 1 / e) * inverse);
     const double common = corr - (dec * radial + 7 * ht * t) / 3;
-    const double ds = (reduced * ht) * (n13 / (n * n));
+    // work_gga_vxc_pol applies dt/dsigma before the logarithm's weight.
+    // Reusing ht here loses an ulp before cancellation with exchange.
+    const double ds = (reduced * slope) * (ratio * weight) * (n13 / (n * n));
     return {ex + corr,
             va + common + q * polarized,
             vb + common - p * polarized,
