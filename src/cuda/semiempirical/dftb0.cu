@@ -338,10 +338,11 @@ __global__ void order_eigenpairs(int n, const double* a, const double* vectors,
     __shared__ Sum::TempStorage temp;
     __shared__ int dest;
     int i = blockIdx.x;
-    double e = fmin(a[i * (n + 1)], CUDART_INF);
+    double e = fmin(a[i * (n + 1)], std::numeric_limits<double>::infinity());
     int rank = 0;
     for (int j = threadIdx.x; j < n; j += threads) {
-        double other = fmin(a[j * (n + 1)], CUDART_INF);
+        double other =
+            fmin(a[j * (n + 1)], std::numeric_limits<double>::infinity());
         rank += other < e || (other == e && j < i);
     }
     int total = Sum(temp).Sum(rank);
