@@ -178,9 +178,7 @@ struct VibHandle {
     /// The plan is compiled here on the first call — `validate_components()`
     /// needs the force source, which is only known once the setters have run.
     ///
-    /// @param frame_obj A `molpy.Frame`; the equilibrium geometry is restored
-    ///        before it is written back, and the force columns come back
-    ///        carrying the forces [eV/A] evaluated at that geometry.
+    /// @param frame_obj Equilibrium geometry. Force passes use a private copy.
     /// @return The Hessian, frequencies, normal modes and RRHO thermochemistry.
     /// @throws std::runtime_error from `build()` when no force source was
     ///         registered.
@@ -535,11 +533,8 @@ void bind_vib(nb::module_& m) {
         .def("run", &VibHandle::run, nb::arg("frame"),
              "Assemble the Hessian at the frame's current geometry and return "
              "a HessianResult. GIL released during the 6N force loop.\n\n"
-             "The geometry is treated as an EQUILIBRIUM one and is restored "
-             "before the frame is written back (the force columns come back "
-             "holding the forces [eV/A] at that geometry) — the harmonic "
-             "approximation only means anything at a stationary point, so "
-             "minimize first. "
+             "Displacements and force evaluations use a private copy. "
+             "Minimize first for physically meaningful harmonic modes. "
              "Running on a non-stationary geometry does not fail; it silently "
              "returns the curvature of a slope, usually with spurious "
              "imaginary modes.\n\n"

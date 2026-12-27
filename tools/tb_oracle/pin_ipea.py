@@ -13,9 +13,11 @@ from pathlib import Path
 
 def pin(case, parameters, acc, vipea=False, hessian=False):
     cmd = ["xtb", "mol.xyz", "--gfn", "1", "--chrg", "0", "--uhf", "0"]
-    cmd += ["--vipea"] if vipea else ["--acc", str(acc), "--grad"]
-    if hessian:
-        cmd[-1:] = ["--hess", "--input", "xcontrol"]
+    if vipea:
+        cmd.append("--vipea")
+    else:
+        cmd += ["--acc", str(acc)]
+        cmd += ["--hess", "--input", "xcontrol"] if hessian else ["--grad"]
     with tempfile.TemporaryDirectory() as tmp:
         if hessian:
             shutil.copy(case / "xcontrol", tmp)
@@ -79,6 +81,8 @@ def pin(case, parameters, acc, vipea=False, hessian=False):
             "Numerical Hessian" not in out
             or record["step_bohr"] != 0.00189  # printed to five places
             or record["scc_accuracy"] != 0.01
+            or record["scf_Eh"] != 1e-8
+            or record["wf_e"] != 2e-7
             or "NOT CONVERGED" in out.upper()
         ):
             raise ValueError(f"{case}: check Hessian step and SCC convergence")
@@ -140,8 +144,8 @@ if __name__ == "__main__":
             parser.error("unexpected IPEA parameters")
         if args.hessian_only:
             pin(args.inputs / "ch4_ipea_hess", directory, args.acc, hessian=True)
-            raise SystemExit
-        for name in cases:
-            pin(args.inputs / name, directory, args.acc)
-        if args.include_vipea:
-            pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+        else:
+            for name in cases:
+                pin(args.inputs / name, directory, args.acc)
+            if args.include_vipea:
+                pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)

@@ -29,6 +29,15 @@ Pinned TOTAL ENERGY: **−4.670476737294 Eh** (same geometry as `ch4_ipea`).
 Pinned projected ω (9 vib modes): **1541.68×3, 1705.89×2, 3548.78,
 3576.13×3** cm⁻¹.
 Pinned \(H_{C_x,C_x}\): **0.6813937129** Eh/a0².
-xtb Hessian path: **analytical** (log: “analytical hessian”).
-xtb printed wall: **0.170 s** (1 thread). `/usr/bin/time` process wall:
+The transcript identifies a **Numerical Hessian**. The timing label
+“analytical hessian” refers to a calculation using analytic gradients.
+
+For xtb 6.8.0, add `--input xcontrol` to the command above. This matches
+the 0.001 Å displacement and requests the raw symmetrized `hessian.out`.
+The ordinary `hessian` file in this version includes projection. Both are
+preserved in the versioned JSON Lines record under
+`regressions/semiempirical/ipea-xtb/`.
+
+
+Historical xtb 6.7.1 printed wall: **0.170 s** (1 thread). `/usr/bin/time` process wall:
 **0.43 s**.

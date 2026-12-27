@@ -395,9 +395,33 @@ kernel; not GFN1/GFN2; not `libxtb`. Polar water is **not** this pin
 (0.5 eV kernel hole vs xtb; named in `reg_ipea-xtb-small`).
 
 Reference: Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017), DOI
-10.1039/c7sc00601b. xtb 6.7.1 `--hess` with `param_ipea` as GFN1 prints an
-**analytical** Hessian (xtb log: “analytical hessian”); ATV stays FD of
-analytic \(G\) (same shape as GFN0/1/2). **Not** DFTB+; **Not** OpenMOPAC.
+10.1039/c7sc00601b. The xtb 6.7.1 transcript identifies a numerical Hessian despite its
+“analytical hessian” timing label. Both codes difference analytic gradients.
+
+### Python replay against xtb 6.8.0
+
+From the repository root with xtb 6.8.0 on PATH and `XTBHOME` pointing
+to its parameter directory, regenerate and replay the single JSON record.
+
+```bash
+case_dir=regressions/semiempirical/ipea-xtb
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/tb_oracle/pin_ipea.py \
+  --parameters "$XTBHOME/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
+  --hessian-only > "$case_dir/xtb-6.8.0-hessian.jsonl"
+python "$case_dir/hessian.py"
+```
+
+In xtb v6.8.0, `src/hessian.F90::numhess` uses
+`src/type/calculator.f90::gradient_derivs_point` for the two gradients
+per coordinate. The central difference at ±0.001 Å uses 30 displaced
+gradients for methane. Atomiverse differences the negative forces.
+Compare all 225 finite, symmetrized Cartesian entries in atom-major xyz
+order to `raw_Eh_bohr2` from `hessian.out` before mass weighting, using the
+conversion below and the carbon bound of 0.2 eV/Å² per entry (absolute).
+The ordinary `hessian` gives `projected_Eh_bohr2` for provenance.
+Require maximum asymmetry ≤ 1e-8 eV/Å². Check the equilibrium single point
+and nine sorted physical modes against both versions with the bounds below.
+The replay also rejects a 1 eV/Å² error in a symmetric carbon–hydrogen pair.
 
 ### Offline oracle run
 
@@ -422,7 +446,7 @@ ATV stores \(H\) [eV/Å²] with CODATA \(a_0\) /
 | Total energy | **−4.670476737294** | Eh |
 | \(\omega\) (projected, 9 vib) | **1541.68×3, 1705.89×2, 3548.78, 3576.13×3** | cm⁻¹ |
 | \(H_{C_x,C_x}\) | **0.6813937129** | Eh/a0² |
-| xtb Hessian path | analytical | — |
+| xtb Hessian path | numerical | — |
 | Wall (xtb printed, 1 thread) | 0.170 | s |
 | Wall (`/usr/bin/time`) | 0.43 | s |
 
@@ -459,8 +483,7 @@ Same Cartesian as `reg_ipea-xtb-small` (\(s=1.09/\sqrt{3}\)).
 
 **Tolerance rationale.** Energy floor matches `reg_ipea-xtb-small`
 (8.90 meV kernel hole: D3 C6 interpolation, Stewart `intcut`, Anderson vs
-Broyden). Frequency / Cartesian-\(H\) tols absorb FD-step vs xtb
-**analytical** Hessian plus IUPAC-2013 vs xtb isotope masses. Structural
+Broyden). Frequency / Cartesian-\(H\) tols allow for different displacement steps and IUPAC-2013 vs xtb isotope masses. Structural
 gates: 15×15 finite symmetric Hessian, nonlinear rotor, 9 real modes,
 \(n_{\mathrm{imag}}=0\).
 
