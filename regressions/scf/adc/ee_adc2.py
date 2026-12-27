@@ -1,4 +1,4 @@
-"""Check neutral formaldehyde and water singlet excitations against PySCF."""
+"""Check neutral formaldehyde, water and H10 singlet excitations against PySCF."""
 
 import json
 from pathlib import Path
@@ -23,6 +23,8 @@ assert [(pin["geom"], pin["method"], pin["nstates"]) for pin in pins] == [
     ("h2co", "adc2x", 32),
     ("water", "adc2", 10),
     ("water", "adc2x", 10),
+    ("h10-ring", "adc2", 10),
+    ("h10-ring", "adc2x", 10),
 ]
 # Preserve the original short runs as diagnostics, including the skipped S3.
 for pin, archived in zip(
@@ -40,7 +42,15 @@ for pin, archived in zip(
 for pin in pins[2:]:
     frame = molpy.Frame()
     atoms = molpy.Block()
-    if pin["geom"] == "water":
+    ring = pin["geom"] == "h10-ring"
+    if ring:
+        t = np.arange(10) * 2 * np.pi / 10
+        radius = 1.4 / (2 * np.sin(np.pi / 10))
+        x, y, z = radius * np.cos(t), radius * np.sin(t), np.zeros(10)
+        mass, numbers = np.ones(10), [1] * 10
+        singles = 25
+        assert pin["adc_converged"]
+    elif pin["geom"] == "water":
         y, z = [0.0, 0.757, -0.757], [0.0, 0.587, 0.587]
         mass, numbers = [16.0, 1.0, 1.0], [8, 1, 1]
         singles = 10
@@ -52,7 +62,7 @@ for pin in pins[2:]:
         mass, numbers = [12.0, 16.0, 1.0, 1.0], [6, 8, 1, 1]
         singles = 32
         assert pin["adc_converged"]
-    atoms.insert("x", np.zeros(len(numbers)))
+    atoms.insert("x", x if ring else np.zeros(len(numbers)))
     atoms.insert("y", np.array(y))
     atoms.insert("z", np.array(z))
     atoms.insert("mass", np.array(mass))
@@ -61,8 +71,9 @@ for pin in pins[2:]:
     frame.box = molpy.Box.cube(30.0)
     frame.meta["units_style"] = "electronic"
 
-    rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
-    rhf.conv_tol_grad = 1e-12
+    tol = 1e-9 if ring else 1e-12
+    rhf = RHF("STO-3G", charge=0, tol=tol, max_iter=200)
+    rhf.conv_tol_grad = tol
     rhf.run(frame)
     assert rhf.converged()
     adc = ADC(rhf)

@@ -518,10 +518,17 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         return w;
     }
 
-    // Refine two neighbouring roots through restarts. Seeding alone can
-    // discard a competing symmetry sector before its energy drops.
+    // Degenerate frontier orbitals generate several competing symmetry
+    // sectors. Keep two shells of transitions through each restart so
+    // that the initial singles ordering can change as doubles mix in.
+    constexpr double tol = 1e-8;
+    int holes = 1, particles = 1;
+    while (holes < nocc && eps(nocc - 1) - eps(nocc - 1 - holes) <= tol)
+        ++holes;
+    while (particles < nvir && eps(nocc + particles) - eps(nocc) <= tol)
+        ++particles;
     const int requested = nroots;
-    nroots = std::min(ns, requested + 2);
+    nroots = std::min(ns, requested + 2 * holes * particles);
 
     // Precompute diagonal preconditioner
     std::vector<double> diag(static_cast<std::size_t>(dim));
@@ -542,8 +549,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
     // A guess in one symmetry sector cannot generate residuals in another.
     // Seed competing low singles, leaving half the space for corrections.
     std::vector<int> order(static_cast<std::size_t>(ns));
-    for (int i = 0; i < ns; ++i)
-        order[static_cast<std::size_t>(i)] = i;
+    std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int a, int b) {
         return diag[static_cast<std::size_t>(a)]
                < diag[static_cast<std::size_t>(b)];
@@ -551,8 +557,6 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
     const int max_space = std::min(dim, std::max(4 * nroots, 20));
     const int max_cycle = 80;
-    const double tol = 1e-8;
-
     std::vector<std::vector<double>> V; // basis
     V.reserve(static_cast<std::size_t>(max_space));
     const int guesses = std::min(ns, max_space / 2);
