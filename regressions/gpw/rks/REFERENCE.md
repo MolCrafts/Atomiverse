@@ -47,8 +47,11 @@ and `src/qs_force.F::qs_forces` for the corresponding potential and forces.
 The isolated Poisson unit control uses a uniform density of 0.25 on a
 12 × 14 × 16 mesh in a 9 × 10 × 11 Bohr cell. Only the zero mode contributes,
 so \(V_g=K_0\rho\) and \(E_H=\Omega K_0\rho^2/2\) for cell volume \(\Omega\).
-The device solve must reproduce both at 1e-12 relative error using the
-cached CPU multiplier. Setting only \(K_0\) to zero in the device multiplication
+The device solve must reproduce both at 1e-12 relative error against the
+cached CPU multiplier. CUDA samples the doubled mesh directly on the device,
+with two padding doubles per row for an in-place cuFFT transform. It gathers
+signed physical modes, adds the complement and frees the auxiliary grid
+before the first solve. Setting only \(K_0\) to zero in the device multiplication
 must fail both the uniform-density check and the isolated KS product check.
 The latter compares the Hartree energy, effective potential and integrated
 product with the CPU grid build at 1e-9 relative tolerance (maximum norm

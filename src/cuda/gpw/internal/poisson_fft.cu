@@ -4,11 +4,11 @@
 /// Mirrors `cpu::gpw::solve_poisson` (FFTW r2c last-axis Hermitian). All
 /// scientific loops are device kernels — no host loops over grid points.
 
-#include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -70,8 +70,45 @@ __global__ void apply_coulomb_kernel(cufftDoubleComplex* __restrict__ cbuf,
     }
 }
 
-// MT retains the finite zero mode. The CPU cache already has cuFFT's
-// (i * ny + j) * (nz / 2 + 1) + k order, including signed x/y modes.
+// In-place D2Z needs two padding doubles per even-length real row.
+__global__ void sample_mt(double* samples, GpwGridDesc grid, double alpha,
+                          long count) {
+    const int nx = 2 * grid.n[0], ny = 2 * grid.n[1], nz = 2 * grid.n[2];
+    for (long t = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
+         t < count; t += static_cast<long>(blockDim.x) * gridDim.x) {
+        const long row = t / nz;
+        const int i = row / ny, j = row % ny, k = t % nz;
+        const double x = (i <= nx / 2 ? i : nx - i) * grid.L[0] / nx;
+        const double y = (j <= ny / 2 ? j : ny - j) * grid.L[1] / ny;
+        const double z = (k <= nz / 2 ? k : nz - k) * grid.L[2] / nz;
+        const double r = sqrt(x * x + y * y + z * z);
+        samples[t + 2 * row] =
+            r > 0 ? erf(alpha * r) / r : 2 * alpha / sqrt(kPi);
+    }
+}
+
+// Transfer physical signed modes from the doubled grid, including the finite DC term.
+__global__ void retain_mt(const cufftDoubleComplex* spectrum, double* kernel,
+                          GpwGridDesc grid, double alpha2, double dv,
+                          long count) {
+    const int nx = grid.n[0], ny = grid.n[1], nz = grid.n[2];
+    for (long t = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
+         t < count; t += static_cast<long>(blockDim.x) * gridDim.x) {
+        const long row = t / (nz / 2 + 1);
+        const int i = row / ny, j = row % ny, k = t % (nz / 2 + 1);
+        const int mi = i <= nx / 2 ? i : i - nx, mj = j <= ny / 2 ? j : j - ny;
+        const long ai = mi < 0 ? mi + 2 * nx : mi,
+                   aj = mj < 0 ? mj + 2 * ny : mj;
+        const double x = kTwoPi * mi / grid.L[0], y = kTwoPi * mj / grid.L[1],
+                     z = kTwoPi * k / grid.L[2];
+        const double g2 = x * x + y * y + z * z;
+        const double complement =
+            g2 > 0 ? -kFourPi / g2 * expm1(-g2 / (4 * alpha2)) : kPi / alpha2;
+        kernel[t] =
+            spectrum[(ai * 2 * ny + aj) * (nz + 1) + k].x * dv + complement;
+    }
+}
+
 __global__ void apply_mt_kernel(cufftDoubleComplex* spectrum,
                                 const double* multiplier, long count) {
     for (long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -163,14 +200,38 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream,
                                                               * sizeof(double)),
                    "cudaMalloc energy partials");
         if (nonperiodic) {
-            const cpu::gpw::UniformGrid physical{{n0_, n1_, n2_},
-                                                 {L_[0], L_[1], L_[2]}};
-            const auto mt = cpu::gpw::internal::mt_multiplier(physical);
-            check_cuda(ATV::cuda::device_malloc(&d_mt_, mt.size_bytes()),
-                       "cudaMalloc MT");
-            check_cuda(cudaMemcpyAsync(d_mt_, mt.data(), mt.size_bytes(),
-                                       cudaMemcpyHostToDevice, stream_),
-                       "upload MT");
+            check_cuda(
+                ATV::cuda::device_malloc(&d_mt_, ncplx_ * sizeof(double)),
+                "cudaMalloc MT");
+            const double alpha = 7.0 / std::min({L_[0], L_[1], L_[2]});
+            const long count = 8 * ntot_;
+            struct Auxiliary {
+                cufftHandle plan = 0;
+                cufftDoubleComplex* data = nullptr;
+                ~Auxiliary() {
+                    if (plan)
+                        cufftDestroy(plan);
+                    if (data)
+                        cudaFree(data);
+                }
+            } aux;
+            check_cufft(
+                cufftPlan3d(&aux.plan, 2 * n0_, 2 * n1_, 2 * n2_, CUFFT_D2Z),
+                "MT plan");
+            check_cufft(cufftSetStream(aux.plan, stream_), "MT stream");
+            check_cuda(ATV::cuda::device_malloc(
+                           &aux.data, 4L * n0_ * n1_ * (n2_ + 1)
+                                          * sizeof(cufftDoubleComplex)),
+                       "MT auxiliary grid");
+            auto* samples = reinterpret_cast<double*>(aux.data);
+            sample_mt<<<grid_blocks(count), kBlock, 0, stream_>>>(samples, grid,
+                                                                  alpha, count);
+            check_cuda(cudaGetLastError(), "sample MT");
+            check_cufft(cufftExecD2Z(aux.plan, samples, aux.data),
+                        "MT transform");
+            retain_mt<<<grid_blocks(ncplx_), kBlock, 0, stream_>>>(
+                aux.data, d_mt_, grid, alpha * alpha, weight_ / 8, ncplx_);
+            check_cuda(cudaGetLastError(), "retain MT");
         }
         check_cuda(ATV::cuda::device_malloc(&d_e_scratch_, sizeof(double)),
                    "cudaMalloc e_scratch");
