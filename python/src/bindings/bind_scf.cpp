@@ -1670,12 +1670,15 @@ void bind_scf(nb::module_& m) {
     nb::class_<DeltaScfResult>(
         m, "DeltaScfResult", nb::dynamic_attr(),
         "Ground and excited energies [Ha], gap [eV], excited convergence and "
-        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
-        "None.")
+        "iteration counts. UKS reports particle and hole projections. UHF "
+        "adds lowdin_charge and lowdin_spin arrays or None.")
         .def_ro("e_ground", &DeltaScfResult::e_ground)
         .def_ro("e_excited", &DeltaScfResult::e_excited)
         .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
         .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("ground_iterations", &DeltaScfResult::ground_iterations)
+        .def_ro("particle_character", &DeltaScfResult::particle_character)
+        .def_ro("hole_character", &DeltaScfResult::hole_character)
         .def_ro("iterations", &DeltaScfResult::iterations);
     uhf.def(
         "delta_scf",
@@ -2003,6 +2006,41 @@ void bind_scf(nb::module_& m) {
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
+    uks.def(
+        "delta_scf",
+        [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
+            self.completed = false;
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to);
+            }
+            self.mark_completed();
+            ATV::cpu::to_molpy(work, *fref);
+            return result;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
+        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+    using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
+    for (auto [name, spin] :
+         {std::pair{"occupations_alpha", SpinChannel::alpha},
+          std::pair{"occupations_beta", SpinChannel::beta}}) {
+        uks.def_prop_ro(
+            name,
+            [spin](const MethodHandle<UKS>& self) {
+                if (!self.completed || !self.method.has_result()
+                    || !self.method.converged())
+                    throw std::runtime_error(
+                        "UKS occupations require a converged result");
+                const auto& f = self.method.determinant().occupations(spin);
+                return to_vector_array({f.data(), f.size()});
+            },
+            nb::rv_policy::move,
+            "Snapshot of the converged spin occupations in MO order.");
+    }
 
     using ROKS = ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
