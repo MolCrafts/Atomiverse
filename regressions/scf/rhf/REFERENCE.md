@@ -1122,8 +1122,9 @@ orthonormal commutator norm with √2 times PySCF’s occupied–virtual
 gradient norm. CUDA additionally requires the AO density change below
 1e-12 and rechecks convergence with an unextrapolated Fock matrix.
 
-When both Jacobi matrices exceed shared memory together, a resident CUDA
-grid divides the O(n²) matrix and eigenvector updates in each round.
+For orders 33 through 215, the CUDA Jacobi solver requires cooperative
+launch. A resident grid divides the O(n²) matrix and eigenvector updates
+in each round, using one n² FP64 work matrix in global memory.
 Blocks compute the same pivot angles from the old diagonal, then apply
 A′ = Jᵀ A J and C′ = C J to disjoint tiles between grid barriers.
 The eigenvalue array holds one norm partial per block until sorting.

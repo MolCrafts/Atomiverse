@@ -5,7 +5,7 @@
 /// The matrix order selects the dispatch path, so each check runs over the
 /// orders that sit on either side of a path boundary: 10 / 43 (UHF / RHF
 /// scale), 32 / 33 (library / device boundary), 64, 65, 112, 116 / 117
-/// (shared-memory capacity edge / next), 215 (dense HF index limit) and 216
+/// (even / odd), 215 (dense HF index limit) and 216
 /// (generic synthetic order beyond the molecular dense limit).
 #include <cmath>
 #include <cstdio>
@@ -126,6 +126,27 @@ struct Harness {
 std::string order_trace(int n) { return "order n=" + std::to_string(n); }
 
 } // namespace
+
+#ifndef ATV_GPU_HIP
+TEST(EigenSolver, EnqueueDistributesJacobiAcrossResidentBlocks) {
+    for (int n : {33, 65, 215}) {
+        SCOPED_TRACE(order_trace(n));
+        Harness h(n);
+        cudaGraph_t graph;
+        ATV_CUDA_CHECK(
+            cudaStreamBeginCapture(h.stream, cudaStreamCaptureModeThreadLocal));
+        h.solver.enqueue({h.stream, h.frame, 0}, h.ws);
+        ATV_CUDA_CHECK(cudaStreamEndCapture(h.stream, &graph));
+        cudaGraphNode_t node;
+        std::size_t count = 1;
+        ATV_CUDA_CHECK(cudaGraphGetNodes(graph, &node, &count));
+        cudaKernelNodeParams params{};
+        ATV_CUDA_CHECK(cudaGraphKernelNodeGetParams(node, &params));
+        ATV_CUDA_CHECK(cudaGraphDestroy(graph));
+        EXPECT_GT(params.gridDim.x, 1u);
+    }
+}
+#endif
 
 TEST(EigenSolver, StepSolvesTridiagonalSpectrumAndEigenvectors) {
     // 216: molecular HF rejects n>215 before this helper. The independent
