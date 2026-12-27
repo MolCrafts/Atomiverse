@@ -1,4 +1,5 @@
 #include "atomiverse/cuda/vibration/hessian.cuh"
+#include "dense_spectrum.cuh"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -31,6 +32,8 @@
 
 namespace ATV::cuda::vib {
 namespace {
+using internal::solver_check;
+using internal::weight;
 using Phase = ATV::vib::Phase;
 constexpr double h = cpu::vib::kHessianStepAngstrom;
 
@@ -58,19 +61,6 @@ __global__ void difference(Frame::Atoms a, ForceFault* fault,
                   decode_force<double>(a.fz[i])};
     for (int d = 0; d < 3; ++d)
         column[d] = step % 2 ? (f[d] - column[d]) / (2 * h) : f[d];
-}
-
-__global__ void weight(double* matrix, double* weighted, const double* inv,
-                       int n) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    int j = blockIdx.y * blockDim.y + threadIdx.y;
-    if (i >= n || j > i)
-        return;
-    double x = 0.5 * (matrix[i + j * n] + matrix[j + i * n]);
-    matrix[i + j * n] = matrix[j + i * n] = x;
-    weighted[i + j * n] = weighted[j + i * n] =
-        x * cpu::vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 * inv[i / 3]
-        * inv[j / 3];
 }
 
 using cpu::vib::internal::Curvature;
@@ -180,12 +170,6 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count,
 
 __global__ void rrho(Rrho model, const double* sum, double* out) {
     model.totals(sum, out);
-}
-
-void solver_check(cusolverStatus_t code) {
-    if (code != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("Hessian: cuSOLVER status "
-                                 + std::to_string(code));
 }
 
 void check_size(size_t atoms) {

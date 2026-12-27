@@ -1486,6 +1486,9 @@ endif()
 if(ATV_BUILD_CUDA)
     if(ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
         target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
+        if(ATV_BUILD_NEIGHBOR)
+            target_sources(atomiverse PRIVATE src/cuda/vibration/phonon.cu)
+        endif()
     endif()
     # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
     # directory and loads its tool with dlopen.

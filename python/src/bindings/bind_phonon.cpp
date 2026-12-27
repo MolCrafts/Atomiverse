@@ -23,12 +23,40 @@
 #endif
 #include "atomiverse/cpu/task/task_spec.h"
 
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)                             \
+    && defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+#define ATV_PHONON_CUDA
+#include "atomiverse/cuda/vibration/internal/phonon.h"
+#endif
+
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
 namespace {
 
+bool cuda_device(const std::string& device) {
+    if (device == "cpu")
+        return false;
+#ifdef ATV_PHONON_CUDA
+    if (device == "cuda")
+        return true;
+#endif
+    throw std::invalid_argument("Unavailable Phonon device: " + device);
+}
+
+struct Path : PhononDispersion {
+    bool gpu;
+    explicit Path(const std::string& device) : gpu(cuda_device(device)) {}
+};
+
 struct PhononHandle {
+    bool gpu;
+    double step;
+    bool refine;
+#ifdef ATV_PHONON_CUDA
+    potentials::LJKernel lj{};
+    double cutoff = 0, skin = 0;
+#endif
     // The frame must outlive driver teardown. All output belongs to the
     // result, so never write a displaced frame back into the caller.
     cpu::Frame unit{0};
@@ -36,8 +64,10 @@ struct PhononHandle {
     bool built = false;
     std::mutex running;
 
-    PhononHandle(int a, int b, int c, double displacement, bool richardson)
-        : driver(a, b, c, displacement, richardson) {}
+    PhononHandle(int a, int b, int c, double displacement, bool richardson,
+                 const std::string& device)
+        : gpu(cuda_device(device)), step(displacement), refine(richardson),
+          driver(a, b, c, displacement, richardson) {}
 
     Phonon& configurable() {
         if (built)
@@ -52,10 +82,17 @@ struct PhononHandle {
         auto ref = borrow_molpy_frame(frame);
         unit = cpu::from_molpy_for_run(*ref, driver.units().name());
         if (!built) {
-            driver.build();
+            if (!gpu)
+                driver.build();
             built = true;
         }
         nb::gil_scoped_release release;
+#ifdef ATV_PHONON_CUDA
+        if (gpu)
+            return ATV::cuda::vib::internal::finite_displacements(
+                unit, driver.na, driver.nb, driver.nc, step, refine, lj, cutoff,
+                skin);
+#endif
         return driver.run(unit);
     }
 };
@@ -111,10 +148,11 @@ void bind_phonon(nb::module_& m) {
                                     "Periodic finite differences in metal "
                                     "units. Configure before the first run.");
     phonon
-        .def(nb::init<int, int, int, double, bool>(), nb::arg("na") = 1,
-             nb::arg("nb") = 1, nb::arg("nc") = 1,
+        .def(nb::init<int, int, int, double, bool, const std::string&>(),
+             nb::arg("na") = 1, nb::arg("nb") = 1, nb::arg("nc") = 1,
              nb::arg("displacement") = kHessianStepAngstrom,
-             nb::arg("richardson") = false,
+             nb::arg("richardson") = false, nb::kw_only(),
+             nb::arg("device") = "cpu",
              "Use a positive finite displacement in Angstrom on either side of "
              "equilibrium. Set richardson=True to include twice that step and "
              "cancel the leading error.")
@@ -125,6 +163,20 @@ void bind_phonon(nb::module_& m) {
     phonon.def(
         "set_evaluator",
         [](PhononHandle& self, const cpu::task::PairLJCutParams& p) {
+#ifdef ATV_PHONON_CUDA
+            if (self.gpu) {
+                self.configurable();
+                if (self.lj.cutoff() != 0 || p.typed() || p.s12 != 1
+                    || p.s13 != 1 || p.s14 != 1 || p.tail || !(p.cutoff > 0)
+                    || !(p.sigma > 0) || !(p.epsilon >= 0))
+                    throw std::invalid_argument(
+                        "CUDA Phonon requires one single-type LJCut without "
+                        "exclusions or tails");
+                self.lj = {p.epsilon, p.sigma * p.sigma, p.cutoff * p.cutoff,
+                           0};
+                return;
+            }
+#endif
             self.configurable().set_evaluator(
                 cpu::task::internal::make_pair_lj_cut(p));
         },
@@ -134,6 +186,18 @@ void bind_phonon(nb::module_& m) {
     phonon.def(
         "set_neighbor",
         [](PhononHandle& self, const cpu::task::NeighborListParams& p) {
+#ifdef ATV_PHONON_CUDA
+            if (self.gpu) {
+                self.configurable();
+                if (self.cutoff != 0 || !(p.cutoff > 0))
+                    throw std::invalid_argument(
+                        "CUDA Phonon requires one NeighborList with positive "
+                        "cutoff");
+                self.cutoff = p.cutoff;
+                self.skin = p.skin;
+                return;
+            }
+#endif
             self.configurable().set_neighbor(
                 cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
         },
@@ -160,11 +224,11 @@ void bind_phonon(nb::module_& m) {
             nb::rv_policy::move,
             "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
 
-    using Path = PhononDispersion;
     nb::class_<Path>(
         m, "PhononDispersion",
         "Interpolate a supercell Hessian using shortest periodic images.")
-        .def(nb::init<>())
+        .def(nb::init<const std::string&>(), nb::kw_only(),
+             nb::arg("device") = "cpu")
         .def_prop_rw(
             "qfrac", [](const Path& p) { return rows_array(p.qfrac, 3); },
             [](Path& p, std::vector<std::array<double, 3>> points) {
@@ -179,8 +243,11 @@ void bind_phonon(nb::module_& m) {
             nb::rv_policy::move,
             "Assign (Q, 3) fractional reciprocal coordinates. Empty selects "
             "the diamond path.")
-        .def("set_diamond_path", &Path::set_diamond_path, nb::arg("n_seg") = 4,
-             "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
+        .def(
+            "set_diamond_path",
+            [](Path& path, int n) { path.set_diamond_path(n); },
+            nb::arg("n_seg") = 4,
+            "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
         .def(
             "compute",
             [](const Path& path, const R& result, nb::object unit) {
@@ -191,6 +258,11 @@ void bind_phonon(nb::module_& m) {
                         "unit atom count must match PhononResult.n_unit");
                 auto snapshot = path;
                 nb::gil_scoped_release release;
+#ifdef ATV_PHONON_CUDA
+                if (snapshot.gpu)
+                    return ATV::cuda::vib::internal::dispersion(snapshot,
+                                                                result, frame);
+#endif
                 return snapshot.compute(result.hessian, frame, result.na,
                                         result.nb, result.nc);
             },
