@@ -1,0 +1,33 @@
+clear
+units lj
+atom_style atomic
+atom_modify map array sort 1 2.0
+region cell prism 0 16 0 16 0 16 2 1 -1
+create_box 2 cell
+create_atoms 1 single 16.99 8 4 units box
+create_atoms 2 single 7 5 6 units box
+create_atoms 1 single 4 4 8 units box
+mass 1 1
+mass 2 3
+set atom 1 image 1 -1 1
+set atom 3 image -1 1 -2
+group right id 1
+group left id 3
+group selected type 1
+velocity right set 4 1 -0.5 units box
+velocity left set -2 -1 0.5 units box
+pair_style zero 3
+pair_coeff * *
+neighbor 0.01 bin
+neigh_modify every 1 delay 0 check no
+fix integrate all nve
+fix pull {group} smd cvel 2.5 {speed} tether 1 {y} 2 0.75
+fix_modify pull virial yes
+compute center {group} com
+compute p all pressure NULL fix
+variable r equal sqrt((c_center[1]-1)^2+{dy}+(c_center[3]-2)^2)
+variable U equal 1.25*(v_r-0.75-(f_pull[5]-({speed})*0.01))^2
+variable check equal (f_pull[1]^2+f_pull[2]^2+f_pull[3]^2)/5
+thermo_style custom step f_pull[7] c_center[1] v_U v_check c_p[1]
+thermo_modify norm no
+timestep 0.01
