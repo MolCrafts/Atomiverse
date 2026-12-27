@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
@@ -864,6 +864,8 @@ _MD_EVALUATORS = (
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
 )
+if has_domain("kspace"):
+    _MD_EVALUATORS += (_cpp.PairLJPME,)
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
