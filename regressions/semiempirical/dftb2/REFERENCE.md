@@ -1,7 +1,45 @@
 # semiempirical/dftb2
 
-One case; every section below is run by `atv_regressions --case semiempirical/dftb2` and keeps its own oracle record.
+## Molecular water NVE
 
+DFTB+ 26.1, mio-1-1. From the repository root, with DFTB+ on PATH and
+SK pointing to the parameter directory, regenerate and replay with
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_dftb2_bomd.py --sk-dir "$SK" --output regressions/semiempirical/dftb2/bomd.jsonl
+python -m regressions.semiempirical.dftb2.bomd
+```
+
+The first line identifies the ordered parameter files and both inputs under
+`tools/tb_oracle/inputs/dftbplus` (h2o_mio_bomd/dftb_in.hsd and
+h2o_mio_scc/geo.gen). The processed deck retains the masses, velocities,
+KeepStationary=No and no thermostat. Zero kelvin prints as a Fermi floor
+of 1e-8 Ha, negligible for the closed shell. See DFTB+ tag 26.1,
+src/dftbp/md/velocityverlet.F90 (VelocityVerlet_next) and
+dftbplus/main.F90 (processScc, getGradients, getNextMdStep).
+Match md.out MD step to geo_end.xyz MD iter, including zero and the last
+full velocity. Use Potential Energy, MD Kinetic Energy and Total MD Energy
+in Hartree times 27.211386245988. Skip the XYZ population column.
+
+### Absolute bounds fixed from the reference
+
+Over 0.8 fs at 0.1, 0.05 and 0.025 fs, tightening 1e-10 to 1e-12 e
+and repeating gave maximum printed changes of zero in position and
+energies and one last digit in velocity and force. Allow half a printed
+unit (5e-9 XYZ or 5e-11 Ha) plus twice that observed change per
+observable, uniformly over components. Inputs are exact at printed
+precision. For conversion and propagation use the following conservative
+additional budgets. A relative 1e-7 length allowance spans Bohr values
+0.529177210903 to 0.529177249 Å. At 1 Å and a local stiffness scale of
+100 eV/Å² (the reference changes about 0.1 eV/Å in 0.002 Å), allow
+1e-5 eV/Å. With acceleration factor below 9700 for H, over 0.0008 ps
+this gives 8e-5 Å/ps and 3.2e-8 Å including 1 ppm mass/time conversion
+on forces below 0.41 eV/Å. Allow 3e-7 eV for potential (three bonds,
+below 0.5 eV/Å), 3e-7 eV for kinetic (first variation of mv²/2 at
+the printed velocities) and their sum for total. Separately check the
+endpoint total drift to 5e-9 eV including two energy roundings.
+DFTB+ drifts are −644, −161 and −40 times 1e-10 Ha, well resolved.
+Require successive absolute drift ratios between 3.5 and 4.5.
 
 ## H2O SCC-DFTB2 (mio-1-1 static SK)
 
@@ -40,15 +78,8 @@ Same twin as `tools/tb_oracle/inputs/dftbplus/h2o_mio_scc/`.
 | Quantity | Value | Source |
 | -------- | ----- | ------ |
 | Total energy (DFTB+) | **−110.9590 eV** (−4.0776668457 Ha) | DFTB+ 24.1, re-run 2026-07-29 |
-| ATV absolute tol | **0.05 eV** | covers residual ~0.037 eV |
+| ATV absolute tol | **1e-4 eV** | against −110.9589675208 eV |
 | Force vs FD | **1×10⁻⁵ eV/Å** | analytic SCC gradient |
-
-### Residual vs DFTB+ (~0.037 eV)
-
-Order-of-magnitude and sign match after real mio tables (sketch era was
-~−94.5 eV). Remaining meV-scale gap is under investigation (single-shell
-Hubbard U from Us vs DFTB+ shell handling, mixer, onsite SPE). H₂ still
-matches DFTB+ to ~1e-8 eV (`dftb2-dftbplus-energy-pin`).
 
 ### Re-run oracle
 
