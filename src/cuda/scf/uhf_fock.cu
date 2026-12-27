@@ -341,16 +341,8 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&d_V_, mat_bytes);
     ATV::cuda::device_malloc(&ws.d_residual, sizeof(prec_t));
     ATV::cuda::device_malloc(&ws.d_scalar_scratch, 2 * sizeof(prec_t));
-    {
-        int* h_map = nullptr;
-        cudaHostAlloc(reinterpret_cast<void**>(&h_map), sizeof(int),
-                      cudaHostAllocMapped);
-        ws.h_converged_mapped = h_map;
-        *ws.h_converged_mapped = 0;
-        void* d_ptr = nullptr;
-        cudaHostGetDevicePointer(&d_ptr, ws.h_converged_mapped, 0);
-        ws.d_converged = static_cast<int*>(d_ptr);
-    }
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&ws.d_converged, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(ws.d_converged, 0, sizeof(int), stream));
     ws.device_sp_shells = true;
     ATV::cuda::device_malloc(&ws.d_W, mat_bytes);
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(

@@ -54,3 +54,24 @@ TEST(UhfScfCycle, StepMixKeepsCommonCoulombShiftAcrossSpins) {
     cycle.destroy(nullptr, frame);
     ATV_CUDA_CHECK(cudaFree(frame.atoms.atomic_number));
 }
+
+TEST(UhfProgress, AdvanceResumesRingAfterRejectedPolishAndHonorsSolverStop) {
+    ATV::cuda::scf::internal::UhfProgress progress{};
+    for (int i = 0; i < 15; ++i)
+        progress.advance(false);
+    EXPECT_EQ(progress.variant, 15);
+    progress.advance(true);
+    EXPECT_TRUE(progress.polish);
+    EXPECT_EQ(progress.decision.result(), ATV::Verdict::Continue);
+    progress.advance(false);
+    EXPECT_FALSE(progress.polish);
+    EXPECT_EQ(progress.variant, 8);
+    progress.advance(true);
+    auto failed = progress;
+    failed.info[3] = 1;
+    failed.advance(true);
+    EXPECT_EQ(failed.decision.result(), ATV::Verdict::Stop);
+    progress.advance(true);
+    EXPECT_EQ(progress.decision.result(), ATV::Verdict::Converged);
+    EXPECT_EQ(progress.count, 19);
+}

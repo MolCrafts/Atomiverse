@@ -27,6 +27,7 @@
 
 #include <memory>
 
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
@@ -56,7 +57,28 @@ struct UhfBeta {
     int n_occ = 0;
 };
 
-/// @brief Private CUDA UHF workspace (device integrals only).
+/// @brief Joint acceptance and next mixer selection for one UHF graph.
+struct UhfProgress {
+    int count = 0;
+    int variant = 0;
+    bool polish = false;
+    int info[4]{};
+    driver::internal::DeviceVerdict decision{};
+
+    __host__ __device__ void advance(bool candidate) {
+        ++count;
+        decision = {};
+        decision.stopped = info[0] || info[1] || info[2] || info[3];
+        decision.add(
+            0, polish && candidate ? Verdict::Converged : Verdict::Continue,
+            true);
+        // Step zero has no history. Push 16 reuses the slot of push 8.
+        if (!polish)
+            variant = variant == 15 ? 8 : variant + 1;
+        polish = candidate && !polish;
+    }
+};
+
 class UhfScfCycle {
   public:
     /// @brief STO-3G s/p shell list already packed by the driver.
@@ -77,8 +99,9 @@ class UhfScfCycle {
     void step_diagonalize(void* stream, cuda::Frame& frame, int step);
     void step_density(void* stream, cuda::Frame& frame, int step);
     void step_check(void* stream, cuda::Frame& frame, int step);
-    bool poll_converged(void* stream, int step);
-    void finish(void* stream);
+    UhfProgress replay(void* stream, cuda::Frame& frame, int cap,
+                       double gradient_limit);
+    double spin_square(void* stream) const;
     void destroy(void* stream, cuda::Frame& frame);
 
     const SCFWorkspace& workspace() const { return workspace_; }
@@ -91,7 +114,7 @@ class UhfScfCycle {
     double level_shift_ = 0.0;
     bool built_ = false;
     bool polishing_ = false;
-    bool canonicalized_ = false;
+    UhfProgress* progress_ = nullptr;
 
     SCFWorkspace workspace_;
     UhfBeta beta_;

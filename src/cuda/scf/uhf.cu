@@ -161,10 +161,10 @@ class UhfConverged : public cuda::Criterion {
     bool contributes_to_convergence() const override { return true; }
     explicit UhfConverged(UhfEngineSlot* slot) : slot_(slot) {}
     std::string name() const override { return "scf_converged"; }
-    ATV::Verdict verdict(const cuda::LoopState& state) override {
+    ATV::Verdict verdict(const cuda::LoopState&) override {
         if (!slot_ || !slot_->cycle)
             return ATV::Verdict::Continue;
-        if (slot_->cycle->poll_converged(state.runtime.stream, state.iteration))
+        if (slot_->cycle->workspace().converged)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -271,6 +271,13 @@ const internal::UhfScfCycle& UHF::reference_(void*& stream) const {
             "TDA<UHF>: converge UHF with run(frame) first");
     stream = loop_->slot.ctx->stream;
     return *loop_->slot.cycle;
+}
+
+double UHF::spin_square() const {
+    if (!energy_available_ || !loop_ || !loop_->slot.cycle)
+        throw std::logic_error(
+            "CUDA UHF spin_square requires a successful standalone solve");
+    return loop_->slot.cycle->spin_square(loop_->slot.ctx->stream);
 }
 
 void UHF::release_engine_() {
@@ -510,15 +517,20 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         energy_available_ = last_device_sp_ = guard.complete = true;
         return iterations_;
     }
-    int iters = 0;
-    for (int i = 0; i < cap; ++i) {
-        this->mutable_outer_status().reset();
-        step_stages_(ctx, frame, i);
-        ++iters;
-        if (this->poll_criteria_(i, frame, ctx) != ATV::Verdict::Continue)
-            break;
-    }
-    loop_->slot.cycle->finish(ctx.stream);
+    if (criteria_.size() != 1
+        || !dynamic_cast<UhfConverged*>(criteria_.front()))
+        throw std::invalid_argument(
+            "CUDA UHF graph requires the built-in SCF criterion");
+    const auto final =
+        loop_->slot.cycle->replay(ctx.stream, frame, cap, conv_tol_grad);
+    const int iters = final.count;
+    iterations_ = iters;
+    if (this->publish_verdict_(final.decision) == Verdict::Stop)
+        throw std::runtime_error("CUDA UHF eigensolver failure, alpha="
+                                 + std::to_string(final.info[0]) + "/"
+                                 + std::to_string(final.info[1])
+                                 + ", beta=" + std::to_string(final.info[2])
+                                 + "/" + std::to_string(final.info[3]));
     if (!this->converged())
         throw std::runtime_error("cuda::scf::UHF: SCF did not converge within "
                                  + std::to_string(cap) + " iterations");
@@ -538,7 +550,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         loop_->populations = analysis.result();
     if (npa)
         *populations = npa->result();
-    this->iterations_ = iters;
+
     energy_available_ = retrieve;
     last_device_sp_ = true;
     guard.complete = true;
