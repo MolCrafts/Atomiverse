@@ -334,6 +334,28 @@ void bind_method(nb::module_& m, const char* name) {
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             nb::arg("dispersion") = nb::none(), init_doc);
     }
+    std::string stress_doc =
+        "Reuse a matching SCF or solve again. Return the compression-"
+        "positive cell stress "
+        "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+        "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
+        "compressed cell gives a positive diagonal. Reports on the cell "
+        "without moving atoms: energy [eV] and the extensive virial "
+        "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
+        "Consecutive forces and stress calls with unchanged inputs "
+        "share one SCF. PBE-family Fermi-Dirac stress supports both "
+        "restricted and spin-polarized calculations.\n\n";
+    if constexpr (cpu)
+        stress_doc +=
+            "BLYP uses analytic stress only with Fermi-Dirac smearing "
+            "for restricted and spin-polarized calculations.\n\n";
+    stress_doc += "Collinear LSDA with first-order Methfessel-Paxton smearing "
+                  "uses the analytic tensor with signed occupations. Other "
+                  "settings may require strained diagonalizations.\n\n"
+                  "Raises RuntimeError on a frame with no box (or one of zero "
+                  "volume), and ValueError on an odd valence-electron count "
+                  "without spin_polarized or smearing, on incompatible spin "
+                  "multiplicity or on a frame with no atoms.";
     method
         .def_prop_ro(
             "dispersion",
@@ -479,25 +501,7 @@ void bind_method(nb::module_& m, const char* name) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
-             "Reuse a matching SCF or solve again. Return the compression-"
-             "positive cell stress "
-             "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-             "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
-             "compressed cell gives a positive diagonal. Reports on the cell "
-             "without moving atoms: energy [eV] and the extensive virial "
-             "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-             "Consecutive forces and stress calls with unchanged inputs "
-             "share one SCF. PBE-family Fermi-Dirac stress supports both "
-             "restricted and spin-polarized calculations.\n\n"
-             "BLYP uses analytic stress only with Fermi-Dirac smearing "
-             "for restricted and spin-polarized calculations.\n\n"
-             "Collinear LSDA with first-order Methfessel-Paxton smearing "
-             "uses the analytic tensor with signed occupations. Other "
-             "settings may require strained diagonalizations.\n\n"
-             "Raises RuntimeError on a frame with no box (or one of zero "
-             "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, on incompatible spin "
-             "multiplicity or on a frame with no atoms.")
+             stress_doc.c_str())
         .def_prop_ro(
             "last_result",
             [](const PW& solver) { return solver.last_result(); },
