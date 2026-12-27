@@ -192,6 +192,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "PairTable": ("atomiverse.potentials.pair", "Table"),
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairYukawa": ("atomiverse.potentials.pair", "Yukawa"),
+    "PairZBL": ("atomiverse.potentials.pair", "ZBL"),
     "ParallelRotationMove": ("atomiverse.montecarlo", "ParallelRotationMove"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
     "Phonon": ("atomiverse.vibration", "Phonon"),
