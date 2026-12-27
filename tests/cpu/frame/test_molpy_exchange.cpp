@@ -96,6 +96,21 @@ TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
                  std::runtime_error);
 }
 
+TEST(MolpyExchange, MaterializeKeepsIndependentFixedAndQmMasks) {
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    column(*fr, "atoms", "qm", {1, 0, 1, 0});
+    std::int32_t fixed[]{1, 0, 0, 1};
+    molrs::frame_set_column_i32(*fr, "atoms", "fixed", {fixed, 4});
+    auto work = internal::materialize(
+        *fr, internal::EmptyHost::reject, {}, "metal", {},
+        internal::FixedAtoms::import_mask, internal::SpecialList::build, true);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(work.span(kAtomQm)[i], 1 - i % 2);
+        EXPECT_EQ(work.span(ATV::minimizer::kAtomFixed)[i], fixed[i]);
+    }
+}
+
 TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {
     using namespace ATV::cpu;
     using enum internal::EmptyHost;
