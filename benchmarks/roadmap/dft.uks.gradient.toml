@@ -1,0 +1,43 @@
+chapter = "dft.md"
+label = "UKS molecular gradient"
+scope = "STO-3G plus spherical def2-SVP for PBE/PBEsol/revPBE/RPBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+rows = [
+    "uks.lsda.sto3g.forces",
+    "uks.pbe.sto3g.forces",
+    "uks.pbesol.sto3g.forces",
+    "uks.revpbe.sto3g.forces",
+    "uks.rpbe.sto3g.forces",
+    "uks.optb88vdw.sto3g.forces",
+    "uks.pw86pbe.sto3g.forces",
+    "uks.pbe0.sto3g.forces",
+    "uks.camb3lyp.sto3g.forces",
+    "uks.pbe.def2svp.forces",
+    "uks.pbesol.def2svp.forces",
+    "uks.revpbe.def2svp.forces",
+    "uks.rpbe.def2svp.forces",
+    "uks.pbe0.def2svp.forces",
+    "uks.camb3lyp.def2svp.forces",
+    "uks.wb97m.def2tzvppd.forces",
+]
+cpu_rows = [
+    "uks.lsda.sto3g.forces",
+    "uks.pbe.sto3g.forces",
+    "uks.pbesol.sto3g.forces",
+    "uks.revpbe.sto3g.forces",
+    "uks.rpbe.sto3g.forces",
+    "uks.optb88vdw.sto3g.forces",
+    "uks.pw86pbe.sto3g.forces",
+    "uks.pbe0.sto3g.forces",
+    "uks.camb3lyp.sto3g.forces",
+    "uks.pbe.def2svp.forces",
+    "uks.pbesol.def2svp.forces",
+    "uks.revpbe.def2svp.forces",
+    "uks.rpbe.def2svp.forces",
+    "uks.pbe0.def2svp.forces",
+    "uks.camb3lyp.def2svp.forces",
+    "uks.wb97m.def2tzvppd.forces",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."

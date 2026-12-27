@@ -2,7 +2,6 @@
 
 import gc
 
-import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
@@ -13,21 +12,7 @@ import atomiverse as av
 from atomiverse.potentials import GbObc2
 
 
-def _frame(distance=3.0, charge=1.0, missing=None):
-    f = molpy.Frame()
-    f.meta["units_style"] = "real"
-    f.box = molpy.Box.cube(20)
-    atoms = molpy.Block()
-    atoms.insert("x", np.array([5.0, 5.0 + distance]))
-    for key in "yz":
-        atoms.insert(key, np.full(2, 5.0))
-    atoms.insert("tag", np.array([12, 7], dtype=np.int32))
-    if missing != "charge":
-        atoms.insert("charge", np.array([charge, -charge]))
-    if missing != "type_id":
-        atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
-    f["atoms"] = atoms
-    return f
+from gb_obc_helpers import _frame
 
 
 def test_constructor_checks_type_tables():
@@ -53,6 +38,11 @@ def test_run_requires_atom_fields(missing):
     driver = av.Evaluate(units="real").set_evaluator(GbObc2([1.5], [0.8]))
     with pytest.raises((ValueError, RuntimeError), match=missing.split("_")[0]):
         driver.run(_frame(missing=missing))
+
+
+def test_single_point_requires_charges():
+    with pytest.raises(RuntimeError, match="charge"):
+        av.single_point(_frame(missing="charge"), GbObc2([1.5], [0.8]))
 
 
 def test_run_cutoff_requires_list():

@@ -17,12 +17,14 @@ namespace ATV {
 namespace test {
 namespace xc_oracle {
 
-/// @brief Evaluate LSDA (Slater + VWN5) via libxc.
+/// @brief Evaluate LSDA (Slater + VWN5 or original PZ81) via libxc.
+/// @param pz81 Select LDA_C_PZ instead of VWN5.
 /// @param rho_a Alpha density [electrons/Bohr^3].
 /// @param rho_b Beta density [electrons/Bohr^3].
 /// @return xc::XCOutput with per-volume energy and its spin-density derivatives.
-/// @note Functional IDs: XC_LDA_X + XC_LDA_C_VWN (id 7, VWN5 — not VWN3=5).
-::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b);
+/// @note Functional IDs: XC_LDA_X plus XC_LDA_C_VWN or XC_LDA_C_PZ.
+::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b,
+                                       bool pz81 = false);
 
 /// @brief Evaluate PBE or PW86 exchange with PBE correlation via libxc.
 /// @param pw86 Select original PW86 exchange.

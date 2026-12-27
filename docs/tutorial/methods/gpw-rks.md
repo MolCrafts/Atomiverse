@@ -1031,3 +1031,50 @@ and [gpw-blyp-water](#gpw-blyp-water), so only the functional changes.
 
 `perf_exempt`; \(T_{\mathrm{ATV}}\) ≈ 20.8 s RPBE, ≈ 5.9 s PBE twin (OMP=4,
 Release).
+
+## Periodic energy and forces in Python
+
+With `ATV_BUILD_GPW=ON`, use one `Kind` per atomic number. This example uses
+the periodic H₂ cell of the PBE-family reference. The cell has zero origin
+and is periodic along all three axes. The electronic unit style uses Å for
+positions, eV for Frame energy and eV/Å for forces.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+bohr = 0.529177210903
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix((np.diag([12, 11, 10]) * bohr).tolist()))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([5.45, 6.55]) * bohr)
+atoms.insert("y", np.array([5.15, 5.65]) * bohr)
+atoms.insert("z", np.array([4.4, 4.8]) * bohr)
+frame["atoms"] = atoms
+
+h = Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = GpwDft([h], cutoff_ry=80, xc="PBEsol", tol=1e-10,
+                max_iter=100, diis_depth=6, eps_default=1e-10)
+method.build(frame)
+forces = method.forces(frame)
+print(method.last_result.e_total, method.last_result.iters)
+print(frame.meta["energy"], forces)
+```
+
+For energy alone, call `result = method.run(frame)` after `build`. Check
+`result.converged` before using `result.e_total` (Ha). Existing forces are
+preserved. For both quantities, `forces` runs one SCF, writes energy and
+`fx`, `fy`, `fz` in Frame units and returns an independent N × 3 array in
+eV/Å. Unconverged forces raise `RuntimeError` without publishing results.
+
+For concurrent calculations, give each worker its own `GpwDft` and Frame.
+Each calling thread reuses its integration buffers across SCF iterations.
+
+Reuse the method at new positions. Call `build` again if the ordered atomic
+numbers change. The Python interface assumes a neutral closed shell with
+even valence, fixed occupations, Γ sampling, a periodic orthorhombic cell
+and one density grid with the local potential on that grid. Spin polarization,
+smearing, other k points, isolated cells and stress are outside this interface.
