@@ -251,12 +251,15 @@ result = pw.last_result
 print(result.converged, result.energy_ha, result.magnetization, forces)
 ```
 
-The force calculation reuses the spin orbitals as starting vectors and
-checks every orbital against the final Hamiltonian. Check SCF convergence
-separately. This example illustrates the call only. PBE and PBEsol
-energies and minority occupations near zero spin density can disagree
-with Quantum ESPRESSO 7.6 even when both solves converge. See the
-[periodic DFT roadmap](../roadmap/dft.md) for limits.
+The force calculation starts each spin and k point from its own SCF
+orbitals and independent trial vectors. It checks every requested orbital
+against the final Hamiltonian. Check `result.converged` separately.
+
+For collinear MP1 the far tails follow Quantum ESPRESSO 7.6. Even a
+minority population too small to change the printed magnetization can
+contain negative weights. A fully polarized starting guess does not fix
+the final spin. See the [periodic DFT roadmap](../roadmap/dft.md) for the
+validated cases and stress limits.
 
 ## Ewald summation and the total energy
 

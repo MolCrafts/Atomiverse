@@ -136,7 +136,7 @@ int main(int argc, char** argv) try {
     }
     if (mode != "fd")
         throw std::invalid_argument(
-            "expected compare, numerical, stress or fd");
+            "expected bands, compare, numerical, stress or fd");
     for (double step : {2e-5, 1e-5}) {
         const auto stress = cpu::pw::pw_stress_fd(frame, method, step);
         std::cout << "FD " << step;
