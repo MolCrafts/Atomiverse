@@ -208,7 +208,8 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 void copy_geometry(const molrs::FrameRef& src, Frame& frame,
                    const Columns& columns, internal::EmptyHost empty_host,
                    const internal::AtomViews& views,
-                   std::span<StorageReal> staging) {
+                   std::span<StorageReal> staging,
+                   std::array<bool, 3> reflecting) {
     const int n = frame.nlocal();
     const auto count = static_cast<std::size_t>(n);
     if (!staging.empty() && staging.size() != 3 * count)
@@ -280,16 +281,22 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
                     throw std::runtime_error(
                         "cpu::from_molpy: nonzero box origin is unsupported; "
                         "translate positions and set origin to zero");
-            for (const auto periodic : box_data.pbc)
-                if (!periodic)
-                    throw std::runtime_error("cpu::from_molpy: a defined cell "
-                                             "requires periodicity on "
-                                             "all three axes");
+            std::array<bool, 3> periodic{};
+            for (int d = 0; d < 3; ++d) {
+                periodic[d] = box_data.pbc[d];
+                if (!periodic[d] && !reflecting[d])
+                    throw std::runtime_error(
+                        "cpu::from_molpy: a defined cell requires periodicity "
+                        "or a reflecting wall on each axis");
+                if (periodic[d] && reflecting[d])
+                    throw std::invalid_argument(
+                        "FixWallReflect: make the wall axis nonperiodic");
+            }
             Mat3 cell;
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
-            frame.box.set_cell(cell);
+            frame.box = Box(cell, periodic);
         }
     }
 }
@@ -303,7 +310,7 @@ void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
     if (molrs::frame_block_n_rows(src, "atoms")
         != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("cpu::from_molpy: atom count changed");
-    copy_geometry(src, frame, columns, EmptyHost::reject, {}, staging);
+    copy_geometry(src, frame, columns, EmptyHost::reject, {}, staging, {});
     // Validate each snapshot independently, without inheriting metadata.
     Frame metadata;
     decode_molpy_meta(src, metadata.meta);
@@ -317,13 +324,14 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             std::optional<std::string_view> run_profile,
                             std::span<const std::string_view> elsewhere,
                             FixedAtoms fixed, SpecialList special, bool qm_mask,
-                            const AtomViews& views) try {
+                            const AtomViews& views,
+                            std::array<bool, 3> reflecting) try {
     const auto columns =
         validate_exchange_schema(src, elsewhere, fixed, qm_mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
-    copy_geometry(src, frame, columns, empty_host, views, {});
+    copy_geometry(src, frame, columns, empty_host, views, {}, reflecting);
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -479,9 +487,12 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere) {
-    return internal::materialize(src, internal::EmptyHost::reject, {},
-                                 target_profile, elsewhere);
+                         std::span<const std::string_view> elsewhere,
+                         std::array<bool, 3> reflecting) {
+    return internal::materialize(
+        src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
+        internal::FixedAtoms::reject, internal::SpecialList::build, false, {},
+        reflecting);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,
@@ -568,8 +579,7 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
             dst, ::rust::Slice<const double>(h.data(), h.size()),
             ::rust::Slice<const double>(
                 std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(
-                std::array<bool, 3>{true, true, true}.data(), 3));
+            ::rust::Slice<const bool>(src.box.periodic().data(), 3));
     }
 
     auto entries = internal::encode_molpy_meta(src.meta);

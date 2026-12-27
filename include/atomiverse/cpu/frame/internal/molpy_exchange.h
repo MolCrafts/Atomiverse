@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -32,7 +33,8 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   std::span<const std::string_view> elsewhere = {},
                   FixedAtoms fixed = FixedAtoms::reject,
                   SpecialList special = SpecialList::build,
-                  bool qm_mask = false, const AtomViews& views = {});
+                  bool qm_mask = false, const AtomViews& views = {},
+                  std::array<bool, 3> reflecting = {});
 
 /// Refresh geometry after the caller has verified identical atom identities
 /// and bonded tables. Only coordinates and box are consumed by endpoint work.

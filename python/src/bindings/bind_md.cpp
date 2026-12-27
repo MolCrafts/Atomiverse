@@ -74,6 +74,7 @@
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
+#include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -334,6 +335,8 @@ struct MdHandle {
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
+        if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
+            reflecting_[observer.axis()] = true;
         if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>
                       || std::is_same_v<Observer,
                                         cpu::md::ClassicalPolarization>)
@@ -375,7 +378,8 @@ struct MdHandle {
         if (has_solid)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere);
+        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere,
+                                       reflecting_);
     }
 
     template <typename Params, typename Component>
@@ -712,6 +716,7 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    std::array<bool, 3> reflecting_{};
     bool requires_mass_ = false;
     bool requires_velocity_ = false;
     const char* charge_reader_ = nullptr;
@@ -1774,6 +1779,17 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Reflect = cpu::md::FixWallReflect;
+    nb::class_<Reflect>(
+        m, "FixWallReflect",
+        "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
+        "Use side -1 low or +1 high and wall_pos in run length units. "
+        "For slab electrostatics use Ewald2D with periodic x and y. "
+        "Fully periodic reciprocal solvers cannot use reflecting walls.")
+        .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"),
+             nb::arg("wall_pos"));
+    md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
+           nb::arg("comp"), nb::keep_alive<1, 2>());
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",

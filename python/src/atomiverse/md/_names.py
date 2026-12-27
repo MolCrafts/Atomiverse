@@ -24,6 +24,7 @@ FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
+FixWallReflect = _cpp.FixWallReflect
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 QEq = _cpp.QEq

@@ -494,6 +494,7 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         These components require a local CPU driver.
+        Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -524,6 +525,7 @@ class MD:
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
+                _cpp.FixWallReflect,
                 _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
                 _cpp.SpeciesDensityProfile,
@@ -553,7 +555,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "

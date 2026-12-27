@@ -1,0 +1,10 @@
+units lj
+atom_style atomic
+boundary {boundary}
+region domain block -32 32 -32 32 -32 32 units box
+create_box 1 domain
+{atoms}
+mass 1 1
+fix step all nve
+fix faces all wall/reflect {faces} units box
+timestep 0.25
