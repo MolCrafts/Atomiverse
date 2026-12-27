@@ -46,6 +46,23 @@ for line in open("regressions/scf/pw86pbe/pins.jsonl"):
         assert np.all(error <= check.atol)
 ```
 
+## Exchange at a finite gradient
+
+The mixed derivative cannot distinguish PW86 from PBE exchange. Check the
+energy per volume at a finite gradient to absolute error $10^{-12}$ Ha/Bohr³.
+PySCF 2.15.1 with LibXC 7.2.2 prints -0.327927993160438 for PW86 and
+-0.3286527836975746 for PBE. Both use PBE correlation.
+
+```python
+import numpy as np
+from pyscf.dft import libxc
+
+rho = np.array([[[0.2], [0.25], [0], [0]], [[0.3], [0.125], [0], [0]]])
+for exchange in ("PW86", "PBE"):
+    exc = libxc.eval_xc(f"GGA_X_{exchange},GGA_C_PBE", rho, spin=1, deriv=1)[0]
+    print(exchange, float(exc[0] * rho[:, 0, 0].sum()))
+```
+
 ## Mixed derivative in dilute spin densities
 
 [dilute.tsv](dilute.tsv) gives a label, two densities and the aa, ab and bb
