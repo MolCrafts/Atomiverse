@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/potentials/pair_sdk.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
@@ -22,9 +23,9 @@ PairSDK::PairSDK(
         throw std::invalid_argument(
             "lj/spica requires a positive finite cutoff and coefficients");
     for (double w : special)
-        if (!std::isfinite(w))
+        if (!(w >= 0 && w <= 1))
             throw std::invalid_argument(
-                "lj/spica requires finite special weights");
+                "lj/spica requires special weights in [0,1]");
     for (const auto& [key, v] : coeffs) {
         auto [i, j] = key;
         if (i < 0 || j < 0 || (i != j && coeffs.contains({j, i})))
@@ -109,7 +110,6 @@ void PairSDK::compute(const LaunchContext& ctx) {
             return row[type ? type[j] : 0];
         }
         bool singular_at_zero(int i, int j) const {
-
             return coeff(row(i), j).a != 0;
         }
         void prepare(const Entry*, const double* r2, int count,
@@ -143,7 +143,70 @@ void PairSDK::compute(const LaunchContext& ctx) {
                 ctx, view.rows,
                 internal::SpecialPairRows::Direct{kernel, special_.topology(f)})
             .flush_to(ctx);
-    else
+    else if (ctx.stress_requested || !ctx.forces_requested || view.scales)
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    else {
+        // Fuse the ordinary MD half-list walk. Avoid compacting displacements
+        // and rereading the survivor indices when no virial is requested.
+        struct ForceWalk : Kernel {
+            const StorageReal *x, *y, *z;
+            std::atomic<bool>* singular;
+            void walk(const md::PairRows& rows, int begin, int end,
+                      md::ForceRows forces, md::PairAcc& acc, bool,
+                      bool) const {
+                double* __restrict fx = forces.fx;
+                double* __restrict fy = forces.fy;
+                double* __restrict fz = forces.fz;
+                double energy = 0;
+                for (int ii = begin; ii < end; ++ii) {
+                    const int i = rows.ilist[ii];
+                    const auto* ri = row(i);
+                    const double xi = x[i], yi = y[i], zi = z[i];
+                    double ax = 0, ay = 0, az = 0;
+                    const int off = rows.firstneigh[i];
+                    const int last = off + rows.numneigh[i];
+                    for (int k = off; k < last; ++k) {
+                        const int j = rows.neighbors[k];
+                        const double dx = xi - x[j], dy = yi - y[j],
+                                     dz = zi - z[j];
+                        const double r2 = dx * dx + dy * dy + dz * dz;
+                        const auto& e = coeff(ri, j);
+                        if (r2 >= e.rc2 || e.a == 0)
+                            continue;
+                        if (r2 == 0) {
+                            if (i != j)
+                                singular->store(true,
+                                                std::memory_order_relaxed);
+                            continue;
+                        }
+                        const double q = 1 / r2;
+                        const auto value = e.radial(q, q * std::sqrt(q), 1);
+                        const double u = dx * value.fpair, v = dy * value.fpair,
+                                     w = dz * value.fpair;
+                        ax += u;
+                        ay += v;
+                        az += w;
+                        fx[j] -= u;
+                        fy[j] -= v;
+                        fz[j] -= w;
+                        energy += value.energy;
+                    }
+                    fx[i] += ax;
+                    fy[i] += ay;
+                    fz[i] += az;
+                }
+                acc.energy = energy;
+            }
+        };
+        std::atomic<bool> singular{false};
+        const ForceWalk walk{kernel, f.span(kAtom_x).data(),
+                             f.span(kAtom_y).data(), f.span(kAtom_z).data(),
+                             &singular};
+        const auto totals = loop_.run(ctx, view.rows, walk);
+        if (singular.load(std::memory_order_relaxed))
+            throw std::runtime_error(
+                "singular pair interaction at coincident sites");
+        totals.flush_to(ctx);
+    }
 }
 } // namespace ATV::cpu
