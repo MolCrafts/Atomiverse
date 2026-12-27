@@ -3,6 +3,8 @@
 Resuming a capability check? Check [public API prerequisites](public-api-prerequisites.md)
 before running any commands that launch work.
 
+See [paired MD timing](paired-md-timing.md) for harmonic and PME replays.
+
 See [CPU Python replays](cpu-python.md) for landed features, branch handoffs,
 catalogue IDs and verification records.
 
