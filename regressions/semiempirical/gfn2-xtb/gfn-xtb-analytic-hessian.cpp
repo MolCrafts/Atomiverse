@@ -149,6 +149,7 @@ int run() {
         for (int i = 0; i < 3; ++i)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         cpu::Evaluate ev;
+        ev.set_units("metal");
         cpu::semiempirical::GFN1 eonly;
         ev.on(evaluate::Phase::evaluate).add(std::move(eonly));
         ev.build();
@@ -221,6 +222,7 @@ int run() {
         for (int i = 0; i < 3; ++i)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         cpu::Evaluate ev;
+        ev.set_units("metal");
         cpu::semiempirical::GFN2 eonly;
         ev.on(evaluate::Phase::evaluate).add(std::move(eonly));
         ev.build();

@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Dirac Coulomb HF"
+scope = "Relativistic molecular rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Relativistic molecular rows not migrated."

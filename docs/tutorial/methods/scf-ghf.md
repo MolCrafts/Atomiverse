@@ -1,7 +1,5 @@
 # Generalized Hartree–Fock (GHF)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Generalized Hartree–Fock lets each spinor mix \(\alpha\) and \(\beta\)
 components, so noncollinear spin arrangements are reachable that no UHF
 (collinear) determinant can represent. The real two-component method is
@@ -11,18 +9,45 @@ energy and `forces(frame)` returns a `cpu::scf::GradientResult` (energy [eV],
 forces [eV/Å]). Complex spinor variants are `cpu::scf::ComplexGHF` (`cpu::Driver<scf::Phase>` + `cpu::HF`) and
 Dirac–Hartree–Fock `cpu::scf::DHF` (`cpu::Driver<scf::Phase>` + `cpu::HF`).
 
-All sections run on CPU. Besides the gradient section documented below, the
-case carries `h3_ghf_sto3g` (the H₃ GHF energy and the collinear-trap
-checks) and `hf-complex-spinor` (DHF and complex x2c1e GHF energies on H₂ and
-H₂O); their oracle records live in the case `REFERENCE.md`.
+## Energy and forces from one solve
 
-Case: `ctest -R '^scf/ghf$'` — sources and oracle record in [`regressions/scf/ghf/`](../../../regressions/scf/ghf/). One section of the case per `##` heading below: `atv_regressions --case scf/ghf --section <name>`.
+This example uses a spin-free Hamiltonian and real spinors. For equilateral
+H₃ the three localized spins start 120° apart. A zero rotation can leave
+the solver at a collinear stationary point even when the energy converges.
 
-## Common setup and oracle
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
 
-The case needs `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON`. Pins are
-offline PySCF **2.14.0** runs (`docs/tutorial/appendix-pyscf-oracle.md`);
-nothing in ctest imports PySCF.
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 1., 0.5]))
+atoms.insert("y", np.array([0., 0., np.sqrt(3) / 2]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("mass", np.full(3, 1.008))
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.)
+
+ghf = scf.GHF("STO-3G", n_electrons=3, spin_rotation=2*np.pi/3,
+              tol=1e-12, max_iter=200)
+ghf.init_guess = "hcore"
+ghf.conv_tol_grad = 1e-8
+ghf.damping = 0.7
+ghf.diis_space = 6
+ghf.diis_start_cycle = 5
+forces = np.asarray(ghf.forces(frame))
+assert ghf.converged()
+assert np.linalg.norm(ghf.spin_density_block("alpha", "beta")) > 0.1
+print(ghf.energy(), frame.meta["energy"], forces)
+```
+
+`energy()` returns Hartree. With electronic units, the Frame holds eV
+and its `fx`, `fy`, `fz` columns match the returned forces in eV/Å.
+Multiply those forces by 0.529177210903 / 27.211386245988 to obtain
+Ha/Bohr. The nuclear gradient has the opposite sign.
 
 ## References
 
@@ -43,10 +68,9 @@ coplanar 120° Néel arrangement. This section pins the **analytic**
 unsymmetrized exchange blocks). A UHF gradient at a collinear saddle is a
 different surface and is not the oracle.
 
-PySCF’s `GHF.nuc_grad_method()` is not implemented; the pin is the analytic
-gradient evaluated with PySCF AO/dAO integrals on the pinned density,
-cross-checked against central FD of `scf.GHF.kernel` (h = 1e-4 Bohr, max
-|Δ| ≈ 1e-7 Ha/Bohr).
+PySCF 2.15.1 evaluates the gradient with `GHF.nuc_grad_method().kernel()`.
+The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/ghf/REFERENCE.md) keeps the
+older PySCF 2.14.0 integral comparison separately.
 
 ### Practice
 
@@ -67,21 +91,12 @@ Pinned analytic gradient dE/dR [Ha/Bohr] (from the case `REFERENCE.md`):
 
 | Atom | ∂E/∂x | ∂E/∂y | ∂E/∂z |
 |---|---|---|---|
-| H (0) | +9.473114183e-02 | +5.469305020e-02 | 0 |
-| H (1) | −9.473114183e-02 | +5.469305020e-02 | 0 |
-| H (2) | 0 | −1.093861004e-01 | 0 |
+| H (0) | +9.473114123e-02 | +5.469304989e-02 | 0 |
+| H (1) | −9.473114123e-02 | +5.469304989e-02 | 0 |
+| H (2) | 0 | −1.093860998e-01 | 0 |
 
 | Check | Tol |
 | ----- | --- |
-| Element-wise vs analytic pin | **1e-5 Ha/Bohr** |
+| Element-wise vs analytic pin | **1e-6 Ha/Bohr** |
 | Translational invariance \(\lvert\sum_A F_A\rvert\) | 1e-8 Ha/Bohr |
 | Energy \(E_{\mathrm{GHF}}\) | −1.34044034354119 Ha |
-
-#### Speed
-
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| proxy `uhf` H₂ | 0.32 s | 0.028 s | **0.088** | ✓ |
-
-The twin is imperfect (different system); treat the ratio as a rough
-order-of-magnitude only.

@@ -3,25 +3,14 @@
 import json
 from pathlib import Path
 
-import molpy
 import numpy as np
+
+from rks_response import frame_for
 
 from atomiverse import ExcitationChannel, RKS, TDDFT
 
 HA_EV = 27.211386245988
 TDA_EV = {"pbe": 26.210883282417658, "b3lyp": 25.928364822972}
-
-
-def frame_for(pin):
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box.cube(20.0)
-    atoms = molpy.Block()
-    for name, values in zip("xyz", np.array(pin["xyz_angstrom"]).T):
-        atoms.insert(name, values.copy())
-    atoms.insert("atomic_number", np.array(pin["atomic_numbers"], dtype=np.uint32))
-    frame["atoms"] = atoms
-    return frame
 
 
 def replay(pin):

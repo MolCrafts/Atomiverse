@@ -2,7 +2,9 @@
 /// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <array>
 #include <string>
+#include <vector>
 
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -53,6 +55,10 @@ class GFN0 : public cpu::Semiempirical {
 
   private:
     double energy_ = 0;
+    std::vector<double> eeq_lu_;
+    std::vector<int> eeq_pivots_;
+    std::vector<std::array<double, 3>> residual_derivative_;
+    std::vector<double> extent_, gradient_, cn_gradient_, lambda_;
 };
 
 } // namespace semiempirical

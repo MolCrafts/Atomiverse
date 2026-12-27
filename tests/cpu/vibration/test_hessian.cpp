@@ -307,3 +307,21 @@ TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {
     ASSERT_EQ(result.frequencies.size(), 1u);
     EXPECT_GT(result.frequencies(0), 0);
 }
+
+TEST(Hessian, RunFromCartesianCachesEmptySpectrumForIsolatedAtom) {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.box = cpu::Box::cubic(50);
+    cpu::vib::Hessian driver;
+    const auto result =
+        driver.run_from_cartesian(frame, xt::zeros<double>({3, 3}));
+    EXPECT_EQ(result.frequencies.size(), 0u);
+    EXPECT_EQ(result.normal_modes.shape(0), 3u);
+    EXPECT_EQ(result.normal_modes.shape(1), 0u);
+    EXPECT_EQ(result.n_imaginary, 0);
+    EXPECT_FALSE(result.is_linear);
+    EXPECT_EQ(driver.last_result().n_atoms, 1);
+    EXPECT_EQ(driver.last_result().normal_modes.shape(),
+              result.normal_modes.shape());
+}

@@ -113,6 +113,7 @@ class MD : public Driver<ATV::md::Phase> {
     BigInt run(cpu::Frame& frame, BigInt n_steps) {
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
+        setup_only_ = n_steps == 0;
         this->begin_run_(frame);
         this->backend_->prepare_run(this->step_counter_);
         // LAMMPS Run::command → Output::setup: every run writes the current
@@ -340,6 +341,7 @@ class MD : public Driver<ATV::md::Phase> {
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error(
                 "run_style respa runs on a single rank only");
+        context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
@@ -372,6 +374,7 @@ class MD : public Driver<ATV::md::Phase> {
   private:
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
+    bool setup_only_ = false;
     std::optional<ATV::md::Respa> respa_;
 };
 

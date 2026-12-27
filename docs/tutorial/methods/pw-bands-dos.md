@@ -18,6 +18,12 @@ not Frame meta. The sections cover diamond Si on the CPU backend: bands and DOS
 for every combination of restricted / collinear spin and fixed / metallic
 occupations.
 
+With fixed occupations, a restricted calculation fills each occupied band
+with two electrons. Both `Bands.compute` and `Dos.compute` reject an odd
+valence electron count, just as `PW.run` does. For an open-shell system,
+set `method.spin_polarized = True` and choose the appropriate multiplicity.
+For metallic occupations, set `method.smearing` and a positive `method.degauss`.
+
 Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions/pw/bands-dos/`](../../../regressions/pw/bands-dos/). One section of the case per `##` heading below: `atv_regressions --case pw/bands-dos --section <name>`.
 
 | | Fixed occupations | Fermi–Dirac smearing |
@@ -30,11 +36,69 @@ Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions
 Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`
 (CPU build environment `buildenv-gcc/2026.03-mpich`).
 
+## Python example
+
+Run from the repository root with the PW extension. Each call converges
+its own density on the method's mesh. For smearing, `extra_bands` sets the
+SCF manifold. Increasing `n_bands` adds spectral states without changing
+that density. Request at least one empty state for DOS and cover the SCF
+manifold for spin-polarized smearing.
+
+A path or DOS mesh can cut through a group of nearly degenerate bands,
+for example at Γ in a supercell. If a band misses the residual check,
+the solver can retain extra states for one more solve at that k point.
+It returns only the requested bands and raises an error if any still
+miss the original limit of \(0.1\,\mathrm{tol}\) Hartree.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import Bands, Dos, PW, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 1.3575]))
+atoms.insert("mass", np.full(2, 28.0855))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]
+))
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+pw.fft_grid = [32, 32, 32]
+pw.spin_polarized = True
+pw.smearing = "fermi_dirac"
+pw.degauss = 0.02
+pw.extra_bands = 4
+pw.tol = 1e-8
+pw.mix_beta = 0.5
+
+bands = Bands()
+bands.set_diamond_path(4)
+path = bands.compute(pw, frame)
+dos = Dos()
+dos.k_mesh = 4
+dos.sigma_ry = 0.05  # Gaussian width in Ry, finite and positive
+mesh = dos.compute(pw, frame)
+assert path.scf_converged and mesh.scf_converged
+print(path.eigenvalues_ry[0], path.eigenvalues_beta_ry[0])
+print(path.e_fermi_ry, mesh.e_fermi_ry)
+```
+
+The first Fermi level comes from SCF. The second is recomputed on the DOS
+mesh across both spin channels. Read `mesh.dos` in states/Ry/cell at
+`mesh.energy_ry`. The broadened integral `mesh.n_elec_to_vbm` stops at
+the mesh Fermi level or, for fixed filling, the highest occupied energy
+across spins. It can differ from the occupation count when bands overlap.
+
 ## Method
 
 **SCF.** Periodic plane-wave Kohn–Sham DFT from the same PW stack as
 [pw-lda-si](pw-rks.md#pw-lda-si) (Hartree in \(G\)-space, LDA XC — Slater +
-PW92, `XCType::LSDA` — on the FFT grid, Davidson diagonalization, NC UPF).
+VWN5, `XCType::LSDA` — on the FFT grid, Davidson diagonalization, NC UPF).
 Collinear runs (nspin=2) use Hartree from total
 \(\rho=\rho_\uparrow+\rho_\downarrow\), separate \(V_{\mathrm{xc}}^\sigma\) and
 Davidson per spin, as in
@@ -174,10 +238,13 @@ True-metal free energies are [pw-smearing-al](pw-smearing.md#pw-smearing-al) /
 Conversion: `cpu/planewave/qe_units.h` (`rydberg_to_ev = 13.605693`).
 Implementation `src/cpu/planewave/bands_dos.cpp` (SCF → freeze
 \(V_{\mathrm{eff},\sigma}\) → NSCF Davidson on path / DOS mesh → \(\mu\) +
-Gaussian DOS); occupations in `src/cpu/planewave/internal/smearing.*`. No unit
-test in the tree covers the path endpoints, Gaussian integral identity,
-spin-degeneracy kernel, `integrate_dos_to`, synthetic gap finder or the
-occupation closed forms.
+Gaussian DOS). The occupation functions are declared in
+`include/atomiverse/electronic/smearing.h` and implemented in
+`src/cpu/electronic/smearing.cpp`.
+
+`tests/cpu/planewave/test_bands_dos.cpp` checks shared path endpoints,
+Gaussian DOS weights per spin state, partial-interval integration in
+`integrate_dos_to`, indirect gap extrema and invalid band counts.
 
 ## Common setup
 

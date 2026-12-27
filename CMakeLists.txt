@@ -443,8 +443,11 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_spring_self.cpp
+        src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_dfield.cpp
+        src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
@@ -502,11 +505,20 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/assembly.cpp
         src/cpu/finite_element/static_problem.cpp
     )
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/continuum_tie.cpp
+            src/cpu/multiscale/elastic_solid.cpp)
+    endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS
             src/cpu/finite_element/molpy_exchange.cpp)
+    endif()
+    if(ATV_BUILD_MD AND ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/multiscale/molpy_exchange.cpp)
     endif()
 endif()
 
@@ -548,6 +560,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
@@ -657,6 +670,10 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
     if(ATV_BUILD_MD)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/const_pot_bo.cu
+                src/cuda/electrodes/charging_work.cu)
+        endif()
         # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
         # must stay under MD (MD=OFF was a silent link hole vs nve_limit).
         list(APPEND ATOMIVERSE_SRCS
@@ -862,6 +879,9 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/minao.cpp
         src/cpu/scf/grid.cpp
         src/cpu/scf/internal/integral_derivatives.cpp
+        src/cpu/scf/internal/two_electron_gradient.cpp
+        src/cpu/scf/internal/two_electron_fock_derivative.cpp
+        src/cpu/scf/internal/two_electron_hessian.cpp
         src/cpu/scf/internal/cphf_pack.cpp
         src/cpu/scf/internal/ucphf_pack.cpp
         src/cpu/scf/internal/gradient.cpp
@@ -870,6 +890,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
+        src/cpu/scf/internal/uccsd_cycle.cpp
         src/cpu/scf/ccsd_spatial.cpp
         src/cpu/scf/eom_ee_ccsd.cpp
         src/cpu/scf/eom_ea_ccsd.cpp
@@ -925,11 +946,13 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -1546,6 +1569,7 @@ if(ATV_BUILD_PYTHON)
         if(ATV_BUILD_PATH)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
         endif()
     endif()
     if(ATV_BUILD_MC)
@@ -1563,6 +1587,12 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+        if(ATV_BUILD_MD)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_continuum.cpp)
+        endif()
+    endif()
+    if(ATV_BUILD_GPW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_gpw.cpp)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)

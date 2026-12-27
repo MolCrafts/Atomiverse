@@ -54,11 +54,13 @@ bool ChargeMixer::pulay_coefficients() {
             B[i * dim + j] = dot;
             scale = std::max(scale, std::abs(dot));
         }
-    if (!(scale > 0.0) || !std::isfinite(scale))
+    if (!(scale > 0.0))
         return false;
     for (std::size_t i = 0; i < m; ++i) {
-        // A common Gram scale changes only the Lagrange multiplier.
-        // Keep small, independent residuals comparable to the unit border.
+        // Normalize just the residual Gram block. This rescales the
+        // Lagrange multiplier, leaving the minimizing weights unchanged.
+        // Otherwise small independent residuals look singular alongside
+        // the unit constraint and SCC reverts to linear damping.
         for (std::size_t j = 0; j < m; ++j)
             B[i * dim + j] /= scale;
         B[i * dim + m] = -1.0;

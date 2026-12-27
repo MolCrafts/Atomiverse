@@ -191,11 +191,12 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const std::vector<KPoint>& kpts);
 
 /// Contract the derivative of the same separable Bloch operator with P_k.
+template <class Matrix>
 void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, const std::vector<CplxMatrix>& density,
-    double screen, std::vector<std::array<double, 3>>& force);
+    std::span<const int> owner, std::span<const Matrix> density, double screen,
+    std::vector<std::array<double, 3>>& force);
 
 /// @brief Per-k pre-summed complex basis-on-grid values.
 ///

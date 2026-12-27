@@ -110,12 +110,11 @@ TEST(ChargeMixer, NextUsesLinearDampingAtDepthOneWithAliasedInput) {
     EXPECT_EQ(second, (std::vector<double>{2.0, 4.0}));
 }
 
-TEST(ChargeMixer, NextRetainsIndependentSmallResiduals) {
-    // Orthogonal residuals of equal norm have equal Pulay weights even
-    // when their squared norms are below the bordered solve's pivot floor.
-    ChargeMixer mixer(0.5, 2);
-    mixer.next({0., 0.}, {1e-9, 0.});
-    const auto& mixed = mixer.next({5e-10, 0.}, {5e-10, 1e-9});
-    EXPECT_NEAR(mixed[0], 5e-10, 1e-24);
-    EXPECT_NEAR(mixed[1], 2.5e-10, 1e-24);
+TEST(ChargeMixer, NextRetainsIndependentHistoryAtSmallResiduals) {
+    // Equal orthogonal residuals have equal minimizing weights at any scale.
+    ChargeMixer mixer(0.3, 6);
+    mixer.next({0.0, 0.0}, {1e-10, 0.0});
+    const auto& result = mixer.next({0.0, 0.0}, {0.0, 1e-10});
+    EXPECT_NEAR(result[0], 1.5e-11, 1e-24);
+    EXPECT_NEAR(result[1], 1.5e-11, 1e-24);
 }

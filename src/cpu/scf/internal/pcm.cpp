@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 
@@ -383,11 +385,16 @@ void Pcm::prepare(const std::vector<native::Shell>& shells,
     const int n_blocks = static_cast<int>(blocks.size());
     const int nt = static_cast<int>(pos_.size());
     V_unit_.resize(static_cast<std::size_t>(nt));
-    std::vector<double> buf;
+    const auto n = static_cast<std::size_t>(n_ao_);
+    for (auto& V : V_unit_)
+        V.resize({n, n});
 
+    // Each worker owns complete tesserae, including the symmetric scatter.
+#pragma omp parallel for schedule(static)
     for (int k = 0; k < nt; ++k) {
-        xt::xtensor<double, 2> V = xt::zeros<double>(
-            {static_cast<std::size_t>(n_ao_), static_cast<std::size_t>(n_ao_)});
+        auto& V = V_unit_[static_cast<std::size_t>(k)];
+        V.fill(0.0);
+        double buf[kMaxNCart * kMaxNCart];
         const native::Atom probe{1,
                                  {pos_[static_cast<std::size_t>(k)][0],
                                   pos_[static_cast<std::size_t>(k)][1],
@@ -397,8 +404,8 @@ void Pcm::prepare(const std::vector<native::Shell>& shells,
                 const auto& A = blocks[static_cast<std::size_t>(i)];
                 const auto& B = blocks[static_cast<std::size_t>(j)];
                 const int nab = A.n_cart * B.n_cart;
-                buf.assign(static_cast<std::size_t>(nab), 0.0);
-                native::nuclear_block(A, B, &probe, 1, buf.data());
+                std::fill_n(buf, nab, 0.0);
+                native::nuclear_block(A, B, &probe, 1, buf);
                 for (int ia = 0; ia < A.n_cart; ++ia) {
                     for (int ib = 0; ib < B.n_cart; ++ib) {
                         const double v =
@@ -412,16 +419,14 @@ void Pcm::prepare(const std::vector<native::Shell>& shells,
                 }
             }
         }
-        if (c2s.size() > 0) {
-            // Sandwich to spherical AO basis (same as point-charge embedding).
-            const auto ct = xt::transpose(c2s);
-            V = xt::linalg::dot(ct, xt::linalg::dot(V, c2s));
-            n_ao_ = static_cast<int>(c2s.shape(1));
-        }
-        V_unit_[static_cast<std::size_t>(k)] = std::move(V);
     }
-    if (c2s.size() > 0)
+    // Keep threaded BLAS outside the OpenMP team.
+    if (c2s.size() > 0) {
+        const auto ct = xt::transpose(c2s);
+        for (auto& V : V_unit_)
+            V = xt::linalg::dot(ct, xt::linalg::dot(V, c2s));
         n_ao_ = static_cast<int>(c2s.shape(1));
+    }
 }
 
 Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const {
