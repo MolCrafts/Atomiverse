@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -261,22 +262,35 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveTripletABFormulaOnH2) {
 }
 
 TEST(OrbitalHessian, SigmaAMatchesDenseA) {
-    auto syn = make_synthetic(8, 3, 7);
+    auto syn = make_synthetic(13, 5, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    const RealVector v = random_vector(h.n_ov(), 42);
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), W = V;
+    for (int j = 1; j < 5; ++j)
+        xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
     for (Channel ch : {Channel::singlet, Channel::triplet})
-        for (double alpha : {0.0, 0.25, 1.0})
-            EXPECT_LE(max_abs_diff(dense_times(h.dense_A(ch, alpha), v),
-                                   h.sigma_A(v, ch, alpha)),
-                      1e-12);
+        for (double alpha : {0.0, 0.25, 1.0}) {
+            const RealMatrix A = h.dense_A(ch, alpha);
+            for (int end : {2, 5}) {
+                W.fill(3.);
+                h.sigma_A(V, W, 1, end, ch, alpha);
+                for (int j = 1; j < end; ++j)
+                    EXPECT_LE(
+                        max_abs_diff(dense_times(A, xt::view(V, xt::all(), j)),
+                                     xt::view(W, xt::all(), j)),
+                        1e-12);
+                EXPECT_EQ(W(0, 0), 3.);
+                if (end < 5)
+                    EXPECT_EQ(W(0, end), 3.);
+            }
+        }
 }
 
 TEST(OrbitalHessian, SigmaARejectsWrongSize) {
     auto syn = make_synthetic(8, 3, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    EXPECT_THROW(
-        h.sigma_A(random_vector(h.n_ov() - 1, 42), Channel::singlet, 1.0),
-        std::invalid_argument);
+    RealMatrix V = xt::zeros<double>({h.n_ov() - 1, 1}), W = V;
+    EXPECT_THROW(h.sigma_A(V, W, 0, 1, Channel::singlet, 1.),
+                 std::invalid_argument);
 }
 
 // H2/STO-3G (n_ov = 1) and a synthetic n_ov = 3 × 5 = 15 system (non-trivial

@@ -381,9 +381,11 @@ def test_x2c_rows_only_request_contracted_cpu_rhf(lightweight_public_engines):
 
 
 def test_cis_tiers_keep_only_methane_in_smoke():
-    methane, formaldehyde, water = RHF_CIS.rows
+    methane, *larger = RHF_CIS.rows
+    assert [row.model["n_states"] for row in RHF_CIS.rows] == [20, 208, 640, 8, 8]
+    assert [row.systems[0].id for row in larger[-2:]] == ["water_chain8", "water_chain16"]
     assert methane.systems[0].tiers == ["smoke", "acceptance", "performance"]
-    assert formaldehyde.systems[0].tiers == water.systems[0].tiers == ["acceptance", "performance"]
+    assert all(row.systems[0].tiers == ["acceptance", "performance"] for row in larger)
 
 
 def test_cis_observables_group_degenerate_roots_and_preserve_cartesian_products():

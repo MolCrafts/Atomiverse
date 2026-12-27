@@ -415,16 +415,34 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
             EXPECT_NEAR(td_i.omega(s), td_d.omega(s), 1e-8) << "tda root " << s;
     }
 
-    // Coupled rotations require more corrections than the 60-vector
-    // workspace. A restart must preserve all four low Ritz pairs.
-    auto coupled = make_synthetic(22, 10, 0xf00dULL, 0.01);
+    // The equally spaced orbital ladder gives clusters of equal gaps.
+    // Eight coupled roots exhaust the initial Davidson workspace.
+    auto coupled = make_synthetic(26, 12, 0xf00dULL, 0.01);
     OrbitalHessian large{coupled.det, coupled.eri};
-    TDHFPack direct{large, Channel::singlet};
-    TDHFPack iterative{large, Channel::singlet};
-    iterative.dense_threshold = 0;
-    const auto exact = direct.tda(4), restarted = iterative.tda(4);
-    for (int s = 0; s < 4; ++s)
-        EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
+    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+        TDHFPack direct{large, ch}, iterative{large, ch};
+        iterative.dense_threshold = 0;
+        const auto exact = direct.tda(8), restarted = iterative.tda(8);
+        const RealMatrix A = large.dense_A(ch, 1.);
+        for (int s = 0; s < 8; ++s) {
+            EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-9);
+            double squared = 0.;
+            for (int i = 0; i < large.n_ov(); ++i) {
+                double r = -restarted.omega(s) * restarted.X(s, i);
+                for (int j = 0; j < large.n_ov(); ++j)
+                    r += A(i, j) * restarted.X(s, j);
+                squared += r * r;
+                EXPECT_EQ(restarted.Y(s, i), 0.);
+            }
+            EXPECT_LT(std::sqrt(squared), 1e-9);
+            for (int t = 0; t <= s; ++t) {
+                double dot = 0.;
+                for (int i = 0; i < large.n_ov(); ++i)
+                    dot += restarted.X(s, i) * restarted.X(t, i);
+                EXPECT_NEAR(dot, s == t ? 1. : 0., 1e-12);
+            }
+        }
+    }
 
     const Water& w = water();
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
@@ -436,6 +454,20 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
         for (int s = 0; s < 3; ++s)
             EXPECT_NEAR(a.omega(s), b.omega(s), 1e-7);
     }
+}
+
+TEST(TDHFPack, TdaRejectsUnconvergedFullSpace) {
+    // Deliberately break exchange symmetry. The projected symmetric
+    // eigenproblem has a solution, but its residual against A is nonzero.
+    RealMatrix C = xt::eye<double>(3);
+    SlaterDeterminant det{C, RealVector{-1., 0., 0.}, RealVector{1., 0., 0.},
+                          1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({3, 3, 3, 3});
+    eri(0, 0, 1, 2) = 0.1;
+    OrbitalHessian h{det, eri};
+    TDHFPack solver{h, Channel::triplet};
+    solver.dense_threshold = 0;
+    EXPECT_THROW(solver.tda(2), std::runtime_error);
 }
 
 TEST(TDHFPack, RpaDavidsonMatchesDense) {
