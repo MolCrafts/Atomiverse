@@ -427,6 +427,31 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   Existing xtb cases pass; GFN2 still needs
   tight external full-force-vector validation before its CUDA migration.
 
+For an isolated ion, set the net charge in units of the elementary charge
+and select cluster boundaries. The 3ob DFTB2 calculation requires a singlet
+with an even number of valence electrons. This example computes hydroxide
+forces in eV/Å and net atomic charges in e. The excess electron populations
+returned by `last_mulliken_dq()` have the opposite sign to the net charges.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([8, 1], dtype=np.uint32),
+    "x": np.array([0.0, 0.98]), "y": np.zeros(2), "z": np.zeros(2),
+}})
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "electronic"
+method = av.DFTB2(av.DftbSkSet.threeob, charge=-1, multiplicity=1)
+method.boundary = av.DftbBoundary.cluster
+forces = method.forces(frame)
+charges = -np.asarray(method.last_mulliken_dq())
+print(method.last_energy(), forces, charges)
+```
+
+
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
 Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
 `run(const Frame&)` updates only the method result; `forces(Frame&)` overwrites

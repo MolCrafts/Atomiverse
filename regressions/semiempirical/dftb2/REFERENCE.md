@@ -1479,3 +1479,30 @@ one must fail the absolute 1e−5 eV/Å³ bound. Apply that bound to all nine
 entries, 1e−5 eV/Å to each force component and 1e−6 eV to each energy
 from `forces`, `stress` and simultaneous `Evaluate` as applicable. Require
 SCC residual ≤ 1e−11 e and maximum absolute charge transfer above 0.1 e.
+
+## Molecular charges and analytic forces
+
+DFTB+ 26.1, mio-1-1 and 3ob-3-1. Set `MIO` and `THREEOB` to the
+respective SKF directories. With DFTB+ on PATH, run from the repository root.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_dftb2_molecular.py --mio "$MIO" --threeob "$THREEOB" --output regressions/semiempirical/dftb2/molecular.jsonl
+python -m regressions.semiempirical.dftb2.molecular
+```
+
+The molecular deck in `tools/tb_oracle/inputs/dftbplus/molecular` uses
+formamide and O-protonated formamide (+1). Each JSON line records hashes
+of the deck, coordinates and all ordered SK pairs. DFTB+ 26.1
+`dftbplus/main.F90` runs processScc and getGradients. Read mermin_energy
+(zero temperature), forces and gross_atomic_charges from results.tag.
+The conversion uses 27.211386245988 eV/Ha and 0.529177210903 Å/bohr.
+
+The absolute limits are 1e-6 eV and 1e-5 eV/Å per component as for the
+periodic SCC pin, and 1e-7 e for charges (ten units of the final decimal
+in detailed.out). Tightening SCC from 1e-11 to 1e-12 e changed the
+reference by at most 2.3e-13 eV, 6.1e-11 eV/Å and 3.4e-12 e respectively.
+Both runs must pass. The singlet occupies (sum of valences − charge)/2
+orbitals. Its net charge on each atom is minus the excess population.
+Deleting the overlap shift from the 3ob gradient contraction in
+`dftb_3ob_sk.cpp` misses a neutral formamide force by 1.96 eV/Å.
+The three earlier energy decks use their original absolute limits.
