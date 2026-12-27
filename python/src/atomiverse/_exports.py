@@ -50,6 +50,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CudaRHF": ("atomiverse.scf", "CudaRHF", "cuda::scf::RHF"),
     "CudaRKS": ("atomiverse.scf", "CudaRKS", "cuda::scf::RKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF", "cuda::scf::UHF"),
+    "D3Zero": ("atomiverse.scf", "D3Zero", "cpu::scf::D3Zero"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0", "cpu::semiempirical::DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2", "cpu::semiempirical::DFTB2"),
     "DfptPhonon": ("atomiverse.pw", "DfptPhonon", "cpu::pw::DfptPhonon"),
