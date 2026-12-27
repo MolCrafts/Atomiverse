@@ -403,6 +403,7 @@ model = av.QEq(cutoff=2.0, qtot=0.25)
 model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
 model.run(frame, units="metal")
 print(model.charges, model.net_charge, model.qeq_energy)
+print(model.pcg_iterations)
 print(np.asarray(frame["atoms"]["charge"]))
 ```
 
@@ -416,6 +417,9 @@ be positive definite. Avoid coincident sites. For periodic cells where spatial
 bins can exclude distant pairs and each sum of off-diagonal couplings
 is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
 Other geometries use dense Cholesky (quadratic storage, cubic time).
+Read `model.pcg_iterations` for the number of conjugate-gradient updates
+for the electronegativity and charge-constraint equations, in that order.
+A direct solve reports two zeros. The counts reset on each solve.
 
 Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the

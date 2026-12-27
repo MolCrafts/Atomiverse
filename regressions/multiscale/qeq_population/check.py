@@ -51,12 +51,16 @@ def pair_observables(xyz, types, charges, pin):
         virial=list(frame.meta["stress"]),
     )
     print(json.dumps(result, allow_nan=False))
+    # Planarity in y and reflection in x give these exact zeros.
+    zero_indices = {"ecoul": [], "f": [0, 1, 3, 4, 7, 10], "virial": [1, 3, 4, 5]}
     for key, values in result.items():
-        ref = np.asarray(pin[key]) * (K / pin["K"])
-        # y is constant and the two hydrogens mirror each other in x.
-        zeros = np.abs(ref) < 1e-14
-        np.testing.assert_allclose(np.asarray(values)[zeros], 0, atol=1e-12)
-        np.testing.assert_allclose(np.asarray(values)[~zeros], ref[~zeros], rtol=1e-8)
+        ref = np.atleast_1d(pin[key]) * (K / pin["K"])
+        zeros = np.zeros(ref.size, dtype=bool)
+        zeros[zero_indices[key]] = True
+        np.testing.assert_allclose(np.atleast_1d(values)[zeros], 0, atol=1e-12)
+        np.testing.assert_allclose(
+            np.atleast_1d(values)[~zeros], ref[~zeros], rtol=1e-8
+        )
 
 
 def check(label, xyz, types, params, cutoff, total, expected, objective):

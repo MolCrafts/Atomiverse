@@ -79,3 +79,41 @@ installed Python package. Each nonzero charge and the full objective
 must agree within 1e-9 relative. The charge sum and the exact b = 0
 outside the cutoff (a = Q) use 1e-12 e absolute. The replay also requires
 rejection of an unregistered type and of the neutral pin for Q = 1/4.
+
+## Stationarity and force replay
+
+For the returned charges form g = χ + Hq. The infinity norm of g minus
+its mean, divided by max(‖χ‖∞, ‖Hq‖∞), must be at most 1e-12. A zero
+denominator requires exactly zero residual. Moving 1e-4 e between the
+first two sites preserves neutrality but must fail stationarity.
+
+The replay copies the published charges to a separate 40 Å MD cell,
+then calls `MD.run(frame, 0)` with unshifted `PairCoulCut`. At fixed
+total charge, the response term in the derivative is u Σdq = 0.
+Compare the pair energy, forces in atom ID order and six virial entries
+to step zero multiplied by K/14.399645, within 1e-8 relative. All y
+forces and virials involving y vanish by planarity. Reflection in x
+cancels the first two x forces and the xz virial. These zeros use
+1e-12 absolute in eV/Å or eV. No distance lies at the strict pair cutoff.
+
+## Cold periodic solve
+
+With both Python packages installed, run
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python regressions/multiscale/qeq_population/bulk.py`.
+The client alternates five fresh QEq and LAMMPS 20250722 solves on the
+distorted 36³ lattice of `benchmarks/perf/md/qeq_bulk.h` in reduced units
+(density 0.8, cutoff 2.5, χ = ±2, η = 64). The common hardness certifies
+diagonal dominance. Time only the public run calls, including neighbor
+construction, with zero initial charges, no history and no pair forces.
+The LAMMPS input uses `pair_style zero` and the adjacent oracle parameters
+in `tools/metalwalls_oracle/inputs/lammps/qeq-fluctuating-charge/bulk.qeq`.
+
+Both solves specify a limit of 500. For constant hardness, the norm in
+LAMMPS `FixQEq::CG` is the relative inverse-hardness residual divided
+by √η. Thus 1.25e-14 matches 1e-13. The LAMMPS fix reports the integer
+mean matrix products per right-hand side including the initial product.
+Atomiverse reports updates for each and checks the recomputed residual
+at 1e-12. Outside the timer, the client checks every charge at 1e-9
+relative, neutrality at 1e-12 absolute and projected stationarity for both
+programs using the 5³ lattice stencil. Three spacings minus the maximum
+relative distortion already exceeds the cutoff.

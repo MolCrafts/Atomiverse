@@ -90,3 +90,20 @@ def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure():
     with pytest.raises(RuntimeError, match="coincident"):
         model.run(frame, units="lj")
     np.testing.assert_array_equal(frame["atoms"]["charge"], before)
+
+
+def test_run_clears_previous_population_on_empty_neutral_frame():
+    model = av.QEq(2.0).set_type(1, 4, 12).set_type(2, 7, 14)
+    model.run(_pair(), units="metal")
+    empty = molpy.Frame()
+    empty.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    for axis in "xyz":
+        atoms.insert(axis, np.empty(0))
+    atoms.insert("type_id", np.empty(0, dtype=np.uint64))
+    empty["atoms"] = atoms
+    model.run(empty, units="metal")
+    assert len(model.charges) == len(empty["atoms"]["charge"]) == 0
+    assert model.net_charge == model.qeq_energy == 0
+    with pytest.raises(ValueError, match="nonzero target"):
+        av.QEq(2, 0.25).run(empty, units="metal")

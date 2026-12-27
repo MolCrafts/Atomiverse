@@ -46,7 +46,8 @@ def cpu():
 
 def oracle():
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
-        assert sim.version() == 20250722
+        if sim.version() != 20250722:
+            raise RuntimeError("Expected LAMMPS 20250722")
         sim.commands_string(f"""
 units lj
 atom_style charge
@@ -57,7 +58,8 @@ pair_style zero 2.5
 pair_coeff * *
 neighbor 0.3 bin
 """)
-        assert sim.create_atoms(N, None, types.tolist(), xyz.ravel().tolist()) == N
+        if sim.create_atoms(N, None, types.tolist(), xyz.ravel().tolist()) != N:
+            raise RuntimeError("Incomplete LAMMPS lattice")
         sim.command(f'fix q all qeq/point 1 2.5 1.25e-14 500 "{DECK / "bulk.qeq"}"')
         start = time.perf_counter()
         sim.command("run 0 post no")
@@ -91,6 +93,7 @@ if __name__ == "__main__":
                 load_before=os.getloadavg(),
                 threads=os.environ["OMP_NUM_THREADS"],
                 relative_tol=1e-13,
+                lammps_tol=1.25e-14,
                 maxiter=500,
             )
         )
@@ -119,4 +122,13 @@ if __name__ == "__main__":
             )
             np.testing.assert_allclose(net, 0, atol=1e-12)
         np.testing.assert_allclose(q, reference, rtol=1e-9)
+        print(
+            json.dumps(
+                dict(
+                    max_relative_charge_error=np.max(
+                        np.abs((q - reference) / reference)
+                    )
+                )
+            )
+        )
     print(json.dumps(dict(load_after=os.getloadavg())))
