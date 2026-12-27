@@ -7,6 +7,10 @@ SPEC = Method(
     id="rks",
     rows=[
         *[
+            row("RKS", "WB97M", task, ["wb97m_water", "peroxide"], basis="def2-TZVPPD")
+            for task in ["energy", "forces"]
+        ],
+        *[
             row("RKS", xc, "energy", ["water"])
             for xc in [
                 "LSDA",
@@ -14,6 +18,7 @@ SPEC = Method(
                 "PBEsol",
                 "RevPBE",
                 "RPBE",
+                "PW86PBE",
                 "BLYP",
                 "B3LYP",
                 "PBE0",
@@ -26,7 +31,7 @@ SPEC = Method(
         ],
         *[
             row("RKS", xc, "forces", ["water_asymmetric"])
-            for xc in ["PBEsol", "RevPBE", "RPBE"]
+            for xc in ["PBEsol", "RevPBE", "RPBE", "PW86PBE"]
         ],
         *[
             row(

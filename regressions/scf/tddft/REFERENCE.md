@@ -302,7 +302,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc b3lyp --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'b3lyp'`, then
@@ -473,7 +473,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc pbe --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc pbe --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'pbe'`, then
@@ -1371,3 +1371,102 @@ Cartesian power gives the integral of r−A with unchanged primitive
 coefficients. Adding A times overlap recovers r. Three batched projections
 per spin form the stacked D×3 matrix for contraction with X. This retains
 the time and storage bounds above.
+
+### Python full RKS response against PySCF 2.15.1
+
+The independent records in [rks-tddft.jsonl](rks-tddft.jsonl) supplement
+the PySCF 2.14.0 records above. Generate them from the repository root
+with PySCF 2.15.1 and jq, then replay with the HF Python extension.
+
+```bash
+for xc in pbe b3lyp; do
+    for case in 'h2 1 singlet' 'h2 1 triplet' 'ch4 20 singlet'; do
+        set -- $case
+        python -B tools/pyscf_oracle/pin_scf.py rks-tddft \
+            --geom "$1" --basis sto-3g --cart --charge 0 --spin 0 --xc "$xc" \
+            --nstates "$2" --conv-tol 1e-12 --channel "$3" --td-conv-tol 1e-9
+    done
+done | jq -c . > regressions/scf/tddft/rks-tddft.jsonl
+python regressions/scf/tddft/rks-tddft.py
+```
+
+The input geometries are the H₂ and tetrahedral methane presets in
+`pin_scf.py`. Both use level 3, Treutler radial grids and radii adjustment,
+NWChem pruning and no additional density cutoff. PySCF's
+`tdscf/rks.py:tddft` selects Casida for PBE and the full
+`tdscf/rhf.py:TDHF.kernel` for B3LYP. The native solver diagonalizes
+`T(A+B)T` with `T = (A−B)^(1/2)` for these stable references.
+Its unit-normalized amplitudes carry a factor √2 in the dipole,
+equivalent to PySCF's half-normalized restricted amplitudes.
+
+Require ground energies within 1e-4 Ha, every ordered root within 1e-4 eV
+(27.211386245988 eV/Ha), and summed strengths within 0.15 per multiplet.
+Group adjacent oracle roots within 1e-7 eV. Compare the Cartesian dipole
+Gram matrix within 1e-4 (e·Bohr)² per element to allow rotations of
+degenerate eigenvectors. Check the length-gauge strength identity to 1e-12.
+H₂ transverse dipoles vanish by axial symmetry (1e-10 e·Bohr), longitudinal
+magnitudes agree within 1e-4 e·Bohr and triplets are exactly dark. The H₂
+singlets must stay at least 0.05 eV from the archived TDA roots.
+
+#### Dense restricted kernel
+
+As in PySCF's `tdscf/rhf.py:get_ab`, the semilocal contribution contracts
+orbital products with the spin-adapted XC kernel. For each grid point let
+\(u_s=(\rho_s,\nabla\rho_s)\) and \(v_\alpha=\partial f/\partial u_\alpha\).
+For a GGA its gradient component is
+\(2v_{\sigma_{aa}}\nabla\rho_\alpha+v_{\sigma_{ab}}\nabla\rho_\beta\).
+LDA uses only density. Atomiverse takes central differences of this local
+potential along \((e_d,\pm e_d)\) in the two spin channels to obtain column
+\(d\) of \(H\), with plus for singlets and minus for triplets. The step in
+atomic units is 1e-5 times the per-spin density above the vacuum threshold,
+so neither sample crosses the cutoff. Points at or below it contribute zero.
+
+A unit orbital rotation changes these fields by
+\(Q_{g,ai}=(\phi_i\phi_a,\nabla(\phi_i\phi_a))\). The chain rule gives
+\(K=\sum_g w_g Q_g^T\,\mathrm{sym}(H_g)\,Q_g\), ordered by
+\(a n_{\rm occ}+i\). Symmetrizing before contraction permits computing one
+triangle. After orbital projection, for G points and P pairs this costs
+O(G) local XC evaluations and O(G P²) contraction work. Each worker retains
+one P × P partial matrix and O(B P) pair data for a B-point grid block.
+The matrix-free solver still differences the integrated potential along
+the trial direction. The water unit test compares these independent ways
+of applying K in both spin channels.
+
+## Python UKS TDA on O₂ and H₂O⁺
+
+The external pin [uks-tda.jsonl](uks-tda.jsonl) contains the two PySCF
+2.15.1 outputs in command order. Generate them from the repository root
+with one OpenMP and BLAS thread.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+```
+
+PySCF's `tdscf/uks.py:TDA` inherits `tdscf/uhf.py:TDA.kernel`.
+For LDA,VWN the action in `_gen_tda_operation` adds the Coulomb response
+of the total transition density and the two-spin XC response to the
+orbital gaps. Atomiverse diagonalizes the corresponding dense matrix.
+The two calculations preserve spin and include both spin blocks together.
+
+Run `python regressions/scf/tddft/uks-tda.py` with the HF extension.
+The replay uses the same Cartesian geometries (Å), PySCF level 3 quadrature
+and SCF energy tolerance of 1e-12 Ha. Check SCF and all five oracle roots
+for convergence. For an independent check of PySCF's 0.001 Ha filter,
+repeat the commands with `--nstates 30` for oxygen and `--nstates 22` for
+water cation, the entire singles spaces. Require all roots to be returned.
+The replay requires the lowest unfiltered Atomiverse root to exceed that
+threshold before comparing by index, retaining repeated roots.
+
+The O₂ gate stays at 1e-4 eV per root against the five values above.
+For H₂O⁺ use 1e-6 Ha per root (27.211386245988 eV/Ha), the SCF residual
+scale. Both ground-state energies use the O₂ sanity window of 1e-4 Ha.
+
+Compare all five H₂O⁺ length-gauge oscillator strengths with PySCF to
+1e-5 absolute, including the dark second root. For the four bright roots,
+estimate first-order mixing from the 1e-6 Ha residual scale divided by
+the smallest spacing among these roots (0.0157 Ha). Since the dipole
+enters quadratically, twice this fraction times the largest pinned
+strength (0.059) gives about 7.5e-6. The energy factor contributes
+less than 8e-7 at the lowest excitation (0.078 Ha). Round this estimate
+up to 1e-5. An absolute comparison also works at zero.

@@ -33,7 +33,7 @@ namespace (pinned per row in test_namespaces.py):
   and their four movers (``TranslateMove``, ``VolumeMove``,
   ``InsertDeleteMove``, ``MoveSelector``) are public top-level names
   beside the MD surface.
-* Vibrational analysis (spec py-vib): ``Hessian`` and ``HessianResult``
+* Molecular and crystal vibration drivers and results
   are public top-level names beside the Monte Carlo surface.
 * Static finite elements: ``StaticProblem`` and its elements, weak forms and
   linear solvers are public top-level names.
@@ -80,7 +80,13 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
 _SCF_METHODS: tuple[str, ...] = (
+    "Stability", "StabilityResult",
+    "TDA", "TDDFT", "UKSTDA", "ExcitationChannel", "ExcitedStatesResult",
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
+    "ADC", "IPADC2Result",
+    "FCI", "FCIResult",
+    "G0W0", "G0W0Result",
+    "SelectedCI", "SelectedCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
 
@@ -102,9 +108,12 @@ _CANONICAL_NEW_NAMES: tuple[str, ...] = (
 _CANONICAL_ALL: frozenset[str] = frozenset(
     {
         "MD",
+        "Remd",
         "set_units",
         "units_style",
         "VelocityVerlet",
+        "Brownian",
+        "NVELimit",
         "NoseHooverNH",
         "ParrinelloRahmanNPT",
         "NvtSllod",
@@ -114,6 +123,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "Langevin",
         "CSVR",
         "Minimize",
+        "NEB",
+        "BasinHopping",
         "SteepestDescent",
         "LBFGS",
         "CG",
@@ -128,6 +139,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MinimizeResult",
         "PairLJCut",
         "PairLJCutCoulLong",
+        "PairLJCutTip4pCut",
+        "GbObc2",
         "BondClass2",
         "BondClass2Coeff",
         "AngleClass2",
@@ -139,16 +152,22 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairLJClass2CoulLong",
         "LJTypeCoeff",
         "R4TypeCoeff",
+        "PairCoulDSF",
+        "PairCoulWolf",
         "PairCoulCut",
+        "PairGaussianCoul",
         "CoulLong",
         "NeighborList",
         "BondHarmonic",
         "AngleHarmonic",
+        "AngleCharmm",
         "DihedralMultiHarmonic",
         "Thermo",
         "XYZ",
         "MC",
         "KMC",
+        "Widom",
+        "WidomPotential",
         "NptMC",
         "GCMC",
         "TranslateMove",
@@ -178,7 +197,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MNDOResult",
         "PM3Result",
         "AM1BCCCharges",
+        "IPEA",
+        "GasteigerCharges",
         "DFTB0",
+        "GFN0",
         "DFTB2",
         "DftbBoundary",
         "DftbSkSet",
@@ -187,6 +209,14 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "kDftbSpinConstantsLdaHa",
         "single_point",
         "Evaluate",
+        "SoftCorePerturbation",
+        "TDA",
+        "TDDFT",
+        "UKSTDA",
+        "ExcitationChannel",
+        "ExcitedStatesResult",
+        "Stability",
+        "StabilityResult",
         "RHF",
         "UHF",
         "ROHF",
@@ -195,6 +225,14 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MP2Result",
         "MP3",
         "MP3Result",
+        "ADC",
+        "IPADC2Result",
+        "FCI",
+        "FCIResult",
+        "G0W0",
+        "G0W0Result",
+        "SelectedCI",
+        "SelectedCIResult",
         "RKS",
         "UKS",
         "CudaMP2",
@@ -203,6 +241,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "CudaUHF",
         "Hessian",
         "HessianResult",
+        "Phonon",
+        "PhononResult",
+        "PhononDispersion",
+        "PhononDispersionResult",
         "StaticProblem",
         "LinearSegment",
         "LinearTetrahedron",
@@ -218,7 +260,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "ElasticSolid",
         "add_ties",
         # Force-field catalogue growth (spec py-pair-styles): six pair
-        # styles and three bonded styles, all unconditional — they are
+        # styles and four bonded styles, all unconditional — they are
         # plain `cpu/potentials/` components with no build flag of their
         # own, exactly like PairLJCut / BondHarmonic beside them.
         "PairMorse",
@@ -228,6 +270,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairWCA",
         "PairDpd",
         "BondFene",
+        "BondFeneExpand",
         "DihedralCharmm",
         "DihedralFourier",
         "TorsionTerm",
@@ -236,7 +279,11 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         # pair: the cosine bending angle and the uniform electric field.
         "NvtSllod",
         "AngleCosine",
+        "AngleCosineSquared",
         "FixEfield",
+        "ChargingWork",
+        "PotentialProfile",
+        "QEq",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
         "ImproperCvff",
         # Thermostatted NEMD of molten salts (spec nemd-thermostats, CPU):
@@ -247,6 +294,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "GaussThermostat",
         "ConfigurationalThermostat",
         "ConfigurationalTemperature",
+        "ConstPotBO",
+        "ChargeChargeAutocorr",
+        "ElastanceObserver",
+        "Ewald2D",
         "KSpaceEwald",
     }
 )
@@ -265,6 +316,7 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "BondFene",
+    "BondFeneExpand",
     "DihedralCharmm",
     "ImproperHarmonic",
 )
@@ -273,6 +325,8 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
 _MC_NAMES: tuple[str, ...] = (
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",
@@ -295,9 +349,15 @@ _MC_NAMES: tuple[str, ...] = (
     "LinearKineticSolver",
 )
 
-#: The vibrational-analysis surface (spec py-vib): the finite-difference
-#: Hessian driver and its result type, both unconditional.
-_VIB_NAMES: tuple[str, ...] = ("Hessian", "HessianResult")
+#: Molecular and periodic vibration exports.
+_VIB_NAMES: tuple[str, ...] = (
+    "Hessian",
+    "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
+)
 
 #: The geometry-optimization growth of spec py-minimize-full: the two new
 #: optimizers, the four variable-cell relaxers and the two cell-relax
@@ -382,7 +442,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 135
+        assert len(_CANONICAL_ALL) == 180
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -527,7 +587,7 @@ class TestScfSurface:
     def test_scf_module_exports_methods_and_backend_queries(self) -> None:
         """SCF exports the carried methods and their documented backend queries."""
         scf = importlib.import_module("atomiverse.scf")
-        expected = {*_SCF_METHODS, "backend_info"}
+        expected = {*_SCF_METHODS, "backend_info", "RESPCharges"}
         if _HAS_CUDA_HF:
             expected.update(
                 (*_CUDA_SCF_METHODS, "cuda_backend_info", "cuda_synchronize")
@@ -576,6 +636,9 @@ class TestCoulombSurface:
         from atomiverse.potentials.pair import CoulCut
 
         assert av.PairCoulCut is CoulCut
+        assert av.PairGaussianCoul is av.potentials.pair.GaussianCoul
+        assert av.PairCoulDSF is av.potentials.pair.CoulDSF
+        assert av.PairCoulWolf is av.potentials.pair.CoulWolf
 
     def test_coul_long_is_identity_reexport(self) -> None:
         """``av.CoulLong`` IS ``longrange.CoulLong``."""
@@ -654,7 +717,7 @@ class TestMonteCarloSurface:
 
 @needs("ATV_BUILD_VIB")
 class TestVibrationSurface:
-    """``Hessian`` / ``HessianResult`` are unconditional names.
+    """Molecular and crystal vibration names are unconditional.
 
     Same contract as the Monte Carlo surface, not the PW one:
     ``ATV_BUILD_VIB`` defaults ON (``cmake/AtvProductModules.cmake:27``)
@@ -669,9 +732,9 @@ class TestVibrationSurface:
         vibration = importlib.import_module("atomiverse.vibration")
         assert getattr(av, name) is getattr(vibration, name)
 
-    def test_vibration_module_exports_the_two_names(self) -> None:
-        """``atomiverse.vibration.__all__`` is exactly the driver and its
-        result type — no workspace, no component chain, no config bag."""
+    def test_vibration_module_exports_the_public_names(self) -> None:
+        """``atomiverse.vibration.__all__`` is exactly the drivers and their
+        result types — no workspace, no component chain, no config bag."""
         vibration = importlib.import_module("atomiverse.vibration")
         assert set(vibration.__all__) == set(_VIB_NAMES)
 
@@ -714,7 +777,7 @@ class TestMinimizerSurface:
 
 @needs("ATV_BUILD_POTENTIALS")
 class TestPairStyleSurface:
-    """The six pair styles and three bonded styles are static names.
+    """The six pair styles and four bonded styles are static names.
 
     No capability probe and no build-flag ``AttributeError`` path: a
     real-space style is part of ``ATV_BUILD_POTENTIALS``

@@ -22,6 +22,7 @@ struct Input {
     std::vector<double> rho[2];
     std::vector<double> gradient[2][3];
     bool gga = true;
+    bool pz81 = false;
     Input() {
         rho[0].assign(nr, .2);
         rho[1].assign(nr, .1);
@@ -74,6 +75,7 @@ d::FrozenSpinDomainStatus classify(Input input, bool invalid_shape = false) {
     d::FrozenSpinDomainInput view{};
     view.count = nr;
     view.gga = input.gga;
+    view.pz81 = input.pz81;
     for (int s = 0; s < 2; ++s) {
         view.rho[s] = resources.upload(input.rho[s]);
         for (int a = 0; a < 3; ++a)
@@ -141,6 +143,17 @@ TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainAcceptsInteriorDensity) {
     r = classify(interior);
     EXPECT_EQ(r.finite, 1u);
     EXPECT_EQ(r.violations, 0u);
+}
+
+TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainAcceptsPz81Endpoint) {
+    Input input;
+    input.gga = false;
+    input.pz81 = true;
+    input.rho[1].assign(nr, 0.);
+    const auto r = classify(input);
+    EXPECT_EQ(r.finite, 1u);
+    EXPECT_EQ(r.violations, 0u);
+    EXPECT_DOUBLE_EQ(r.max_abs_zeta, 1.);
 }
 
 // A literal PSD orbital density |0.1*sin(2*pi*x)|^2 has legitimate nodes.

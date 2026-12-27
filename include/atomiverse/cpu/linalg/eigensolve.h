@@ -280,8 +280,11 @@ class GeneralizedEigenSolver {
                 throw std::invalid_argument(
                     "GeneralizedEigenSolver: non-finite matrix");
         }
-        std::copy(F.begin(), F.end(), C_.begin());
-        std::copy(S.begin(), S.end(), B_.begin());
+        // RealMatrix owns contiguous column-major storage. Default xtensor
+        // iterators traverse rows, striding across columns on both sides.
+        std::copy_n(S.data(), S.size(), B_.data());
+        if (F.data() != C_.data())
+            std::copy_n(F.data(), F.size(), C_.data());
         const int itype = 1;
         const char jobz = 'V', uplo = 'L';
         const int lwork = static_cast<int>(work_.size());

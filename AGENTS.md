@@ -226,7 +226,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 ## Build and gates
 
-`uvx pre-commit install` once per clone. A commit checks its own files; a push
+`uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
 runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python`,
 incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
 check on every platform. Do not run the same tests by hand before a push. CUDA and

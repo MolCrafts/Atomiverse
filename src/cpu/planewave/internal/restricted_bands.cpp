@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -24,6 +25,29 @@ void RestrictedBands::store(std::size_t point,
     row.assign(eigenvalues.begin(), eigenvalues.begin() + count);
 }
 
+AccReal RestrictedBands::refine_mu(std::span<const AccReal> spectrum,
+                                   std::span<const AccReal> weights,
+                                   AccReal electrons, AccReal width,
+                                   AccReal mu) {
+    if (spectrum.size() != weights.size() || !(width > 0))
+        throw std::invalid_argument(
+            "RestrictedBands: invalid FD weights or width");
+    // A 1e-10 error in N can dominate small force components even after
+    // the density converges. One Newton correction uses w dN/dmu.
+    AccReal residual = -electrons, slope = 0;
+    for (std::size_t i = 0; i < spectrum.size(); ++i) {
+        const auto f = electronic::smear_f_spinor(
+            spectrum[i], mu, width, electronic::Smearing::fermi_dirac);
+        const auto charge = 2 * weights[i] * f;
+        residual += charge;
+        slope += charge * (1 - f);
+    }
+    // Stay inside the linear regime. A saturated spectrum can have a
+    // vanishing derivative and no resolvable chemical potential.
+    return std::abs(residual) < slope * 1e-3 ? mu - width * (residual / slope)
+                                             : mu;
+}
+
 void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
                            AccReal width_ha, electronic::Smearing kind,
                            int order) {
@@ -38,6 +62,8 @@ void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
     }
     mu_ha_ = electronic::find_fermi_level(spectrum, band_weights, electrons,
                                           width_ha, kind, order);
+    if (kind == electronic::Smearing::fermi_dirac)
+        mu_ha_ = refine_mu(spectrum, band_weights, electrons, width_ha, mu_ha_);
     // Mesh order is shared by the Fermi solve, the density and the CUDA
     // occupation upload.
     auto filled = electronic::fill_occupations(spectrum, band_weights, mu_ha_,

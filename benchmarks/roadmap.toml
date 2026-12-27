@@ -1,6 +1,26 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "forcefield.angle-cosine-squared"
+chapter = "force-fields.md"
+label = "Squared cosine angle (cosine/squared)"
+scope = "Local Evaluate and MD with per-type K and equilibrium angles."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Nine LAMMPS 20250722 energy, force and virial pins in regressions/forcefield/angle-cosine-squared. No live accuracy row."
+
+[[capabilities]]
+id = "optimization.distance"
+chapter = "optimization.md"
+label = "Fixed-cell distance-constrained minimization"
+scope = "Single-rank public C++ ProjectedGradient with optional fixed atoms. Coupled graphs above 24 active bonds require trees with at most one anchor."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic KKT and OpenMM Reference cases in regressions/minimizer/distance-constraints-opt. Native timing uses minimize.distance-cpu and minimize.distance-cuda with lj and tree variants."
+
+[[capabilities]]
 id = "forcefield.lj-pme"
 chapter = "force-fields.md"
 label = "LJ-PME dispersion"
@@ -14,7 +34,7 @@ reason = "Archived LAMMPS dispersion PPPM comparisons in regressions/longrange/l
 id = "forcefield.wall.lj93"
 chapter = "force-fields.md"
 label = "Fixed LJ 9-3 wall"
-scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+scope = "Single-rank C++ and CPU Python Evaluate and MD with fixed planar faces in run units and signed per-face reactions."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -24,11 +44,31 @@ reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live bench
 id = "forcefield.wall.lj126"
 chapter = "force-fields.md"
 label = "Fixed LJ 12-6 wall"
-scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+scope = "Single-rank C++ and CPU Python Evaluate and MD with fixed planar faces in run units and signed per-face reactions."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
+
+[[capabilities]]
+id = "forcefield.bond-fene-expand"
+chapter = "force-fields.md"
+label = "Expanded FENE bond"
+scope = "Signed offset spring and repulsive core in local Evaluate and MD with physical virials."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/bond-fene-expand and bulk chains in benchmarks/compare/bond-fene-expand."
+
+[[capabilities]]
+id = "forcefield.angle-charmm"
+chapter = "force-fields.md"
+label = "CHARMM angle with Urey–Bradley coupling"
+scope = "Local Evaluate and MD with per-type bending and endpoint springs."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/angle-charmm and bulk comparison in benchmarks/compare/angle-charmm."
 
 [[capabilities]]
 id = "forcefield.charmm-weighted-14"
@@ -51,10 +91,30 @@ cuda = "implemented"
 reason = "Standalone cut and screened Coulomb have archived LAMMPS cases in regressions/forcefield/coulomb-special. No live benchmark row exists."
 
 [[capabilities]]
+id = "forcefield.coulomb.dsf"
+chapter = "force-fields.md"
+label = "Damped shifted force Coulomb"
+scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS coul/dsf comparison via C++ and Python in regressions/forcefield/damped-coulomb. No live accuracy row."
+
+[[capabilities]]
+id = "forcefield.coulomb.wolf"
+chapter = "force-fields.md"
+label = "Wolf Coulomb"
+scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS coul/wolf comparison via C++ and Python in regressions/forcefield/damped-coulomb. No live accuracy row."
+
+[[capabilities]]
 id = "forcefield.tip4p.cut"
 chapter = "force-fields.md"
 label = "Implicit TIP4P with cutoff LJ and Coulomb"
-scope = "Single-rank C++ Evaluate with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
+scope = "Single-rank C++ Evaluate and local CPU Python Evaluate with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -83,14 +143,37 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "excited-states.direct-rpa"
+chapter = "excited-states.md"
+label = "Molecular direct RPA"
+scope = "All-electron closed-shell RHF, exact Coulomb integrals, correlation and total energies, trace and full singlet spectrum on Cartesian STO-3G H2 and water."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ replay and PySCF response and quadrature pins in regressions/scf/green-function. No live accuracy row."
+
+[[capabilities]]
+id = "forcefield.gasteiger"
+chapter = "multiscale.md"
+label = "Gasteiger–Marsili partial charges"
+scope = "Eight connected explicit-hydrogen graphs against antechamber -c gas -eq 0, including acetate and methylammonium."
+rows = ["forcefield.gasteiger.assign"]
+cpu_rows = ["forcefield.gasteiger.assign"]
+cuda_rows = ["forcefield.gasteiger.assign"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "AmberTools 26.0 pins in regressions/multiscale/gasteiger verify GAS labels and both assign and Evaluate.run(frame) within 5e-7 e per atom and 1e-10 e for the molecular total. CUDA retains FP64 results in all three precision modes."
+
+[[capabilities]]
 id = "excited-states.rhf.cis"
 chapter = "excited-states.md"
 label = "Closed-shell RHF CIS"
-scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G* and CH4/STO-3G."
-rows = []
-cpu = "pending_migration"
+scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G*, CH4/STO-3G and an eight-water chain in STO-3G."
+rows = ["rhf-cis.methane", "rhf-cis.formaldehyde", "rhf-cis.water"]
+cpu_rows = ["rhf-cis.methane", "rhf-cis.formaldehyde", "rhf-cis.water"]
+cpu = "implemented"
 cuda = "pending_migration"
-reason = "Public C++ cases and PySCF pins are archived under regressions/scf/tddft/cis. No benchmark rows yet."
+reason = "Public Python RHF and TDA against live PySCF, with aligned dipole checks in regressions/scf/tddft/cis."
 
 [[capabilities]]
 id = "post-hf.rmp2.energy"
@@ -105,14 +188,26 @@ cuda = "implemented"
 reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
 
 [[capabilities]]
+id = "post-hf.ri-mp2.energy"
+chapter = "post-hf.md"
+label = "Closed-shell molecular RI-MP2 energy"
+scope = "Fitted RHF and all-electron RI-MP2 for water and eight waters with spherical def2-SVP and def2-universal-jkfit."
+rows = ["ri_mp2.def2svp.energy"]
+cpu_rows = ["ri_mp2.def2svp.energy"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MP2 on RI-JK RHF matches PySCF DFRMP2 for five energies within 1e-8 Ha. Frozen-core and RI-J pins are in regressions/scf/ri-mp2."
+
+[[capabilities]]
 id = "post-hf.selected-ci.energy"
 chapter = "post-hf.md"
 label = "Variational selected CI"
 scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
-rows = []
-cpu = "pending_migration"
+rows = ["selected-ci.sto3g.minimal", "selected-ci.sto3g.coarse", "selected-ci.sto3g.medium",
+        "selected-ci.sto3g.default", "selected-ci.sto3g.tight", "selected-ci.sto3g.full"]
+cpu = "implemented"
 cuda = "pending_migration"
-reason = "Public C++ CPU and CUDA runs cover H2, H6 and H8 against PySCF. The scientific benchmark requires a Python participant."
+reason = "Public SelectedCI on RHF against live PySCF for six selection and pruning pairs on H2, H6 and H8."
 
 [[capabilities]]
 id = "post-hf.rmp3.energy"
@@ -127,14 +222,26 @@ cuda = "not_implemented"
 reason = "The independent CPU oracle combines PySCF orbitals and integrals with the spatial MP3 diagram sum."
 
 [[capabilities]]
+id = "post-hf.rccsd.energy"
+chapter = "post-hf.md"
+label = "Canonical molecular restricted CCSD energy"
+scope = "All-electron RHF and CCSD energies for H2 and water in Cartesian STO-3G with Jacobi and DIIS, plus the zero-virtual helium limit."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "PySCF 2.15.1 energy pins and a standalone public client are archived in regressions/scf/coupled-cluster. No live benchmark row exists."
+
+[[capabilities]]
 id = "post-hf.fci.energy"
 chapter = "post-hf.md"
 label = "Closed-shell full CI energy"
 scope = "All-electron, full spatial RHF basis with up to 14 orbitals and 2000 determinants. Total and correlation energies for He, H2, water and its dication in Cartesian STO-3G."
-rows = []
+rows = ["fci.sto3g.energy"]
+cpu_rows = ["fci.sto3g.energy"]
+cuda_rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "The public CPU and CUDA FCI replay in regressions/scf/multireference matches PySCF 2.15.1 within 1e-6 Ha. No live benchmark row exists."
+reason = "CPU Python compares with live PySCF at 1e-8 Ha. Native CUDA evidence remains in regressions/scf/multireference at 1e-6 Ha."
 
 [[capabilities]]
 id = "hf.rhf.energy"
@@ -304,11 +411,13 @@ reason = "Response rows not migrated."
 id = "hf.stability"
 chapter = "hartree-fock.md"
 label = "HF stability analysis"
-scope = "Noncollinear H3 does not substitute for general stability-analysis rows."
-rows = []
-cpu = "pending_migration"
+scope = "Real closed-shell RHF internal and external A+B roots and stability flags on converged Cartesian STO-3G references."
+rows = ["rhf.sto3g.stability"]
+cpu_rows = ["rhf.sto3g.stability"]
+cuda_rows = []
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "Noncollinear H3 does not substitute for general stability-analysis rows."
+reason = "The two real channels use PySCF Hessian operators. The rotated alpha seed is checked separately in regressions/scf/rhf."
 
 [[capabilities]]
 id = "hf.periodic.gamma"
@@ -414,11 +523,12 @@ reason = "Independent trajectory warm-start rows not migrated."
 id = "hf.spin_square"
 chapter = "hartree-fock.md"
 label = "Spin squared analysis"
-scope = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
-rows = []
-cpu = "pending_migration"
+scope = "Collinear UHF and UKS determinant spin squared. GHF spinors are outside this diagnostic."
+rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu_rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
+reason = "Live UHF spin and energy comparisons with PySCF, plus UKS LSDA pins in regressions/scf/uhf."
 
 [[capabilities]]
 id = "hf.spherical"
@@ -484,11 +594,11 @@ reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF 
 id = "hf.ecp"
 chapter = "hartree-fock.md"
 label = "Effective core potentials"
-scope = "ECP model and semi-numerical force scope not migrated."
+scope = "Python RHF with explicit def2-ECP, spherical def2-SVP, total energy and valence electron count."
 rows = []
-cpu = "pending_migration"
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "ECP model and semi-numerical force scope not migrated."
+reason = "Public CPU RHF energies and electron counts for I₂ and AuH checked against PySCF 2.15.1 in regressions/scf/relativistic. Live campaign and force qualification remain pending."
 
 [[capabilities]]
 id = "hf.x2c"
@@ -534,9 +644,9 @@ reason = "The public D4 energy and forces replay in regressions/scf/dispersion u
 id = "dft.rks.energy"
 chapter = "dft.md"
 label = "RKS molecular energy"
-scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF."
-rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy"]
-cpu_rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy"]
+scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.pw86pbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
+cpu_rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.pw86pbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
 cuda_rows = ["rks.lsda.sto3g.energy"]
 cpu = "implemented"
 cuda = "implemented"
@@ -546,9 +656,9 @@ reason = "CUDA covers the water LSDA/STO-3G energy and grid diagnostics only."
 id = "dft.rks.gradient"
 chapter = "dft.md"
 label = "RKS molecular gradient"
-scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF."
-rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces"]
-cpu_rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces"]
+scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pw86pbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
+cpu_rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pw86pbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
@@ -558,9 +668,9 @@ reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitu
 id = "dft.uks.energy"
 chapter = "dft.md"
 label = "UKS molecular energy"
-scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. Scalar CAM evidence including vacant spins is in regressions/scf/cam-scalar-extremes/REFERENCE.md."
-rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy"]
-cpu_rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy"]
+scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion. Scalar CAM evidence including vacant spins is in regressions/scf/cam-scalar-extremes/REFERENCE.md."
+rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pw86pbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
+cpu_rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pw86pbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
@@ -570,13 +680,23 @@ reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitu
 id = "dft.uks.gradient"
 chapter = "dft.md"
 label = "UKS molecular gradient"
-scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF."
-rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces"]
-cpu_rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces"]
+scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pw86pbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
+cpu_rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pw86pbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
+
+[[capabilities]]
+id = "dft.xdm.molecular"
+chapter = "dft.md"
+label = "Molecular XDM(BJ)"
+scope = "Neutral restricted H/O STO-3G determinants and supplied free-atom data. Two-body energies and explicit forces at fixed density-derived parameters."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived postg comparisons in regressions/scf/dispersion/molecular-xdm. No live benchmark comparison row."
 
 [[capabilities]]
 id = "dft.d3zero.forces"
@@ -591,6 +711,28 @@ cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
 
 [[capabilities]]
+id = "dft.ts.forces"
+chapter = "dft.md"
+label = "Molecular Tkatchenko–Scheffler dispersion"
+scope = "Isolated H, C, O with RHF/STO-3G densities, neutral Hirshfeld volumes and analytic relaxed forces."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ replay in regressions/scf/dispersion/molecular-ts against archived PySCF, HORTON and libMBD pins. Native timing via scf.ts-cpu and scf.ts-cuda."
+
+[[capabilities]]
+id = "dft.d3bj.forces"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D3(BJ)"
+scope = "Two-body correction energy and analytic forces for water and eight waters against live simple-dftd3 1.7.0. No ATM or stress."
+rows = ["d3bj.pbe.forces"]
+cpu_rows = ["d3bj.pbe.forces"]
+cuda_rows = ["d3bj.pbe.forces"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public Evaluate client and s-dftd3 must be on PATH."
+
+[[capabilities]]
 id = "dft.pw.periodic"
 chapter = "dft.md"
 label = "PW periodic energy, full forces and six-component stress"
@@ -600,6 +742,17 @@ cuda_rows = ["pw.si2-rks.pbesol", "pw.si2-rks.revpbe", "pw.si2-rks.rpbe", "pw.h3
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the same inputs and original periodic tolerances."
+
+[[capabilities]]
+id = "dft.pw.pz81"
+chapter = "dft.md"
+label = "PW Slater exchange with PZ81 correlation"
+scope = "Gamma Al2 RKS and magnetic H3 UKS at 0.02 Ry Fermi–Dirac width with paired VWN5 controls, plus fully polarized fixed H2. QE 7.6 energy, forces and stress."
+rows = ["pw.al2-rks-local.pz81", "pw.al2-rks-local.lsda", "pw.h3-uks-local.pz81", "pw.h3-uks-local.lsda", "pw.h2-empty.pz81"]
+cuda_rows = ["pw.al2-rks-local.pz81", "pw.al2-rks-local.lsda", "pw.h3-uks-local.pz81", "pw.h3-uks-local.lsda", "pw.h2-empty.pz81"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "CUDA covers resident Gamma Fermi–Dirac RKS and UKS and fixed spin occupations including an empty minority channel."
 
 [[capabilities]]
 id = "dft.gpw.periodic"
@@ -670,6 +823,66 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "md.brownian"
+chapter = "molecular-dynamics.md"
+label = "Brownian dynamics"
+scope = "Single-rank Python MD with isotropic Gaussian translation and a uniform field in reduced units. Positions only."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 drift and Gaussian moments plus Einstein diffusion in regressions/md/brownian. The existing CUDA kernel lacks this Python entry point."
+
+[[capabilities]]
+id = "excited-states.rks-tddft"
+chapter = "excited-states.md"
+label = "Full LR-TDDFT (RKS)"
+scope = "Public Python PBE and B3LYP H2 singlets and triplets and complete CH4 singlet spectra in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
+
+[[capabilities]]
+id = "md.velocity-verlet"
+chapter = "molecular-dynamics.md"
+label = "Velocity Verlet"
+scope = "Public Python MD with shifted LJ, 48,668 atoms at reduced density 0.8442, single rank and one CPU thread."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Standalone timing in benchmarks/compare/lj-lammps/verlet.py and LAMMPS 20250722 trajectory evidence in regressions/md/nve. CUDA comparison pending."
+
+[[capabilities]]
+id = "md.pimd"
+chapter = "molecular-dynamics.md"
+label = "Free and harmonically trapped ring polymers"
+scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Pimd replay against closed forms in regressions/path/pimd."
+
+[[capabilities]]
+id = "md.lincs"
+chapter = "molecular-dynamics.md"
+label = "LINCS distance constraints"
+scope = "One force-free Verlet step with coupled bonds and a 1–3 distance, orders 1, 4 and 8. Includes periodic images and the initial and step virials of a rotating square."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."
+
+[[capabilities]]
+id = "excited-states.uks-tda"
+chapter = "excited-states.md"
+label = "Spin-conserving UKS TDA"
+scope = "Five LSDA roots of triplet O2 and doublet H2O+ in Cartesian STO-3G through Python UKSTDA."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/uks-tda.py. No live UKS-TDA adapter."
+
+[[capabilities]]
 id = "excited-states.uhf-tda"
 chapter = "excited-states.md"
 label = "Spin-conserving UHF TDA"
@@ -678,6 +891,35 @@ rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
 reason = "Public C++ replay against PySCF 2.15.1 in regressions/scf/tddft. The live benchmark framework has no UHF-TDA adapter."
+[[capabilities]]
+id = "cell-iso"
+chapter = "optimization.md"
+label = "Isotropic cell relaxation"
+scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-aniso"
+chapter = "optimization.md"
+label = "Anisotropic cell relaxation"
+scope = "Independent orthorhombic edge updates, masked stress convergence and nonzero targets in metal and reduced units."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-joint"
+chapter = "optimization.md"
+label = "Joint atomic and isotropic cell relaxation"
+scope = "Force-normalized displacement followed by affine scaling, including zero force and atom-only steps."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
 id = "dft.gpw.plus-u"
@@ -700,6 +942,25 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
+
+[[capabilities]]
+id = "optimization.path.ci-neb"
+chapter = "optimization.md"
+label = "CI-NEB"
+scope = "Python NEB with tagged harmonic or Class2 bonds, Cartesian interpolation and band L-BFGS."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+[[capabilities]]
+id = "excited-states.g0w0-spectral"
+chapter = "excited-states.md"
+label = "G0W0 (spectral)"
+scope = "Molecular RHF with complete direct-RPA screening and nonlinear quasiparticle roots."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF GWExact pins for H2 and water are archived in regressions/scf/green-function. No live campaign adapter."
 
 [[capabilities]]
 id = "excited-states.ip-adc2"
@@ -729,7 +990,7 @@ scope = "Ordinary Velocity Verlet with massless independent sites on three physi
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. No live scientific benchmark row."
+reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. CPU external field and wall checks in regressions/md/virtual-sites-force-order with a paired LAMMPS comparison in benchmarks/compare/virtual-sites-force-order."
 
 [[capabilities]]
 id = "fd-hessian"
@@ -742,6 +1003,16 @@ cuda = "implemented"
 reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
 
 [[capabilities]]
+id = "fd-phonons"
+chapter = "dft.md"
+label = "FD phonons / ω(q)"
+scope = "Periodic LJCut supercells and interpolated unit-cell spectra through Python."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic carbon and alternating carbon-silicon chains in regressions/response/phonons. No live benchmark row."
+
+[[capabilities]]
 id = "normal-modes"
 chapter = "molecular-dynamics.md"
 label = "Projected molecular normal modes"
@@ -750,6 +1021,84 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "rrho"
+chapter = "molecular-dynamics.md"
+label = "RRHO thermochemistry"
+scope = "Hessian thermal corrections and entropy components for atoms, linear and nonlinear rotors with explicit rotational symmetry numbers."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived PySCF 2.15.1 comparisons in regressions/response/vibrations. Live benchmark rows pending."
+
+[[capabilities]]
+id = "multiscale.qeq-population"
+chapter = "multiscale.md"
+label = "QEq (population analysis)"
+scope = "Fixed-geometry point charges and full constrained energy with explicit force-field types."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic charged and neutral pairs and LAMMPS step-zero replay in regressions/multiscale/qeq_population."
+[[capabilities]]
+id = "multiscale.hirshfeld"
+chapter = "multiscale.md"
+label = "Hirshfeld charges with Gaussian proatoms"
+scope = "Public C++ molecular density grid partition with user-supplied Gaussian exponents by atomic number."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
+[[capabilities]]
+id = "cbmc-growth"
+chapter = "sampling.md"
+label = "Terminal CBMC"
+scope = "Regrow a flexible path after its first tag with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
+id = "cbmc-endpoint"
+chapter = "sampling.md"
+label = "Fixed-endpoint CBMC"
+scope = "Regrow a flexible path interior between two anchors with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
+id = "mc-local-closure"
+chapter = "sampling.md"
+label = "ConRot and parallel rotation on a reversible local branch"
+scope = "One ordered backbone path with a nonsingular retraceable root. No enumeration of closure roots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic determinant ratios, stationary weights and public MC rollback in regressions/mc/metropolis/local_closure."
+
+[[capabilities]]
+id = "mc-nvt"
+chapter = "sampling.md"
+label = "Canonical Metropolis translations"
+scope = "Single-rank, single-device NVT sampling with symmetric single-atom translations and shifted PairLJCut."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
+
+[[capabilities]]
+id = "mc-transaction"
+chapter = "sampling.md"
+label = "Translation rollback"
+scope = "Restore the last accepted shifted LJ state across periodic crossings, empty proposals and rejected neighbor rebuilds."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay checks tags, coordinates, images, energy, forces and virial against the dimer pins in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
 
 [[capabilities]]
 id = "mk"
@@ -772,6 +1121,16 @@ cuda = "implemented"
 reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
 
 [[capabilities]]
+id = "resp"
+chapter = "multiscale.md"
+label = "Single-stage RESP from supplied potentials"
+scope = "Independent sites, one molecular charge constraint, optional hydrogen exemption."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python replay against AmberTools 26.0 in regressions/scf/properties/resp."
+
+[[capabilities]]
 id = "multiscale.point-charge"
 chapter = "multiscale.md"
 label = "Fixed point-charge embedding"
@@ -785,21 +1144,51 @@ reason = "Public C++ comparison against PySCF and an analytic site pair in regre
 id = "multiscale.gb-obc2"
 chapter = "multiscale.md"
 label = "Classical OBC-II and ACE implicit solvent"
-scope = "Single-rank C++ Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+scope = "Single-rank C++ Evaluate and repeated CPU Python Evaluate with shuffled molpy rows. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+reason = "The archived C++ and Python comparisons, benchmarks/compare/gb-obc2 and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "electrodes.pim.scf"
+chapter = "electrodes.md"
+label = "Self-consistent induced dipoles"
+scope = "C++ Evaluate with minimum-image bulk polarization, optional Thole and Tang–Toennies damping, forces and virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
+
+[[capabilities]]
+id = "longrange.ewald"
+chapter = "force-fields.md"
+label = "Periodic direct Ewald"
+scope = "Single-rank Python Evaluate with CoulLong and KSpaceEwald in neutral and charged orthogonal and triclinic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU energy, forces and six virials against LAMMPS 20250722 in regressions/longrange/ewald. CUDA implementation exists, with the corresponding public replay pending. No live catalog row."
 
 [[capabilities]]
 id = "longrange.ewald-2d"
 chapter = "force-fields.md"
 label = "Open-z point-charge Ewald"
-scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+scope = "Neutral orthorhombic slabs, periodic in xy. Evaluate and fixed-cell velocity-Verlet MD support C++ on CPU and CUDA (one rank or one GPU) and Python on CPU only (one rank). Energy, forces and six extensive virials against Parry."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "optimization.dimer"
+chapter = "optimization.md"
+label = "Dimer saddle search"
+scope = "Cartesian mode rotation, reflected translation and negative-curvature convergence with a force callback or graph-capturable evaluators."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public Dimer::run on planar, signed and coupled quadratic surfaces in regressions/path/saddle-search. No live benchmark row."
 
 [[capabilities]]
 id = "optimization.internal-coordinates"
@@ -845,11 +1234,40 @@ reason = "Public C++ checks for energy, charges and forces share the archived pi
 id = "semiempirical.gfn0"
 chapter = "semiempirical.md"
 label = "GFN0-xTB molecular energy, EEQ charges and analytic forces"
-scope = "Public C++ Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
+scope = "Public C++ Evaluate and CPU Python Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
+reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules through public.cpp and public.py. Native timing cases have no live accuracy row."
+
+[[capabilities]]
+id = "semiempirical.ipea"
+chapter = "semiempirical.md"
+label = "IPEA-xTB polar molecular energies and analytic forces"
+scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, with optional vertical IP and EA."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. Native timing case only."
+[[capabilities]]
+id = "optimization.basin-hopping"
+chapter = "optimization.md"
+label = "Basin / minima hopping"
+scope = "Single-rank fixed-cell Metropolis basin hopping with a borrowed Minimize."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic double-well replay in regressions/minimizer/basin-hopping. No live benchmark row."
+
+[[capabilities]]
+id = "optimization.fr-cg-python"
+chapter = "optimization.md"
+label = "Fixed-step Fletcher–Reeves CG in Python"
+scope = "Local Minimize with CG(fixed_fletcher_reeves=True) on a fixed cell."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic directions and OpenMM pins in regressions/minimizer/fr-cg. Live comparison in benchmarks/compare/fr-cg-openmm."
 
 [[capabilities]]
 id = "optimization.steepest-descent"
@@ -862,6 +1280,16 @@ cuda = "implemented"
 reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. No live benchmark row."
 
 [[capabilities]]
+id = "sampling.fep.public"
+chapter = "sampling.md"
+label = "Paired soft-core perturbation windows"
+scope = "Local Python SoftCorePerturbation for one LJSoft or CoulSoft term at fixed coordinates, including both energies, B minus A and both coupling derivatives."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference windows in regressions/sampling/free-energy. The paired Python driver uses CPU Evaluate."
+
+[[capabilities]]
 id = "sampling.rmsd.virial"
 chapter = "sampling.md"
 label = "Aligned RMSD restraint virial"
@@ -870,3 +1298,53 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "OpenMM Reference force moments and affine energy derivatives in regressions/sampling/rmsd. No live benchmark row exists."
+
+[[capabilities]]
+id = "sampling.widom.snapshot"
+chapter = "sampling.md"
+label = "Widom snapshot insertion"
+scope = "Public Python single-species hard-sphere and cut-and-shifted Lennard-Jones insertions in orthorhombic reduced-unit snapshots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
+
+[[capabilities]]
+id = "sampling.kmc.clock"
+chapter = "sampling.md"
+label = "Continuous-time kMC"
+scope = "Public Python KMC with competing constant rates, discrete transitions and a physical clock in ps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic channel probabilities and exponential waiting times in regressions/mc/kmc-clock-proof. No live benchmark row."
+
+[[capabilities]]
+id = "electrodes.response"
+chapter = "electrodes.md"
+label = "Electrode charge covariance and elastance"
+scope = "Local Python MD with ConstPotBO, group-zero finite charge history, spectral condition and integral capacitance."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Two-site closed forms with and without a moving ion in regressions/md/electrode-observables. No live benchmark row."
+
+[[capabilities]]
+id = "md.berendsen"
+chapter = "molecular-dynamics.md"
+label = "Berendsen barostat"
+scope = "Constant isotropic pressure with VelocityVerlet and shifted Lennard-Jones interactions in orthorhombic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU histories against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."
+
+[[capabilities]]
+id = "sampling.remd-python"
+chapter = "sampling.md"
+label = "Temperature replica exchange in Python"
+scope = "Single-rank Remd with BondHarmonic, alternating adjacent exchanges, per-run counters and cold-slot geometry."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Canonical harmonic dimer and controlled decisions in regressions/path/replica-exchange. No live benchmark row."

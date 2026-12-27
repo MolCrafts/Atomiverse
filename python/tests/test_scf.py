@@ -63,9 +63,10 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse.scf import RHF, RKS, UHF, UKS
+    from atomiverse import TDDFT, ExcitationChannel, ExcitedStatesResult
+    from atomiverse.scf import RHF, RKS, UHF, UKS, UKSTDA
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = None  # type: ignore[misc, assignment]
+    RHF = RKS = UHF = UKS = UKSTDA = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -250,6 +251,62 @@ class TestRHF:
         assert "stress" not in frame.keys()
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestSpinSquare:
+    @staticmethod
+    def _assert_spin_unavailable(solver):
+        for diagnostic in (solver.spin_square, solver.spin_contamination):
+            with pytest.raises(RuntimeError, match="converged"):
+                diagnostic()
+
+    @pytest.mark.parametrize("method", [UHF, UKS])
+    @pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
+    def test_empty_channel_and_result_lifetime(self, method, counts):
+        frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+        solver = method("STO-3G", *counts, charge=1)
+        self._assert_spin_unavailable(solver)
+        solver.run(frame)
+        assert solver.spin_square() == solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
+        with pytest.raises(RuntimeError):
+            solver.forces(molpy.Frame())
+        self._assert_spin_unavailable(solver)
+        solver.forces(frame)
+        assert solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            solver.run(object())
+        self._assert_spin_unavailable(solver)
+
+    @pytest.mark.parametrize("method", [UHF, UKS])
+    def test_nonconvergence(self, method):
+        solver = method("STO-3G", 9, 7, max_iter=1)
+        solver.run(_o2_frame())
+        assert not solver.converged()
+        self._assert_spin_unavailable(solver)
+
+    def test_spin_exchange_preserves_contaminated_doublet(self):
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+        values = []
+        for counts in [(5, 4), (4, 5)]:
+            solver = UHF("STO-3G", *counts, tol=1e-12)
+            solver.init_guess = "minao"
+            solver.run(frame)
+            values.append(solver.spin_square())
+            assert solver.spin_contamination() == pytest.approx(
+                0.7532550319517499 - 0.75, rel=0, abs=1e-9
+            )
+        assert values[0] > 0.75
+        assert values[1] == pytest.approx(values[0], rel=0, abs=1e-9)
+
+    def test_only_unrestricted(self):
+        from atomiverse.scf import GHF, ROHF
+
+        for cls in (RHF, ROHF, RKS, GHF):
+            assert not hasattr(cls, "spin_square")
+            assert not hasattr(cls, "spin_contamination")
+
+
 # ── UHF: open-shell doublet cation ──────────────────────────────────
 
 
@@ -283,6 +340,9 @@ class TestUHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_pw86pbe_molecular_dispatch(self) -> None:
+        assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
+
     def test_grid_results_require_convergence(self) -> None:
         method = RKS(basis="STO-3G", xc="LSDA")
         assert method.grid == "MatchPySCF"
@@ -316,6 +376,12 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_pw86pbe_molecular_dispatch(self) -> None:
+        solver = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")
+        assert solver.xc == "PW86PBE"
+        with pytest.raises(ValueError, match="PW86PBE"):
+            UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="RPW86")
+
     @pytest.fixture(scope="class")
     @staticmethod
     def uks_o2_triplet() -> tuple["molpy.Frame", "UKS"]:
@@ -347,6 +413,62 @@ class TestUKS:
         energy_ev = frame.meta["energy"]
         assert isinstance(energy_ev, float)
         assert energy_ev / _HARTREE_IN_EV == pytest.approx(method.energy(), abs=1e-6)
+
+    @pytest.mark.parametrize("count", [0, -1, 31])
+    def test_tda_invalid_count(self, uks_o2_triplet, count):
+        _, mf = uks_o2_triplet
+        with pytest.raises(ValueError, match="n_states"):
+            UKSTDA(mf).run(count)
+
+    def test_tda_requires_convergence(self):
+        mf = UKS("STO-3G", 9, 7, max_iter=1)
+        td = UKSTDA(mf)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+        mf.run(_o2_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+
+    @pytest.mark.parametrize("xc", ["PBE", "PBE0"])
+    def test_tda_requires_lsda(self, xc):
+        mf = UKS("STO-3G", 9, 7, xc=xc)
+        mf.run(_o2_frame())
+        assert mf.converged()
+        with pytest.raises(RuntimeError, match="only LSDA"):
+            UKSTDA(mf).run(1)
+
+    def test_tda_owned_spectrum(self):
+        import atomiverse as av
+
+        mf = UKS("STO-3G", 9, 7)
+        mf.run(_o2_frame())
+        td = av.UKSTDA(mf)
+        del mf
+        with pytest.raises(TypeError):
+            td.run(1, channel=ExcitationChannel.triplet)
+        first = td.run(n_states=1)
+        result = td.run(30)
+        del td
+        assert isinstance(result, av.ExcitedStatesResult)
+        assert result.tda and result.alda
+        assert result.channel == ExcitationChannel.singlet
+        assert isinstance(result.energy_ev, np.ndarray)
+        assert isinstance(result.oscillator_strength, np.ndarray)
+        assert first.energy_ev == pytest.approx(result.energy_ev[:1])
+        energies = np.asarray(result.energy_ev)
+        assert energies.shape == (30,) and np.all(np.diff(energies) >= 0)
+        mu = result.transition_dipole_au
+        assert mu.shape == (30, 3)
+        np.testing.assert_allclose(
+            result.oscillator_strength,
+            (2 / 3) * energies / _HARTREE_IN_EV * (mu**2).sum(axis=1),
+            atol=1e-14,
+        )
+        with pytest.raises(AttributeError):
+            result.energy_ev = []
+        mu[:] = np.nan
+        assert np.isfinite(result.transition_dipole_au).all()
 
 
 # ── forces(): array out AND fx/fy/fz written back ───────────────────
@@ -428,11 +550,19 @@ class TestScfFailsLoud:
         with pytest.raises(ValueError, match="STO-3G"):
             RHF(basis="6-311++G(3df,3pd)")
 
-    def test_unknown_functional_raises(self) -> None:
-        """An unsupported functional name fails at construction and lists the
-        supported functionals."""
-        with pytest.raises(ValueError, match="B3LYP"):
-            RKS(basis="STO-3G", xc="M06-2X")
+    @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE"])
+    def test_xc_roundtrip(self, method, args, name):
+        solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
+        assert solver.xc == name
+        with pytest.raises(AttributeError):
+            solver.xc = "LSDA"
+
+    @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
+    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
+    def test_unknown_functional_raises(self, method, args, name):
+        with pytest.raises(ValueError, match="supported: .*B3LYP.*WB97M"):
+            method("STO-3G", *args, xc=name, charge=int(method is UKS))
 
     def test_bad_occupation_raises_at_run(self, n2_frame: "molpy.Frame") -> None:
         """An α/β split that does not sum to the electron count is only
@@ -454,3 +584,101 @@ class TestScfFailsLoud:
             method.basis = "STO-3G"
         with pytest.raises(AttributeError):
             method.n_alpha = 6
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="requires ATV_BUILD_HF")
+class TestEcp:
+    def test_selector_validates_before_changing_family(self):
+        method = RHF("def2-TZVPPD")
+        assert method.ecp == ""
+        assert method.electron_count == 0
+        with pytest.raises(AttributeError):
+            method.electron_count = 1
+        method.ecp = "def2-ECP"
+        with pytest.raises(RuntimeError, match="Supported: def2-ECP"):
+            method.ecp = "unknown"
+        assert method.ecp == "def2-ECP"
+        method.ecp = ""
+        assert method.ecp == ""
+
+    @pytest.mark.parametrize(
+        "numbers,masses,distance,count,total",
+        [
+            ([53, 53], [126.90, 126.90], 2.666, 50, -593.3161818794337),
+            ([79, 1], [196.97, 1.008], 1.524, 20, -135.34256700791678),
+        ],
+    )
+    def test_run_valence_energy(self, numbers, masses, distance, count, total):
+        """PySCF 2.15.1 pins in regressions/scf/relativistic/REFERENCE.md."""
+        frame = _make_frame(numbers, masses, [(0, 0, 0), (0, 0, distance)])
+        method = RHF("def2-SVP", tol=1e-12, max_iter=200)
+        method.ecp = "def2-ECP"
+        method.run(frame)
+        assert method.converged()
+        assert method.electron_count == count
+        assert method.energy() == pytest.approx(total, abs=1e-8)
+        assert frame.meta["energy"] == pytest.approx(
+            method.energy() * _HARTREE_IN_EV, abs=1e-10
+        )
+
+    def test_run_rejects_missing_orbital_data(self):
+        method = RHF("STO-3G")
+        method.ecp = "def2-ECP"
+        with pytest.raises(RuntimeError, match="no data for Z=79"):
+            method.run(_make_frame([79], [196.97], [(0, 0, 0)]))
+
+    def test_run_rejects_all_electron_occupation_after_core_removal(self):
+        method = UHF("def2-SVP", n_alpha=27, n_beta=26)
+        method.ecp = "def2-ECP"
+        with pytest.raises(ValueError, match="n_electrons=25"):
+            method.run(_make_frame([53], [126.90], [(0, 0, 0)]))
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestTDDFT:
+    def test_constructor_requires_rks(self):
+        with pytest.raises(TypeError):
+            TDDFT(RHF("STO-3G"))
+
+    def test_run_requires_convergence(self):
+        mf = RKS("STO-3G", "PBE", max_iter=1)
+        td = TDDFT(mf)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+        mf.run(_h2o_pyscf_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+
+    def test_run_rejects_range_separation(self):
+        with pytest.raises(ValueError, match="range-separated"):
+            TDDFT(RKS("STO-3G", "CAMB3LYP")).run(1)
+
+    @pytest.fixture(scope="class")
+    @staticmethod
+    def response():
+        from atomiverse.scf import TDDFT
+
+        mf = RKS("STO-3G", "PBE", tol=1e-12)
+        mf.grid = "MatchPySCF"
+        mf.run(_make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)]))
+        return TDDFT(mf)
+
+    def test_run_rejects_invalid_count(self, response):
+        for count in (0, 2):
+            with pytest.raises(ValueError, match="n_states"):
+                response.run(count)
+
+    def test_run_retains_reference_and_returns_owned_arrays(self, response):
+        result = response.run(1)
+        assert isinstance(result, ExcitedStatesResult)
+        assert result.channel == ExcitationChannel.singlet
+        assert not result.tda and not result.alda
+        e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
+        del result
+        dark = response.run(1, channel=ExcitationChannel.triplet)
+        assert dark.channel == ExcitationChannel.triplet
+        assert not dark.oscillator_strength.any() and not dark.transition_dipole_au.any()
+        assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
+        assert e[0] > 0 and f[0] > 0
+        assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))

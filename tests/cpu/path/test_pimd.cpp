@@ -44,7 +44,7 @@ TEST(Pimd, FreeParticleRg2AnalyticMatchesClosedForm) {
     const double m_eff = units::UnitSystem::lj().kinetic_energy.scale() * 1.0;
     const double P = 4.0;
     const double expect =
-        (hbar * beta) * (hbar * beta) / (4.0 * m_eff) * (1.0 - 1.0 / (P * P));
+        hbar * hbar * beta / (4.0 * m_eff) * (1.0 - 1.0 / (P * P));
     EXPECT_NEAR(rg2_an, expect, 1e-12);
 }
 
@@ -54,4 +54,30 @@ TEST(Pimd, RunMeasuresPositiveRadiusOfGyrationSq) {
 
     pimd.run(f, 2);
     EXPECT_GT(pimd.radius_of_gyration_sq(), 0.0);
+}
+
+TEST(Pimd, ConstructorRejectsInvalidParameters) {
+    EXPECT_THROW(cpu::path::Pimd(1), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, INFINITY), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, NAN), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, 1, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::path::Pimd(2, 1, 1, 1, 1, -1), std::invalid_argument);
+}
+
+TEST(Pimd, RunRejectsInvalidMassOrChangedFrame) {
+    cpu::path::Pimd pimd;
+    cpu::Frame empty, pair(2);
+    EXPECT_THROW(pimd.run(empty, 1), std::invalid_argument);
+    pair.span(kAtom_mass)[0] = 1;
+    for (double mass : {0., -1., 2., std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN()}) {
+        pair.span(kAtom_mass)[1] = mass;
+        EXPECT_THROW(pimd.run(pair, 1), std::invalid_argument);
+    }
+    auto f = free_particle();
+    pimd.run(f, 1);
+    auto other = f;
+    EXPECT_THROW(pimd.run(other, 1), std::invalid_argument);
+    f.span(kAtom_tag)[0]++;
+    EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
 }
