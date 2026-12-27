@@ -36,6 +36,7 @@ PYSCF_XC = {
     "PBEsol": "GGA_X_PBE_SOL,GGA_C_PBE_SOL",
     "RevPBE": "GGA_X_PBE_R,GGA_C_PBE",
     "RPBE": "GGA_X_RPBE,GGA_C_PBE",
+    "OptB88VdW": "GGA_X_OPTB88_VDW,LDA_C_PW",
     "PW86PBE": "GGA_X_PW86,GGA_C_PBE",
     "PBE0": "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE",
     "BLYP": "GGA_X_B88,GGA_C_LYP",
@@ -268,11 +269,22 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                roots = row.model["n_states"]
+                result = scf.UKSTDDFT(solver).run(roots)
+                if result.tda or result.energy_ev.shape != (roots,):
+                    raise ScientificFailure("Incomplete UKS full-response spectrum")
+                observables["excitation_ev"] = result.energy_ev.tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 observables.update(
                     grid_electrons=float(solver.grid_electrons()),
                     grid_xc_hartree=float(solver.grid_xc_energy()),
                 )
+            if row.task == "tda":
+                td = scf.TDA(solver)
+                for channel in ("singlet", "triplet"):
+                    roots = td.run(row.model["n_states"], scf.ExcitationChannel[channel])
+                    observables[f"{channel}_energy_ev"] = roots.energy_ev.tolist()
             if forces is not None:
                 forces *= BOHR_IN_ANGSTROM / HARTREE_IN_EV
                 if (
@@ -336,6 +348,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
     dft = importlib.import_module("pyscf.dft")
+    tdscf = importlib.import_module("pyscf.tdscf") if row.task == "tda" else None
     gen_grid = importlib.import_module("pyscf.dft.gen_grid")
     radi = importlib.import_module("pyscf.dft.radi")
     threadpoolctl = importlib.import_module("threadpoolctl")
@@ -404,6 +417,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                td = importlib.import_module("pyscf.tdscf").TDDFT(solver)
+                td.nstates = row.model["n_states"]
+                td.conv_tol = row.model["td_conv_tol"]
+                td.kernel()
+                if len(td.e) != row.model["n_states"] or not np.all(td.converged):
+                    raise NotConverged("PySCF UKS response roots did not converge")
+                observables["excitation_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 count, exc, _ = solver._numint.nr_rks(
                     mol, solver.grids, solver.xc, solver.make_rdm1()
@@ -411,6 +432,19 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 observables.update(
                     grid_electrons=float(count), grid_xc_hartree=float(exc)
                 )
+            if tdscf is not None:
+                count = row.model["n_states"]
+                for channel in ("singlet", "triplet"):
+                    td = tdscf.TDA(solver)
+                    td.singlet = channel == "singlet"
+                    td.nstates = count
+                    td.conv_tol = row.model["td_conv_tol"]
+                    td.max_cycle = row.model["td_max_cycle"]
+                    td.lindep = row.model["td_lindep"]
+                    td.kernel()
+                    if len(td.converged) != count or not all(td.converged):
+                        raise NotConverged(f"PySCF {channel} TDA roots did not converge")
+                    observables[f"{channel}_energy_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.task == "forces":
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]

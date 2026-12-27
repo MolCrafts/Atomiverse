@@ -867,6 +867,42 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1) {
     EXPECT_NE(ws.E_xc, 0);
 }
 
+TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    ws.rho_spin_G[0].fill(Complex(0));
+    ws.rho_spin_G[1].fill(Complex(0));
+    ws.rho_spin_G[0][0] = .05;
+    ws.rho_spin_G[1][0] = -.01;
+    ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+    auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H,
+                                                           "GTH-PBE-q1");
+    for (auto type : kFunctionals) {
+        if (!cpu::xc::is_pbe_family(type))
+            continue;
+        cpu::pw::PW method{{h}, 6, 2, type};
+        method.spin_polarized = true;
+        method.smearing = electronic::Smearing::methfessel_paxton;
+        builder.configure_spin(method);
+        builder.step_spin(ws, type);
+        // Uniform field, QE 7.6 point.cpp local row.
+        constexpr double energy = -.013726600509598378;
+        constexpr double integral =
+            -.05 * .45276250200344215 + .01 * .19279332738966373;
+        EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);
+        EXPECT_NEAR(ws.e_xc_int_spin / ws.omega, integral, 1e-13);
+        EXPECT_NEAR(builder.virial_ha()[0] / ws.omega, integral - energy,
+                    1e-13);
+        method.mp_order = 2;
+        builder.configure_spin(method);
+        builder.step_spin(ws, type);
+        EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+    }
+}
+
 TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
     for (auto type :
          {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,

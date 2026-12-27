@@ -12,14 +12,14 @@ Response and many-body methods on HF/KS references. Legend:
 | ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
 | CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness [evidence](../../regressions/scf/tddft/cis/cis.py) CPU Python exposes both channels through `TDA(rhf).run(n_states, channel)`. |
 | Spin-conserving CIS / TDA (UHF) | ✓ | ✓ | `TDA<UHF>::run` after `UHF::run`. PySCF 2.15.1, Cartesian STO-3G, triplet O₂ and doublet H₂O⁺, all 30 and 22 roots. Dense limit 512 singles |
-| TDHF / RPA (RHF) | ✓ | ◐ | `TDHF<RHF>::run` after `RHF::run`. CUDA supports Cartesian RHF up to 215 basis functions, with dense response storage. Both spin channels match PySCF 2.15.1 for CH₂O (eight roots, 6-31G*), CH₄ (20 roots, STO-3G) and a water trimer (first root, 6-31G*) in double, mixed and single modes with FP64 electronic arithmetic. Debug logs include metric and residual norms. [evidence](../../regressions/scf/tddft/tdhf) |
+| TDHF / RPA (RHF) | ✓ | ◐ | `TDHF<RHF>::run` after `RHF::run`. CUDA supports Cartesian RHF up to 215 basis functions, with dense response storage. Both spin channels match PySCF 2.15.1 for CH₂O (eight roots, 6-31G*), CH₄ (20 roots, STO-3G) and a water trimer (first root, 6-31G*) in double, mixed and single modes with FP64 electronic arithmetic. Debug logs include metric and residual norms. [evidence](../../regressions/scf/tddft/tdhf) Python exposes both channels through `TDHF(rhf).run(n_states, channel)`. [evidence](../../regressions/scf/tddft/tdhf/tdhf.py) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |
-| TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw |
+| TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw a ValueError in Python. `RKSTDA(mf).run` reproduces PySCF LSDA and B3LYP roots in both spin channels. [evidence](../../regressions/scf/tddft/rks-tda.jsonl) |
 | TDA-TDDFT (UKS) | ✓ | ○ | `TDA<UKS>::run` (`pyscf.tdscf.uks.TDA`). Spin-conserving LSDA through Python `UKSTDA(mf).run(n_states)` against PySCF 2.15.1 (O₂ and H₂O⁺). [evidence](../../regressions/scf/tddft) |
 | Full LR-TDDFT (RKS) | ✓ | ○ | `TDDFT<RKS>::run` (`pyscf.tdscf.rks.TDDFT`). Casida A/B, singlet + triplet; range-separated hybrids throw a ValueError in Python. `TDDFT(mf).run` reproduces PySCF PBE and B3LYP spectra. [evidence](../../regressions/scf/tddft/rks-tddft.jsonl) |
-| Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA |
+| Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA via Python `TDDFT(mf).run`. The PySCF pin uses `tdscf.TDDFT`, which selects `CasidaTDDFT` for LSDA. [evidence](../../regressions/scf/tddft/uks-tddft.jsonl) |
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
-| CIS/TDA analytic forces | ◐ | ○ | `TDA<RHF>::forces`. Default analytic; FD fallback. No external pin; self-pinned cases removed |
+| CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Analytic by default with optional central differences. Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
 | Real-time / CVS / REW TDDFT | ○ | ○ | |
 
@@ -57,7 +57,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` and molecular Python uses `scf.G0W0(rhf).run()` after `rhf.run(frame)`. [evidence](../../regressions/scf/green-function) |
-| Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. |
+| Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. CPU Python exposes `DirectRPA(rhf).run()`. [evidence](../../regressions/scf/green-function) |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::run` |
 | One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` |
 | Self-consistent GW / RPAX / SOSEX | ○ | ○ | |

@@ -15,6 +15,8 @@
 
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -50,15 +52,18 @@ double dfact(int m) {
     return f;
 }
 
-double binom(int n, int k) {
-    return factorial(n) / (factorial(k) * factorial(n - k));
+double shifted_coeff(double d, int l, int k) {
+    if (k == l)
+        return 1.0;
+    const double binom = factorial(l) / (factorial(k) * factorial(l - k));
+    return binom * (l - k == 1 ? d : std::pow(d, l - k));
 }
 
 /// Coefficients (ascending in t) of (t + d)^l: coeff[k] = C(l,k) d^{l-k}.
 std::vector<double> binom_pow(double d, int l) {
     std::vector<double> c(l + 1);
     for (int k = 0; k <= l; ++k)
-        c[k] = binom(l, k) * std::pow(d, l - k);
+        c[k] = shifted_coeff(d, l, k);
     return c;
 }
 
@@ -79,7 +84,8 @@ double gauss_moment(int m, double gamma) {
 }
 
 /// int_{-inf}^{inf} prod_k (x-c_k)^{l_k} exp(-a_k (x-c_k)^2) dx, exact.
-double integral_1d(const std::vector<G1>& gs) {
+template <std::size_t N>
+double integral_1d(const std::array<G1, N>& gs) {
     double gamma = 0.0, wc = 0.0;
     for (const auto& g : gs) {
         gamma += g.alpha;
@@ -93,6 +99,21 @@ double integral_1d(const std::vector<G1>& gs) {
             s += gs[j].alpha * gs[k].alpha * (gs[j].c - gs[k].c)
                  * (gs[j].c - gs[k].c);
     const double pref = std::exp(-s / gamma);
+
+    // A nonlocal projector has only two factors. Contract each even
+    // coefficient directly with its moment, in the same order as polymul.
+    if constexpr (N == 2) {
+        const auto& [a, b] = gs;
+        double sum = 0.0;
+        for (int m = 0; m <= a.l + b.l; m += 2) {
+            double coeff = 0.0;
+            for (int i = std::max(0, m - b.l); i <= std::min(a.l, m); ++i)
+                coeff += shifted_coeff(Q - a.c, a.l, i)
+                         * shifted_coeff(Q - b.c, b.l, m - i);
+            sum += coeff * gauss_moment(m, gamma);
+        }
+        return pref * sum;
+    }
 
     std::vector<double> poly{1.0};
     for (const auto& g : gs)
@@ -119,12 +140,14 @@ double moment3d(const Prim& a, const Prim* b, const double D[3], double beta,
             const int dpow[3] = {2 * p, 2 * q, 2 * r};
             double prod = 1.0;
             for (int dim = 0; dim < 3; ++dim) {
-                std::vector<G1> gs;
-                gs.push_back({a.l[dim], a.alpha, a.center[dim]});
-                if (b)
-                    gs.push_back({b->l[dim], b->alpha, b->center[dim]});
-                gs.push_back({dpow[dim] + extra_dim[dim], beta, D[dim]});
-                prod *= integral_1d(gs);
+                const G1 orbital{a.l[dim], a.alpha, a.center[dim]};
+                const G1 potential{dpow[dim] + extra_dim[dim], beta, D[dim]};
+                if (b) {
+                    const G1 ket{b->l[dim], b->alpha, b->center[dim]};
+                    prod *= integral_1d(std::array{orbital, ket, potential});
+                } else {
+                    prod *= integral_1d(std::array{orbital, potential});
+                }
             }
             total += mult * prod;
         }

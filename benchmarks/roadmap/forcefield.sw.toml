@@ -1,7 +1,7 @@
 chapter = "force-fields.md"
 label = "Stillinger–Weber silicon and GaN"
-scope = "Evaluate with full or pair-only SW in metal units, including periodic images, forces and global virial."
+scope = "C++ and CPU Python Evaluate with full or pair-only SW in metal units, including periodic images, forces and global virial."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "LAMMPS 20250722 pins in regressions/forcefield/sw. No live comparison row."
+reason = "LAMMPS 20250722 pins in regressions/forcefield/sw. Standalone comparison in benchmarks/compare/sw-lammps. No live comparison row."

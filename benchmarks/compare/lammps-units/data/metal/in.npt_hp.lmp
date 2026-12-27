@@ -9,7 +9,8 @@ neighbor 2.0 bin
 neigh_modify every 1 delay 0 check no
 timestep 0.002
 fix 1 all npt temp 1000.0 1000.0 0.2 iso 20000.0 20000.0 2.0
-thermo_style custom step temp pe ke etotal press econserve vol lx
+variable chain equal f_1[23] # kT * position of the first barostat chain link
+thermo_style custom step temp pe ke etotal press econserve vol lx v_chain
 thermo_modify norm no format float %.17g
 thermo 10
 dump d all custom 100 ref.npt_hp.dump id type xu yu zu vx vy vz fx fy fz

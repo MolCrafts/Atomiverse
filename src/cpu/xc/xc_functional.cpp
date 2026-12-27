@@ -65,7 +65,9 @@ struct DensityPowers {
 
 struct SpinPowers {
     double zeta, za, zb, a13, b13;
-    explicit SpinPowers(double z) : zeta(z), za(1 + z), zb(1 - z) {
+    explicit SpinPowers(double z) : SpinPowers(z, 1 + z, 1 - z) {}
+    SpinPowers(double z, double plus, double minus)
+        : zeta(z), za(plus), zb(minus) {
         if (z == 0) {
             // Exact equal inputs retain exactly zero interpolation weights.
             a13 = b13 = 1;
@@ -128,33 +130,34 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 // libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
 struct PW92Params {
-    double A, alpha1, beta1, beta2, beta3, beta4;
+    double A_mod, A_original, alpha1, beta1, beta2, beta3, beta4;
 };
 
 // Paramagnetic (Table I, ζ = 0)
-static constexpr PW92Params kPW92_P = {0.0310907, 0.21370, 7.5957,
-                                       3.5876,    1.6382,  0.49294};
+static constexpr PW92Params kPW92_P = {0.0310907, 0.031091, 0.21370, 7.5957,
+                                       3.5876,    1.6382,   0.49294};
 // Ferromagnetic (Table I, ζ = 1)
-static constexpr PW92Params kPW92_F = {0.01554535, 0.20548, 14.1189,
-                                       6.1977,     3.3662,  0.62517};
+static constexpr PW92Params kPW92_F = {0.01554535, 0.015545, 0.20548, 14.1189,
+                                       6.1977,     3.3662,   0.62517};
 // Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
-                                       3.6231,    0.88026, 0.49671};
+static constexpr PW92Params kPW92_A = {0.0168869, 0.016887, 0.11125, 10.357,
+                                       3.6231,    0.88026,  0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
-template <typename T>
+template <bool Original = false, typename T>
 static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
     using std::log1p;
     using std::sqrt;
+    const double A = Original ? p.A_original : p.A_mod;
     T sqrt_rs = sqrt(rs);
     T rs_3_2 = rs * sqrt_rs;
     const T rs2 = rs * rs; // Every published PW92 channel has p=1.
 
     // q1 = 2A(β1 √rs + β2 rs + β3 rs^{3/2} + β4 rs^{p+1})
     T q1 =
-        2.0 * p.A
+        2.0 * A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
-    T dq1_drs = 2.0 * p.A
+    T dq1_drs = 2.0 * A
                 * (0.5 * p.beta1 / sqrt_rs + p.beta2 + 1.5 * p.beta3 * sqrt_rs
                    + 2.0 * p.beta4 * rs);
 
@@ -165,17 +168,20 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
 
     // G = -2A(1 + α1 rs) q2
     T prefactor = 1.0 + p.alpha1 * rs;
-    G = -2.0 * p.A * prefactor * q2;
-    dG_drs = -2.0 * p.A * (p.alpha1 * q2 + prefactor * dq2_drs);
+    G = -2.0 * A * prefactor * q2;
+    dG_drs = -2.0 * A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
 
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
 // This is an internal formula, not a density-functional output convention.
+template <bool Original = false>
 static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
                          double& dec_drs, double& dec_dz) {
+    // LibXC LDA_C_PW uses the published rounding. PBE uses PW_MOD.
+    constexpr double curvature = Original ? 1.709921 : kFppZero;
     const double zeta = spin.zeta;
     double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
-    pw92_G(rs, kPW92_P, ecP, decP_drs);
+    pw92_G<Original>(rs, kPW92_P, ecP, decP_drs);
     double fz, dfz;
     spin.interpolation(fz, dfz);
     // Zero spin-interpolation weights remove both polarized channels and
@@ -186,8 +192,8 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
         dec_dz = 0;
         return;
     }
-    pw92_G(rs, kPW92_F, ecF, decF_drs);
-    pw92_G(rs, kPW92_A, ac, dac_drs);
+    pw92_G<Original>(rs, kPW92_F, ecF, decF_drs);
+    pw92_G<Original>(rs, kPW92_A, ac, dac_drs);
     // The stiffness row's G function gives -α_c; negate to get α_c.
     ac = -ac;
     dac_drs = -dac_drs;
@@ -195,19 +201,20 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
     double z4 = zeta * zeta * zeta * zeta;
 
     // ε_c
-    epsilon = ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
+    epsilon = ecP + ac * fz / curvature * (1.0 - z4) + (ecF - ecP) * fz * z4;
 
     // dε_c/drs
-    dec_drs = decP_drs + dac_drs * fz / kFppZero * (1.0 - z4)
+    dec_drs = decP_drs + dac_drs * fz / curvature * (1.0 - z4)
               + (decF_drs - decP_drs) * fz * z4;
 
     // dε_c/dζ
     double dz4 = 4.0 * zeta * zeta * zeta;
-    dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
+    dec_dz = ac / curvature * (dfz * (1.0 - z4) - fz * dz4)
              + (ecF - ecP) * (dfz * z4 + fz * dz4);
 }
 
 // Complete PW92 functional: f_c [Hartree/Bohr^3] and df_c/drho_sigma.
+template <bool Original>
 static void pw92_correlation(double rho_a, double rho_b, double& fc,
                              double& vc_a, double& vc_b) {
     const double physical_rho = rho_a + rho_b;
@@ -217,7 +224,13 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
     double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
     double zeta = (rho_a - rho_b) / rho;
     double epsilon, dec_drs, dec_dz;
-    pw92_epsilon(rs, SpinPowers(zeta), epsilon, dec_drs, dec_dz);
+    // Computing 1 - |zeta| by subtraction loses significant digits in
+    // the minority cube root. Form both fractions from the same floored
+    // densities for molecular LDA_C_PW.
+    const auto spin = Original
+                          ? SpinPowers(zeta, 2 * rho_a / rho, 2 * rho_b / rho)
+                          : SpinPowers(zeta);
+    pw92_epsilon<Original>(rs, spin, epsilon, dec_drs, dec_dz);
     double rs3_dec = (rs / 3.0) * dec_drs;
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
@@ -830,28 +843,30 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     out.vsigma_bb = kB2PLYP_cB88 * vsig_b_bb + kB2PLYP_cLYP * vsig_l_bb;
 }
 
-// optB88-vdW semi-local (libxc GGA_X_OPTB88_VDW + LDA_C_PW / CP2K PW92):
-// optimized B88 exchange + PW92 LDA correlation. Nonlocal DRSLL is added
-// post-SCF on GPW via GpwDft::vdw_df (not here).
+// Molecular optB88 uses LibXC 139 + 12. Keep the scalar GPW fit and
+// its modified PW92 constants separate from the molecular quadrature.
 // Klimeš, Bowler, Michaelides, J. Phys.: Condens. Matter 22, 022201 (2010).
-constexpr double kOptB88_beta = 0.003368671161034469;
-constexpr double kOptB88_gamma = 6.981317007977318;
-
-void optb88_vdw_semilocal(double ra, double rb, double sigma_aa,
-                          double sigma_ab, double sigma_bb, XCOutput& out) {
-    double sa = std::max(sigma_aa, 0.0);
-    double sb = std::max(sigma_bb, 0.0);
-    (void)sigma_ab; // exchange is per-spin; no cross-spin sigma term
-
+template <bool Molecular>
+static void optb88_vdw_semilocal(double ra, double rb, double sigma_aa,
+                                 double sigma_bb, XCOutput& out) {
+    constexpr double beta =
+        Molecular ? 0.00336865923905927 : 0.003368671161034469;
+    constexpr double gamma = Molecular ? 6.98131700797731 : 6.981317007977318;
     double exb_a, vrho_x_a, vsig_x_aa;
     double exb_b, vrho_x_b, vsig_x_bb;
-    b88_exchange_spin(ra, sa, exb_a, vrho_x_a, vsig_x_aa, kOptB88_beta,
-                      kOptB88_gamma);
-    b88_exchange_spin(rb, sb, exb_b, vrho_x_b, vsig_x_bb, kOptB88_beta,
-                      kOptB88_gamma);
+    b88_exchange_spin(ra, std::max(sigma_aa, 0.0), exb_a, vrho_x_a, vsig_x_aa,
+                      beta, gamma);
+    if (ra == rb && sigma_aa == sigma_bb) {
+        exb_b = exb_a;
+        vrho_x_b = vrho_x_a;
+        vsig_x_bb = vsig_x_aa;
+    } else {
+        b88_exchange_spin(rb, std::max(sigma_bb, 0.0), exb_b, vrho_x_b,
+                          vsig_x_bb, beta, gamma);
+    }
 
     double fc, vc_a, vc_b;
-    pw92_correlation(ra, rb, fc, vc_a, vc_b);
+    pw92_correlation<Molecular>(ra, rb, fc, vc_a, vc_b);
 
     out.energy_density = exb_a + exb_b + fc;
     out.vrho_alpha = vrho_x_a + vc_a;
@@ -898,7 +913,7 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-template <bool qe_mask>
+template <bool periodic>
 static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
                                double sigma_aa, double sigma_ab,
                                double sigma_bb) {
@@ -968,8 +983,8 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
         const DensityPowers density(ra_pbe, rb_pbe);
         double ex_pbe_a, vrho_x_a, vsig_x_aa;
         double ex_pbe_b, vrho_x_b, vsig_x_bb;
-        gga_exchange_spin<qe_mask>(ra_pbe, density.alpha13, sa, ex_pbe_a,
-                                   vrho_x_a, vsig_x_aa, params);
+        gga_exchange_spin<periodic>(ra_pbe, density.alpha13, sa, ex_pbe_a,
+                                    vrho_x_a, vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa) {
             // Identical point inputs have identical exchange outputs. Both
             // spin channels and the joint correlation remain represented.
@@ -977,8 +992,8 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
             vrho_x_b = vrho_x_a;
             vsig_x_bb = vsig_x_aa;
         } else {
-            gga_exchange_spin<qe_mask>(rb_pbe, density.beta13, sb, ex_pbe_b,
-                                       vrho_x_b, vsig_x_bb, params);
+            gga_exchange_spin<periodic>(rb_pbe, density.beta13, sb, ex_pbe_b,
+                                        vrho_x_b, vsig_x_bb, params);
         }
 
         double fc_pbe, vc_pbe_a, vc_pbe_b;
@@ -996,8 +1011,8 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
         // Pure BLYP GGA: full B88 exchange + full LYP correlation.
         blyp_pure(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
     } else if (type == XCType::OptB88VdW) {
-        // optB88 exchange + PW92 LDA-C (nonlocal DRSLL via GPW vdw_df).
-        optb88_vdw_semilocal(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
+        // Molecular batches use original PW92, periodic points use PW_MOD.
+        optb88_vdw_semilocal<!periodic>(ra, rb, sigma_aa, sigma_bb, out);
     } else if (type == XCType::B3LYP) {
         b3lyp_semilocal(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
     } else if (type == XCType::CAMB3LYP) {
