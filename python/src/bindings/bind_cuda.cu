@@ -62,6 +62,7 @@
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
+#include "atomiverse/cuda/dynamics/fix_spring_self.cuh"
 #include "atomiverse/cuda/dynamics/fix_wall_lj.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
@@ -74,6 +75,8 @@
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include <nanobind/stl/optional.h>
+#include <set>
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "charging_work.h"
@@ -463,6 +466,13 @@ cuda_multi_harmonic_rows(const cpu::task::DihedralMultiHarmonicParams& p) {
 #endif
 #ifdef ATV_HAS_MD
 struct CudaMdHandle {
+    using Spring = cuda::md::FixSpringSelf;
+    inline static std::set<Spring*> attached_springs;
+    std::vector<Spring*> springs;
+    ~CudaMdHandle() {
+        for (auto* spring : springs)
+            attached_springs.erase(spring);
+    }
     // Native MD retains a pointer to its host boundary across chunks. Preserve
     // that Frame address and its Python owner until after the driver dies.
     // Langevin and the MTK NPT integrator are declared before the driver so
@@ -869,6 +879,24 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_nemd(m);
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    using Spring = CudaMdHandle::Spring;
+    nb::class_<Spring>(m, "_CudaFixSpringSelf",
+                       "Harmonic restraints to initial unwrapped positions.")
+        .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("direction") = "xyz", nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const Spring&) { return "cuda"; })
+        .def_prop_ro("last_energy", &Spring::last_energy);
+    md.def(
+        "set_evaluator",
+        [](CudaMdHandle& self, Spring& spring) {
+            self.require_configurable();
+            if (self.attached_springs.contains(&spring))
+                throw nb::value_error("FixSpringSelf already attached to MD");
+            self.driver.set_evaluator_ref(spring);
+            self.springs.push_back(&spring);
+            self.attached_springs.insert(&spring);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     using Sites = cuda::md::VirtualSites;
     ATV::python::bind_virtual_sites<Sites>(m, "_CudaVirtualSites");
     md.def(

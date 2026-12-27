@@ -8,6 +8,7 @@
 ::: ATV::cuda::LowdinOutputs
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
+::: ATV::cuda::md::FixSpringSelf
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
 ::: ATV::cuda::path::Pimd
