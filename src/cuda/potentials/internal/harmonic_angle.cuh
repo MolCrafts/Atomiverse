@@ -1,6 +1,8 @@
 /// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
 /// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 /// Harmonic bend from LAMMPS src/MOLECULE/angle_harmonic.cpp (e8c4c278a8).
+/// Squared cosine derivative from LAMMPS src/MOLECULE/angle_cosine_squared.cpp
+/// (c7ae612a9497437412cb787b78769570f48653dd).
 #pragma once
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -14,7 +16,7 @@ namespace ATV::cuda::internal {
 // Spread sparse bonded work over more SMs than a full-size force block.
 inline constexpr int kAngleBlock = 64;
 
-template <bool Endpoint>
+template <bool Endpoint, bool CosineSquared = false>
 __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
@@ -50,71 +52,82 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 
         force_t rij2 = rij_x * rij_x + rij_y * rij_y + rij_z * rij_z;
         force_t rkj2 = rkj_x * rkj_x + rkj_y * rkj_y + rkj_z * rkj_z;
-        const force_t rt = sqrt(rij2) * sqrt(rkj2);
+        if (CosineSquared && (rij2 == 0 || rkj2 == 0)) {
+            // A faulted lane still participates in the block reduction.
+            raise_force_fault(fault, ForceFault::kConversion, j);
+        } else {
+            const force_t rt = sqrt(rij2) * sqrt(rkj2);
 
-        force_t cos_theta =
-            (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
-        cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
-        force_t theta = acos(cos_theta);
-        force_t dtheta = theta - theta0[type];
+            force_t cos_theta =
+                (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
+            cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
+            // The squared cosine table stores cos(theta0). Its derivative
+            // stays finite at either collinear limit.
+            force_t a;
+            if constexpr (CosineSquared) {
+                const force_t delta = cos_theta - theta0[type];
+                const force_t kd = K[type] * delta;
+                v = acc_t(kd * delta);
+                a = force_t(2) * kd;
+            } else {
+                const force_t dtheta = acos(cos_theta) - theta0[type];
+                const force_t kd = K[type] * dtheta;
+                v = acc_t(kd * dtheta);
+                // LAMMPS floors only the harmonic bend denominator.
+                const force_t sine = fmax(
+                    force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
+                a = -force_t(2) * kd / sine;
+            }
+            // Divide directly to limit cancellation on nearly parallel legs.
+            const force_t a11 = a * cos_theta / rij2;
+            const force_t a22 = a * cos_theta / rkj2;
+            const force_t a12 = -a / rt;
 
-        const force_t kd = K[type] * dtheta;
-        v = acc_t(kd * dtheta);
+            force_t fi_x = a11 * rij_x + a12 * rkj_x;
+            force_t fi_y = a11 * rij_y + a12 * rkj_y;
+            force_t fi_z = a11 * rij_z + a12 * rkj_z;
 
-        // LAMMPS angle_harmonic.cpp floors only the force denominator.
-        // Divide by the squared lengths directly to limit cancellation
-        // between the two projections on nearly parallel legs.
-        const force_t sine =
-            fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
-        const force_t a = -force_t(2) * kd / sine;
-        const force_t a11 = a * cos_theta / rij2;
-        const force_t a22 = a * cos_theta / rkj2;
-        const force_t a12 = -a / rt;
+            force_t fk_x = a22 * rkj_x + a12 * rij_x;
+            force_t fk_y = a22 * rkj_y + a12 * rij_y;
+            force_t fk_z = a22 * rkj_z + a12 * rij_z;
 
-        force_t fi_x = a11 * rij_x + a12 * rkj_x;
-        force_t fi_y = a11 * rij_y + a12 * rkj_y;
-        force_t fi_z = a11 * rij_z + a12 * rkj_z;
+            if constexpr (Endpoint) {
+                // The two wrapped legs select the molecular image. Never wrap
+                // their difference again, even beyond half the cell.
+                const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y,
+                              dz = rkj_z - rij_z;
+                const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
+                const force_t dr = r - r0[type], spring = Kub[type] * dr;
+                const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
+                v += acc_t(spring * dr);
+                fi_x -= q * dx;
+                fi_y -= q * dy;
+                fi_z -= q * dz;
+                fk_x += q * dx;
+                fk_y += q * dy;
+                fk_z += q * dz;
+            }
 
-        force_t fk_x = a22 * rkj_x + a12 * rij_x;
-        force_t fk_y = a22 * rkj_y + a12 * rij_y;
-        force_t fk_z = a22 * rkj_z + a12 * rij_z;
+            adds.add(0, fx, i, fi_x, fault);
+            adds.add(1, fy, i, fi_y, fault);
+            adds.add(2, fz, i, fi_z, fault);
+            adds.add(3, fx, k, fk_x, fault);
+            adds.add(4, fy, k, fk_y, fault);
+            adds.add(5, fz, k, fk_z, fault);
+            adds.add(6, fx, j, -(fi_x + fk_x), fault);
+            adds.add(7, fy, j, -(fi_y + fk_y), fault);
+            adds.add(8, fz, j, -(fi_z + fk_z), fault);
 
-        if constexpr (Endpoint) {
-            // The two wrapped legs select the molecular image. Never wrap
-            // their difference again, even beyond half the cell.
-            const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y,
-                          dz = rkj_z - rij_z;
-            const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-            const force_t dr = r - r0[type], spring = Kub[type] * dr;
-            const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
-            v += acc_t(spring * dr);
-            fi_x -= q * dx;
-            fi_y -= q * dy;
-            fi_z -= q * dz;
-            fk_x += q * dx;
-            fk_y += q * dy;
-            fk_z += q * dz;
+            // Angle virial (LAMMPS ev_tally convention):
+            //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
+            //   nothing extra thanks to translation invariance.)
+            my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
+            my_v[1] = acc_t(rij_y * fi_y + rkj_y * fk_y);
+            my_v[2] = acc_t(rij_z * fi_z + rkj_z * fk_z);
+            my_v[3] = acc_t(rij_x * fi_y + rkj_x * fk_y);
+            my_v[4] = acc_t(rij_x * fi_z + rkj_x * fk_z);
+            my_v[5] = acc_t(rij_y * fi_z + rkj_y * fk_z);
         }
-
-        adds.add(0, fx, i, fi_x, fault);
-        adds.add(1, fy, i, fi_y, fault);
-        adds.add(2, fz, i, fi_z, fault);
-        adds.add(3, fx, k, fk_x, fault);
-        adds.add(4, fy, k, fk_y, fault);
-        adds.add(5, fz, k, fk_z, fault);
-        adds.add(6, fx, j, -(fi_x + fk_x), fault);
-        adds.add(7, fy, j, -(fi_y + fk_y), fault);
-        adds.add(8, fz, j, -(fi_z + fk_z), fault);
-
-        // Angle virial (LAMMPS ev_tally convention):
-        //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
-        //   nothing extra thanks to translation invariance.)
-        my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
-        my_v[1] = acc_t(rij_y * fi_y + rkj_y * fk_y);
-        my_v[2] = acc_t(rij_z * fi_z + rkj_z * fk_z);
-        my_v[3] = acc_t(rij_x * fi_y + rkj_x * fk_y);
-        my_v[4] = acc_t(rij_x * fi_z + rkj_x * fk_z);
-        my_v[5] = acc_t(rij_y * fi_z + rkj_y * fk_z);
     }
 
     // Reduce energy and six virial components in one CUB collective.
@@ -142,7 +155,7 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     adds.check(fault);
 }
 
-template <bool Endpoint>
+template <bool Endpoint, bool CosineSquared = false>
 inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
                                   const force_t* theta0,
                                   const force_t* Kub = nullptr,
@@ -156,7 +169,7 @@ inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
     constexpr int block = kAngleBlock;
     int grid = grid_size(na, block);
     constexpr int shmem = 0;
-    harmonic_angle_k<Endpoint><<<grid, block, shmem, stream>>>(
+    harmonic_angle_k<Endpoint, CosineSquared><<<grid, block, shmem, stream>>>(
         f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
         f.force_fault,
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),

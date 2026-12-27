@@ -397,19 +397,31 @@ void CcsdSpatialCycle::update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv,
              exchange.data(), ov);
     }
 
-    // Wvvvv(a,b,c,d)
-    xt::xtensor<double, 4> Wvvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
-#pragma omp parallel for
-    for (int a = 0; a < nv; ++a)
-        for (int b = 0; b < nv; ++b)
-            for (int c = 0; c < nv; ++c)
-                for (int d = 0; d < nv; ++d) {
-                    double s = VVVV(a, c, b, d);
-                    for (int k = 0; k < no; ++k)
-                        s += -OVVV(k, d, a, c) * t1(k, b)
-                             - OVVV(k, c, b, d) * t1(k, a);
-                    Wvvvv(a, b, c, d) = s;
+    // Pack (kd|ac) once per (a,c) for reuse across b. Both integrals
+    // then stream along d, preserving the occupied sum order in each row.
+    auto Wvvvv = xt::empty<double>({Nv, Nv, Nv, Nv});
+#pragma omp parallel
+    {
+        auto packed = xt::empty<double>({No, Nv});
+#pragma omp for
+        for (int a = 0; a < nv; ++a)
+            for (int c = 0; c < nv; ++c) {
+                for (int k = 0; k < no; ++k)
+                    for (int d = 0; d < nv; ++d)
+                        packed(k, d) = OVVV(k, d, a, c);
+                for (int b = 0; b < nv; ++b) {
+                    double* row = &Wvvvv(a, b, c, 0);
+                    for (int d = 0; d < nv; ++d)
+                        row[d] = VVVV(a, c, b, d);
+                    for (int k = 0; k < no; ++k) {
+                        const double ta = t1(k, a), tb = t1(k, b);
+                        for (int d = 0; d < nv; ++d)
+                            row[d] +=
+                                -packed(k, d) * tb - OVVV(k, c, b, d) * ta;
+                    }
                 }
+            }
+    }
 
     // ── T2 residual (before division) ───────────────────────────────
     t2new = xt::zeros<double>({No, No, Nv, Nv});

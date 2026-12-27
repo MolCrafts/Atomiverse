@@ -234,6 +234,10 @@ exception. Host condition variables may apply backpressure for lossless
 capture and bounded submission. A full submission window waits for a
 stream callback to retire a completed chunk. The host may stop submitting
 on a published terminal flag. It never evaluates the current move.
+GPW SCF keeps at most two chunks of four iterations outstanding. Each
+callback publishes a pinned verdict copy on the same stream. The device
+freezes state at the first terminal iteration.
+
 For capture, every
 asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's

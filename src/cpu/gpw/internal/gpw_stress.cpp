@@ -1129,7 +1129,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                     method.cutoff_ry, method.eps_default, !method.nonperiodic,
                     tables, levels, geometry.product_rel_cutoff,
                     method.progression_factor, method.subgrid_cutoffs_ry,
-                    method.commensurate);
+                    method.commensurate, method.mt_wrap_products);
                 return energy_fixed_P(strained, method, P_gamma, W_gamma,
                                       P_beta_ptr, W_beta_ptr, vr_ptr);
             };
@@ -1139,6 +1139,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
         // σ_aa = −(1/Ω) ∂E/∂ε_aa  (CP2K STRESS_TENSOR convention).
         stress[static_cast<std::size_t>(a)] = -(ep - em) / (2.0 * h) / vol;
     }
+    workspace.add_d2_stress(stress, cell, axes);
     stress[3] = stress[4] = stress[5] = 0.0;
     return stress;
 }

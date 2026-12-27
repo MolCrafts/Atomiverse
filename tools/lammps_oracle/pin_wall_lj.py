@@ -9,9 +9,9 @@ from pin_steele import cases
 DECK = (Path(__file__).parent / "inputs/wall-lj/in.wall").read_text()
 
 
-def pin(style, name, faces, xyz):
+def pin(style, name, faces, xyz, coefficients="0.010338 3.6 12"):
     atoms = "\n".join(f"create_atoms 1 single {x} {y} {z} units box" for x, y, z in xyz)
-    walls = " ".join(f"{face} {plane} 0.010338 3.6 12" for face, plane in faces)
+    walls = " ".join(f"{face} {plane} {coefficients}" for face, plane in faces)
     run = "fix step all nve\ntimestep 0.001\nrun 1" if name == "md" else "run 0"
     sim = lammps(cmdargs=["-log", "none", "-screen", "none"])
     try:
@@ -25,7 +25,7 @@ def pin(style, name, faces, xyz):
             "walls": walls,
             "xyz": xyz,
         }
-        invalid = name in ("on", "behind")
+        invalid = name.split("/")[-1] in ("on", "behind")
         try:
             sim.commands_string(
                 DECK.format(run=run, atoms=atoms, style=style, walls=walls)

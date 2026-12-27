@@ -44,6 +44,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -293,7 +294,9 @@ void bind_method(nb::module_& m, const char* name) {
         return model;
     };
     constexpr const char* init_doc =
-        "Construct with one immutable NC potential per element, cutoff "
+        "Construct with ordered immutable NC potentials. Optional "
+        "atoms.pw_species (uint64) indexes potentials from zero and must match "
+        "atomic_number. Otherwise supply one per element. Pass cutoff "
         "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
         "TS() for self-consistent restricted Gamma PBE dispersion, "
         "or leave it None to omit dispersion. For Slater exchange, select "
@@ -303,18 +306,21 @@ void bind_method(nb::module_& m, const char* name) {
         method
             .def(
                 "__init__",
-                [dispersion_model](PW* self, Potentials potentials,
-                                   double ecut_ry, int k_mesh,
-                                   const std::string& xc, nb::object dispersion,
-                                   bool qe_pw92) {
-                    new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                                  xc_from_name(xc, scope),
-                                  dispersion_model(dispersion), qe_pw92);
+                [dispersion_model](
+                    PW* self, Potentials potentials, double ecut_ry, int k_mesh,
+                    const std::string& xc, nb::object dispersion, bool qe_pw92,
+                    std::optional<double> ecutrho_ry) {
+                    new (self)
+                        PW(std::move(potentials), ecut_ry, k_mesh,
+                           xc_from_name(xc, scope),
+                           dispersion_model(dispersion), qe_pw92, ecutrho_ry);
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
                 nb::arg("k_mesh"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
-                init_doc)
+                nb::arg("ecutrho_ry") = nb::none(), init_doc)
+            .def_ro("ecutrho_ry", &PW::ecutrho_ry,
+                    "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_ro(
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
@@ -608,6 +614,12 @@ void bind_pw(nb::module_& m) {
             "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
             "Electron count sum(w f) recovered from the occupations of the "
             "last iteration, including fixed occupations.")
+        .def_ro("n_dn", &PWResult::n_dn,
+                "Spin-down electrons, fixed beta count for fixed spin, half "
+                "the total if restricted.")
+        .def_ro("scf_occupations", &PWResult::scf_occupations,
+                "Unweighted last SCF occupations in spin, k, band order for "
+                "smeared collinear runs. Empty otherwise.")
         .def_prop_ro(
             "e_entropy", [](const PWResult& r) { return r.e_entropy; },
             "The -TS term [Ry] already included in `energy`. Nonzero only "
@@ -766,9 +778,9 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "True if the outer response density converged for all 3N "
-                "perturbations. Inner CG failures produce separate warnings. "
-                "Resolve them before interpreting the spectrum.")
+                "All 3N response densities converged. Gaussian and MP1 also "
+                "require converged inner CG solves. Check CG warnings for "
+                "fixed occupations.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
                 "Maximum half-difference from the transpose before "
                 "symmetrization [eV/Å²].")
@@ -800,9 +812,9 @@ void bind_pw(nb::module_& m) {
             nb::rv_policy::move,
             "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
-    nb::class_<DfptPhonon>(
-        m, "DfptPhonon",
-        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+    nb::class_<DfptPhonon>(m, "DfptPhonon",
+                           "Gamma Sternheimer response for fixed occupations "
+                           "or restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
         .def_rw("response_tol", &DfptPhonon::response_tol,
                 "Volume-weighted response density L2 tolerance.")
@@ -817,14 +829,12 @@ void bind_pw(nb::module_& m) {
             "compute",
             [](const DfptPhonon& phonon, const PW& method,
                nb::object frame_obj) {
-                if (method.smearing == Smearing::methfessel_paxton)
+                if (method.smearing == Smearing::fermi_dirac
+                    || (method.spin_polarized
+                        && method.smearing != Smearing::none))
                     throw std::invalid_argument(
-                        "Python Gamma DFPT does not support signed "
-                        "Methfessel-Paxton occupations. Use smearing='none'.");
-                if (method.smearing != Smearing::none)
-                    throw std::invalid_argument(
-                        "Python Gamma DFPT requires fixed occupations "
-                        "(smearing='none')");
+                        "Python Gamma DFPT requires fixed occupations or "
+                        "restricted Gaussian or Methfessel-Paxton order 1");
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
                 nb::gil_scoped_release release;
@@ -832,7 +842,8 @@ void bind_pw(nb::module_& m) {
             },
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
-            "the periodic Frame. "
+            "the periodic Frame. For restricted Gaussian or MP1 set "
+            "method.degauss in Ry and converge method.extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "and the log for inner CG warnings.");
 #else

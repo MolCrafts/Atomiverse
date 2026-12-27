@@ -23,8 +23,8 @@ Response and many-body methods on HF/KS references. Legend:
 | TDA NAC vectors | ✓ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. RHF singlet vectors and norms through TDA.nac_vectors and TDA.nac_strength. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [evidence](../../regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in `regressions/scf/rt-td`. |
 | Real-time TDDFT | ○ | ○ | |
-| CVS TDDFT | ○ | ○ | |
-| REW TDDFT | ○ | ○ | |
+| CVS TDDFT | ✓ | ○ | [evidence](../../regressions/scf/tddft/cvs-rew) |
+| REW TDDFT | ✓ | ○ | [evidence](../../regressions/scf/tddft/cvs-rew) |
 
 ## 2. ADC
 
@@ -43,9 +43,10 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
 | EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd` |
+| CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [evidence](../../regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
-| EOM-DIP / DEA / CVS / STEOM / gradients | ○ | ○ | |
+| EOM-DIP / DEA / other CVS channels / STEOM / gradients | ○ | ○ |  |
 
 ## 4. Simplified / tight-binding response
 

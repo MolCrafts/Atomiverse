@@ -62,8 +62,9 @@ struct BandsResult {
 /// - metallic FD/MP smear, frozen \(V_{\mathrm{eff}}\) + report \(E_F\)
 ///   (`reg_gpw-bands-metallic`)
 ///
-/// Multigrid, nonperiodic, DFT+U, and dispersion flags throw with a how-to
-/// (no silent degradation).
+/// D2 depends only on geometry. Its correction contributes to the SCF total
+/// in `BandsResult::energy_ha` without changing the frozen band Hamiltonian.
+/// Bands rejects other dispersion models, multigrid, nonperiodic cells and DFT+U.
 class Bands {
   public:
     /// @brief Number of bands to report per path k (lowest eigenvalues).
@@ -87,8 +88,8 @@ class Bands {
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `BandsResult` with eigenvalues [Hartree] and gap / \(E_F\).
     /// @throws std::logic_error when `method` was not `build()`'d.
-    /// @throws std::invalid_argument on multigrid / nonperiodic / DFT+U /
-    ///         dispersion / insufficient n_bands.
+    /// @throws std::invalid_argument for multigrid, nonperiodic cells, DFT+U,
+    ///         dispersion models other than D2 or insufficient `n_bands`.
     BandsResult compute(GpwDft& method, Frame& frame) const;
 };
 

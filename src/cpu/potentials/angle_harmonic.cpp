@@ -3,7 +3,7 @@
 
 #include "atomiverse/core/internal/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/resolve_view.h"
+#include "internal/local_partner.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +47,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
     // step. Layout: {i, j, k, type} per angle (j = centre/owner).
     std::string invalid;
     if (cache_.stale(ctx)) {
+        const auto resolve = internal::local_partner(ctx, rv);
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         const auto slots = f.meta.get(kAnglePerAtom);
@@ -63,8 +64,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                               + " outside coefficient tables";
                     break;
                 }
-                const int i = rv.resolve(angle_atom(j, 2 * m + 0));
-                const int k = rv.resolve(angle_atom(j, 2 * m + 1));
+                const int i = resolve(angle_atom(j, 2 * m + 0));
+                const int k = resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0) {
                     ++cache_.dropped_at_build;
                     continue;

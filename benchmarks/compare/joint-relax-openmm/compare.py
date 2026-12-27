@@ -1,5 +1,6 @@
-"""Time public CPU Minimize and a periodic OpenMM Reference joint relaxation."""
+"""Time public CPU Minimize against CUDA or OpenMM Reference for periodic joint relaxation."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -7,7 +8,6 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-import openmm as mm
 from atomiverse.minimizer import (
     ForceConverged,
     JointIsotropicRelax,
@@ -15,7 +15,15 @@ from atomiverse.minimizer import (
     PressureConverged,
 )
 from atomiverse.potentials.bond import Harmonic
-from openmm import unit
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--device",
+    choices=("both", "cuda"),
+    help="compare CPU and CUDA or profile CUDA alone",
+)
+args = parser.parse_args()
 
 assert os.environ["OMP_NUM_THREADS"] == os.environ["OPENBLAS_NUM_THREADS"] == "1"
 conversion = 96.48533212331002
@@ -36,12 +44,16 @@ xyz = np.vstack((centers - offset, centers + offset)) % edge
 crossing = np.any(abs(xyz[:count] - xyz[count:]) > edge / 2, axis=1).sum()
 assert crossing > 0
 
-opt = Minimize(device="cpu", units="metal")
-opt.set_optimizer(JointIsotropicRelax(atom_step=step, alpha0=gain, max_scale=cap))
-opt.add_criterion(PressureConverged(P_target=0, ptol=ptol))
-opt.add_criterion(ForceConverged(*tolerances))
-opt.set_evaluator(Harmonic([2], [4]))
-opt.build()
+devices = ("cpu", "cuda") if args.device == "both" else (args.device or "cpu",)
+optimizers = {}
+for device in devices:
+    opt = Minimize(device=device, units="metal")
+    opt.set_optimizer(JointIsotropicRelax(atom_step=step, alpha0=gain, max_scale=cap))
+    opt.add_criterion(PressureConverged(P_target=0, ptol=ptol))
+    opt.add_criterion(ForceConverged(*tolerances))
+    opt.set_evaluator(Harmonic([2], [4]))
+    opt.build()
+    optimizers[device] = opt
 initial = molpy.Frame()
 initial.meta["units_style"] = "metal"
 initial.box = molpy.Box.cube(edge)
@@ -57,17 +69,21 @@ bonds.insert("atomj", np.arange(count, 2 * count, dtype=np.uint32))
 bonds.insert("type_id", np.zeros(count, dtype=np.uint32))
 initial["bonds"] = bonds
 
-system = mm.System()
-for _ in xyz:
-    system.addParticle(12)
-spring = mm.HarmonicBondForce()
-spring.setUsesPeriodicBoundaryConditions(True)
-for i in range(count):
-    spring.addBond(i, i + count, 0.4, 400 * conversion)
-system.addForce(spring)
-context = mm.Context(
-    system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName("Reference")
-)
+if not args.device:
+    import openmm as mm
+    from openmm import unit
+
+    system = mm.System()
+    for _ in xyz:
+        system.addParticle(12)
+    spring = mm.HarmonicBondForce()
+    spring.setUsesPeriodicBoundaryConditions(True)
+    for i in range(count):
+        spring.addBond(i, i + count, 0.4, 400 * conversion)
+    system.addForce(spring)
+    context = mm.Context(
+        system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName("Reference")
+    )
 
 
 def reference():
@@ -126,8 +142,7 @@ def reference():
 
 settings = dict(
     atomiverse=av.__version__,
-    openmm=mm.version.full_version,
-    platform="Reference",
+    devices=devices,
     atoms=len(xyz),
     bonds=count,
     boundary_bonds=int(crossing),
@@ -139,55 +154,57 @@ settings = dict(
     target_bar=0,
     ptol_bar=ptol,
     force_displacement_energy_tolerances=tolerances,
-    cpu_iterations=steps,
-    oracle_iterations=steps,
+    steps=steps,
     evaluations_each=steps + 1,
 )
+if not args.device:
+    settings.update(openmm=mm.version.full_version, platform="Reference")
 print(json.dumps(dict(settings, load_before=os.getloadavg())), flush=True)
 times = []
 for run in range(6):
-    frame = initial.copy()
-    start = perf_counter()
-    result = opt.run(frame, steps)
-    atoms = frame["atoms"]
-    coords = np.column_stack([atoms[key] for key in "xyz"])
-    forces = np.column_stack([atoms["f" + key] for key in "xyz"])
-    energy = frame.meta["energy"]
-    box = np.asarray(frame.box.matrix)
-    stress = np.asarray(frame.meta["stress"])
-    pressure = bulk * stress[:3].mean() / frame.box.volume()
-    cpu = perf_counter() - start
-    assert result.iterations == steps and not result.converged
-    start = perf_counter()
-    target, force, potential, length, virial, mean = reference()
-    oracle = perf_counter() - start
-    np.testing.assert_array_equal(atoms["tag"], np.arange(1, len(xyz) + 1))
-    for actual, expected in (
-        (coords, target),
-        (forces, force),
-        (energy, potential),
-        (box, np.eye(3) * length),
-        (stress, virial),
-        (pressure, mean),
-    ):
-        assert np.isfinite(actual).all() and np.isfinite(expected).all()
-        np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=0)
+    elapsed = {}
+    endpoints = []
+    for device, opt in optimizers.items():
+        frame = initial.copy()
+        start = perf_counter()
+        result = opt.run(frame, steps)
+        atoms = frame["atoms"]
+        coords = np.column_stack([atoms[key] for key in "xyz"])
+        forces = np.column_stack([atoms["f" + key] for key in "xyz"])
+        energy = frame.meta["energy"]
+        box = np.asarray(frame.box.matrix)
+        stress = np.asarray(frame.meta["stress"])
+        pressure = bulk * stress[:3].mean() / frame.box.volume()
+        elapsed[f"t_{device}_s"] = perf_counter() - start
+        assert result.iterations == steps and not result.converged
+        settings[f"{device}_iterations"] = result.iterations
+        np.testing.assert_array_equal(atoms["tag"], np.arange(1, len(xyz) + 1))
+        endpoints.append((coords, forces, energy, box, stress, pressure))
+    if not args.device:
+        start = perf_counter()
+        target, force, potential, length, virial, mean = reference()
+        elapsed["t_oracle_s"] = perf_counter() - start
+        settings["oracle_iterations"] = steps
+        endpoints.append((target, force, potential, np.eye(3) * length, virial, mean))
+    for endpoint in endpoints:
+        assert all(np.isfinite(value).all() for value in endpoint)
+    if args.device != "cuda":
+        expected, actual = endpoints
+        for value, target in zip(actual, expected, strict=True):
+            np.testing.assert_allclose(value, target, rtol=1e-9, atol=0)
     if run:
-        times.append((cpu, oracle))
+        times.append(elapsed)
         print(
             json.dumps(
                 dict(
                     settings,
+                    **elapsed,
                     run=run,
-                    t_s=cpu,
-                    t_oracle_s=oracle,
-                    energy_eV=energy,
-                    oracle_eV=potential,
+                    energy_eV=endpoints[0][2],
+                    comparison_eV=endpoints[-1][2],
                 )
             ),
             flush=True,
         )
-best, other = np.min(times, axis=0)
-print(
-    json.dumps(dict(settings, t_s=best, t_oracle_s=other, load_after=os.getloadavg()))
-)
+best = {key: min(row[key] for row in times) for key in times[0]}
+print(json.dumps(dict(settings, **best, load_after=os.getloadavg())))

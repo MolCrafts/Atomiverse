@@ -90,7 +90,7 @@ struct ForceFault {
     static constexpr unsigned kBond = 4u;         ///< FENE bond reached R0.
     static constexpr unsigned kCapacity = 8u; ///< Neighbor reserve overflowed.
     /// The list overflowed before the initial half kick. No step to resume.
-    static constexpr unsigned kSetupCapacity = 8192u;
+    static constexpr unsigned kSetupCapacity = 1u << 31;
     /// A holonomic constraint (SETTLE / RATTLE) could not be satisfied.
     static constexpr unsigned kConstraint = 16u;
     /// A multi-GPU halo or migration reserve overflowed (`required` rows).
@@ -106,6 +106,12 @@ struct ForceFault {
     static constexpr unsigned kScc = 512u;
     /// NDDO pair derivatives or orbital response failed.
     static constexpr unsigned kNddoForce = 1024u;
+    static constexpr unsigned kFeneExpandInvalid =
+        2048u; ///< Invalid type or geometry.
+    static constexpr unsigned kFeneExpandStretch =
+        4096u; ///< |r - delta| >= 2 R0.
+    /// Fourier bending requires two nonzero minimum-image legs.
+    static constexpr unsigned kFourierAngle = 8192u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

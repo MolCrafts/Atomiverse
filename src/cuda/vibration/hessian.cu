@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/internal/rrho.h"
+#include "atomiverse/cpu/vibration/internal/soft_modes.h"
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -72,18 +73,8 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
         * inv[j / 3];
 }
 
-// TwoSum retains cancellation between the stiff Cartesian contributions
-// in either operand order of the CUB reduction tree.
-struct Curvature {
-    double hi, lo, norm;
-    __device__ Curvature operator+(Curvature b) const {
-        double sum = hi + b.hi;
-        double z = sum - hi;
-        double error = (hi - (sum - z)) + (b.hi - z);
-        return {sum, (lo + b.lo) + error, norm + b.norm};
-    }
-};
-
+using cpu::vib::internal::Curvature;
+using cpu::vib::internal::SoftRotation;
 using Reduction = cub::BlockReduce<Curvature, kDefaultBlock>;
 
 // Evaluate x^T H x, x = M^(-1/2) q, before conversion to atomic units.
@@ -95,8 +86,10 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
     int mode = blockIdx.y;
     double scale = fmax(fabs(values[0]), fabs(values[m - 1]));
     double soft = n * sqrt(DBL_EPSILON) * scale;
-    auto& out = parts[mode * gridDim.x + blockIdx.x];
-    if (fabs(values[mode]) >= soft) {
+    const int cross = blockIdx.z;
+    auto& out = parts[(mode + cross * m) * gridDim.x + blockIdx.x];
+    if (fabs(values[mode]) >= soft
+        || (cross && !cpu::vib::internal::soft_pair(values, m, mode, soft))) {
         if (!threadIdx.x)
             out = {};
         return;
@@ -106,14 +99,11 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
     if (i < n) {
         const double* q = modes + mode * n;
         for (int j = threadIdx.x / rows; j < n; j += kDefaultBlock / rows) {
-            double a = matrix[i + j * n], b = q[j] * inv[j / 3];
-            double product = a * b;
-            term = term + Curvature{product, fma(a, b, -product), 0};
+            double a = matrix[i + j * n], b = q[j + cross * n] * inv[j / 3];
+            term = term + Curvature{a, 0, 0}.scaled(b);
         }
-        double x = q[i] * inv[i / 3];
-        double product = term.hi * x;
-        term = {product, fma(term.hi, x, -product) + term.lo * x,
-                threadIdx.x < rows ? q[i] * q[i] : 0};
+        term = term.scaled(q[i] * inv[i / 3]);
+        term.norm = threadIdx.x < rows ? q[i] * q[i] : 0;
     }
     __shared__ Reduction::TempStorage storage;
     auto sum = Reduction(storage).Sum(term);
@@ -121,16 +111,41 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
         out = sum;
 }
 
-__global__ void refine(const Curvature* parts, int count, double* values) {
+__global__ void reduce_parts(Curvature* parts, int count) {
     int mode = blockIdx.x;
     Curvature term{};
     for (int i = threadIdx.x; i < count; i += blockDim.x)
         term = term + parts[mode * count + i];
     __shared__ Reduction::TempStorage storage;
     auto sum = Reduction(storage).Sum(term);
-    if (!threadIdx.x && sum.norm > 0)
-        values[mode] = (sum.hi + sum.lo) / sum.norm
-                       * cpu::vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
+    if (!threadIdx.x)
+        parts[mode * count] = sum;
+}
+
+__global__ void refine(const Curvature* parts, int count, double* values,
+                       double* modes, int n, int m) {
+    int mode = blockIdx.y;
+    auto a = parts[mode * count];
+    if (!a.norm || (mode && parts[(mode - 1 + m) * count].norm))
+        return;
+    auto b = parts[(mode + m) * count];
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (!b.norm) {
+        if (!i)
+            values[mode] = a.value();
+        return;
+    }
+    if (i >= n)
+        return;
+    SoftRotation rot(a, b, parts[(mode + 1) * count]);
+    double* q = modes + mode * n + i;
+    double x = q[0], y = q[n];
+    q[0] = rot.c * x - rot.s * y;
+    q[n] = rot.s * x + rot.c * y;
+    if (!i) {
+        values[mode] = rot.first;
+        values[mode + 1] = rot.second;
+    }
 }
 
 using cpu::vib::internal::Rrho;
@@ -150,11 +165,13 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count,
             atomicAdd(count, 1);
         double freq = copysign(sqrt(fabs(lambda)) * scale, lambda);
         values[i] = freq;
-        if (freq > 0) {
+        if (sums && freq > 0) {
             auto [theta, energy, entropy] = Rrho::mode(freq, temperature);
             terms = {theta, energy, entropy};
         }
     }
+    if (!sums)
+        return;
     auto partial = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
     if (threadIdx.x == 0)
         for (int j = 0; j < 3; ++j)
@@ -171,13 +188,21 @@ void solver_check(cusolverStatus_t code) {
                                  + std::to_string(code));
 }
 
+void check_size(size_t atoms) {
+    if (atoms < 1 || atoms > 15446)
+        throw std::invalid_argument(
+            "Hessian requires 1..15446 atoms for 32-bit dense indexing");
+}
+
 // One contiguous result prefix (H, modes, frequencies, RRHO) and trailing
 // device scratch. Each solver invocation owns a distinct info word.
 struct Workspace {
     cpu::vib::HessianResult output;
     int n = 0, r = 0, m = 0, lwork = 0;
     size_t freq_offset = 0, thermal_offset = 0, outputs = 0;
-    Rrho model;
+    Rrho model{};
+    bool thermal = false;
+    size_t supplied_elements = 0;
     double *matrix = nullptr, *modes = nullptr, *freq = nullptr,
            *weighted = nullptr, *small = nullptr, *qr = nullptr, *tau = nullptr,
            *ref = nullptr, *inv = nullptr, *scratch = nullptr, *host = nullptr;
@@ -197,7 +222,7 @@ struct Workspace {
     }
 
     void prepare(cpu::Frame& frame, cudaStream_t s,
-                 const units::PhysicalUnits& profile, double t, double p,
+                 const units::PhysicalUnits* profile, double t, double p,
                  int spin, int symmetry) {
         stream = s;
         int atoms = frame.nlocal();
@@ -210,19 +235,25 @@ struct Workspace {
             xyz[3 * i + 2] = frame.span(kAtom_z)[i];
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
-        model.prepare(rigid, profile, t, p, spin, symmetry);
+        thermal = profile != nullptr;
+        if (thermal)
+            model.prepare(rigid, *profile, t, p, spin, symmetry);
         r = rigid.rank;
         m = n - r;
         for (auto& x : mass)
             x = 1 / std::sqrt(x);
         freq_offset = size_t(n) * n + n * m;
         thermal_offset = freq_offset + m;
-        outputs = thermal_offset + Rrho::FieldCount;
+        outputs = thermal_offset + (thermal ? Rrho::FieldCount : 0);
+        // Supplied curvature already belongs to the result. Stage only the
+        // modes and frequencies in pinned host memory in that case.
+        supplied_elements = output.hessian.size();
         size_t total = outputs + n * n + m * m + n * r + r + n + atoms;
         ATV_CUDA_CHECK(
             device_malloc(&matrix, total * sizeof(double) + 6 * sizeof(int)));
         ATV_CUDA_CHECK(
-            cudaMallocHost(&host, outputs * sizeof(double) + 6 * sizeof(int)));
+            cudaMallocHost(&host, (outputs - supplied_elements) * sizeof(double)
+                                      + 6 * sizeof(int)));
         modes = matrix + n * n;
         freq = matrix + freq_offset;
         weighted = matrix + outputs;
@@ -232,10 +263,11 @@ struct Workspace {
         ref = tau + r;
         inv = ref + n;
         info = reinterpret_cast<int*>(inv + atoms);
-        status = reinterpret_cast<int*>(host + outputs);
+        status = reinterpret_cast<int*>(host + (outputs - supplied_elements));
         ATV_CUDA_CHECK(cudaMemsetAsync(info, 0, 6 * sizeof(int), s));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(ref, xyz.data(), n * sizeof(double),
-                                       cudaMemcpyHostToDevice, s));
+        if (!supplied_elements)
+            ATV_CUDA_CHECK(cudaMemcpyAsync(ref, xyz.data(), n * sizeof(double),
+                                           cudaMemcpyHostToDevice, s));
         ATV_CUDA_CHECK(cudaMemcpyAsync(inv, mass.data(), atoms * sizeof(double),
                                        cudaMemcpyHostToDevice, s));
         if (!m)
@@ -297,34 +329,73 @@ struct Workspace {
         }
         // The mass-weighted matrix is dead after projection. Reuse its
         // first three entries even for an atom with no internal modes.
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(weighted, 0, 3 * sizeof(double), stream));
+        if (thermal)
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(weighted, 0, 3 * sizeof(double), stream));
         if (m) {
             wavenumbers<<<grid_size(m), kDefaultBlock, 0, stream>>>(
                 freq, m, cpu::vib::nist::au2wavenumber(), info + 5,
-                model.temperature, weighted);
+                model.temperature, thermal ? weighted : nullptr);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
-        rrho<<<1, 1, 0, stream>>>(model, weighted, matrix + thermal_offset);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host, matrix, outputs * sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream));
+        if (thermal) {
+            rrho<<<1, 1, 0, stream>>>(model, weighted, matrix + thermal_offset);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(host, matrix + supplied_elements,
+                            (outputs - supplied_elements) * sizeof(double),
+                            cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(status, info, 6 * sizeof(int),
                                        cudaMemcpyDeviceToHost, stream));
+    }
+
+    void unpack() {
+        for (int i = 0; i < 5; ++i)
+            if (status[i])
+                throw std::runtime_error("Hessian solver stage "
+                                         + std::to_string(i) + " info "
+                                         + std::to_string(status[i]));
+        if (thermal)
+            Rrho::publish(host + (thermal_offset - supplied_elements), output);
+        if (!supplied_elements) {
+            output.hessian.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
+            std::copy_n(host, n * n, output.hessian.begin());
+        }
+        output.n_atoms = n / 3;
+        output.is_linear = r == 5;
+        output.n_imaginary = status[5];
+        output.normal_modes.resize(std::array<size_t, 2>{size_t(n), size_t(m)});
+        output.frequencies.resize(std::array<size_t, 1>{size_t(m)});
+        // Refinement can exchange nearly degenerate modes.
+        std::vector<int> order(m);
+        std::iota(order.begin(), order.end(), 0);
+        const double* values = host + (freq_offset - supplied_elements);
+        std::stable_sort(order.begin(), order.end(),
+                         [&](int a, int b) { return values[a] < values[b]; });
+        for (int j = 0; j < m; ++j) {
+            output.frequencies(j) = values[order[j]];
+            for (int i = 0; i < n; ++i)
+                output.normal_modes(i, j) =
+                    host[size_t(n) * n - supplied_elements + order[j] * n + i];
+        }
     }
 };
 } // namespace
 
-void internal::refine_soft_modes(const double* matrix, const double* modes,
+void internal::refine_soft_modes(const double* matrix, double* modes,
                                  const double* inv, double* values, int n,
                                  int m, double* scratch, cudaStream_t stream) {
-    // The n² projection buffer holds m ceil(n / rows) triples.
+    // The n² projection buffer holds 2m ceil(n / rows) triples (n ≥ 6).
     auto* parts = reinterpret_cast<Curvature*>(scratch);
     int blocks = grid_size(n, rows);
-    rayleigh_parts<<<dim3(blocks, m), kDefaultBlock, 0, stream>>>(
+    rayleigh_parts<<<dim3(blocks, m, 2), kDefaultBlock, 0, stream>>>(
         matrix, modes, inv, values, n, m, parts);
     ATV_CUDA_CHECK(cudaGetLastError());
-    refine<<<m, kDefaultBlock, 0, stream>>>(parts, blocks, values);
+    reduce_parts<<<2 * m, kDefaultBlock, 0, stream>>>(parts, blocks);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    refine<<<dim3(grid_size(n), m), kDefaultBlock, 0, stream>>>(
+        parts, blocks, values, modes, n, m);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -349,35 +420,7 @@ struct Hessian::Pass final : Component {
         }
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    void on_retrieve(const BuildContext&) override {
-        for (int i = 0; i < 5; ++i)
-            if (ws->status[i])
-                throw std::runtime_error("Hessian solver stage "
-                                         + std::to_string(i) + " info "
-                                         + std::to_string(ws->status[i]));
-        int n = ws->n, m = ws->m;
-        auto& output = ws->output;
-        Rrho::publish(ws->host + ws->thermal_offset, output);
-        output.n_atoms = n / 3;
-        output.is_linear = ws->r == 5;
-        output.n_imaginary = ws->status[5];
-        output.hessian.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
-        output.normal_modes.resize(std::array<size_t, 2>{size_t(n), size_t(m)});
-        output.frequencies.resize(std::array<size_t, 1>{size_t(m)});
-        std::copy_n(ws->host, n * n, output.hessian.begin());
-        // Refinement can exchange nearly degenerate modes.
-        std::vector<int> order(m);
-        std::iota(order.begin(), order.end(), 0);
-        const double* freq = ws->host + ws->freq_offset;
-        std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return freq[a] < freq[b]; });
-        for (int j = 0; j < m; ++j) {
-            output.frequencies(j) = freq[order[j]];
-            for (int i = 0; i < n; ++i)
-                output.normal_modes(i, j) =
-                    ws->host[size_t(n) * n + order[j] * n + i];
-        }
-    }
+    void on_retrieve(const BuildContext&) override { ws->unpack(); }
 };
 
 Hessian::Hessian(double temperature, double pressure, int multiplicity,
@@ -461,10 +504,34 @@ void Hessian::validate_components() const {
             "Hessian requires its displacement and clearing components");
 }
 
+cpu::vib::HessianResult
+Hessian::run_from_cartesian(cpu::Frame& frame,
+                            xt::xtensor<double, 2> hessian_ev_ang2) {
+    check_size(frame.nlocal());
+    const size_t n = 3 * frame.nlocal();
+    if (hessian_ev_ang2.shape(0) != n || hessian_ev_ang2.shape(1) != n)
+        throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
+    if (units::needs_conversion(frame, "metal")) {
+        auto work = units::convert(frame, "metal");
+        return run_from_cartesian(work, std::move(hessian_ev_ang2));
+    }
+
+    Workspace ws;
+    ws.output.hessian = std::move(hessian_ev_ang2);
+    ws.prepare(frame, cudaStreamPerThread, nullptr, temperature_, pressure_,
+               multiplicity_, symmetry_number_);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.matrix, ws.output.hessian.data(),
+                                   n * n * sizeof(double),
+                                   cudaMemcpyHostToDevice, ws.stream));
+    ws.finish();
+    ATV_CUDA_CHECK(cudaStreamSynchronize(ws.stream));
+    ws.unpack();
+    result_ = std::move(ws.output);
+    return result_;
+}
+
 cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
-    if (frame.nlocal() < 1 || frame.nlocal() > 15446)
-        throw std::invalid_argument(
-            "Hessian requires 1..15446 atoms for 32-bit dense indexing");
+    check_size(frame.nlocal());
     if (std::string_view(units().name()) != "metal")
         throw std::invalid_argument("Hessian requires metal units");
     auto work = units::needs_conversion(frame, "metal")
@@ -476,7 +543,7 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
     try {
         setup_pass(work);
         ws.prepare(work, static_cast<cudaStream_t>(backend_->context().stream),
-                   units().physical(), temperature_, pressure_, multiplicity_,
+                   &units().physical(), temperature_, pressure_, multiplicity_,
                    symmetry_number_);
         // Instantiate the conditional rebuild graph once on the reference
         // geometry, after all tile consumers have installed their hooks.

@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -50,6 +51,10 @@ cpu::Frame make_frame(int n, double L) {
 } // namespace
 
 TEST(Transfer, ThrowIfForceFaultReportsRequiredReserveOnSetupOverflow) {
+    // The reserve diagnostic takes precedence over a bending fault, so the
+    // message alone cannot detect a shared bit.
+    EXPECT_EQ(
+        cuda::ForceFault::kSetupCapacity & cuda::ForceFault::kFourierAngle, 0u);
     auto frame = cpu::to_cuda(make_frame(1, 10.0));
     cuda::ForceFault fault{};
     fault.kinds =
@@ -174,6 +179,16 @@ TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables) {
     cuda::destroy(d_frame);
 }
 
+TEST(Transfer, ToCudaRejectsDuplicateTagsDespiteCompleteIndex) {
+    cpu::Frame host(2);
+    host.span(kAtom_tag)[0] = 10;
+    host.span(kAtom_tag)[1] = 20;
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, 2);
+    host.span(kAtom_tag)[1] = host.span(kAtom_tag)[0];
+    EXPECT_THROW(cpu::to_cuda(host), std::runtime_error);
+}
+
 TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
     cpu::Frame host(4);
     const std::array<TagInt, 4> tags{80, 4, 91, 17};
@@ -181,6 +196,8 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
     host.clear_tag_index();
     host.rebuild_tag_index(0, 4);
     host.add_improper(17, 4, 80, 91, 63);
+    // The partner rows moved without rebuilding the host index.
+    std::swap(host.span(kAtom_tag)[0], host.span(kAtom_tag)[3]);
     auto device = cpu::to_cuda(host);
     EXPECT_EQ(device.n_impropers(), 1);
     auto read = [](const int* column) {
@@ -190,10 +207,28 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
             cudaSuccess);
         return value;
     };
-    EXPECT_EQ(read(device.impropers.atomi), 3);
+    EXPECT_EQ(read(device.impropers.atomi), 0);
     EXPECT_EQ(read(device.impropers.atomj), 1);
-    EXPECT_EQ(read(device.impropers.atomk), 0);
+    EXPECT_EQ(read(device.impropers.atomk), 3);
     EXPECT_EQ(read(device.impropers.atoml), 2);
     EXPECT_EQ(read(device.impropers.type), 63);
+    cuda::destroy(device);
+}
+
+TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone) {
+    auto host = make_frame(1, 10);
+    auto device = cpu::to_cuda(host);
+    cuda::ForceFault fault{};
+    fault.kinds = cuda::ForceFault::kScc;
+    fault.scc_status = -5;
+    ASSERT_EQ(cudaMemcpy(device.force_fault, &fault, sizeof(fault),
+                         cudaMemcpyHostToDevice),
+              cudaSuccess);
+    try {
+        cuda::throw_if_force_fault(device);
+        ADD_FAILURE() << "Expected an SCC fault";
+    } catch (const std::runtime_error& error) {
+        EXPECT_STREQ(error.what(), "GFN1: invalid SCC residual");
+    }
     cuda::destroy(device);
 }

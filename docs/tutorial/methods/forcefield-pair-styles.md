@@ -404,6 +404,45 @@ on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
 
+## Fixed Morse wall
+
+Use one `FixWallMorse` per plane with `Evaluate.set_evaluator` or
+`MD.set_evaluator` on a single rank. This lower z face repels an atom
+3 Å from the plane. Beyond the equilibrium distance it attracts the atom
+until the cutoff. The energy is shifted to zero there. The axial force
+is unshifted inside the cutoff and zero at and beyond it.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.md import FixWallMorse
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0], dtype=np.uint64))
+for key, value in zip(("x", "y", "z", "mass"), (10.0, 10.0, 7.0, 39.948)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+face = FixWallMorse(axis=2, side=-1, wall_pos=4, epsilon=0.010338,
+                    alpha=1.25, r0=3.6, cutoff=12)
+point = av.Evaluate(units="metal")
+point.set_evaluator(face)
+point.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fz"], face.last_reaction)
+```
+
+In metal units, use Å for the plane coordinate, nonnegative equilibrium
+distance `r0` and positive cutoff. Supply positive well depth `epsilon`
+in eV and positive inverse range `alpha` in Å⁻¹. Axes 0, 1 and 2 select
+x, y and z. All atoms must stay strictly above a low plane (−1) or below
+a high plane (+1). Contact raises an error before that face adds any force.
+The signed `last_reaction` in eV/Å is the opposite of the total axial
+force this face applied to the atoms.
+
 ## steele-wall-argon — Steele 10-4-3 continuum wall, single Ar (LAMMPS `fix wall/lj1043`) {#steele-wall-argon}
 
 ### Summary

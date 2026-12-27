@@ -43,6 +43,7 @@
 namespace ATV {
 namespace cpu {
 namespace scf {
+class RHF;
 class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
@@ -434,6 +435,14 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @throws std::invalid_argument on a non-restricted reference, a
     ///         non-converged SCF or CCSD, or n_states out of range.
     EOMIPCCSDResult eom_ip_ccsd(Frame& frame, int n_states = 1);
+
+    /// @brief All-electron restricted CVS-IP with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the CCSD total.
+    /// @param n_core Number of lowest occupied MOs defining core holes.
+    /// @param n_states Number of lowest real roots.
+    /// @return Ionization energies [eV] and right residuals [Ha].
+    EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
+        requires std::is_same_v<Method, RHF>;
 
     /// @brief EOM-EA-CCSD electron-attachment energies. Mirrors
     ///        `pyscf.cc.ccsd.CCSD.eaccsd` (`eom_gccsd.EOMEA`). Not a member

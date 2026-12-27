@@ -1,17 +1,25 @@
+::: ATV::cuda::AngleFourier
 ::: ATV::cuda::AngleCharmm
+::: ATV::cuda::AngleCosineSquared
 ::: ATV::cuda::BandOperation
+::: ATV::cuda::BondFeneExpand
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit
 ::: ATV::cuda::ElectrodeChargeObserver
 ::: ATV::cuda::Evaluate
+::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
 ::: ATV::cuda::LowdinOutputs
+::: ATV::cuda::mc::KMC
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
+::: ATV::cuda::path::StringMethod
+::: ATV::cuda::md::FixSpringSelf
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
 ::: ATV::cuda::path::Pimd
+::: ATV::cuda::PairMieCut
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ
@@ -38,6 +46,7 @@
 ::: ATV::cuda::scf::UHF::determinant
 ::: ATV::cuda::semiempirical::GasteigerCharges
 ::: ATV::cuda::single_point
+::: ATV::cuda::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Widom
 ::: ATV::cuda::xc::xc_cam_grid
 ::: ATV::cuda::xc::xc_pbe_spin_grid

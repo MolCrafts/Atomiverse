@@ -493,14 +493,23 @@ Complete-method solves stay outside unit tests: archived cases go to
   the densities before evaluation. With screening at 1e-14, the recovered
   case passes the CP2K energy and CPU/CUDA level checks.
   [Contract and compatibility study](../developer/xc-spin-domain.md).
-- [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
-  assembly without re-upload, implement device AO Pulay and cold start, then
-  close multi-k setup/payload and stress transfers. Native consistency and
-  Driver conformance do not close these device-residency defects.
-- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid force assembly
-  consumes accepted device P, physical raw-H W and resident potentials, with
-  cold immutable derivative tables and no host AO contraction or field
-  re-upload. Native acceptance passes 45 units, four Driver cases, four
+- [x] `gpw-cuda-scf-control`: [periodic GPW](../tutorial/ch09-gpw.md#periodic-gpw-on-cuda)
+  evaluates energy, residuals, DIIS and stopping criteria on the GPU for
+  Γ RKS, coupled Γ UKS and multi-k calculations. The driver keeps at most
+  two chunks of four iterations in flight and reports the first terminal
+  iteration. SCF setup rejects host-only criteria and extra phase
+  components. All 27 CPU/CUDA pairs passed the CP2K 2026.2
+  checks. Multigrid force and stress differences above 1e−9 relative
+  stayed within the corresponding CPU replay ranges.
+- [ ] `gpw-cuda-residency`: implement device cold start, retain SCF grid
+  and density data on the device for force paths that still re-upload them,
+  and eliminate remaining multi-k setup, payload and stress transfers.
+- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid calculations use
+  the accepted SCF density for the energy and potentials. Force assembly
+  uses the occupied projector P and energy-weighted density matrix W from
+  the final physical Hamiltonian. The GPU contracts the AO Pulay terms
+  with precomputed derivative tables and reuses the resident potentials
+  without re-upload. Native acceptance passes 45 units, four Driver cases, four
   public PBE-family twins and five p-shell water cases (90 force lanes).
   Captured H2D is zero; only the 4-byte eigensolver status and independently
   proven 8-byte vendor matrix-norm scalar return to the host. Memcheck reports
@@ -907,10 +916,11 @@ meta-GGA, GAPW/PAW, stock VV10. rVV10 ships.
 | RKS / UKS | ✓ | ◐ | [scf/rks][scf-rks], [scf/uks][scf-uks]. Water LSDA/STO-3G covers total energy, grid electron count and XC energy against PySCF 2.15.1. CUDA RKS supports this energy path with H, C, N, O and F. CUDA UKS, other functionals and gradients remain open. |
 | ROKS | ✓ | ○ | [scf/roks][scf-roks]: energy + analytic gradient Python ROKS.run, triplet O₂ LSDA energy and determinant spin against PySCF [evidence](../../regressions/scf/roks) |
 | RKS / UKS analytic gradient | ✓ | ○ | Current live matrix (campaign `2026-10-26-dft-wave2`): standard CAM and PBE-family full forces, plus the previous LSDA/PBE/PBE0 envelope; spherical def2-SVP for PBE/PBE0/CAM, including non-symmetric water and empty-spin H₂⁺. The archived external-provider pins cover scaled Slater only; other models remain open · Spherical def2-SVP PBEsol, revPBE and RPBE moving-grid forces agree with PySCF 2.15.1 on water, asymmetric water, H₂⁺ and triplet O₂. [scf/gga-family-def2svp](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/gga-family-def2svp/REFERENCE.md) PBEsol also matches all 69 components for the seven-water chain with terminal OH. |
+| UKS ΔKS frozen IMOM | ✓ | ○ | [evidence](../../regressions/scf/uks/delta-ks) |
 | External CPU XC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/xc/README.md); batched rho/sigma contract on existing RKS/UKS, energy + first derivatives; the cited force pins exercise rho-only exchange. No injected PW/GPW, ROKS, meta-GGA, hybrid or response kernel support |
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient Python ROKS.forces, triplet O₂ LSDA against PySCF with full grid response [evidence](../../regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS) Python `scf.Hessian(ks).run(frame)` supports both references. [evidence](../../regressions/scf/rks) |
-| Molecular DFT+U / ΔSCF-DFT / GKS | ○ | ○ | Periodic DFT+U is GPW (§4) |
+| Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | Periodic DFT+U is GPW (§4) Only UKS ΔKS with frozen IMOM is covered. Molecular DFT+U and GKS remain open. [evidence](../../regressions/scf/uks/delta-ks) |
 
 ## 2. Functionals (molecular + shared)
 
@@ -920,7 +930,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | ----------------- | :-: | :--: | ----- |
 | LSDA (Slater+VWN5) | ✓ | ✓ | CPU molecular: [scf/roks][scf-roks]; CUDA PW LDA/spin: [pw/rks][pw-rks], [pw/collinear-spin][pw-spin]; PW LDA has a broad ABINIT-class energy band |
 | PZ81 (Slater + Perdew–Zunger) | ◐ | ◐ | CPU and CUDA resident FD `PW` Γ energy, full forces and six analytic stress components against QE 7.6 for skew Al₂ RKS and magnetic H₃ UKS with FD occupations and paired VWN5 controls. Both also cover fixed fully polarized H₂. See `regressions/pw/pz81/REFERENCE.md`. |
-| PW92 correlation base | ◐ | ◐ | Used inside PBE correlation on both backends; no standalone PW92 `XCType` or registered PW92-functional energy pin; `XCType::LSDA` selects VWN5 |
+| PW92 correlation base | ✓ | ◐ | Molecular RKS and UKS with standalone PW92 correlation and analytic forces on CPU. CUDA uses PW92 inside PBE. [evidence](../../regressions/scf/pw92) |
 | LibXC 7.2.2 analytic spin PBE endpoints | ✓ | ✓ | [evidence](../../regressions/scf/xc_spin_domain) |
 | Molecular PW86PBE | ✓ | ○ | RKS and UKS energies and analytic forces against PySCF 2.15.1 with full grid response. [scf/pw86pbe](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/pw86pbe/REFERENCE.md) |
 | PBE | ✓ | ✓ | CPU molecular energy: [scf/tddft][scf-td]; GPW: [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW: [pw/rks][pw-rks], [pw/collinear-spin][pw-spin]; see PW limits below |
@@ -945,6 +955,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | D3 zero | ✓ | ✓ | ◐ | Molecular E/F via CPU and CUDA `Evaluate` and `scf::D3Zero`: isolated PBE, two-body only, [simple-dftd3 1.7.0 pins][d3-zero]. [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
 | D3-BJ | ✓ | ✓ | ◐ | Isolated two-body E/F via CPU and CUDA `Evaluate` and `scf::D3BJ` with [PBE and ωB97M pins][d3-bj] (simple-dftd3 v1.7.0 reference set, Z = 1..103; composed beside RKS/UKS, no `d3bj` flag), dual-oracle pins in `tools/pyscf_oracle/wb97m_d3bj_cpu.md`, [scf/dispersion][scf-disp]; GPW E: [gpw/d3][gpw-d3]; GPW force/stress sections still include private headers |
 | PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
+| GPW D2 | — | ◐ | ◐ | Standalone CPU and CUDA GpwDft energy, full forces and diagonal stress for periodic Γ RKS PBEsol H₂ and a water dimer with explicit parameters. [CP2K 2026.2 pins][gpw-d2] |
 | PW D2 | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/d2-dispersion][pw-d2], QE 7.6 pins for skew H₂O and displaced SiC; Grimme 2006 table for Z = 1..86, any functional (s6 is explicit) |
 | PW TS | — | — | ✓ | CPU and CUDA restricted Γ PBE with Fermi–Dirac occupations and UPF atomic densities. [QE 7.6 Si₃ pins][pw-ts] cover self-consistent energy, site volumes, forces and stress. CUDA requires CUDA 12.4 or later. All ten Si₃ decks meet the 1e−9 componentwise CPU parity bound. Other species lack public reference coverage. [evidence](../../regressions/pw/ts-dispersion) |
 | D4 | ✓ | ✓ | ◐ | CPU and CUDA isolated PBE-D4 E/F with EEQ and ATM off/on (dftd4 4.3.1): [scf/dispersion][scf-disp]. CPU GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins · CPU Python replay of all six molecular pins. [evidence](../../regressions/scf/dispersion/d4-molecular.py) |
@@ -976,10 +987,11 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA for GPW. For Γ H₃ with four PBE variants, the CPU Python GPW benchmark compares energy and forces with CP2K and checks that the signed Mulliken populations sum to the prescribed electron-count difference, Nα − Nβ = 1. [evidence](../../regressions/gpw/pbe-family) |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: CPU Γ UKS H₃ PBE net Mulliken matches CP2K 2026.2 for energy, EU, forces and printed occupations. Multi-k and stress remain gross only |
-| Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain — Python CPU PW accepts D2 and reproduces nine QE 7.6 decks. [evidence](../../regressions/pw/d2-dispersion) |
+| Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW D2 covers standalone CPU and CUDA Γ solves; GPW XDM oracle and public-consumer gaps remain — Python CPU PW accepts D2 and reproduces nine QE 7.6 decks. [evidence](../../regressions/pw/d2-dispersion) |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [evidence](../../regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh in regressions/pw/empty-spin passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
+| PW same-element species | ✓ | ○ | [evidence](../../regressions/pw/same-element-species) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [evidence](../../regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
@@ -1000,7 +1012,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | CELL_OPT | ✓ | [pw/variable-cell][pw-cell]; reference states the geometry/energy comparison limits |
 | BOMD | ✓ | [dynamics/bomd][bomd], `pw-bomd-h`: foothold |
 | Berry / MLWF | ✓ | [pw/berry-phase][pw-berry], [pw/wannier][pw-wannier]; includes spin |
-| DFPT phonons | ◐ | [response/dfpt][dfpt]: historical Γ / finite-q / incommensurate × GGA × spin × smear. The public interface now rejects MP response before SCF: signed quasi-occupations are not supported by its occupation thresholds/projectors. Fixed occupations, FD and Gaussian retain their existing scope; historical MP checks do not qualify the corrected model |
+| DFPT phonons | ◐ | [response/dfpt][dfpt] includes restricted Γ MP1 and Gaussian against QE 7.6. The older all-q MP rejection checks are historical. Spin and finite-q MP remain excluded. |
 
 ### Plane-wave depth (CUDA)
 
@@ -1067,7 +1079,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
 | Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. The [single-grid CPU and CUDA replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/pbe-family/REFERENCE.md#single-grid-γ-rks-derivative-check) passed CP2K 2026.2. The three H₂ cases and the PBEsol water dimer passed 1e−9 relative for energy, each force component and all three diagonal stresses. CUDA contracts forces on device. Strain runs on the host after retrieval. Shear is unsupported. [GPW RKS](../tutorial/methods/gpw-rks.md) |
-| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU for these quantities. Both backends match CP2K 2026.2 for the signed α HOMO, β HOMO and β LUMO within 1e−5 Ha. All eight empty-β H₂ spin levels agree between backends within 1e−9 relative at default screening. SCF control and UKS force assembly still use the host. [GPW UKS](../tutorial/methods/gpw-uks.md) |
+| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU for these quantities. Both backends match CP2K 2026.2 for the signed α HOMO, β HOMO and β LUMO within 1e−5 Ha. All eight empty-β H₂ spin levels agree between backends within 1e−9 relative at default screening. CUDA controls both spins through one SCF gate. UKS force assembly uses the host after retrieval. [GPW UKS](../tutorial/methods/gpw-uks.md) |
 | Two-k-point RKS energy, forces and diagonal stress | ◐ | Displaced periodic Si₄ PBE passed with one and three grid levels. [Three-grid Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) |
 | Two-k-point UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE passed against CP2K and the same-node CPU. Three-grid H₃ remains open on CUDA. [Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp) |
 | Full method parity with CPU | ○ | Table stays ◐ until production depth + external pins |
@@ -1078,7 +1090,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | ---------- | :-: | :--: | ----- |
 | Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW frozen analytic forces at Γ (fixed/FD RKS, fixed-spin UKS) and on multi-k restricted Fermi–Dirac meshes ([pw/nc-upf-v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md) 2³); quantity limits in §4 |
 | Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors plus CUDA multi-k restricted Fermi–Dirac LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
-| DFPT | ✓ | ○ | [response/dfpt][dfpt], PW only including Python fixed-occupation Γ Si₂ matrix and optical modes against QE 7.6. MP response remains excluded. [evidence](../../regressions/response/dfpt) |
+| DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [evidence](../../regressions/response/dfpt) |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [evidence](../../regressions/response/phonons) |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin PW Python restricted and collinear phases against QE 7.6 [evidence](../../regressions/pw/berry-phase) |
 | MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin |
@@ -1091,13 +1103,14 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Block Davidson | ✓ | ✓ | [pw/rks][pw-rks]; exercised inside the method, no standalone product claim. CPU and CUDA certify the final band residual against `R = 0.1 × tol` Ha. Restricted fixed-occupation SCF uses up to three guard digits to limit orbital error in derivatives. Its working threshold is `G = min(R, max(1e-13 Ha, R/1000))`. Final post-SCF solves target `min(R/2, G)` for restricted fixed occupations and `R/2` otherwise. Restricted smeared SCF starts at 1e-3 Ha and tightens to 0.1× the best SCF residual, bounded below by `R` (QE `ethr` schedule). Restricted smeared CPU SCF also predicts non-accepting sweeps with PBE on the smaller LDA quadrature grid, applies V·ψ on a compact alias-free band grid, uses real BLAS at time-reversal-invariant k and reuses seeds/Ritz vectors; CUDA batches band FFTs and caches rotated KB columns (64 MiB) |
 | NC-UPF (KB) | ✓ | ✓ | XML UPF (v2) and positional UPF v1 (QE 7.6 `read_upf_v1` record layout: sparse upper-triangle D, compact projector prefixes) read into one scalar NC operator, projectors through l = 3 ([f projectors][pw-nc-f]: displaced skew Si₂, Γ and 2³, f and f-free control vs QE 7.6 E/full F/six σ on CPU and A100); V_loc (over QE's 10 Bohr `msh` prefix), β, atomic-orbital and ρ_atom transforms (and the V_loc/β slopes for stress) are tabulated on QE's dq = 0.01 Bohr⁻¹ grid with its four-point Lagrange interpolation (CPU and the host setup of CUDA). [Displaced Si₂](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-kb-force/REFERENCE.md): restricted Γ PBE/FD on CPU and A100 vs QE 7.6 on its explicit 60³ grid: free energy, all six total forces (KB components ≥0.0092 Ha/Bohr) and six stresses. [Skew Si₂, UPF v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md): off-diagonal same-l D (coupled and diagonal control), Γ and 2³ PBE/FD on CPU and A100 vs QE 7.6 E/full F/six σ. CPU contracts KB moments with one GEMM per projector panel; CUDA forms one weighted band adjoint per k and takes force and virial from it in one pass |
 | NLCC (NC core correction) | ✓ | ◐ | XML UPF `PP_NLCC` on CPU; CUDA forces in the closed-form frozen-functional slice only (stress elsewhere by strain FD). [Displaced Si₂][pw-nlcc]: Γ PBE, RKS FD and fixed UKS, core on/off vs QE 7.6 E/−TS/full F/six σ. No positional UPF v1 core, no DFPT support. Public Python PW verifies both spin pairs. [evidence](../../regressions/pw/nlcc/replay.py) |
+| PW charge density cutoff (ecutrho) | ✓ | ○ | [evidence](../../regressions/pw/density-cutoff) |
 | GTH PP | ✓ | ◐ | CPU PW uses the public NC protocol and canonical radial operators; [external Si₂ project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md) pins E/full F and stress. CUDA builtin Si₂ now has a matched QE PBE/Γ/smearing E/full-F pin. CPU GPW retains its Gaussian-projector path; CUDA GPW remains partial |
 | Explicit PW FFT grid | ✓ | ✓ | `PW::fft_grid` (C++ CPU/CUDA and Python) fixes the dense grid like QE `nr1/nr2/nr3`; XC is then evaluated on that grid instead of the padded 3/2 (LDA) / 3× (GGA) quadrature. Default `{0,0,0}` keeps the automatic grid [evidence](../../regressions/pw/fft-grid) |
 | FFT Poisson | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
-| Martyna–Tuckerman Poisson | ✓ | ○ | [gpw/rks][gpw-rks], `gpw-water-pbe-mt` |
+| Martyna–Tuckerman Poisson | ✓ | ○ | [gpw/rks][gpw-rks], `gpw-water-pbe-mt` and [isolated product clipping with optional CP2K tail wrapping][gpw-rks] |
 | OT minimizer | ✓ | ○ | [gpw/orbital-transformation][gpw-ot]; CPU DIIS/OT now share typed Driver execution, with current scoped lifecycle/MPI checks above. CUDA OT remains unsupported |
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
-| Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open CPU PW LSDA MP1 with an empty minority seed now passes QE 7.6 energy, forces, stress and both strain checks at .025 and .04 Ry on Γ and 2×2×2. This supersedes the .04 Ry mesh failure in pw-analytic-stress-cpu-empty-spin. [evidence](../../regressions/pw/empty-spin) CPU collinear PW MP1 with an empty spin seed matches QE 7.6 for PBE, PBEsol, RevPBE and RPBE on H at Γ (.04 Ry) and 2×2×2 (.025 and .04 Ry), plus PBE H₂ on 2×2×2 (.04 Ry). Stress remains numerical. The .002 Ry GGA minority tails fail classification. The signed MP1 force checks supersede that classification failure for the PBE H and H₂ and PBEsol H meshes at .002 Ry. |
+| Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open. CPU PW LSDA MP1 with an empty minority seed now passes QE 7.6 energy, forces, stress and both strain checks at .025 and .04 Ry on Γ and 2×2×2. This supersedes the .04 Ry mesh failure in pw-analytic-stress-cpu-empty-spin. [evidence](../../regressions/pw/empty-spin) CPU collinear PW MP1 with an empty spin seed matches QE 7.6 for PBE, PBEsol, RevPBE and RPBE on H at Γ (.04 Ry) and 2×2×2 (.025 and .04 Ry), plus PBE H₂ on 2×2×2 (.04 Ry). Stress remains numerical. At .002 Ry on 2×2×2 meshes, both direct SCF and final-band calculations reproduce the negative MP1 minority populations reported by QE 7.6 for PBE H, PBEsol H and PBE H₂. The signed MP1 force checks also pass on those three meshes. |
 | Bands / DOS post-process | ✓ | ○ | [PW Si₂ paths and meshes][pw-bands] (QE 7.6, fixed and FD, restricted and collinear), [gpw/bands-dos][gpw-bands] |
 | GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [evidence](../../regressions/gpw/bands-dos) |
 
@@ -1114,7 +1127,7 @@ coverage gaps.
 | Verified model and scalar boundary repair | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. CPU CAM and each of B88, ITYH, VWN5 and LYP pass the 1e-12 channel gate on the expanded grid. All 14 molecular CAM workloads pass. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
 | Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ/full 2×2×2 LSDA empty-seed fixed/FD/Gaussian/MP1 and LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, CPU empty-seed PBE-family MP1 and wider LSDA tails and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
-| Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
+| Partial response coverage | Methfessel–Paxton DFPT | Signed occupations and their derivatives enter the restricted Γ MP1 response. Spin, higher orders and finite q still require independent phonon references. |
 | Backend-specific treatment | LSDA × MP signed density near zero | CPU collinear PW LSDA MP1 uses QE's clipped polarization for empty and populated spin channels. CUDA retains the linear continuation with exact partials. The Γ H₃ reference and ±xx results in `pw-mp-density-boundary` document the earlier shared law. CUDA MP stress still uses strain-FD. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |
 | Verified repaired slice | CUDA PW XC quadrature and derivative results | GH200 evidence: 37 actual units, public result/reuse checks, builtin Si₂ QE E/full-F pin, original-source negative control and zero-error padded-stage memcheck. Private LSDA/PBE quadrature now matches CPU; force/stress results carry their own SCF status. Spin×smearing stress rejects the missing occupation derivative path. No GPW or general device-residency qualification follows from these checks. |
@@ -1157,6 +1170,7 @@ current performance gap. No new performance qualification is implied here.
 [gpw-uks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md
 [gpw-u]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/dft-plus-u/REFERENCE.md
 [gpw-ot]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/orbital-transformation/REFERENCE.md
+[gpw-d2]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/d2/REFERENCE.md
 [gpw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/d3/REFERENCE.md
 [gpw-d4]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/d4/REFERENCE.md
 [gpw-ts]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/tkatchenko-scheffler/REFERENCE.md

@@ -128,6 +128,46 @@ TEST(GpwDft, ConstructorDefaultsOmittedGridToCp2kMultigrid) {
 
 // ── build ──────────────────────────────────────────────────────────────────
 
+TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
+    using ATV::cuda::gpw::internal::GpwDftAccess;
+    auto method = frame_method();
+    auto frame = h2_frame();
+    method.build(frame);
+    const GpwDftAccess::ScfAssembly gamma(method, h2_atoms());
+    const auto n = gamma.geometry.ao.nb();
+    ASSERT_GT(n, 0);
+    ASSERT_EQ(gamma.X.size(), n * n);
+    ASSERT_EQ(gamma.C0.size(), n * n);
+    // Both the orthogonalizer and cold-start orbitals are S-orthonormal.
+    for (const auto* matrix : {&gamma.X, &gamma.C0})
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                double overlap = 0;
+                for (int a = 0; a < n; ++a)
+                    for (int b = 0; b < n; ++b)
+                        overlap +=
+                            (*matrix)(a, i) * gamma.S(a, b) * (*matrix)(b, j);
+                EXPECT_NEAR(overlap, i == j ? 1.0 : 0.0, 1e-12);
+            }
+    const GpwDftAccess::ScfAssembly warm(method, h2_atoms(), &gamma.X);
+    EXPECT_EQ(warm.C0, gamma.X);
+    EXPECT_EQ(gamma.S.size(), n * n);
+    EXPECT_EQ(gamma.T.size(), n * n);
+    EXPECT_EQ(gamma.Vpp.size(), n * n);
+    EXPECT_GT(gamma.S(0, 0), 0);
+    EXPECT_GT(gamma.T(0, 0), 0);
+    EXPECT_EQ(gamma.n_ion.size(), gamma.geometry.grid.npts());
+    EXPECT_EQ(gamma.v_locsr.size(), gamma.n_ion.size());
+    method.k_mesh[0] = 2;
+    method.build(frame);
+    const GpwDftAccess::ScfAssembly bloch(method, h2_atoms());
+    EXPECT_FALSE(bloch.geometry.kpoints.empty());
+    EXPECT_EQ(bloch.C0.size(), 0);
+    EXPECT_EQ(bloch.X.size(), 0);
+    EXPECT_TRUE(bloch.n_ion.empty());
+    EXPECT_TRUE(bloch.v_locsr.empty());
+}
+
 TEST(GpwDft, BuildAcceptsMultiKMesh) {
     auto frame = h2_frame();
     auto method = frame_method();
@@ -170,6 +210,26 @@ TEST(GpwDft, RunRejectsUnsupportedSettingsAfterBuild) {
     method.build(frame);
     method.use_ot = true;
     expect_run_rejected<std::invalid_argument>(method, frame);
+}
+
+TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch) {
+    struct HostOnly final : ATV::cuda::Criterion {
+        std::string name() const override { return "host_only"; }
+        ATV::Verdict verdict(const ATV::cuda::LoopState&) override {
+            ADD_FAILURE() << "host policy polled during CUDA GPW";
+            return ATV::Verdict::Stop;
+        }
+    } extension;
+    for (bool criterion : {true, false}) {
+        auto frame = h2_frame();
+        auto method = frame_method();
+        method.build(frame);
+        if (criterion)
+            method.add_criterion_ref(extension);
+        else
+            method.on(ATV::gpw::Phase::ks_build).add_ref(extension);
+        expect_run_rejected<std::invalid_argument>(method, frame);
+    }
 }
 
 TEST(GpwDft, RunRejectsInvalidResidualTolerance) {
