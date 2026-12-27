@@ -399,15 +399,58 @@ size-consistent with a full-cluster CP; and monomer **deformation** from
 isolated to dimer geometry is a separate correction not included in a
 fixed-geometry CP.
 
-Ghost indices are method members (`ghost_atoms`), not Frame columns.
-`Counterpoise` orchestrates five SCF runs on a configured method object:
+For two neutral closed-shell fragments, assign each atom exactly one of
+the two low bits in `atoms.group_mask` (1 for A, 2 for B). Both fragments
+must be nonempty. Higher bits can still select other groups. Keep the
+coordinates fixed in Å throughout the calculation.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+xyz = np.array([
+    [-1.551007, -0.114520, 0], [-1.934259, 0.762503, 0],
+    [-0.599677, 0.040712, 0], [1.350625, 0.111469, 0],
+    [1.680398, -0.373741, -0.758561], [1.680398, -0.373741, 0.758561],
+])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1] * 2, dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
+atoms.insert("group_mask", np.array([1, 1, 1, 2, 2, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.conv_tol_grad = 1e-8
+r = scf.Counterpoise().run(frame, rhf)
+print(r.e_int_raw, r.e_int_cp, r.bsse)  # Hartree
+```
+
+The read-only result contains `e_dimer`, `e_a`, `e_b`, `e_a_ghost` and
+`e_b_ghost` in Hartree, including nuclear repulsion. The five entries of
+`iterations` follow this order. Use `e_int_cp = e_int_raw - bsse`.
+The input Frame stays unchanged. Each leg starts without density history.
+The method restores its original `ghost_atoms` even when a leg fails.
+Reading this property gives a copy of the zero-based indices. Assign a new
+list to change them. RHF diagnostics describe the last attempted leg.
+Run RHF again on the desired system before requesting populations.
+
+For an existing six-row C++ dimer Frame in the same order, replace the
+former index-list constructor with a Frame column.
 
 ```cpp
-cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, /*charge=*/0, /*tol=*/1e-10};
-
-cpu::scf::Counterpoise cp({0, 1, 2}, {3, 4, 5}); // water dimer
-auto r = cp.run(dimer_frame, rhf);
-// r.e_int_cp, r.bsse [Hartree]
+using namespace ATV;
+dimer_frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+for (int i = 0; i < 6; ++i)
+    dimer_frame.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
+cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12};
+auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf);
 ```
 
 Ghosts with Kohn–Sham methods are not supported. For the water dimer at

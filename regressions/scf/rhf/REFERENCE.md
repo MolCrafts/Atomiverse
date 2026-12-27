@@ -920,10 +920,45 @@ dimer BSSE.
 
 ### What is checked
 
-`cpu::scf::Counterpoise({0,1,2},{3,4,5}).run(dimer, rhf)` with
+`cpu::scf::Counterpoise().run(dimer, rhf)` with
 `cpu::scf::RHF rhf{Pople631Gs}` yields `e_int_cp` and `bsse` within 1e-6 Ha of the
 PySCF pins above; `bsse ≤ 0`; `|bsse|` in [0.1, 50] mHa. Non-finite or
 out-of-tolerance values exit non-zero with `got / want / tol`.
+
+### Public Python replay against PySCF 2.15.1
+
+Run from the repository root with eight threads. The archived
+[`counterpoise.jsonl`](counterpoise.jsonl) holds the input, ghost labels,
+AO and electron counts, cycle counts and printed energies in Ha.
+
+```sh
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
+python -B tools/pyscf_oracle/pin_counterpoise.py --case water-dimer-631gs --tol 1e-12 --grad-tol 1e-8 --max-cycle 200
+python -B tools/pyscf_oracle/pin_counterpoise.py --defaults
+python -B regressions/scf/rhf/counterpoise.py < regressions/scf/rhf/counterpoise.jsonl
+```
+
+The first command generated the archive. The second reproduces the historical
+default settings. The third checks all eight fields at **1e-8 Ha absolute,
+zero relative**, including raw interaction. This allows for integral and SCF
+roundoff across five total energies while resolving the milli-Hartree effect.
+It also checks the negative sign and the interaction identity to 1e-12 Ha.
+Reversing the archived BSSE sign must fail.
+
+PySCF `gto/mole.py` retains the basis of a ghost while
+`data/elements.py::charge` gives it zero nuclear charge.
+Each `scf/hf.py::kernel` starts independently from the core Hamiltonian,
+with eight DIIS vectors starting at cycle 1, zero shift and damping, and
+no density-change gate or relaxed extra cycle. Both codes check energy
+change below 1e-12 Ha and the Frobenius norm of the orthogonalized
+commutator below 1e-8. Atomiverse `DensityStage` doubles the occupied
+density for RHF. Its `DIISMixer::error_into` transforms the physical
+commutator into an orthonormal basis. PySCF `scf/diis.py::get_err_vec_orth`
+uses the complete MO coefficients for that transformation. Orthogonal
+rotations leave the norm unchanged. The programs can count cycles differently
+because Atomiverse measures the residual before diagonalization and PySCF
+checks the updated density.
+
 
 
 ## H2O / def2-TZVP RI-JK — external oracle pins

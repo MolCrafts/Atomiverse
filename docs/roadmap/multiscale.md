@@ -65,7 +65,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Counterpoise correction | ✓ | ○ | |
+| Counterpoise correction | ✓ | ○ | [evidence](../../regressions/scf/rhf) |
 | SAPT / EDA families | ○ | ○ | |
 
 ## 6. Atoms and continuum

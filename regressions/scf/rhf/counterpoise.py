@@ -31,14 +31,23 @@ def calculate(xyz, threads):
     method.diis_space = 8
     method.diis_start_cycle = 1
     method.max_memory_mb = 4000
-    result = scf.Counterpoise().run(frame, method)
-    return result
+    return scf.Counterpoise().run(frame, method)
 
 
 if __name__ == "__main__":
     pin = json.load(sys.stdin)
     r = calculate(pin["geometry_angstrom"], 8)
-    values = {name: getattr(r, name) for name in pin["hartree"]}
+    names = (
+        "e_dimer",
+        "e_a",
+        "e_b",
+        "e_a_ghost",
+        "e_b_ghost",
+        "e_int_raw",
+        "e_int_cp",
+        "bsse",
+    )
+    values = {name: getattr(r, name) for name in names}
     print(
         json.dumps(dict(hartree=values, iterations=r.iterations), allow_nan=False),
         flush=True,
