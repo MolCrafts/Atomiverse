@@ -1266,11 +1266,6 @@ the canonical Cartesian tile with FP64 atomics. For pair sizes pᵢ,
 the packed buffer takes ((Σpᵢ)² + Σpᵢ²)/2 doubles and shares storage
 with the derivative slots. When a differentiated center coincides with
 the fourth, its contribution and the translation correction cancel.
-For three shells on one atom and one on another, the derivative kernel
-swaps the ket shells and their output slots if the fourth shell is alone.
-The symmetry (ab|cd) = (ab|dc) preserves the multiplicity and averaged
-exchange weight. Only the lone derivative remains, reducing three
-derivative contractions to one in that ordering.
 
 The ragged Fock kernel partitions the density into two-column tiles.
 Each tile accumulates Pₖₗ [(ij|kl) − (ik|jl)/2] with compensation.

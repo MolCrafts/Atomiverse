@@ -474,18 +474,9 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
         }
         // Moving all four centers together leaves the integral invariant.
         if constexpr (derivative) {
-            if (sh[0].atom == sh[1].atom && sh[0].atom == sh[2].atom) {
-                if (sh[0].atom == sh[3].atom)
-                    continue;
-                // (ab|cd) = (ab|dc). Put the lone shell among the
-                // differentiated centers and let publish supply the
-                // shared atom's opposite derivative by translation.
-                const Shell c = sh[2];
-                sh[2] = sh[3];
-                sh[3] = c;
-                const int slot = tile.slot[2];
-                tile.slot[2] = tile.slot[3];
-                tile.slot[3] = slot;
+            if (sh[0].atom == sh[1].atom && sh[0].atom == sh[2].atom
+                && sh[0].atom == sh[3].atom) {
+                continue;
             }
         }
         double value = 0;
