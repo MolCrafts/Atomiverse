@@ -1,4 +1,4 @@
-"""Alternate fresh 20-step NVE runs with energy and pressure every step."""
+"""Alternate fresh 20-step NVE runs with energy and virial every step."""
 
 import json
 import os
@@ -27,7 +27,9 @@ def measure(case):
     else:
         with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
             configure(sim, case)
-            sim.command("thermo 1")
+            sim.commands_string(
+                "thermo 1\nthermo_style custom step temp pe ke etotal press\nthermo_modify norm no"
+            )
             run = perf_counter()
             sim.command("run 20 post no")
             end = perf_counter()
@@ -58,6 +60,11 @@ if __name__ == "__main__":
                 load=os.getloadavg(),
                 threads=os.environ["OMP_NUM_THREADS"],
                 dt=0.001,
+                ranks=1,
+                units="lj",
+                integrator="NVE",
+                diff="ik",
+                neighbor="every 1 delay 0 check yes",
                 skin=0.3,
                 cutoff=2.5,
                 order=5,

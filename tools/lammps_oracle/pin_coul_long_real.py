@@ -80,6 +80,11 @@ def pin(case):
                 tensor = sim.extract_compute(key, 0, 1)
                 row[key] = [tensor[i] * sim.get_thermo("vol") for i in range(6)]
             row.update(
+                seed=42,
+                density=0.8,
+                jitter=0.04,
+                skin=0.3,
+                cutoff=0.5 if case == "reciprocal" else 2.5,
                 case=case,
                 version=sim.version(),
                 n=N**3,
@@ -110,5 +115,6 @@ if __name__ == "__main__":
     for case in CASES:
         row = pin(case)
         if "--full" not in sys.argv:
-            row["force_first_last"] = row["force"][:3] + row.pop("force")[-3:]
+            force = row.pop("force")
+            row["force_first_last"] = force[:3] + force[-3:]
         print(json.dumps(row, allow_nan=False), flush=True)

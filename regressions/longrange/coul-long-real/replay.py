@@ -6,15 +6,16 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from atomiverse.driver import Evaluate
-from atomiverse.longrange import KSpacePPPM
-from atomiverse.md import MD
 
-from regressions.longrange.pppm.replay import frame_for, install
 from tools.lammps_oracle.pin_coul_long_real import BOX, CASES, DIELECTRIC, N, lattice
 
 
 def prepare(driver, cutoff, device="cpu"):
+    from atomiverse.longrange import KSpacePPPM
+    from atomiverse.md import MD
+
+    from regressions.longrange.pppm.replay import frame_for, install
+
     xyz, q = lattice()
     frame = frame_for({"cell": BOX * np.eye(3), "atoms": np.column_stack((xyz, q))})
     sim = (
@@ -24,11 +25,13 @@ def prepare(driver, cutoff, device="cpu"):
     )
     install(sim, KSpacePPPM(1.0, mesh=(80, 80, 80), order=5), cutoff)
     if driver is MD:
-        sim.set_thermo(1)
+        sim.set_thermo(1, keywords=["pe", "press"] if device == "cuda" else None)
     return sim, frame
 
 
 def snapshot(driver, cutoff, device="cpu"):
+    from atomiverse.md import MD
+
     sim, frame = prepare(driver, cutoff, device)
     if driver is MD:
         sim.run(frame, 0)
@@ -76,7 +79,16 @@ def references(path):
             row["force_first_last"] = force[:3] + force[-3:]
             expected = json.loads(stored)
             for key, value in expected.items():
-                if isinstance(value, str):
+                if key in (
+                    "case",
+                    "version",
+                    "n",
+                    "mesh",
+                    "order",
+                    "alpha",
+                    "diff",
+                    "dielectric",
+                ):
                     if row[key] != value:
                         raise ValueError(key)
                 else:
@@ -102,6 +114,9 @@ def references(path):
 
 
 if __name__ == "__main__":
+    from atomiverse.driver import Evaluate
+    from atomiverse.md import MD
+
     full, mesh, real, native = references(sys.argv[1])
     for driver in (MD, Evaluate):
         total = snapshot(driver, 2.5)
@@ -111,8 +126,20 @@ if __name__ == "__main__":
         check(driver.__name__ + " full", total, full)
         if abs(total[0] - native[0]) <= abs(native[0]) * 1e-8:
             raise AssertionError("Native control passed")
+        print(
+            json.dumps(
+                dict(
+                    driver=driver.__name__,
+                    native_energy_error=abs(total[0] - native[0]),
+                )
+            )
+        )
         try:
-            check("perturbed Lepton control", total - isolated, real * 1.0001)
+            perturbed = real * 1.0001
+            # Isolate the derivative so an energy failure cannot mask a missing force gate.
+            perturbed[0] = real[0]
+            perturbed[-6:] = real[-6:]
+            check("perturbed Lepton force control", total - isolated, perturbed)
         except AssertionError:
             pass
         else:
