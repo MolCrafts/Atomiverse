@@ -1,4 +1,4 @@
-"""Five Cartesian RHF energies for two equal halves of an OHH chain."""
+"""Five Cartesian RHF energies for two equal halves of an even number of waters in OHH order."""
 
 from benchmarks.framework.specification import Check, Method, System
 from benchmarks.scf import hf

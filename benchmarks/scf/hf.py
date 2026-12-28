@@ -592,6 +592,10 @@ def field_derivatives(records, step):
 
 
 def pyscf_adapter(row: Row, system: System, participant: Participant, threads: int):
+    if row.task == "counterpoise":
+        n = len(system.positions_angstrom)
+        if not n or n % 6 or system.atomic_numbers != [8, 1, 1] * (n // 3):
+            raise ValueError("Counterpoise benchmark requires an even number of waters in OHH order")
     np = importlib.import_module("numpy")
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
