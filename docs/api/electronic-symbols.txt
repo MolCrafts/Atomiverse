@@ -38,6 +38,7 @@
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CASSCF
+::: ATV::cpu::scf::CASSCF::forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult

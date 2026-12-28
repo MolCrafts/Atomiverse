@@ -98,7 +98,16 @@ print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
 print(result.ncore, result.iterations, result.converged)
 print(result.density.shape)  # (7, 7) in the original AO basis
 print(frame.meta["energy"])  # optimized total in eV
+forces = method.forces(frame)  # fresh optimization, shape (3, 3), eV/Å
+print(forces)
 ```
+
+The standalone `forces(frame)` call returns the negative analytic energy gradient
+in eV/Å and writes the total energy and force columns in Frame units. It
+requires an isolated, nonrelativistic all-electron molecule, Cartesian
+orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
+raises `ValueError` even with a looser orbital tolerance. Tighten `orb_tol`
+and increase `max_macro` if needed. Nested evaluation remains energy-only.
 
 Python keeps the closed-shell RHF reference alive. Each call solves RHF
 again. When RHF caches Coulomb integrals, CASSCF reuses them with the
@@ -191,7 +200,7 @@ reference energy.
 and `max_macro` to 50. The explicit overload is
 `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned
 and must outlive the CASSCF object. There is no `HF` tag and no CUDA path.
-Closed-shell RHF only. There is no `forces(Frame&)`.
+Closed-shell RHF only. The standalone `forces(Frame&)` returns a `GradientResult`.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
@@ -286,7 +295,7 @@ reliable large-CAS / large-virtual-space predictor.
 - **CUDA / Kokkos:** ○ (CPU only).
 - Open roadmap axes (`docs/roadmap/post-hf.md` §4,
   [Post-HF §4.1 Active-space methods](../../roadmap/post-hf.md), §4.2
-  Multireference correlation): SA-CASSCF, CASPT2, PC/QD-NEVPT2, CASSCF/NEVPT2
+  Multireference correlation): SA-CASSCF, CASPT2, PC/QD-NEVPT2, NEVPT2
   analytic gradients.
 
 ### References

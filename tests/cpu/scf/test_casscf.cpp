@@ -200,13 +200,14 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
             internal::CasscfIntegrals mo(g, n, 2);
             mo.transform(h, xt::eye<double>(n), core);
             internal::casscf_fock(mo, one, two, core, integrals, density, F);
+            auto complete = F;
+            internal::casscf_fock(mo, one, two, core, integrals, density,
+                                  complete, true);
             auto space = [core](int p) {
                 return (p >= core) + (p >= core + 2);
             };
             for (int p = 0; p < n; ++p)
                 for (int q = 0; q < n; ++q) {
-                    if (p != q && space(p) == space(q))
-                        continue;
                     double expected = 0;
                     for (int r = 0; r < n; ++r) {
                         expected += h(p, r) * full_one(r, q);
@@ -215,6 +216,9 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
                                 expected +=
                                     g(p, r, s, t) * full_two(r, q, s, t);
                     }
+                    EXPECT_NEAR(complete(p, q), expected, 1e-12);
+                    if (p != q && space(p) == space(q))
+                        continue;
                     EXPECT_NEAR(F(p, q), expected, 1e-12) << p << ", " << q;
                 }
         }

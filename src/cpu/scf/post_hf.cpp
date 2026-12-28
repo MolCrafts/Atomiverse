@@ -19,6 +19,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
+#include "atomiverse/cpu/scf/internal/casscf_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
@@ -713,13 +714,14 @@ void CASSCF<Method>::require_reference(const char* what) const {
 
 template <typename Method>
 CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
-                                   cpu::Context* nested) {
+                                   cpu::Context* nested,
+                                   GradientResult* gradient) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (nested && nested->exec.runtime)
                 binding.emplace(*nested->exec.runtime, native);
-            return solve(native, write, cap, nested);
+            return solve(native, write, cap, nested, gradient);
         });
     require_reference("CASSCF::run");
     if (!(orb_tol > 0.0) || cap < 1)
@@ -735,7 +737,13 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
     }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
                              mf.energy(), ncas, nelecas, cache, weights_);
-    return iterate(frame, write, cap, nested, prior);
+    auto result = iterate(frame, write, cap, nested, prior);
+    if (gradient) {
+        *gradient = internal::casscf_gradient(*loop_->cycle, result.density);
+        internal::add_dispersion_forces(frame, mf.d4, *gradient);
+        write_gradient(frame, *gradient);
+    }
+    return result;
 }
 
 template <typename Method>
@@ -767,6 +775,19 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
 }
 
 template <typename Method>
+GradientResult CASSCF<Method>::forces(Frame& frame) {
+    if (!weights_.empty())
+        throw std::invalid_argument(
+            "CASSCF forces require a single unweighted root");
+    if (mf_->x2c)
+        throw std::invalid_argument(
+            "CASSCF forces require a nonrelativistic reference");
+    GradientResult gradient;
+    solve(frame, Write::None, max_macro, nullptr, &gradient);
+    return gradient;
+}
+
+template <typename Method>
 CASSCFResult CASSCF<Method>::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic",
@@ -786,9 +807,8 @@ int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CASSCF: nested run has no Runtime");
     if (ctx.exec.forces_requested)
-        throw std::invalid_argument(
-            "CASSCF: nuclear forces are not implemented — this method "
-            "provides energy only");
+        throw std::invalid_argument("CASSCF: nested forces are unsupported. "
+                                    "Call standalone forces(frame).");
     const int cap = budget > 0 ? budget : max_macro;
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;

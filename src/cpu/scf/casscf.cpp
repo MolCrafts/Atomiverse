@@ -259,8 +259,8 @@ void internal::casscf_fock(const CasscfIntegrals& mo,
                            const xt::xtensor<double, 2>& one,
                            const xt::xtensor<double, 4>& two, int core,
                            std::span<double> integrals,
-                           std::span<double> density,
-                           xt::xtensor<double, 2>& F) {
+                           std::span<double> density, xt::xtensor<double, 2>& F,
+                           bool complete) {
     const int n = static_cast<int>(mo.inactive.shape(0));
     const int a = static_cast<int>(one.shape(0));
     F.fill(0.0);
@@ -268,7 +268,7 @@ void internal::casscf_fock(const CasscfIntegrals& mo,
     // External columns vanish. Core columns need only Coulomb and exchange.
     for (int p = 0; p < n; ++p) {
         for (int i = 0; i < core; ++i) {
-            if (p < core && p != i)
+            if (!complete && p < core && p != i)
                 continue;
             double f = 2 * mo.inactive(p, i);
             for (int u = 0; u < a; ++u)
@@ -308,6 +308,10 @@ void internal::casscf_fock(const CasscfIntegrals& mo,
                                    integrals.data() + start * width, width, 0.0,
                                    &F(start, core), n);
     };
+    if (complete) {
+        block(0, n);
+        return;
+    }
     block(0, core);
     block(core + a, n - core - a);
     for (int v = 0; v < a; ++v) {
