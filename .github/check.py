@@ -147,7 +147,7 @@ def tool_path(env: dict[str, str]) -> dict[str, str]:
 built: set[str] = set()
 
 
-def configuration(kind: str, **extra: str) -> dict[str, str]:
+def configuration(kind: str) -> dict[str, str]:
     """The CMake definitions of a build in ``build/check/<kind>``."""
     os.environ["ATV_MOLPY_PATH"] = str(molpy_cache() / "molpy")
     if platform.system() == "Darwin":
@@ -183,8 +183,7 @@ def configuration(kind: str, **extra: str) -> dict[str, str]:
             "CMAKE_CXX_COMPILER_LAUNCHER": shutil.which("ccache") or "",
             "Rust_TOOLCHAIN": rust(),
             "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
-        }
-        | extra,
+        },
     )
     build = WORK / kind
     run_config(config, resolve_source(str(ROOT)), build_dir=build)
@@ -335,24 +334,28 @@ def check_tidy_diff() -> None:
     tidy(tree, sorted(files), changed)
 
 
+def cpp_build(kind: str, **extra: str) -> Path:
+    """Compile the C++ library and its unit tests, without the Python package."""
+    tree = WORK / kind / "cmake"
+    off = dict.fromkeys(("ATV_BUILD_PYTHON", "ATV_BUILD_EXAMPLES", "ATV_BUILD_BENCHMARKS"), "OFF")
+    defines = configuration(kind) | off | extra
+    options = [f"-D{name}={value}" for name, value in defines.items()]
+    run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options)
+    run("cmake", "--build", tree, "--parallel", jobs())
+    return tree
+
+
 def check_sanitize() -> None:
     """The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer."""
-    tree = WORK / "sanitize/cmake"
-    defines = configuration("sanitize", ATV_SANITIZE="address,undefined", ATV_BUILD_BENCHMARKS="OFF")
-    defines |= {"ATV_BUILD_PYTHON": "OFF", "ATV_BUILD_EXAMPLES": "OFF", "ATV_TEST_TIMEOUT_SECONDS": "120"}
-    run(
-        "cmake",
-        "-S",
-        ROOT,
-        "-B",
-        tree,
-        "-G",
-        "Ninja",
-        "-DCMAKE_BUILD_TYPE=Release",
-        *(f"-D{k}={v}" for k, v in defines.items()),
-    )
-    run("cmake", "--build", tree, "--parallel", jobs())
+    tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
     ctest(tree, "-LE", "mpi|regression|cuda", timeout="120")
+
+
+def check_mpi() -> None:
+    """The multi-rank unit tests."""
+    # A test has up to 8 ranks, more than a hosted runner has cores.
+    os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
+    ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
 
 
 def check_cpp() -> None:

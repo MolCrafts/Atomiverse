@@ -56,3 +56,9 @@ stage = "master"
 setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache"
 timeout = 180
 run = "python3 .github/check.py sanitize"
+
+[check.mpi]
+stage = "master"
+setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache libopenmpi-dev openmpi-bin"
+timeout = 120
+run = "python3 .github/check.py mpi"

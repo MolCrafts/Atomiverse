@@ -269,6 +269,8 @@ Never bypass the hooks with `--no-verify`.
 | compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
 | AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
+`master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
+does not see that code: a parameter that looks unused there may be needed.
 The devbox image has the same tools; `check.py versions` keeps the pins together.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
