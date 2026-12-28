@@ -1,5 +1,5 @@
 /// @file cpu/potentials/dihedral_fourier.h
-/// @brief LAMMPS `dihedral_style fourier` — V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
+/// @brief Fourier dihedral — V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
 ///
 /// The Amber/GAFF proper torsion: one dihedral carries every periodic term of
 /// its type on one row (`dihedral_coeff t m K1 n1 d1 K2 n2 d2 …`), so the

@@ -40,9 +40,9 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     const TagInt* __restrict tag = f.span(kAtom_tag);
 
     // Owner → (partner tag, tier) CSR. kAtom_special lists 1-2, then 1-3,
-    // then 1-4 partners, so a ring atom seen at two tiers keeps the nearer
-    // one (first match below), as LAMMPS does. Tiers whose LJ and Coulomb
-    // weights are both 1 are not listed unless every bonded pair is tagged.
+    // then 1-4 partners, so a ring atom seen at two tiers keeps the nearer one
+    // (first match below). Tiers whose LJ and Coulomb weights are both 1 are
+    // not listed unless every bonded pair is tagged.
     special_off_.assign(static_cast<std::size_t>(n) + 1, 0);
     special_tag_.clear();
     special_tier_.clear();

@@ -1,12 +1,10 @@
 /// @file cpu/potentials/pair_born.h
 /// @brief Born–Mayer–Huggins pair: U = A exp((σ−r)/ρ) − C/r⁶ + D/r⁸ (CPU).
 ///
-/// Matches LAMMPS `pair_style born` with energy shift at cutoff
-/// (`pair_modify shift yes`, the default here; `set_energy_shift(false)` is
-/// `shift no`) and, optionally, the analytic tail correction (`pair_modify
-/// tail yes`, `set_tail_correction`). Units: energy [eV], length [Å].
-/// Multi-type tables enable Fumi–Tosi molten-salt short-range (compose with
-/// `PairCoulCut` / `coul/long` for the Coulomb term).
+/// The energy is shifted to zero at the cutoff by default (`set_energy_shift`);
+/// the analytic tail correction is optional (`set_tail_correction`). Units:
+/// energy [eV], length [Å]. Multi-type tables enable Fumi–Tosi molten-salt
+/// short-range (compose with `PairCoulCut` / `coul/long` for the Coulomb term).
 #pragma once
 
 #include <array>
@@ -54,9 +52,9 @@ struct BornTypeCoeff {
 /// \(\mathrm{d}U/\mathrm{d}r=-(A/\rho)\,e^{(\sigma-r)/\rho}+6C/r^{7}-8D/r^{9}\)
 /// (unshifted; shift is constant).
 ///
-/// **Tail correction** (`set_tail_correction(true)`, LAMMPS `pair_modify tail
-/// yes`): with a homogeneous fluid beyond the cutoff (g(r) = 1) every ordered
-/// type pair (i, j) with global counts \(N_i, N_j\) adds
+/// **Tail correction** (`set_tail_correction(true)`): with a homogeneous fluid
+/// beyond the cutoff (g(r) = 1) every ordered type pair (i, j) with global
+/// counts \(N_i, N_j\) adds
 /// \(e_{ij}/V\) to the energy and \(p_{ij}/V\) to each diagonal virial
 /// component, where
 /// \(e_{ij}=2\pi N_iN_j\int_{r_c}^{\infty}r^2U(r)\,\mathrm{d}r\) and
@@ -91,11 +89,11 @@ struct BornTypeCoeff {
 /// volume only and adds nothing.
 ///
 /// Writes energy to `kEnergy` + `kEnergyPair` and the pair virial
-/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV],
-/// LAMMPS sign). The virial is what makes this style usable under a barostat:
-/// in a molten/crystalline salt the Born–Mayer wall is the entire repulsive
-/// half of the pressure, and a constant-pressure run without it collapses the
-/// cell onto the Madelung attraction.
+/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]). The
+/// virial is what makes this style usable under a barostat: in a
+/// molten/crystalline salt the Born–Mayer wall is the entire repulsive half of
+/// the pressure, and a constant-pressure run without it collapses the cell onto
+/// the Madelung attraction.
 class PairBorn : public Pair, public CurvatureSource {
   public:
     bool requires_full_frame() const override { return true; }
@@ -121,19 +119,18 @@ class PairBorn : public Pair, public CurvatureSource {
 
     std::string name() const override { return "born"; }
 
-    /// @brief LAMMPS `pair_modify shift`: subtract \(U(r_c)\) from every
-    ///        counted pair so the energy is continuous at the cutoff.
-    ///        Forces are unaffected. Default on.
+    /// @brief Energy shift: subtract \(U(r_c)\) from every counted pair so the
+    ///        energy is continuous at the cutoff. Forces are unaffected.
+    ///        Default on.
     /// @param on Whether the shift is subtracted.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     PairBorn& set_energy_shift(bool on) &;
     PairBorn set_energy_shift(bool on) &&;
 
-    /// @brief LAMMPS `pair_modify tail yes` — analytic homogeneous-fluid tail
-    ///        energy and pressure beyond the cutoff (see the class comment).
-    ///        Type counts are taken on the first evaluation after `build()`;
-    ///        every evaluation adds them at the current box volume. Default
-    ///        off.
+    /// @brief Analytic homogeneous-fluid tail energy and pressure beyond the
+    ///        cutoff (see the class comment). Type counts are taken on the
+    ///        first evaluation after `build()`; every evaluation adds them at
+    ///        the current box volume. Default off.
     /// @param on Whether the tail is added.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     PairBorn& set_tail_correction(bool on) &;
@@ -202,8 +199,8 @@ class PairBorn : public Pair, public CurvatureSource {
 
     double cutoff_sq_ = 0;
 
-    bool energy_shift_ = true; ///< `pair_modify shift` (set_energy_shift).
-    bool tail_ = false;        ///< `pair_modify tail` (set_tail_correction).
+    bool energy_shift_ = true; ///< See set_energy_shift.
+    bool tail_ = false;        ///< See set_tail_correction.
     bool tail_ready_ = false;
     /// E_tail = etail_pref_/V; each diagonal virial += ptail_pref_/V.
     double etail_pref_ = 0.0, ptail_pref_ = 0.0;

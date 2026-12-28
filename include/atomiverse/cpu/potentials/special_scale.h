@@ -1,5 +1,5 @@
 /// @file cpu/potentials/special_scale.h
-/// @brief Shared LAMMPS special_bonds scaling table for pair styles.
+/// @brief Shared special-bonds scaling table for pair styles.
 ///
 /// Builds a per-owner sorted (partner_tag, scale) list from
 /// `kAtom_nspecial` / `kAtom_special`. Scales multiply pair energy and force
@@ -22,7 +22,7 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief Per-owner special-bond weight lookup (LAMMPS special_bonds).
+/// @brief Per-owner special-bond weight lookup.
 struct SpecialScaleTable {
     double s12 = 1.0;
     double s13 = 1.0;

@@ -1,5 +1,5 @@
 /// @file cpu/potentials/dihedral_charmm.h
-/// @brief LAMMPS-style CHARMM periodic dihedral — V = K(1 + cos(nφ − δ)).
+/// @brief CHARMM periodic dihedral — V = K(1 + cos(nφ − δ)).
 ///
 /// Angular energy goes to kEnergyDihedral. Positive endpoint weights
 /// require ordinary 1–4 exclusions and contribute to kEnergyPair.

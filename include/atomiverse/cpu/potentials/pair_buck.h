@@ -1,8 +1,8 @@
 /// @file cpu/potentials/pair_buck.h
 /// @brief Buckingham (Born–Mayer + dispersion) pair: U = A exp(−r/ρ) − C/r⁶ (CPU).
 ///
-/// Matches LAMMPS `pair_style buck` with energy shift at cutoff
-/// (`pair_modify shift yes`): \(U(r_c)=0\). Units: energy [eV], length [Å].
+/// The energy is shifted to zero at the cutoff: \(U(r_c)=0\). Units: energy
+/// [eV], length [Å].
 #pragma once
 
 #include <string>

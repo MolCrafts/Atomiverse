@@ -1,16 +1,4 @@
-/// @brief Port of LAMMPS src/CLASS2/improper_class2.cpp (e8c4c278a8),
-/// ImproperClass2::compute and ImproperClass2::angleangle.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation. Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software. This software is distributed under
-   the GNU General Public License.
-   Contributing author: Eric Simon (Cray)
-------------------------------------------------------------------------- */
+/// @brief Class2 improper: out-of-plane and angle-angle terms.
 #include "atomiverse/cpu/potentials/class2/improper_class2.h"
 #include "bonded_walk.h"
 

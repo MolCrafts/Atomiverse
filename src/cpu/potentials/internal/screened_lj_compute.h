@@ -1,18 +1,5 @@
-/// @brief CPU half-list compute shared by the 12-6 and 9-6 Ewald pair styles.
-/// Special Coulomb compensation and LJ tally ported from LAMMPS
-/// src/KSPACE/pair_lj_cut_coul_long.cpp and src/CLASS2/pair_lj_class2_coul_long.cpp at e8c4c278a8.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software.  This software is distributed under
-   the GNU General Public License.
-
-   See the README file in the top-level LAMMPS directory.
-------------------------------------------------------------------------- */
+/// @brief CPU half-list compute shared by the 12-6 and 9-6 Ewald pair styles,
+///        with the special-bond Coulomb compensation and the LJ tally.
 #pragma once
 #include "atomiverse/cpu/potentials/internal/screened_lj_walk.h"
 #include <algorithm>
@@ -34,8 +21,8 @@
 #endif
 
 namespace ATV::cpu::internal {
-/// Multi-type LJ (+ optional r⁻⁴ attraction) and the real-space Ewald term
-/// of one pair with LAMMPS special-bond tiers.
+/// Multi-type LJ (+ optional r⁻⁴ attraction) and the real-space Ewald term of
+/// one pair with special-bond tiers.
 template <class Repulsion>
 struct LJCoulLongKernel {
     Repulsion repulsion;
@@ -63,8 +50,8 @@ struct LJCoulLongKernel {
                                   * static_cast<std::size_t>(ntypes)};
     }
 
-    /// erfc(αr)/r and its force factor for every survivor, one xsimd batch
-    /// at a time (`ewald_erfc.h`); the walk pads `r2` past `n`.
+    /// erfc(αr)/r and its force factor for every survivor, one SIMD batch at a
+    /// time (`ewald_erfc.h`); the walk pads `r2` past `n`.
     void prepare(const Row& ri, const double* r2, int n,
                  md::PairChunk& c) const {
         if (ri.qi_scale != 0.0)
@@ -79,8 +66,8 @@ struct LJCoulLongKernel {
         double epair = 0.0;
         const double sl = tier ? t_lj[tier[entry]] : 1.0;
         if (sl != 0.0) {
-            // LAMMPS: factor_lj * (forcelj, evdwl - offset) inside the
-            // pair's own cut_ljsq.
+            // factor_lj * (forcelj, evdwl - offset) inside the pair's own
+            // cut_ljsq.
             const LJPairCoeff& cf =
                 tab[ri.ti_base + static_cast<std::size_t>(type[j])];
             if (r2 < cf.cut_ljsq) {
@@ -90,8 +77,8 @@ struct LJCoulLongKernel {
                 fpair += sl * r2inv * (cf.lj1 * rep * r6inv - cf.lj2 * r6inv);
                 epair +=
                     sl * (cf.lj3 * rep * r6inv - cf.lj4 * r6inv - cf.offset);
-                // GROMACS force switch on ordinary pairs only: bonded pairs
-                // (every tier is tagged when switching) keep the plain LJ.
+                // Force switch on ordinary pairs only: bonded pairs (every tier
+                // is tagged when switching) keep the plain LJ.
                 if (switches && (!tier || tier[entry] == 0)) {
                     const LJForceSwitch& sw =
                         switches[ri.ti_base
@@ -115,9 +102,9 @@ struct LJCoulLongKernel {
                 epair += sl * t.energy;
             }
         }
-        // LAMMPS special convention with a kspace partner: the erfc part is
-        // UNscaled; scaled/excluded bonded pairs subtract (1-f)*qq/r — the
-        // plain-Coulomb share the reciprocal sum added for them.
+        // Special-bond convention with a reciprocal-space partner: the erfc
+        // part is UNscaled; scaled/excluded bonded pairs subtract (1-f)*qq/r —
+        // the plain-Coulomb share the reciprocal sum added for them.
         if (ri.qi_scale != 0.0 && r2 < coul_sq) {
             const double qj = q[j];
             if (qj != 0.0) {
@@ -213,15 +200,15 @@ void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table,
     if (do_virial)
         sums.virial.flush_to(f.meta.get(kStress));
 
-    // ── LJ tail correction (LAMMPS pair_modify tail yes) ─────────────────
-    // E_tail = (2π/V)·Σ_i Σ_j N_i N_j ∫_rc^∞ u_ij r² dr = etail_pref_/V,
-    // P_tail = ptail_pref_/V² — a global constant over the fixed type
-    // counts, so it lands on rank 0 only (the energy/virial reduction sums
-    // ranks). Volume is re-read every step (barostats move the cell).
+    // ── LJ tail correction ───────────────── E_tail = (2π/V)·Σ_i Σ_j N_i N_j
+    // ∫_rc^∞ u_ij r² dr = etail_pref_/V, P_tail = ptail_pref_/V² — a global
+    // constant over the fixed type counts, so it lands on rank 0 only (the
+    // energy/virial reduction sums ranks). Volume is re-read every step
+    // (barostats move the cell).
     if (tail) {
         if (!tail_ready_) {
-            // LAMMPS init_one: global per-type counts (Allreduce over the
-            // owned atoms), each pair's tail from its own cut_lj.
+            // Global per-type counts (Allreduce over the owned atoms), each
+            // pair's tail from its own cut_lj.
             std::vector<double> cnt(static_cast<std::size_t>(ntypes), 0.0);
             const int n_owned = f.nlocal();
             for (int i = 0; i < n_owned; ++i) {

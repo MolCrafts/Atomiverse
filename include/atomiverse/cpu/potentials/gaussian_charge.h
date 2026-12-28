@@ -1,5 +1,5 @@
 /// @file cpu/potentials/gaussian_charge.h
-/// @brief Gaussian electrode charge kernels (MetalWalls / Reed form) — pure math.
+/// @brief Gaussian electrode charge kernels (Reed form) — pure math.
 ///
 /// Normalized 3D Gaussian atomic charges
 /// \f[
@@ -11,8 +11,8 @@
 ///   G_{ij}(r) = \frac{\mathrm{erf}(\eta_{ij} r)}{r},\quad
 ///   \eta_{ij} = \frac{\eta_i\eta_j}{\sqrt{\eta_i^2+\eta_j^2}},
 /// \f]
-/// with self term \f$G_{ii} = \eta_i\sqrt{2/\pi}\f$ (Reed, Lanning, Madden,
-/// *J. Chem. Phys.* **126**, 084704 (2007); MetalWalls JOSS 2020).
+/// with self term \f$G_{ii} = \eta_i\sqrt{2/\pi}\f$ (Reed, Lanning, Madden, *J.
+/// Chem. Phys.* **126**, 084704 (2007)).
 ///
 /// Public surface units: length [Å], \f$\eta\f$ [Å⁻¹], charge [e].
 /// Energy prefactor is caller-supplied (qqrd2e for eV).

@@ -36,7 +36,7 @@ class PairSDK final : public Potential, public NeighborConsumer {
             std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Identify the pair style.
-    /// @return LAMMPS style name.
+    /// @return Unit style name.
     std::string name() const override { return "lj/spica"; }
     /// @brief Largest interaction radius across all tables.
     /// @return Exclusive cutoff [length].

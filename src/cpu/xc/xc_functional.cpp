@@ -4,9 +4,9 @@
 ///
 /// LSDA: Dirac-Slater exchange + VWN5 correlation (Vosko-Wilk-Nusair
 /// 1980, parameterization V). PBE: Perdew-Burke-Ernzerhof GGA. VWN-RPA:
-/// RPA-parametrized VWN LDA correlation (libxc id 8), the LDA correlation
-/// component of B3LYP. The B88 / LYP GGA building blocks live in the
-/// sibling translation unit xc_gga.cpp.
+/// RPA-parametrized VWN LDA correlation, the LDA correlation component of
+/// B3LYP. The B88 / LYP GGA building blocks live in the sibling translation
+/// unit xc_gga.cpp.
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 
@@ -39,8 +39,8 @@ static constexpr double kCx = electronic::internal::kSlaterExchange;
 
 using electronic::internal::VwnChannel;
 
-// ── VWN-RPA parameters (libxc maple/vwn.mpl, RPA columns) ────────────────
-// XC_LDA_C_VWN_RPA (id 8): same Pade form as VWN5, RPA (A, x0, b, c).
+// ── VWN-RPA parameters ────────────────────────────────────────────────
+// Same Pade form as VWN5, RPA (A, x0, b, c).
 static constexpr VwnChannel kVWN_RPA_P = {0.0310907, -0.409286, 13.0720,
                                           42.7198};
 static constexpr VwnChannel kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
@@ -114,11 +114,10 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 
 // ── PW92 correlation (LSDA base for PBE) ────────────────────────────────
 //
-// Perdew & Wang, Phys. Rev. B 45, 13244 (1992).
-// Used by libxc as the LDA correlation base for PBE (XC_GGA_C_PBE) per
-// the PBE paper (Perdew-Burke-Ernzerhof, PRL 77, 3865 (1996)). VWN5 is
-// NOT correct for PBE -- VWN5 and PW92 disagree by ~1e-4 Ha at typical
-// densities, which propagates into a uniform PBE bias if mixed.
+// Perdew & Wang, Phys. Rev. B 45, 13244 (1992). The LDA correlation base of PBE
+// (Perdew-Burke-Ernzerhof, PRL 77, 3865 (1996)). VWN5 is NOT correct for PBE --
+// VWN5 and PW92 disagree by ~1e-4 Ha at typical densities, which propagates
+// into a uniform PBE bias if mixed.
 //
 // PW92 form (same spin interpolation as VWN5 but with G(r_s) from the
 // PW92 paper Table I, replacing VWN5's Pade ansatz):
@@ -128,8 +127,6 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 //
 //   G(r_s; A, α1, β1, β2, β3, β4, p) =
 //       -2A(1 + α1 r_s) ln{1 + 1/[2A(β1 √r_s + β2 r_s + β3 r_s^{3/2} + β4 r_s^{p+1})]}
-//
-// libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
 using electronic::internal::kPW92_A;
 using electronic::internal::kPW92_F;
@@ -172,8 +169,9 @@ template <bool Original = false>
 static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
                          double& dec_drs, double& dec_dz,
                          bool qe_pw92 = false) {
-    // QE uses the published A values with full-precision curvature.
-    // LibXC LDA_C_PW uses the published rounding. PBE uses PW_MOD.
+    // Three published roundings: the original A values with full-precision
+    // curvature, the original table throughout, and the higher-precision
+    // parameters used by PBE.
     constexpr double curvature = Original ? 1.709921 : kFppZero;
     const double zeta = spin.zeta;
     double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
@@ -226,8 +224,8 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
     auto spin = Original ? SpinPowers(zeta, 2 * rho_a / rho, 2 * rho_b / rho)
                          : SpinPowers(zeta);
     if constexpr (Clip) {
-        // LibXC freezes a clipped fraction. Its epsilon^(4/3) contribution
-        // vanishes on addition to the majority term in double precision.
+        // A clipped fraction is frozen. Its epsilon^(4/3) contribution vanishes
+        // on addition to the majority term in double precision.
         constexpr double limit = std::numeric_limits<double>::epsilon();
         if (spin.za <= limit)
             spin.a13 = 0;
@@ -252,8 +250,7 @@ using electronic::internal::VwnSpin;
 
 // ── VWN-RPA correlation ─────────────────────────────────────────────────
 
-/// @brief RPA-parametrized VWN LDA correlation (libxc XC_LDA_C_VWN_RPA,
-///        id 8), spin-polarized.
+/// @brief RPA-parametrized VWN LDA correlation, spin-polarized.
 ///
 /// Reuses the VWN5 Padé channel with the RPA
 /// parameter columns and a two-channel spin blend
@@ -268,7 +265,7 @@ using electronic::internal::VwnSpin;
 void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
                          double& vc_b) {
     const double physical_rho = rho_a + rho_b;
-    // Per-spin density floor matching libxc work_lda clamping.
+    // Per-spin density floor.
     rho_a = std::max(rho_a, kSpinDensMin);
     rho_b = std::max(rho_b, kSpinDensMin);
 
@@ -429,9 +426,9 @@ static void pbe_correlation(const DensityPowers& density, double sigma_aa,
     // So we need: vc_lda_a + H + ρ * dH/dρ_α.
     //
     // For numerical stability and correctness, compute dH/drho_a and dH/drho_b
-    // using direct per-spin derivatives.  We avoid computing dphi/dzeta, which
+    // using direct per-spin derivatives. We avoid computing dphi/dzeta, which
     // diverges at full polarization (zeta = +/-1), by computing dphi/drho_sigma
-    // directly with a libxc-compatible zeta threshold.
+    // directly with a zeta threshold.
     //
     // phi = [(1+zeta)^{2/3} + (1-zeta)^{2/3}]/2
     // Define za = 1+zeta = 2*rho_a/rho, zb = 1-zeta = 2*rho_b/rho.
@@ -451,8 +448,8 @@ static void pbe_correlation(const DensityPowers& density, double sigma_aa,
     //   d/drho_a [(1-zeta)^{2/3}] / 2 = (2/3)(1-zeta)^{-1/3} * (-dzeta/drho_a) / 2
     //                                   = -(1/3)*zb^{-1/3} * zb/rho = -(1/3)*zb^{2/3}/rho  [if zb > threshold]
     //
-    // Note: the zb^{-1/3} * zb = zb^{2/3} form is safe even as zb -> 0, but
-    // for consistency with libxc we still apply the threshold.
+    // Note: the zb^{-1/3} * zb = zb^{2/3} form is safe even as zb -> 0, but the
+    // threshold is still applied.
 
     double dphi_drho_a, dphi_drho_b;
     {
@@ -611,9 +608,9 @@ double hybrid_exchange_fraction(XCType type) {
     case XCType::OptB88VdW:
         return 0.0; // pure GGA (optB88 + PW92); no exact exchange
     case XCType::B3LYP:
-        return 0.20; // libxc XC_HYB_GGA_XC_B3LYP
+        return 0.20; // B3LYP
     case XCType::PBE0:
-        return 0.25; // libxc XC_HYB_GGA_XC_PBEH
+        return 0.25; // PBE0
     case XCType::B2PLYP:
         return 0.53; // Grimme B2PLYP a_x (JCP 124, 034108 (2006))
     case XCType::WB97M:
@@ -700,7 +697,7 @@ bool is_gga(XCType type) {
 
 // ── Semi-local hybrid component evaluators ──────────────────────────────
 //
-// B3LYP semi-local mix (absolute coefficients, libxc id 402):
+// B3LYP semi-local mix (absolute coefficients):
 //   0.08*Slater-X + 0.72*B88-X + 0.19*VWN_RPA-C + 0.81*LYP-C
 // The 0.20 exact-HF-exchange admixture is applied by the Fock builder, not
 // here. The semi-local coefficients are absolute -- there is no
@@ -722,9 +719,8 @@ constexpr double kPBE0_cX = 0.75;       ///< PBE0 semi-local PBE exchange scale.
 constexpr double kB2PLYP_cB88 = 0.47; ///< (1 − 0.53) absolute B88-X scale.
 constexpr double kB2PLYP_cLYP = 0.73; ///< (1 − 0.27) absolute LYP-C scale.
 
-// Pure BLYP GGA (libxc XC_GGA_XC_BLYP composite = B88-X + LYP-C at unit
-// weights). No HF-exchange admixture, no extra Slater / VWN-RPA mix —
-// those enter only the B3LYP hybrid recipe below.
+// Pure BLYP GGA (B88-X + LYP-C at unit weights). No HF-exchange admixture, no
+// extra Slater / VWN-RPA mix — those enter only the B3LYP hybrid recipe below.
 void blyp_pure(double ra, double rb, double sigma_aa, double sigma_ab,
                double sigma_bb, XCOutput& out) {
     double sa = std::max(sigma_aa, 0.0);
@@ -790,10 +786,10 @@ void b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     out.vsigma_bb = kB3LYP_cB88 * vsig_b_bb + kB3LYP_cLYP * vsig_l_bb;
 }
 
-// Standard CAM-B3LYP (Yanai 2004; libxc id 433):
-// (1-alpha-beta)*B88 + beta*ITYH-B88(mu) + .19*VWN5 + .81*LYP.
-// ITYH is short-range exchange. The Fock builder separately carries
-// alpha*K[1/r] + beta*K[erf(mu*r)/r]. CAM uses VWN5, unlike B3LYP's VWN-RPA.
+// Standard CAM-B3LYP (Yanai 2004): (1-alpha-beta)*B88 + beta*ITYH-B88(mu) +
+// .19*VWN5 + .81*LYP. ITYH is short-range exchange. The Fock builder separately
+// carries alpha*K[1/r] + beta*K[erf(mu*r)/r]. CAM uses VWN5, unlike B3LYP's
+// VWN-RPA.
 void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
                          double sigma_bb, XCOutput& out) {
     const auto cam = rsh_exchange_params(XCType::CAMB3LYP);
@@ -852,9 +848,10 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     out.vsigma_bb = kB2PLYP_cB88 * vsig_b_bb + kB2PLYP_cLYP * vsig_l_bb;
 }
 
-// Molecular optB88 uses LibXC 139 + 12. Keep the scalar GPW fit and
-// its modified PW92 constants separate from the molecular quadrature.
-// Klimeš, Bowler, Michaelides, J. Phys.: Condens. Matter 22, 022201 (2010).
+// Molecular optB88 is optB88 exchange with PW92 correlation in the original
+// rounding. Keep the scalar GPW fit and its modified PW92 constants separate
+// from the molecular quadrature. Klimeš, Bowler, Michaelides, J. Phys.:
+// Condens. Matter 22, 022201 (2010).
 template <bool Molecular>
 static void optb88_vdw_semilocal(double ra, double rb, double sigma_aa,
                                  double sigma_bb, XCOutput& out) {
@@ -976,11 +973,11 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
     } else if (has_pbe_correlation(type)) {
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
-        // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has
-        // its own rho_s < kRhoMin/2 cutoff, distinct from LibXC screening.
-        // PBEsol: μ=10/81, β=0.046 (Perdew 2008 / libxc PBE_SOL).
-        // revPBE: κ=1.245, μ/β as PBE (Zhang & Yang 1998 / libxc PBE_R).
-        // RPBE: κ/μ/β as PBE, exponential F_x (Hammer et al. 1999 / GGA_X_RPBE).
+        // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has its
+        // own rho_s < kRhoMin/2 cutoff, distinct from the correlation
+        // screening. PBEsol: μ=10/81, β=0.046 (Perdew 2008). revPBE: κ=1.245,
+        // μ/β as PBE (Zhang & Yang 1998). RPBE: κ/μ/β as PBE, exponential F_x
+        // (Hammer et al. 1999).
         const auto params = pbe_parameters(type);
 
         double ra_pbe = ra;
@@ -1104,7 +1101,7 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
         return;
     }
     if (type_ == XCType::PW92 && in.spin == XcSpin::Restricted) {
-        // LibXC floors the total density only in the unpolarized kernel.
+        // The total density is floored only in the unpolarized kernel.
         for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
             const double rho = in.rho_alpha[i] + in.rho_beta[i];
             double energy = 0, potential = 0;
@@ -1122,10 +1119,10 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
         return;
     }
     if (type_ == XCType::LSDA && in.spin == XcSpin::Restricted) {
-        // At zero polarization only the paramagnetic VWN channel survives.
-        // libxc applies the VWN threshold to total rho and the Slater
-        // threshold to each half-density. The scalar spin kernel uses a
-        // different vacuum convention and floors both correlation inputs.
+        // At zero polarization only the paramagnetic VWN channel survives. The
+        // VWN threshold applies to total rho and the Slater threshold to each
+        // half-density. The scalar spin kernel uses a different vacuum
+        // convention and floors both correlation inputs.
         constexpr auto para = electronic::internal::kVwnPara;
         for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
             const double rho = in.rho_alpha[i] + in.rho_beta[i];

@@ -1,5 +1,5 @@
 /// @file cpu/potentials/pair_coul_soft.h
-/// @brief Beutler/GROMACS one-leg soft-core Coulomb (CPU).
+/// @brief Beutler one-leg soft-core Coulomb (CPU).
 ///
 /// Appearance form (create Coulomb as λ → 1):
 ///   r_λ = (α σ_C⁶ (1−λ)^p + r⁶)^{1/6}
@@ -7,10 +7,9 @@
 ///   F   = λ k_C q_i q_j (r⁴ / r_λ⁷) · r_vec   (fpair form)
 ///
 /// Cutoff is on the raw distance r (PairCoulCut convention). Shift so V(r_c)=0.
-/// This is **not** a silent LAMMPS `coul/cut/soft` alias.
 ///
 /// Refs: Beutler et al., Chem. Phys. Lett. 222, 529 (1994);
-///       GROMACS free-energy soft-core Coulomb.
+///       One-leg soft-core Coulomb for free-energy interactions.
 #pragma once
 
 #include <array>

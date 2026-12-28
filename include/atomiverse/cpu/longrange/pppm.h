@@ -10,36 +10,32 @@
 /// space** (the Fourier picture of the periodic cell, where that part needs
 /// only a few terms), and interpolates the result back onto the atoms as a
 /// force. The **FFT** (fast Fourier transform) is what moves the mesh between
-/// the two pictures; **FFTW** is the library that provides the 1-D
-/// transforms, r2c/c2r being its real→complex / complex→real ones.
-/// **MPI** (Message Passing Interface) runs the job as `nprocs` processes
-/// called **ranks**, numbered `0 … nprocs-1`. A **brick** is the block of
-/// mesh points one rank owns under the spatial domain decomposition — the
-/// ranks laid out as a 3-D grid, the **Cartesian communicator** — ringed by
-/// the **ghost** layers that its owned atoms' stencils reach and its
-/// neighbours also write into; **reverse_comm** sums those ghosts back into
-/// their owners and **forward_comm** refills them from the owners afterwards.
-/// A **pencil** is a block of whole mesh lines along one axis; the
-/// distributed FFT (`PencilFft`, the LAMMPS `fft_3d` port) transforms one
-/// axis at a time on pencils along it and moves the data between pencil
-/// layouts, and between bricks and pencils, with a **remap** (a plan-based
-/// point-to-point exchange between overlapping ranks, LAMMPS `remap_3d`).
-/// Forces are **ik** differentiation, the LAMMPS `pppm` default: the mesh
-/// potential's Cartesian gradient is i·k·G(k)·ρ̂(k), inverse-transformed, and
-/// gathered with the same B-spline θ that spread the charge.
+/// the two pictures; r2c/c2r are its real→complex / complex→real forms. **MPI**
+/// (Message Passing Interface) runs the job as `nprocs` processes called
+/// **ranks**, numbered `0 … nprocs-1`. A **brick** is the block of mesh points
+/// one rank owns under the spatial domain decomposition — the ranks laid out as
+/// a 3-D grid, the **Cartesian communicator** — ringed by the **ghost** layers
+/// that its owned atoms' stencils reach and its neighbours also write into;
+/// **reverse_comm** sums those ghosts back into their owners and
+/// **forward_comm** refills them from the owners afterwards. A **pencil** is a
+/// block of whole mesh lines along one axis; the distributed FFT (`PencilFft`)
+/// transforms one axis at a time on pencils along it and moves the data between
+/// pencil layouts, and between bricks and pencils, with a **remap** (a
+/// plan-based point-to-point exchange between overlapping ranks). Forces are
+/// **ik** differentiation: the mesh potential's Cartesian gradient is
+/// i·k·G(k)·ρ̂(k), inverse-transformed, and gathered with the same B-spline θ
+/// that spread the charge.
 ///
-/// Charge assignment is LAMMPS's centred stencil (`core/pppm_ik.h`): an
-/// order-p charge at grid coordinate u covers nx + nlower … nx + nupper,
-/// nx = ⌊u⌋ for even p and the nearest grid point for odd p. The brick's
-/// ghost extents are LAMMPS `Grid3d::ghost_grid` for that stencil
-/// (`set_stencil_atom(-nlower, nupper)`, `set_shift_atom` 0.5 for odd p,
-/// `set_distance(0.5·skin)`): an owned atom may sit half the neighbor skin
-/// outside its subdomain before the next reneighbouring, and the skin is
-/// the one the active neighbor provider publishes (`Context::md` slice,
-/// `neighbor_skin`). Like LAMMPS the extents are fixed when the mesh, the
-/// processor grid or the skin changes, not on every cell change.
+/// Charge assignment is the centred stencil (`core/pppm_ik.h`): an order-p
+/// charge at grid coordinate u covers nx + nlower … nx + nupper, nx = ⌊u⌋ for
+/// even p and the nearest grid point for odd p. The brick's ghost extents cover
+/// that stencil: an owned atom may sit half the neighbor skin outside its
+/// subdomain before the next reneighbouring, and the skin is the one the active
+/// neighbor provider publishes (`Context::md` slice, `neighbor_skin`). The
+/// extents are fixed when the mesh, the processor grid or the skin changes, not
+/// on every cell change.
 ///
-/// ## Architecture (LAMMPS-aligned)
+/// ## Architecture
 ///
 /// | Step | Action |
 /// |---|---|
@@ -48,7 +44,7 @@
 /// | 3 | **mesh reverse fold**: ghost density to owners (Grid3d plan, p2p) |
 /// | 4 | Pencil r2c FFT of the owned brick cells (remap into pencils inside) |
 /// | 5 | Hockney–Eastwood G(k) → three ik backward transforms, each landing in its field brick |
-/// | 6 | One **mesh forward fill** of the three field bricks (LAMMPS `FORWARD_IK`) |
+/// | 6 | One **mesh forward fill** of the three field bricks |
 /// | 7 | θ interpolation of the Cartesian electric field |
 ///
 /// ### Mesh arms
@@ -70,14 +66,13 @@
 /// `ATV_PPPM_ALLREDUCE=1` forces it.
 ///
 /// The two brick arms both run steps 1–7 above and differ only in who holds
-/// pencils. `BrickWorld`, the multi-rank default, gives every rank pencils,
-/// as LAMMPS does. `BrickSubgroup` is taken when the constructor's
-/// `fft_ranks` names fewer: cart ranks `[0, fft_ranks())` hold the pencils
-/// and the others only send their brick to the transform and receive the
-/// field back. On both, each rank banks its own share of the reciprocal
-/// energy and virial.
+/// pencils. `BrickWorld`, the multi-rank default, gives every rank pencils.
+/// `BrickSubgroup` is taken when the constructor's `fft_ranks` names fewer:
+/// cart ranks `[0, fft_ranks())` hold the pencils and the others only send
+/// their brick to the transform and receive the field back. On both, each rank
+/// banks its own share of the reciprocal energy and virial.
 ///
-/// Requires `ATV_BUILD_KSPACE` (FFTW3); the multi-rank arms need only MPI.
+/// Requires `ATV_BUILD_KSPACE`; the multi-rank arms need only MPI.
 #pragma once
 
 #include <algorithm>
@@ -173,14 +168,13 @@ class KSpacePPPM : public cpu::KSpace {
     ///        from this mesh part; a larger alpha moves work onto the mesh.
     /// @param grid_spacing Target mesh spacing (Å), > 0; the mesh counts
     ///        `K0,K1,K2` are ⌈cell length / spacing⌉ rounded up to sizes with
-    ///        prime factors 2, 3 and 5 (LAMMPS `factorable`), at least
-    ///        order + 1, derived at grid setup.
+    ///        prime factors 2, 3 and 5, at least order + 1, derived at grid
+    ///        setup.
     /// @param order Charge-assignment order (count), in [3, 12] — how many
     ///        mesh points along each axis one charge is spread over (order 5
-    ///        spreads it over 5³ points), on LAMMPS's centred stencil. It
-    ///        also sets the ghost depth. The ik denominator keeps 12
-    ///        coefficient slots, which is why the order stops at 12; LAMMPS
-    ///        itself stops at 7.
+    ///        spreads it over 5³ points), on the centred stencil. It also sets
+    ///        the ghost depth. The ik denominator keeps 12 coefficient slots,
+    ///        which is why the order stops at 12.
     /// @param fft_ranks Ranks that hold FFT pencils (rank count); 0 (the
     ///        default) is every rank. Ignored on the replicated arm and when
     ///        `ATV_PPPM_BRICK=1` forces the world arm.
@@ -190,11 +184,11 @@ class KSpacePPPM : public cpu::KSpace {
     ///         fft_ranks exceeds the rank count.
     explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6,
                         int fft_ranks = 0);
-    /// @brief Construct on an explicit mesh (LAMMPS `kspace_modify mesh`).
+    /// @brief Construct on an explicit mesh.
     /// @param alpha Ewald α (Å⁻¹), > 0.
-    /// @param mesh  Grid points per axis (count), each > 0; raised to sizes
-    ///        with factors 2, 3 and 5 and to at least order + 1, as LAMMPS
-    ///        and the spacing rule do. The mesh does not follow the cell.
+    /// @param mesh Grid points per axis (count), each > 0; raised to sizes with
+    ///        factors 2, 3 and 5 and to at least order + 1, as the spacing rule
+    ///        does. The mesh does not follow the cell.
     /// @param order, fft_ranks As for the spacing constructor.
     /// @throws std::invalid_argument as the spacing constructor, and on a
     ///         non-positive mesh entry.
@@ -214,8 +208,7 @@ class KSpacePPPM : public cpu::KSpace {
     KSpacePPPM(KSpacePPPM&& other) noexcept;
     KSpacePPPM& operator=(KSpacePPPM&&) = delete;
 
-    /// @brief α and mesh from an accuracy target (LAMMPS `kspace_style pppm
-    ///        <accuracy>` + `kspace_modify gewald / mesh / order`).
+    /// @brief α and mesh from an accuracy target.
     ///
     /// `longrange::pppm_from_accuracy` decides; the same request gives the
     /// same solver on `cuda::KSpacePPPM`. Read the chosen α back from
@@ -270,7 +263,7 @@ class KSpacePPPM : public cpu::KSpace {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    // ── Grid-exchange plan types (LAMMPS `Grid3d` + `remap_3d` port) ──
+    // ── Grid-exchange plan types ──
     //
     // Message extents are inclusive cell boxes **in the executing side's
     // own indexing** (brick: unwrapped out-range coords; slab: global
@@ -298,11 +291,9 @@ class KSpacePPPM : public cpu::KSpace {
     void ensure_grid(const cpu::Frame& frame, bool initial_build);
     void ensure_atom_capacity(int required, bool initial_build);
     void release_storage() noexcept;
-    /// @brief Owned cells (LAMMPS `Grid3d::partition_grid`) and the
-    /// ghost-extended brick (`Grid3d::ghost_grid`) of the rank at @p coords
-    /// in a uniform @p dims processor grid.
-    /// LAMMPS `set_distance(0.5·skin + qdist)` (qdist = 0, point charges)
-    /// enters as @p dist_cells, the drift distance in grid cells per axis.
+    /// @brief Owned cells and the ghost-extended brick of the rank at @p coords
+    /// in a uniform @p dims processor grid. @p dist_cells is the drift
+    /// distance, half the neighbor skin, in grid cells per axis.
     void setup_brick_partition_(const int (&coords)[3], const int (&dims)[3],
                                 const double (&dist_cells)[3]);
     /// @brief Re-partition the brick for the decomposition, re-deriving the
@@ -311,15 +302,13 @@ class KSpacePPPM : public cpu::KSpace {
     void partition_for_decomposition_(const int (&coords)[3],
                                       const int (&dims)[3], double skin,
                                       const Mat3& inv_cell);
-    /// @brief Stencil start and θ of every owned atom (LAMMPS
-    /// `particle_map` + `compute_rho1d` on the centred stencil).
+    /// @brief Stencil start and θ of every owned atom (centred stencil).
     void fill_stencils_(const StorageReal* x, const StorageReal* y,
                         const StorageReal* z, int n_local,
                         const Mat3& inv_cell);
     /// @brief Image-map every atom's stencil into the contiguous brick.
     /// @return Empty, or the error for an atom that drifted beyond the ghost
-    ///         range (LAMMPS "out of range atoms — cannot compute PPPM"); the
-    ///         caller agrees on it across ranks before throwing.
+    ///         range; the caller agrees on it across ranks before throwing.
     std::string map_stencils_(int n_local);
 #ifdef ATV_HAS_MPI
     /// @brief Build the two mesh-ghost plans against the Allgathered owned
@@ -328,9 +317,9 @@ class KSpacePPPM : public cpu::KSpace {
     void build_grid_plans_(MPI_Comm comm, int me, int nprocs);
     /// @brief Replay one plan: Irecv all, pack + Isend all, local self
     /// copies, Waitall, unpack. `add` sums on unpack (mesh reverse) instead
-    /// of overwriting. `nfield` bricks travel in one message per partner
-    /// (LAMMPS `FORWARD_IK` packs the three field bricks the same way);
-    /// brick `c` starts at `data + c * stride` [doubles].
+    /// of overwriting. `nfield` bricks travel in one message per partner (all
+    /// three field bricks in one message); brick `c` starts at
+    /// `data + c * stride` [doubles].
     void run_grid_plan_(const GridPlan& plan, MPI_Comm comm, int tag_base,
                         double* data, std::size_t stride, bool add, int nfield);
 #endif
@@ -343,7 +332,7 @@ class KSpacePPPM : public cpu::KSpace {
     double spacing_;
     int order_;
     int fft_ranks_requested_ = 0; ///< 0 = derive from the mesh at first solve.
-    /// Explicit mesh (`kspace_modify mesh`); zeros = derive from spacing_.
+    /// Explicit mesh; zeros = derive from spacing_.
     int fixed_K_[3] = {0, 0, 0};
 
     // Decomposition the brick extents were last derived for (rank-uniform).
@@ -366,8 +355,7 @@ class KSpacePPPM : public cpu::KSpace {
     int nzlo_out_ = 0, nzhi_out_ = 0;
     int nxl_ = 0, nyl_ = 0, nzl_ = 0; ///< brick dimensions incl. ghosts
     std::vector<double> brick_;       ///< density, size nxl*nyl*nzl
-    /// The three ik field components, each one brick (LAMMPS
-    /// `vdx_brick` / `vdy_brick` / `vdz_brick`), size 3*nxl*nyl*nzl.
+    /// The three ik field components, each one brick, size 3*nxl*nyl*nzl.
     std::vector<double> field_brick_;
 
     // Serial full-mesh buffers (1-rank path / green tables).
@@ -387,9 +375,8 @@ class KSpacePPPM : public cpu::KSpace {
     void* plan_fwd_ = nullptr;
     void* plan_bwd_ = nullptr;
 
-    // Multi-rank pencil FFT (LAMMPS `fft_3d` port), built at the first
-    // multi-rank solve and rebuilt when the mesh, the bricks, the rank count
-    // or the FFT group changes.
+    // Multi-rank pencil FFT, built at the first multi-rank solve and rebuilt
+    // when the mesh, the bricks, the rank count or the FFT group changes.
     bool mpi_fft_ready_ = false;
 #ifdef ATV_HAS_MPI
     std::unique_ptr<longrange::PencilFft> fft_;
@@ -404,7 +391,7 @@ class KSpacePPPM : public cpu::KSpace {
     int fft_ranks_resolved_ = 0;
     /// Arm taken by the reciprocal solve; Replicated until it sets it.
     PppmMeshArm mesh_arm_ = PppmMeshArm::Replicated;
-    // ── Plan-based mesh-ghost exchanges (LAMMPS `Grid3d` port) ──
+    // ── Plan-based mesh-ghost exchanges ──
     //
     // Two plans, built once per (mesh shape, decomposition) and replayed
     // every step as point-to-point value messages between
@@ -431,16 +418,16 @@ class KSpacePPPM : public cpu::KSpace {
     /// Per-atom first stencil point nx + nlower (3·capacity), nx from the
     /// position wrapped into the cell, so in [nlower, K + nlower].
     std::vector<int> base_;
-    /// Per-atom weights (3·order·capacity): θ[(3i+d)·order + a] belongs to
-    /// grid point base_[3i+d] + a and equals LAMMPS rho1d[d][nlower + a].
+    /// Per-atom weights (3·order·capacity): θ[(3i+d)·order + a] belongs to grid
+    /// point base_[3i+d] + a.
     std::vector<double> theta_;
     /// Per-atom stencil-min brick coordinate (3·capacity), image-mapped so
     /// the whole `order³` stencil is contiguous inside the out-range brick.
     std::vector<int> stencil_min_;
 
     /// @brief Flat index into brick_ for global (ix,iy,iz) in out-range.
-    /// z-fastest, matching the FFTW slab layout so remap/halo rows are
-    /// contiguous runs.
+    /// z-fastest, matching the FFT layout so remap/halo rows are contiguous
+    /// runs.
     int brick_index_(int ix, int iy, int iz) const noexcept {
         return ((ix - nxlo_out_) * nyl_ + (iy - nylo_out_)) * nzl_
                + (iz - nzlo_out_);

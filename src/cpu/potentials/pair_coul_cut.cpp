@@ -61,7 +61,7 @@ PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13,
 }
 
 void PairCoulCut::build(const BuildContext& ctx) {
-    // LAMMPS `force->qqrd2e` of the run unless the model states its own.
+    // The Coulomb constant of the run's units unless the model states its own.
     qqr2e_ = coulomb_ > 0.0 ? coulomb_ : ctx.runtime.units.coulomb_constant();
     loop_.reset();
 
@@ -70,12 +70,12 @@ void PairCoulCut::build(const BuildContext& ctx) {
 
 namespace {
 
-/// coul/cut: E = k q_i q_j / r inside the cutoff, scaled by the special
-/// weight of the walked CSR slot. The row walk is an xsimd ket loop (as in
-/// PairLJCut; NEON64 W=2, AVX2 W=4, AVX-512 W=8; W=1 degenerates to the
-/// scalar loop): W partners at a time with the same arithmetic as the scalar
-/// tail, out-of-cutoff (and coincident) lanes masked to zero, batch
-/// accumulators reduced once per row.
+/// coul/cut: E = k q_i q_j / r inside the cutoff, scaled by the special weight
+/// of the walked CSR slot. The row walk is a SIMD ket loop (as in PairLJCut;
+/// NEON64 W=2, AVX2 W=4, AVX-512 W=8; W=1 degenerates to the scalar loop): W
+/// partners at a time with the same arithmetic as the scalar tail,
+/// out-of-cutoff (and coincident) lanes masked to zero, batch accumulators
+/// reduced once per row.
 struct CoulCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;

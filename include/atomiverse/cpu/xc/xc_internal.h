@@ -3,9 +3,9 @@
 ///
 /// This header is internal to the native exchange-correlation engine
 /// (`xc_functional.cpp` + `xc_gga.cpp`). It is NOT facade-public: the PW grid,
-/// XC engine sources and libxc-parity tests include it. The public XC
-/// scalar surface (`evaluate_xc`) and built-in batched provider live in
-/// `xc_functional.h`; the extension contract is `electronic/xc_functional.h`.
+/// XC engine sources and parity tests include it. The public XC scalar surface
+/// (`evaluate_xc`) and built-in batched provider live in `xc_functional.h`; the
+/// extension contract is `electronic/xc_functional.h`.
 ///
 /// VWN5 channel math is shared with CUDA in electronic/vwn5_endpoint.h.
 ///
@@ -39,15 +39,14 @@ constexpr bool supports_endpoint(XCType type,
 /// @param energy Energy density [Ha/Bohr^3].
 /// @param potential Density derivative [Ha].
 /// @param flux Cartesian gradient derivatives [Ha Bohr].
-/// @param qe_pw92 Use QE 7.6 PW92 coefficients.
+/// @param qe_pw92 Use rounded PW92 coefficients.
 /// @return Points written, leaving the scalar tail to the caller.
 int restricted_pbe_batches(int n, const double* rho,
                            const double* const grad[3], double* energy,
                            double* potential, double* const flux[3],
                            bool qe_pw92 = false);
 
-/// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation
-///        (libxc XC_LDA_C_VWN_RPA, id 8), spin-polarized.
+/// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation, spin-polarized.
 ///
 /// Same Pade functional form as `vwn5_correlation` with the RPA
 /// parameter columns of the VWN paper (Can. J. Phys. 58, 1200, 1980).
@@ -62,15 +61,14 @@ int restricted_pbe_batches(int n, const double* rho,
 void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
                          double& vc_b);
 
-/// @brief Becke-1988 GGA exchange for a single spin channel
-///        (libxc XC_GGA_X_B88, id 106).
+/// @brief Becke-1988 GGA exchange for a single spin channel.
 ///
 /// E_x = sum_sigma integral rho_sigma * eps_x^LDA(rho_sigma) * F(x_sigma),
 /// with reduced gradient x_sigma = |grad rho_sigma| / rho_sigma^(4/3) and
 /// Becke enhancement F(x) = 1 + (beta/C_x) x^2 / (1 + 6 beta x asinh(x)),
 /// beta = 0.0042. An empty spin channel
-/// (`rho_s` below the per-spin density floor) returns exactly zero on
-/// all three channels, matching libxc.
+/// (`rho_s` below the per-spin density floor) returns exactly zero on all three
+/// channels.
 ///
 /// @param rho_s    Spin density for this channel [electrons/Bohr^3].
 /// @param sigma_ss |grad rho_sigma|^2 for this channel [e^2/Bohr^8].
@@ -89,7 +87,7 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
 /// @param a Alpha density [Bohr^-3].
 /// @param b Beta density [Bohr^-3].
 /// @param exchange Summed exchange energy per volume [Ha/Bohr^3].
-/// @return Physical density times LibXC exc [Ha/Bohr^3].
+/// @return Physical density times the energy per electron [Ha/Bohr^3].
 double b88_energy_density(double a, double b, double exchange);
 
 /// @brief Apply ITYH to an already evaluated B88 spin energy and derivatives.
@@ -106,8 +104,8 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
                                    double& ex_s, double& vrho_s,
                                    double& vsigma_ss);
 
-/// @brief Lee-Yang-Parr GGA correlation (libxc XC_GGA_C_LYP, id 131),
-///        spin-polarized, in the Miehlich-Savin-Stoll-Preuss closed form.
+/// @brief Lee-Yang-Parr GGA correlation, spin-polarized, in the
+///        Miehlich-Savin-Stoll-Preuss closed form.
 ///
 /// Empirical constants a = 0.04918, b = 0.132, c = 0.2533, d = 0.349
 /// (Lee-Yang-Parr, Phys. Rev. B 37, 785 (1988); Miehlich et al.,

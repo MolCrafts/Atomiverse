@@ -75,14 +75,13 @@ struct ForceRows {
 /// every run is bit-identical, whichever thread ran which chunk and in which
 /// order chunks finished.
 ///
-/// **Shared across kernels** (LAMMPS `package omp`: `FixOMP` clears, the
-/// last `/omp` style reduces): the `cpu::Runtime` owns one `ChunkForces`,
-/// publishes it on `Context::md.chunk_forces`, and calls `flush()` once at
-/// the end of every slot walk (before the reverse halo pass), so a step with
-/// several threaded styles zeroes and reduces each slot buffer once instead
-/// of once per style. Slot `c` of a later kernel adds onto slot `c` of an
-/// earlier one; kernels run in a fixed order, so the per-row sum order is
-/// fixed too.
+/// **Shared across kernels** (cleared once before the first force and reduced
+/// after the last): the `cpu::Runtime` owns one `ChunkForces`, publishes it on
+/// `Context::md.chunk_forces`, and calls `flush()` once at the end of every
+/// slot walk (before the reverse halo pass), so a step with several threaded
+/// styles zeroes and reduces each slot buffer once instead of once per style.
+/// Slot `c` of a later kernel adds onto slot `c` of an earlier one; kernels run
+/// in a fixed order, so the per-row sum order is fixed too.
 ///
 /// Kernels reach it through `ForcePass` (below), once per launch:
 /// @code{.cpp}
@@ -104,13 +103,12 @@ struct ForceRows {
 /// buffers are all zero between passes: a chunk declares the rows it writes
 /// (`slot(c, lo, hi)`; `slot(c)` declares every row the launch opened), the
 /// slot's window grows to cover them, and `flush()` reduces each window into
-/// the frame and clears it in the same sweep (LAMMPS `data_reduce_thr` with
-/// the following `force_clear` folded in), so no pass pays a separate zero
-/// sweep. A row outside a slot's window is a zero of that slot, and adding
-/// +0.0 leaves every sum unchanged, so the window changes the work and never
-/// the result. A bonded kernel's chunk is a block of owners in row order
-/// whose partners sit nearby in the spatially sorted rows, so its window is a
-/// band, not the whole frame.
+/// the frame and clears it in the same sweep (with the following clear folded
+/// in), so no pass pays a separate zero sweep. A row outside a slot's window is
+/// a zero of that slot, and adding +0.0 leaves every sum unchanged, so the
+/// window changes the work and never the result. A bonded kernel's chunk is a
+/// block of owners in row order whose partners sit nearby in the spatially
+/// sorted rows, so its window is a band, not the whole frame.
 ///
 /// A threaded launch with `forces_requested == false` (MC energy trials)
 /// still receives slot buffers so kernels need no second code path; that pass

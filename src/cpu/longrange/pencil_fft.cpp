@@ -1,8 +1,5 @@
 /// @file cpu/longrange/pencil_fft.cpp
-/// @brief PencilFft: LAMMPS `fft_3d` on pencils, real-to-complex.
-///
-/// Ported from LAMMPS `src/KSPACE/fft3d.cpp`, checkout e8c4c278a8.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// @brief PencilFft: distributed 3-D FFT on pencils, real-to-complex.
 
 #include "atomiverse/cpu/longrange/pencil_fft.h"
 
@@ -64,8 +61,8 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
     const int K0 = K_[0], K1 = K_[1], K2 = K_[2];
     const int n2c = K2 / 2 + 1;
 
-    // LAMMPS index names: i = z (fast), j = y (mid), k = x (slow). Boxes are
-    // {ilo, ihi, jlo, jhi, klo, khi}.
+    // Index names: i = z (fast), j = y (mid), k = x (slow). Boxes are {ilo,
+    // ihi, jlo, jhi, klo, khi}.
     const std::array<int, 6> empty{0, -1, 0, -1, 0, -1};
     const std::array<int, 6> brick_ijk{brick[4], brick[5], brick[2],
                                        brick[3], brick[0], brick[1]};
@@ -103,7 +100,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
         spectrum_box_ = {third[2], third[3], third[0], third[1]};
 
     // Rotate a box to the storage order (b, c, a) / (c, a, b) of a permuted
-    // layout, as LAMMPS does when it calls remap_3d_create_plan for mid2.
+    // layout.
     auto rot1 = [](const std::array<int, 6>& b) { // (i, j, k) -> (j, k, i)
         return std::array<int, 6>{b[2], b[3], b[4], b[5], b[0], b[1]};
     };
@@ -138,8 +135,8 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
         spectrum_ = reinterpret_cast<std::complex<double>*>(
             fftw_alloc_complex(spectrum_size_));
 
-    // FFTW_ESTIMATE, as LAMMPS: a measured plan could differ between ranks
-    // and runs and round differently.
+    // Estimated plans: a measured plan could differ between ranks and runs and
+    // round differently.
     std::lock_guard<std::mutex> planner(cpu::device::fftw_planner_mutex());
     cpu::device::ensure_fftw_threads(static_cast<std::int64_t>(real_size_));
     if (real_size_ > 0) {

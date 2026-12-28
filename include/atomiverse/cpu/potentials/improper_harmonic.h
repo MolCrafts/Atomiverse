@@ -20,8 +20,8 @@ namespace cpu {
 /// @brief Harmonic improper torsion.
 ///
 /// V = K (χ − χ₀)² uses the signed angle χ in [−π, π] and leaves the
-/// displacement unwrapped. LAMMPS `improper_style harmonic` uses an unsigned
-/// angle, so nonzero equilibrium angles require care when comparing results.
+/// displacement unwrapped. Conventions with an unsigned angle give different
+/// results for a nonzero equilibrium angle.
 class ImproperHarmonic : public Improper {
   public:
     /// @brief Construct from coefficients indexed by improper type.

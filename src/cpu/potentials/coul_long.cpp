@@ -72,10 +72,10 @@ void CoulLong::build(const BuildContext& ctx) {
 
 namespace {
 
-/// Real-space Ewald pair, LAMMPS `coul/long` with the special convention of
-/// a kspace partner: the erfc part is unscaled; scaled / excluded bonded
-/// pairs subtract the (1-f)·qq/r plain-Coulomb share the reciprocal sum
-/// added for them, so zero-scale (1-2/1-3) pairs stay in the walk.
+/// Real-space Ewald pair with the special-bond convention of a reciprocal-space
+/// partner: the erfc part is unscaled; scaled / excluded bonded pairs subtract
+/// the (1-f)·qq/r plain-Coulomb share the reciprocal sum added for them, so
+/// zero-scale (1-2/1-3) pairs stay in the walk.
 struct CoulLongKernel {
     const StorageReal* q = nullptr;
     const TagInt* tag = nullptr; ///< non-null with special bonds
@@ -91,8 +91,8 @@ struct CoulLongKernel {
     Row row(int i) const { return {i, static_cast<double>(q[i])}; }
     bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
-    /// erfc(αr)/r and its force factor for every survivor, one xsimd batch
-    /// at a time (`ewald_erfc.h`); the walk pads `r2` past `n`.
+    /// erfc(αr)/r and its force factor for every survivor, one SIMD batch at a
+    /// time (`ewald_erfc.h`); the walk pads `r2` past `n`.
     void prepare(const Row&, const double* r2, int n, md::PairChunk& c) const {
         md::ewald_pair_factors(r2, n, alpha, c.a, c.b);
     }
@@ -169,8 +169,8 @@ struct CoulLongCurvature {
     Row row(int i) const { return {i, static_cast<double>(q[i])}; }
     bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
-    /// erfc(αr) into chunk.a and e^{−α²r²} into chunk.b for every survivor,
-    /// one xsimd batch at a time (`ewald_erfc.h`).
+    /// erfc(αr) into chunk.a and e^{−α²r²} into chunk.b for every survivor, one
+    /// SIMD batch at a time (`ewald_erfc.h`).
     void prepare(const Row&, const int*, int n, md::CurvatureChunk& c) const {
         using B = xsimd::batch<double>;
         constexpr int W = static_cast<int>(B::size);

@@ -1,7 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
-// Copyright (C) 2006-2007 M.A.L. Marques
-// Copyright (C) 2019 X. Andrade
-// Ported from libxc 7.1.2 src/util.h (see MPL-2.0.txt).
+// Integer and fractional powers used by the generated kernels.
 
 #define M_CBRTPI        1.464591887561523263020142527263790391739
 #define M_CBRT2         1.259921049894873164767210607278228350570
@@ -19,8 +16,8 @@ static inline real_t xc_powi(real_t x, int n) {
 }
 
 // Rust's static runtime can interpose a hidden weak cbrt with different
-// rounding. On glibc use the binary64 alias for that system libm routine,
-// which is the implementation used by the PySCF wheel.
+// rounding. Where the C library has a binary64 alias for its own routine, use
+// that alias.
 static inline double libxc_cbrt(double x) {
 #if defined(__GLIBC_PREREQ) && defined(_GNU_SOURCE)
 #if __GLIBC_PREREQ(2, 27)

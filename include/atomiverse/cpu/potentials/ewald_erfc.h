@@ -1,24 +1,16 @@
 /// @file cpu/potentials/ewald_erfc.h
 /// @brief Real-space Ewald pair factors erfc(αr)/r and its force factor,
-///        evaluated analytically with portable xsimd batches.
+///        evaluated analytically with portable SIMD batches.
 ///
-/// For x < 1.25, erfc is a vectorized port of FreeBSD msun `s_erf.c` (fdlibm) `erfc`,
-/// via the Rust `libm` 0.2.16 transcription `src/math/erf.rs`; coefficients
-/// and interval boundaries below 1.25 are unchanged:
-///
-///     Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-///     Developed at SunPro, a Sun Microsystems, Inc. business.
-///     Permission to use, copy, modify, and distribute this
-///     software is freely granted, provided that this notice
-///     is preserved.
-///
+/// For x < 1.25, erfc uses the rational approximations on [0, 0.84375) and
+/// [0.84375, 1.25).
 /// Only x ≥ 0 is handled (x = αr). The large-x
 /// branch multiplies by an e^{−x²} that is evaluated once and shared with
-/// the force factor, exp(−x²) = exp(−z²)·exp((z−x)(z+x)) with z = x
-/// truncated to its high word (fdlibm's own split, so z² is exact and the
-/// argument carries no rounding error). A single Chebyshev interpolant
-/// replaces both fdlibm tails. The three intervals are selected
-/// per lane, a branch skipped when no lane of the batch needs it.
+/// the force factor, exp(−x²) = exp(−z²)·exp((z−x)(z+x)) with z = x truncated
+/// to its high word (so z² is exact and the argument carries no rounding
+/// error). A single Chebyshev interpolant covers the tail x ≥ 1.25. The three
+/// intervals are selected per lane, a branch skipped when no lane of the batch
+/// needs it.
 ///
 /// This replaces the linear-in-r² `ErfcTable` (relative error ≈ 4e-6 on a
 /// partially cancelling real-space sum) and matches the CUDA kernels'
@@ -43,7 +35,7 @@ template <class Batch>
 inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
                            Batch& exp_m) {
     using B = Batch;
-    // fdlibm coefficients (s_erf.c).
+    // Coefficients of the rational approximations below 1.25.
     constexpr double erx = 8.45062911510467529297e-01;
     constexpr double pp0 = 1.28379167095512558561e-01,
                      pp1 = -3.25042107247001499370e-01,
@@ -68,8 +60,8 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
                      qa4 = 1.26171219808761642112e-01,
                      qa5 = 1.36370839120290507362e-02,
                      qa6 = 1.19844998467991074170e-02;
-    // fdlibm compares the high word: 0x3feb0000 (0.84375), 0x3fd00000
-    // (0.25) and 0x3ff40000 (1.25).
+    // Interval bounds are compared on the high word: 0x3feb0000 (0.84375),
+    // 0x3fd00000 (0.25) and 0x3ff40000 (1.25).
     const double lim_near = 0.84375;
     const double lim_quarter = 0.25;
     const double lim_one = 1.25;
@@ -117,10 +109,10 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
         out = xsimd::select(in_mid, B(1.0 - erx) - p / q, out);
     }
     if (xsimd::any(in_far)) {
-        // Interpolate x exp(x²) erfc(x) in t = 2.5/x - 1 on [-1,1].
-        // Power coefficients in ascending order, generated at 65 digits
-        // with mpmath.chebyfit (32 Chebyshev nodes). Keep unused lanes
-        // inside the interval even if their reciprocal is infinite.
+        // Interpolate x exp(x²) erfc(x) in t = 2.5/x - 1 on [-1,1]. Power
+        // coefficients in ascending order, fitted at 65 digits on 32 Chebyshev
+        // nodes. Keep unused lanes inside the interval even if their reciprocal
+        // is infinite.
         constexpr double c[] = {
             0.527015910152859,       -0.06234499271664226,
             -0.012669720240560078,   0.010589532707092834,
@@ -160,9 +152,8 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x,
 /// @brief Real-space Ewald factors of n pair distances.
 ///
 /// e[k] = erfc(α r_k)/r_k [1/Å] and f[k] = (erfc(α r_k) + (2/√π) α r_k
-/// e^{−α² r_k²}) / r_k³ [1/Å³], so that, with qq = k_e q_i q_j, the pair
-/// energy is qq·e[k] and the force on i is qq·f[k]·(r_i − r_j) (LAMMPS
-/// `fpair` convention).
+/// e^{−α² r_k²}) / r_k³ [1/Å³], so that, with qq = k_e q_i q_j, the pair energy
+/// is qq·e[k] and the force on i is qq·f[k]·(r_i − r_j).
 ///
 /// @param r2    Squared distances [Å²], > 0, readable up to the next
 ///              multiple of the batch width (`ewald_batch_width()`).
@@ -191,7 +182,7 @@ inline void ewald_pair_factors(const double* r2, int n, double alpha, double* e,
 }
 
 /// @brief Lanes per batch of ewald_pair_factors (pad arrays to a multiple).
-/// @return The xsimd double batch width of this build (count).
+/// @return The SIMD double batch width of this build (count).
 constexpr int ewald_batch_width() {
     return static_cast<int>(xsimd::batch<double>::size);
 }

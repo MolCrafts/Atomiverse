@@ -1,8 +1,7 @@
 /// @file cpu/potentials/dihedral_fourier.cpp
 /// @brief CPU DihedralFourier — V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
 ///
-/// Functional form of LAMMPS `src/EXTRA-MOLECULE/dihedral_fourier.cpp`; the
-/// loop is the shared `md::PeriodicTorsionSet`.
+/// The loop is the shared `md::PeriodicTorsionSet`.
 
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 

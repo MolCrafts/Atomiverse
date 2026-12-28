@@ -35,7 +35,7 @@ void PairDpd::set_timestep(double dt) {
 
 void PairDpd::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    // LAMMPS pair dpd `sigma = sqrt(2 boltz T gamma)` in the run's units.
+    // Fluctuation-dissipation: σ = sqrt(2 k_B T γ) in the run's units.
     const double sigma = std::sqrt(
         2.0 * gamma_ * ctx.runtime.units.boltzmann_constant() * temperature_);
     const double rc = pair_cutoff();
@@ -44,8 +44,8 @@ void PairDpd::compute(const LaunchContext& ctx) {
     const int* type = a_mat_.empty() ? nullptr : f.span(kAtom_type).data();
     const auto tags = f.span(kAtom_tag);
 
-    // Pair virial, Voigt xx yy zz xy xz yz — Σ Δr ⊗ F^C, LAMMPS sign
-    // (PairTermX::fvirial below).
+    // Pair virial, Voigt xx yy zz xy xz yz — Σ Δr ⊗ F^C, positive under
+    // repulsion (PairTermX::fvirial below).
     //
     // CONSERVATIVE FORCE ONLY, deliberately. F^D and F^R are thermostat
     // forces, not derivatives of the energy this style reports:
@@ -57,11 +57,11 @@ void PairDpd::compute(const LaunchContext& ctx) {
     //   * F^R ∝ 1/√dt, so its instantaneous r·F diverges as the timestep
     //     shrinks. Tallying it would feed unbounded, timestep-dependent noise
     //     into every pressure the engine reports.
-    // LAMMPS `pair_style dpd` tallies the full fpair instead; that is the
-    // instantaneous mechanical (Irving–Kirkwood) stress, which agrees with
-    // this one on average and not term by term. The choice here is the one
-    // that satisfies tr(σ) = −3V dE/dV for the energy this style writes,
-    // pinned by tests/cpu/potentials/test_pair_dpd.cpp
+    // Tallying the full pair force instead gives the instantaneous mechanical
+    // (Irving–Kirkwood) stress, which agrees with this one on average and not
+    // term by term. The choice here is the one that satisfies tr(σ) = −3V dE/dV
+    // for the energy this style writes, pinned by
+    // tests/cpu/potentials/test_pair_dpd.cpp
     // (`PairDpd.LaunchVirialExcludesDissipativeAndRandomForces`).
     // The stream index of THIS launch. `LaunchContext::step` is the only step
     // a Component sees once a Driver owns the loop, and nothing in the engine

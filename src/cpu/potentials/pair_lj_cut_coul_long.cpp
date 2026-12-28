@@ -19,7 +19,7 @@ PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs,
 }
 
 void PairLJCutCoulLong::refresh_cutoff_() {
-    // LAMMPS init_one returns max(cut_lj[i][j], cut_coul); cutforce is the
+    // The pair cutoff is max(cut_lj[i][j], cut_coul); the force cutoff is the
     // largest of those, and the neighbor list must cover it.
     const double rc = std::max(cut_coul_, table_.max_cutoff());
     cutoff_ = static_cast<AccReal>(rc);
@@ -51,7 +51,7 @@ PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) && {
 }
 
 PairLJCutCoulLong& PairLJCutCoulLong::set_special_bonds_amber() & {
-    // LAMMPS `special_bonds amber`
+    // AMBER 1-4 scales.
     return set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
 }
 

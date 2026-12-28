@@ -1,7 +1,5 @@
-/// Dispersion PPPM after LAMMPS src/KSPACE/pppm_disp.cpp (make_rho,
-/// poisson_ik, fieldforce, calc_csum) and pair_lj_long_coul_long.cpp,
-/// c7ae612a9497437412cb787b78769570f48653dd.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Dispersion PPPM: r⁻⁶ mesh sum with ik differentiation, and its real-space
+/// pair partner.
 #include "atomiverse/cpu/longrange/lj_pme.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/chunked_range.h"

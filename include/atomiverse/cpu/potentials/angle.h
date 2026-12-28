@@ -14,7 +14,7 @@ class AnglePotential : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `angle` level (LAMMPS `level_angle`).
+    /// @brief rRESPA: computes on the `angle` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::angle;
     }

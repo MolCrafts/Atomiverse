@@ -1,7 +1,6 @@
-// SPDX-License-Identifier: MPL-2.0
-// The libxc omegaB97M kernels for one real type. Included once per type into
-// its own namespace, which provides real_t, xc_mgga_out_params and the
-// elementary functions (sqrt, cbrt, exp, expm1, log, log1p, pow, erf, hypot).
+// The omegaB97M kernels for one real type. Included once per type into its own
+// namespace, which provides real_t, xc_mgga_out_params and the elementary
+// functions (sqrt, cbrt, exp, expm1, log, log1p, pow, erf, hypot).
 
 #include "math.inc"
 

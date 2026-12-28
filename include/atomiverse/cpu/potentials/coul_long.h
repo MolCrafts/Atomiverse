@@ -1,5 +1,5 @@
 /// @file cpu/potentials/coul_long.h
-/// @brief Real-space screened Coulomb (LAMMPS `pair_style coul/long`) — CPU.
+/// @brief Real-space screened Coulomb — CPU.
 ///
 /// The short-range half of an Ewald/PME split. Evaluates
 ///
@@ -10,7 +10,7 @@
 ///
 /// For a special pair inside the cutoff, replace erfc(αr) by erfc(αr) − (1 − s)
 /// (Amber/GAFF: `set_special_bonds(0.0, 0.0, 0.5)`). Reciprocal + self terms
-/// are unchanged (LAMMPS convention).
+/// are unchanged.
 #pragma once
 
 #include <array>
@@ -80,7 +80,7 @@ class CoulLong : public cpu::Potential,
     AccReal neighbor_cutoff() const override { return cutoff_; }
     AccReal pair_cutoff() const { return cutoff_; }
 
-    /// @brief Real-space special-bonds weights (LAMMPS special_bonds).
+    /// @brief Real-space special-bonds weights.
     /// @param s12 1-2 scale (zero still subtracts the bare interaction).
     /// @param s13 1-3 scale.
     /// @param s14 1-4 scale (Amber/GAFF: 0.5).

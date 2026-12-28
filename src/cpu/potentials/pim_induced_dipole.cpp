@@ -197,7 +197,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     }
     e_pol_ = k * e;
     f.meta.get(kEnergy) += e_pol_;
-    // Polarization is a pair term (LAMMPS `epair`, as in pair amoeba).
+    // Polarization is a pair term.
     f.meta.get(kEnergyPair) += e_pol_;
 
     if (!ctx.forces_requested && !ctx.stress_requested)
@@ -208,11 +208,11 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     // excluding permanent charge–charge (q_i E_i^q).
     //
     // Configurational virial (Newton-pair form over the same per-pair
-    // forces): W = ½ Σ_{i≠j} r_ij ⊗ f_ij, accumulated in Voigt order
-    // xx yy zz xy xz yz [eV] into frame.meta kStress — LAMMPS sign
-    // (positive trace ⇔ compressive), same convention as PairCoulCut/EAM.
-    // Barostats (NoseHooverNH, PR-NPT, Berendsen, NPH) read this trace,
-    // so PIM under NPT barostats on the full polarization pressure.
+    // forces): W = ½ Σ_{i≠j} r_ij ⊗ f_ij, accumulated in Voigt order xx yy zz
+    // xy xz yz [eV] into frame.meta kStress — positive trace ⇔ compressive,
+    // same convention as PairCoulCut/EAM. Barostats (NoseHooverNH, PR-NPT,
+    // Berendsen, NPH) read this trace, so PIM under NPT barostats on the full
+    // polarization pressure.
     double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
 #pragma omp parallel for schedule(static)                                      \
     reduction(+ : v_xx, v_yy, v_zz, v_xy, v_xz, v_yz)

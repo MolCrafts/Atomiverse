@@ -1,8 +1,5 @@
 /// @file cpu/potentials/angle_cosine_squared.h
-/// @brief LAMMPS cosine/squared angle potential.
-/// Port of src/MOLECULE/angle_cosine_squared.cpp (coeff and compute) and
-/// src/angle.cpp (ev_tally), c7ae612a9497437412cb787b78769570f48653dd.
-/// Copyright (2003) Sandia Corporation. GNU General Public License.
+/// @brief Cosine-squared angle potential.
 #pragma once
 
 #include <string>

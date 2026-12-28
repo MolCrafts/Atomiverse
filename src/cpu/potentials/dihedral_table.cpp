@@ -1,5 +1,5 @@
-// Periodic table convention from LAMMPS stable_22Jul2025_update4
-// src/MOLECULE/dihedral_table.cpp (spline_table, compute_table) and .h (uf_lookup).
+// Periodic table of a tabulated dihedral: cubic spline of the input rows, then
+// linear lookup on a uniform grid.
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/core/dihedral_geom.h"
 #include "atomiverse/cpu/device/team.h"
@@ -101,7 +101,7 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
                 widths[i] = right;
             if (f.empty() || f[i] == 0)
                 continue;
-            // LAMMPS weights each adjacent slope by its own interval.
+            // Each adjacent slope is weighted by its own interval.
             const double estimate = (e[prev] - e[next]) / (left + right);
             const double ratio = estimate / f[i];
             if (estimate != 0 && (ratio < 0.5 || ratio > 2))

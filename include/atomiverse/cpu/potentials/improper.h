@@ -14,7 +14,7 @@ class ImproperPotential : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    /// @brief rRESPA: computes on the `improper` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::improper;
     }

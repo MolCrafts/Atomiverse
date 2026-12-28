@@ -1,17 +1,5 @@
-/// @brief Port of compute in LAMMPS src/CLASS2/pair_lj_class2_coul_long.cpp
-/// at e8c4c278a8; init_one is `potentials/class2/lj_class2_table.cpp`.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software.  This software is distributed under
-   the GNU General Public License.
-
-   See the README file in the top-level LAMMPS directory.
-------------------------------------------------------------------------- */
+/// @brief Class2 9-6 pair with Ewald real-space Coulomb; the type table is
+///        `potentials/class2/lj_class2_table.cpp`.
 
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
 #include "../internal/screened_lj_compute.h"

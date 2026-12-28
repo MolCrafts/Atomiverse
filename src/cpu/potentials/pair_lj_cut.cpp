@@ -1,20 +1,8 @@
 /// @file cpu/potentials/pair_lj_cut.cpp
-/// @brief CPU PairLJCut — LJ 12-6 shifted, xsimd ket-loop, OMP force reduction.
+/// @brief CPU PairLJCut — LJ 12-6 shifted, SIMD ket loop, OMP force reduction.
 ///
-/// The tail correction follows LAMMPS `PairLJCut::init_one`
-/// (`src/pair_lj_cut.cpp`, etail_ij / ptail_ij via `core/lj_type_table.h`),
-/// `src/compute_pe.cpp` (etail/V) and `ComputePressure::virial_compute`
-/// (`src/compute_pressure.cpp`, ptail/V on the diagonal). LAMMPS checkout
-/// `e8c4c278a8`:
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   LAMMPS development team: developers@lammps.org
-///
-///   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software.  This software is distributed under
-///   the GNU General Public License.
+/// The tail correction (`core/lj_type_table.h`) adds etail/V to the energy and
+/// ptail/V to the diagonal of the virial.
 
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/core/mat3.h"
@@ -34,13 +22,12 @@
 #include <omp.h>
 #endif
 
-// xsimd vector batch<double> for the LJ inner kernel (Track B.2).
-// Linked directly to atomiverse via target_link_libraries; -march=native is
-// already gated to CXX in the top-level CMakeLists. We use the *default*
-// architecture (NEON64 on Apple silicon, AVX2/AVX-512 on x86-64); on
-// architectures without xsimd support the batch_t::size collapses to 1 and
-// the loop degenerates into the scalar code path with no measurable
-// overhead.
+// SIMD vector batch<double> for the LJ inner kernel (Track B.2). Linked
+// directly to atomiverse via target_link_libraries; -march=native is already
+// gated to CXX in the top-level CMakeLists. We use the *default* architecture
+// (NEON64 on Apple silicon, AVX2/AVX-512 on x86-64); on architectures without
+// SIMD support the batch_t::size collapses to 1 and the loop degenerates into
+// the scalar code path with no measurable overhead.
 #include <xsimd/xsimd.hpp>
 
 #include "atomiverse/cpu/frame/box_simd.h"
@@ -83,8 +70,8 @@ PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
 }
 
 void PairLJCut::refresh_cutoff_() {
-    // LAMMPS cutforce: the largest per-pair cutoff. The neighbor list must
-    // cover it; the hot loop's outer test uses it before the per-pair one.
+    // The largest per-pair cutoff. The neighbor list must cover it; the hot
+    // loop's outer test uses it before the per-pair one.
     const double rc = table_->max_cutoff();
     cutoff_ = static_cast<AccReal>(rc);
     cutoff_sq_ = rc * rc;
@@ -229,9 +216,9 @@ void PairLJCut::build(const BuildContext& ctx) {
 
 namespace {
 
-/// lj/cut per-pair physics: LAMMPS `PairLJCut::compute` with the
-/// `init_one` per-pair cutoff and offset (per-type form), the ATV r⁻⁴ term
-/// (`ATV::r4_attraction`) and the special weight of the walked CSR slot.
+/// Per-pair physics: 12-6 with the per-pair cutoff and offset (per-type form),
+/// the ATV r⁻⁴ term (`ATV::r4_attraction`) and the special weight of the walked
+/// CSR slot.
 struct LJCutKernel {
     const int* type = nullptr;        ///< force-field types (per-type form)
     const LJPairCoeff* tab = nullptr; ///< (type_i, type_j) records; null on
@@ -263,11 +250,10 @@ struct LJCutKernel {
     md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
         double fpair, epair;
         if (tab) {
-            // LAMMPS init_one record of (type_i, type_j): its own LJ cutoff
-            // and offset, plus the r^-4 term. A pair with no LJ site has
-            // cut_ljsq = 0 and is skipped here, which is why an unset pair
-            // resolves to eps = 0 rather than silently falling back to the
-            // single-sigma value.
+            // Table record of (type_i, type_j): its own LJ cutoff and offset,
+            // plus the r^-4 term. A pair with no LJ site has cut_ljsq = 0 and
+            // is skipped here, which is why an unset pair resolves to eps = 0
+            // rather than silently falling back to the single-sigma value.
             const LJPairCoeff& c =
                 tab[ri.ti_base + static_cast<std::size_t>(type[j])];
             fpair = 0.0;
@@ -298,24 +284,23 @@ struct LJCutKernel {
     }
 };
 
-/// lj/cut with its xsimd ket loop as the `md::PairLoop` row walk: the
-/// hoisted single-type loop, or — under a per-type table without r⁻⁴ rows,
-/// or with partial special weights — the gathered loop, then the scalar
-/// tail (`LJCutKernel::term`).
+/// Cut LJ with its SIMD ket loop as the `md::PairLoop` row walk: the hoisted
+/// single-type loop, or — under a per-type table without r⁻⁴ rows, or with
+/// partial special weights — the gathered loop, then the scalar tail
+/// (`LJCutKernel::term`).
 ///
-/// Track B.2 — xsimd ket-loop vectorization of the inner pair loop.
+/// Track B.2 — SIMD ket-loop vectorization of the inner pair loop.
 ///
 /// Strategy: pack W=batch_t::size neighbors into vector registers,
 /// run all distance / cutoff / polynomial / force math through
 /// SIMD (NEON64 W=2 on Apple silicon, AVX2 W=4, AVX-512 W=8).
-/// Excluded / out-of-cutoff lanes are masked to zero contributions
-/// via xsimd::select — branch-free.
+/// Excluded / out-of-cutoff lanes are masked to zero contributions via a lane
+/// select — branch-free.
 ///
 /// Force sums are reduced per atom. Energy and virial are reduced per
-/// chunk, with scalar tails accumulated separately. The changed summation
-/// order is checked against LAMMPS at 1e-8 relative tolerance.
-/// The lattice-sum virial test in test_pair_lj_cut.cpp checks the
-/// stress specialization.
+/// chunk, with scalar tails accumulated separately. The changed summation order
+/// is checked at 1e-8 relative tolerance. The lattice-sum virial test in
+/// test_pair_lj_cut.cpp checks the stress specialization.
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
@@ -744,8 +729,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         types_version_ = pairs.version;
     }
 
-    // LAMMPS-style vflag gating: skip the 6-component pair virial when no
-    // stress consumer is active (plain NVE); forces/energy are unaffected.
+    // Skip the 6-component pair virial when no stress consumer is active (plain
+    // NVE); forces/energy are unaffected.
     const bool do_virial = compute_stress_ && ctx.stress_requested;
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
@@ -879,10 +864,10 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     if (do_virial)
         sums.virial.flush_to(f.meta.get(kStress));
 
-    // ── LJ tail correction (LAMMPS pair_modify tail yes) ─────────────────
-    // A global constant over the fixed type counts: it lands on the first
-    // rank only (the energy/virial reductions sum ranks). The volume is read
-    // every step because barostats move the cell.
+    // ── LJ tail correction ───────────────── A global constant over the fixed
+    // type counts: it lands on the first rank only (the energy/virial
+    // reductions sum ranks). The volume is read every step because barostats
+    // move the cell.
     if (tail_) {
 #ifdef ATV_HAS_MPI
         const bool mpi = cpu::multi_rank_dd(ctx.runtime);

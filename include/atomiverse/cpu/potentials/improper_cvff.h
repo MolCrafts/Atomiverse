@@ -1,5 +1,5 @@
 /// @file cpu/potentials/improper_cvff.h
-/// @brief LAMMPS `improper_style cvff` — V = K (1 + d cos(n φ)), d = ±1.
+/// @brief CVFF improper — V = K (1 + d cos(n φ)), d = ±1.
 ///
 /// The Amber/GAFF improper: a periodic torsion over the improper 4-tuple in
 /// the file's atom order (Amber puts the central atom third). Equivalent to a

@@ -1,6 +1,4 @@
 /// @brief CHARMM angle and Urey–Bradley spring.
-/// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
-/// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/core/internal/angle_charmm.h"
 #include "atomiverse/cpu/device/team.h"
@@ -43,8 +41,8 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
         const int nlocal = rv.n_local();
         const auto slots = f.meta.get(kAnglePerAtom);
 
-        // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
-        // order i1, i2, i3).
+        // Layout {i, j, k, type} per angle, j = centre/owner (order i1, i2,
+        // i3).
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int j = 0; j < nlocal; ++j) {

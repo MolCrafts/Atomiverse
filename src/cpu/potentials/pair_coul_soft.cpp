@@ -1,5 +1,5 @@
 /// @file src/cpu/potentials/pair_coul_soft.cpp
-/// @brief Beutler/GROMACS one-leg soft-core Coulomb (neighbor-list walk).
+/// @brief Beutler one-leg soft-core Coulomb (neighbor-list walk).
 
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 

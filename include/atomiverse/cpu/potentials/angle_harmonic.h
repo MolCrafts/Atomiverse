@@ -1,7 +1,5 @@
 /// @file cpu/potentials/angle_harmonic.h
-/// @brief LAMMPS-style AngleHarmonic — V = K(θ − θ₀)² (CPU).
-///
-/// Was `ATV::HarmonicAngle` before the LAMMPS-naming refactor.
+/// @brief AngleHarmonic — V = K(θ − θ₀)² (CPU).
 #pragma once
 
 #include <string>

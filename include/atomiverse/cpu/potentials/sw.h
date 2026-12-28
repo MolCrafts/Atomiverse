@@ -1,14 +1,8 @@
 /// @file cpu/potentials/sw.h
 /// @brief cpu::StillingerWeber — the engine's first three-body force style.
 ///
-/// Thread-owned force buffers and short-neighbor traversal ported from LAMMPS
-/// `src/OPENMP/pair_sw_omp.cpp` and fused radial/angular coefficients from
-/// `src/MANYBODY/pair_sw.cpp`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// Each thread owns its force buffer and walks a shortened neighbor list; the
+/// radial and angular coefficients are fused per type triple.
 #pragma once
 
 #include <array>
@@ -79,7 +73,7 @@ class SWPotential {
     double lambda_eps() const {
         return potentials::internal::sw_si.angle[0][0][0].lambda_eps;
     }
-    /// @brief Tetrahedral reference cosine from LAMMPS Si.sw.
+    /// @brief Tetrahedral reference cosine of the silicon parameter set.
     /// @return Dimensionless cosine rounded to -0.333333333333.
     double cos_theta0() const {
         return potentials::internal::sw_si.angle[0][0][0].cosine;

@@ -2,13 +2,13 @@
 /// @brief `PeriodicTorsionSet` — the shared kernel of every periodic 4-body
 ///        style: V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
 ///
-/// Three LAMMPS styles are this one sum with different parameter shapes:
+/// Three styles are this one sum with different parameter shapes:
 ///
 /// | Style | Terms per type | Topology |
 /// |---|---|---|
-/// | `dihedral_style charmm` (optional 1–4) | one `{K, n, δ}` | dihedrals |
-/// | `dihedral_style fourier` | `m` × `{K, n, δ}` | dihedrals |
-/// | `improper_style cvff` | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
+/// | CHARMM dihedral (optional 1–4) | one `{K, n, δ}` | dihedrals |
+/// | Fourier dihedral | `m` × `{K, n, δ}` | dihedrals |
+/// | CVFF improper | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
 ///
 /// Each concrete component owns one set as a member; the set owns the
 /// resolved-tuple cache, thread force scratch and drop tally, so the three

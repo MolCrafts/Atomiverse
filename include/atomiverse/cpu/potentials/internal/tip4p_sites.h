@@ -45,9 +45,9 @@ struct Tip4pSites {
 
         // Resolve H partners once per neighbor build: a rebuild is the only
         // point where exchange / atom sort / borders renumber rows, and a sort
-        // keeps the row count, so the count alone cannot detect it (LAMMPS
-        // src/MOLECULE/pair_lj_cut_tip4p_cut.cpp resets hneigh when
-        // neighbor->ago == 0). M-site coordinates are always refreshed.
+        // keeps the row count, so the count alone cannot detect it (reset when
+        // the neighbor list was just rebuilt). M-site coordinates are always
+        // refreshed.
         if (revision_ != f.row_revision() || n_sites_ != n || h1_.empty()
             || sites_source_ != pairs
             || sites_version_ != (pairs ? pairs->version : 0)) {
@@ -101,7 +101,7 @@ struct Tip4pSites {
             }
             const int iH1 = h1_[i];
             const int iH2 = h2_[i];
-            // Closest-image H relative to O (LAMMPS domain->closest_image).
+            // Closest-image H relative to O.
             double dx1 = x[iH1] - x[i];
             double dy1 = y[iH1] - y[i];
             double dz1 = z[iH1] - z[i];

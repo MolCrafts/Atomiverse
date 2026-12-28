@@ -1,6 +1,4 @@
 /// @brief Fourier bending on two minimum-image legs.
-/// Port of LAMMPS src/EXTRA-MOLECULE/angle_fourier.cpp and src/angle.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #pragma once
 
 #include "atomiverse/core/internal/angle_fourier.h"

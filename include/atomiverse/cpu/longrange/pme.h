@@ -1,23 +1,25 @@
 /// @file cpu/longrange/pme.h
-/// @brief Smooth Particle-Mesh Ewald reciprocal sum (LAMMPS `kspace_style
-/// pppm`/`pme`) — CPU. Requires `ATV_BUILD_KSPACE` (FFTW3).
+/// @brief Smooth Particle-Mesh Ewald reciprocal sum — CPU. Requires
+/// `ATV_BUILD_KSPACE`.
 ///
-/// Thin Frame/MPI/FFTW wrapper over `atomiverse/cpu/longrange/{pme_spline,
-/// pme_influence}`. A drop-in replacement for `KSpaceEwald`: same real-space
-/// `CoulLong`, same self / net-charge terms, but the O(N²) reciprocal sum is
-/// replaced by B-spline charge spreading → FFT → influence-function multiply →
-/// inverse FFT → force interpolation, giving O(N log N) scaling.
+/// Thin Frame/MPI/FFT wrapper over
+/// `atomiverse/cpu/longrange/{pme_spline, pme_influence}`. A drop-in
+/// replacement for `KSpaceEwald`: same real-space `CoulLong`, same self /
+/// net-charge terms, but the O(N²) reciprocal sum is replaced by B-spline
+/// charge spreading → FFT → influence-function multiply → inverse FFT → force
+/// interpolation, giving O(N log N) scaling.
 ///
 /// Smooth PME of Essmann et al., J. Chem. Phys. 103, 8577 (1995):
 ///   E_recip = qqrd2e/(2πV) · Σ_{m≠0} exp(−π²m²/α²)/m² · B(m) · |F(Q)(m)|²
 /// with Q the spline-interpolated charge grid and B(m) the Euler spline
 /// modulus. DOI: 10.1063/1.470117.
 ///
-/// **Performance.** Influence geometry tables are rebuilt only when the mesh
-/// or cell changes (not every step). FFTW plans use `FFTW_ESTIMATE` (deterministic across processes). Under MPI
-/// (replicated grid) only rank 0 runs FFT + influence + iFFT; the force grid
-/// is broadcast — every rank still spreads owned charges and interpolates.
-/// (Distributed slab FFT is a future scalability refinement.)
+/// **Performance.** Influence geometry tables are rebuilt only when the mesh or
+/// cell changes (not every step). FFT plans are estimated, not measured
+/// (deterministic across processes). Under MPI (replicated grid) only rank 0
+/// runs FFT + influence + iFFT; the force grid is broadcast — every rank still
+/// spreads owned charges and interpolates. (Distributed slab FFT is a future
+/// scalability refinement.)
 #pragma once
 
 #include <complex>
@@ -84,8 +86,8 @@ class KSpacePME : public cpu::KSpace {
     // Euler spline moduli per grid line, |b_d(m)|².
     std::vector<double> bsp_mod_[3];
 
-    // Charge / convolution grid (complex, size K0·K1·K2) and FFTW plans
-    // (opaque to keep fftw3.h out of this header).
+    // Charge / convolution grid (complex, size K0·K1·K2) and FFT plans (opaque
+    // to keep the FFT header out of this one).
     std::vector<std::complex<double>> grid_;
     void* plan_fwd_ = nullptr;
     void* plan_bwd_ = nullptr;

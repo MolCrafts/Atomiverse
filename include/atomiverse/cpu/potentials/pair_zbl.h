@@ -14,7 +14,7 @@ class PairZBL final : public Potential, public NeighborConsumer {
     /// @param outer Cutoff greater than inner [run length].
     PairZBL(double inner, double outer);
     /// @brief Identify the style.
-    /// @return LAMMPS style name.
+    /// @return Unit style name.
     std::string name() const override { return "zbl"; }
     /// @brief Request stable nuclear identities.
     /// @return Required ghost fields.

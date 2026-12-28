@@ -19,8 +19,8 @@
 /// Laplacian is not included (the same truncation the forces make).
 ///
 /// The header is CUDA-safe as `core/pair_kernel.h` is: a `.cu` translation
-/// unit that includes a CPU style's header never instantiates the walk, and
-/// `xsimd` is kept out of it.
+/// unit that includes a CPU style's header never instantiates the walk, and the
+/// SIMD headers are kept out of it.
 #pragma once
 
 #include <algorithm>

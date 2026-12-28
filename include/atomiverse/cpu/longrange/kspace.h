@@ -3,10 +3,10 @@
 ///
 /// A first-class force *family*, sibling to `cpu::Pair` / `cpu::Bond` /
 /// `cpu::Angle` / `cpu::Dihedral`: the force engine composes one KSpace
-/// alongside them (LAMMPS `Force::kspace`, `src/force.h:95`). Concrete styles
-/// (`KSpaceEwald`, `KSpacePME`) implement only the reciprocal-space
-/// `compute()`; the short-range real-space coulomb is a separate evaluator
-/// (`cpu::CoulLong`). The two share the Ewald splitting parameter α.
+/// alongside them. Concrete styles (`KSpaceEwald`, `KSpacePME`) implement only
+/// the reciprocal-space `compute()`; the short-range real-space coulomb is a
+/// separate evaluator (`cpu::CoulLong`). The two share the Ewald splitting
+/// parameter α.
 ///
 /// Pure operator math lives in `atomiverse/cpu/longrange/*`. The multi-rank
 /// reduction (MPI_Allreduce over partial S(k) / grid) is a KSpace-specific
@@ -37,7 +37,7 @@ class KSpace : public cpu::Potential, public cpu::LongRangeParticipant {
     ProfileCategory profile_category() const override {
         return ProfileCategory::kspace;
     }
-    /// @brief rRESPA: computes on the `kspace` level (LAMMPS `level_kspace`).
+    /// @brief rRESPA: computes on the `kspace` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::kspace;
     }

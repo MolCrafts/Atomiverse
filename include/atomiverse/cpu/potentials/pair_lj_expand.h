@@ -11,7 +11,8 @@ namespace ATV::cpu {
 /// Excludes r >= cutoff + delta. Coincident sites and r = delta are singular.
 class PairLJExpand final : public Potential, public NeighborConsumer {
   public:
-    /// @brief Construct a LAMMPS lj/expand interaction in run units.
+    /// @brief Construct an expanded (radially shifted) LJ interaction in run
+    ///        units.
     /// @param epsilon Positive well depth [energy].
     /// @param sigma Positive LJ scale [length].
     /// @param delta Signed displacement [length], greater than −cutoff.

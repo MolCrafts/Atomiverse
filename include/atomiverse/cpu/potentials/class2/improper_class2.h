@@ -4,7 +4,7 @@
 #include "atomiverse/potentials/class2/coefficients.h"
 
 namespace ATV::cpu {
-/// @brief LAMMPS class2 improper with per-type physical coefficients.
+/// @brief Class2 improper with per-type physical coefficients.
 class ImproperClass2 final : public Improper {
   public:
     /// @brief Construct the evaluator from topology-type coefficients.

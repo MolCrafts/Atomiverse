@@ -14,7 +14,7 @@ class DihedralPotential : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    /// @brief rRESPA: computes on the `dihedral` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::dihedral;
     }

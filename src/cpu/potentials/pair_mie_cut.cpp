@@ -1,4 +1,4 @@
-/// @brief LAMMPS 22 Jul 2025 Update 4, PairMIECut::init_one and compute.
+/// @brief Mie pair with per-type exponents, cutoffs and energy shift.
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 
 #include <cmath>

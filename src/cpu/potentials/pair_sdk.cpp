@@ -1,4 +1,4 @@
-/// @brief LAMMPS 22 Jul 2025 Update 4, PairLJSPICA::init_one and compute.
+/// @brief SDK/SPICA coarse-grained Lennard-Jones pair.
 #include "atomiverse/cpu/potentials/pair_sdk.h"
 
 #include <algorithm>

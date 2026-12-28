@@ -37,11 +37,11 @@ void PairGaussianCoul::compute(const LaunchContext& ctx) {
     double energy = 0.0;
 
     // This style is *not* a `LongRangeParticipant`: it is a self-contained
-    // real-space Coulomb with a hard cutoff (Reed / MetalWalls form), so no
-    // reciprocal solver carries any part of this energy and there is nothing
-    // to double count — the cutoff pair sum is the whole stress contribution.
-    // The Gaussian self-energy is deliberately absent from it: it depends only
-    // on η and q, is independent of every coordinate and of the cell, and so
+    // real-space Coulomb with a hard cutoff (Reed form), so no reciprocal
+    // solver carries any part of this energy and there is nothing to double
+    // count — the cutoff pair sum is the whole stress contribution. The
+    // Gaussian self-energy is deliberately absent from it: it depends only on η
+    // and q, is independent of every coordinate and of the cell, and so
     // contributes nothing to dE/dV.
     struct Kernel {
         const PairGaussianCoul* self;

@@ -1,15 +1,5 @@
-/// @brief Port of LAMMPS src/CLASS2/dihedral_class2.cpp (e8c4c278a8), DihedralClass2::compute.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation. Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software. This software is distributed under
-   the GNU General Public License.
-   Contributing author: Eric Simon (Cray)
-------------------------------------------------------------------------- */
+/// @brief Class2 dihedral: Fourier torsion plus its bond, angle and bond-bond
+///        cross terms.
 #include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
 #include "atomiverse/core/log.h"
 #include "bonded_walk.h"
@@ -31,7 +21,7 @@ void DihedralClass2::compute(const LaunchContext& ctx) {
                               v.resolve(partner(owner, 3 * slot + 1)),
                               v.resolve(partner(owner, 3 * slot + 2))};
         });
-    // LAMMPS warns outside 1 + TOLERANCE, then clamps.
+    // Outside 1 + TOLERANCE warn, then clamp.
     internal::evaluate_class2(
         ctx, cache_, kEnergyDihedral, name(), rows_,
         [&](const int* t, const auto& term) {

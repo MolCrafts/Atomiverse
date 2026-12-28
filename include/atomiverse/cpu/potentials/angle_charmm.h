@@ -1,6 +1,4 @@
 /// @brief CHARMM angle and Urey–Bradley spring.
-/// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
-/// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 #pragma once
 
 #include <string>

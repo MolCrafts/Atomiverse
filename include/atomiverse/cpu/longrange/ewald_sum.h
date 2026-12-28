@@ -9,25 +9,23 @@
 ///   E_self  = −qqrd2e · (α/√π) Σ_i q_i²
 ///   E_corr  = −qqrd2e · π/(2 V α²) · (Σ_i q_i)²
 ///
-/// `qqrd2e` is the run's Coulomb constant (`set_qqrd2e`, LAMMPS
-/// `force->qqrd2e`; default 1, the lj row).
+/// `qqrd2e` is the run's Coulomb constant (`set_qqrd2e`; default 1, the lj
+/// row).
 ///
 /// with S(k) = Σ_j q_j exp(i k·r_j). The k-sum is over the **positive
-/// hemisphere** only (kz>0, or kz=0∧ky>0, or kz=ky=0∧kx>0), matching the
-/// LAMMPS Ewald half-sphere convention with prefactor 4π/V (equivalent to a
-/// full-sphere sum at 2π/V). The MPI seam is intentionally between
-/// #structure_factor (partial S(k) over owned atoms) and #add_forces /
+/// hemisphere** only (kz>0, or kz=0∧ky>0, or kz=ky=0∧kx>0), with prefactor 4π/V
+/// (equivalent to a full-sphere sum at 2π/V). The MPI seam is intentionally
+/// between #structure_factor (partial S(k) over owned atoms) and #add_forces /
 /// #reciprocal_energy_virial (consume global S(k)) — Allreduce stays in the
 /// backend wrapper.
 ///
 /// **Phase factors.** Every k is an integer combination
 /// k = m₀b₀ + m₁b₁ + m₂b₂ of the reciprocal basis, so
-/// exp(ik·r) = Π_a exp(i m_a b_a·r). #phases evaluates exp(i b_a·r_j) once
-/// per atom and axis and builds the powers by complex recurrence (LAMMPS
-/// `Ewald::eik_dot_r`); the kernels then take products of table entries
-/// instead of a sine and a cosine per (k, atom) pair. The vectors are stored
-/// in columns of fixed (m₀, m₁) with consecutive m₂, so the in-plane factor is
-/// formed once per column.
+/// exp(ik·r) = Π_a exp(i m_a b_a·r). #phases evaluates exp(i b_a·r_j) once per
+/// atom and axis and builds the powers by complex recurrence; the kernels then
+/// take products of table entries instead of a sine and a cosine per (k, atom)
+/// pair. The vectors are stored in columns of fixed (m₀, m₁) with consecutive
+/// m₂, so the in-plane factor is formed once per column.
 ///
 /// Units: α [1/Å], k [Å⁻¹], r [Å], V [Å³], energy / virial [eV], force [eV/Å].
 #pragma once
@@ -107,8 +105,7 @@ class EwaldSum {
             throw std::invalid_argument("EwaldSum: accuracy must be in (0, 1)");
     }
 
-    /// @brief Recommended α [1/Å] for a real-space cutoff and accuracy
-    ///        (LAMMPS heuristic g_ewald = (1.35 − 0.15·ln(accuracy)) / cutoff).
+    /// @brief Recommended α [1/Å] for a real-space cutoff and accuracy.
     /// @param cutoff   Real-space cutoff [Å].
     /// @param accuracy Relative accuracy target in (0, 1). Default 1e-5.
     /// @return α [1/Å].
@@ -231,8 +228,8 @@ class EwaldSum {
     /// @return Bytes of reserved k-vector storage.
     std::size_t memory_bytes() const noexcept;
 
-    /// @brief The run's Coulomb constant (LAMMPS `force->qqrd2e`); the
-    ///        owning solver sets it at build from `ctx.runtime.units`.
+    /// @brief The run's Coulomb constant; the owning solver sets it at build
+    ///        from `ctx.runtime.units`.
     void set_qqrd2e(double qqrd2e) { qqrd2e_ = qqrd2e; }
 
   private:

@@ -1,5 +1,5 @@
 /// @file cpu/potentials/pair_coul_cut.h
-/// @brief Real-space Coulomb with hard cutoff (LAMMPS `pair_style coul/cut`) — CPU.
+/// @brief Real-space Coulomb with hard cutoff — CPU.
 #pragma once
 
 #include <array>
@@ -21,8 +21,8 @@ namespace cpu {
 
 /// @brief Truncated Coulomb pair style (no Ewald/PME partner required).
 ///
-/// Optional special-bonds (LAMMPS convention): 1-2 / 1-3 / 1-4 weights
-/// multiply pair energy and force. Scale 0 drops the pair; Amber/GAFF uses
+/// Optional special-bonds: 1-2 / 1-3 / 1-4 weights multiply pair energy and
+/// force. Scale 0 drops the pair; Amber/GAFF uses
 /// `set_special_bonds(0.0, 0.0, 0.5)`.
 class PairCoulCut : public cpu::PairPotential {
   public:
@@ -48,7 +48,7 @@ class PairCoulCut : public cpu::PairPotential {
     /// A pure function of the geometry (no trial-dependent state).
     bool trial_invariant() const override { return true; }
 
-    /// @brief Enable LAMMPS-style special-bonds scales for Coulomb.
+    /// @brief Enable special-bonds scales for Coulomb.
     /// @param s12 Weight for 1-2 pairs (0 = exclude; (0,1] multiplies E,F).
     /// @param s13 Weight for 1-3 pairs.
     /// @param s14 Weight for 1-4 pairs (Amber/GAFF: 0.5).
@@ -57,10 +57,10 @@ class PairCoulCut : public cpu::PairPotential {
 
     /// @brief Coulomb constant k in E = k q_i q_j / r [energy·length/charge²].
     ///
-    /// Default: the run's `qqrd2e` (LAMMPS `force->qqrd2e` of the selected
-    /// `units` style). A force field that states its own constant in the
-    /// run's units (Amber 332.0522173, MMFF 332.0716 kcal·Å/(mol·e²) under
-    /// `units real`), or a dielectric folded in as k/ε, sets it here.
+    /// Default: the run's `qqrd2e` (Coulomb constant of the selected `units`
+    /// style). A force field that states its own constant in the run's units
+    /// (Amber 332.0522173, MMFF 332.0716 kcal·Å/(mol·e²) under `units real`),
+    /// or a dielectric folded in as k/ε, sets it here.
     /// @throws std::invalid_argument if `k` is not finite and positive.
     PairCoulCut& set_coulomb_constant(double k) &;
     PairCoulCut set_coulomb_constant(double k) &&;

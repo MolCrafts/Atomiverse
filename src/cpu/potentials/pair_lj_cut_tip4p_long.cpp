@@ -114,8 +114,8 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
             double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 >= coul2_ || r2 == 0)
                 continue;
-            // LAMMPS 22Jul2025 PairLJCutTIP4PLong::compute, table 0.
-            // Even a fully excluded pair must cancel the reciprocal contribution.
+            // Even a fully excluded pair must cancel the reciprocal
+            // contribution.
             double r = std::sqrt(r2), u = g_ * r, e = std::exp(-u * u),
                    t = 1 / (1 + 0.3275911 * u);
             double screen =

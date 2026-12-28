@@ -15,7 +15,7 @@ class BondPotential : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `bond` level (LAMMPS `level_bond`).
+    /// @brief rRESPA: computes on the `bond` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::bond;
     }

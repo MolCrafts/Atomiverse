@@ -2,25 +2,17 @@
 /// @brief Brick-decomposed PPPM: local brick + plan-based mesh ghost fold /
 ///        fill + pencil FFT (`PencilFft`), all point-to-point.
 ///
-/// The mesh ghost exchange is a structural port of LAMMPS `src/grid3d.cpp`
-/// (`Grid3d::setup_comm` ghost-box overlap with periodic images), checkout
-/// `78a7ddf`: plans built once per mesh shape / decomposition, replayed each
+/// The mesh ghost exchange overlaps ghost boxes with the periodic images of the
+/// owned ones: plans built once per mesh shape / decomposition, replayed each
 /// step as value-only Irecv/Isend/Waitall between overlapping ranks — no
-/// per-step collectives. The brick↔pencil remap and the distributed
-/// transform live in `grid_remap.cpp` / `pencil_fft.cpp` (LAMMPS
-/// `remap.cpp` / `fft3d.cpp`, checkout e8c4c278a8).
+/// per-step collectives. The brick↔pencil remap and the distributed transform
+/// live in `grid_remap.cpp` / `pencil_fft.cpp`.
 ///
-/// Charge assignment and the brick extents it needs are ports of LAMMPS
-/// `src/KSPACE/pppm.cpp` (`set_grid_local`, `particle_map`, `make_rho`,
-/// `fieldforce_ik`, `init`'s `set_distance(0.5*neighbor->skin + qdist)`) and
-/// `src/grid3d.cpp` (`partition_grid`, `ghost_grid`, with
-/// `MathExtra::tribbox` for the triclinic distance), checkout e8c4c278a8: the
-/// centred order-p stencil nx + nlower … nx + nupper and the owned/ghost cell
-/// ranges LAMMPS derives from it. The r2c/c2r ik field and the half-spectrum
-/// energy/virial fold each stored mode with its conjugate partner
-/// (`core/pppm_ik.h` `pppm_half_mode`) to equal LAMMPS `poisson_ik`'s full
-/// complex transform and real part.
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Charge assignment uses the centred order-p stencil nx + nlower … nx +
+/// nupper, and the owned/ghost cell ranges follow from it. The r2c/c2r ik field
+/// and the half-spectrum energy/virial fold each stored mode with its conjugate
+/// partner (`core/pppm_ik.h` `pppm_half_mode`) to equal the full complex
+/// transform and real part.
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
 #include "internal/periodicity.h"
@@ -172,7 +164,7 @@ KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
       nzlo_out_(other.nzlo_out_), nzhi_out_(other.nzhi_out_), nxl_(other.nxl_),
       nyl_(other.nyl_), nzl_(other.nzl_), brick_(std::move(other.brick_)),
       field_brick_(std::move(other.field_brick_)),
-      // The serial FFTW plans are bound to these two buffers; a vector move
+      // The serial FFT plans are bound to these two buffers; a vector move
       // keeps the storage they point at.
       dens_full_(std::move(other.dens_full_)),
       field_full_(std::move(other.field_full_)), work_(std::move(other.work_)),
@@ -223,10 +215,9 @@ KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
 void KSpacePPPM::setup_brick_partition_(const int (&coords)[3],
                                         const int (&dims)[3],
                                         const double (&dist_cells)[3]) {
-    // Owned cells: LAMMPS Grid3d::partition_grid with shift_grid = 0.5 —
-    // grid point i belongs to the rank whose fractional slab holds i + 0.5.
-    // Uniform spatial cuts only (require_supported_mesh_partition), so the
-    // slab of coordinate c is [c/p, (c+1)/p).
+    // Owned cells: grid point i belongs to the rank whose fractional slab holds
+    // i + 0.5. Uniform spatial cuts only (require_supported_mesh_partition), so
+    // the slab of coordinate c is [c/p, (c+1)/p).
     auto partition = [](int ngrid, double fraclo, double frachi, int& lo,
                         int& hi) {
         constexpr double shift_grid = 0.5;
@@ -237,13 +228,10 @@ void KSpacePPPM::setup_brick_partition_(const int (&coords)[3],
         while (hi + shift_grid >= frachi * ngrid)
             --hi;
     };
-    // Ghost cells: LAMMPS Grid3d::ghost_grid with PPPM's
-    // set_stencil_atom(-nlower, nupper), set_shift_atom(shift, shift) and
-    // set_distance(0.5·skin + qdist): an owned atom lies within dist_cells[d]
-    // grid cells of its subdomain until it is exchanged, so its grid point
-    // nx is in [lo, hi] below and its stencil in [lo + nlower, hi + nupper].
-    // Farther drift makes map_stencils_ throw rather than deposit wrong
-    // (LAMMPS "Out of range atoms - cannot compute PPPM").
+    // Ghost cells: an owned atom lies within dist_cells[d] grid cells of its
+    // subdomain until it is exchanged, so its grid point nx is in [lo, hi]
+    // below and its stencil in [lo + nlower, hi + nupper]. Farther drift makes
+    // map_stencils_ throw rather than deposit wrong.
     const int nlower = longrange::pppm_stencil_lower(order_);
     const int nupper = longrange::pppm_stencil_upper(order_);
     const double shift_atom = longrange::pppm_stencil_shift(order_);
@@ -292,11 +280,10 @@ void KSpacePPPM::partition_for_decomposition_(const int (&coords)[3],
     for (int d = 0; d < 3; ++d)
         same = same && part_K_[d] == K_[d] && part_dims_[d] == dims[d];
     if (!same) {
-        // Grid3d::ghost_grid: dist = maxdist per axis for an orthogonal box,
-        // MathExtra::tribbox(h, maxdist) in lamda units otherwise — both are
+        // The drift distance maxdist in fractional units along axis d is
         // maxdist·|row d of H⁻¹| (the inverse spacing of the lattice planes
-        // normal to axis d), here in grid cells. maxdist = 0.5·skin + qdist,
-        // qdist = 0 (no TIP4P site).
+        // normal to axis d), here in grid cells. maxdist = 0.5·skin (no TIP4P
+        // site offset).
         const double maxdist = 0.5 * skin;
         for (int d = 0; d < 3; ++d) {
             const double row = std::sqrt(inv_cell(d, 0) * inv_cell(d, 0)
@@ -317,10 +304,10 @@ void KSpacePPPM::partition_for_decomposition_(const int (&coords)[3],
 void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y,
                                 const StorageReal* z, int n_local,
                                 const Mat3& inv_cell) {
-    // LAMMPS particle_map + make_rho / compute_rho1d on the position wrapped
-    // into the cell (u in [0, K)); the brick path image-maps the stencil
-    // back next to the owner in map_stencils_. θ is the centred cardinal
-    // B-spline: θ[a] at grid point nx + nlower + a is rho1d[nlower + a].
+    // Grid point and spline weights of the position wrapped into the cell (u in
+    // [0, K)); the brick path image-maps the stencil back next to the owner in
+    // map_stencils_. θ is the centred cardinal B-spline: θ[a] belongs to grid
+    // point nx + nlower + a.
     const int n = order_;
     const int nlower = longrange::pppm_stencil_lower(n);
 #pragma omp parallel for schedule(static)
@@ -346,8 +333,8 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
     if (have_grid_ && box_identity_ == &box && box.revision() == cell_revision_)
         return;
 
-    // ⌈|a_d| / spacing⌉ (or the explicit mesh) on LAMMPS factorable sizes
-    // (2, 3, 5), at least order + 1 — the cuda::KSpacePPPM rule.
+    // ⌈|a_d| / spacing⌉ (or the explicit mesh) on sizes with factors 2, 3 and
+    // 5, at least order + 1 — the cuda::KSpacePPPM rule.
     int next_K[3];
     for (int d = 0; d < 3; ++d) {
         next_K[d] = longrange::pppm_fft_size(
@@ -394,10 +381,10 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
         ik_coef_.assign(3 * static_cast<std::size_t>(ncomplex), 0.0);
         virial_coef_.assign(6 * static_cast<std::size_t>(ncomplex), 0.0);
 
-        // Serial plans bind to dens_full_ / work_ (reused every step).
-        // FFTW_ESTIMATE, as LAMMPS: a MEASURE plan is picked by timing, so two
-        // processes could run different FFT algorithms and round differently;
-        // a minimization then followed a different path from identical input.
+        // Serial plans bind to dens_full_ / work_ (reused every step). Plans
+        // are estimated: a measured plan is picked by timing, so two processes
+        // could run different FFT algorithms and round differently; a
+        // minimization then followed a different path from identical input.
         // Threaded only for a grid that repays the team (fftw_threads.h).
         {
             std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
@@ -516,9 +503,9 @@ void KSpacePPPM::build_grid_plans_(MPI_Comm comm, int me, int nprocs) {
     mesh_rev_ = {};
     mesh_fwd_ = {};
 
-    // Owned and ghost-extended extents of every rank (Grid3d::ghost_grid
-    // rounds per rank, so ghost depths are not uniform). 12 ints per rank,
-    // gathered once per rebuild: [0, 6) owned, [6, 12) out.
+    // Owned and ghost-extended extents of every rank (rounding is per rank, so
+    // ghost depths are not uniform). 12 ints per rank, gathered once per
+    // rebuild: [0, 6) owned, [6, 12) out.
     const int mine[6] = {nxlo_in_, nxhi_in_, nylo_in_,
                          nyhi_in_, nzlo_in_, nzhi_in_};
     const int myout[6] = {nxlo_out_, nxhi_out_, nylo_out_,
@@ -581,7 +568,7 @@ void KSpacePPPM::build_grid_plans_(MPI_Comm comm, int me, int nprocs) {
         plan.self_dst.push_back(d);
     };
 
-    // ── Mesh ghost plans (LAMMPS Grid3d::setup_comm ghost-box drop) ────
+    // ── Mesh ghost plans ────
     //
     // For every rank pair and periodic image: the ghost side's
     // out-box + S·K intersected with the owner's owned box. Both sides
@@ -782,11 +769,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
     double q_total = 0;            // net charge of the whole system
     bool q_total_reduced = false;  // already summed over ranks
     double stress[6]{};
-    // ρ̂ here is the unnormalized FFT of q·θ, with no N/V. LAMMPS stores
-    // (N/V) times that density, so its (G/N) ρ̂_lammps is our (G/V) ρ̂ and
-    // the energy prefactor is coulomb/(2V), not the SPME coulomb/(2πV).
-    // LAMMPS 22Jul2025 PPPM::compute_gf_ik uses a rounded 4 pi.
-    // Match it for TIP4P mode sums only, leaving self and background intact.
+    // ρ̂ here is the unnormalized FFT of q·θ, with no N/V. Stored without that
+    // factor, G enters as (G/V) ρ̂ and the energy prefactor is coulomb/(2V),
+    // not the SPME coulomb/(2πV). TIP4P mode sums use a rounded 4 pi; self and
+    // background terms do not.
     const double coulomb = ctx.runtime.units.coulomb_constant()
                            * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0);
     const double energy_scale = coulomb / (2.0 * vol);
@@ -819,12 +805,11 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
     fft_ranks_resolved_ = mesh_nprocs;
     bool use_brick_mpi = false;
 #ifdef ATV_HAS_MPI
-    // The brick family is the multi-rank default, with pencils on every
-    // rank as in LAMMPS: on the 20,048-atom GAFF PEO/LiTFSI melt (64³ mesh,
-    // EPYC 9965, 2026-11-27, 192 ranks) every rank ran 38.9 ns/day against
-    // 36.5 for 96 pencil ranks and 33.7 for 48.
-    // ATV_PPPM_ALLREDUCE=1 forces replicated, ATV_PPPM_BRICK=1 forces the
-    // world brick arm (both debug-only).
+    // The brick family is the multi-rank default, with pencils on every rank:
+    // on the 20,048-atom GAFF PEO/LiTFSI melt (64³ mesh, EPYC 9965, 2026-11-27,
+    // 192 ranks) every rank ran 38.9 ns/day against 36.5 for 96 pencil ranks
+    // and 33.7 for 48. ATV_PPPM_ALLREDUCE=1 forces replicated, ATV_PPPM_BRICK=1
+    // forces the world brick arm (both debug-only).
     if (mpi && mesh_nprocs > 1 && dd->cart_comm != MPI_COMM_NULL
         && std::getenv("ATV_PPPM_ALLREDUCE") == nullptr) {
         use_brick_mpi = true;
@@ -841,7 +826,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
                     + ", or with fft_ranks=0 to use every rank.");
             fft_ranks_resolved_ = fft_ranks_requested_;
         } else {
-            // Every rank holds pencils, as in LAMMPS.
+            // Every rank holds pencils.
             fft_ranks_resolved_ = mesh_nprocs;
         }
         mesh_arm_ = pppm_select_mesh_arm(K0, mesh_nprocs, fft_ranks_resolved_);
@@ -853,7 +838,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         {
             ATV_PROFILE_SCOPE(ctx, "pppm/spread");
             std::fill(dens_full_.begin(), dens_full_.end(), 0.0);
-            // LAMMPS make_rho on the periodic full mesh: θ[a] lands on grid
+            // Charge spreading on the periodic full mesh: θ[a] lands on grid
             // point base + a (base = nx + nlower), folded into [0, K).
             // Threads own disjoint slabs of x planes and each walks every
             // atom, so every grid point still sums its atoms in index order
@@ -978,9 +963,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
                     stress[d] += part[c][1 + d];
             }
             e_recip *= energy_scale;
-            // LAMMPS `poisson_ik` + `fieldforce_ik`, as the brick arms: three
-            // backward transforms into the three field grids, then one
-            // interpolation pass for all three.
+            // As in the brick arms: three backward transforms into the three
+            // field grids, then one interpolation pass for all three.
             if (ctx.forces_requested) {
                 const std::size_t ntot = dens_full_.size();
                 const std::ptrdiff_t nh = static_cast<std::ptrdiff_t>(nhalf);
@@ -1045,14 +1029,12 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
             ATV_PROFILE_SCOPE(ctx, "pppm/spread");
             std::fill(brick_.begin(), brick_.end(), 0.0);
             // One image choice per atom, then a branch-free stencil deposit
-            // into the contiguous ghost-extended brick (LAMMPS
-            // `PPPM::make_rho` shape); the mesh reverse fold below routes
-            // ghost cells to their owners, wherever they live.
-            // LAMMPS `particle_map` aborts every rank (`error->one`) on an
-            // out-of-range atom. Agree on the verdict collectively instead,
-            // so every rank throws and none is left waiting in the next
-            // collective. The same reduction carries the net charge the
-            // background term needs, so the solve has one collective.
+            // into the contiguous ghost-extended brick; the mesh reverse fold
+            // below routes ghost cells to their owners, wherever they live. The
+            // verdict on an out-of-range atom is agreed collectively, so every
+            // rank throws and none is left waiting in the next collective. The
+            // same reduction carries the net charge the background term needs,
+            // so the solve has one collective.
             {
                 const std::string drift = map_stencils_(n_local);
                 const int bad = drift.empty() ? 0 : 1;
@@ -1116,9 +1098,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
             } // omp parallel
         }
 
-        // Mesh ghosts move on point-to-point plans (LAMMPS Grid3d port) and
-        // the transform is the pencil FFT (LAMMPS fft_3d port). Both follow
-        // the mesh, the bricks, the rank count and the FFT group.
+        // Mesh ghosts move on point-to-point plans and the transform is the
+        // pencil FFT. Both follow the mesh, the bricks, the rank count and the
+        // FFT group.
         MPI_Comm comm = dd->cart_comm;
         int nprocs = 0;
         MPI_Comm_size(comm, &nprocs);
@@ -1196,7 +1178,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         // over ranks like every other energy term.
         {
             ATV_PROFILE_SCOPE(ctx, "pppm/fft");
-            // LAMMPS brick2fft: the owned cells, without ghosts.
+            // The owned cells, without ghosts.
             for (int gx = nxlo_in_; gx <= nxhi_in_; ++gx)
                 for (int gy = nylo_in_; gy <= nyhi_in_; ++gy)
                     std::memcpy(
@@ -1236,9 +1218,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
             recip_is_partial = true;
         }
 
-        // LAMMPS `poisson_ik` + `fieldforce_ik` shape: three backward
-        // transforms into the three field bricks, then one ghost exchange
-        // (`FORWARD_IK`) and one interpolation pass for all three.
+        // Three backward transforms into the three field bricks, then one ghost
+        // exchange and one interpolation pass for all three.
         if (ctx.forces_requested) {
             const std::size_t nbrick = brick_.size();
             {

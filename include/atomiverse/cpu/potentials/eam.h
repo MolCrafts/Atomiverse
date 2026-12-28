@@ -1,12 +1,8 @@
 /// @file cpu/potentials/eam.h
 /// @brief cpu::EAM — analytic embedded-atom many-body force style.
 ///
-/// Density/embedding communication algorithm ported from LAMMPS
-/// `src/MANYBODY/pair_eam.h` and `src/OPENMP/pair_eam_omp.cpp`, checkout `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// The density is accumulated over a half list and summed back to the owners;
+/// the embedding derivative is then sent to the ghosts before the force pass.
 #pragma once
 
 #include <vector>

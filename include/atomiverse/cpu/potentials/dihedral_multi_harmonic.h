@@ -1,7 +1,5 @@
 /// @file cpu/potentials/dihedral_multi_harmonic.h
-/// @brief LAMMPS-style DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ) (CPU).
-///
-/// Was `ATV::MultiHarmonicDihedral` before the LAMMPS-naming refactor.
+/// @brief DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ) (CPU).
 #pragma once
 
 #include <string>

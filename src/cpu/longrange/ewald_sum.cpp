@@ -155,8 +155,8 @@ bool EwaldSum::rebuild(const Mat3& inv_cell) {
     kvterm_.clear();
     columns_.clear();
     mmax_ = {0, 0, 0};
-    // Positive hemisphere only (LAMMPS Ewald convention). Paired with
-    // prefactor 4π/V in energy/forces (not 2π/V over the full sphere).
+    // Positive hemisphere only. Paired with prefactor 4π/V in energy/forces
+    // (not 2π/V over the full sphere).
     for (int mx = -kmax[0]; mx <= kmax[0]; ++mx)
         for (int my = -kmax[1]; my <= kmax[1]; ++my)
             for (int mz = -kmax[2]; mz <= kmax[2]; ++mz) {

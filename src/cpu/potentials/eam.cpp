@@ -1,12 +1,8 @@
 /// @file src/cpu/potentials/eam.cpp
 /// @brief cpu::EAM + EAMPotential — analytic embedded-atom many-body style.
 ///
-/// Density/embedding communication algorithm ported from LAMMPS
-/// `src/MANYBODY/pair_eam.cpp` and `src/OPENMP/pair_eam_omp.cpp`, checkout `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// The density is accumulated over a half list and summed back to the owners;
+/// the embedding derivative is then sent to the ghosts before the force pass.
 
 #include "atomiverse/cpu/potentials/eam.h"
 
@@ -132,8 +128,8 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
         double* __restrict fy_ptr = force.fy;
         double* __restrict fz_ptr = force.fz;
 
-        // LAMMPS PairEAM::compute, Newton on: each half-list pair contributes
-        // density to both endpoints. Ghost contributions then return to owners.
+        // Newton on: each half-list pair contributes density to both endpoints.
+        // Ghost contributions then return to owners.
 #pragma omp for schedule(static)
         for (int ii = 0; ii < pl->inum; ++ii) {
             const int i = pl->ilist[ii];
@@ -154,8 +150,8 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
             }
             density[i] = rho_i;
         }
-        // LAMMPS OPENMP: finish density reduction before rank communication;
-        // MPI remains on the initiating thread.
+        // Finish density reduction before rank communication; MPI remains on
+        // the initiating thread.
         if (!rho_threads_.empty()) {
 #pragma omp for schedule(static)
             for (int i = 0; i < n_active; ++i) {

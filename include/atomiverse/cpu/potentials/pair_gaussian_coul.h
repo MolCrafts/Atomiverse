@@ -1,10 +1,10 @@
 /// @file cpu/potentials/pair_gaussian_coul.h
 /// @brief Real-space Coulomb with Gaussian electrode charges (CPU).
 ///
-/// Evaluates the Reed / MetalWalls Gaussian charge energy and forces over
-/// the published pair list (min-image) with a hard cutoff. Per-type width
-/// \(\eta\) [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point
-/// charge (electrolyte). Optional Gaussian self-energy (default on).
+/// Evaluates the Gaussian charge energy of Reed et al. and forces over the
+/// published pair list (min-image) with a hard cutoff. Per-type width \(\eta\)
+/// [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point charge
+/// (electrolyte). Optional Gaussian self-energy (default on).
 ///
 /// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`
 /// rather than letting the style drop, unannounced, onto the O(N²) sweep it

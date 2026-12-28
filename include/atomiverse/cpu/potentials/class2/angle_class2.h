@@ -4,7 +4,7 @@
 #include "atomiverse/potentials/class2/coefficients.h"
 
 namespace ATV::cpu {
-/// @brief LAMMPS class2 angle with per-type physical coefficients.
+/// @brief Class2 angle with per-type physical coefficients.
 class AngleClass2 final : public Angle {
   public:
     /// @brief Construct the evaluator from topology-type coefficients.

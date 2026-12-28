@@ -1,7 +1,7 @@
 /// @file src/cpu/longrange/pme.cpp
-/// @brief Smooth Particle-Mesh Ewald — Frame/MPI/FFTW wrapper over longrange/.
+/// @brief Smooth Particle-Mesh Ewald — Frame/MPI/FFT wrapper over longrange/.
 ///
-/// Built only when ATV_BUILD_KSPACE is defined (links FFTW3).
+/// Built only when ATV_BUILD_KSPACE is defined.
 #include "atomiverse/cpu/longrange/pme.h"
 #include "internal/periodicity.h"
 

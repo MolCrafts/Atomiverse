@@ -1,6 +1,4 @@
 /// @brief Fourier bending on two minimum-image legs.
-/// Port of LAMMPS src/EXTRA-MOLECULE/angle_fourier.cpp and src/angle.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/core/internal/angle_fourier.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
@@ -39,8 +37,8 @@ void AngleFourier::launch(const LaunchContext& ctx) {
         const int nlocal = rv.n_local();
         const auto slots = f.meta.get(kAnglePerAtom);
 
-        // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
-        // order i1, i2, i3).
+        // Layout {i, j, k, type} per angle, j = centre/owner (order i1, i2,
+        // i3).
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int j = 0; j < nlocal; ++j) {

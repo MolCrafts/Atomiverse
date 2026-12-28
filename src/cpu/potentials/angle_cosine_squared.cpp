@@ -1,8 +1,5 @@
 /// @file cpu/potentials/angle_cosine_squared.cpp
-/// @brief LAMMPS cosine/squared angle potential.
-/// Port of src/MOLECULE/angle_cosine_squared.cpp (coeff and compute) and
-/// src/angle.cpp (ev_tally), c7ae612a9497437412cb787b78769570f48653dd.
-/// Copyright (2003) Sandia Corporation. GNU General Public License.
+/// @brief Cosine-squared angle potential.
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/core/internal/angle_cosine_squared.h"
 #include "atomiverse/cpu/device/team.h"
@@ -39,8 +36,7 @@ void AngleCosineSquared::build(const BuildContext& ctx) {
 
 void AngleCosineSquared::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
-    // order i1, i2, i3).
+    // Layout {i, j, k, type} per angle, j = centre/owner (order i1, i2, i3).
     if (cache_.stale(ctx)) {
         const auto num_angle = f.span(kAtom_num_angle);
         const auto angle_atom = f.span(kAtom_angle_atom);

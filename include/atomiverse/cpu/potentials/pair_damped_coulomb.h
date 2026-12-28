@@ -16,7 +16,7 @@ class DampedPair final : public Potential, public NeighborConsumer {
     /// @param cutoff Positive truncation radius [run length].
     DampedPair(double alpha, double cutoff)
         : cutoff_(cutoff), law_(alpha, cutoff) {}
-    /// @brief LAMMPS pair style.
+    /// @brief Damped shifted force Coulomb pair style.
     /// @return Style identifier.
     std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
     /// @brief No trial-dependent state.
@@ -75,7 +75,7 @@ class DampedPair final : public Potential, public NeighborConsumer {
     md::PairLoop loop_;
 };
 } // namespace internal
-/// @brief Damped shifted force Coulomb with LAMMPS polynomial screening.
+/// @brief Damped shifted force Coulomb with polynomial screening.
 using PairCoulDSF = internal::DampedPair<true>;
 /// @brief Wolf Coulomb with independent energy and force shifts.
 using PairCoulWolf = internal::DampedPair<false>;

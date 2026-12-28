@@ -76,9 +76,9 @@ PairBorn PairBorn::set_tail_correction(bool on) && {
     return std::move(*this);
 }
 
-// LAMMPS PairBorn::init_one tail sum over ordered type pairs with the global
-// type counts. PairBorn requires the full frame, so the owned rows are every
-// atom and no reduction is needed.
+// Tail sum over ordered type pairs with the global type counts. PairBorn
+// requires the full frame, so the owned rows are every atom and no reduction is
+// needed.
 void PairBorn::prepare_tail_(const Frame& frame) {
     const int n = frame.nlocal();
     const double rc = std::sqrt(cutoff_sq_);
@@ -187,11 +187,10 @@ const PairBorn::Entry& PairBorn::entry_for_(int ti, int tj) const {
 void PairBorn::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
 
-    // Born–Mayer–Huggins pair, LAMMPS `pair_style born`, shifted to zero at
-    // the cutoff. The virial is LAMMPS-signed (Σ Δr ⊗ f, positive under
-    // repulsion): without it a salt run at constant pressure is driven by a
-    // pressure missing its entire short-range repulsion, and the barostat
-    // collapses the cell.
+    // Born–Mayer–Huggins pair, shifted to zero at the cutoff. The virial is Σ
+    // Δr ⊗ f, positive under repulsion: without it a salt run at constant
+    // pressure is driven by a pressure missing its entire short-range
+    // repulsion, and the barostat collapses the cell.
     struct Kernel {
         const Entry* table; ///< dense n_types × n_types; null: single type
         const int* type;    ///< per-type form only
@@ -230,9 +229,9 @@ void PairBorn::compute(const LaunchContext& ctx) {
             return ri.coeff + tj;
         }
 
-        /// r and e^{(σ−r)/ρ} of every survivor into chunk.a / chunk.b: the
-        /// root and the exponential one xsimd batch at a time, the per-pair
-        /// exponent in between (`r2` is padded with 1 past `n`).
+        /// r and e^{(σ−r)/ρ} of every survivor into chunk.a / chunk.b: the root
+        /// and the exponential one SIMD batch at a time, the per-pair exponent
+        /// in between (`r2` is padded with 1 past `n`).
         void prepare(const Row& ri, const double* r2, const int* j, int n,
                      md::PairChunk& c) const {
             using B = xsimd::batch<double>;
@@ -254,7 +253,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
             const Entry* e = coeff(ri, p.j);
             if (e == nullptr)
                 return {};
-            // One division: 1/r = r·r⁻², as LAMMPS `born` (r2inv).
+            // One division: 1/r = r·r⁻².
             const double r = c.a[p.k];
             const double inv_r2 = 1.0 / p.r2;
             const double inv_r6 = inv_r2 * inv_r2 * inv_r2;
@@ -278,8 +277,8 @@ void PairBorn::compute(const LaunchContext& ctx) {
                         energy_shift_ ? 1.0 : 0.0};
     loop_.run(ctx, kernel, "PairBorn").flush_to(ctx);
 
-    // Tail (LAMMPS pair_modify tail yes): constant prefactors over the fixed
-    // type counts, scaled by the current volume because barostats move it.
+    // Tail: constant prefactors over the fixed type counts, scaled by the
+    // current volume because barostats move it.
     if (tail_) {
         if (!tail_ready_)
             prepare_tail_(f);
@@ -297,7 +296,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
 void PairBorn::add_curvature(const LaunchContext& ctx,
                              const CurvatureRows& rows) {
     // φ', φ'', L and L' of the class comment; the exponential of a chunk's
-    // survivors is one xsimd batch at a time.
+    // survivors is one SIMD batch at a time.
     struct Kernel {
         const PairBorn* born;
         const int* type; ///< per-type form only

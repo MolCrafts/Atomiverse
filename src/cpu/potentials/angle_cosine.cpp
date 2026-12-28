@@ -1,10 +1,7 @@
 /// @file cpu/potentials/angle_cosine.cpp
 /// @brief CPU AngleCosine — V = K(1 + cos θ).
 ///
-/// Port of LAMMPS `src/MOLECULE/angle_cosine.cpp` (`AngleCosine::compute`),
-/// checkout SHA e8c4c278a8. LAMMPS: Copyright (2003) Sandia Corporation,
-/// GNU General Public License. Tuple resolution and the threaded force
-/// scratch follow `cpu::AngleHarmonic`.
+/// Tuple resolution and the threaded force scratch follow `cpu::AngleHarmonic`.
 
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/core/angle_cosine.h"
@@ -48,8 +45,7 @@ void AngleCosine::compute(const LaunchContext& ctx) {
     const md::ResolveView rv(ctx);
     const int nlocal = rv.n_local();
 
-    // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
-    // order i1, i2, i3).
+    // Layout {i, j, k, type} per angle, j = centre/owner (order i1, i2, i3).
     if (cache_.stale(ctx)) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;

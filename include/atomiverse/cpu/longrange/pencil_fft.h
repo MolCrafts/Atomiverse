@@ -1,24 +1,20 @@
 /// @file cpu/longrange/pencil_fft.h
 /// @brief Distributed real 3-D FFT of a brick-decomposed mesh on pencils.
 ///
-/// Ported from LAMMPS `src/KSPACE/fft3d.cpp` (`fft_3d`,
-/// `fft_3d_create_plan`, `bifactor`), checkout e8c4c278a8: three sets of 1-D
-/// FFTs, each on pencils that hold the whole transform axis, joined by
-/// `remap_3d` plans (`GridRemap`) that permute the storage so the next axis
-/// is the contiguous one; ranks are split over the two non-transformed axes
-/// by `bifactor`.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Three sets of 1-D FFTs, each on pencils that hold the whole transform axis,
+/// joined by `GridRemap` plans that permute the storage so the next axis is the
+/// contiguous one; ranks are split over the two non-transformed axes by
+/// `bifactor`.
 ///
-/// Two departures from `fft_3d`, both inside its structure:
+/// Two properties keep the transform cheap:
 /// - the first stage is real-to-complex (and the last backward stage
 ///   complex-to-real), so the spectrum is the half spectrum `m2 ≤ K2/2` the
 ///   PPPM tables are written for (`core/pppm_ik.h`) and the two later stages
 ///   move half the data;
-/// - the spectrum stays on the third-stage pencils (LAMMPS `permute = 2`
-///   output), so the forward transform has no post-remap and the backward
-///   transform starts without a pre-remap. The brick tiling is the input of
-///   the forward and the output of the backward transform, as in LAMMPS
-///   `PPPM::brick2fft` and `fft2`.
+/// - the spectrum stays on the third-stage pencils, so the forward transform
+///   has no post-remap and the backward transform starts without a pre-remap.
+///   The brick tiling is the input of the forward and the output of the
+///   backward transform.
 ///
 /// **Axes.** Mesh `K = (K0, K1, K2)` along x, y, z. A brick is the inclusive
 /// box `{xlo, xhi, ylo, yhi, zlo, zhi}` stored x-outer / z-inner without
@@ -27,8 +23,8 @@
 /// **Spectrum layout.** This rank owns modes `m0 ∈ [0, K0)`,
 /// `m1 ∈ [m1lo, m1hi]`, `m2 ∈ [m2lo, m2hi]` (`spectrum_box()`), stored at
 /// `((m1 - m1lo) * n2 + (m2 - m2lo)) * K0 + m0`, `n2 = m2hi - m2lo + 1`.
-/// Transforms are unnormalized, with FFTW's sign convention; forward then
-/// backward multiplies by `K0 * K1 * K2`.
+/// Transforms are unnormalized, exp(−2πi mx/K) forward; forward then backward
+/// multiplies by `K0 * K1 * K2`.
 #pragma once
 
 #ifdef ATV_HAS_MPI
@@ -44,14 +40,12 @@
 
 namespace ATV::longrange {
 
-/// @brief Split @p n into two factors as equal as possible (LAMMPS
-///        `bifactor`).
+/// @brief Split @p n into two factors as equal as possible.
 /// @param n Rank count, ≥ 1.
 /// @return `{n1, n2}` with `n1 * n2 == n` and `n1 ≤ n2`.
 std::array<int, 2> pencil_bifactor(int n);
 
-/// @brief One forward / backward plan pair for a fixed mesh and brick
-///        tiling (LAMMPS `fft_plan_3d`).
+/// @brief One forward / backward plan pair for a fixed mesh and brick tiling.
 class PencilFft {
   public:
     /// @brief Build the plans. Collective over @p comm.
@@ -62,7 +56,7 @@ class PencilFft {
     /// @param active Ranks `[0, active)` hold pencils; the others only feed
     ///               and receive their brick. `1 ≤ active ≤ size(comm)`.
     /// @throws std::invalid_argument on a bad mesh or @p active.
-    /// @throws std::runtime_error when FFTW cannot plan.
+    /// @throws std::runtime_error when a transform cannot be planned.
     PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
               const std::array<int, 6>& brick, int active);
     ~PencilFft();
@@ -101,7 +95,7 @@ class PencilFft {
     std::complex<double>* half_ = nullptr;
     std::complex<double>* mid_ = nullptr;
     std::complex<double>* spectrum_ = nullptr;
-    // FFTW plans (fftw_plan), null where this rank holds no pencil.
+    // Transform plans, null where this rank holds no pencil.
     void* plan_z_r2c_ = nullptr;
     void* plan_z_c2r_ = nullptr;
     void* plan_y_fwd_ = nullptr;

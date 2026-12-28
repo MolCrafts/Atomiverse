@@ -96,8 +96,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
     // Open this launch's chunks of the Runtime's accumulators once,
     // before the parallel region (see md::ForcePass).
     md::ForcePass forces(ctx);
-    // The virial is only flushed when stress is requested; skip the two
-    // outer products per angle otherwise (LAMMPS vflag).
+    // The virial is only flushed when stress is requested; skip the two outer
+    // products per angle otherwise.
     const bool do_virial = ctx.stress_requested;
 
     // Each chunk keeps its own energy and virial and stores them once;
@@ -142,7 +142,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 if (!ctx.forces_requested && !do_virial)
                     continue;
 
-                // LAMMPS AngleHarmonic::compute floors only the force denominator.
+                // Only the force denominator is floored.
                 const double sine =
                     std::max(0.001, std::sqrt(1 - cosine * cosine));
                 const double a = -2 * kd / sine;

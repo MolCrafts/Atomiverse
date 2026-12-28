@@ -1,4 +1,4 @@
-// Linear lookup convention from LAMMPS stable_22Jul2025 MOLECULE/bond_table.cpp.
+// Linear lookup in a uniform table of the tabulated bond.
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
@@ -179,7 +179,7 @@ void BondTable::launch(const LaunchContext& ctx) {
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
 
     md::ForcePass forces(ctx);
-    const bool do_virial = ctx.stress_requested; // LAMMPS vflag
+    const bool do_virial = ctx.stress_requested;
 
     // Every nonzero lattice translation spans at least one face height.
     // Stay below half the shortest height to leave room for roundoff.

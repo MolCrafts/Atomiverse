@@ -1,5 +1,5 @@
 /// @file src/cpu/potentials/pair_lj_soft.cpp
-/// @brief Beutler/GROMACS one-leg soft-core LJ (neighbor-list walk).
+/// @brief Beutler one-leg soft-core LJ (neighbor-list walk).
 
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 

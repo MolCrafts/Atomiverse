@@ -46,12 +46,12 @@
 /// erfc pair, `ewald_erfc.h`), `r2` (strictly inside `cutoff_sq()`)
 /// and the separation `r_i − r_j`.
 ///
-/// The walk (LAMMPS `PairLJCutCoulLongOMP::eval`, Newton on): geometry for a
-/// chunk of 512 neighbours is computed branch-free, survivors are compacted
-/// in ascending order (totals accumulate in list order), only they reach the
-/// kernel. The i-force is stored once per row; the virial is summed only when
-/// stress is requested. Without a published half list (single process only)
-/// the same kernel runs over all owned pairs with minimum-image separations.
+/// The walk (Newton on): geometry for a chunk of 512 neighbours is computed
+/// branch-free, survivors are compacted in ascending order (totals accumulate
+/// in list order), only they reach the kernel. The i-force is stored once per
+/// row; the virial is summed only when stress is requested. Without a published
+/// half list (single process only) the same kernel runs over all owned pairs
+/// with minimum-image separations.
 ///
 /// **Threads and determinism.** The rows are cut into chunks of balanced pair
 /// count (`PairRowPartition`, rebuilt when the walked list changes); a list

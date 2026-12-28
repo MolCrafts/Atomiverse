@@ -1,12 +1,8 @@
 /// @file cpu/xc/internal/pade.h
 /// @brief Goedecker-Teter-Hutter Padé LDA exchange-correlation functional.
 ///
-/// This is CP2K's *native* PADE functional (CP2K evaluates it in
-/// `src/xc/xc_pade.F`, NOT through libxc). It is the LDA used together with the
-/// GTH-PADE pseudopotentials, and is exactly the functional driving the first
-/// GPW parity targets `tests/QS/regtest-gpw-1/Ar.inp` and `H2.inp`. Ported here
-/// so the native XC library (spec `native-xc-libxc-parity`, item X2) can
-/// reproduce CP2K's PADE energy/potential.
+/// PADE form of the LDA by Goedecker, Teter and Hutter, evaluated natively. It
+/// is the LDA used together with the GTH-PADE pseudopotentials.
 ///
 /// The functional is a Padé [3/4] fit (Goedecker, Teter, Hutter, PRB 54, 1703
 /// (1996); Padé form of the Perdew-Wang/Ceperley-Alder LDA) with a

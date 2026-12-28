@@ -14,11 +14,10 @@
 /// pieces: `cpu::PimInducedDipole` (Thole-damped bulk PIM SCC + Hellmann–
 /// Feynman forces) and `cpu::electronic::XlBomd` (Niklasson Table-I
 /// dissipative recursion, JCP **130**, 214109 (2009)) acting element-wise on
-/// the nlocal×3 dipole array. MetalWalls capability map **§2 "XL dipoles"**;
-/// MW's own mass-zero route is MaZe (Coretti, Bonella & Ciccotti, JCP
-/// **149**, 191102 (2018)) — the true SHAKE-like constrained propagation is
-/// deferred exactly as `ConstPotMaZe` defers it for electrode charges.
-/// Units: e, Å, eV, eV/Å.
+/// the nlocal×3 dipole array. The mass-zero constrained dynamics alternative
+/// (MaZe; Coretti, Bonella & Ciccotti, JCP **149**, 191102 (2018)), a
+/// SHAKE-like constrained propagation, is deferred exactly as `ConstPotMaZe`
+/// defers it for electrode charges. Units: e, Å, eV, eV/Å.
 #pragma once
 
 #include <string>

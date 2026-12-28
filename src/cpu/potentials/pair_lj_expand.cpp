@@ -48,7 +48,7 @@ PairLJExpand::PairLJExpand(double epsilon, double sigma, double delta,
             "PairLJExpand requires finite positive epsilon, sigma, cutoff and "
             "cutoff + delta");
     if (energy_shift) {
-        // LAMMPS 20250722 PairLJExpand::init_one uses the physical radius.
+        // The tail correction uses the physical radius.
         lj_.v_shift = lj_.raw(lj_.cutoff_sq, 0., 0.).energy;
     }
 }

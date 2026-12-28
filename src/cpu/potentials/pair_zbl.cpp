@@ -1,10 +1,11 @@
-// LAMMPS stable_22Jul2025 pair_zbl.cpp (set_coeff, compute) and pair_zbl_const.h.
+// Ziegler–Biersack–Littmark screened nuclear repulsion with a switched cutoff.
 #include "atomiverse/cpu/potentials/pair_zbl.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-// Match the separate products and sums in LAMMPS cutoff cancellation.
+// Keep the products and sums separate (no contraction) in the cutoff
+// cancellation.
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
@@ -15,8 +16,8 @@ namespace ATV::cpu {
 namespace {
 constexpr double weights[] = {0.02817, 0.28022, 0.50986, 0.18175};
 constexpr double decay[] = {0.20162, 0.40290, 0.94229, 3.19980};
-// LAMMPS metal qqr2e (eV Angstrom). Convert the complete switched
-// interaction to the run's Coulomb scale after cancellation.
+// Coulomb constant in eV Angstrom. Convert the complete switched interaction to
+// the run's Coulomb scale after cancellation.
 constexpr double metal_scale = 14.399645;
 
 constexpr int bins = 1024;

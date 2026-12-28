@@ -1,5 +1,5 @@
 /// @file cpu/potentials/pair_lj_soft.h
-/// @brief Beutler/GROMACS one-leg soft-core LJ 12-6 (CPU).
+/// @brief Beutler one-leg soft-core LJ 12-6 (CPU).
 ///
 /// Appearance form (create LJ site as λ → 1):
 ///   r_λ = (α σ⁶ (1−λ)^p + r⁶)^{1/6}
@@ -9,10 +9,8 @@
 /// Cutoff is on the raw distance r (PairLJCut convention). V_shift is the
 /// hard LJ value at r_c so λ=1 has the shifted PairLJCut limit.
 ///
-/// This is **not** LAMMPS `lj/cut/soft` algebra (different soft-core map).
-///
 /// Refs: Beutler et al., Chem. Phys. Lett. 222, 529 (1994);
-///       GROMACS free-energy interactions (one-leg soft-core).
+///       One-leg soft-core LJ for free-energy interactions.
 #pragma once
 
 #include <bit>

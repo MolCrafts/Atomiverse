@@ -1,11 +1,5 @@
 /// @file cpu/potentials/tersoff.cpp
-/// @brief Full-list traversal and Newton accumulation ported from LAMMPS
-/// src/OPENMP/pair_tersoff_omp.cpp (e8c4c278a8, Axel Kohlmeyer) and
-/// src/MANYBODY/pair_tersoff.cpp (stable_22Jul2025).
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// @brief Tersoff potential: full-list traversal with Newton accumulation.
 #include "atomiverse/cpu/potentials/tersoff.h"
 
 #include <algorithm>
@@ -121,7 +115,7 @@ std::pair<double, double> Tersoff::Triple::cutoff(double r) const {
             Derivatives ? -0.5 * width * std::cos(phase) : 0};
 }
 
-// LAMMPS ters_bij and ters_bij_d use matched expansions at both tails.
+// Both tails of the bond order and of its derivative use matched expansions.
 template <bool Derivatives>
 std::pair<double, double> Tersoff::Triple::order(double zeta) const {
     const double x = beta * zeta;

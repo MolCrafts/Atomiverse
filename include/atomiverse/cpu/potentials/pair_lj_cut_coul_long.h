@@ -1,14 +1,11 @@
 /// @file cpu/potentials/pair_lj_cut_coul_long.h
 /// @brief Fused LJ 12-6 + real-space coul/long — one neighbor walk (CPU).
 ///
-/// Matches LAMMPS `pair_style lj/cut/coul/long`. Multi-type LJ completed with
-/// LAMMPS `init_one` semantics (`core/lj_type_table.h`: Lorentz–Berthelot
-/// fill, per-pair LJ cutoffs), LJ and Coulomb special scales, optional r⁻⁴
-/// attraction. erfc(αr) is evaluated analytically (vectorized fdlibm erfc,
-/// `cpu/potentials/ewald_erfc.h`, ~1 ulp) — LAMMPS `pair_modify table 0`
-/// semantics without its 1.5e-7 polynomial, and the same function as
-/// `cuda::PairLJCutCoulLong`; there is no tabulated mode. Reciprocal space
-/// is a separate `KSpacePME` / `KSpacePPPM`.
+/// Multi-type LJ (`core/lj_type_table.h`: Lorentz–Berthelot fill, per-pair LJ
+/// cutoffs), LJ and Coulomb special scales, optional r⁻⁴ attraction. erfc(αr)
+/// is evaluated analytically (`cpu/potentials/ewald_erfc.h`, ~1 ulp), the same
+/// function as `cuda::PairLJCutCoulLong`; there is no tabulated mode.
+/// Reciprocal space is a separate `KSpacePME` / `KSpacePPPM`.
 #pragma once
 
 #include <array>
@@ -42,8 +39,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
         return kGhosts;
     }
 
-    /// @brief Construct from LJ type rows (LAMMPS `pair_style
-    ///        lj/cut/coul/long cutoff` + `pair_coeff` rows).
+    /// @brief Construct from LJ type rows.
     ///
     /// Unlisted pairs mix from the diagonals (geometric ε, arithmetic σ and
     /// cutoff); a row's own `cutoff` sets that pair's LJ cutoff, unset rows
@@ -75,7 +71,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     PairLJCutCoulLong& set_special_bonds_amber() &;
     PairLJCutCoulLong set_special_bonds_amber() &&;
 
-    /// @brief Explicit LJ / Coulomb special scales (LAMMPS special_bonds).
+    /// @brief Explicit LJ / Coulomb special scales.
     PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14,
                                          double c12, double c13, double c14) &;
     PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14,
@@ -112,32 +108,31 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     PairLJCutCoulLong& set_compute_stress(bool on) &;
     PairLJCutCoulLong set_compute_stress(bool on) &&;
 
-    /// @brief LAMMPS `pair_modify shift` — subtract each pair's V_LJ at its
-    ///        own LJ cutoff so the LJ energy is zero there. Default on (same
-    ///        on `cuda::PairLJCutCoulLong`). LAMMPS production decks with
-    ///        `tail yes` and OpenMM comparisons run shift off.
+    /// @brief Energy shift: subtract each pair's V_LJ at its own LJ cutoff so
+    ///        the LJ energy is zero there. Default on (same on
+    ///        `cuda::PairLJCutCoulLong`). Turn it off when the tail correction
+    ///        is on.
     PairLJCutCoulLong& set_energy_shift(bool on) &;
     PairLJCutCoulLong set_energy_shift(bool on) &&;
 
-    /// @brief LAMMPS `pair_modify tail yes` — analytic LJ tail energy and
-    ///        pressure beyond each pair's own LJ cutoff (homogeneous
-    ///        g(r) = 1, `ATV::lj_tail_pair`; the r⁻⁴ term has no tail).
-    ///        Global per-type counts are gathered on the first evaluation
-    ///        after `build()`; every step adds E = etail/V to the energy and
-    ///        ptail/V to each diagonal virial component at the current box
-    ///        volume. Default off (same on `cuda::PairLJCutCoulLong`).
+    /// @brief Analytic LJ tail energy and pressure beyond each pair's own LJ
+    ///        cutoff (homogeneous g(r) = 1, `ATV::lj_tail_pair`; the r⁻⁴ term
+    ///        has no tail). Global per-type counts are gathered on the first
+    ///        evaluation after `build()`; every step adds E = etail/V to the
+    ///        energy and ptail/V to each diagonal virial component at the
+    ///        current box volume. Default off (same on
+    ///        `cuda::PairLJCutCoulLong`).
     /// @param on Whether the tail is added.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     PairLJCutCoulLong& set_tail_correction(bool on) &;
     PairLJCutCoulLong set_tail_correction(bool on) &&;
 
-    /// @brief GROMACS `vdw-modifier = force-switch`: from `inner` to each
-    ///        pair's LJ cutoff the r⁻¹² and r⁻⁶ forces gain a quadratic and
-    ///        cubic term so force and its derivative vanish at the cutoff;
-    ///        the energy is the matching integral, zero at the cutoff
-    ///        (`set_energy_shift` is then moot). Bonded pairs (any
-    ///        special tier) keep the unswitched LJ, as GROMACS listed pairs
-    ///        do. Incompatible with `set_tail_correction`.
+    /// @brief Force switch: from `inner` to each pair's LJ cutoff the r⁻¹² and
+    ///        r⁻⁶ forces gain a quadratic and cubic term so force and its
+    ///        derivative vanish at the cutoff; the energy is the matching
+    ///        integral, zero at the cutoff (`set_energy_shift` is then moot).
+    ///        Bonded pairs (any special tier) keep the unswitched LJ.
+    ///        Incompatible with `set_tail_correction`.
     /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
@@ -160,8 +155,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     double cut_coulsq_ = 0.0; ///< [Å²]
     double cut_sq_ = 0.0;     ///< Largest pair cutoff squared [Å²].
 
-    /// LAMMPS `init_one` table (lj1..lj4, cut_ljsq, offset, r⁻⁴), resolved at
-    /// build() over every type the Frame carries.
+    /// Per-pair table (lj1..lj4, cut_ljsq, offset, r⁻⁴), resolved at build()
+    /// over every type the Frame carries.
     LJTypeTable table_;
     double lj12_ = 1.0, lj13_ = 1.0, lj14_ = 1.0;
     double c12_ = 1.0, c13_ = 1.0, c14_ = 1.0;

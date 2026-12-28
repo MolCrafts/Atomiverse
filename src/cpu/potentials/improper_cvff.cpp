@@ -1,8 +1,8 @@
 /// @file cpu/potentials/improper_cvff.cpp
 /// @brief CPU ImproperCvff — V = K (1 + d cos(n φ)).
 ///
-/// Functional form of LAMMPS `src/MOLECULE/improper_cvff.cpp` (n = 0 … 6,
-/// d = ±1); the loop is the shared `md::PeriodicTorsionSet` with δ = 0 / π.
+/// The loop is the shared `md::PeriodicTorsionSet` with n = 0 … 6 and δ = 0 / π
+/// for d = ±1.
 
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 

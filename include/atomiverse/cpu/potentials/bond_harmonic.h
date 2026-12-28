@@ -1,7 +1,5 @@
 /// @file cpu/potentials/bond_harmonic.h
-/// @brief LAMMPS-style BondHarmonic — V = K(r − r₀)² (CPU).
-///
-/// Was `ATV::HarmonicBond` before the LAMMPS-naming refactor.
+/// @brief BondHarmonic — V = K(r − r₀)² (CPU).
 #pragma once
 
 #include <string>

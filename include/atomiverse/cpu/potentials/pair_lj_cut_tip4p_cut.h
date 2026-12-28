@@ -1,13 +1,13 @@
 /// @file cpu/potentials/pair_lj_cut_tip4p_cut.h
-/// @brief LAMMPS-style `lj/cut/tip4p/cut` — LJ on O + Coulomb on TIP4P M-site (CPU).
+/// @brief LJ on O + cut Coulomb on the TIP4P M-site (CPU).
 ///
 /// Four-site water: the oxygen charge is evaluated at a massless M site along
 /// the HOH bisector (distance `qdist` from O). Forces on M are redistributed
 /// to O, H1, H2 (Feenstra, J. Comput. Chem. 20, 786 (1999)) so total force
 /// and torque on the molecule are preserved.
 ///
-/// H atoms of oxygen with tag `t` must be tags `t+1` and `t+2` (LAMMPS tip4p
-/// convention). Use the run's energy, length and charge units.
+/// H atoms of oxygen with tag `t` must be tags `t+1` and `t+2`. Use the run's
+/// energy, length and charge units.
 #pragma once
 #include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 
@@ -89,7 +89,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
         return static_cast<AccReal>(neigh_cut_);
     }
 
-    /// @brief LAMMPS-style special-bonds scales (applied to LJ and Coulomb).
+    /// @brief Special-bonds scales (applied to LJ and Coulomb).
     /// @param s12 Weight for 1-2 pairs (0 = exclude).
     /// @param s13 Weight for 1-3 pairs.
     /// @param s14 Weight for 1-4 pairs.
@@ -140,9 +140,9 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     md::SpecialScaleTable special_;
 
     // Cached H indices + M-site positions (size = n_total). Row indices are
-    // valid for one neighbor build: `atom_modify sort` and `borders` renumber
+    // valid for one neighbor build: the spatial sort and `borders` renumber
     // rows only at a rebuild, so the cache is keyed on the list identity and
-    // version (LAMMPS resets `hneigh` when `neighbor->ago == 0`).
+    // version (reset when the neighbor list was just rebuilt).
     internal::Tip4pSites sites_;
     std::vector<int> filtered_neighbors_;
     std::vector<int>

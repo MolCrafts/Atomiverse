@@ -1,5 +1,5 @@
 /// @file
-/// @brief Private scalar interface to the libxc 7.1.2 omegaB97M kernels.
+/// @brief Private scalar interface to the omegaB97M kernels.
 #pragma once
 
 namespace ATV::cpu::xc::internal::wb97m {

@@ -4,7 +4,7 @@
 #include "atomiverse/potentials/class2/coefficients.h"
 
 namespace ATV::cpu {
-/// @brief LAMMPS class2 dihedral with per-type physical coefficients.
+/// @brief Class2 dihedral with per-type physical coefficients.
 class DihedralClass2 final : public Dihedral {
   public:
     /// @brief Construct the evaluator from topology-type coefficients.

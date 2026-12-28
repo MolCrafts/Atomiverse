@@ -32,7 +32,7 @@ class ScreenedLJWalk {
     unsigned long long types_version_ = 0;
     /// Owner row → (partner tag, tier) CSR from kAtom_special, rebuilt with
     /// the pair list (sort / migration reorder rows). Tier 1/2/3 = 1-2/1-3/
-    /// 1-4, listed nearest tier first so the first match wins as in LAMMPS.
+    /// 1-4, listed nearest tier first so the first match wins.
     std::vector<int> special_off_;
     std::vector<TagInt> special_tag_;
     std::vector<std::uint8_t> special_tier_;

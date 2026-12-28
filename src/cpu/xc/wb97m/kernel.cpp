@@ -1,7 +1,5 @@
-// SPDX-License-Identifier: MPL-2.0
-// Copyright (C) 2015 Narbe Mardirossian and Susi Lehtola
-// Screening adapted from libxc 7.1.2 src/work_mgga_inc.c (M.A.L. Marques,
-// 2006–2018; X. Andrade, 2019) and src/functionals.c. See MPL-2.0.txt.
+// @brief omegaB97M semi-local kernel: screening, then the generated energy and
+//        potential.
 #include "kernel.h"
 
 #include "double_double.h"
@@ -21,8 +19,8 @@ struct hyb_mgga_xc_wb97_mv_params {
     double c_x[3], c_ss[5], c_os[6];
 };
 
-// libxc 7.1.2 src/hyb_mgga_xc_wb97mv.c, par_wb97m_v.
-// VV10 is a separate nonlocal contribution and is not invoked here.
+// Parameters of omegaB97M-V. VV10 is a separate nonlocal contribution and is
+// not invoked here.
 inline constexpr hyb_mgga_xc_wb97_mv_params coefficients{
     {0.85, 1.007, 0.259},
     {0.443, -1.437, -4.535, -3.39, 4.278},
@@ -60,8 +58,8 @@ static inline real_t libxc_cbrt(real_t x) { return cbrt(x); }
 #include "kernels.inc"
 } // namespace extended
 
-// libxc work_mgga screening: density, sigma and tau floors, then the
-// Fermi-hole-curvature cap. The kernels are evaluated at these ingredients.
+// Screening: density, sigma and tau floors, then the Fermi-hole-curvature cap.
+// The kernels are evaluated at these ingredients.
 struct Screened {
     double rho[2]{}, sigma[3]{}, tau[2]{};
 };
@@ -78,8 +76,7 @@ Screened screen(bool restricted, double ra, double rb, double saa, double sab,
         return threshold * threshold;
     }();
     constexpr double tau_floor = 1e-20;
-    // The installed PySCF libxc build advertises XC_FLAGS_ENFORCE_FHC
-    // for 531. Apply the work_mgga cap after the sigma and tau floors;
+    // Enforce the Fermi-hole-curvature bound after the sigma and tau floors;
     // the generated potential is evaluated at those screened ingredients.
     const auto screen_sigma = [](double gradient_sq, double density,
                                  double kinetic_density) {

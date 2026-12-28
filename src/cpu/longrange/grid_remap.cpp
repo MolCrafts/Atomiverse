@@ -1,8 +1,5 @@
 /// @file cpu/longrange/grid_remap.cpp
-/// @brief GridRemap: LAMMPS `remap_3d` point-to-point plan.
-///
-/// Ported from LAMMPS `src/KSPACE/remap.cpp` and `src/pack.h`, checkout
-/// e8c4c278a8. LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// @brief GridRemap: point-to-point redistribution plan.
 
 #include "atomiverse/cpu/longrange/grid_remap.h"
 
@@ -15,7 +12,7 @@
 namespace ATV::longrange {
 namespace {
 
-/// LAMMPS `extent_3d`.
+/// Inclusive index box of one rank.
 struct Extent {
     int ilo, ihi, isize;
     int jlo, jhi, jsize;
@@ -27,7 +24,7 @@ Extent extent_of(const std::array<int, 6>& b) {
             b[4], b[5], b[5] - b[4] + 1};
 }
 
-/// LAMMPS `remap_3d_collide`: the overlap of two boxes, if any.
+/// The overlap of two boxes, if any.
 bool collide(const Extent& a, const Extent& b, Extent& o) {
     o.ilo = std::max(a.ilo, b.ilo);
     o.ihi = std::min(a.ihi, b.ihi);
@@ -178,7 +175,7 @@ void GridRemap::unpack_(const double* buf, double* data,
             }
         }
     } else if (permute_ == 1) {
-        // LAMMPS unpack_3d_permute1_n.
+        // Unpack storing (j, k, i).
         for (int slow = 0; slow < p.nslow; ++slow) {
             const int plane = slow * p.nstride_line;
             for (int mid = 0; mid < p.nmid; ++mid) {
@@ -190,7 +187,7 @@ void GridRemap::unpack_(const double* buf, double* data,
             }
         }
     } else {
-        // LAMMPS unpack_3d_permute2_n.
+        // Unpack storing (k, i, j).
         for (int slow = 0; slow < p.nslow; ++slow) {
             for (int mid = 0; mid < p.nmid; ++mid) {
                 double* dst = data + nqty * slow + mid * p.nstride_plane;

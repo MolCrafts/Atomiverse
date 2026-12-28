@@ -16,12 +16,10 @@
 ///     785 (1988); B. Miehlich, A. Savin, H. Stoll, H. Preuss,
 ///     Chem. Phys. Lett. 157, 200 (1989).
 ///
-/// libxc cross-reference: `XC_GGA_X_B88` (id 106), `XC_GGA_C_LYP`
-/// (id 131). LYP follows the Miehlich form and its analytic derivatives,
-/// with direct spin fractions that avoid cancellation near full polarization.
-/// The external parity oracle is libxc 7.0.0; libxc 7.1.2 loses precision in
-/// this regime (see tests/cpu/xc/oracle/README.md). B88 uses the
-/// analytic derivatives of the Becke enhancement factor.
+/// LYP follows the Miehlich form and its analytic derivatives, with direct spin
+/// fractions that avoid cancellation near full polarization. The reference
+/// values are in tests/cpu/xc/oracle/README.md. B88 uses the analytic
+/// derivatives of the Becke enhancement factor.
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -40,31 +38,30 @@ namespace xc {
 static constexpr double kRhoMin = electronic::internal::kSpinDensityFloor;
 using electronic::internal::kSpinSigmaFloor;
 
-// Dirac exchange constant in libxc's convention:
+// Dirac exchange constant for one spin channel:
 //   X_FACTOR_C = (3/8) (3/pi)^{1/3} 4^{2/3}
 // This equals 2^{1/3} * (3/4)(3/pi)^{1/3}, i.e. the spin-scaled Slater
 // constant used by slater_exchange / gga_exchange_spin.
 static const double kXFactorC =
     (3.0 / 8.0) * std::cbrt(3.0 / units::pi) * std::cbrt(16.0);
 
-// libxc threshold below which a spin channel is treated as empty.
+// Threshold below which a spin channel is treated as empty.
 static constexpr double kZetaThreshold = 2.2204460492503131e-16; // DBL_EPSILON
 
 // ── B88 exchange ─────────────────────────────────────────────────────────
 
-// Becke-1988 parameters (libxc gga_x_b88 defaults).
+// Becke-1988 parameters.
 static constexpr double kB88_beta = 0.0042;
 static constexpr double kB88_gamma = 6.0;
 
-/// @brief Becke-1988 GGA exchange for one spin channel (libxc
-///        XC_GGA_X_B88, id 106).
+/// @brief Becke-1988 GGA exchange for one spin channel.
 ///
 /// Energy density per volume:
 ///   ex_s = -X_FACTOR_C * rho_s^{4/3} * F(x),
 /// reduced gradient x = |grad rho_s| / rho_s^{4/3}, Becke enhancement
 ///   F(x) = 1 + (beta/X_FACTOR_C) x^2 / (1 + gamma*beta*x*asinh(x)),
-/// with beta = 0.0042, gamma = 6. An empty spin channel returns exactly
-/// zero on all three channels, matching libxc's dens_threshold guard.
+/// with beta = 0.0042, gamma = 6. An empty spin channel returns exactly zero on
+/// all three channels.
 ///
 /// @param rho_s    Spin density for this channel [electrons/Bohr^3].
 /// @param sigma_ss |grad rho_sigma|^2 for this channel [e^2/Bohr^8].
@@ -75,7 +72,7 @@ static constexpr double kB88_gamma = 6.0;
 void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
                        double& vrho_s, double& vsigma_ss, double beta,
                        double gamma) {
-    // Empty spin channel: exact zero on every channel, matching libxc's
+    // Empty spin channel: exact zero on every channel.
     // dens_threshold early-return for B88 exchange.
     if (rho_s <= kRhoMin) {
         ex_s = 0.0;
@@ -123,8 +120,7 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
 
 namespace {
 
-// Short-range attenuation from Iikura/Tawada, as in libxc 7.0.0
-// maple/{gga_exc/gga_x_ityh,attenuation}.mpl.
+// Short-range attenuation after Iikura et al. and Tawada et al.
 void short_range_attenuation(double a, double& attenuation,
                              double& a_derivative, double& g) {
     if (a == 0.0) {
@@ -165,8 +161,8 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
 }
 
 double b88_energy_density(double a, double b, double exchange) {
-    // LibXC reports exc per electron of the internally floored density.
-    // Only energy is converted back to the physical density, never vxc.
+    // exc is per electron of the internally floored density. Only energy is
+    // converted back to the physical density, never vxc.
     if (a >= kRhoMin && b >= kRhoMin)
         return exchange;
     return exchange * ((a + b) / (std::max(a, kRhoMin) + std::max(b, kRhoMin)));
@@ -190,7 +186,7 @@ void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho,
 
 // ── LYP correlation ──────────────────────────────────────────────────────
 
-// Lee-Yang-Parr empirical parameters (libxc gga_c_lyp defaults).
+// Lee-Yang-Parr empirical parameters.
 static constexpr double kLYP_a = 0.04918;
 static constexpr double kLYP_b = 0.132;
 static constexpr double kLYP_c = 0.2533;
@@ -198,19 +194,17 @@ static constexpr double kLYP_d = 0.349;
 
 namespace {
 
-// libxc maple2c my_piecewise3(cond, a, b) -> cond ? a : b
+// piecewise(cond, a, b) -> cond ? a : b
 inline double pw3(bool cond, double a, double b) { return cond ? a : b; }
 
 } // namespace
 
-/// @brief Lee-Yang-Parr GGA correlation (libxc XC_GGA_C_LYP, id 131),
-///        spin-polarized.
+/// @brief Lee-Yang-Parr GGA correlation, spin-polarized.
 ///
-/// Miehlich-Savin-Stoll-Preuss closed form, with empirical constants
-/// a = 0.04918, b = 0.132, c = 0.2533, d = 0.349. Intermediate names
-/// follow libxc's Maple kernel. Spin fractions and their derivatives are
-/// evaluated directly from rho_alpha/rho_beta, avoiding subtraction of
-/// nearly equal terms such as 1-zeta and 1-zeta^2.
+/// Miehlich-Savin-Stoll-Preuss closed form, with empirical constants a =
+/// 0.04918, b = 0.132, c = 0.2533, d = 0.349. Spin fractions and their
+/// derivatives are evaluated directly from rho_alpha/rho_beta, avoiding
+/// subtraction of nearly equal terms such as 1-zeta and 1-zeta^2.
 ///
 /// @param rho_a    Alpha spin density [electrons/Bohr^3].
 /// @param rho_b    Beta spin density [electrons/Bohr^3].
@@ -227,16 +221,14 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
                      double sigma_ab, double sigma_bb, double& fc, double& vc_a,
                      double& vc_b, double& vsigma_aa, double& vsigma_ab,
                      double& vsigma_bb) {
-    // Analytic form of libxc's maple2c gga_c_lyp `func_vxc_pol` kernel.
-    // Original intermediate names are retained for auditing, with stable
-    // density-ratio identities for the spin prefactors. `tzk0` is the
-    // energy density per electron; `tvrho{0,1}` / `tvsigma{0,1,2}` are
-    // d(rho*exc)/d{rho,sigma} in libxc's convention.
+    // Energy and first derivatives in one pass, with stable density-ratio
+    // identities for the spin prefactors. `tzk0` is the energy density per
+    // electron; `tvrho{0,1}` / `tvsigma{0,1,2}` are d(rho*exc)/d{rho,sigma}.
     const double physical_rho = rho_a + rho_b;
     const double a = kLYP_a, b = kLYP_b, c = kLYP_c, d = kLYP_d;
     const double zeta_threshold = kZetaThreshold;
 
-    // Density cutoff: below it, libxc's work_gga returns zero.
+    // Density cutoff: below it, the result is zero.
     double rho0 = rho_a > 0.0 ? rho_a : 0.0;
     double rho1 = rho_b > 0.0 ? rho_b : 0.0;
     double sigma0 = sigma_aa;

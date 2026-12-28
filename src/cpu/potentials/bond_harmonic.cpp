@@ -109,7 +109,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     // Open this launch's chunks of the Runtime's accumulators once, before
     // the parallel region (see md::ForcePass).
     md::ForcePass forces(ctx);
-    const bool do_virial = ctx.stress_requested; // LAMMPS vflag
+    const bool do_virial = ctx.stress_requested;
 
     // Every nonzero lattice translation spans at least one face height.
     // Stay below half the shortest height to leave room for roundoff.
@@ -165,7 +165,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                     const double r = std::sqrt(rsq);
                     const double dr = r - r0_[type];
                     energy_total += k * dr * dr;
-                    // LAMMPS assigns zero force when the direction is undefined.
+                    // The force is zero when the direction is undefined.
                     fpair = r > 0 ? -2 * k * dr / r : 0;
                 }
                 const double fx_val = fpair * dx;

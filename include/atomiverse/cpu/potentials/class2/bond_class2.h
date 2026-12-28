@@ -4,7 +4,7 @@
 #include "atomiverse/potentials/class2/coefficients.h"
 
 namespace ATV::cpu {
-/// @brief LAMMPS class2 bond with per-type physical coefficients.
+/// @brief Class2 bond with per-type physical coefficients.
 class BondClass2 final : public Bond {
   public:
     /// @brief Construct the evaluator from topology-type coefficients.

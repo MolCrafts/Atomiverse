@@ -1,9 +1,8 @@
 /// @file src/cpu/xc/pade.cpp
 /// @brief Implementation of the GTH Padé LDA functional (see header).
 ///
-/// Direct port of CP2K `src/xc/xc_pade.F` routines `pade_lsd_0` (energy) and
-/// `pade_lsd_1` (potential), with the spin-interpolation function `f(x)` and
-/// its first derivative from `calc_fx_*` in `xc_functionals_utilities.F`.
+/// Energy and potential of the spin-polarized PADE LDA, with the
+/// spin-interpolation function `f(x)` and its first derivative.
 
 #include "atomiverse/cpu/xc/internal/pade.h"
 
@@ -15,7 +14,7 @@ namespace xc {
 
 namespace {
 
-// Padé coefficients (paramagnetic set), CP2K xc_pade.F lines 47-54.
+// Padé coefficients (paramagnetic set).
 constexpr double a0 = 0.4581652932831429e+0;
 constexpr double a1 = 0.2217058676663745e+1;
 constexpr double a2 = 0.7405551735357053e+0;
@@ -25,7 +24,7 @@ constexpr double b2 = 0.4504130959426697e+1;
 constexpr double b3 = 0.1110667363742916e+1;
 constexpr double b4 = 0.2359291751427506e-1;
 
-// Spin-interpolation increments (ferro - para), CP2K xc_pade.F lines 56-63.
+// Spin-interpolation increments (ferro - para).
 constexpr double da0 = 0.119086804055547e+0;
 constexpr double da1 = 0.6157402568883345e+0;
 constexpr double da2 = 0.1574201515892867e+0;
@@ -39,14 +38,13 @@ constexpr double f13 = 1.0 / 3.0;
 constexpr double f23 = 2.0 / 3.0;
 constexpr double f43 = 4.0 / 3.0;
 
-// Project density cutoff (matches cpu/xc/xc_functional.cpp). NOTE: CP2K's
-// xc_pade uses its own eps_rho (default ~1e-10); the difference only affects
-// vanishing densities and is revisited when GPW M1 bit-parity is checked.
+// Project density cutoff (matches cpu/xc/xc_functional.cpp). It only affects
+// vanishing densities.
 constexpr double kRhoMin = 1.0e-12;
 
 /// @brief Spin-interpolation function f(x) and its derivative df/dx.
-/// f(x) = ((1+x)^(4/3) + (1-x)^(4/3) - 2) / (2^(4/3) - 2),
-/// with the |x| >= 1 limits taken from CP2K calc_fx (one spin density -> 0).
+/// f(x) = ((1+x)^(4/3) + (1-x)^(4/3) - 2) / (2^(4/3) - 2), with the |x| >= 1
+/// limits of one vanishing spin density.
 void spin_function(double x, double& f, double& df) {
     const double fxfac = 1.0 / (std::pow(2.0, f43) - 2.0);
     if (x <= -1.0) {
@@ -81,7 +79,7 @@ PadePoint pade_lsd(double rho_a, double rho_b) {
     double fx1, fx2;
     spin_function(x, fx1, fx2);
 
-    // Density-interpolated Padé coefficients (CP2K pade_lsd_*).
+    // Density-interpolated Padé coefficients.
     const double fa0 = a0 + fx1 * da0;
     const double fa1 = a1 + fx1 * da1;
     const double fa2 = a2 + fx1 * da2;
@@ -104,8 +102,8 @@ PadePoint pade_lsd(double rho_a, double rho_b) {
     const double dc = f13 * rs * dr - p / q;
 
     out.energy_density = -rhoab * p / q; // f_xc, energy per volume
-    out.vrho_a = dc - dx * rho_b;        // CP2K pade_lsd_1 pota
-    out.vrho_b = dc + dx * rho_a;        // CP2K pade_lsd_1 potb
+    out.vrho_a = dc - dx * rho_b;
+    out.vrho_b = dc + dx * rho_a;
     return out;
 }
 

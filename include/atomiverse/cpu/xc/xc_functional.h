@@ -19,21 +19,20 @@
 ///   - VWN5: Vosko, Wilk, Nusair, Can. J. Phys. 58, 1200 (1980), parameterization V
 ///   - PBE: Perdew, Burke, Ernzerhof, PRL 77, 3865 (1996)
 ///   - PBEsol: Perdew et al., PRL 100, 136406 (2008) — solid-state μ=10/81,
-///     β=0.046 (libxc / CP2K XC_FUNCTIONAL PBEsol convention)
+///     β=0.046
 ///   - revPBE: Zhang & Yang, PRL 80, 890 (1998) — PBE form with κ=1.245
-///     exchange (libxc GGA_X_PBE_R + GGA_C_PBE / CP2K XC_FUNCTIONAL revPBE)
+///     exchange + PBE correlation
 ///   - RPBE: Hammer, Hansen, Nørskov, PRB 59, 7413 (1999) — exponential
-///     exchange enhancement \(F_x=1+\kappa(1-e^{-\mu s^2/\kappa})\) with
-///     PBE κ/μ + PBE correlation (libxc GGA_X_RPBE + GGA_C_PBE /
-///     CP2K XC_FUNCTIONAL RPBE). Distinct from revPBE.
+///     exchange enhancement \(F_x=1+\kappa(1-e^{-\mu s^2/\kappa})\) with PBE
+///     κ/μ + PBE correlation. Distinct from revPBE.
 ///   - BLYP: B88 (Becke, Phys. Rev. A 38, 3098 (1988)) + LYP (Lee-Yang-Parr,
 ///     Phys. Rev. B 37, 785 (1988); Miehlich et al., Chem. Phys. Lett. 157,
 ///     200 (1989))
 ///   - PW86PBE: Perdew and Wang, PRB 33, 8800 (1986), original PW86
 ///     exchange with PBE correlation, evaluated on the plane-wave grid.
 ///   - OptB88VdW semi-local: optimized B88 exchange (Klimeš et al., J. Phys.:
-///     Condens. Matter 22, 022201 (2010); libxc GGA_X_OPTB88_VDW) + PW92 LDA
-///     correlation. Pair with GPW `vdw_df` (DRSLL) for full optB88-vdW.
+///     Condens. Matter 22, 022201 (2010)) + PW92 LDA correlation. Pair with GPW
+///     `vdw_df` (DRSLL) for full optB88-vdW.
 ///   - B3LYP: Stephens, Devlin, Chabalowski, Frisch, J. Phys. Chem. 98, 11623 (1994)
 ///   - PBE0: Adamo, Barone, J. Chem. Phys. 110, 6158 (1999)
 ///   - B2PLYP: Grimme, J. Chem. Phys. 124, 034108 (2006) — a_x=0.53 HF,
@@ -74,7 +73,7 @@ enum class XCType {
     B2PLYP,
     CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
-    PW86PBE,  ///< Original PW86 exchange and PBE correlation (QE exchange 21).
+    PW86PBE,  ///< Original PW86 exchange and PBE correlation.
     WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
@@ -131,8 +130,8 @@ constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type) {
 /// The Fock builder mixes
 /// \(K = \alpha\,K[1/r] + \beta\,K[\mathrm{erf}(\mu r)/r]\).
 /// Pure functionals and global hybrids return `beta = 0` and `mu = 0`
-/// (single-operator path). CAM-B3LYP returns the Yanai / PySCF / Gaussian
-/// set \((\alpha,\beta,\mu) = (0.19, 0.46, 0.33\,\mathrm{Bohr}^{-1})\).
+/// (single-operator path). CAM-B3LYP returns the Yanai set
+/// \((\alpha,\beta,\mu) = (0.19, 0.46, 0.33\,\mathrm{Bohr}^{-1})\).
 struct RshExchangeParams {
     double alpha = 0; ///< Bare-Coulomb HF weight (dimensionless).
     double beta = 0;  ///< erf-Coulomb HF weight (dimensionless).
@@ -200,8 +199,8 @@ struct XCOutput {
 /// Signed inputs have no variational guarantee.
 ///
 /// PW92 screens totals below 1e-15 electrons/Bohr^3 before spin floors.
-/// For PBE, Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
-/// PW86PBE uses the QE gradient mask here. Molecular BuiltinXc batches
+/// For PBE, Native screens totals below 1e-12. Libxc722Analytic screens below
+/// 1e-15. PW86PBE masks small gradients here. Molecular BuiltinXc batches
 /// retain the analytic PW86 derivative even at zero gradient.
 ///
 /// @param type  Functional type (LSDA, PZ81, PW92, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
@@ -211,7 +210,8 @@ struct XCOutput {
 /// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for local functionals).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
-/// @param qe_pw92 Use QE 7.6 PW92 coefficients for native PBE-family correlation.
+/// @param qe_pw92 Use rounded PW92 coefficients for native PBE-family
+/// correlation.
 /// @param endpoint Analytic convention. Only PBE accepts Libxc722Analytic.
 /// @return XCOutput with energy density and potential derivatives.
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,

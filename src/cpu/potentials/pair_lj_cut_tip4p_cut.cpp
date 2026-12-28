@@ -209,7 +209,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     const double alpha = alpha_;
 
     double energy_total = 0;
-    // Pair virial, Voigt xx yy zz xy xz yz [eV] — Σ Δr ⊗ f, LAMMPS sign.
+    // Pair virial, Voigt xx yy zz xy xz yz [eV] — Σ Δr ⊗ f, positive under
+    // repulsion.
     //
     // The Coulomb force is measured between M sites and then spread over O,
     // H1 and H2, so "which separation times which force" is a real question.

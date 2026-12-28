@@ -1,5 +1,5 @@
 /// @file cpu/longrange/ewald.h
-/// @brief Reciprocal-space Ewald summation (LAMMPS `kspace_style ewald`) — CPU.
+/// @brief Reciprocal-space Ewald summation — CPU.
 ///
 /// Thin Frame/MPI wrapper over `ATV::longrange::EwaldSum`. Adds, on top of the
 /// real-space `CoulLong` contribution:
@@ -19,10 +19,10 @@
 /// Citation: P. P. Ewald, *Ann. Phys.* **369**, 253 (1921).
 /// DOI: 10.1002/andp.19213690304.
 ///
-/// **Slab (quasi-2D).** Set public member #slab_factor to \(f>1\) for the
-/// LAMMPS `kspace_modify slab f` path: reciprocal sum on extended period
-/// \(L_z' = f L_z\) plus Yeh–Berkowitz \(k=0\) dipole correction (J. Chem.
-/// Phys. **111**, 3155). Default `0` keeps pure 3D Ewald.
+/// **Slab (quasi-2D).** Set public member #slab_factor to \(f>1\) for a slab
+/// geometry: reciprocal sum on extended period \(L_z' = f L_z\) plus
+/// Yeh–Berkowitz \(k=0\) dipole correction (J. Chem. Phys. **111**, 3155).
+/// Default `0` keeps pure 3D Ewald.
 #pragma once
 
 #include <cstdint>
@@ -56,11 +56,10 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource {
     ///                 cutoff. Default 1e-5.
     explicit KSpaceEwald(double alpha, double accuracy = 1e-5);
 
-    /// @brief Recommended α for a real-space cutoff and accuracy (LAMMPS
-    /// heuristic g_ewald = (1.35 − 0.15·ln(accuracy)) / cutoff).
+    /// @brief Recommended α for a real-space cutoff and accuracy.
     static double recommend_alpha(double cutoff, double accuracy = 1e-5);
 
-    /// @brief Slab volume factor \(f\) (LAMMPS `kspace_modify slab f`).
+    /// @brief Slab volume factor \(f\).
     ///
     /// When \(f > 1\), reciprocal space uses volume \(V' = L_x L_y (f L_z)\)
     /// and the Yeh–Berkowitz correction is applied. Values \(\le 1\) (and the

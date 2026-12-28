@@ -2,11 +2,9 @@
 /// @brief Yeh–Berkowitz slab (\(k=0\)) correction for quasi-2D electrostatics.
 ///
 /// Used with 3D Ewald/PME on a z-extended cell to approximate non-periodic
-/// boundaries in z (LAMMPS `kspace_modify slab <volfactor>`). Citation:
-/// Yeh & Berkowitz, *J. Chem. Phys.* **111**, 3155 (1999); non-neutral
-/// extension Ballenegger et al., *J. Chem. Phys.* **131**, 094107 (2009).
-/// Formulae match LAMMPS `Ewald::slabcorr`. The prefactor is the run's
-/// `qqrd2e`.
+/// boundaries in z. Citation: Yeh & Berkowitz, *J. Chem. Phys.* **111**, 3155
+/// (1999); non-neutral extension Ballenegger et al., *J. Chem. Phys.* **131**,
+/// 094107 (2009). The prefactor is the run's `qqrd2e`.
 #pragma once
 
 #include <cmath>
@@ -24,13 +22,13 @@ namespace longrange {
 /// @param mz_r2   \(\sum q_i z_i^2\) [e·Å²]; used only when \(|Q|>0\).
 /// @param volume  Extended k-space volume \(L_x L_y (L_z f)\) [Å³].
 /// @param zprd_slab Extended z period \(L_z f\) [Å].
-/// @param qqrd2e The run's Coulomb constant (LAMMPS `force->qqrd2e`).
+/// @param qqrd2e The run's Coulomb constant.
 /// @return \(E_{\mathrm{slab}}\) [energy] (`qqrd2e` times the geometric sum).
 inline double slab_corr_energy(double mz, double q_total, double mz_r2,
                                double volume, double zprd_slab, double qqrd2e) {
     const double ke = qqrd2e;
     const double two_pi = 2.0 * ATV::units::pi;
-    // LAMMPS: e_slabcorr = 2π (Mz² − Q·Σ q z² − Q² Lz'²/12) / V'
+    // e_slabcorr = 2π (Mz² − Q·Σ q z² − Q² Lz'²/12) / V'
     const double raw = two_pi
                        * (mz * mz - q_total * mz_r2
                           - q_total * q_total * zprd_slab * zprd_slab / 12.0)
@@ -45,7 +43,7 @@ inline double slab_corr_energy(double mz, double q_total, double mz_r2,
 /// @param mz      Global \(M_z\) [e·Å].
 /// @param q_total Global net charge [e].
 /// @param volume  Extended k-space volume [Å³].
-/// @param qqrd2e The run's Coulomb constant (LAMMPS `force->qqrd2e`).
+/// @param qqrd2e The run's Coulomb constant.
 /// @param[in,out] fz Force z accumulators [force], length @p n.
 inline void slab_corr_add_forces(const StorageReal* q, const StorageReal* z,
                                  int n, double mz, double q_total,

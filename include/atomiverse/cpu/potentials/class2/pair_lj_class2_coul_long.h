@@ -8,7 +8,8 @@ namespace ATV::cpu {
 /// @brief Evaluate the 9–6 Lennard-Jones and screened Coulomb interaction.
 class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
   public:
-    /// @brief Construct a LAMMPS lj/class2/coul/long pair.
+    /// @brief Construct a class2 9-6 Lennard-Jones pair with Ewald real-space
+    ///        Coulomb.
     /// @param rows Diagonal and optional explicit IJ rows (epsilon in energy,
     /// sigma at the minimum and optional LJ cutoff in length).
     /// @param alpha Ewald splitting parameter [inverse length].

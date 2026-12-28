@@ -1,5 +1,5 @@
-/// @brief LAMMPS 22 Jul 2025 Update 4 PairTable::spline_table,
-/// compute_table (LINEAR) and compute, with numeric input columns.
+/// @brief Tabulated pair: cubic spline of the numeric input columns, then
+///        linear lookup on a uniform grid in r².
 #include "atomiverse/cpu/potentials/pair_table.h"
 
 #include <algorithm>

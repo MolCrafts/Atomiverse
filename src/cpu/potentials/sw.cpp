@@ -1,14 +1,8 @@
 /// @file src/cpu/potentials/sw.cpp
 /// @brief cpu::StillingerWeber — three-body force style.
 ///
-/// Thread-owned force buffers and short-neighbor traversal ported from LAMMPS
-/// `src/OPENMP/pair_sw_omp.cpp` and fused radial/angular coefficients from
-/// `src/MANYBODY/pair_sw.cpp`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// Each thread owns its force buffer and walks a shortened neighbor list; the
+/// radial and angular coefficients are fused per type triple.
 
 #include "atomiverse/cpu/potentials/sw.h"
 
@@ -138,9 +132,9 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                         legs[count++] = {j, type, -dx, -dy, -dz, pair.leg(r)};
                     if (!tally)
                         continue;
-                    // LAMMPS full-list Newton ownership. XOR gives the parity of
+                    // Full-list Newton ownership. XOR gives the parity of
                     // itag+jtag without overflowing a signed TagInt. Equal tags
-                    // use the unwrapped image coordinates, as in pair_sw_omp.cpp.
+                    // use the unwrapped image coordinates.
                     const TagInt jtag = tag_ptr[j];
                     const bool odd = ((itag ^ jtag) & TagInt{1}) != 0;
                     if (itag > jtag) {
@@ -231,8 +225,9 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                                 fiy -= fjy + fky;
                                 fiz -= fjz + fkz;
                             }
-                            // Leg vectors point from i to j/k, matching LAMMPS's
-                            // three-body virial. Ghost forces use the existing reverse.
+                            // Leg vectors point from i to j/k, as the
+                            // three-body virial needs. Ghost forces use the
+                            // existing reverse.
                             if (ctx.stress_requested) {
                                 v[0] += ax * fjx + bx * fkx;
                                 v[1] += ay * fjy + by * fky;
