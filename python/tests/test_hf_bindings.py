@@ -796,6 +796,7 @@ def test_cuda_fci_failure_does_not_publish_reference():
 
 
 # PySCF 2.15.1.
+# fmt: off
 @pytest.mark.parametrize("geometry,corr,total,trace,roots", [
     (h2_frame, -0.02063307374892477, -1.1373923811453504, 1.6121182757761747,
      [1.5708521282783123]),
@@ -805,6 +806,7 @@ def test_cuda_fci_failure_does_not_publish_reference():
         20.909562591728655, 21.026213964928626,
     ]),
 ])
+# fmt: on
 def test_cpu_direct_rpa_full_spectrum(geometry, corr, total, trace, roots):
     assert atv.scf.DirectRPA is scf.DirectRPA
     assert atv.scf.DirectRPAResult is scf.DirectRPAResult

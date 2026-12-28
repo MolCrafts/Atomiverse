@@ -153,6 +153,7 @@ Dihedrals
     ff = molpy.ff.forcefield.ForceField("torsion", units="real")
     atom = ff.def_style("atom", "full").def_type("1", mass=12.0)
     torsions = ff.def_style("dihedral", "class2")
+    # fmt: off
     params = dict(
         k1=1.5, phi1=-30, k2=-2.3, phi2=21, k3=0.3, phi3=-44,
         mbt_a1=0, mbt_a2=0, mbt_a3=0, mbt_r2=0.9,
@@ -162,6 +163,7 @@ Dihedrals
         at_theta1=87, at_theta2=103, aat_m=0.75, aat_theta1=75, aat_theta2=122,
         bb13_n=1.8, bb13_r1=1.12, bb13_r3=1.56,
     )
+    # fmt: on
     torsions.def_type("used", atom, atom, atom, atom, lammps_type_id=18, **params)
     torsions.def_type("unused", atom, atom, atom, atom, lammps_type_id=3, **(params | {"k1": 100}))
     result = forcefield.compile(ff, frame, units=units)

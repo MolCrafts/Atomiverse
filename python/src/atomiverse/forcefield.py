@@ -637,6 +637,7 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         fields = ("k", "chi0", "aa_k1", "aa_k2", "aa_k3", "aa_theta1", "aa_theta2", "aa_theta3")
     else:
         row_class, component = _cpp.DihedralClass2Coeff, _cpp.DihedralClass2
+        # fmt: off
         fields = (
             ("k1", "k2", "k3"), ("phi1", "phi2", "phi3"),
             ("mbt_a1", "mbt_a2", "mbt_a3"), "mbt_r2",
@@ -646,15 +647,18 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
             "at_theta1", "at_theta2", "aat_m", "aat_theta1", "aat_theta2",
             "bb13_n", "bb13_r1", "bb13_r3",
         )
+        # fmt: on
     dims = conv.dims(style.category, "class2")
     # molpy exposes the cross fields on the numeric row. Equilibrium angles
     # and phases are in degrees. Coefficients already use inverse radians.
+    # fmt: off
     dims.update(bb_m="E/L^2", bb_r1="L", bb_r2="L", ba_n1="E/L/A",
                 ba_n2="E/L/A", ba_r1="L", ba_r2="L",
                 mbt_r2="L", ebt_r1="L", ebt_r3="L", at_theta1="A", at_theta2="A",
                 aat_m="E/A^2", aat_theta1="A", aat_theta2="A",
                 bb13_n="E/L^2", bb13_r1="L", bb13_r3="L", aa_k1="E/A^2", aa_k2="E/A^2",
                 aa_k3="E/A^2", aa_theta1="A", aa_theta2="A", aa_theta3="A")
+    # fmt: on
     for prefix, dimension in (("mbt_a", "E/L"), ("ebt_b", "E/L"), ("ebt_c", "E/L"),
                               ("at_d", "E/A"), ("at_e", "E/A")):
         dims.update({f"{prefix}{n}": dimension for n in (1, 2, 3)})
