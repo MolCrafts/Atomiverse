@@ -329,6 +329,7 @@ set(ATOMIVERSE_SRCS
 if(ATV_BUILD_MOLPY)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/frame/molpy_exchange.cpp
+        src/cpu/frame/molpy_writeback.cpp
     )
 endif()
 # Products own features; MOLPY is already derived (AtvProductModules).
