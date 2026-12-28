@@ -25,7 +25,8 @@ TorsionTerm = _cpp.TorsionTerm
 Fourier = _cpp.DihedralFourier
 
 #: Periodic linear or cubic energy and torque samples per type (rad, energy, energy/rad).
-#: An empty torque row selects centered differences on the uniform grid.
+#: For an empty torque row, linear mode uses centered differences on the uniform grid.
+#: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
 __all__ = ["Charmm", "Fourier", "MultiHarmonic", "Table", "TorsionTerm"]

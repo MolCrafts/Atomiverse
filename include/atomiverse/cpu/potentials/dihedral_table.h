@@ -15,7 +15,8 @@ class DihedralTable final : public Potential {
     /// @param angles Strictly increasing knots [rad], span less than 2π.
     /// @param energies Energy samples [run energy units].
     /// @param torques Independent negative derivatives [energy/rad].
-    /// An empty row requests centered differences on the uniform grid.
+    /// For an empty row, linear mode uses centered differences on the uniform grid.
+    /// Spline mode uses the negative derivative of the periodic energy spline.
     /// @param points Number of grid points per turn (at least three).
     /// @param spline Use periodic cubic splines, deriving missing torque from energy.
     DihedralTable(Samples angles, const Samples& energies,
