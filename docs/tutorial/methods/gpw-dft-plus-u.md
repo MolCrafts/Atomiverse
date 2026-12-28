@@ -266,7 +266,6 @@ Performance: **`perf_exempt`**.
 ```cpp
 // same dft as gpw-dftu-nio (Ni/O SZV, 250 Ry, n_alpha 13 / n_beta 11, plus_u)
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = false;
 eval.set_compute_stress(true);  // product analytic fixed-P
 eval.method().set_stress_strain(2e-3);
 

@@ -5,7 +5,7 @@ routes of electrochemical MD built on them. Every variant is a `Bias`
 Component on `cpu::md::MD` (default `md::Phase::post_force`, order +100,
 matching LAMMPS `POST_FORCE`) or on `cpu::Evaluate` for a single-point check —
 never a new Driver category, never a charge solve inside `KSpace*`. Parameters
-are constructor arguments and public members; there is no `*Config` bag and no
+are constructor arguments and `set_*` calls; there is no `*Config` bag and no
 factory. Forces accumulate on `kAtom_f*`, energies on `kEnergy`.
 
 - `cpu::md::FixEfield{Ex, Ey, Ez}` — constant field (LAMMPS `fix efield`).
@@ -80,7 +80,7 @@ U = -\sum_i q_i\,\mathbf{E}\cdot\mathbf{r}_i^{\mathrm{u}}
 ### Summary
 
 Uniform, time-constant external field on classical point charges through
-`cpu::md::FixEfield` (public members `Ex`/`Ey`/`Ez` [V/Å]). This is the
+`cpu::md::FixEfield` (components `Ex`, `Ey`, `Ez` [V/Å]). This is the
 constant-field foothold of the electrochemical E3 slice; finite-field electrode
 work builds on it. The pin is the LAMMPS `fix efield` `run 0` on the
 three-charge geometry with \(\mathbf{E} = (0.1,\,-0.05,\,0.2)\) V/Å (dump forces
@@ -265,7 +265,7 @@ sim = MD(dt=0.001, units="metal")
 sim.set_neighbor(NeighborList(3.0, 0.5))
 sim.set_evaluator(field)
 sim.run(frame, 3)
-field.phase = -0.21
+field.set_waveform(period=0.008, phase=-0.21)
 sim.run(frame, 1)
 print(np.asarray(frame["atoms"]["fx"]))
 ```

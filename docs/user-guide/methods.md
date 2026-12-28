@@ -57,7 +57,7 @@ Two policy slots let you change *when* a run ends without writing a driver:
 | Extended tight binding | `cpu::semiempirical::GFN0` / `GFN1` / `GFN2` / `IPEA` (`Semiempirical`) | `ATV_BUILD_SEMIEMPIRICAL` |
 
 Most methods are a **concrete type** carrying its parameters as constructor
-arguments and public members, with `calc_energy(frame)` as the entry point —
+arguments and checked `set_*` calls, with `calc_energy(frame)` as the entry point —
 `cpu::scf::RHF`/`UHF`/`RKS`/`UKS` (`cpu/scf/methods.h`), `cpu::pw::PW`
 (`cpu/planewave/pw.h`), `cpu::gpw::GpwDft` (`cpu/gpw/gpw.h`),
 `cpu::semiempirical::AM1`/`RM1` (`cpu/semiempirical/am1.h`). `PW` and

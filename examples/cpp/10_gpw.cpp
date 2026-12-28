@@ -10,8 +10,8 @@
 /// This mirrors CP2K's getting-started h2o.inp: isolated H2O, PBE,
 /// DZVP-MOLOPT-GTH basis + GTH-PBE pseudopotentials, Martyna-Tuckerman isolated
 /// electrostatics. The method is cpu::gpw::GpwDft (kinds, cutoff and
-/// functional fixed at construction, knobs as public members, Frame in /
-/// Frame out — `dft.run(frame)` works directly); here it is bound to a Driver
+/// functional fixed at construction, knobs through `set_*`, Frame in /
+/// Frame out — `dft.calc_energy(frame)` works directly); here it is bound to a Driver
 /// slot through cpu::gpw::GPWEvaluator and run with cpu::single_point.
 ///
 /// Build:

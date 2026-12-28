@@ -11,7 +11,7 @@ closed-shell and fills half of the valence electrons.
 
 The Γ-point O₂ sections move a `GpwDft` into `cpu::gpw::GPWEvaluator` and run
 it either through `cpu::single_point(frame, eval)` (energy) or through a
-`cpu::Evaluate` driver (`eval.compute_forces = true` for forces;
+`cpu::Evaluate` driver (`compute_forces = true` for forces;
 `eval.set_compute_stress(true)` for stress). The
 multi-k, GGA-stress and smearing variants call `GpwDft::build(frame)` and then
 `calc_energy(frame)`, `calc_forces(frame)` or `calc_stress(frame)` directly, with
@@ -336,8 +336,7 @@ product path keeps both sides on grid PP (`cpu/gpw/internal/local_pp.h`).
 ```cpp
 cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PBE};
 // members as in Common setup (n_alpha = 7, n_beta = 5, nonperiodic, …)
-cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = true;
+cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
@@ -450,7 +449,6 @@ auto make_method = [&O]() {
 };
 
 cpu::gpw::GPWEvaluator eval(make_method());
-eval.compute_forces = false;
 eval.set_compute_stress(true);  // analytic fixed-P (default)
 eval.method().set_stress_strain(2e-3);
 // cpu::Evaluate driver as in gpw-uks-forces

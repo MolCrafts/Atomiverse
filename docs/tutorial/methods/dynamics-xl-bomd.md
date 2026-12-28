@@ -663,7 +663,7 @@ dft.set_max_iter(60);
 dft.set_convergence(1e-7);
 dft.set_mixing(0.3);
 dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // two sampled k (CP2K FULL_GRID)
-// dft.n_alpha = dft.n_beta = 1;     // collinear UKS leg (dual P_k^σ)
+// dft.set_spin(1, 1);                // collinear UKS leg (dual P_k^σ)
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
                                   cpu::electronic::XlBomdLinearized{}};

@@ -492,8 +492,7 @@ dft.set_max_iter(120);
 dft.set_convergence(1e-6);
 dft.set_mixing(0.4);
 dft.set_dispersion(ATV::gpw::D4{.three_body = true});  // s9 = 1
-cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = true;
+cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 eval.set_compute_stress(false);
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
