@@ -408,7 +408,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                     macroiterations="not_exposed")
                     return {"observables": {"energy_hartree": float(frame.meta["energy"]) / HARTREE_IN_EV,
                                             "forces_hartree_per_bohr": _checked_forces(row, system, values, oracle=False)},
-                            "metadata": {**meta, "requested_settings": dict(row.model), "resolved_settings": observed}}
+                            "metadata": {**meta, "resolved_settings": observed}}
                 result = correlation.run(frame)
                 if not result.converged or not 1 <= result.iterations <= row.model["max_macro"]:
                     raise NotConverged("CASSCF did not converge within its macroiteration budget")

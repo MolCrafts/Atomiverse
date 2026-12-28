@@ -1,6 +1,6 @@
 """Standalone Cartesian CASSCF forces against PySCF.
 
-Atomiverse records the input model in requested_settings. In resolved_settings,
+Atomiverse records the input model in requested_model. In resolved_settings,
 rhf_iterations and rhf_converged describe the reference solve. The forces API
 returns only forces, so macroiterations is reported as "not_exposed".
 """
