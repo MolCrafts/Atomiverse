@@ -71,7 +71,7 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
             kappa[i] = scale * std::pow(n[i], 1. / 6);
         }
     // Zero-weight padding keeps the last SIMD batch finite even on reuse.
-    for (size_t j = count; j % Batch::size || j % 2; ++j) {
+    for (size_t j = count; j % Batch::size; ++j) {
         x[j] = y[j] = z[j] = q[j] = omega[j] = 0;
         kappa[j] = 1;
     }
@@ -88,50 +88,34 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
     for (size_t ii = 0; ii < count; ii += tile) {
         auto& work = scratch[omp_get_thread_num()];
         for (size_t jj = ii; jj < count; jj += tile) {
-            // Share the inner grid and reverse updates between two rows.
-            // An odd final row has zero weight in the padding above.
-            const auto end = std::min(jj + tile, count);
-            for (size_t i = ii; i < std::min(ii + tile, count); i += 2) {
-                Batch f[2]{Batch(0.), Batch(0.)}, u[2]{Batch(0.), Batch(0.)},
-                    w[2]{Batch(0.), Batch(0.)};
-                for (size_t j = jj; j < end; j += Batch::size) {
+            for (size_t i = ii; i < std::min(ii + tile, count); ++i) {
+                Batch f(0.), u(0.), w(0.);
+                for (size_t j = jj; j < std::min(jj + tile, count);
+                     j += Batch::size) {
                     auto load = [j](const Buffer& a) {
                         return Batch::load_aligned(a.data() + j);
                     };
-                    auto xj = load(x), yj = load(y), zj = load(z);
-                    auto kj = load(kappa), oj = load(omega), qj = load(q);
-                    Batch fj(0.), uj(0.), wj(0.);
-                    for (size_t k = 0; k < 2; ++k) {
-                        auto dx = Batch(x[i + k]) - xj,
-                             dy = Batch(y[i + k]) - yj,
-                             dz = Batch(z[i + k]) - zj;
-                        auto d = dx * dx + dy * dy + dz * dz;
-                        auto g = Batch(kappa[i + k]) + Batch(omega[i + k]) * d,
-                             h = kj + oj * d;
-                        auto r = Batch(1.) / (g * h * (g + h)), t = qj * r;
-                        auto a = t * h * (g + g + h) * r;
-                        f[k] += t;
-                        u[k] += a;
-                        w[k] += d * a;
-                        if (ii != jj) {
-                            auto v = Batch(q[i + k]) * r;
-                            auto b = v * g * (h + h + g) * r;
-                            fj += v;
-                            uj += b;
-                            wj += d * b;
-                        }
-                    }
+                    auto dx = Batch(x[i]) - load(x), dy = Batch(y[i]) - load(y),
+                         dz = Batch(z[i]) - load(z);
+                    auto d = dx * dx + dy * dy + dz * dz;
+                    auto g = Batch(kappa[i]) + Batch(omega[i]) * d,
+                         h = load(kappa) + load(omega) * d;
+                    auto r = Batch(1.) / (g * h * (g + h)), t = load(q) * r;
+                    auto a = t * h * (g + g + h) * r;
+                    f += t;
+                    u += a;
+                    w += d * a;
                     if (ii != jj) {
-                        (load(work.f) + fj).store_aligned(work.f.data() + j);
-                        (load(work.u) + uj).store_aligned(work.u.data() + j);
-                        (load(work.w) + wj).store_aligned(work.w.data() + j);
+                        auto v = Batch(q[i]) * r;
+                        auto b = v * g * (h + h + g) * r;
+                        (load(work.f) + v).store_aligned(work.f.data() + j);
+                        (load(work.u) + b).store_aligned(work.u.data() + j);
+                        (load(work.w) + d * b).store_aligned(work.w.data() + j);
                     }
                 }
-                for (size_t k = 0; k < 2; ++k) {
-                    work.f[i + k] += xsimd::reduce_add(f[k]);
-                    work.u[i + k] += xsimd::reduce_add(u[k]);
-                    work.w[i + k] += xsimd::reduce_add(w[k]);
-                }
+                work.f[i] += xsimd::reduce_add(f);
+                work.u[i] += xsimd::reduce_add(u);
+                work.w[i] += xsimd::reduce_add(w);
             }
         }
     }
