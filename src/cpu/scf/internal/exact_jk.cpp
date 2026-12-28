@@ -253,7 +253,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (!from_dense) {
         if (ints.shells.empty())
             throw std::invalid_argument("ExactJK requires shells or ERIs");
-        pairs_ = ShellBlockPairList(ints, threshold);
+        pairs_ = ShellBlockPairList(ints, threshold, omega_);
     }
     // PySCF RHF._is_mem_enough: nbf**4 / 1e6 + current_memory < .95 * max_memory.
     // Use actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
