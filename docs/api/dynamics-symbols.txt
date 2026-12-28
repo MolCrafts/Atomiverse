@@ -84,6 +84,9 @@
 ::: ATV::cpu::path::MECP
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
+::: ATV::cpu::path::Rest2
+::: ATV::cpu::path::Rest2::Decision
+::: ATV::cpu::path::kAtomSolute
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd

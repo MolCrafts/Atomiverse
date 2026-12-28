@@ -229,6 +229,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
     "Remd": ("atomiverse.md", "Remd", "ATV_BUILD_PATH"),
     "ReptationMove": ("atomiverse.montecarlo", "ReptationMove"),
+    "Rest2": ("atomiverse.path", "Rest2", "ATV_BUILD_MD"),
     "RHF": ("atomiverse.scf", "RHF"),
     "RHFHessian": ("atomiverse.scf", "RHFHessian"),
     "RKS": ("atomiverse.scf", "RKS"),
