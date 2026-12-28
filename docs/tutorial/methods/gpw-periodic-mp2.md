@@ -56,6 +56,10 @@ rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
 ```
 
+After changing the cell, rebuild and rerun the SCF before calling
+`direct_rpa()`. Use fixed occupations throughout. A smeared reference
+requires a fresh fixed-occupation solve even if smearing is later disabled.
+
 The read-only `GpwRpaResult` snapshot survives later calls. Energies,
 the response trace `tr_A` and sorted positive roots `omega_ha` are in
 Hartree. The total adds correlation to PBE without exchange replacement.
