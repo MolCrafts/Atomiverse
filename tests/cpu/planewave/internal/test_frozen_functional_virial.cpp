@@ -321,8 +321,12 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalFo
     EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::PZ81));
 }
 
-TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalForFermiDiracBlyp)
+TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFermiDiracBlyp)
 {
-    for (bool spin : {false, true})
-        EXPECT_NO_THROW(run(spin, false, false, cpu::xc::XCType::BLYP));
+    EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::BLYP));
+}
+
+TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksFermiDiracBlyp)
+{
+    EXPECT_NO_THROW(run(true, false, false, cpu::xc::XCType::BLYP));
 }
