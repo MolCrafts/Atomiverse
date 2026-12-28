@@ -356,9 +356,8 @@ def run_install_stage(
     """Install the native and molpy wheels into this environment with pip."""
     state = BuildState.load(state_file)
     wheels = [state.wheel, state.molpy_wheel]
-    if not all(w and Path(w).is_file() for w in wheels):
-        if not dry_run:
-            raise ConfigError("no compiled wheels — run `atomiverse compile` first")
+    if not dry_run and not all(w and Path(w).is_file() for w in wheels):
+        raise ConfigError("no compiled wheels — run `atomiverse compile` first")
     cmd = build_install_command([Path(state.wheel or "<wheel>"), Path(state.molpy_wheel or "<molpy-wheel>")])
 
     print("atomiverse install", flush=True)

@@ -191,8 +191,10 @@ class Evaluate:
         self._has_terms = True
         if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
             self._has_sw = True
-        if self.device == "cpu" and self._charge_source is None:
-            if (
+        if (
+            self.device == "cpu"
+            and self._charge_source is None
+            and (
                 (
                     has_domain("potentials")
                     and isinstance(
@@ -210,8 +212,9 @@ class Evaluate:
                     has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM, _cpp.KSpacePPPMTip4p))
                 )
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
-            ):
-                self._charge_source = type(method).__name__
+            )
+        ):
+            self._charge_source = type(method).__name__
         self._built = False
         return self
 

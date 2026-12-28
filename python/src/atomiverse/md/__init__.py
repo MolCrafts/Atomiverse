@@ -437,7 +437,7 @@ class MD:
         Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
-        if type(component) not in (_cpp.BerendsenBarostat,):
+        if type(component) is not _cpp.BerendsenBarostat:
             raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
             raise ValueError("set_deform already controls the box")

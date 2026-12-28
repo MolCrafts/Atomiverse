@@ -181,7 +181,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         raise ForceFieldError("kspace settings require a reciprocal pair style")
     if frame.box is None:
         raise KeyError("the frame has no box; the neighbor list needs one")
-    if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"].keys():
+    if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"]:
         raise KeyError(
             "atoms.charge is missing: assign partial charges (e.g. "
             "molpy.ff.charge.GasteigerModel or atomiverse.semiempirical.AM1BCCCharges) first"
@@ -220,10 +220,10 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
                 target = molpy.Frame()
                 target["atoms"] = atoms
                 for block in label_blocks:
-                    if block in work.keys():
+                    if block in work:
                         target[block] = work[block]
                 ff.materialize_params(target, prefix=_PREFIX)
-                for block in target.keys():
+                for block in target.keys():  # noqa: SIM118 - a Frame has no iterator
                     work[block] = target[block]
         else:
             ff.materialize_params(work, prefix=_PREFIX)
@@ -244,7 +244,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if "units_style" not in frame.meta:
         raise ForceFieldError("the Frame declares no units_style; annotate its source units first")
     source_units = str(frame.meta["units_style"])
-    if "mass" not in work["atoms"].keys():
+    if "mass" not in work["atoms"]:
         # materialize_params supplied masses in force-field units.
         mass_scale = _cpp._unit_scales(forcefield.units, source_units, *reference_args)[3]
         work["atoms"].insert("mass", _dense(work["atoms"], _PREFIX + "mass", "atoms") * mass_scale)
@@ -252,7 +252,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if class2_pair:
         # Even with zero bonded evaluators, PPPM exceptions need the bond graph.
         for category, (block, ends) in _BLOCKS.items():
-            if block in work.keys() and not any(s.category == category for s in styles):
+            if block in work and not any(s.category == category for s in styles):
                 out[block] = _topology(work[block], ends, _column(work[block], "type_id"))
     out.meta["units_style"] = source_units
     if source_units != run_units:
@@ -361,7 +361,9 @@ class _Converter:
         reference_args: tuple = (None, ""),
     ) -> None:
         self._specs = specs
-        self._scales = dict(zip(("E", "L", "Q", "M", "T"), _cpp._unit_scales(source, target, *reference_args)))
+        self._scales = dict(
+            zip(("E", "L", "Q", "M", "T"), _cpp._unit_scales(source, target, *reference_args), strict=True)
+        )
 
     def factor(self, dim: str) -> float:
         """Factor for a registry dimension such as ``E/L^2`` or ``E*L/Q^2``."""
@@ -407,13 +409,13 @@ def _column(block: Any, key: str) -> np.ndarray:
 def _dense(block: Any, key: str, block_name: str) -> np.ndarray:
     """A materialized parameter column with every row stated, or the refusal
     naming the types that lack it."""
-    if key not in block.keys():
+    if key not in block:
         raise ForceFieldError(f"{block_name}: no '{key[len(_PREFIX) :]}' parameter")
     values = _column(block, key)
     valid = block.validity(key)
     if valid is not None and not all(valid):
         types = _column(block, "type")
-        missing = sorted({str(t) for t, ok in zip(types, valid) if not ok})
+        missing = sorted({str(t) for t, ok in zip(types, valid, strict=True) if not ok})
         raise ForceFieldError(
             f"{block_name}: no '{key[len(_PREFIX) :]}' parameter for type(s) "
             f"{missing}; the force field does not cover this system"
@@ -462,7 +464,7 @@ def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
     out = molpy.Frame()
     out["atoms"] = block
     out.box = work.box
-    for key in work.meta.keys():
+    for key in work.meta:
         # LAMMPS data file metadata includes coefficient text and mass/label
         # documents. The source Frame retains them for the force-field reader.
         if not key.startswith("lammps_"):
@@ -722,7 +724,7 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     """One bonded style → one evaluator over its topology block (or ``None``
     when the frame has no terms of that category)."""
     block_name, ends = _BLOCKS[style.category]
-    if block_name not in work.keys() or not work[block_name].n_rows:
+    if block_name not in work or not work[block_name].n_rows:
         return None
     block = work[block_name]
     if style.name == "class2":
@@ -733,7 +735,7 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
 
     def col(key: str) -> np.ndarray:
         # A parameter no type states takes the registry's declared default.
-        if _PREFIX + key not in block.keys() and specs[key].default is not None:
+        if _PREFIX + key not in block and specs[key].default is not None:
             return np.full(block.n_rows, float(specs[key].default) * conv.factor(dims[key]))
         return _dense(block, _PREFIX + key, block_name) * conv.factor(dims[key])
 
@@ -782,7 +784,7 @@ def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any
     """``dihedral periodic``: one CHARMM-form row per nonzero term."""
     terms = sorted(
         int(key[len(_PREFIX) + 1 :])
-        for key in block.keys()
+        for key in block
         if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1 :].isdigit()
     )
     if not terms:
@@ -794,7 +796,7 @@ def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any
         valid = block.validity(f"{_PREFIX}k{i}")  # fewer terms leave cells null
         period = _column(block, f"{_PREFIX}periodicity{i}")
         p_key = f"{_PREFIX}phase{i}"
-        phase = _column(block, p_key) if p_key in block.keys() else np.zeros(len(k))
+        phase = _column(block, p_key) if p_key in block else np.zeros(len(k))
         for row in range(len(k)):
             if (valid is not None and not valid[row]) or k[row] == 0.0:
                 continue

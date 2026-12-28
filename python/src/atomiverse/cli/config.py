@@ -138,8 +138,8 @@ def load_toml_config(path: Path | str) -> InstallConfig:
     modules_tbl = data.pop("modules", None) or {}
     if not isinstance(modules_tbl, Mapping):
         raise ConfigError("[modules] must be a table")
-    for name, enabled in modules_tbl.items():
-        name = str(name)
+    for key, enabled in modules_tbl.items():
+        name = str(key)
         if name == "global":
             raise ConfigError("'global' is not a product module; use [global]")
         if name not in MODULE_TO_DEFINE:
@@ -216,7 +216,7 @@ def _set_unbound(cfg: InstallConfig, key: str, value: Any) -> None:
         )
     # Also reject if someone passes the friendly name that maps to a define
     for friendly, define in BINDING_TABLE.items():
-        if key == define or key == friendly:
+        if key in (define, friendly):
             raise ConfigError(f"bound key {key!r} cannot be passed as cmake.unbound / -D")
     cfg.unbound[key] = _stringify_cmake_value(value)
 
@@ -237,8 +237,8 @@ def apply_cli_modules(
     @param modules: Product module names to enable.
     @param options: Bound friendly-key → value (bool or str); ``None`` values skipped.
     """
-    for name in modules:
-        name = str(name).strip()
+    for module in modules:
+        name = str(module).strip()
         if not name:
             continue
         if name not in MODULE_TO_DEFINE:

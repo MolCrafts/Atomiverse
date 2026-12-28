@@ -98,7 +98,7 @@ def bind_evaluator(driver: object, component: object, extra_types: tuple[type, .
     Existing mirror entries retain their MPI transport behavior. Other live
     objects use the C++ registration protocol and remain owned by Python.
     """
-    if isinstance(component, extra_types) or isinstance(component, CONCRETE_METHOD_TYPES):
+    if isinstance(component, (*extra_types, *CONCRETE_METHOD_TYPES)):
         driver.set_evaluator(component)
         return
     method = EVALUATOR_DISPATCH.get(type(component))

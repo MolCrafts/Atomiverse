@@ -61,9 +61,8 @@ def format_status(
         modules = enabled_modules_from_defines(defines)
         lines.append("  extension: installed")
         lines.append("  modules:   " + (", ".join(modules) or "(none)"))
-        for key in ("ATV_USE_MPI", "ATV_REAL_STORAGE", "ATV_REAL_WORK", "ATV_ID_SIZE"):
-            if key in defines:
-                lines.append(f"    {key}={defines[key]}")
+        settings = ("ATV_USE_MPI", "ATV_REAL_STORAGE", "ATV_REAL_WORK", "ATV_ID_SIZE")
+        lines.extend(f"    {key}={defines[key]}" for key in settings if key in defines)
 
     if active is None:
         lines.append("  build:     (none — run `atomiverse config …` first)")
