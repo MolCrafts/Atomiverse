@@ -120,7 +120,7 @@ def test_string_run_keeps_callable_and_isolates_frames():
                 frame["atoms"][key] = np.zeros(2)
             frame["atoms"]["x"] = np.ones(2)
 
-    string.set_force_fn(Flat())
+    string.set_evaluator(Flat())
     start, end = endpoint(1.0), endpoint(3.0)
     assert string.run(start, end) == 1
     assert positions == [1, 2, 3, 1, 2, 3]
@@ -154,10 +154,11 @@ def test_string_callback_requires_fresh_output_and_propagates_errors():
     start.meta["energy"] = 1.0
     for key in ("fx", "fy", "fz"):
         start["atoms"][key] = np.zeros(2)
-    string.set_force_fn(incomplete)
+    string.set_evaluator(incomplete)
     with pytest.raises(ValueError, match="forces"):
         string.run(start, endpoint(3.0))
-    string.set_force_fn(failed)
+    string = StringMethod(3)
+    string.set_evaluator(failed)
     with pytest.raises(LookupError, match="force unavailable"):
         string.run(endpoint(), endpoint(3.0))
     with pytest.raises(RuntimeError):
@@ -180,29 +181,24 @@ def test_string_run_rejects_inconsistent_endpoints():
             string.run(start, end)
 
 
-string_methods = pytest.mark.parametrize(
-    "method",
-    [atomiverse.path.StringMethod]
-    + (
-        [atomiverse.path.CudaStringMethod]
-        if hasattr(atomiverse.path, "CudaStringMethod")
-        else []
-    ),
-)
+def double_well(frame):
+    """Sum of (x**2 - 1)**2 + (y**2 + z**2) / 2 over the atoms."""
+    atoms = frame["atoms"]
+    x, y, z = (np.asarray(atoms[key]) for key in "xyz")
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2 + (y**2 + z**2) / 2))
+    atoms["fx"], atoms["fy"], atoms["fz"] = -4 * x * (x**2 - 1), -y, -z
 
 
-@string_methods
-def test_string_run_stops_early_with_large_budget(method):
-    string = method(3, max_iter=2**32)
-    string.use_double_well()
+def test_string_run_stops_early_with_large_budget():
+    string = atomiverse.path.StringMethod(3, max_iter=2**32)
+    string.set_evaluator(double_well)
     assert string.run(endpoint(-1.0), endpoint(1.0)) == 1
     assert string.converged
 
 
-@string_methods
-def test_string_projected_force_is_an_interior_snapshot(method):
-    string = method(3, step=0.125, max_iter=1)
-    string.use_double_well()
+def test_string_projected_force_is_an_interior_snapshot():
+    string = atomiverse.path.StringMethod(3, step=0.125, max_iter=1)
+    string.set_evaluator(double_well)
     with pytest.raises(RuntimeError, match="run first"):
         string.projected_force(1)
     start, end = endpoint(-1.0), endpoint(1.0)
@@ -222,26 +218,28 @@ def test_string_projected_force_is_an_interior_snapshot(method):
     assert string.projected_force(1) == [0] * 6
 
 
-@string_methods
-def test_string_use_double_well_updates_neighbor_force(method):
+@pytest.mark.parametrize(
+    "method",
+    [atomiverse.path.StringMethod]
+    + (
+        [atomiverse.path.CudaStringMethod]
+        if hasattr(atomiverse.path, "CudaStringMethod")
+        else []
+    ),
+)
+def test_string_takes_bond_evaluator(method):
     string = method(3, max_iter=1)
-    frame = endpoint(0.5)
-    for stiffness in (0.0, 0.5, 1.0):
-        string.use_double_well(coupling=stiffness)
-        string.run(frame, frame)
-        np.testing.assert_allclose(
-            string.image(0)["atoms"]["fx"],
-            [0.5 * stiffness, 1.5 - 0.5 * stiffness],
-            atol=0,
-            rtol=1e-12,
-        )
-    for invalid in (-1, np.inf, np.nan):
-        with pytest.raises(ValueError, match="coupling"):
-            string.use_double_well(invalid)
+    with pytest.raises(RuntimeError):
+        string.run(endpoint(), endpoint())
+    string.set_evaluator(BondHarmonic(K=[2.0], r0=[2.0]))
+    string.run(endpoint(2.5), endpoint(3.0))
+    # E = K (r - r0)**2
+    assert string.energy(0) == pytest.approx(0.5, rel=1e-6)
+    assert string.energy(2) == pytest.approx(2.0, rel=1e-6)
+    np.testing.assert_allclose(string.image(0)["atoms"]["fx"], [2, -2], rtol=1e-6)
 
 
-@string_methods
-def test_string_projected_force_retains_small_tangent_contribution(method):
+def test_string_projected_force_retains_small_tangent_contribution():
     # All y chords are one. Opposing large forces in different tiles
     # leave a dot product of -2**-30, divided by 1024 in the projection.
     frames = []
@@ -256,7 +254,7 @@ def test_string_projected_force_retains_small_tangent_contribution(method):
         atoms.insert("z", np.zeros_like(y))
         frame["atoms"] = atoms
         frames.append(frame)
-    string = method(3, max_iter=1)
-    string.use_double_well()
+    string = atomiverse.path.StringMethod(3, max_iter=1)
+    string.set_evaluator(double_well)
     string.run(*frames)
     assert string.projected_force(1)[-2] == 2**-40

@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
+#include "atomiverse/cuda/path/internal/static_evaluation.cuh"
 #include <cub/block/block_reduce.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <thrust/iterator/counting_iterator.h>
@@ -397,13 +398,7 @@ struct Search {
         auto& ctx = backend.context();
         ctx.device_step = &s->step;
         auto evaluate = [&](cudaStream_t lane) {
-            struct Restore {
-                Context& ctx;
-                void* stream;
-                ~Restore() { ctx.stream = stream; }
-            } restore{ctx, ctx.stream};
-            ctx.stream = lane;
-            backend.execute_phases(0, 0, slot_of(Phase::finalize));
+            internal::evaluate_static(backend, lane);
             if (kx)
                 planar<<<atoms, 256, 0, lane>>>(f, n, kx, ky);
             check_result<<<1, 1, 0, lane>>>(f, s);
@@ -429,11 +424,7 @@ struct Search {
         };
         // The setup evaluation warms the list and supplies the first midpoint.
         evaluate(stream);
-        for (auto* component : d.plan().components())
-            if (!dynamic_cast<Criterion*>(component)
-                && !component->graph_capturable())
-                throw std::invalid_argument("Dimer: not graph capturable: "
-                                            + component->name());
+        internal::require_capturable(d.plan(), "Dimer");
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
         Handle outer, inner;
         cudaGraphNode_t outer_node, inner_node;
@@ -575,13 +566,7 @@ BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter) {
             if (!std::isfinite(frame.span(key)[i]))
                 throw std::domain_error("Dimer: nonfinite position");
     build();
-    for (auto& slot : plan().slots)
-        for (auto& op : slot.ops)
-            if (op.scheduling == Scheduling::deferrable
-                || slot.phase == slot_of(Phase::finalize) || op.frequency > 1)
-                throw std::invalid_argument(
-                    "Dimer: only synchronous force phases at every evaluation "
-                    "are supported");
+    internal::require_static_schedule(plan(), "Dimer");
     try {
         setup_pass(frame);
         State result;

@@ -416,29 +416,31 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 ## Intrinsic reaction coordinate
 
 `atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
-traces the [one-particle Müller–Brown path](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate).
-Call `use_muller_brown()` before `run(saddle, mode_x=0.0, mode_y=1.0)`.
-The saddle must contain one finite xyz row. The supplied planar mode must
-be finite and nonzero. The method assumes unit mass and leaves the input
-unchanged. Python exposes only this dimensionless surface.
+follows the steepest descent of all atoms in mass-weighted coordinates from a
+saddle to both sides ([example](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate)).
+`step` and `kick` are lengths in mass-weighted coordinates, length·mass^½ of
+the Frame units. `f_tol` is the largest atomic force at which a branch ends.
+All are finite and positive. `max_steps` limits each branch.
 
-Use finite positive lengths for `kick` and `step`, a finite positive force
-threshold `f_tol` and an integer `max_steps` from 1 through 2147483646.
-If either kick leaves both coordinates unchanged after rounding, `run` raises
-`RuntimeError` and retains the previous successful result.
-Each branch moves along the unit force by at most `step`. Uphill moves and
-reversed directional forces trigger halving. Within energy roundoff the
-force norm must decrease. Stagnation raises after 64 halvings or when the
-coordinates cannot change. The branch stops when its force norm
-is strictly below `f_tol` or the branch exhausts its update budget.
+Mount the forces with `set_evaluator` and the neighbor list of a pair
+evaluator with `set_neighbor`. Each call to `set_evaluator` adds a term. A
+Python function is an evaluator too, as described for
+[strings](#fixed-image-strings).
 
-Read `forward_energies` (a tuple), `forward_final_energy`,
-`forward_final_force_norm`, `forward_updates`
-and `forward_converged` after a successful run. Replace `forward_` with
-`backward_` for the opposite direction. Each history starts at the kick and
-contains one more sample than the update count. `forward_image(i)` and
-`backward_image(i)` return independent Frames with positions, forces and
-energy for zero-based indices. A failed rerun preserves both prior results.
+Call `run(saddle, mode)` with 3N mass-weighted numbers, xyz of each atom in
+turn, or `run(saddle, hessian)` with a `HessianResult` that has exactly one
+imaginary mode. The Frame supplies positive finite masses and is left
+unchanged. Atoms with a nonzero `fixed` column do not move. `run` raises
+`ValueError` if the energy rises along the mode. A failed run
+preserves the previous result.
+
+Read `saddle_energy`, and for each branch `forward_energies`,
+`forward_coordinates` (path length from the saddle), `forward_final_energy`,
+`forward_final_max_force`, `forward_updates` and `forward_converged`. Replace
+`forward_` with `backward_` for the opposite direction. Each history starts at
+the kick and contains one more sample than the update count.
+`forward_image(i)` and `backward_image(i)` return independent Frames with
+positions, forces and energy for zero-based indices.
 
 ::: ATV::cpu::path::Irc
 
@@ -450,24 +452,20 @@ requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative
 `f_tol` (force). Zero tolerance disables early stopping.
 
-Call `use_muller_brown()` for the dimensionless one-particle model.
-For any number of particles, `use_double_well()` sums
-$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units.
-For a chain, call `path.use_double_well(coupling=0.5)` before `run`.
-This adds $k|r_{i+1}-r_i|^2/2$ for each consecutive pair in Frame row
-order, with no wraparound. The finite nonnegative spring constant $k$
-defaults to zero. Both models ignore the Frame unit label when evaluating the surface.
+Mount the forces with `set_evaluator` and the neighbor list of a pair
+evaluator with `set_neighbor`. Each call to `set_evaluator` adds a term.
 
-Use `set_force_fn(fn)` to retain a serial Python evaluator. At each evaluation, write
+`set_evaluator(fn)` retains a serial Python function. At each evaluation, write
 finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
 `frame["atoms"]` on the supplied snapshot. Use the same energy and length
 units throughout. The return value and other edits are ignored. Exceptions
-propagate to the caller.
+propagate to the caller. `CudaStringMethod` takes `BondHarmonic` and device
+evaluators that support graph capture instead.
 
 `run(start_frame, end_frame)` returns the completed update count.
 Supply nonempty Frames of the same system with matching units, row order
 and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
-must match row by row or be absent from both Frames. Each callback gets a
+must match row by row or be absent from both Frames. A Python function gets a
 fresh copy of the start Frame with the current coordinates and with energy
 and forces reset to NaN. The start Frame also supplies the template for
 exported images.

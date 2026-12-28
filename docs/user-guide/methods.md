@@ -497,53 +497,70 @@ thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 
 ## Following an intrinsic reaction coordinate
 
-Start at the first Müller–Brown saddle and supply a direction in the xy
-plane. `Irc` normalizes the direction, displaces a copy of the saddle each
-way and follows the force downhill. The model uses one unit-mass particle.
-The Frame unit label is for exchange only. All model values are dimensionless.
+`Irc` starts at a saddle point and follows the steepest descent of all atoms
+in mass-weighted coordinates $q_i=\sqrt{m_i}\,x_i$ to both sides, with the
+constrained steps of Gonzalez and Schlegel (J. Chem. Phys. 90, 2154, 1989).
+The direction away from the saddle is the imaginary mode of a `Hessian`
+run. This example inverts ammonia through its planar saddle.
 
 ```python
 import molpy
 import numpy as np
+import atomiverse as av
 from atomiverse.path import Irc
 
+angle = 2 * np.pi / 3 * np.arange(3)
+columns = {
+    "x": np.concatenate([[0.0], 0.98 * np.cos(angle)]),
+    "y": np.concatenate([[0.0], 0.98 * np.sin(angle)]),
+    "z": np.zeros(4),
+    "mass": np.array([14.007, 1.008, 1.008, 1.008]),
+    "atomic_number": np.array([7, 1, 1, 1], dtype=np.uint32),
+}
 saddle = molpy.Frame()
 saddle.meta["units_style"] = "metal"
+saddle.box = molpy.Box.cube(40.0)
 atoms = molpy.Block()
-for key, value in zip("xyz", (-0.822, 0.624, 0.0)):
-    atoms.insert(key, np.array([value]))
+for key, value in columns.items():
+    atoms.insert(key, value)
 saddle["atoms"] = atoms
 
-irc = Irc(step=0.02, max_steps=300, f_tol=0.05, kick=0.15)
-irc.use_muller_brown()
-irc.run(saddle, mode_x=0.0, mode_y=1.0)
-print(irc.forward_final_energy, irc.backward_final_energy)
+planar = av.Minimize(units="metal")
+planar.set_evaluator(av.AM1())
+planar.set_optimizer(av.LBFGS())
+planar.run(saddle, 200)  # the symmetric start stays planar
+
+hessian = av.Hessian()
+hessian.set_units("metal")
+hessian.set_evaluator(av.AM1())
+modes = hessian.run(saddle)
+
+irc = Irc(step=0.05, f_tol=0.02)
+irc.set_evaluator(av.AM1())
+irc.run(saddle, modes)
 print(irc.forward_converged, irc.backward_converged)
+print(irc.saddle_energy - irc.forward_final_energy)  # barrier, eV
 end = irc.forward_image(irc.forward_updates)
-print(end["atoms"]["x"], end["atoms"]["fx"])
 ```
 
-The forward branch enters well A and the backward branch enters well C.
-Both converge in fewer than 50 accepted updates. The solver halves trial
-steps that overshoot. Check each convergence flag and read the residuals
-with `forward_final_force_norm` and `backward_final_force_norm`. Reverse the mode to exchange
-the two paths. Use `forward_image(0)` to inspect the first kicked point.
+Pass 3N mass-weighted numbers instead of the Hessian result to choose the
+direction yourself. Reverse them to exchange the two branches. `run` raises
+`ValueError` if the energy rises along the direction, because the start is
+then no saddle for it. A branch ends when the largest atomic force falls
+below `f_tol`, or after `max_steps`. Check each convergence flag and read the
+residual with `forward_final_max_force` and `backward_final_max_force`.
+`forward_coordinates` holds the path length from the saddle at every image.
 
 ## Following a fixed-image string
 
 Use `StringMethod` to relax a fixed number of Cartesian images between
 two endpoints. Use the same cell, units and atom order at both ends.
 Match tags, species and force-field types when present. Unwrap periodic
-coordinates first. This example follows the dimensionless Müller–Brown
-surface between two wells. The Frame unit label serves only for exchange.
-The model uses x and y and sets the z force to zero.
-
-For CUDA, replace the import below with
-`from atomiverse.path import CudaStringMethod as StringMethod`. Both native
-surfaces use FP64 path arithmetic. Müller–Brown requires one particle.
-The double well accepts multiple particles. Python force callbacks require
-the CPU class. The product of image and particle counts must fit within
-715827882 entries on CUDA.
+coordinates first. Mount the forces with `set_evaluator`, as in the other
+drivers. A Python function also works: it writes the energy and all three
+force columns on the Frame it receives. This example follows the
+dimensionless Müller–Brown surface between two wells. The Frame unit label
+serves only for exchange.
 
 ```python
 import molpy
@@ -561,23 +578,24 @@ def well(x, y):
     return frame
 
 
+def muller_brown(frame):
+    atoms = frame["atoms"]
+    dx = atoms["x"][0] - np.array([1.0, 0.0, -0.5, -1.0])
+    dy = atoms["y"][0] - np.array([0.0, 0.5, 1.5, 1.0])
+    a, b, c = np.array([[-1, -1, -6.5, 0.7], [0, 0, 11, 0.6], [-10, -10, -6.5, 0.7]])
+    v = np.array([-200, -100, -170, 15]) * np.exp(a * dx**2 + b * dx * dy + c * dy**2)
+    frame.meta["energy"] = float(v.sum())
+    atoms["fx"] = np.array([-v @ (2 * a * dx + b * dy)])
+    atoms["fy"] = np.array([-v @ (2 * c * dy + b * dx)])
+    atoms["fz"] = np.zeros(1)
+
+
 path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
-path.use_muller_brown()
+path.set_evaluator(muller_brown)
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
 print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
-```
-
-To see the difference between a search direction and the final physical
-force, reuse `well` above with a transverse displacement. The double well
-adds $(x^2-1)^2+(y^2+z^2)/2$ for each particle.
-
-```python
-path = StringMethod(n_images=5, step=0.125, max_iter=1, f_tol=1.0)
-path.use_double_well()
-path.run(well(-1.0, 1.0), well(1.0, 1.0))
-print(path.projected_force(2))       # [0, -1, 0] before the update
-print(path.image(2)["atoms"]["fy"])  # [-0.875] after redistribution
+print(path.projected_force(peak))
 ```
 
 Each update moves interior images along the perpendicular physical force,
@@ -586,13 +604,15 @@ neighbors when that distance is positive. It then redistributes the images
 at equal arc intervals along the resulting polyline. The endpoints stay
 fixed. The method stops after the first update whose input forces have
 maximum perpendicular norm below `f_tol`, or at `max_iter`. It reevaluates
-the final coordinates in either case. This example reaches the budget.
-Its peak is a sampled energy near the saddle. Locating a stationary point
-requires further refinement.
+the final coordinates in either case. `projected_force` returns the search
+direction of the last update, `image` the physical force. This example
+reaches the budget. Its peak is a sampled energy near the saddle. Locating a
+stationary point requires further refinement.
 
-For another potential, call [`set_force_fn`](../api/dynamics.md#fixed-image-strings)
-with a function that writes the energy and all three force columns on each
-Frame it receives.
+`CudaStringMethod` keeps the band and its forces on the device. It takes
+`BondHarmonic` and the device evaluators of a CUDA build that support graph
+capture. Python functions require the CPU class. The product of image and
+particle counts must fit within 715827882 entries on CUDA.
 
 ## Finding a barrier with climbing-image NEB
 

@@ -763,10 +763,24 @@ surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
 
 ```cpp
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/path/dimer.h"
 
+using namespace ATV;
+
+class Ridge : public cpu::Potential {
+  public:
+    std::string name() const override { return "ridge"; }
+    void launch(const cpu::LaunchContext& ctx) override {
+        auto& f = ctx.frame;
+        const double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+        f.meta.get(kEnergy) += .5 * (x * x - y * y);
+        f.span(kAtom_fx)[0] -= x;
+        f.span(kAtom_fy)[0] += y;
+    }
+};
+
 int main() {
-    using namespace ATV;
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(20);
     frame.span(kAtom_tag)[0] = 1;
@@ -775,9 +789,9 @@ int main() {
     frame.span(kAtom_y)[0] = .25;
 
     cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
-    search.use_inverted_harmonic();
-    auto steps = search.run(frame, 300);
-    return search.converged() && steps == 16 ? 0 : 1;
+    search.set_evaluator(Ridge{});
+    search.run(frame, 300);
+    return search.converged() ? 0 : 1;
 }
 ```
 
@@ -785,14 +799,13 @@ The first two arguments set the half-separation and maximum translation in
 Å. The search allows 12 rotations per midpoint. It accepts negative curvature
 when the perpendicular endpoint force difference falls below 0.001 eV/Å
 and the reflected force norm falls below 0.02 eV/Å. The last argument seeds
-the initial mode for user forces. The planar example starts along y.
+the initial mode.
 
-For physical forces, replace `use_inverted_harmonic()` with
-`set_force_fn(callback)`. The callback writes energy and forces on the
-supplied Frame without moving atoms. For a CUDA build, include
-`atomiverse/cuda/path/dimer.cuh` and use `cuda::path::Dimer` with the same
-constructor and planar example. Mount physical forces with `set_evaluator`
-and any required neighbor list with `set_neighbor`. Each force evaluation
+`Ridge` stands for any evaluator of the library, such as `cpu::BondHarmonic`
+or `cpu::semiempirical::AM1`. Mount the neighbor list of a pair evaluator with
+`set_neighbor`. For a CUDA build, include `atomiverse/cuda/path/dimer.cuh` and
+use `cuda::path::Dimer` with the same constructor and a CUDA evaluator, or
+call `use_inverted_harmonic()` for this surface. Each force evaluation
 must support graph capture, preserve row order and run at every probe.
 CUDA checks convergence on the device after each rotation search. It queues
 at most two groups of eight iterations. Once the search stops, a queued
