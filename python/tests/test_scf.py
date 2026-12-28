@@ -1247,6 +1247,27 @@ class TestCPCM:
             assert math.isfinite(method.energy())
             assert frame.meta["energy"] == pytest.approx(method.energy() * _HARTREE_IN_EV, abs=1e-9)
 
+    def test_calc_forces_is_the_energy_slope(self):
+        from atomiverse.scf import CPCM
+
+        def hydroxide(x):
+            return _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (x, 0, 0)])
+
+        method = CPCM("STO-3G", charge=-1, tol=1e-12)
+        h = 1e-3
+        energies = []
+        for x in (0.95 - h, 0.95 + h):
+            frame = hydroxide(x)
+            method.calc_energy(frame)
+            energies.append(frame.meta["energy"])
+        frame = hydroxide(0.95)
+        forces = method.calc_forces(frame)
+        assert method.converged() and method.e_solvent() < 0
+        assert forces.shape == (2, 3)
+        assert forces[1, 0] == pytest.approx((energies[0] - energies[1]) / (2 * h), abs=1e-4)
+        np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-5)
+        np.testing.assert_array_equal(frame["atoms"]["fx"], forces[:, 0])
+
     def test_failed_run_invalidates_previous_result(self):
         from atomiverse.scf import CPCM
 

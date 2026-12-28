@@ -550,7 +550,7 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
                }
                throw std::logic_error("unknown Kohn-Sham grid policy");
            },
-           "Name of the XC quadrature: SG0, SG1 or Fine.")
+           "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
             [](Handle& self, const std::string& level) {
@@ -937,9 +937,10 @@ void bind_scf(nb::module_& m)
     nb::class_<CPCM>(m, "CPCM",
                      "Closed-shell molecular RHF in a C-PCM dielectric (x=0). "
                      "The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br. "
-                     "For other elements run(frame) raises ValueError even if the basis "
+                     "For other elements calc_energy(frame) raises ValueError even if the basis "
                      "covers them. The basis must also cover every atom. "
-                     "Each scaled modified Bondi sphere starts with 302 Lebedev points.")
+                     "Each scaled modified Bondi sphere has 302 Lebedev points that switch off smoothly "
+                     "inside another sphere.")
         .def(
             "__init__",
             [](CPCM* self, const std::string& basis, double eps, int charge, double tol, int max_iter) {
@@ -969,6 +970,25 @@ void bind_scf(nb::module_& m)
                 self.completed = true;
             },
             nb::arg("frame"), "Solve self-consistently and write total energy in Frame units.")
+        .def(
+            "calc_forces",
+            [](CPCM& self, const nb::object& frame) {
+                self.completed = false;
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::scf::GradientResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result = self.solvent.calc_forces(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                auto forces = to_force_array({result.forces.data(), result.forces.size()});
+                self.completed = true;
+                return forces;
+            },
+            nb::arg("frame"),
+            "Solve self-consistently and return the forces of the total free energy, "
+            "an (n_atoms, 3) array [eV/Å]. They are also written to fx/fy/fz of the frame.")
         .def(
             "e_solvent", [](const CPCM& self) { return self.result().e_solvent(); },
             "Electrostatic solvation free energy (Hartree). Raises "

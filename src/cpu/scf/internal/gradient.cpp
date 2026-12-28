@@ -933,8 +933,9 @@ void add_field_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralVi
 // Brillouin condition of the solvent Fock. The remaining piece is
 // ∂ΔG_el/∂R|_P, obtained by central difference: rebuild the cavity +
 // unit-charge AO potentials at R±h with the FIXED reference density.
-// Hard bury-delete makes the surface discontinuous; h is small enough
-// that equilibrium H₂O stays off the topology jumps.
+// The rebuilt cavity carries the switching functions of the surface points,
+// and the energy is smooth in the coordinates, so the difference includes
+// their force terms.
 // Refs: Barone & Cossi, J. Phys. Chem. A 102, 1995 (1998); free-energy
 // form ΔG = ½ q·V with q = −f S^{-1} V ⇒ ∂ΔG/∂R|_P = q·∂V/∂R − ½ q·∂S·q.
 void add_solvent_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,

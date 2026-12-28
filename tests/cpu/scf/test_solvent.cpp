@@ -63,17 +63,44 @@ TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
             method.calc_energy(f);
             return f.meta.get(kEnergy);
         };
-        // Surface points enter and leave the cavity as the atoms move, and the
-        // energy jumps there. The step is too short to meet such a point.
-        constexpr double z = 1.0;
-        constexpr double h = 2e-5;
-        const double slope = (energy(z + h) - energy(z - h)) / (2 * h);
-        auto frame = hydroxide(z);
-        method.calc_forces(frame);
-        EXPECT_NEAR(frame.span(kAtom_fz)[1], -slope, 2e-5);
-        EXPECT_NEAR(frame.span(kAtom_fz)[0], slope, 2e-5);
-        EXPECT_LT(method.e_solvent(), 0);
+        // Surface points of both spheres pass through the seam within these steps.
+        constexpr double h = 2e-3;
+        for (double z : {0.9, 1.0, 1.13})
+        {
+            const double slope =
+                (8 * (energy(z + h) - energy(z - h)) - (energy(z + 2 * h) - energy(z - 2 * h))) / (12 * h);
+            auto frame = hydroxide(z);
+            method.calc_forces(frame);
+            EXPECT_NEAR(frame.span(kAtom_fz)[1], -slope, 2e-5) << z;
+            EXPECT_NEAR(frame.span(kAtom_fz)[0], slope, 2e-5) << z;
+            EXPECT_LT(method.e_solvent(), 0);
+        }
     }
+}
+
+// PySCF 2.14.0, RHF/6-31G* (Cartesian d), solvent.PCM: method "IEF-PCM", eps 78.4, vdw_scale 1.2,
+// lebedev_order 29 (302 points), conv_tol 1e-10: with_solvent.e and e_tot. It switches the surface points the same way,
+// but the electrons also see each surface charge as a Gaussian: the shift, (π/ξ²) times the density there, is about 1e-5 Ha.
+TEST(WithSolvent, CalcEnergyMatchesPyscfForIefPcmWater)
+{
+    cpu::Frame frame(3);
+    units::annotate(frame, "metal");
+    frame.box = cpu::Box::cubic(30.0);
+    const double position[3][3] = {{0, 0, 0.1173}, {0, 0.7572, -0.4692}, {0, -0.7572, -0.4692}};
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_x)[i] = position[i][0];
+        frame.span(kAtom_y)[i] = position[i][1];
+        frame.span(kAtom_z)[i] = position[i][2];
+        frame.span(kAtom_tag)[i] = i + 1;
+    }
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
+    rhf.set_convergence(1e-10);
+    cpu::scf::WithSolvent<cpu::scf::RHF> method{std::move(rhf), cpu::scf::SolventModel::IEFPCM, 78.4};
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.e_solvent(), -0.01265803490853, 1.2e-5);
+    EXPECT_NEAR(method.mf().energy(), -76.022025167150, 1.2e-5);
 }
 
 TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)
