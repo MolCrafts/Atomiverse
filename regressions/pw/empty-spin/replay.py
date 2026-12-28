@@ -24,7 +24,8 @@ def hydrogen_cell(cell, positions, mesh, bands, cutoff, width, model, kind, dept
     frame.box = molpy.Box(molpy.core.Cell.matrix(cell.T.tolist()))
     names = {"lsda": "LSDA", "pbe": "PBE", "pbesol": "PBEsol", "revpbe": "RevPBE", "rpbe": "RPBE"}
     pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-            ecut_ry=cutoff, k_mesh=mesh, xc=names[model])
+            ecut_ry=cutoff, k_mesh=mesh, xc=names[model],
+            qe_pw92=kind == "gaussian" and model == "pbe")
     pw.spin_polarized = True
     pw.multiplicity = count + 1
     pw.smearing = {"mp": "methfessel_paxton", "fixed": "none", "gaussian": "gaussian",
