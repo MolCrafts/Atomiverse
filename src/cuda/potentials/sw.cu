@@ -296,6 +296,8 @@ void StillingerWeber::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 
 void StillingerWeber::build(const BuildContext& ctx)
 {
+    if (std::string_view(ctx.runtime.units.name()) != "metal")
+        throw std::invalid_argument("StillingerWeber: set units to metal");
     const auto& f = ctx.frame;
     const auto* list = ctx.runtime.md.pair_list;
     if (!list || f.row_counts || f.n_local() != f.n_atoms())

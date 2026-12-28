@@ -9,13 +9,12 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
-#include "force_array.h"
+#include "cuda_hf_handle.cuh"
 #include "molpy_frame_bridge.h"
 #include "npa.h"
 #include "xc_names.h"
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-#include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
@@ -26,7 +25,6 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <optional>
-#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -34,53 +32,7 @@
 namespace
 {
 
-template <class Method>
-class CudaHfHandle
-{
-  public:
-    Method method;
-    template <class... Args>
-        requires std::is_constructible_v<Method, Args...>
-    explicit CudaHfHandle(Args&&... args) : method(std::forward<Args>(args)...)
-    {
-        if constexpr (requires { method.set_compute_force(false); })
-            method.set_compute_force(false);
-    }
-
-    static void require_local()
-    {
-        if (ATV::cpu::task::LauncherGate{}.active())
-            throw std::runtime_error("CUDA HF methods do not support MPI launcher tasks");
-    }
-
-    void run(const nb::object& frame_obj)
-    {
-        require_local();
-        auto frame = borrow_molpy_frame(frame_obj);
-        auto work = ATV::cpu::from_molpy(*frame);
-        {
-            nb::gil_scoped_release release;
-            method.calc_energy(work);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        }
-        ATV::cpu::to_molpy(work, *frame);
-    }
-
-    ForceArray forces(const nb::object& frame_obj)
-    {
-        require_local();
-        auto frame = borrow_molpy_frame(frame_obj);
-        auto work = ATV::cpu::from_molpy(*frame);
-        ATV::cpu::scf::GradientResult result;
-        {
-            nb::gil_scoped_release release;
-            result = method.calc_forces(work);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        }
-        ATV::cpu::to_molpy(work, *frame);
-        return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
-    }
-};
+using ATV::python::CudaHfHandle;
 
 template <class Method>
 void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
@@ -98,6 +50,7 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
         .def_prop_ro("basis",
                      [](const Handle& self) { return std::string(ATV::cpu::scf::basis_set_name(self.method.basis())); })
         .def_prop_ro("charge", [](const Handle& self) { return self.method.charge(); })
+        .def_prop_ro("device", [](const Handle&) { return "cuda"; })
         .def_prop_ro("tol", [](const Handle& self) { return self.method.tol(); })
         .def_prop_ro("max_iter", [](const Handle& self) { return self.method.max_iter(); });
     if constexpr (std::is_same_v<Method, ATV::cuda::scf::RKS>)

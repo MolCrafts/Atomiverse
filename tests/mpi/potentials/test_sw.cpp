@@ -80,6 +80,7 @@ void expect_launch_matches_brute_force(bool mixed_lj)
 
     constexpr double epsilon = 0.1, sigma = 2.0;
     cpu::Context context;
+    context.units = units::from_style("metal");
     context.mpi_rank = rank;
     context.mpi_size = size;
     cpu::communication::DomainRuntime domain;
@@ -272,6 +273,7 @@ void expect_skin_image_is_not_another_interaction(bool mixed_lj)
     const cpu::SWPotential pot{molrs::Element::Si, "stillinger-weber"};
     const double rc = pot.cutoff();
     cpu::Context context;
+    context.units = units::from_style("metal");
     context.mpi_rank = rank;
     context.mpi_size = size;
     cpu::communication::DomainRuntime domain;

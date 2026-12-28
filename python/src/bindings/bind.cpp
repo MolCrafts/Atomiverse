@@ -677,14 +677,15 @@ NB_MODULE(_atomiverse, m)
 #ifdef ATV_HAS_SEMIEMPIRICAL
     bind_semiempirical(m);
 #endif
-#if defined(ATV_HAS_CUDA) && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER) ||   \
-                              (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
-    bind_cuda(m);
-#endif
 #ifdef ATV_HAS_HF
     bind_scf(m);
 #ifdef ATV_HAS_CUDA
     bind_cuda_scf(m);
 #endif
+#endif
+// After every method it can mount.
+#if defined(ATV_HAS_CUDA) && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER) ||   \
+                              (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
+    bind_cuda(m);
 #endif
 }

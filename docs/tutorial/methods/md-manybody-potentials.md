@@ -67,7 +67,8 @@ driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
-Use `atv.potentials.StillingerWeber("Si")` for silicon. Its equilibrium cosine is
+Use `atv.potentials.StillingerWeber("Si")` for silicon. `atv.md.MD` on the CPU
+takes the same object with `set_evaluator`; both drivers need metal units. Its equilibrium cosine is
 −0.333333333333, as distributed in LAMMPS `Si.sw`. Both tables include angles by
 default. Pass `threebody=False` for the pair term alone. The neighbour
 cutoff must cover `sw.neighbor_cutoff` before adding the skin. Forces
