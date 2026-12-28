@@ -26,7 +26,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
@@ -133,7 +133,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
        bool rounded_pw92 = false, std::optional<double> ecutrho_ry = {});
 
     ~PW() override;
-    PW(PW&&);
+    PW(PW&&) noexcept;
     PW& operator=(PW&&) = delete;
     PW(const PW&) = delete;
     PW& operator=(const PW&) = delete;
@@ -235,7 +235,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"pw"`.
-    std::string name() const { return "pw"; }
+    std::string_view name() const { return "pw"; }
     /// @brief Energy source for an outer loop's validation.
     /// @return true.
     bool provides_energy() const override { return true; }
@@ -274,7 +274,11 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
                                                              double /*h*/);
     /// @brief Unbuilt method with the parameters of another one.
     PW(const PWParameters& parameters, double ecutrho_ry, bool rounded_pw92);
+    struct ScfRun;
     PWResult& run_native_(const Frame& frame, const PW* spin_reference);
+    void seed_spin_density_(std::array<int, 2> occupied, const PW* spin_reference);
+    /// @brief Bands solved per spin channel and k point.
+    int count_bands_(std::array<int, 2> occupied) const;
     void evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress,
                    internal::FinalBandState* analytic_state = nullptr);
     /// @brief Electronic forces [eV/Å] and stress [eV/Å³] of the SCF that

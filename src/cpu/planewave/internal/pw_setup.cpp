@@ -92,6 +92,30 @@ AccReal spherical_bessel(int l, AccReal x) { return std::pow(x, l) * regularized
 
 } // namespace
 
+namespace
+{
+// D is a real symmetric matrix in Ha. Distinct angular momenta cannot
+// couple in this spherical KB representation; never silently discard an
+// incomplete or unsupported matrix.
+void validate_coupling(const internal::NcPotentialData& upf)
+{
+    const int n_proj = upf.n_proj();
+    if (upf.d_ij.size() != static_cast<std::size_t>(n_proj) * n_proj)
+        throw std::invalid_argument("KB projectors: D_ij shape mismatch");
+    for (int i = 0; i < n_proj; ++i)
+    {
+        for (int j = 0; j < n_proj; ++j)
+        {
+            const auto value = upf.d_ij[static_cast<std::size_t>(i) * n_proj + j];
+            if (!std::isfinite(value) || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
+                throw std::invalid_argument("KB projectors: D_ij must be finite and symmetric");
+            if (upf.kb[i].l != upf.kb[j].l && value != static_cast<AccReal>(0))
+                throw std::invalid_argument("KB projectors: D_ij couples different angular momenta");
+        }
+    }
+}
+} // namespace
+
 /// Build Kleinman-Bylander non-local projectors in G-space for one
 /// k-sphere. The radial table is evaluated at q = |k+G| — the projector
 /// of a Bloch state lives on k+G, so the table is k-dependent and must
@@ -134,23 +158,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         }
     }
 
-    // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
-    // couple in this spherical KB representation; never silently discard an
-    // incomplete or unsupported matrix.
-    if (upf.d_ij.size() != static_cast<std::size_t>(n_proj) * n_proj)
-        throw std::invalid_argument("KB projectors: D_ij shape mismatch");
-    for (int i = 0; i < n_proj; ++i)
-    {
-        for (int j = 0; j < n_proj; ++j)
-        {
-            const auto value = upf.d_ij[static_cast<std::size_t>(i) * n_proj + j];
-            if (!std::isfinite(value) || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
-                throw std::invalid_argument("KB projectors: D_ij must be finite and symmetric");
-            if (proj_l[i] != proj_l[j] && value != static_cast<AccReal>(0))
-                throw std::invalid_argument("KB projectors: D_ij couples different angular momenta");
-        }
-    }
-
+    validate_coupling(upf);
     std::map<int, std::vector<int>> angular_blocks;
     for (int ip = 0; ip < n_proj; ++ip)
         angular_blocks[proj_l[ip]].push_back(ip);
@@ -322,7 +330,9 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(std::span<const std::shared_
     return form_factors;
 }
 
-static void setup_species_k_tables(PWKMesh& out, const PWIons& ions)
+namespace
+{
+void setup_species_k_tables(PWKMesh& out, const PWIons& ions)
 {
     const auto n_atoms = ions.atom_species.size();
     const auto n_k = out.gv_k.size();
@@ -367,7 +377,7 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions)
 // Keep integer mode labels and the quadrature geometry fixed while changing
 // their metric. Sorting or re-enumerating at the strained cutoff would give a
 // discontinuous band space rather than the derivative of the reference basis.
-static GVectorList strained_g_vectors(const GVectorList& reference, const cpu::Box& box_bohr, const Vec3& kcart)
+GVectorList strained_g_vectors(const GVectorList& reference, const cpu::Box& box_bohr, const Vec3& kcart)
 {
     GVectorList out = reference;
     out.kvec = kcart;
@@ -386,8 +396,8 @@ static GVectorList strained_g_vectors(const GVectorList& reference, const cpu::B
     return out;
 }
 
-static PWKMesh assemble_k_mesh(const PWIons& ions, const cpu::Box& box_bohr, AccReal ecut_ht, KPointGrid grid,
-                               std::span<const GVectorList> reference)
+PWKMesh assemble_k_mesh(const PWIons& ions, const cpu::Box& box_bohr, AccReal ecut_ht, KPointGrid grid,
+                        std::span<const GVectorList> reference)
 {
     PWKMesh mesh;
     mesh.kg = std::move(grid);
@@ -406,10 +416,9 @@ static PWKMesh assemble_k_mesh(const PWIons& ions, const cpu::Box& box_bohr, Acc
     return mesh;
 }
 
-static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<const NcPotentialData>> species,
-                                  NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
-                                  const PWStrainReference* reference, std::array<int, 3> fft_grid = {},
-                                  double ecutrho_ry = 0)
+void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<const NcPotentialData>> species,
+                           NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
+                           const PWStrainReference* reference, std::array<int, 3> fft_grid = {}, double ecutrho_ry = 0)
 {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument("PW setup requires a positive cutoff and k-mesh");
@@ -606,6 +615,7 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
                                reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
                                reference ? reference->wavefunction_modes : std::span<const GVectorList>{});
 }
+} // namespace
 
 std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const GVectorList> spheres,
                                      std::array<int, 3> full)
@@ -747,7 +757,7 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho)
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& ws, std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
 {
     const double density_cutoff = resolve_ecutrho_ry(ecut_ry, ecutrho_ry);
     auto composition = assign_nc_species(frame, potentials);
@@ -755,12 +765,12 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ec
     species.reserve(potentials.size());
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
-    setup_pw_problem_impl(frame, std::move(species), std::move(composition), ecut_ry, k_mesh, out, ws, nullptr,
+    setup_pw_problem_impl(frame, std::move(species), std::move(composition), ecut_ry, k_mesh, out, workspace, nullptr,
                           fft_grid, density_cutoff);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference reference, double ecut_ry, int k_mesh,
-                                  PWSetup& out, PWWorkspace& ws)
+                                  PWSetup& out, PWWorkspace& workspace)
 {
     if (&reference.density_modes == &out.gv0 || reference.density_modes.count() == 0 ||
         reference.wavefunction_modes.size() != reference.grid.kpoints.size() || reference.grid.kpoints.empty())
@@ -769,7 +779,8 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference ref
     if (k_mesh < 1 || mesh * mesh * mesh != reference.grid.kpoints.size())
         throw std::invalid_argument("PW fixed-basis k-mesh differs from reference");
     auto composition = assign_nc_species(frame, reference.ions.species);
-    setup_pw_problem_impl(frame, reference.ions.species, std::move(composition), ecut_ry, k_mesh, out, ws, &reference);
+    setup_pw_problem_impl(frame, reference.ions.species, std::move(composition), ecut_ry, k_mesh, out, workspace,
+                          &reference);
     const auto same_modes = [](const GVectorList& a, const GVectorList& b) {
         return a.h == b.h && a.k == b.k && a.l == b.l && a.nx == b.nx && a.ny == b.ny && a.nz == b.nz &&
                a.count() == b.count();
@@ -829,12 +840,8 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
     const auto finite_vector = [n](const auto& values) {
         if (values.size() != n)
             return false;
-        for (const auto& z : values)
-        {
-            if (!std::isfinite(z.real()) || !std::isfinite(z.imag()))
-                return false;
-        }
-        return true;
+        return std::all_of(values.begin(), values.end(),
+                           [](const auto& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); });
     };
     if (!finite_vector(input) || !finite_vector(output))
         throw std::invalid_argument("PW Pulay mix: nonfinite density");
@@ -870,7 +877,7 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
             output = input + fraction * residual;
             return;
         }
-        std::vector<AccReal> B(depth * depth, static_cast<AccReal>(0));
+        std::vector<AccReal> B(static_cast<std::size_t>(depth) * depth, static_cast<AccReal>(0));
         AccReal scale = 0;
         for (int i = 0; i < depth; ++i)
         {

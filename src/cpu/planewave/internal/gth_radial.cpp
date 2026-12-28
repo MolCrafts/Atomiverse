@@ -44,8 +44,8 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
             dpdx = dpdx * x2 + 2 * x * poly;
             poly = poly * x2 + p.cloc[j];
         }
-        AccReal vc;
-        AccReal dvc;
+        AccReal vc = 0;
+        AccReal dvc = 0;
         if (x < static_cast<AccReal>(1e-4))
         {
             vc = -z * root / a * (1 - x2 / 6 + x2 * x2 / 40 - x2 * x2 * x2 / 336);
@@ -62,16 +62,10 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
     }
 }
 
-NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
+namespace
 {
-    if (!std::isfinite(r_max) || !(r_max > static_cast<AccReal>(1e-5)) || n_r < 3)
-        throw std::invalid_argument("sample_gth: r_max must be finite and > 1e-5 Bohr, and n_r >= 3");
-    if (!std::isfinite(pot.rloc) || !(pot.rloc > 0))
-        throw std::invalid_argument("sample_gth: GTH rloc must be > 0 for " + pot.name);
-
-    NcPotentialData upf;
-    upf.atomic_number = static_cast<int>(pot.element);
-    upf.z_val = pot.zion;
+void validate_coefficients(const gpw::GthPotential& pot)
+{
     if (pot.cloc.size() > 4)
     {
         throw std::invalid_argument("sample_gth: GTH local polynomial supports "
@@ -103,6 +97,20 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
             }
         }
     }
+}
+} // namespace
+
+NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
+{
+    if (!std::isfinite(r_max) || !(r_max > static_cast<AccReal>(1e-5)) || n_r < 3)
+        throw std::invalid_argument("sample_gth: r_max must be finite and > 1e-5 Bohr, and n_r >= 3");
+    if (!std::isfinite(pot.rloc) || !(pot.rloc > 0))
+        throw std::invalid_argument("sample_gth: GTH rloc must be > 0 for " + pot.name);
+    validate_coefficients(pot);
+
+    NcPotentialData upf;
+    upf.atomic_number = static_cast<int>(pot.element);
+    upf.z_val = pot.zion;
 
     // Log mesh, the UPF convention. r_min is small enough that the r -> 0
     // limits above are never the integrand's dominant contribution.
@@ -133,8 +141,6 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
     {
         if (ch.nproj <= 0)
             continue;
-        if (!(ch.r > 0))
-            throw std::invalid_argument("sample_gth: GTH projector radius must be > 0 for " + pot.name);
         for (int i = 1; i <= ch.nproj; ++i)
         {
             NcPotentialData::KBProjector kb;

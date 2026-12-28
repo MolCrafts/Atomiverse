@@ -173,8 +173,10 @@ AccReal nelec_of_mu(const std::vector<AccReal>& evals, const std::vector<AccReal
 
 } // namespace
 
-AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal n_elec,
-                         AccReal degauss, Smearing kind, int mp_order, AccReal spin_degen)
+namespace
+{
+void validate_filling(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal n_elec,
+                      AccReal degauss, Smearing kind, int mp_order, AccReal spin_degen)
 {
     if (evals.empty())
         throw std::invalid_argument("find_fermi_level: empty spectrum");
@@ -187,13 +189,6 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
     if (!(spin_degen > static_cast<AccReal>(0)))
         throw std::invalid_argument("find_fermi_level: spin_degen must be > 0");
 
-    AccReal emin = evals[0];
-    AccReal emax = evals[0];
-    for (AccReal e : evals)
-    {
-        emin = std::min(emin, e);
-        emax = std::max(emax, e);
-    }
     AccReal capacity = 0;
     for (std::size_t i = 0; i < evals.size(); ++i)
     {
@@ -208,6 +203,14 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
         throw std::invalid_argument("find_fermi_level: electron count exceeds weighted band capacity");
     if (kind == Smearing::methfessel_paxton && mp_order < 1)
         throw std::invalid_argument("find_fermi_level: mp_order must be >= 1");
+}
+} // namespace
+
+AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal n_elec,
+                         AccReal degauss, Smearing kind, int mp_order, AccReal spin_degen)
+{
+    validate_filling(evals, weights, n_elec, degauss, kind, mp_order, spin_degen);
+    const auto [emin, emax] = std::ranges::minmax(evals);
 
     constexpr AccReal count_tol = kFermiCountTolerance;
     AccReal lo = emin - static_cast<AccReal>(10) * degauss;

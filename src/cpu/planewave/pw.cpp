@@ -129,7 +129,8 @@ struct FinalStateCache
 } // namespace internal
 
 PW::~PW() = default;
-PW::PW(PW&&) = default;
+// NOLINTNEXTLINE(bugprone-exception-escape): a move allocates only the lifetime flag of the new node
+PW::PW(PW&&) noexcept = default;
 
 // ── PW Driver node: multi-path stage skeleton ────────────────────────
 //
@@ -207,6 +208,9 @@ void PW::drive_stage_loop_(int max_iter_in, PWResult& res, const cpu::Frame& ref
         cpu::Runtime* host = nullptr;
         cpu::Context* ctx = nullptr;
         LoopServices saved{};
+        explicit HostGuard(PW& method) : self(method) {}
+        HostGuard(const HostGuard&) = delete;
+        HostGuard& operator=(const HostGuard&) = delete;
         ~HostGuard()
         {
             if (ctx)
@@ -290,6 +294,636 @@ PWResult& PW::calc_energy(const cpu::Frame& frame)
     return run_native_(frame, nullptr);
 }
 
+/// One SCF run: the state its Driver stages share and the four occupation
+/// paths. The stages borrow it, so it outlives `drive_stage_loop_`.
+struct PW::ScfRun
+{
+    PW& pw;
+    const Frame& frame;
+    MpiLayout layout = mpi_layout();
+    const internal::PWSetup& prob = *pw.setup_;
+    internal::PWWorkspace& ws = *pw.workspace_;
+    int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
+    int n_elec = prob.ions.n_elec;
+    AccReal vol_bohr = prob.ions.vol_bohr;
+    AccReal degauss_ha = static_cast<AccReal>(pw.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+    AccReal band_target = internal::band_residual_target(pw.tol());
+    AccReal density_target = pw.smearing() == electronic::Smearing::none && !pw.spin_polarized() && pw.fft_grid()
+                                 ? internal::fixed_grid_density_target(pw.tol())
+                                 : static_cast<AccReal>(pw.tol());
+    // Any user stage or criterion can observe or accept an iterate, so it
+    // needs the full solve.
+    bool can_predict = pw.criteria_.empty() && pw.pending_.empty();
+
+    std::array<int, 2> occupied; // Of each spin channel, fixed occupations.
+    int n_bands;                 // Solved per spin channel and k point.
+    internal::TsDispersion* ts;  // Null without the TS model.
+    // V(G-G') needs only the actual Fourier support, whereas nonlinear
+    // XC quadrature retains the padded setup grid. Use a smaller smooth
+    // even length only if both V and every k-sphere difference fit strictly
+    // below Nyquist. Transform the new potential once per SCF sweep.
+    internal::PWWorkspace compact;
+    internal::PWWorkspace& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
+    internal::DensityBuilder compact_density;
+    internal::DensityBuilder& spin_density = pw.spin_polarized() && compact.fft ? compact_density : *pw.density_;
+    std::vector<internal::ProjectorPanel> panels;
+    std::vector<std::vector<std::complex<AccReal>>> seeds;
+
+    ScfRun(PW& method, const Frame& geometry, std::array<int, 2> spin_occupied, int bands,
+           internal::TsDispersion* ts_model)
+        : pw(method), frame(geometry), occupied(spin_occupied), n_bands(bands), ts(ts_model), panels(n_kpts),
+          seeds(n_kpts)
+    {
+        if (!pw.davidson_ || pw.davidson_bands_ != n_bands)
+        {
+            pw.davidson_ = std::make_unique<internal::DavidsonSolver>(n_bands, band_target, 40);
+            pw.davidson_bands_ = n_bands;
+        }
+        const bool fixed_closed_shell = pw.smearing() == electronic::Smearing::none && !pw.spin_polarized();
+        pw.davidson_->set_tolerance(fixed_closed_shell ? internal::fixed_band_solve_target(band_target) : band_target);
+        pw.density_->prepare(pw.smearing() != electronic::Smearing::none && !pw.spin_polarized() ? band_ws : ws);
+        if (&spin_density == &compact_density)
+            compact_density.prepare(compact);
+        pw.davidson_->prepare(band_ws, &prob.mesh);
+        for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+            panels[ik].prepare(prob.mesh.point(ik), n_bands);
+        // Share independent Davidson seeds across smeared spins at each
+        // k point, with fresh pools for each geometry. Ritz vectors stay separate.
+        const auto initial_point = band_ws.point();
+        for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+        {
+            band_ws.bind(prob.mesh.point(ik));
+            pw.davidson_->prepare_seeds(band_ws, seeds[ik]);
+        }
+        band_ws.bind(initial_point);
+    }
+
+    void update_spin_potential()
+    {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
+        pw.poisson_->step(ws);
+        pw.xc_builder_->step_spin(ws, pw.xc());
+    }
+
+    void transform_spin_potential(int s)
+    {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
+        pw.veff_->step(ws, &band_ws);
+    }
+
+    void extract_spin_density(xt::xarray<std::complex<AccReal>>& rho)
+    {
+#ifdef ATV_HAS_MPI
+        if (layout.active)
+        {
+            MPI_Allreduce(MPI_IN_PLACE, spin_density.accumulation(), band_ws.nr, mpi_real_type(), MPI_SUM,
+                          MPI_COMM_WORLD);
+        }
+#endif
+        spin_density.extract(band_ws, rho);
+    }
+
+    /// Publish the actual accepted-iteration energy and mixing residual before
+    /// user mix stages/criteria run, with the same eV metric convention as CUDA.
+    void publish_metrics(AccReal energy_ha, AccReal residual, int iteration)
+    {
+        const double previous = pw.metrics_.energy;
+        pw.metrics_.energy = static_cast<double>(energy_ha) * units::kHartreeInEv;
+        pw.metrics_.residual = static_cast<double>(residual);
+        pw.metrics_.energy_change =
+            iteration == 0 ? std::numeric_limits<double>::infinity() : std::abs(pw.metrics_.energy - previous);
+    }
+
+    void smeared_spin();
+    void smeared();
+    void fixed_spin();
+    void fixed();
+};
+
+void PW::ScfRun::smeared_spin()
+{
+    // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
+    // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
+    const int n_bs = n_bands;
+    const auto n_k = static_cast<std::size_t>(n_kpts);
+    auto& wfc_sk = ws.wfc_k;
+    wfc_sk.resize(2 * n_k);
+    std::vector<std::vector<AccReal>> evals_sk(2 * n_k);
+    xt::xarray<std::complex<AccReal>> rho_out[2];
+    AccReal e_band = 0;
+    auto mu_ha = static_cast<AccReal>(0);
+    auto n_occ = static_cast<AccReal>(0);
+    auto n_up = static_cast<AccReal>(0);
+    auto n_dn = static_cast<AccReal>(0);
+    auto entropy_sum = static_cast<AccReal>(0);
+    int iter_log = 0;
+
+    internal::BandTolerance band_tol{pw.tol()};
+    bool trial_only = false;
+    pw.ensure_driver_built_(
+        /*veff=*/
+        [&] { update_spin_potential(); },
+        /*diag=*/
+        [&] {
+            pw.sweep_ = {can_predict && iter_log + 1 < pw.max_iter() ? band_tol.current() : band_target, trial_only};
+            pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
+            const auto saved_point = band_ws.point();
+            for (int s = 0; s < 2; ++s)
+            {
+                // V_xc_σ / V_eff_σ live on the density G-sphere.
+                band_ws.bind(saved_point);
+                transform_spin_potential(s);
+
+                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+                {
+                    band_ws.bind(prob.mesh.point(ik));
+
+                    const auto sk = s * n_k + ik;
+                    std::swap(band_ws.wfc, wfc_sk[sk]);
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                    evals_sk[sk].assign(band_ws.eigenvalues.begin(), band_ws.eigenvalues.end());
+                    if (static_cast<int>(evals_sk[sk].size()) > n_bs)
+                        evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
+                    std::swap(band_ws.wfc, wfc_sk[sk]);
+                }
+            }
+            band_ws.bind(saved_point);
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                std::vector<AccReal> pack(2 * n_k * n_bs, AccReal(0));
+                for (int s = 0; s < 2; ++s)
+                {
+                    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+                    {
+                        const auto& ev = evals_sk[s * n_k + ik];
+                        for (int b = 0; b < n_bs && b < static_cast<int>(ev.size()); ++b)
+                            pack[(s * n_k + ik) * n_bs + b] = ev[b];
+                    }
+                }
+                MPI_Allreduce(MPI_IN_PLACE, pack.data(), 2 * n_kpts * n_bs, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                for (int s = 0; s < 2; ++s)
+                {
+                    for (int ik = 0; ik < n_kpts; ++ik)
+                    {
+                        auto& ev = evals_sk[s * n_k + ik];
+                        ev.resize(static_cast<std::size_t>(n_bs));
+                        for (int b = 0; b < n_bs; ++b)
+                            ev[static_cast<std::size_t>(b)] = pack[(s * n_k + ik) * n_bs + b];
+                    }
+                }
+            }
+#endif
+        },
+        /*dens=*/
+        [&] {
+            const auto saved_point = band_ws.point();
+            std::vector<AccReal> all_evals;
+            std::vector<AccReal> all_weights;
+            all_evals.reserve(2 * n_k * n_bs);
+            all_weights.reserve(2 * n_k * n_bs);
+            for (int s = 0; s < 2; ++s)
+            {
+                for (int ik = 0; ik < n_kpts; ++ik)
+                {
+                    const AccReal w = prob.mesh.kg.weights[ik];
+                    const auto& ev = evals_sk[s * n_k + ik];
+                    for (int b = 0; b < n_bs && b < static_cast<int>(ev.size()); ++b)
+                    {
+                        all_evals.push_back(ev[static_cast<std::size_t>(b)]);
+                        all_weights.push_back(w);
+                    }
+                }
+            }
+
+            mu_ha =
+                ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(prob.ions.n_elec),
+                                                  degauss_ha, pw.smearing(), pw.mp_order(), static_cast<AccReal>(1));
+
+            if (all_evals.size() != 2 * n_k * n_bs)
+                throw std::runtime_error("PW spin filling: incomplete spectrum");
+            auto fill = internal::fill_pw_spectrum(all_evals, all_weights, mu_ha, degauss_ha, pw.smearing(),
+                                                   pw.mp_order(), static_cast<AccReal>(1), n_elec);
+            n_occ = fill.n_occ;
+            entropy_sum = fill.entropy;
+            n_up = n_dn = 0;
+            const auto split = fill.occ.size() / 2;
+            for (std::size_t i = 0; i < split; ++i)
+            {
+                n_up += all_weights[i] * fill.occ[i];
+                n_dn += all_weights[i + split] * fill.occ[i + split];
+            }
+
+            e_band = 0;
+            for (int s = 0; s < 2; ++s)
+            {
+                spin_density.begin(band_ws);
+                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+                {
+                    band_ws.bind(prob.mesh.point(ik));
+                    const auto sk = s * n_k + ik;
+                    std::swap(band_ws.wfc, wfc_sk[sk]);
+                    band_ws.eigenvalues.resize({evals_sk[sk].size()});
+                    for (std::size_t b = 0; b < evals_sk[sk].size(); ++b)
+                        band_ws.eigenvalues[b] = evals_sk[sk][b];
+
+                    const AccReal weight = prob.mesh.kg.weights[ik];
+                    const auto* occ = fill.occ.data() + sk * n_bs;
+                    const int nb = n_bs;
+                    for (int b = 0; b < nb; ++b)
+                        e_band += weight * band_ws.eigenvalues[b] * occ[static_cast<std::size_t>(b)];
+
+                    spin_density.accumulate_kpoint(band_ws, weight, nb, occ);
+                    std::swap(band_ws.wfc, wfc_sk[sk]);
+                }
+                band_ws.bind(saved_point);
+
+                extract_spin_density(rho_out[s]);
+            }
+            pw.result_.scf_occupations = std::move(fill.occ);
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+            }
+#endif
+        },
+        /*mix=*/
+        [&] {
+            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            const AccReal e_ent_ha = -degauss_ha * entropy_sum;
+            terms.total += e_ent_ha;
+            const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
+            // A warm subspace can miss a band crossing even at zero
+            // residual. Confirm convergence with independent seeds and
+            // always include them on the last allowed sweep.
+            band_tol.tighten(residual);
+            trial_only = can_predict && !(residual < density_target) && iter_log + 2 < pw.max_iter();
+            publish_metrics(terms.total, residual, iter_log);
+            pw.result_.n_dn = n_dn;
+            pw.result_.magnetization = static_cast<double>(n_up - n_dn);
+            pw.result_.n_elec_occ = static_cast<double>(n_occ);
+            pw.result_.e_fermi = static_cast<double>(mu_ha) / rounded_units::rydberg_to_hartree;
+
+            pw.result_.energy_ha = static_cast<double>(terms.total);
+            pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;
+            pw.result_.e_entropy = static_cast<double>(e_ent_ha) / rounded_units::rydberg_to_hartree;
+            internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
+            ++iter_log;
+        },
+        density_target, band_target);
+
+    pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
+}
+
+void PW::ScfRun::smeared()
+{
+    AccReal ts_correction = 0;
+    // Restricted metallic-smearing SCF via Driver stages.
+    // Shared CPU/CUDA band-residual schedule (convergence.h): only a
+    // sweep at the final residual target may satisfy the SCF test.
+    internal::BandTolerance band_tol{pw.tol()};
+    // Products of orbitals contain only differences of wave vectors.
+    // The compact grid already resolves these for the local operator.
+    band_ws.mix_beta = ws.mix_beta;
+    band_ws.pulay_depth = ws.pulay_depth;
+    auto& wfc_k = ws.wfc_k;
+    wfc_k.resize(static_cast<std::size_t>(n_kpts));
+    internal::RestrictedBands bands(n_kpts);
+    int iter_log = 0;
+
+    internal::XcPredictor predictor(pw.xc() == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
+                                    pw.max_iter());
+    pw.ensure_driver_built_(
+        /*veff=*/
+        [&] {
+            pw.poisson_->step(ws);
+            predictor.step(*pw.xc_builder_, ws, pw.xc());
+            if (ts)
+                ts_correction = ts->step(prob, ws, pw.result_);
+            pw.veff_->step(ws, &band_ws);
+        },
+        /*diag=*/
+        [&] {
+            // Even a zero residual can hide a crossing. Restore the
+            // independent pool before any potentially accepted step.
+            const bool trial_only = can_predict && !band_tol.at_target() && iter_log + 1 < pw.max_iter();
+            pw.sweep_ = {band_tol.current(), trial_only || predictor.active()};
+            pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
+            const auto saved_point = band_ws.point();
+            for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+            {
+                band_ws.bind(prob.mesh.point(ik));
+                // Swap the stored orbitals in and out instead of copying.
+                auto& orbitals = wfc_k[ik];
+                std::swap(band_ws.wfc, orbitals);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                std::swap(band_ws.wfc, orbitals);
+
+                bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
+            }
+            band_ws.bind(saved_point);
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                std::vector<AccReal> pack(static_cast<std::size_t>(n_kpts) * n_bands, AccReal(0));
+                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+                {
+                    const auto ev = bands.energies(ik);
+                    for (int b = 0; b < n_bands && b < static_cast<int>(ev.size()); ++b)
+                        pack[static_cast<std::size_t>(ik) * n_bands + b] = ev[b];
+                }
+                MPI_Allreduce(MPI_IN_PLACE, pack.data(), n_kpts * n_bands, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                for (int ik = 0; ik < n_kpts; ++ik)
+                    bands.store(ik,
+                                std::span<const AccReal>(pack).subspan(static_cast<std::size_t>(ik) * n_bands, n_bands),
+                                n_bands);
+            }
+#endif
+        },
+        /*dens=*/
+        [&] {
+            const auto saved_point = band_ws.point();
+            bands.fill(prob.mesh.kg.weights, prob.ions.n_elec, degauss_ha, pw.smearing(), pw.mp_order());
+
+            pw.density_->begin(band_ws);
+            for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+            {
+                band_ws.bind(prob.mesh.point(ik));
+                band_ws.wfc = wfc_k[ik];
+                const auto row = bands.energies(ik);
+                band_ws.eigenvalues.resize({row.size()});
+                std::ranges::copy(row, band_ws.eigenvalues.begin());
+
+                const AccReal weight = prob.mesh.kg.weights[ik];
+                const auto occ = bands.occupation_row(ik);
+                const int nb = static_cast<int>(occ.size());
+                pw.density_->accumulate_kpoint(band_ws, weight, nb, occ.data());
+            }
+            band_ws.bind(saved_point);
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                MPI_Allreduce(MPI_IN_PLACE, pw.density_->accumulation(), band_ws.nr, mpi_real_type(), MPI_SUM,
+                              MPI_COMM_WORLD);
+            }
+#endif
+        },
+        /*mix=*/
+        [&] {
+            // Band energies and potentials were formed at the input
+            // density; finish() replaces rho_G with the mixed update.
+            auto terms = internal::iteration_energy(ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
+            terms.total += ts_correction;
+            if (compact.fft)
+                compact.rho_G = std::move(ws.rho_G);
+            const auto residual = pw.density_->finish(band_ws);
+            if (compact.fft)
+                ws.rho_G = std::move(compact.rho_G);
+            band_tol.tighten(residual);
+            predictor.advance(iter_log, residual, band_tol.at_target());
+            bands.publish(pw.result_, terms.total);
+            publish_metrics(pw.result_.energy_ha, residual, iter_log);
+
+            internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
+            ++iter_log;
+        },
+        density_target, band_target);
+
+    pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
+}
+
+void PW::ScfRun::fixed_spin()
+{
+    // Collinear fixed-occupation SCF via Driver stages.
+    AccReal e_band = 0;
+    xt::xarray<std::complex<AccReal>> rho_out[2];
+    int iter_log = 0;
+
+    pw.ensure_driver_built_(
+        /*veff=*/
+        [&] { update_spin_potential(); },
+        /*diag=*/
+        [&] {
+            pw.sweep_ = {band_target, false};
+            const auto saved_point = band_ws.point();
+            e_band = 0;
+            for (int s = 0; s < 2; ++s)
+            {
+                // A zero-occupation channel contributes no band energy
+                // or density. Its unconstrained virtual solve must not
+                // replace the occupied channel's next orbital guess.
+                if (occupied[s] == 0)
+                {
+                    rho_out[s].resize(ws.rho_G.shape());
+                    std::ranges::fill(rho_out[s], std::complex<AccReal>(0, 0));
+                    continue;
+                }
+                transform_spin_potential(s);
+
+                spin_density.begin(band_ws);
+                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+                {
+                    band_ws.bind(prob.mesh.point(ik));
+
+                    pw.davidson_->step(band_ws, &seeds[ik], false, &panels[ik]);
+
+                    const AccReal weight = prob.mesh.kg.weights[ik];
+                    for (int b = 0; b < occupied[s]; ++b)
+                        e_band += weight * band_ws.eigenvalues[b];
+
+                    spin_density.accumulate_kpoint(band_ws, weight, occupied[s], static_cast<AccReal>(1));
+
+                    band_ws.bind(saved_point);
+                }
+
+                extract_spin_density(rho_out[s]);
+            }
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+            }
+#endif
+        },
+        /*dens=*/
+        [&] {
+            // Pre-mix bookkeeping hook (spin extract already done).
+        },
+        /*mix=*/
+        [&] {
+            // Eigenvalues, Hartree and XC belong to the same input
+            // density. Form their energy before updating that density.
+            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
+            publish_metrics(terms.total, residual, iter_log);
+
+            pw.result_.energy_ha = static_cast<double>(terms.total);
+            pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;
+            internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
+            ++iter_log;
+        },
+        density_target, band_target);
+
+    pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
+    if (compact.fft)
+        ws.wfc = std::move(compact.wfc);
+}
+
+void PW::ScfRun::fixed()
+{
+    AccReal e_band = 0;
+    int iter_log = 0;
+
+    ws.wfc_k.resize(n_kpts);
+    internal::BandTolerance band_tol{pw.tol()};
+    bool trial_only = can_predict && !band_tol.at_target() && pw.max_iter() > 1;
+    pw.ensure_driver_built_(
+        /*veff=*/
+        [&] {
+            pw.poisson_->step(ws);
+            pw.xc_builder_->step(ws, pw.xc());
+            pw.veff_->step(ws, &band_ws);
+        },
+        /*diag=*/
+        [&] {
+            // Only unaccepted sweeps may use the residual schedule.
+            pw.sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
+            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(pw.sweep_.band_tolerance));
+            const auto saved_point = ws.point();
+            const auto band_point = band_ws.point();
+            pw.density_->begin(ws);
+            e_band = 0;
+            for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+            {
+                ws.bind(prob.mesh.point(ik));
+
+                if (compact.fft)
+                    compact.bind(prob.mesh.point(ik));
+                auto& orbitals = ws.wfc_k[ik];
+                std::swap(band_ws.wfc, orbitals);
+                // Bound corrections on improving warm predictors. Once
+                // the band schedule reaches its target, fully converge
+                // even trial bands before feeding them to Pulay.
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                   /*converge_trial=*/band_tol.at_target());
+                // Accumulate density on the requested grid.
+                if (compact.fft)
+                {
+                    std::swap(compact.wfc, ws.wfc);
+                    std::swap(compact.eigenvalues, ws.eigenvalues);
+                    compact.bind(band_point);
+                }
+
+                const AccReal weight = prob.mesh.kg.weights[ik];
+                for (int b = 0; b < n_bands; ++b)
+                    e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
+
+                pw.density_->accumulate_kpoint(ws, weight, n_bands);
+                std::swap(ws.wfc, orbitals);
+
+                ws.bind(saved_point);
+            }
+
+#ifdef ATV_HAS_MPI
+            if (layout.active)
+            {
+                MPI_Allreduce(MPI_IN_PLACE, pw.density_->accumulation(), ws.nr, mpi_real_type(), MPI_SUM,
+                              MPI_COMM_WORLD);
+                MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+            }
+#endif
+        },
+        /*dens=*/
+        [&] {
+            // Pre-mix bookkeeping hook (accumulation already done).
+        },
+        /*mix=*/
+        [&] {
+            // Evaluate at the density that generated this Hamiltonian,
+            // before finish() saves it and applies the Pulay update.
+            const auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            const auto residual = pw.density_->finish(ws);
+            // As for smeared spins, a crossing calls for an independent
+            // seed pool before accepting a sweep. Restore it within one
+            // decade of convergence and on the last allowed iteration.
+            band_tol.tighten(residual);
+            trial_only = can_predict && residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            publish_metrics(terms.total, residual, iter_log);
+            pw.result_.energy_ha = static_cast<double>(terms.total);
+            pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;
+            internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
+            ++iter_log;
+        },
+        density_target, band_target);
+
+    pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
+}
+
+/// Spin densities of the first iteration: those of a strained reference, or
+/// the atomic total split by the channel electron counts.
+void PW::seed_spin_density_(std::array<int, 2> occupied, const PW* spin_reference)
+{
+    const auto& prob = *setup_;
+    auto& ws = *workspace_;
+    const int n_elec = prob.ions.n_elec;
+    const auto ng = static_cast<std::size_t>(ws.n_g);
+    ws.rho_spin_G.resize(2);
+    ws.rho_spin_G_old.resize(2);
+    ws.V_xc_spin_G.resize(2);
+    for (int s = 0; s < 2; ++s)
+    {
+        ws.rho_spin_G[s].resize({ng});
+        ws.rho_spin_G_old[s].resize({ng});
+        ws.V_xc_spin_G[s].resize({ng});
+    }
+    if (spin_reference)
+    {
+        internal::seed_strained_spin_density(*spin_reference->setup_, spin_reference->workspace_->density(), prob, ws);
+    }
+    else
+    {
+        // A uniform empty-spin guess can converge to a different magnetic
+        // state across infinitesimal strains. Use the GTH atomic seed.
+        if (occupied[1] == 0 && cpu::xc::is_pbe_family(xc()) && smearing() == electronic::Smearing::methfessel_paxton &&
+            mp_order() == 1)
+            internal::seed_gth_spin_density(prob, potentials(), ws);
+        // Seed spin densities by splitting the atomic total density.
+        const AccReal fa =
+            (n_elec > 0) ? static_cast<AccReal>(occupied[0]) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
+        const AccReal fb =
+            (n_elec > 0) ? static_cast<AccReal>(occupied[1]) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
+        for (int ig = 0; ig < ws.n_g; ++ig)
+        {
+            ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
+            ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
+        }
+    }
+    for (int ig = 0; ig < ws.n_g; ++ig)
+    {
+        ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
+        ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
+    }
+}
+
+int PW::count_bands_(std::array<int, 2> occupied) const
+{
+    const int filled = spin_polarized() ? std::max({occupied[0], occupied[1], 1}) : setup_->n_bands;
+    if (smearing() == electronic::Smearing::none)
+        return filled;
+    // Empty states near E_F: ceil(N_e/2) + extra_bands (per spin channel
+    // when collinear; closed-shell band when restricted).
+    const int smeared = std::max((setup_->ions.n_elec + 1) / 2, 1) + extra_bands();
+    return spin_polarized() ? std::max(smeared, filled) : smeared;
+}
+
 PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
 {
     // Any SCF replaces the state a cached derivative final state belongs to.
@@ -326,13 +960,11 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     result_.n_kpts = n_kpts;
     result_.n_kpts_local = n_kpts / layout.nprocs + (layout.rank < n_kpts % layout.nprocs ? 1 : 0);
     const int n_elec = prob.ions.n_elec;
-    const AccReal vol_bohr = prob.ions.vol_bohr;
     ws.mix_beta = static_cast<AccReal>(mix_beta());
     ws.pulay_depth = pulay_depth();
 
-    // Declared here rather than beside the band count below because the
-    // occupation split needs it: metallic smearing is what makes an odd
-    // valence-electron count legal on the restricted path.
+    // Metallic smearing makes an odd valence-electron count legal on the
+    // restricted path.
     const bool use_smear = (smearing() != ATV::electronic::Smearing::none);
 
     std::unique_ptr<internal::TsDispersion> ts;
@@ -345,7 +977,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         result_.ts_ratios.reserve(frame.nlocal());
         ts = std::make_unique<internal::TsDispersion>(frame, prob, model->shell_tolerance_ha);
     }
-    double ts_correction = 0;
 
     int n_alpha = n_elec / 2;
     int n_beta = n_elec - n_alpha;
@@ -355,44 +986,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         n_beta = occupied[1];
         ws.nspin = 2;
         result_.magnetization = n_alpha - n_beta;
-        const auto ng = static_cast<std::size_t>(ws.n_g);
-        ws.rho_spin_G.resize(2);
-        ws.rho_spin_G_old.resize(2);
-        ws.V_xc_spin_G.resize(2);
-        for (int s = 0; s < 2; ++s)
-        {
-            ws.rho_spin_G[s].resize({ng});
-            ws.rho_spin_G_old[s].resize({ng});
-            ws.V_xc_spin_G[s].resize({ng});
-        }
-        if (spin_reference)
-        {
-            internal::seed_strained_spin_density(*spin_reference->setup_, spin_reference->workspace_->density(), prob,
-                                                 ws);
-        }
-        else
-        {
-            // A uniform empty-spin guess can converge to a different magnetic
-            // state across infinitesimal strains. Use the GTH atomic seed.
-            if (n_beta == 0 && cpu::xc::is_pbe_family(xc()) && smearing() == electronic::Smearing::methfessel_paxton &&
-                mp_order() == 1)
-                internal::seed_gth_spin_density(prob, potentials(), ws);
-            // Seed spin densities by splitting the atomic total density.
-            const AccReal fa =
-                (n_elec > 0) ? static_cast<AccReal>(n_alpha) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
-            const AccReal fb =
-                (n_elec > 0) ? static_cast<AccReal>(n_beta) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
-            for (int ig = 0; ig < ws.n_g; ++ig)
-            {
-                ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-                ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
-            }
-        }
-        for (int ig = 0; ig < ws.n_g; ++ig)
-        {
-            ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
-            ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
-        }
+        seed_spin_density_({n_alpha, n_beta}, spin_reference);
     }
     else
     {
@@ -407,30 +1001,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         result_.magnetization = 0;
     }
 
-    const int n_bands_a = std::max(n_alpha, 1);
-    const int n_bands_b = std::max(n_beta, 1);
-    const int n_bands = spin_polarized() ? std::max(n_bands_a, n_bands_b) : prob.n_bands;
-    // Restricted band count stays n_elec/2 from setup.
-    const int n_bands_r = spin_polarized() ? n_bands : prob.n_bands;
-    int n_bands_eff = n_bands_r;
-    if (use_smear)
-    {
-        // Empty states near E_F: ceil(N_e/2) + extra_bands (per spin channel
-        // when collinear; closed-shell band when restricted).
-        const int n_occ_ceil = std::max((prob.ions.n_elec + 1) / 2, 1);
-        n_bands_eff = n_occ_ceil + extra_bands();
-        if (spin_polarized())
-            n_bands_eff = std::max(n_bands_eff, n_bands_r);
-    }
-    const AccReal degauss_ha =
-        static_cast<AccReal>(degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
-    const auto smear_kind = smearing();
-
+    const int n_bands = count_bands_({n_alpha, n_beta});
     if (log_rank0)
     {
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
                  "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
-                 frame.nlocal(), n_elec, n_bands_eff, ecut_ry(), "NC provider", k_mesh(), layout.nprocs,
+                 frame.nlocal(), n_elec, n_bands, ecut_ry(), "NC provider", k_mesh(), layout.nprocs,
                  spin_polarized() ? 2 : 1, spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta,
                  use_smear ? 1 : 0);
     }
@@ -440,551 +1016,25 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     xc_builder_->prepare(ws);
     veff_->prepare(ws);
     density_->reset(ws);
-    // Davidson subspace: collinear smear uses n_bands_eff states per spin;
-    // fixed-occ collinear uses max(N↑,N↓); restricted uses n_bands_eff.
-    const int n_dav = spin_polarized() ? (use_smear ? n_bands_eff : n_bands_r) : n_bands_eff;
-    if (!davidson_ || davidson_bands_ != n_dav)
-    {
-        davidson_ = std::make_unique<internal::DavidsonSolver>(n_dav, internal::band_residual_target(tol()), 40);
-        davidson_bands_ = n_dav;
-    }
-    const auto band_target = internal::band_residual_target(tol());
-    davidson_->set_tolerance(use_smear || spin_polarized() ? band_target
-                                                           : internal::fixed_band_solve_target(band_target));
-    // V(G-G') needs only the actual Fourier support, whereas nonlinear
-    // XC quadrature retains the padded setup grid. Use a smaller smooth
-    // even length only if both V and every k-sphere difference fit strictly
-    // below Nyquist. Transform the new potential once per SCF sweep.
-    internal::PWWorkspace compact;
-    auto& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
-    density_->prepare(use_smear && !spin_polarized() ? band_ws : ws);
-    internal::DensityBuilder compact_density;
-    const bool compact_spin = spin_polarized() && compact.fft;
-    if (compact_spin)
-        compact_density.prepare(compact);
-    auto& spin_density = compact_spin ? compact_density : *density_;
-
-    const auto update_spin_potential = [&] {
-        for (int ig = 0; ig < ws.n_g; ++ig)
-            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-        poisson_->step(ws);
-        xc_builder_->step_spin(ws, xc());
-    };
-    const auto transform_spin_potential = [&](int s) {
-        for (int ig = 0; ig < ws.n_g; ++ig)
-            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-        veff_->step(ws, &band_ws);
-    };
-    const auto extract_spin_density = [&](xt::xarray<std::complex<AccReal>>& rho) {
-#ifdef ATV_HAS_MPI
-        if (layout.active)
-        {
-            MPI_Allreduce(MPI_IN_PLACE, spin_density.accumulation(), band_ws.nr, mpi_real_type(), MPI_SUM,
-                          MPI_COMM_WORLD);
-        }
-#endif
-        spin_density.extract(band_ws, rho);
-    };
-    davidson_->prepare(band_ws, &prob.mesh);
-    std::vector<internal::ProjectorPanel> panels(n_kpts);
-    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-        panels[ik].prepare(prob.mesh.point(ik), n_dav);
-    const auto density_target = !use_smear && !spin_polarized() && fft_grid()
-                                    ? internal::fixed_grid_density_target(tol())
-                                    : static_cast<AccReal>(tol());
-    // Publish the actual accepted-iteration energy and mixing residual before
-    // user mix stages/criteria run, with the same eV metric convention as CUDA.
-    const auto publish_metrics = [&](AccReal energy_ha, AccReal residual, int iteration) {
-        const double previous = metrics_.energy;
-        metrics_.energy = static_cast<double>(energy_ha) * units::kHartreeInEv;
-        metrics_.residual = static_cast<double>(residual);
-        metrics_.energy_change =
-            iteration == 0 ? std::numeric_limits<double>::infinity() : std::abs(metrics_.energy - previous);
-    };
-
-    // ── SCF loop (all product paths → Driver stages) ──
-    // Path-local StepFns capture prologue state; drive_stage_loop_ owns
-    // iteration + PwConverged.
-    // Share independent Davidson seeds across smeared spins at each
-    // k point, with fresh pools for each geometry. Ritz vectors stay separate.
-    std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
-    const auto initial_point = band_ws.point();
-    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-    {
-        band_ws.bind(prob.mesh.point(ik));
-        davidson_->prepare_seeds(band_ws, seeds[ik]);
-    }
-    band_ws.bind(initial_point);
-    if (use_smear || !spin_polarized())
-        reset_built_driver_();
-    // After removing internal stages, any remaining user stage or criterion
-    // can observe or accept an iterate, so it needs the full solve.
-    const bool can_predict = criteria_.empty() && pending_.empty();
+    // Path-local StepFns capture the run; drive_stage_loop_ owns iteration
+    // and PwConverged.
+    reset_built_driver_();
+    ScfRun run(*this, frame, {n_alpha, n_beta}, n_bands, ts.get());
     if (use_smear && spin_polarized())
     {
-        // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
-        // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
-        const int n_bs = n_bands_eff;
-        auto& wfc_sk = ws.wfc_k;
-        wfc_sk.resize(static_cast<std::size_t>(2 * n_kpts));
-        std::vector<std::vector<AccReal>> evals_sk(static_cast<std::size_t>(2 * n_kpts));
-        xt::xarray<std::complex<AccReal>> rho_out[2];
-        AccReal e_band = 0;
-        auto mu_ha = static_cast<AccReal>(0);
-        auto n_occ = static_cast<AccReal>(0);
-        auto n_up = static_cast<AccReal>(0);
-        auto n_dn = static_cast<AccReal>(0);
-        auto entropy_sum = static_cast<AccReal>(0);
-        int iter_log = 0;
-
-        internal::BandTolerance band_tol{tol()};
-        bool trial_only = false;
-        ensure_driver_built_(
-            /*veff=*/
-            update_spin_potential,
-            /*diag=*/
-            [&] {
-                sweep_ = {can_predict && iter_log + 1 < max_iter() ? band_tol.current() : band_target, trial_only};
-                davidson_->set_tolerance(sweep_.band_tolerance);
-                const auto saved_point = band_ws.point();
-                for (int s = 0; s < 2; ++s)
-                {
-                    // V_xc_σ / V_eff_σ live on the density G-sphere.
-                    band_ws.bind(saved_point);
-                    transform_spin_potential(s);
-
-                    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                    {
-                        band_ws.bind(prob.mesh.point(ik));
-
-                        const auto sk = static_cast<std::size_t>(s * n_kpts + ik);
-                        std::swap(band_ws.wfc, wfc_sk[sk]);
-                        davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
-                        evals_sk[sk].assign(band_ws.eigenvalues.begin(), band_ws.eigenvalues.end());
-                        if (static_cast<int>(evals_sk[sk].size()) > n_bs)
-                            evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
-                        std::swap(band_ws.wfc, wfc_sk[sk]);
-                    }
-                }
-                band_ws.bind(saved_point);
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    std::vector<AccReal> pack(static_cast<std::size_t>(2 * n_kpts * n_bs), AccReal(0));
-                    for (int s = 0; s < 2; ++s)
-                    {
-                        for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                        {
-                            const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                            for (int b = 0; b < n_bs && b < static_cast<int>(ev.size()); ++b)
-                                pack[static_cast<std::size_t>((s * n_kpts + ik) * n_bs + b)] = ev[b];
-                        }
-                    }
-                    MPI_Allreduce(MPI_IN_PLACE, pack.data(), 2 * n_kpts * n_bs, mpi_real_type(), MPI_SUM,
-                                  MPI_COMM_WORLD);
-                    for (int s = 0; s < 2; ++s)
-                    {
-                        for (int ik = 0; ik < n_kpts; ++ik)
-                        {
-                            auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                            ev.resize(static_cast<std::size_t>(n_bs));
-                            for (int b = 0; b < n_bs; ++b)
-                                ev[static_cast<std::size_t>(b)] =
-                                    pack[static_cast<std::size_t>((s * n_kpts + ik) * n_bs + b)];
-                        }
-                    }
-                }
-#endif
-            },
-            /*dens=*/
-            [&] {
-                const auto saved_point = band_ws.point();
-                std::vector<AccReal> all_evals;
-                std::vector<AccReal> all_weights;
-                all_evals.reserve(static_cast<std::size_t>(2 * n_kpts * n_bs));
-                all_weights.reserve(static_cast<std::size_t>(2 * n_kpts * n_bs));
-                for (int s = 0; s < 2; ++s)
-                {
-                    for (int ik = 0; ik < n_kpts; ++ik)
-                    {
-                        const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                        for (int b = 0; b < n_bs && b < static_cast<int>(ev.size()); ++b)
-                        {
-                            all_evals.push_back(ev[static_cast<std::size_t>(b)]);
-                            all_weights.push_back(w);
-                        }
-                    }
-                }
-
-                mu_ha =
-                    ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(prob.ions.n_elec),
-                                                      degauss_ha, smear_kind, mp_order(), static_cast<AccReal>(1));
-
-                if (all_evals.size() != static_cast<std::size_t>(2 * n_kpts * n_bs))
-                    throw std::runtime_error("PW spin filling: incomplete spectrum");
-                auto fill = internal::fill_pw_spectrum(all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
-                                                       mp_order(), static_cast<AccReal>(1), n_elec);
-                n_occ = fill.n_occ;
-                entropy_sum = fill.entropy;
-                n_up = n_dn = 0;
-                const auto split = fill.occ.size() / 2;
-                for (std::size_t i = 0; i < split; ++i)
-                {
-                    n_up += all_weights[i] * fill.occ[i];
-                    n_dn += all_weights[i + split] * fill.occ[i + split];
-                }
-
-                e_band = 0;
-                for (int s = 0; s < 2; ++s)
-                {
-                    spin_density.begin(band_ws);
-                    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                    {
-                        band_ws.bind(prob.mesh.point(ik));
-                        const auto sk = static_cast<std::size_t>(s * n_kpts + ik);
-                        std::swap(band_ws.wfc, wfc_sk[sk]);
-                        band_ws.eigenvalues.resize({evals_sk[sk].size()});
-                        for (std::size_t b = 0; b < evals_sk[sk].size(); ++b)
-                            band_ws.eigenvalues[b] = evals_sk[sk][b];
-
-                        const AccReal weight = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto* occ = fill.occ.data() + sk * n_bs;
-                        const int nb = n_bs;
-                        for (int b = 0; b < nb; ++b)
-                            e_band += weight * band_ws.eigenvalues[b] * occ[static_cast<std::size_t>(b)];
-
-                        spin_density.accumulate_kpoint(band_ws, weight, nb, occ);
-                        std::swap(band_ws.wfc, wfc_sk[sk]);
-                    }
-                    band_ws.bind(saved_point);
-
-                    extract_spin_density(rho_out[s]);
-                }
-                result_.scf_occupations = std::move(fill.occ);
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
-                }
-#endif
-            },
-            /*mix=*/
-            [&] {
-                auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
-                const AccReal e_ent_ha = -degauss_ha * entropy_sum;
-                terms.total += e_ent_ha;
-                const auto residual = density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                // A warm subspace can miss a band crossing even at zero
-                // residual. Confirm convergence with independent seeds and
-                // always include them on the last allowed sweep.
-                band_tol.tighten(residual);
-                trial_only = can_predict && !(residual < density_target) && iter_log + 2 < max_iter();
-                publish_metrics(terms.total, residual, iter_log);
-                result_.n_dn = n_dn;
-                result_.magnetization = static_cast<double>(n_up - n_dn);
-                result_.n_elec_occ = static_cast<double>(n_occ);
-                result_.e_fermi = static_cast<double>(mu_ha) / rounded_units::rydberg_to_hartree;
-
-                result_.energy_ha = static_cast<double>(terms.total);
-                result_.energy = result_.energy_ha / rounded_units::rydberg_to_hartree;
-                result_.e_entropy = static_cast<double>(e_ent_ha) / rounded_units::rydberg_to_hartree;
-                internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
-                ++iter_log;
-            },
-            density_target, band_target);
-
-        drive_stage_loop_(max_iter(), result_, frame);
+        run.smeared_spin();
     }
     else if (use_smear)
     {
-        // Restricted metallic-smearing SCF via Driver stages.
-        // Shared CPU/CUDA band-residual schedule (convergence.h): only a
-        // sweep at the final residual target may satisfy the SCF test.
-        internal::BandTolerance band_tol{tol()};
-        // Products of orbitals contain only differences of wave vectors.
-        // The compact grid already resolves these for the local operator.
-        band_ws.mix_beta = ws.mix_beta;
-        band_ws.pulay_depth = ws.pulay_depth;
-        auto& wfc_k = ws.wfc_k;
-        wfc_k.resize(static_cast<std::size_t>(n_kpts));
-        internal::RestrictedBands bands(n_kpts);
-        int iter_log = 0;
-
-        internal::XcPredictor predictor(xc() == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
-                                        max_iter());
-        ensure_driver_built_(
-            /*veff=*/
-            [&] {
-                poisson_->step(ws);
-                predictor.step(*xc_builder_, ws, xc());
-                if (ts)
-                    ts_correction = ts->step(prob, ws, result_);
-                veff_->step(ws, &band_ws);
-            },
-            /*diag=*/
-            [&] {
-                // Even a zero residual can hide a crossing. Restore the
-                // independent pool before any potentially accepted step.
-                const bool trial_only = can_predict && !band_tol.at_target() && iter_log + 1 < max_iter();
-                sweep_ = {band_tol.current(), trial_only || predictor.active()};
-                davidson_->set_tolerance(sweep_.band_tolerance);
-                const auto saved_point = band_ws.point();
-                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                {
-                    band_ws.bind(prob.mesh.point(ik));
-                    // Swap the stored orbitals in and out instead of copying.
-                    auto& orbitals = wfc_k[static_cast<std::size_t>(ik)];
-                    std::swap(band_ws.wfc, orbitals);
-                    davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
-                    std::swap(band_ws.wfc, orbitals);
-
-                    bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands_eff);
-                }
-                band_ws.bind(saved_point);
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    std::vector<AccReal> pack(static_cast<std::size_t>(n_kpts * n_bands_eff), AccReal(0));
-                    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                    {
-                        const auto ev = bands.energies(ik);
-                        for (int b = 0; b < n_bands_eff && b < static_cast<int>(ev.size()); ++b)
-                            pack[static_cast<std::size_t>(ik * n_bands_eff + b)] = ev[b];
-                    }
-                    MPI_Allreduce(MPI_IN_PLACE, pack.data(), n_kpts * n_bands_eff, mpi_real_type(), MPI_SUM,
-                                  MPI_COMM_WORLD);
-                    for (int ik = 0; ik < n_kpts; ++ik)
-                        bands.store(ik,
-                                    std::span<const AccReal>(pack).subspan(static_cast<std::size_t>(ik) * n_bands_eff,
-                                                                           n_bands_eff),
-                                    n_bands_eff);
-                }
-#endif
-            },
-            /*dens=*/
-            [&] {
-                const auto saved_point = band_ws.point();
-                bands.fill(prob.mesh.kg.weights, prob.ions.n_elec, degauss_ha, smear_kind, mp_order());
-
-                density_->begin(band_ws);
-                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                {
-                    band_ws.bind(prob.mesh.point(ik));
-                    band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
-                    const auto row = bands.energies(ik);
-                    band_ws.eigenvalues.resize({row.size()});
-                    std::ranges::copy(row, band_ws.eigenvalues.begin());
-
-                    const AccReal weight = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto occ = bands.occupation_row(ik);
-                    const int nb = static_cast<int>(occ.size());
-                    density_->accumulate_kpoint(band_ws, weight, nb, occ.data());
-                }
-                band_ws.bind(saved_point);
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    MPI_Allreduce(MPI_IN_PLACE, density_->accumulation(), band_ws.nr, mpi_real_type(), MPI_SUM,
-                                  MPI_COMM_WORLD);
-                }
-#endif
-            },
-            /*mix=*/
-            [&] {
-                // Band energies and potentials were formed at the input
-                // density; finish() replaces rho_G with the mixed update.
-                auto terms = internal::iteration_energy(ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
-                terms.total += ts_correction;
-                if (compact.fft)
-                    compact.rho_G = std::move(ws.rho_G);
-                const auto residual = density_->finish(band_ws);
-                if (compact.fft)
-                    ws.rho_G = std::move(compact.rho_G);
-                band_tol.tighten(residual);
-                predictor.advance(iter_log, residual, band_tol.at_target());
-                bands.publish(result_, terms.total);
-                publish_metrics(result_.energy_ha, residual, iter_log);
-
-                internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
-                ++iter_log;
-            },
-            density_target, band_target);
-
-        drive_stage_loop_(max_iter(), result_, frame);
+        run.smeared();
     }
     else if (spin_polarized())
     {
-        // Collinear fixed-occupation SCF via Driver stages.
-        AccReal e_band = 0;
-        xt::xarray<std::complex<AccReal>> rho_out[2];
-        int iter_log = 0;
-        const int n_occ[2] = {n_alpha, n_beta};
-
-        reset_built_driver_();
-        ensure_driver_built_(
-            /*veff=*/
-            update_spin_potential,
-            /*diag=*/
-            [&] {
-                sweep_ = {band_target, false};
-                const auto saved_point = band_ws.point();
-                e_band = 0;
-                for (int s = 0; s < 2; ++s)
-                {
-                    // A zero-occupation channel contributes no band energy
-                    // or density. Its unconstrained virtual solve must not
-                    // replace the occupied channel's next orbital guess.
-                    if (n_occ[s] == 0)
-                    {
-                        rho_out[s].resize(ws.rho_G.shape());
-                        std::ranges::fill(rho_out[s], std::complex<AccReal>(0, 0));
-                        continue;
-                    }
-                    transform_spin_potential(s);
-
-                    spin_density.begin(band_ws);
-                    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                    {
-                        band_ws.bind(prob.mesh.point(ik));
-
-                        davidson_->step(band_ws, &seeds[ik], false, &panels[ik]);
-
-                        const AccReal weight = prob.mesh.kg.weights[ik];
-                        for (int b = 0; b < n_occ[s]; ++b)
-                            e_band += weight * band_ws.eigenvalues[b];
-
-                        spin_density.accumulate_kpoint(band_ws, weight, n_occ[s], static_cast<AccReal>(1));
-
-                        band_ws.bind(saved_point);
-                    }
-
-                    extract_spin_density(rho_out[s]);
-                }
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
-                }
-#endif
-            },
-            /*dens=*/
-            [&] {
-                // Pre-mix bookkeeping hook (spin extract already done).
-            },
-            /*mix=*/
-            [&] {
-                // Eigenvalues, Hartree and XC belong to the same input
-                // density. Form their energy before updating that density.
-                auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
-                const auto residual = density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                publish_metrics(terms.total, residual, iter_log);
-
-                result_.energy_ha = static_cast<double>(terms.total);
-                result_.energy = result_.energy_ha / rounded_units::rydberg_to_hartree;
-                internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
-                ++iter_log;
-            },
-            density_target, band_target);
-
-        drive_stage_loop_(max_iter(), result_, frame);
-        if (compact.fft)
-            ws.wfc = std::move(compact.wfc);
+        run.fixed_spin();
     }
     else
     {
-        // ── Restricted fixed-occupation path — Driver stages ──
-        AccReal e_band = 0;
-        int iter_log = 0;
-
-        ws.wfc_k.resize(n_kpts);
-        internal::BandTolerance band_tol{tol()};
-        bool trial_only = can_predict && !band_tol.at_target() && max_iter() > 1;
-        ensure_driver_built_(
-            /*veff=*/
-            [&] {
-                poisson_->step(ws);
-                xc_builder_->step(ws, xc());
-                veff_->step(ws, &band_ws);
-            },
-            /*diag=*/
-            [&] {
-                // Only unaccepted sweeps may use the residual schedule.
-                sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
-                davidson_->set_tolerance(internal::fixed_band_solve_target(sweep_.band_tolerance));
-                const auto saved_point = ws.point();
-                const auto band_point = band_ws.point();
-                density_->begin(ws);
-                e_band = 0;
-                for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-                {
-                    ws.bind(prob.mesh.point(ik));
-
-                    if (compact.fft)
-                        compact.bind(prob.mesh.point(ik));
-                    auto& orbitals = ws.wfc_k[ik];
-                    std::swap(band_ws.wfc, orbitals);
-                    // Bound corrections on improving warm predictors. Once
-                    // the band schedule reaches its target, fully converge
-                    // even trial bands before feeding them to Pulay.
-                    davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                    /*converge_trial=*/band_tol.at_target());
-                    // Accumulate density on the requested grid.
-                    if (compact.fft)
-                    {
-                        std::swap(compact.wfc, ws.wfc);
-                        std::swap(compact.eigenvalues, ws.eigenvalues);
-                        compact.bind(band_point);
-                    }
-
-                    const AccReal weight = prob.mesh.kg.weights[ik];
-                    for (int b = 0; b < n_bands_r; ++b)
-                        e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
-
-                    density_->accumulate_kpoint(ws, weight, n_bands_r);
-                    std::swap(ws.wfc, orbitals);
-
-                    ws.bind(saved_point);
-                }
-
-#ifdef ATV_HAS_MPI
-                if (layout.active)
-                {
-                    MPI_Allreduce(MPI_IN_PLACE, density_->accumulation(), ws.nr, mpi_real_type(), MPI_SUM,
-                                  MPI_COMM_WORLD);
-                    MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
-                }
-#endif
-            },
-            /*dens=*/
-            [&] {
-                // Pre-mix bookkeeping hook (accumulation already done).
-            },
-            /*mix=*/
-            [&] {
-                // Evaluate at the density that generated this Hamiltonian,
-                // before finish() saves it and applies the Pulay update.
-                const auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
-                const auto residual = density_->finish(ws);
-                // As for smeared spins, a crossing calls for an independent
-                // seed pool before accepting a sweep. Restore it within one
-                // decade of convergence and on the last allowed iteration.
-                band_tol.tighten(residual);
-                trial_only = can_predict && residual > 10 * density_target && iter_log + 2 < max_iter();
-                publish_metrics(terms.total, residual, iter_log);
-                result_.energy_ha = static_cast<double>(terms.total);
-                result_.energy = result_.energy_ha / rounded_units::rydberg_to_hartree;
-                internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter_log);
-                ++iter_log;
-            },
-            density_target, band_target);
-
-        drive_stage_loop_(max_iter(), result_, frame);
+        run.fixed();
     }
 
     if (log_rank0 && result_.converged)
@@ -1074,9 +1124,11 @@ int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
         struct Nested
         {
             bool& flag;
+            explicit Nested(bool& active) : flag(active) { flag = true; }
+            Nested(const Nested&) = delete;
+            Nested& operator=(const Nested&) = delete;
             ~Nested() { flag = false; }
         } nested{nested_active_};
-        nested_active_ = true;
         evaluate_(frame, want_forces ? &forces : nullptr, want_stress ? &stress : nullptr);
     }
     if (want_forces && forces.size() != static_cast<std::size_t>(frame.nlocal()))
@@ -1233,14 +1285,14 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
 PWResult& PW::calc_forces(Frame& frame)
 {
     using internal::Derivatives;
-    Derivatives::evaluate(*this, frame, Derivatives::forces);
+    Derivatives::evaluate(*this, frame, Derivatives::Request::forces);
     return result_;
 }
 
 std::array<double, 6> PW::calc_stress(Frame& frame)
 {
     using internal::Derivatives;
-    return Derivatives::evaluate(*this, frame, Derivatives::stress);
+    return Derivatives::evaluate(*this, frame, Derivatives::Request::stress);
 }
 
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method, double h)

@@ -37,7 +37,7 @@ std::string extract_attr(const std::string& line, const std::string& attr)
     return line.substr(p, q - p);
 }
 
-std::string trim(std::string text)
+std::string trim(const std::string& text)
 {
     const auto first = text.find_first_not_of(" \t\r\n");
     if (first == std::string::npos)
@@ -247,8 +247,9 @@ class PositionalReader
             value = normalized;
         }
         Number result{};
-        const auto* const end = value.data() + value.size();
-        const auto parsed = std::from_chars(value.data(), end, result);
+        const char* const begin = value.data();
+        const char* const end = begin + value.size();
+        const auto parsed = std::from_chars(begin, end, result);
         require(parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(result));
         return result;
     }
@@ -310,7 +311,7 @@ class PositionalReader
             require(record() == "<PP_DIJ>");
             const int entries = scalar<int>();
             require(entries >= 0 && entries <= count * (count + 1LL) / 2);
-            data.d_ij.resize(count * count);
+            data.d_ij.resize(static_cast<std::size_t>(count) * count);
             std::vector<bool> seen(data.d_ij.size());
             for (int entry = 0; entry < entries; ++entry)
             {
@@ -407,6 +408,124 @@ class PositionalReader
     }
 };
 
+// Drop the free text of PP_INFO; keep what follows on its last line.
+void skip_info(std::istream& f, std::string& line)
+{
+    if (trim(line) == "<PP_INFO/>")
+    {
+        line.clear();
+        return;
+    }
+    while (line.find("</PP_INFO>") == std::string::npos)
+    {
+        if (!std::getline(f, line))
+            throw std::invalid_argument("UPF: unterminated PP_INFO");
+    }
+    line.erase(0, line.find("</PP_INFO>") + std::strlen("</PP_INFO>"));
+}
+
+// Admission fixes the chemical identity and representation before reading
+// radial tables; a scalar NC operator cannot emulate spin-orbit, ultrasoft or
+// PAW physics.
+// @return Whether the header declares a core correction.
+bool read_header(const std::string& line, NcPotentialData& upf)
+{
+    if (trim(extract_attr(line, "pseudo_type")) != "NC")
+        throw std::invalid_argument("UPF: require an explicitly declared scalar NC potential");
+    for (const char* flag : {"is_ultrasoft", "is_paw", "has_so", "is_coulomb"})
+        require_false_attribute(line, flag);
+    const bool core_correction = boolean_attribute(line, "core_correction");
+    const auto relativistic = trim(extract_attr(line, "relativistic"));
+    if (!relativistic.empty() && relativistic != "no" && relativistic != "scalar")
+        throw std::invalid_argument("UPF: spin-orbit relativistic potential is unsupported");
+    upf.atomic_number = atomic_number(extract_attr(line, "element"));
+    upf.z_val = integral_attribute(line, "z_valence", true);
+    upf.l_max = integral_attribute(line, "l_max", false);
+    return core_correction;
+}
+
+void read_mesh(std::istream& f, std::string& line, NcPotentialData& upf)
+{
+    while (std::getline(f, line))
+    {
+        reject_unsupported(line);
+        if (tag_open(line, "PP_R"))
+        {
+            line = join_open_tag(f, line);
+            upf.r = parse_values(f, "PP_R");
+        }
+        else if (tag_open(line, "PP_RAB"))
+        {
+            line = join_open_tag(f, line);
+            upf.rab = parse_values(f, "PP_RAB");
+        }
+        if (tag_close(line, "PP_MESH"))
+            break;
+    }
+}
+
+// Physical core density on the radial mesh [e/Bohr^3], admitted only when the
+// header declares it.
+void read_core_density(std::istream& f, const std::string& line, bool core_correction, NcPotentialData& upf)
+{
+    if (!core_correction || !upf.rho_core.empty() || line.find("/>") != std::string::npos)
+        throw std::invalid_argument("UPF: PP_NLCC without core_correction, empty or repeated");
+    upf.rho_core = parse_values(f, "PP_NLCC");
+    if (!trim(extract_attr(line, "size")).empty() &&
+        integral_attribute(line, "size", true) != static_cast<int>(upf.rho_core.size()))
+        throw std::invalid_argument("UPF: PP_NLCC size mismatch");
+}
+
+NcPotentialData::KBProjector read_projector(std::istream& f, const std::string& line)
+{
+    const int l = integral_attribute(line, "angular_momentum", true);
+    NcPotentialData::KBProjector kb;
+    kb.l = l;
+    kb.beta = parse_values(f, "PP_BETA");
+    const auto cutoff = trim(extract_attr(line, "cutoff_radius_index"));
+    const int cutoff_points = cutoff.empty() ? 0 : integral_attribute(line, "cutoff_radius_index", true);
+    if (!cutoff.empty() && cutoff_points < 3)
+    {
+        throw std::invalid_argument("UPF: projector cutoff must be an integral index "
+                                    ">= 3");
+    }
+    // No compact domain declaration means the supplied table
+    // itself declares the full integration domain.
+    kb.radial_points = cutoff.empty() ? kb.beta.size() : static_cast<std::size_t>(cutoff_points);
+    if (kb.radial_points < 3 || kb.radial_points > kb.beta.size())
+    {
+        throw std::invalid_argument("UPF: PP_BETA cutoff_radius_index must describe at "
+                                    "least three supplied samples");
+    }
+    kb.beta.resize(kb.radial_points);
+    return kb;
+}
+
+void read_nonlocal(std::istream& f, std::string& line, NcPotentialData& upf)
+{
+    while (std::getline(f, line))
+    {
+        reject_unsupported(line);
+        if (tag_close(line, "PP_NONLOCAL"))
+            break;
+        // Read PP_BETA sections
+        if (tag_open(line, "PP_BETA"))
+        {
+            upf.kb.push_back(read_projector(f, join_open_tag(f, line)));
+        }
+        // Read PP_DIJ (after all betas) — full matrix
+        if (tag_open(line, "PP_DIJ"))
+        {
+            upf.d_ij = parse_values(f, "PP_DIJ");
+        }
+        // Read PP_RHOATOM (may appear inside or outside PP_NONLOCAL)
+        if (tag_open(line, "PP_RHOATOM"))
+        {
+            upf.rho_atom = parse_values(f, "PP_RHOATOM");
+        }
+    }
+}
+
 } // namespace
 
 NcPotentialData read_upf_v1(const std::string& path)
@@ -425,14 +544,7 @@ NcPotentialData read_upf_v1(const std::string& path)
     {
         if (tag_open(line, "PP_INFO", true))
         {
-            if (trim(line) == "<PP_INFO/>")
-                continue;
-            while (line.find("</PP_INFO>") == std::string::npos)
-            {
-                if (!std::getline(f, line))
-                    throw std::invalid_argument("UPF: unterminated PP_INFO");
-            }
-            line.erase(0, line.find("</PP_INFO>") + std::strlen("</PP_INFO>"));
+            skip_info(f, line);
             if (trim(line).empty())
                 continue;
         }
@@ -441,10 +553,6 @@ NcPotentialData read_upf_v1(const std::string& path)
             xml_root = true;
         if (!header_seen && line.find("<PP_") != std::string::npos && line.find("<PP_HEADER") == std::string::npos)
             throw std::invalid_argument("UPF: section before header");
-        // Admission fixes the chemical identity and representation before
-        // reading radial tables; a scalar NC operator cannot emulate
-        // spin-orbit, ultrasoft or PAW physics. PP_NLCC is a physical core
-        // density admitted only when the header declares core_correction.
         if (line.find("<PP_HEADER") != std::string::npos)
         {
             if (header_seen)
@@ -458,51 +566,17 @@ NcPotentialData read_upf_v1(const std::string& path)
                 break;
             }
             line = join_open_tag(f, line);
-            if (trim(extract_attr(line, "pseudo_type")) != "NC")
-                throw std::invalid_argument("UPF: require an explicitly declared scalar NC potential");
-            for (const char* flag : {"is_ultrasoft", "is_paw", "has_so", "is_coulomb"})
-                require_false_attribute(line, flag);
-            core_correction = boolean_attribute(line, "core_correction");
-            const auto relativistic = trim(extract_attr(line, "relativistic"));
-            if (!relativistic.empty() && relativistic != "no" && relativistic != "scalar")
-                throw std::invalid_argument("UPF: spin-orbit relativistic potential is unsupported");
-            upf.atomic_number = atomic_number(extract_attr(line, "element"));
-            upf.z_val = integral_attribute(line, "z_valence", true);
-            upf.l_max = integral_attribute(line, "l_max", false);
+            core_correction = read_header(line, upf);
             header_seen = true;
         }
-        // PP_MESH
         if (tag_open(line, "PP_MESH"))
         {
-            while (std::getline(f, line))
-            {
-                reject_unsupported(line);
-                if (tag_open(line, "PP_R"))
-                {
-                    line = join_open_tag(f, line);
-                    upf.r = parse_values(f, "PP_R");
-                }
-                else if (tag_open(line, "PP_RAB"))
-                {
-                    line = join_open_tag(f, line);
-                    upf.rab = parse_values(f, "PP_RAB");
-                }
-                if (tag_close(line, "PP_MESH"))
-                    break;
-            }
+            read_mesh(f, line, upf);
         }
-        // PP_NLCC (physical core density on the radial mesh [e/Bohr³])
         if (tag_open(line, "PP_NLCC", true))
         {
-            line = join_open_tag(f, line);
-            if (!core_correction || !upf.rho_core.empty() || line.find("/>") != std::string::npos)
-                throw std::invalid_argument("UPF: PP_NLCC without core_correction, empty or repeated");
-            upf.rho_core = parse_values(f, "PP_NLCC");
-            if (!trim(extract_attr(line, "size")).empty() &&
-                integral_attribute(line, "size", true) != static_cast<int>(upf.rho_core.size()))
-                throw std::invalid_argument("UPF: PP_NLCC size mismatch");
+            read_core_density(f, join_open_tag(f, line), core_correction, upf);
         }
-        // PP_LOCAL
         if (tag_open(line, "PP_LOCAL"))
         {
             upf.v_loc = parse_values(f, "PP_LOCAL");
@@ -512,53 +586,9 @@ NcPotentialData read_upf_v1(const std::string& path)
         {
             upf.rho_atom = parse_values(f, "PP_RHOATOM");
         }
-        // PP_NONLOCAL
         if (tag_open(line, "PP_NONLOCAL"))
         {
-            while (std::getline(f, line))
-            {
-                reject_unsupported(line);
-                if (tag_close(line, "PP_NONLOCAL"))
-                    break;
-                // Read PP_BETA sections
-                if (tag_open(line, "PP_BETA"))
-                {
-                    line = join_open_tag(f, line);
-                    const int l = integral_attribute(line, "angular_momentum", true);
-                    auto beta_vals = parse_values(f, "PP_BETA");
-                    NcPotentialData::KBProjector kb;
-                    kb.l = l;
-                    kb.beta = std::move(beta_vals);
-                    const auto cutoff = trim(extract_attr(line, "cutoff_radius_index"));
-                    const int cutoff_points =
-                        cutoff.empty() ? 0 : integral_attribute(line, "cutoff_radius_index", true);
-                    if (!cutoff.empty() && cutoff_points < 3)
-                    {
-                        throw std::invalid_argument("UPF: projector cutoff must be an integral index "
-                                                    ">= 3");
-                    }
-                    // No compact domain declaration means the supplied table
-                    // itself declares the full integration domain.
-                    kb.radial_points = cutoff.empty() ? kb.beta.size() : static_cast<std::size_t>(cutoff_points);
-                    if (kb.radial_points < 3 || kb.radial_points > kb.beta.size())
-                    {
-                        throw std::invalid_argument("UPF: PP_BETA cutoff_radius_index must describe at "
-                                                    "least three supplied samples");
-                    }
-                    kb.beta.resize(kb.radial_points);
-                    upf.kb.push_back(std::move(kb));
-                }
-                // Read PP_DIJ (after all betas) — full matrix
-                if (tag_open(line, "PP_DIJ"))
-                {
-                    upf.d_ij = parse_values(f, "PP_DIJ");
-                }
-                // Read PP_RHOATOM (may appear inside or outside PP_NONLOCAL)
-                if (tag_open(line, "PP_RHOATOM"))
-                {
-                    upf.rho_atom = parse_values(f, "PP_RHOATOM");
-                }
-            }
+            read_nonlocal(f, line, upf);
         }
 
         // PP_CHI (atomic wavefunctions, top-level outside PP_NONLOCAL)

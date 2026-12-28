@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <span>
 
 namespace ATV::cpu::pw::internal
 {
@@ -204,7 +205,10 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
     {
         eig_s[static_cast<size_t>(k)] = eig[order[static_cast<size_t>(k)]];
         for (int i = 0; i < n; ++i)
-            vecs_s[static_cast<size_t>(i * n + k)] = vecs[i * n + order[static_cast<size_t>(k)]];
+        {
+            vecs_s[static_cast<std::size_t>(i) * n + k] =
+                vecs[static_cast<std::size_t>(i) * n + order[static_cast<size_t>(k)]];
+        }
     }
     for (int i = 0; i < n; ++i)
         eig[i] = eig_s[static_cast<size_t>(i)];
@@ -270,6 +274,109 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
     return kept;
 }
 
+namespace
+{
+struct KineticMode
+{
+    AccReal val;
+    int idx;
+};
+
+/// Random perturbation, deterministic per state index (see TinyRng). It keeps
+/// v(-q) = conj(v(q)) when the modes are paired.
+void add_noise(std::span<const int> partner, int state, std::span<std::complex<AccReal>> column)
+{
+    TinyRng rng(static_cast<std::uint32_t>(state + 1));
+    for (std::size_t ig = 0; ig < column.size(); ++ig)
+    {
+        const AccReal rnd = rng.next() * static_cast<AccReal>(1e-4);
+        const auto j = partner.empty() ? ig : static_cast<std::size_t>(partner[ig]);
+        if (j == ig)
+        {
+            column[ig] += rnd;
+        }
+        else if (ig < j)
+        {
+            const std::complex<AccReal> noise(rnd, rng.next() * static_cast<AccReal>(1e-4));
+            column[ig] += noise;
+            column[j] += std::conj(noise);
+        }
+    }
+}
+
+/// ψ_nlm(q) = i^l Y_lm(q̂) χ(q) exp(-iq·R) on q = k+G, plus noise.
+void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_G, int l, int m, const Vec3& position,
+                         std::span<std::complex<AccReal>> column)
+{
+    // i^l = conj((−i)^l)
+    const auto phase_l = minus_i_power(l);
+    const std::complex<AccReal> il(phase_l.re, -phase_l.im);
+    for (std::size_t ig = 0; ig < column.size(); ++ig)
+    {
+        const AccReal chi = chi_G[ig];
+        if (std::abs(chi) < static_cast<AccReal>(1e-30))
+            continue; // The column starts at zero.
+        const AccReal Gx = modes.g[ig][0] + modes.kvec[0];
+        const AccReal Gy = modes.g[ig][1] + modes.kvec[1];
+        const AccReal Gz = modes.g[ig][2] + modes.kvec[2];
+        const AccReal Gr = std::sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
+        const AccReal ylm = real_spherical_harmonic(l, m, Gx, Gy, Gz, Gr);
+        const AccReal phase = Gx * position[0] + Gy * position[1] + Gz * position[2];
+        const std::complex<AccReal> S(std::cos(phase), -std::sin(phase));
+        column[ig] = il * ylm * chi * S;
+    }
+}
+
+/// All atomic orbitals, one column after the other.
+void fill_atomic_orbitals(const GVectorList& modes, AtomicOrbitalView orbitals, std::span<const Vec3> positions,
+                          std::span<const int> partner, std::complex<AccReal>* columns)
+{
+    const int ng = modes.count();
+    int j = 0;
+    for (std::size_t ia = 0; ia < orbitals.size(); ++ia)
+    {
+        for (const auto& wave : orbitals[ia])
+        {
+            for (int m = 0; m < 2 * wave.l + 1; ++m, ++j)
+            {
+                const std::span column(columns + static_cast<std::ptrdiff_t>(j) * ng, static_cast<std::size_t>(ng));
+                fill_atomic_orbital(modes, {wave.chi_G.data(), wave.chi_G.size()}, wave.l, m, positions[ia], column);
+                add_noise(partner, j, column);
+            }
+        }
+    }
+}
+
+/// Cosine and sine columns of the selected mode pairs. They are orthonormal
+/// by construction and satisfy v(-q) = conj(v(q)), enabling real Davidson
+/// projections.
+void fill_standing_waves(std::span<const KineticMode> modes, const std::vector<bool>& selected,
+                         std::span<const int> partner, std::complex<AccReal>* column)
+{
+    const auto ng = static_cast<std::ptrdiff_t>(partner.size());
+    const AccReal scale = 1 / std::numbers::sqrt2;
+    for (const auto& mode : modes)
+    {
+        const int i = mode.idx;
+        const int j = partner[i];
+        if (!selected[i] || j < i)
+            continue;
+        if (i == j)
+        {
+            column[i] = 1;
+        }
+        else
+        {
+            column[i] = column[j] = scale;
+            column += ng;
+            column[i] = {0, scale};
+            column[j] = {0, -scale};
+        }
+        column += ng;
+    }
+}
+} // namespace
+
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors, std::vector<std::complex<AccReal>>* seeds,
@@ -293,22 +400,17 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
     }
 
     // ── Initialize subspace: lowest T(G) plane waves ──
-    struct DiagElem
-    {
-        AccReal val;
-        int idx;
-    };
-    std::vector<DiagElem> diag(ng);
+    std::vector<KineticMode> diag(ng);
     for (int i = 0; i < ng; ++i)
         diag[i] = {modes.ekin[i], i};
-    std::ranges::sort(diag, [](const DiagElem& a, const DiagElem& b) { return a.val < b.val; });
+    std::ranges::sort(diag, [](const KineticMode& a, const KineticMode& b) { return a.val < b.val; });
 
     // Count atomic wavefunction states: n_atoms × Σ (2l+1)
     int n_atom_states = 0;
     for (const auto& orbital : orbitals)
     {
-        for (size_t iw = 0; iw < orbital.size(); ++iw)
-            n_atom_states += 2 * orbital[iw].l + 1;
+        for (const auto& wave : orbital)
+            n_atom_states += 2 * wave.l + 1;
     }
 
     int n_sub = 0;
@@ -342,65 +444,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
 
     if (n_atom_states >= nb)
     {
-        // Initialize subspace with atomic wavefunctions ψ_{nlm}(G) = i^l ·
-        // Y_lm(Ĝ) · chi_G(G) · exp(-iG·R)
-        int j = 0;
-        const auto& gv = modes;
-        for (size_t ia = 0; ia < orbitals.size() && j < n_sub; ++ia)
-        {
-            AccReal ax = positions[ia][0];
-            AccReal ay = positions[ia][1];
-            AccReal az = positions[ia][2];
-            for (size_t iw = 0; iw < orbitals[ia].size() && j < n_sub; ++iw)
-            {
-                int l = orbitals[ia][iw].l;
-                int nm = 2 * l + 1;
-                for (int m = 0; m < nm && j < n_sub; ++m)
-                {
-                    for (int ig = 0; ig < ng; ++ig)
-                    {
-                        // Bloch states live on q = k+G.
-                        AccReal Gx = gv.g[ig][0] + gv.kvec[0];
-                        AccReal Gy = gv.g[ig][1] + gv.kvec[1];
-                        AccReal Gz = gv.g[ig][2] + gv.kvec[2];
-                        AccReal Gr = std::sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
-                        AccReal chi = orbitals[ia][iw].chi_G[ig];
-                        if (std::abs(chi) < static_cast<AccReal>(1e-30))
-                        {
-                            sub_vectors[j * ng + ig] = std::complex<AccReal>(0, 0);
-                            continue;
-                        }
-                        // i^l = conj((−i)^l) (lphase = (0,1)^l)
-                        const auto phase_l = minus_i_power(l);
-                        const std::complex<AccReal> il(phase_l.re, -phase_l.im);
-                        const AccReal ylm = real_spherical_harmonic(l, m, Gx, Gy, Gz, Gr);
-                        // Structure factor S(G) = exp(-iG·R)
-                        AccReal phase = Gx * ax + Gy * ay + Gz * az;
-                        std::complex<AccReal> S(std::cos(phase), -std::sin(phase));
-                        sub_vectors[j * ng + ig] = il * ylm * chi * S;
-                    }
-                    // Atomic wavefunctions plus a random perturbation
-                    // (deterministic per state index — see TinyRng).
-                    TinyRng rng(static_cast<std::uint32_t>(j + 1));
-                    for (int ig = 0; ig < ng; ++ig)
-                    {
-                        const AccReal rnd = rng.next() * static_cast<AccReal>(1e-4);
-                        if (partner.empty() || partner[ig] == ig)
-                        {
-                            sub_vectors[j * ng + ig] += rnd;
-                        }
-                        else if (ig < partner[ig])
-                        {
-                            const std::complex<AccReal> noise(rnd, rng.next() * static_cast<AccReal>(1e-4));
-                            sub_vectors[j * ng + ig] += noise;
-                            sub_vectors[j * ng + partner[ig]] += std::conj(noise);
-                        }
-                    }
-                    ++j;
-                }
-            }
-        }
-        n_sub = orthonormalize(sub_vectors, ng, 0, j, overlaps);
+        fill_atomic_orbitals(modes, orbitals, positions, partner, sub_vectors.data());
+        n_sub = orthonormalize(sub_vectors, ng, 0, n_atom_states, overlaps);
     }
     else if (partner.empty())
     {
@@ -409,36 +454,14 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
     }
     else
     {
-        // Cosine and sine columns are orthonormal by construction and
-        // satisfy v(-q) = conj(v(q)), enabling real Davidson projections.
-        const AccReal scale = 1 / std::numbers::sqrt2;
-        auto* column = sub_vectors.data();
-        for (const auto& mode : diag)
-        {
-            const int i = mode.idx;
-            const int j = partner[i];
-            if (!selected[i] || j < i)
-                continue;
-            if (i == j)
-            {
-                column[i] = 1;
-            }
-            else
-            {
-                column[i] = column[j] = scale;
-                column += ng;
-                column[i] = {0, scale};
-                column[j] = {0, -scale};
-            }
-            column += ng;
-        }
+        fill_standing_waves(diag, selected, partner, sub_vectors.data());
     }
 
     const int kept = n_sub;
     // Rank-deficient pools still need the joint top-up below. Never cache
     // those extra directions, which depend on the incoming trial orbitals.
     if (seeds && kept >= nb)
-        seeds->assign(sub_vectors.begin(), sub_vectors.begin() + static_cast<std::size_t>(kept) * ng);
+        seeds->assign(sub_vectors.begin(), sub_vectors.begin() + static_cast<std::ptrdiff_t>(kept) * ng);
     if (have_wavefunctions)
     {
         // Keep the atomic/kinetic seed pool: after H changes, old occupied
