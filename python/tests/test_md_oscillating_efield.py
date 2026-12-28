@@ -10,7 +10,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import NeighborList
+from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixOscillatingEfield
 
 

@@ -250,7 +250,7 @@ void UHF::cache_host_types(const cpu::Frame& frame) {
 const internal::UhfScfCycle& UHF::reference_(void*& stream) const {
     if (!energy_available_ || !loop_ || !loop_->slot.cycle)
         throw std::runtime_error(
-            "TDA<UHF>: converge UHF with run(frame) first");
+            "TDA<UHF>: converge UHF with calc_energy(frame) first");
     stream = this->backend_->context().stream;
     return *loop_->slot.cycle;
 }
@@ -554,7 +554,7 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
     // Electronic evaluation publishes energies only. Device retrieval can
     // round coordinates and velocities to the classical storage precision.
     cpu::Frame work(frame);
-    run(work);
+    calc_energy(work);
     frame.meta.get(kEnergy) = work.meta.get(kEnergy);
     frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
     return loop_->result;
@@ -569,10 +569,10 @@ void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation) {
         }
     } reset{*loop_};
     loop_->correlation = &correlation;
-    run(frame);
+    calc_energy(frame);
 }
 
-void UHF::run(cpu::Frame& frame) { run_(frame, nullptr); }
+void UHF::calc_energy(cpu::Frame& frame) { run_(frame, nullptr); }
 void UHF::run_(cpu::Frame& frame, Populations* populations) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
@@ -659,11 +659,11 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
     }
 }
 
-cpu::scf::GradientResult UHF::forces(cpu::Frame& frame) {
+cpu::scf::GradientResult UHF::calc_forces(cpu::Frame& frame) {
     const bool prev = compute_force;
     compute_force = true;
     try {
-        run(frame);
+        calc_energy(frame);
     } catch (...) {
         compute_force = prev;
         throw;

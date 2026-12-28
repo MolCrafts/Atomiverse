@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
 
 #include "atomiverse/cpu/device/chunked_range.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h" // xc::XCType
+#include "atomiverse/cpu/gpw/gpw.h" // xc::XCType
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"

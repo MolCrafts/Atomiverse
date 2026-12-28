@@ -11,27 +11,27 @@ two evaluators that share a single Ewald splitting parameter.
 molpy style                 Atomiverse evaluator
 ==========================  ===========================================
 ``atom full``               (none — masses / charges are frame data)
-``pair lj/cut``             ``PairLJCut`` (``LJTypeCoeff`` rows) — per-type LJ, cross pairs
+``pair lj/cut``             ``potentials.pair.LJCut`` (``LJTypeCoeff`` rows) — per-type LJ, cross pairs
                             by the style's ``mixing``, LJ special weights
                             from ``ff.special_bonds``, the style's
                             ``cutoff`` and ``shift``
-``pair coul/cut``           ``PairCoulCut`` — Coulomb special weights, the
+``pair coul/cut``           ``potentials.pair.CoulCut`` — Coulomb special weights, the
                             style's ``cutoff``, ``coulomb`` / ``dielectric``
-``pair lj/class2``           ``PairLJClass2CoulLong`` with the real-space Ewald term
+``pair lj/class2``           ``potentials.pair.LJClass2CoulLong`` with the real-space Ewald term
 ``pair coul/long/pme``       ``KSpacePPPM`` when paired with ``lj/class2``
-``bond class2``              ``BondClass2`` (numeric source type IDs)
-``angle class2``             ``AngleClass2`` (quartic, BondBond and BondAngle)
-``dihedral class2``          ``DihedralClass2`` (signed torsion and five cross groups)
-``improper class2``          ``ImproperClass2`` (Wilson inversion and angle-angle coupling)
-``bond harmonic``           ``BondHarmonic``
-``angle harmonic``          ``AngleHarmonic``
-``dihedral opls``           ``DihedralMultiHarmonic`` (exact molpy polynomial conversion)
-``dihedral multi/harmonic`` ``DihedralMultiHarmonic``
-``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
-``dihedral charmm``         ``DihedralCharmm``
-``improper cvff``           ``ImproperCvff``
-``improper periodic``       ``ImproperCvff`` (molpy converts it exactly)
-``improper harmonic``       ``ImproperHarmonic``
+``bond class2``              ``potentials.bond.Class2`` (numeric source type IDs)
+``angle class2``             ``potentials.angle.Class2`` (quartic, BondBond and BondAngle)
+``dihedral class2``          ``potentials.dihedral.Class2`` (signed torsion and five cross groups)
+``improper class2``          ``potentials.improper.Class2`` (Wilson inversion and angle-angle coupling)
+``bond harmonic``           ``potentials.bond.Harmonic``
+``angle harmonic``          ``potentials.angle.Harmonic``
+``dihedral opls``           ``potentials.dihedral.MultiHarmonic`` (exact molpy polynomial conversion)
+``dihedral multi/harmonic`` ``potentials.dihedral.MultiHarmonic``
+``dihedral periodic``       ``potentials.dihedral.Charmm`` (one row per nonzero term)
+``dihedral charmm``         ``potentials.dihedral.Charmm``
+``improper cvff``           ``potentials.improper.Cvff``
+``improper periodic``       ``potentials.improper.Cvff`` (molpy converts it exactly)
+``improper harmonic``       ``potentials.improper.Harmonic``
 ==========================  ===========================================
 
 The class2 pair uses sixthpower mixing and preserves explicit IJ rows.
@@ -122,7 +122,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
         Unit style of the run the evaluators are for; default
-        :func:`atomiverse.units_style`. Parameters are converted from the force field's declared units.
+        :func:`atomiverse.units.units_style`. Parameters are converted from the force field's declared units.
 
     kspace_accuracy, kspace_order
         Required relative force accuracy and interpolation order for the class2
@@ -181,7 +181,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"].keys():
         raise KeyError(
             "atoms.charge is missing: assign partial charges (e.g. "
-            "molpy.ff.charge.GasteigerModel or atomiverse.AM1BCCCharges) first"
+            "molpy.ff.charge.GasteigerModel or atomiverse.semiempirical.AM1BCCCharges) first"
         )
 
     work = frame.copy()
@@ -551,7 +551,7 @@ def _mix(rule: str, ei: float, si: float, ej: float, sj: float) -> tuple[float, 
 
 
 def _lj_cut(style: Any, conv: _Converter, atom_types: dict[str, int], special: tuple) -> tuple[Any, float]:
-    """``pair lj/cut`` → per-type ``PairLJCut`` over the frame's atom types."""
+    """``pair lj/cut`` → per-type ``potentials.pair.LJCut`` over the frame's atom types."""
     params = style.params
     if float(params.get("n", 12.0)) != 12.0 or float(params.get("m", 6.0)) != 6.0:
         raise ForceFieldError("pair lj/cut: only the 12-6 exponents have a kernel")
@@ -586,7 +586,7 @@ def _lj_cut(style: Any, conv: _Converter, atom_types: dict[str, int], special: t
 
 
 def _coul_cut(style: Any, conv: _Converter, special: tuple) -> tuple[Any, float]:
-    """``pair coul/cut`` → ``PairCoulCut`` with the style's own constant."""
+    """``pair coul/cut`` → ``potentials.pair.CoulCut`` with the style's own constant."""
     if float(style.params.get("delta", 0.0)) != 0.0:
         raise ForceFieldError("pair coul/cut: a nonzero 'delta' softening has no kernel")
     dielectric = float(style.params.get("dielectric", 1.0))

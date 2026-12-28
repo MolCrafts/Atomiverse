@@ -32,7 +32,7 @@
 ::: ATV::cpu::Semiempirical::last_charges
 ::: ATV::cpu::Semiempirical::last_energy
 ::: ATV::cpu::Semiempirical::run
-::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::NuclearSiteEvaluator
 ::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
@@ -46,7 +46,7 @@
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CASSCF
-::: ATV::cpu::scf::CASSCF::forces
+::: ATV::cpu::scf::CASSCF::calc_forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
@@ -129,7 +129,7 @@
 ::: ATV::cuda::semiempirical::DFTB0
 ::: ATV::cuda::semiempirical::GFN0
 ::: ATV::cuda::semiempirical::GFN1
-::: ATV::cuda::semiempirical::GFN1::forces
+::: ATV::cuda::semiempirical::GFN1::calc_forces
 ::: ATV::cuda::semiempirical::GFN1::last_charges
 ::: ATV::cuda::semiempirical::GFN1::last_electron_count
 ::: ATV::cuda::semiempirical::GFN1::last_energy
@@ -138,7 +138,7 @@
 ::: ATV::cuda::semiempirical::GFN1::last_occupations
 ::: ATV::cuda::semiempirical::GFN1::last_scc_iterations
 ::: ATV::cuda::semiempirical::GFN1::last_scc_residual
-::: ATV::cuda::semiempirical::GFN1::run
+::: ATV::cuda::semiempirical::GFN1::calc_energy
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element
 ::: ATV::electronic::ExchangeEnhancement

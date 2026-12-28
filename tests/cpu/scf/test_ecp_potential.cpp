@@ -5,7 +5,7 @@
 /// The def2-ECP table structure is tested in basis_data/, the U-matrix
 /// elements in internal/test_ecp_integrals.cpp, the IntegralWorkspace
 /// valence wiring in internal/test_integrals.cpp and the ECP <-> x2c gate of
-/// `run()` in test_mean_field_method.cpp.
+/// `calc_energy()` in test_mean_field_method.cpp.
 
 #include <gtest/gtest.h>
 

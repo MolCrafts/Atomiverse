@@ -15,7 +15,7 @@ namespace cpu {
 ///
 /// Mounted on a driver phase, `launch` adds the energy, writes the atomic
 /// charges, and computes forces only when the driver requests them. On its
-/// own, `run(frame)` gives the energy and `forces(frame)` also the forces.
+/// own, `calc_energy(frame)` gives the energy and `calc_forces(frame)` also the forces.
 /// The results of the last evaluation stay on the method in the energy unit
 /// of the Frame that asked.
 class Semiempirical : public Component {
@@ -35,11 +35,11 @@ class Semiempirical : public Component {
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
     /// @brief Overwrite energy, charges and forces.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
-    void forces(Frame& frame);
+    void calc_forces(Frame& frame);
 
     /// @brief Last energy, equal to the value added to the Frame.
     /// @return Energy in the units of the last Frame [eV without units]; NaN

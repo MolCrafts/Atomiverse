@@ -60,7 +60,7 @@ void measure_xdm(Session& s) {
     s.metric("occupied", 5 * waters, "count");
     s.metric("grid_points", 194 * 140 * waters, "count");
     double energy = 0;
-    auto run = [&] { energy = model.run(frame, det); };
+    auto run = [&] { energy = model.calc_energy(frame, det); };
     s.warmup(run);
     s.measure(1, "call", run);
     if (!std::isfinite(energy) || energy >= 0)

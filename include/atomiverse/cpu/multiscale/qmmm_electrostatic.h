@@ -20,7 +20,7 @@ namespace cpu {
 /// @brief Additive electrostatic QM/MM coupling (Senn–Thiel embedding).
 ///
 /// Owns only QM-involving cross terms:
-/// - E_QM[ρ; MM sites] via any embedding-capable `QmEngine`
+/// - E_QM[ρ; MM sites] via any embedding-capable `QmEvaluator`
 /// - E_QM–MM^vdW via per-type 12-6 LJ
 ///
 /// MM–MM LJ/Coulomb/bonded belong to the user's ordinary MM styles. QM region
@@ -46,20 +46,20 @@ class QmmmElectrostatic : public Potential {
     /// @brief Own an embedding-capable engine (heap-stable).
     template <typename E,
               std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmElectrostatic& set_engine(E&& e) {
-        sub_.set_engine(std::forward<E>(e));
+    QmmmElectrostatic& set_evaluator(E&& e) {
+        sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
 
     /// @brief Borrow an embedding-capable engine.
     template <typename E>
-    QmmmElectrostatic& set_engine_ref(E& e) {
-        sub_.set_engine_ref(e);
+    QmmmElectrostatic& set_evaluator_ref(E& e) {
+        sub_.set_evaluator_ref(e);
         return *this;
     }
 
     template <typename E>
-    QmmmElectrostatic& set_engine(E&) = delete;
+    QmmmElectrostatic& set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

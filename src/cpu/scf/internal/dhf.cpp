@@ -252,9 +252,9 @@ std::vector<double> occupy(const std::vector<double>& eps, int n_elec,
     const double cut = -1.999 * c * c;
     if (eps[static_cast<std::size_t>(n2)] > cut) {
         if (n2 + n_elec > n4)
-            throw std::runtime_error(
-                "DHF::run: electron count does not fit in the positive-energy "
-                "spinors");
+            throw std::runtime_error("DHF::calc_energy: electron count does "
+                                     "not fit in the positive-energy "
+                                     "spinors");
         for (int i = 0; i < n_elec; ++i)
             occ[static_cast<std::size_t>(n2 + i)] = 1.0;
         return occ;
@@ -264,8 +264,9 @@ std::vector<double> occupy(const std::vector<double>& eps, int n_elec,
         if (eps[static_cast<std::size_t>(i)] > cut)
             pos.push_back(i);
     if (static_cast<int>(pos.size()) <= n_elec)
-        throw std::runtime_error("DHF::run: variational collapse left too few "
-                                 "positive-energy states");
+        throw std::runtime_error(
+            "DHF::calc_energy: variational collapse left too few "
+            "positive-energy states");
     const double lumo =
         eps[static_cast<std::size_t>(pos[static_cast<std::size_t>(n_elec)])];
     for (int i = 0; i < n4; ++i) {
@@ -449,18 +450,18 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge) {
     for (const native::Shell& sh : pack.shells) {
         if (sh.l > 1)
             throw std::runtime_error(
-                "DHF::run: angular momentum l=" + std::to_string(sh.l)
+                "DHF::calc_energy: angular momentum l=" + std::to_string(sh.l)
                 + " is not implemented (missing kernel dhf_ao_lgt1)");
     }
     const int nao = pack.n_basis;
     const int ncart = static_cast<int>(pack.shells.size());
     if (pack.spherical() && nao != ncart)
         throw std::runtime_error(
-            "DHF::run: spherical AO count differs from Cartesian "
+            "DHF::calc_energy: spherical AO count differs from Cartesian "
             "(missing kernel dhf_ao_lgt1)");
     if (nao != ncart)
         throw std::runtime_error(
-            "DHF::run: shell count does not match the AO basis");
+            "DHF::calc_energy: shell count does not match the AO basis");
 
     const auto blocks = blocks_from_shells(pack.shells);
     int n2 = 0;
@@ -540,8 +541,9 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge) {
     if (pack.spherical()) {
         if (static_cast<int>(pack.c2s.shape(0)) != nao
             || static_cast<int>(pack.c2s.shape(1)) != nao)
-            throw std::runtime_error("DHF::run: CartToSph is not square "
-                                     "(missing kernel dhf_ao_lgt1)");
+            throw std::runtime_error(
+                "DHF::calc_energy: CartToSph is not square "
+                "(missing kernel dhf_ao_lgt1)");
         for (int c9 = 0; c9 < 9; ++c9)
             sandwich4(comp[c9], nao, pack.c2s);
     }
@@ -552,7 +554,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge) {
     const int n_elec = pack.n_electrons;
     if (n_elec <= 0)
         throw std::invalid_argument(
-            "DHF::run: electron count must be positive");
+            "DHF::calc_energy: electron count must be positive");
     // Members outlive the Cartesian workspace. The density is the
     // core Hamiltonian (dhf.init_guess_by_1e).
     this->H = H;

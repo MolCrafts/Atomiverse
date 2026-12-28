@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "nddo_uhf.h"
 
 namespace {

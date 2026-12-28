@@ -1,7 +1,7 @@
 /// @file tests/cpu/montecarlo/test_kinetic.cpp
 /// @brief Unit tests of the kinetic event solvers (cpu/montecarlo/kinetic.h):
-///        `KineticSolver::draw` returns nothing for a zero total rate without
-///        touching the RNG, and `LinearKineticSolver`'s draw scales the
+///        `EventSelector::draw` returns nothing for a zero total rate without
+///        touching the RNG, and `LinearEventSelector`'s draw scales the
 ///        waiting time with the total rate while the selected event stays
 ///        the same.
 
@@ -16,22 +16,22 @@
 
 using namespace ATV;
 
-TEST(KineticSolver, DrawReturnsNothingForZeroRatesWithoutConsumingRng) {
+TEST(EventSelector, DrawReturnsNothingForZeroRatesWithoutConsumingRng) {
     const std::array<double, 2> rates{0, 0};
     std::mt19937_64 rng{7};
     const auto initial = rng;
-    cpu::mc::LinearKineticSolver solver;
+    cpu::mc::LinearEventSelector solver;
     EXPECT_FALSE(solver.draw(rates, rng));
     EXPECT_EQ(rng, initial);
 }
 
-TEST(LinearKineticSolver,
+TEST(LinearEventSelector,
      DrawEventScalesWaitingTimeWithoutChangingSelectedEvent) {
     const std::array<double, 3> rates{0, 2, 3};
     const std::array<double, 3> scaled{0, 4, 6};
     std::mt19937_64 rng{7};
     std::mt19937_64 scaled_rng{7};
-    cpu::mc::LinearKineticSolver solver;
+    cpu::mc::LinearEventSelector solver;
     const auto event = solver.draw(rates, rng);
     const auto other = solver.draw(scaled, scaled_rng);
     ASSERT_TRUE(event);
@@ -42,24 +42,24 @@ TEST(LinearKineticSolver,
     EXPECT_DOUBLE_EQ(event->waiting_time, 2 * other->waiting_time);
 }
 
-TEST(LinearKineticSolver, DrawEventSkipsPlateauAtExactBoundary) {
+TEST(LinearEventSelector, DrawEventSkipsPlateauAtExactBoundary) {
     std::mt19937_64 rng{17};
     auto probe = rng;
     // Place the first cumulative boundary exactly at the next target.
     const double u = std::uniform_real_distribution<double>{}(probe);
     const std::array rates{u, 0.0, 1.0 - u};
-    cpu::mc::LinearKineticSolver solver;
+    cpu::mc::LinearEventSelector solver;
     const auto event = solver.draw(rates, rng);
     ASSERT_TRUE(event);
     EXPECT_EQ(event->index, 2u);
 }
 
-TEST(KineticSolver, DrawRejectsOverflowBeforeConsumingRng) {
+TEST(EventSelector, DrawRejectsOverflowBeforeConsumingRng) {
     constexpr auto max_rate = std::numeric_limits<double>::max();
     const std::array rates{max_rate, max_rate};
     std::mt19937_64 rng{7};
     const auto initial = rng;
-    cpu::mc::LinearKineticSolver solver;
+    cpu::mc::LinearEventSelector solver;
     EXPECT_THROW(solver.draw(rates, rng), std::overflow_error);
     EXPECT_EQ(rng, initial);
 }

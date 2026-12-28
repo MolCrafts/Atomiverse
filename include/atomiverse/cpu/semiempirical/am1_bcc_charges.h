@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/molpy.hpp"
 
 namespace ATV::cpu::semiempirical {

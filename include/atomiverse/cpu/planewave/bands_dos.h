@@ -45,7 +45,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 namespace ATV {
 namespace cpu {
@@ -126,7 +126,7 @@ struct DosResult {
 /// and reports SCF \(E_F\) on `BandsResult::e_fermi_ry`.
 ///
 /// **Collinear spin + metallic smear** (product): both flags together use
-/// a shared chemical potential over spin-orbitals (same as `PW::run`),
+/// a shared chemical potential over spin-orbitals (same as `PW::calc_energy`),
 /// free \(M\), free energy \(F\), then per-spin NSCF. Path gap reporting
 /// uses the integer-fill seed from `multiplicity` when empty states exist.
 class Bands {

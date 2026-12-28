@@ -9,7 +9,7 @@
 
 #include <gtest/gtest.h>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
 
 using ATV::cpu::gpw::UniformGrid;

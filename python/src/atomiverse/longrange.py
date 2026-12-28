@@ -5,8 +5,8 @@ part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
 charge column. Install it once with a NeighborList in Evaluate or local
 MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
 Select the device on the driver, for example
-``av.Evaluate(device="cuda", units="lj")`` or
-``av.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
+``atv.Evaluate(device="cuda", units="lj")`` or
+``atv.md.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
 be shared across drivers. Keep the mesh and atom types fixed in a
 periodic orthorhombic box. See the Python guide for a two-type example.
 
@@ -68,8 +68,8 @@ both must be given the *same* ``alpha``::
     # Rule of thumb: at alpha·cutoff = 3.5 the screened pair term
     # has fallen to erfc(3.5) ~ 7e-7 of the bare one by the cutoff.
     alpha = 3.5 / cutoff
-    sim.set_evaluator(av.CoulLong(alpha, cutoff))
-    sim.set_evaluator(av.KSpacePME(alpha, grid_spacing=0.5, order=6))
+    sim.set_evaluator(atv.longrange.CoulLong(alpha, cutoff))
+    sim.set_evaluator(atv.longrange.KSpacePME(alpha, grid_spacing=0.5, order=6))
 
 ``CoulLong`` reads the neighbor list, so the run also needs a
 ``NeighborList`` built with a cutoff at least as large as the ``CoulLong``
@@ -143,7 +143,7 @@ if has_domain("kspace"):
     #: mesh = None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
     #: order=6, alpha=None, mesh=None, units=None)`` chooses alpha and mesh for
     #: a relative accuracy, from this frame's cell and charges (``units`` is
-    #: the run's unit style, default :func:`atomiverse.units_style`).
+    #: the run's unit style, default :func:`atomiverse.units.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
     LJMix = _cpp.LJMix

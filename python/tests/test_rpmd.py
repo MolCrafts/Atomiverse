@@ -7,7 +7,10 @@ from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 
-from atomiverse import AM1, BondHarmonic, NeighborList, PairLJCut, units
+import atomiverse as atv
+from atomiverse import units
+from atomiverse.neighbor import NeighborList
+from atomiverse.semiempirical import AM1
 from atomiverse.path import Rpmd
 
 
@@ -32,7 +35,7 @@ def test_run_preserves_beads_and_cached_forces():
     drivers = [Rpmd(3, 0.8, 0.002, units="lj") for _ in range(2)]
     frames = [pair(0.0) for _ in drivers]
     for driver, f in zip(drivers, frames):
-        driver.set_evaluator(BondHarmonic([2.0], [1.0]))
+        driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
         driver.initialize([pair(x) for x in (0.1, 0.2, 0.3)])
         driver.run(f, 0)
         np.testing.assert_allclose(f["atoms"]["x"], [0.2, 1.2])
@@ -122,7 +125,7 @@ def test_production_blocks_cross_periodic_face():
     for axis in "yz":
         a[axis][:] = 2.0
     d = Pimd(4, 0.7, 0.001, steps_per_block=2, units="lj", mode="rpmd")
-    d.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    d.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
     d.set_neighbor(NeighborList(2.5, 0.3))
     d.run(f, n_blocks=0)
     assert f["atoms"]["fx"][0] == pytest.approx(24 * (1.2**-7 - 2 * 1.2**-13))
@@ -141,7 +144,7 @@ def test_initialize_requires_images_for_ties_and_winding(positions):
         f.box = molpy.Box.ortho([8.0] * 3)
         f["atoms"].insert("type_id", np.ones(2, np.uint32))
     ring = Rpmd(len(beads), 1.0, 0.001, units="lj")
-    ring.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
     ring.set_neighbor(NeighborList(2.5, 0.3))
     ring.initialize(beads)
     with pytest.raises(ValueError, match="explicit images"):
@@ -176,9 +179,9 @@ def test_set_slow_evaluator_preserves_combined_kicks(fast):
     rings = [Rpmd(4, 0.8, 0.002, units="lj") for _ in range(2)]
     frames = [pair(0.0) for _ in rings]
     for ring, f in zip(rings, frames):
-        ring.set_slow_evaluator(BondHarmonic([2.0], [0.0]), contracted_beads=1)
+        ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), contracted_beads=1)
         if fast:
-            ring.set_evaluator(BondHarmonic([1.0], [0.0]))
+            ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
         ring.initialize(beads)
         ring.run(f, 0)
         energy = ring.potential
@@ -200,7 +203,7 @@ def test_pair_evaluator_requires_neighbor_list():
     f.box = molpy.Box.ortho([8.0] * 3)
     f["atoms"].insert("type_id", np.ones(2, np.uint32))
     ring = Rpmd(2, 1.0, 0.001, units="lj")
-    ring.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
     with pytest.raises(RuntimeError, match="set_neighbor"):
         ring.run(f, 0)
 
@@ -215,7 +218,7 @@ def test_function_evaluator_matches_bond():
             a[key] = np.array([value, -value])
 
     potentials = []
-    for evaluator in (BondHarmonic([2.0], [1.0]), bond):
+    for evaluator in (atv.potentials.bond.Harmonic([2.0], [1.0]), bond):
         ring = Rpmd(3, 0.8, 0.002, units="lj")
         ring.set_evaluator(evaluator)
         ring.initialize([pair(x) for x in (0.1, 0.2, 0.3)])
@@ -267,7 +270,9 @@ def test_electronic_method_needs_one_object_per_bead():
 
 @needs("ATV_BUILD_KSPACE")
 def test_periodic_ring_sums_the_forces_of_every_term():
-    from atomiverse import CoulLong, Evaluate, KSpacePPPM
+    import atomiverse as atv
+    from atomiverse import Evaluate
+    from atomiverse.longrange import CoulLong, KSpacePPPM
 
     f = pair(2.0)
     f.box = molpy.Box.ortho([5.0] * 3)
@@ -276,8 +281,8 @@ def test_periodic_ring_sums_the_forces_of_every_term():
     f["atoms"].insert("charge", np.array([1.0, -1.0]))
     ring, single = Rpmd(3, 1.0, 0.001, units="lj"), Evaluate(units="lj")
     for driver in (ring, single):
-        driver.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
-        driver.set_evaluator(BondHarmonic([2.0], [1.0]))
+        driver.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+        driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
         driver.set_evaluator(CoulLong(alpha=1.0, cutoff=2.5))
         driver.set_evaluator(KSpacePPPM(1.0, mesh=(16, 16, 16)))
         driver.set_neighbor(NeighborList(2.5, 0.2))

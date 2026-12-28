@@ -10,7 +10,7 @@ is indexed by atomic number. Missing, zero or nonfinite entries for any
 atom in the Frame raise an error.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -24,13 +24,13 @@ atoms.insert("z", np.array([0.0, -0.03, 0.12]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-method = av.DFTB3(av.DftbSkSet.threeob)
-method.hubbard_du_ha = av.k3obHubbardDerivsHa
+method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
 method.scc_tol = 1e-10
 method.max_scc = 200
-method.run(frame)
+method.calc_energy(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
-print(method.forces(frame))
+print(method.calc_forces(frame))
 print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
@@ -45,7 +45,7 @@ and the `metal` run style. Read the results from the Frame.
 
 ```python
 frame.meta["units_style"] = "metal"
-av.Evaluate(units="metal").set_evaluator(method).run(frame)
+atv.Evaluate(units="metal").set_evaluator(method).run(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 ```
 
@@ -63,7 +63,7 @@ The on-site directed coefficient is half the Hubbard derivative.
 
 ## Periodic 3ob-3-1 at Γ
 
-Choose `boundary=av.DftbBoundary.lattice` explicitly. The default
+Choose `boundary=atv.semiempirical.DftbBoundary.lattice` explicitly. The default
 `cluster` ignores the cell regardless of its size. For the water Frame above,
 this example uses a 4.8 Å cubic cell and reports eV, elementary charges and
 eV/Å.
@@ -71,11 +71,11 @@ eV/Å.
 ```python
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(4.8)
-periodic = av.DFTB3(av.DftbSkSet.threeob, boundary=av.DftbBoundary.lattice)
-periodic.hubbard_du_ha = av.k3obHubbardDerivsHa
+periodic = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary=atv.semiempirical.DftbBoundary.lattice)
+periodic.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
 periodic.scc_tol = 1e-10
 periodic.max_scc = 200
-forces = periodic.forces(frame)
+forces = periodic.calc_forces(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], forces)
 ```
 
@@ -224,7 +224,7 @@ cpu::Frame frame = make_water();   // geometry above, box cubic(20.0)
 cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
 dftb3.hubbard_du_ha = cpu::semiempirical::basis_data::k3obHubbardDerivsHa;
 dftb3.scc_tol = 1e-10;
-dftb3.run(frame);
+dftb3.calc_energy(frame);
 
 const double E_eV = frame.meta.get(kEnergy);
 // dftb3.last_scc_residual() < 1e-10; dftb3.last_e3() for the ratio gate

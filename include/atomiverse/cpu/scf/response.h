@@ -6,7 +6,7 @@
 /// Static polarizability is the electric-field instance of the same
 /// coupled-perturbed solver (`¹(A+B) U^F = −r^{vo}`).
 ///
-/// `MeanFieldMethod` keeps `run` / `forces` only.
+/// `MeanFieldMethod` keeps `calc_energy` / `calc_forces` only.
 #pragma once
 
 #include <xtensor/containers/xtensor.hpp>
@@ -54,7 +54,7 @@ class Hessian {
 /// @brief Static dipole polarizability of a converged closed-shell RHF.
 ///
 /// Mirrors a property object on the mean field, not `RHF` itself. Call
-/// `mf.run` first. `run` solves the three electric-field CPHF responses
+/// `mf.calc_energy` first. `run` solves the three electric-field CPHF responses
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
@@ -101,7 +101,7 @@ struct StabilityResult {
 
 /// @brief Seeger-Pople stability of a converged closed-shell RHF.
 ///
-/// Call `mf.run` first, then `run`. Not a method of `RHF` or `MeanFieldMethod`.
+/// Call `mf.calc_energy` first, then `run`. Not a method of `RHF` or `MeanFieldMethod`.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class Stability {
@@ -114,7 +114,7 @@ class Stability {
     ///        recent SCF, plus a broken-symmetry rotated coefficient matrix
     ///        when the solution is externally unstable.
     /// @return Eigenvalues [Hartree], stability flags, and `rotated_C`.
-    /// @throws std::runtime_error when called before `mf.run`, or
+    /// @throws std::runtime_error when called before `mf.calc_energy`, or
     ///         std::invalid_argument when the system has no virtual orbitals.
     StabilityResult run() const;
 

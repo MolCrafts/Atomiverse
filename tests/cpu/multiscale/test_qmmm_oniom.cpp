@@ -46,7 +46,7 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy) {
     cpu::QmmmOniom oniom{{{1, 1, eps, sigma}, {18, 18, eps, sigma}}, cut};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    oniom.set_engine(std::move(dftb));
+    oniom.set_evaluator(std::move(dftb));
 
     cpu::Context ctx;
     oniom.build({ctx, f});
@@ -93,7 +93,7 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
     cpu::QmmmOniom oniom{{{1, 1, 0.01, 3.4}, {18, 18, 0.01, 3.4}}, 12.0};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    oniom.set_engine(std::move(dftb));
+    oniom.set_evaluator(std::move(dftb));
     cpu::Context ctx;
     oniom.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
@@ -108,9 +108,9 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
 
 TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
     using cpu::multiscale::internal::ClassicalNonbonded;
-    struct MatchedEngine : cpu::QmEngine {
+    struct MatchedEngine : cpu::QmEvaluator {
         ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
-        std::string qm_engine_name() const override { return "matched"; }
+        std::string qm_evaluator_name() const override { return "matched"; }
         void prepare(const cpu::BuildContext& ctx) override {
             EXPECT_EQ(units::frame_profile(ctx.frame), "electronic");
             ctx.frame.block("atoms").insert(
@@ -145,7 +145,7 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
         f.span(kAtom_fx)[i] = 0;
     }
     cpu::QmmmOniom coupling{{{1, 1, 0.02, 1.0}}, 6};
-    coupling.set_engine(MatchedEngine{});
+    coupling.set_evaluator(MatchedEngine{});
     cpu::Context ctx;
     coupling.build({ctx, f});
     coupling.launch({ctx, f, 0, 0, true});
@@ -156,11 +156,11 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
 }
 
 TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation) {
-    struct Layer : cpu::QmEngine {
+    struct Layer : cpu::QmEvaluator {
         explicit Layer(double value) : value(value) {}
         double value;
         int prepared = 0;
-        std::string qm_engine_name() const override { return "constant"; }
+        std::string qm_evaluator_name() const override { return "constant"; }
         void prepare(const cpu::BuildContext& ctx) override {
             prepared = ctx.frame.nlocal();
         }
@@ -190,7 +190,7 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation) {
     cpu::Context ctx;
     cpu::QmmmOniom term{{{1, 1, 0, 1}}, 6};
     term.link_scale() = .25;
-    term.set_engine_ref(high).set_middle_engines_ref(intermediate, model);
+    term.set_evaluator_ref(high).set_middle_evaluators_ref(intermediate, model);
     f.span(cpu::kAtomQmIntermediate)[0] = 0;
     EXPECT_THROW(term.build({ctx, f}), std::invalid_argument);
     EXPECT_EQ(high.prepared + model.prepared + intermediate.prepared, 0);

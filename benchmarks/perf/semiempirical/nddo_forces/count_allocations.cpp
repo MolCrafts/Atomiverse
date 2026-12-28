@@ -15,11 +15,11 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 
 namespace allocation_count {
 // These objects require no dynamic allocation, including during startup.
@@ -214,7 +214,7 @@ void public_rows(std::FILE* output, bool& first, const char* name) {
             {
                 allocation_count::Scope measured(counts);
                 method.emplace(0, 1, 1000, 1e-10, 1e-12);
-                method->forces(frame);
+                method->calc_forces(frame);
             }
             write_result(output, first, name, 3 * waters, "cold", repeat,
                          counts, method->last_result());
@@ -224,14 +224,14 @@ void public_rows(std::FILE* output, bool& first, const char* name) {
             set_geometry(frame, waters);
             method.emplace(0, 1, 1000, 1e-10, 1e-12);
             for (int warm = 0; warm < 5; ++warm)
-                method->forces(frame);
+                method->calc_forces(frame);
             for (int repeat = 0; repeat < 20; ++repeat) {
                 if (std::strcmp(kind, "warm_moving") == 0)
                     set_geometry(frame, waters, repeat + 1);
                 allocation_count::Measurement counts;
                 {
                     allocation_count::Scope measured(counts);
-                    method->forces(frame);
+                    method->calc_forces(frame);
                 }
                 write_result(output, first, name, 3 * waters, kind, repeat,
                              counts, method->last_result());

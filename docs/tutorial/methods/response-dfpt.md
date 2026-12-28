@@ -209,7 +209,7 @@ use the analytic derivative. The signed MP1 occupations may exceed two
 or fall below zero. Fermi–Dirac occupations have the longest tail, so converge
 the force constants with `extra_bands`. For a displaced two-atom Al cell
 (14 Ry, 2×2×2, `degauss = 0.05` Ry) the Γ force constants with 16 extra bands
-agree with central differences of `PW.forces` to 6 × 10⁻⁴ eV/Å². With 8 extra
+agree with central differences of `PW.calc_forces` to 6 × 10⁻⁴ eV/Å². With 8 extra
 bands one of them is 0.37 eV/Å² too small.
 
 The collinear and the direct finite-\(q\) assemblies have no such term. They
@@ -299,7 +299,7 @@ const DfptPhononResult r = dfpt.compute(method, frame);
 // r.scf_converged, r.response_converged, r.max_asymmetry
 ```
 
-Headers: public `dfpt_phonon.h`, `pw_solver.h` (smear/spin members); private
+Headers: public `dfpt_phonon.h`, `pw.h` (smear/spin members); private
 assembly `cpu/planewave/internal/dfpt.h`, `src/cpu/planewave/internal/dfpt.cpp`
 (Γ Sternheimer assembly + Ewald), `src/cpu/planewave/dfpt_phonon.cpp`
 (Γ / commensurate / incommensurate dispatch), `smearing.*`;
@@ -325,7 +325,7 @@ I/O (an empty UPF throws).
   C[(0x),(0x)] = \frac{E(+h)-2E_0+E(-h)}{h^2},\qquad h = 0.03\,\text{Å},
   \]
   hard-coded in the regression with tolerance **0.30** eV/Å². This is the true
-  discrete Hessian; the analytic `PW::forces` gradient deviates from it by
+  discrete Hessian; the analytic `PW::calc_forces` gradient deviates from it by
   ≈ 2 % (egg-box/aliasing), so FD-of-forces is *not* the oracle.
 - **Literature windows.** DFPT-LDA / Raman Si optical Γ ≈ 517 cm⁻¹ and LDA
   X-point TA≈146, LA≈397, LO≈413, TO≈455 cm⁻¹ (Giannozzi, de Gironcoli,

@@ -196,7 +196,7 @@ no gravity.
 ```python
 import molpy
 import numpy as np
-from atomiverse import NeighborList
+from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixGravity
 
 frame = molpy.Frame()

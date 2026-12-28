@@ -43,10 +43,10 @@
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
 #endif
-#include "atomiverse/cuda/semiempirical/am1_solver.cuh"
-#include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
-#include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
-#include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
+#include "atomiverse/cuda/semiempirical/am1.cuh"
+#include "atomiverse/cuda/semiempirical/mndo.cuh"
+#include "atomiverse/cuda/semiempirical/pm3.cuh"
+#include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "nddo_bindings.h"
 #endif
 #include <algorithm>

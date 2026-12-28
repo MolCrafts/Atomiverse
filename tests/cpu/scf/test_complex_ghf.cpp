@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_complex_ghf.cpp
 /// @brief Unit tests of `cpu::scf::ComplexGHF` (cpu/scf/complex_ghf.h): what
 ///        the constructor stores, the plan the constructor builds, and the refusal of
-///        `forces()`. No SCF solve.
+///        `calc_forces()`. No SCF solve.
 ///
 /// The spinor integral kernels (`sigma_dot`, `int1e_spnucsp`,
 /// `x2c1e_get_hcore`) are tested in internal/test_complex_ghf.cpp.
@@ -81,7 +81,7 @@ TEST(ComplexGHF, ForcesThrowsNamingTheMissingKernel) {
     cpu::Frame frame = h2();
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G};
     try {
-        ghf.forces(frame);
+        ghf.calc_forces(frame);
         FAIL() << "forces returned";
     } catch (const std::runtime_error& err) {
         const std::string msg = err.what();

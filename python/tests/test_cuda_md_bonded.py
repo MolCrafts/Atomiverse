@@ -20,7 +20,7 @@ from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
@@ -88,19 +88,19 @@ def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
     sim.set_evaluator(
-        av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
+        atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
         .set_force_switch(inner)
     )
-    sim.set_evaluator(av.KSpacePPPM(alpha, 1.0, 5))
-    sim.set_evaluator(av.BondHarmonic([1e3, 13.0], [9.0, 1.53]))
-    sim.set_evaluator(av.AngleHarmonic([1e3, 2.6], [0.1, math.radians(112.0)]))
+    sim.set_evaluator(atv.longrange.KSpacePPPM(alpha, 1.0, 5))
+    sim.set_evaluator(atv.potentials.bond.Harmonic([1e3, 13.0], [9.0, 1.53]))
+    sim.set_evaluator(atv.potentials.angle.Harmonic([1e3, 2.6], [0.1, math.radians(112.0)]))
     sim.set_evaluator(
-        av.DihedralMultiHarmonic(
+        atv.potentials.dihedral.MultiHarmonic(
             [[5.0, 5.0, 5.0, 5.0, 5.0], [0.06, -0.12, 0.03, 0.15, -0.02]]
         )
     )
     if charmm:
-        sim.set_evaluator(av.DihedralCharmm([3.0, 0.02], [2, 3], [1.0, 0.0]))
+        sim.set_evaluator(atv.potentials.dihedral.Charmm([3.0, 0.02], [2, 3], [1.0, 0.0]))
     sim.set_integrator(VelocityVerlet(0.001))
     return sim
 
@@ -165,7 +165,7 @@ class TestCudaMolecularParity:
     def test_multi_harmonic_beyond_cos4_is_refused_on_cuda(self) -> None:
         sim = MD(device="cuda", units="metal")
         with pytest.raises(ValueError, match="cos\\^0..cos\\^4"):
-            sim.set_evaluator(av.DihedralMultiHarmonic([[0.0] * 6]))
+            sim.set_evaluator(atv.potentials.dihedral.MultiHarmonic([[0.0] * 6]))
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
@@ -189,13 +189,13 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
     offset = half_pi - target
     # Each entry gives the evaluator, energy channel, energy and first derivative.
     cases = {
-        "charmm": (av.DihedralCharmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
+        "charmm": (atv.potentials.dihedral.Charmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
         "fourier": (
-            av.DihedralFourier(
+            atv.potentials.dihedral.Fourier(
                 terms=[
                     [
-                        av.TorsionTerm(K=0.25, n=1, delta=half_pi),
-                        av.TorsionTerm(K=0.125, n=3, delta=0.0),
+                        atv.potentials.dihedral.TorsionTerm(K=0.25, n=1, delta=half_pi),
+                        atv.potentials.dihedral.TorsionTerm(K=0.125, n=3, delta=0.0),
                     ],
                     [],
                 ]
@@ -204,16 +204,16 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
             0.625,
             0.375,
         ),
-        "cvff": (av.ImproperCvff([0.2], [sign], [3]), "improper", 0.2, 0.6 * sign),
+        "cvff": (atv.potentials.improper.Cvff([0.2], [sign], [3]), "improper", 0.2, 0.6 * sign),
         "harmonic": (
-            av.ImproperHarmonic([0.4], [target]),
+            atv.potentials.improper.Harmonic([0.4], [target]),
             "improper",
             0.4 * offset**2,
             0.8 * offset,
         ),
     }
     sim = (
-        av.Evaluate(device=device, units="lj")
+        atv.Evaluate(device=device, units="lj")
         if driver == "Evaluate"
         else MD(device=device, units="lj", dt=0.001)
     )
@@ -252,20 +252,20 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
     "potential, message",
     [
         (
-            av.DihedralCharmm([1.0], [1], [0.0], [math.nan], [av.LJTypeCoeff(0, 0, 1, 1)]),
+            atv.potentials.dihedral.Charmm([1.0], [1], [0.0], [math.nan], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)]),
             "weight outside",
         ),
-        (av.DihedralCharmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
+        (atv.potentials.dihedral.Charmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
         (
-            av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]),
+            atv.potentials.dihedral.Fourier([[], [atv.potentials.dihedral.TorsionTerm(0.25, 7, 0.0)]]),
             "multiplicity 7 at type 1",
         ),
-        (av.ImproperCvff([1.0], [0], [3]), r"d must be \+1 or -1"),
-        (av.ImproperHarmonic([1.0], [math.inf]), "non-finite K or chi0"),
+        (atv.potentials.improper.Cvff([1.0], [0], [3]), r"d must be \+1 or -1"),
+        (atv.potentials.improper.Harmonic([1.0], [math.inf]), "non-finite K or chi0"),
     ],
 )
 def test_torsion_rejects_invalid_coefficients(device, potential, message):
-    sim = av.Evaluate(device=device, units="lj")
+    sim = atv.Evaluate(device=device, units="lj")
     with pytest.raises(ValueError, match=message):
         sim.set_evaluator(potential)
 
@@ -284,12 +284,12 @@ def test_weighted_charmm(bonded_frame, device, driver, epsilon):
     bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
     bonded_frame["bonds"] = bonds
     sim = (
-        av.Evaluate(device=device, units="lj")
+        atv.Evaluate(device=device, units="lj")
         if driver == "Evaluate"
         else MD(device=device, units="lj", dt=0.001)
     )
     sim.set_evaluator(
-        av.DihedralCharmm([0.0], [1], [0.0], [0.5], [av.LJTypeCoeff(0, 0, epsilon, 1.0)])
+        atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [0.5], [atv.potentials.pair.LJTypeCoeff(0, 0, epsilon, 1.0)])
     )
     if driver == "Evaluate":
         sim.run(bonded_frame)
@@ -304,12 +304,12 @@ def test_weighted_charmm(bonded_frame, device, driver, epsilon):
 @pytest.mark.parametrize("driver", ["Evaluate", "MD"])
 def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
     sim = (
-        av.Evaluate(device=device, units="lj")
+        atv.Evaluate(device=device, units="lj")
         if driver == "Evaluate"
         else MD(device=device, units="lj", dt=0.001)
     )
     sim.set_evaluator(
-        av.DihedralCharmm([0.0], [1], [0.0], [1.0], [av.LJTypeCoeff(0, 0, 1, 1)])
+        atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [1.0], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)])
     )
     with pytest.raises(RuntimeError, match="requires.*charge"):
         if driver == "Evaluate":

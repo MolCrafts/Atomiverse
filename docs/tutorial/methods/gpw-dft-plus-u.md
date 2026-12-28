@@ -8,7 +8,7 @@ of the concrete method: `cpu::gpw::GpwDft::plus_u` is a
 converted to Hartree inside), next to the integer spin fillings `n_alpha` /
 `n_beta` and, for Bloch sampling, `k_mesh` / `k_points` + `k_point_weights` /
 `k_time_reversal`. No `*Config` bag, no factories. The method runs directly
-(`build(frame)` → `run(frame)` / `forces(frame)` / `stress(frame)`, with the
+(`build(frame)` → `calc_energy(frame)` / `calc_forces(frame)` / `calc_stress(frame)`, with the
 multi-SCF finite-difference oracle `gpw_stress_fd`), or is bound into an outer `cpu::Evaluate` / `cpu::single_point` through
 `cpu::gpw::GPWEvaluator` (`compute_forces`, `compute_stress`,
 `stress_use_fd`). Total energy on the Frame is **eV** (`kEnergy`); Hartree
@@ -110,7 +110,7 @@ with \(E_U\) evaluated at fixed spin density and strained overlaps
 
 Voigt order \((\sigma_{xx},\sigma_{yy},\sigma_{zz},\sigma_{xy},\sigma_{xz},\sigma_{yz})\),
 default strain step \(h = 2\times 10^{-3}\) (`stress_strain_h`), shear components
-exactly 0 (orthorhombic only). `GpwDft::stress` returns eV/Å³ and writes Frame
+exactly 0 (orthorhombic only). `GpwDft::calc_stress` returns eV/Å³ and writes Frame
 `kStress` = σΩ [eV]; pins compare in Ha/Bohr³ (`last_stress_ha_bohr3()`, or
 divide by `units::kHartreePerBohr3InEvPerAngstrom3`). The oracle twin
 `gpw_stress_fd` fully re-converges the SCF at each \(\pm h\) strained cell — not
@@ -359,14 +359,14 @@ m.k_time_reversal = true;
 m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/2.0});
 
 m.build(frame);
-m.forces(frame);                                   // kAtom_fx/fy/fz [eV/Å]
+m.calc_forces(frame);                                   // kAtom_fx/fy/fz [eV/Å]
 ```
 
 U−J = 2 eV deliberately: at 4 eV this DZV s-shell toy sits in the
 strong-overlap regime (CP2K itself warns "unphysical Mulliken charges") and the
 displaced multi-SCF FD oracle hops between SCF branches — no dual gate holds on
-a multi-valued surface. At 2 eV the SCF is single-branch. `GpwDft::forces` is
-public in `gpw_solver.h`; the assembly is in `internal/gpw_forces.h`.
+a multi-valued surface. At 2 eV the SCF is single-branch. `GpwDft::calc_forces` is
+public in `gpw.h`; the assembly is in `internal/gpw_forces.h`.
 
 ### Validation
 
@@ -453,10 +453,10 @@ m.k_time_reversal = true;
 m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 
 m.build(frame);
-const GpwResult& er = m.run(frame);   // er.e_total, er.e_dftu [Ha], er.C_occ_k / C_occ_k_beta
+const GpwResult& er = m.calc_energy(frame);   // er.e_total, er.e_dftu [Ha], er.C_occ_k / C_occ_k_beta
 
 m.stress_strain_h = 2e-3;
-const auto san = m.stress(frame);                  // product analytic [eV/Å³]
+const auto san = m.calc_stress(frame);                  // product analytic [eV/Å³]
 const auto sfd = gpw_stress_fd(frame, m, 2e-3);    // multi-SCF oracle [eV/Å³]
 ```
 
@@ -522,12 +522,12 @@ larger basis) after absolute energy parity is established.
 
 Dudarev DFT+U on multi-k collinear UKS GPW (`GpwDft` members `k_mesh` /
 `k_points` + `k_point_weights`, `k_time_reversal`, `n_alpha`/`n_beta`,
-`plus_u`; method API `build(frame)` + `run(frame)`), between Γ-only PLUS_U
+`plus_u`; method API `build(frame)` + `calc_energy(frame)`), between Γ-only PLUS_U
 ([gpw-dftu-nio](#gpw-dftu-nio)) and multi-k UKS without U
 ([gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks)). The k-summed occupations and
 the same \(V^\sigma\) on **every** \(H_k^\sigma\) are in **Common method**
 (`apply_dft_plus_u_k`; SCF wire-up `run_gpw_scf_kpoints` / `_uks` in
-`src/cpu/gpw/gpw_solver.cpp`). The multi-k forces and stress sections exercise
+`src/cpu/gpw/gpw.cpp`). The multi-k forces and stress sections exercise
 this SCF. **`perf_exempt`**.
 
 ```cpp
@@ -544,7 +544,7 @@ m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;  // MP 2×2×2
 m.k_time_reversal = true;                      // → n_kpts == 4
 m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 m.build(frame);
-const GpwResult r = m.run(frame);   // r.e_total, r.e_dftu [Ha], r.n_kpts; frame kEnergy [eV]
+const GpwResult r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.n_kpts; frame kEnergy [eV]
 ```
 
 ### Recorded validation

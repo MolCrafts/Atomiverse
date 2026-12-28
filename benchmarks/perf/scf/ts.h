@@ -15,7 +15,7 @@ void measure_ts(Session& s, Refresh refresh) {
     Method ts(hf, .94, 20);
     auto run = [&] {
         refresh(hf, frame);
-        ts.run(frame);
+        ts.calc_forces(frame);
     };
     s.warmup(run);
     s.measure(1, "call", run);

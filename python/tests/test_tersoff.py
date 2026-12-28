@@ -9,7 +9,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.potentials import Tersoff
 
 TEXT = "Si Si Si 3 1 0.6 2 1 -0.4 1 1 1 5 3 0.25 2 30"
@@ -38,8 +38,8 @@ def test_constructor_checks_declared_units():
 
 
 def test_set_evaluator_retains_term():
-    assert av.Tersoff is Tersoff
-    driver = av.Evaluate(units="metal").set_neighbor(av.NeighborList(3.25, 0.3))
+    assert atv.potentials.Tersoff is Tersoff
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(3.25, 0.3))
     driver.set_evaluator(Tersoff(TEXT, {14: "Si"}))
     gc.collect()
     f = _dimer()
@@ -49,21 +49,21 @@ def test_set_evaluator_retains_term():
 
 @pytest.mark.parametrize("numbers", [None, (14, 6)])
 def test_run_requires_mapped_atomic_numbers(numbers):
-    driver = av.Evaluate(units="metal").set_neighbor(av.NeighborList(3.25, 0.3))
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(3.25, 0.3))
     with pytest.raises((ValueError, RuntimeError, IndexError), match="atomic_number"):
         driver.set_evaluator(Tersoff(TEXT, {14: "Si"})).run(_dimer(numbers))
 
 
 def test_run_requires_metal_units():
-    driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(3.25, 0.3))
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(3.25, 0.3))
     with pytest.raises(ValueError, match="metal"):
         driver.set_evaluator(Tersoff(TEXT, {14: "Si"})).run(_dimer(style="real"))
 
 
 def test_run_requires_positive_shifted_distance():
     term = Tersoff(TEXT, {14: "Si"}, shift=-2)
-    driver = av.Evaluate(units="metal").set_neighbor(
-        av.NeighborList(term.neighbor_cutoff, 0.3)
+    driver = atv.Evaluate(units="metal").set_neighbor(
+        atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3)
     )
     with pytest.raises(ValueError, match="positive"):
         driver.set_evaluator(term).run(_dimer())
@@ -74,10 +74,10 @@ def test_md_set_evaluator_retains_tersoff():
     for key in ("vx", "vy", "vz"):
         frame["atoms"].insert(key, np.zeros(2))
     frame["atoms"].insert("mass", np.full(2, 28.085))
-    md = av.MD(device="cpu", units="metal")
-    md.set_integrator(av.VelocityVerlet(0.001))
-    md.set_neighbor(av.NeighborList(3.25, 0.3))
-    md.set_evaluator(av.Tersoff(TEXT, {14: "Si"}))
+    md = atv.md.MD(device="cpu", units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    md.set_neighbor(atv.neighbor.NeighborList(3.25, 0.3))
+    md.set_evaluator(atv.potentials.Tersoff(TEXT, {14: "Si"}))
     gc.collect()
     md.run(frame, 0)
     repulsion, attraction = 30 * np.exp(-4), 5 * np.exp(-2)

@@ -92,16 +92,16 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å].
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
 
     /// @brief SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void run(const cpu::Frame& frame);
+    void calc_energy(const cpu::Frame& frame);
 
     /// @brief Throws `krhf_nuclear_forces`.
     /// @param frame Unused.
     /// @return Never returns.
-    cpu::scf::GradientResult forces(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
@@ -126,7 +126,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @return Hartree per cell, nuclear repulsion included.
     double free_energy() const { return energy_ha_ - sigma_ha * entropy(); }
 
-    /// @brief Iterations of the last converged `run`.
+    /// @brief Iterations of the last converged `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 

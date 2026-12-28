@@ -10,7 +10,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_EVALUATE` and
 `ATV_BUILD_PYTHON` enabled. This example evaluates off-equilibrium water.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -24,16 +24,16 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 
-method = av.DFTB0()
-forces = method.forces(frame)
+method = atv.semiempirical.DFTB0()
+forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
 
-Standalone `forces(frame)` replaces the energy in eV, charges in e and
+Standalone `calc_forces(frame)` replaces the energy in eV, charges in e and
 force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
 Positive charge means electron deficiency. Read both accessors immediately
 after the call to avoid a second solve. For energy and charges alone,
-`run(frame)` leaves existing forces untouched. As an evaluator in
+`calc_energy(frame)` leaves existing forces untouched. As an evaluator in
 `Evaluate`, DFTB0 adds its energy and requested forces to the other
 contributions and replaces charges.
 
@@ -107,7 +107,7 @@ closed radial form.
 | Units | \(E\) [eV], \(\mathbf{R}\) [Å], \(\mathbf{F}\) [eV/Å] |
 | Ha → eV | \(27.211386245988\) (`kHartreeInEv`) |
 | Ha/Bohr → eV/Å | \(51.42206747467393\) (`kHartreePerBohrInEvPerAngstrom`) |
-| Forces | `forces(frame)` or a parent force request → closed-form path |
+| Forces | `calc_forces(frame)` or a parent force request → closed-form path |
 
 **Geometries [Å]** (the same coordinates as the offline DFTB+ inputs):
 

@@ -3,7 +3,7 @@
 Collinear spin-polarized plane-wave Kohn–Sham (nspin=2) on the concrete method
 `cpu::pw::PW` (and `cuda::pw::PW`): set `spin_polarized = true` and
 `multiplicity` on the method (no `*Config` bag, no factory), then
-`build(frame)` → `run(frame)`; `PWResult` reports `energy` [Ry], `energy_ha`
+`build(frame)` → `calc_energy(frame)`; `PWResult` reports `energy` [Ry], `energy_ha`
 [Ha] (`energy = 2 × energy_ha`), `magnetization`
 \(M = N_\uparrow - N_\downarrow\), `converged` and `iterations`. The k-mesh is
 the third constructor argument and the XC functional the fourth
@@ -66,17 +66,17 @@ pw.fft_grid = (72, 72, 72)
 pw.tol = 1e-9
 pw.mix_beta = .35
 pw.max_iter = 250
-result = pw.run(frame)
+result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.magnetization, result.n_dn)
 occupations = np.asarray(result.scf_occupations).reshape(2, result.n_kpts, -1)
 print(occupations[1])  # spin down, one row per k point
-print(pw.forces(frame))  # eV/Å
+print(pw.calc_forces(frame))  # eV/Å
 final = pw.last_result
 levels = np.asarray(final.final_eigenvalues_ha).reshape(2, final.n_kpts, -1)
 fill = np.asarray(final.final_occupations).reshape(levels.shape)
 print(levels[1], fill[1])  # minority levels in Ha and signed weights
-print(pw.stress(frame))  # eV/Å³, xx yy zz xy xz yz
+print(pw.calc_stress(frame))  # eV/Å³, xx yy zz xy xz yz
 ```
 
 QE 7.6 gives −0.46200181 Ha including the smearing correction and a
@@ -110,7 +110,7 @@ density can give slightly different occupations. Fixed and restricted
 runs return an empty list. For fixed spin, `n_dn` is the fixed beta count.
 For restricted calculations it is half the electron count.
 
-After `pw.forces(frame)`, read `pw.last_result` again. For smeared
+After `pw.calc_forces(frame)`, read `pw.last_result` again. For smeared
 collinear calculations, `final_eigenvalues_ha` and `final_occupations`
 describe the certified orbitals at the accepted density, including
 unoccupied levels. Their spin, k point and band order matches
@@ -199,13 +199,13 @@ pw.spin_polarized = true;
 pw.multiplicity = 3;                     // triplet → M = 2
 
 pw.build(frame);
-const PWResult& r = pw.run(frame);
+const PWResult& r = pw.calc_energy(frame);
 // r.energy_ha [Ha], r.energy [Ry], r.magnetization, r.converged
 ```
 
 The sections call `PW` directly; a Driver can mount a moved `PW` as a nested
 node, in which case the public Frame energy is eV. Files:
-`cpu/planewave/pw_solver.h` (API), `src/cpu/planewave/pw_solver.cpp`
+`cpu/planewave/pw.h` (API), `src/cpu/planewave/pw.cpp`
 (SCF / spin × k branch), `src/cpu/planewave/internal/{density,xc}_builder.cpp`
 and `xc_builder.h` (density / spin-GGA XC).
 

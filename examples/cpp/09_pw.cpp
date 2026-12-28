@@ -11,7 +11,7 @@
 /// same Driver/Component vocabulary as every other method. The plane-wave
 /// SCF loop lives inside the concrete method `cpu::pw::PW`, run through the
 /// one-pass `cpu::Evaluate` driver via the `cpu::single_point` helper — the
-/// same shape as the Gaussian methods (`cpu::scf::RHF{basis}.run(frame)`).
+/// same shape as the Gaussian methods (`cpu::scf::RHF{basis}.calc_energy(frame)`).
 ///
 /// Build:  -DATV_BUILD_PW=ON -DATV_BUILD_EXAMPLES=ON (needs FFTW3), target `09_pw`
 ///
@@ -38,7 +38,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 using namespace ATV;

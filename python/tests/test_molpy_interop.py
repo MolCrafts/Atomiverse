@@ -105,7 +105,7 @@ class TestReturnedColumns:
 
         frame = _bare_frame([1, 1], [1.0, 1.74], units="metal")
         before = set(frame["atoms"].keys())
-        RHF("STO-3G").run(frame)
+        RHF("STO-3G").calc_energy(frame)
         assert frame.meta["energy"] < -30
         assert set(frame["atoms"].keys()) == before
 

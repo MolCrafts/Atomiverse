@@ -718,7 +718,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
 }
 #endif
 
-void RHF::run(cpu::Frame& frame) { run_(frame, {}); }
+void RHF::calc_energy(cpu::Frame& frame) { run_(frame, {}); }
 void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
                Populations* populations) {
     energy_available_ = false;
@@ -746,7 +746,9 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
     }
 }
 
-void RHF::run(const cpu::Frame& frame) { run_readonly_(frame, nullptr); }
+void RHF::calc_energy(const cpu::Frame& frame) {
+    run_readonly_(frame, nullptr);
+}
 
 void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
                         internal::EspFit* esp) {
@@ -796,19 +798,19 @@ cpu::scf::GradientResult RHF::ts_reference_(cpu::Frame& frame) {
         if (same)
             return *loop_->bare;
     }
-    return forces(frame);
+    return calc_forces(frame);
 }
 
-cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
+cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic"))
         return ATV::units::evaluate_in(
             frame, "electronic",
-            [&](cpu::Frame& native) { return forces(native); });
+            [&](cpu::Frame& native) { return calc_forces(native); });
 
     const bool prev = compute_force;
     compute_force = true;
     try {
-        run(frame);
+        calc_energy(frame);
     } catch (...) {
         compute_force = prev;
         throw;

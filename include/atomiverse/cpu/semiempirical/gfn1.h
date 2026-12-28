@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -36,7 +36,7 @@ namespace semiempirical {
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
+class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator {
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     double scc_tol = 1e-8;
@@ -65,7 +65,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    std::string qm_engine_name() const override { return name(); }
+    std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 

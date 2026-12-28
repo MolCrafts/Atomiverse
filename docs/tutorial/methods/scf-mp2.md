@@ -7,12 +7,12 @@ post-HF objects that bind a concrete mean-field method and drive a fresh SCF
 on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
 
 - `cpu::scf::MP2<Method>{mf}` — members `frozen`, `os_scale`, `ss_scale`;
-  `run(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
-  `e_tot` [Ha], `frozen`, `ri`); `forces(frame, guess)` → `GradientResult`
+  `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
+  `e_tot` [Ha], `frozen`, `ri`); `calc_forces(frame, guess)` → `GradientResult`
   [eV/Å] on \(E_{\mathrm{HF}}+E_{\mathrm{corr}}\). `RHF`/`RKS` → RMP2,
   `UHF` → UMP2, `ROHF` → ROMP2.
 - `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — member `frozen`;
-  `run(frame)` → `MP3Result` / `MP4Result`.
+  `calc_energy(frame)` → `MP3Result` / `MP4Result`.
 
 See the [post-HF roadmap](../../roadmap/post-hf.md) for backend coverage.
 The [MP2 archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2)
@@ -54,7 +54,7 @@ for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
     mf.init_guess = "minao"
     mf.conv_tol_grad = 1e-11
     mf.diis_space = 12
-    result = method(mf).run(frame)
+    result = method(mf).calc_energy(frame)
     print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os,
           result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV
@@ -143,7 +143,7 @@ rhf.conv_tol_grad = 1e-8
 rhf.init_guess = "hcore"
 rhf.ri = "JK"
 rhf.aux_basis = "def2-universal-jkfit"
-result = scf.MP2(rhf, frozen=1).run(frame)
+result = scf.MP2(rhf, frozen=1).calc_energy(frame)
 print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
 print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
 ```
@@ -156,8 +156,8 @@ RHF and computes both spin channels once.
 ```python
 rhf = scf.RHF("STO-3G", tol=1e-12)
 rhf.conv_tol_grad = 1e-8
-scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).run(frame)
-sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).run(frame)
+scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).calc_energy(frame)
+sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).calc_energy(frame)
 print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
 print(sos.e_corr_os, sos.e_corr_ss, sos.e_tot)  # Ha
 print(frame.meta["energy"])  # SOS total in eV
@@ -184,7 +184,7 @@ cuda::scf::MP2 correlation{rhf};
 correlation.frozen = 0;
 correlation.os_scale = 1.2;       // SCS; leave both scales at 1 for plain MP2
 correlation.ss_scale = 1.0 / 3.0;
-const auto result = correlation.run(frame);
+const auto result = correlation.calc_energy(frame);
 ```
 
 Read the energies in Hartree from `result`. The mutable call writes the
@@ -225,7 +225,7 @@ int main() {
     }
     ATV::cuda::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 5, 4, 1, 1e-12, 200);
     ATV::cuda::scf::MP2 mp2{uhf};
-    const auto result = mp2.run(frame);
+    const auto result = mp2.calc_energy(frame);
     std::printf("%.12f Ha\n", result.e_tot);
 }
 ```
@@ -243,7 +243,7 @@ term and the opposite-spin term vanish. The other spin can still contribute
 when it has at least two occupied and two virtual orbitals.
 
 For competing UHF solutions, pass both alpha and beta AO density matrices
-in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See
+in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
 [the O₂ and OH examples](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/ump2-open-shell.cpp).
 
 ## Common setup and oracle
@@ -287,7 +287,7 @@ frame.box = cpu::Box::cubic(20.0);
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
 rohf.tol = 1e-12;
 rohf.max_iter = 200;
-rohf.run(frame);
+rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 cpu::scf::SCFInitialGuess guess;
@@ -330,7 +330,7 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};  // 6-31G*
 rhf.tol = 1e-12;
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
 mp_corr.frozen = 1;   // freeze lowest occupied spatial MO (O 1s)
-const cpu::scf::MP2Result mp = mp_corr.run(frame);
+const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
 ### Results
@@ -374,7 +374,7 @@ rhf.tol = 1e-12;
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
 mp_corr.os_scale = 1.2;
 mp_corr.ss_scale = 1.0 / 3.0;
-const cpu::scf::MP2Result mp = mp_corr.run(frame);
+const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
 ### Results
@@ -415,7 +415,7 @@ After the ROHF warm-start of the common setup:
 
 ```cpp
 const cpu::scf::MP2Result mp =
-    cpu::scf::MP2<cpu::scf::UHF>{uhf}.run(frame, &guess);   // e_corr, e_tot [Ha]
+    cpu::scf::MP2<cpu::scf::UHF>{uhf}.calc_energy(frame, &guess);   // e_corr, e_tot [Ha]
 ```
 
 Read the unscaled same-spin and opposite-spin energies from
@@ -457,7 +457,7 @@ for the alternating two-program measurement.
 
 Analytic nuclear forces on the **total UMP2 energy**
 \(E_{\mathrm{UHF}} + E_{\mathrm{corr}}\) for high-spin triplet O₂ with
-Cartesian STO-3G, via `MP2<UHF>::forces`. Forces return as `GradientResult`
+Cartesian STO-3G, via `MP2<UHF>::calc_forces`. Forces return as `GradientResult`
 ([eV/Å]); the section converts to Ha/Bohr for the pin. UHF is warm-started
 from ROHF densities as in [`ump2-o2-sto3g`](#ump2-o2-sto3g). Oracle: PySCF
 `mp.UMP2(...).nuc_grad_method().kernel()`. Fair wall
@@ -496,7 +496,7 @@ After the ROHF warm-start of the common setup:
 
 ```cpp
 const cpu::scf::GradientResult res =
-    cpu::scf::MP2<cpu::scf::UHF>{uhf}.forces(frame, &guess);
+    cpu::scf::MP2<cpu::scf::UHF>{uhf}.calc_forces(frame, &guess);
 // res.forces(A, d) in eV/Å; res.energy total UMP2 [eV]
 // Ha/Bohr: -units::convert(f, Force::eVPerAngstrom, Force::HartreePerBohr)
 // (sign: GradientResult stores forces = −∇E)
@@ -504,7 +504,7 @@ const cpu::scf::GradientResult res =
 
 ### Validation (vs PySCF)
 
-Oracle: `mp.UMP2(mf).run(); m2.nuc_grad_method().kernel()`. Energy pins are
+Oracle: `mp.UMP2(mf).calc_energy(); m2.nuc_grad_method().kernel()`. Energy pins are
 those of [`ump2-o2-sto3g`](#ump2-o2-sto3g):
 
 | Quantity | Pin [Ha] | Notes |
@@ -593,7 +593,7 @@ ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta
 rohf.tol = 1e-12;
 rohf.max_iter = 200;
 const ATV::cpu::scf::MP2Result mp2 =
-    ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.run(frame);
+    ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.calc_energy(frame);
 // mp2.e_corr, mp2.e_tot [Ha]; rohf.energy() = E_ROHF [Ha]
 ```
 
@@ -606,7 +606,7 @@ const ATV::cpu::scf::MP2Result mp2 =
 
 ### Validation (vs PySCF)
 
-Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).run()`.
+Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).calc_energy()`.
 
 | Quantity | Pin (Ha) | Tol | Notes |
 | -------- | -------: | --- | ----- |
@@ -682,7 +682,7 @@ ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 rhf.max_iter = 100;
 const ATV::cpu::scf::MP3Result mp3 =
-    ATV::cpu::scf::MP3<ATV::cpu::scf::RHF>{rhf}.run(frame);
+    ATV::cpu::scf::MP3<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp3.e_corr_mp2, mp3.e_corr_mp3, mp3.e_corr, mp3.e_tot [Ha]
 // rhf.energy() = E_RHF [Ha] after the internal fresh SCF
 ```
@@ -780,7 +780,7 @@ ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 rhf.max_iter = 100;
 const ATV::cpu::scf::MP4Result mp4 =
-    ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.run(frame);
+    ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp4.e_corr_mp2, mp4.e_corr_mp3, mp4.e_corr_mp4 [Ha]
 // mp4.e_corr_s / e_corr_d / e_corr_t / e_corr_q  (E4 channels)
 // mp4.e_corr, mp4.e_tot [Ha]

@@ -35,12 +35,13 @@ class D4 {
     /// @brief Evaluate molecular dispersion.
     /// @param frame Nuclear numbers and positions [Å].
     /// @return Energy [Ha].
-    double energy(const cpu::Frame& frame) const;
+    double calc_energy(const cpu::Frame& frame) const;
 
     /// @brief Differentiate dispersion including charge and coordination response.
     /// @param frame Nuclear numbers and positions [Å].
     /// @return Cartesian forces in atom order [Ha/Bohr].
-    std::vector<std::array<double, 3>> forces(const cpu::Frame& frame) const;
+    std::vector<std::array<double, 3>>
+    calc_forces(const cpu::Frame& frame) const;
 
   private:
     struct Workspace;

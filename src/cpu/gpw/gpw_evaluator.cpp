@@ -1500,11 +1500,11 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx) {
     }
 
     // BOMD / FD-phonon warm-start: reuse previous MOs and spin densities.
-    // GpwDft::run accepts optional guess_C; empty last_.C → core guess.
+    // GpwDft::calc_energy accepts optional guess_C; empty last_.C → core guess.
     // Multi-k has no real C warm-start (Bloch C_k live on the k path).
     //
     // UKS critical path: guess_C alone seeds *both* spins from α-like
-    // columns (see GpwDft::run), which is a cold open-shell start. Pass
+    // columns (see GpwDft::calc_energy), which is a cold open-shell start. Pass
     // the converged P_α / P_β so successive force evaluations (Phonon
     // displacements, UKS AIMD) re-enter near the previous solution.
     const ATV::cpu::linalg::RealMatrix* guess = nullptr;

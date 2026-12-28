@@ -2,7 +2,7 @@
 
 import gc
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
@@ -12,7 +12,7 @@ from atomiverse.potentials.pair import Table
 
 
 def test_table_columns():
-    assert av.PairTable is Table
+    assert atv.potentials.pair.Table is Table
     pair = Table([1, 2], [1, 2], [3, 4], 7, cutoff=1.8, fprime=(0, 1))
     assert pair.cutoff == 1.8
     with pytest.raises(AttributeError):
@@ -21,7 +21,7 @@ def test_table_columns():
         Table([1, 2], [1], [3, 4], 2)
 
 
-@pytest.mark.parametrize("driver", [av.MD, av.Evaluate])
+@pytest.mark.parametrize("driver", [atv.md.MD, atv.Evaluate])
 def test_table_retained_by_driver(driver):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -40,7 +40,7 @@ def test_table_retained_by_driver(driver):
     sim.set_neighbor(NeighborList(3, 0.3))
     sim.set_evaluator(Table({(0, 0): diag, (0, 1): cross, (1, 1): diag}, 2))
     gc.collect()
-    if driver is av.MD:
+    if driver is atv.md.MD:
         sim.set_integrator(VelocityVerlet(1e-5))
         sim.run(frame, 0)
     else:

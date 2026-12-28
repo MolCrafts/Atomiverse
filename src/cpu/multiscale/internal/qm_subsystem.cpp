@@ -132,15 +132,15 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
             "(serial replicated-frame only)");
     if (!engine_)
         throw std::runtime_error(
-            "QmSubsystem: no engine — call set_engine(...) before build()");
+            "QmSubsystem: no engine — call set_evaluator(...) before build()");
     embedding_ = require_embedding ? engine_->as_embedding() : nullptr;
     if (require_embedding) {
         if (!embedding_) {
             throw std::runtime_error(
-                "QmSubsystem: engine '" + engine_->qm_engine_name()
+                "QmSubsystem: engine '" + engine_->qm_evaluator_name()
                 + "' is not embedding-capable (as_embedding() is null). "
                   "Use a mean-field method (RHF/RKS/…) or another "
-                  "EmbeddingEngine.");
+                  "EmbeddingEvaluator.");
         }
         if (!(embed_cutoff_ > 0.0))
             throw std::invalid_argument(

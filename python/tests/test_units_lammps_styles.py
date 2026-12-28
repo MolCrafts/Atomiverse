@@ -29,7 +29,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md import MD, FixEfield, FixShake, InitVelocity
 from atomiverse.md.integrator import NoseHooverNH, VelocityVerlet
 from atomiverse.md.thermostat import CSVR, Langevin, NoseHoover
@@ -213,7 +213,7 @@ def test_coul_cut_pair_energy_is_qqr2e_qq_over_r(style: str) -> None:
     sim = MD(units=style)
     sim.set_neighbor(NeighborList(8.0, 1.0))
     sim.set_integrator(VelocityVerlet(SCALE[style]["time"]))
-    sim.set_evaluator(av.PairCoulCut(8.0))
+    sim.set_evaluator(atv.potentials.pair.CoulCut(8.0))
     sim.run(frame, 0)
     want = FACTORS[style]["qqr2e"] * q[0] * q[1] / r
     assert float(frame.meta["energy"]) == pytest.approx(want, rel=1e-12)
@@ -263,8 +263,8 @@ def test_lj_cut_coul_long_pppm_pair_is_qqr2e_ewald(device: str, style: str) -> N
     sim = MD(device=device, units=style)
     sim.set_neighbor(NeighborList(cut, 1.0))
     sim.set_integrator(VelocityVerlet(SCALE[style]["time"]))
-    sim.set_evaluator(av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0, 3.0)], alpha, cut))
-    sim.set_evaluator(av.KSpacePPPM(alpha, 0.5, 5))
+    sim.set_evaluator(atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0, 3.0)], alpha, cut))
+    sim.set_evaluator(atv.longrange.KSpacePPPM(alpha, 0.5, 5))
     sim.run(frame, 0)
     want = FACTORS[style]["qqr2e"] * _ewald(pos, q, box, alpha, cut)
     assert float(frame.meta["energy"]) == pytest.approx(want, rel=1e-5)
@@ -300,8 +300,8 @@ def _argon_md(device: str, style: str, dt_fs: float = 4.0) -> MD:
     sim.set_neighbor(NeighborList(_AR_CUT, 1.0))
     eps = _AR_EPS * s["energy"]
     sim.set_evaluator(
-        av.PairLJCut(
-            [av.LJTypeCoeff(1, 1, eps, _AR_SIGMA), av.LJTypeCoeff(2, 2, eps, _AR_SIGMA)],
+        atv.potentials.pair.LJCut(
+            [atv.potentials.pair.LJTypeCoeff(1, 1, eps, _AR_SIGMA), atv.potentials.pair.LJTypeCoeff(2, 2, eps, _AR_SIGMA)],
             _AR_CUT,
         )
     )
@@ -405,18 +405,18 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     sim = MD(device=device, units=style)
     sim.set_neighbor(NeighborList(_CUTOFF, 2.0))
     lj = [
-        av.LJTypeCoeff(1, 1, 0.09 * e, 3.6),
-        av.LJTypeCoeff(2, 2, 0.07 * e, 3.4),
-        av.LJTypeCoeff(3, 3, 0.02 * e, 2.5),
-        av.LJTypeCoeff(4, 4, 0.10 * e, 2.6),
+        atv.potentials.pair.LJTypeCoeff(1, 1, 0.09 * e, 3.6),
+        atv.potentials.pair.LJTypeCoeff(2, 2, 0.07 * e, 3.4),
+        atv.potentials.pair.LJTypeCoeff(3, 3, 0.02 * e, 2.5),
+        atv.potentials.pair.LJTypeCoeff(4, 4, 0.10 * e, 2.6),
     ]
-    sim.set_evaluator(av.PairLJCutCoulLong(lj, _ALPHA, _CUTOFF))
-    sim.set_evaluator(av.KSpacePPPM(_ALPHA, 1.0, 5))
+    sim.set_evaluator(atv.potentials.pair.LJCutCoulLong(lj, _ALPHA, _CUTOFF))
+    sim.set_evaluator(atv.longrange.KSpacePPPM(_ALPHA, 1.0, 5))
     # Entry 0 is unused (bonded tables are indexed by the raw 1-based type).
-    sim.set_evaluator(av.BondHarmonic([0.0, 300.0 * e, 340.0 * e], [1.0, 1.53, _DIMER_R0]))
-    sim.set_evaluator(av.AngleHarmonic([0.0, 60.0 * e], [1.0, math.radians(112.0)]))
+    sim.set_evaluator(atv.potentials.bond.Harmonic([0.0, 300.0 * e, 340.0 * e], [1.0, 1.53, _DIMER_R0]))
+    sim.set_evaluator(atv.potentials.angle.Harmonic([0.0, 60.0 * e], [1.0, math.radians(112.0)]))
     sim.set_evaluator(
-        av.DihedralMultiHarmonic(
+        atv.potentials.dihedral.MultiHarmonic(
             [[0.0] * 5, [1.4 * e, -2.8 * e, 0.7 * e, 3.4 * e, -0.5 * e]]
         )
     )

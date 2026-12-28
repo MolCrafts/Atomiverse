@@ -62,7 +62,7 @@ vib::HessianResult Hessian<Method>::run(Frame& frame,
             "follow-up chain link; use ri = RI::None (no silent fallback)");
 
     // Fresh SCF at this geometry (writes the eV energy to frame.meta).
-    mf.run(frame, guess);
+    mf.calc_energy(frame, guess);
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
@@ -150,8 +150,8 @@ template <typename Method>
 xt::xtensor<double, 2> Polarizability<Method>::run() const {
     const Method& mf = *mf_;
     if (!mf.has_result())
-        throw std::runtime_error(
-            "Polarizability::run: no SCF result — call run(frame) first");
+        throw std::runtime_error("Polarizability::run: no SCF result — call "
+                                 "calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
@@ -286,7 +286,7 @@ StabilityResult Stability<Method>::run() const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "Stability::run: no SCF result — call run(frame) first");
+            "Stability::run: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const auto pack = mf.integral_view_();
@@ -383,7 +383,7 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame,
             "follow-up chain link; use ri = RI::None (no silent fallback)");
 
     // Fresh UHF, then UCPHF.
-    mf.run(frame, guess);
+    mf.calc_energy(frame, guess);
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
@@ -467,7 +467,7 @@ void copy_grid_controls(const Method& src, Method& dst) {
 template <typename Method>
 GradientResult forces_or_throw(Method& method, Frame& frame,
                                const SCFInitialGuess* guess) {
-    const GradientResult g = method.forces(frame, guess);
+    const GradientResult g = method.calc_forces(frame, guess);
     if (!method.converged())
         throw std::runtime_error(
             "Hessian::run: SCF failed on a displaced geometry");
@@ -480,16 +480,16 @@ vib::HessianResult finite_difference_hessian(Method& mf, Frame& frame,
                                              Prepare prepare,
                                              ForcesAt forces_at) {
     require_exact_eri(mf.ri);
-    mf.run(frame, guess);
+    mf.calc_energy(frame, guess);
     if (!mf.converged())
         throw std::runtime_error(
-            "Hessian::run: SCF did not converge — no reference "
+            "Hessian::calc_energy: SCF did not converge — no reference "
             "wavefunction to differentiate ("
             + mf.stop_reason() + ")");
     prepare();
     vib::HessianResult out =
         central_difference_nuclear_hessian(frame, forces_at);
-    mf.run(frame, guess);
+    mf.calc_energy(frame, guess);
     return out;
 }
 
@@ -582,11 +582,11 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
             "MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
             "all-electron MP2 and no reference extensions");
 
-    mf_->run(frame, guess);
+    mf_->calc_energy(frame, guess);
     return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
         RHF fresh(ref.basis, ref.charge);
         copy_displaced_rhf_controls(ref, fresh, ref.requested_threads_);
-        return MP2<RHF>{fresh}.forces(displaced, guess);
+        return MP2<RHF>{fresh}.calc_forces(displaced, guess);
     });
 }
 

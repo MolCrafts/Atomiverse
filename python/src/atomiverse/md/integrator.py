@@ -7,7 +7,7 @@ below fold thermostatting and barostatting into that same step, so they
 at constant particle number, pressure and temperature.)
 
 Canonical deep path: ``atomiverse.md.integrator.VelocityVerlet``; the
-top-level convenience name ``atomiverse.VelocityVerlet`` is the same class.
+top-level convenience name ``atomiverse.md.integrator.VelocityVerlet`` is the same class.
 
 Install via ``MD.set_integrator(VelocityVerlet(dt))``.
 """

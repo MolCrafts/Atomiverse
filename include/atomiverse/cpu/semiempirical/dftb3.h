@@ -121,11 +121,11 @@ class DFTB3 : public cpu::Semiempirical {
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
     /// @return Results on frame in its unit style.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
     /// @brief Replace energy, gross charges and nuclear forces.
     /// @param frame Atomic numbers and positions in Frame units.
     /// @return Results on frame in its unit style.
-    void forces(Frame& frame);
+    void calc_forces(Frame& frame);
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.

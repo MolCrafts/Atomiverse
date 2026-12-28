@@ -37,7 +37,7 @@ def saddle():
 
 
 def test_defaults_and_preconditions(saddle):
-    assert atomiverse.Irc is Irc
+    assert atomiverse.path.Irc is Irc
     irc = Irc()
     with pytest.raises(RuntimeError):
         irc.forward_image(0)

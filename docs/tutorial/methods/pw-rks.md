@@ -4,10 +4,10 @@ Spin-unpolarized periodic plane-wave Kohn–Sham DFT with norm-conserving
 pseudopotentials and Monkhorst–Pack k-point sampling. The concrete method is
 `cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}` with members
 (`tol`, `max_iter`, `mix_beta`, `pulay_depth`, …) — no `*Config`, no factories.
-`build(frame)` → `run(frame)` returns a `PWResult` (energy in Ry / Ha,
-`converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::forces(frame)`
+`build(frame)` → `calc_energy(frame)` returns a `PWResult` (energy in Ry / Ha,
+`converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::calc_forces(frame)`
 writes analytic ionic forces to `kAtom_f*` [eV/Å] and `kEnergy` [eV];
-`PW::stress(frame)` returns the Nielsen–Martin Voigt stress [eV/Å³] and writes
+`PW::calc_stress(frame)` returns the Nielsen–Martin Voigt stress [eV/Å³] and writes
 \(W = \sigma\Omega\) [eV] to `kStress`; `cpu::single_point(frame, method)`
 (Evaluate driver) writes `kEnergy` [eV]. A Driver can mount a moved `PW` as a
 nested node; it then writes `kStress` when the plan consumes stress. The
@@ -213,10 +213,10 @@ pw.extra_bands = 2
 pw.mix_beta = 0.2
 pw.max_iter = 200
 pw.tol = 1e-9
-result = pw.run(frame)
+result = pw.calc_energy(frame)
 if not result.converged:
     raise RuntimeError("PW did not converge")
-print(result.energy_ha, pw.forces(frame), pw.stress(frame))
+print(result.energy_ha, pw.calc_forces(frame), pw.calc_stress(frame))
 ```
 
 The output gives the free energy in Ha, forces in eV/Å and stress in
@@ -256,7 +256,7 @@ v_\rho
 \]
 
 `XCType::LSDA` selects the pointwise density-only path. **Forces:** analytic
-Hellmann–Feynman (plus PP projectors) via `pw.forces(frame)`; on ideal diamond
+Hellmann–Feynman (plus PP projectors) via `pw.calc_forces(frame)`; on ideal diamond
 sites lattice symmetry requires \(\mathbf{F}=\mathbf{0}\) for every atom.
 
 ```cpp
@@ -266,8 +266,8 @@ pbe.max_iter = 40;
 pbe.mix_beta = 0.5;
 
 pbe.build(frame);
-const PWResult r_pbe = pbe.run(frame);  // copy: forces() overwrites last_result()
-pbe.forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
+const PWResult r_pbe = pbe.calc_energy(frame);  // copy: forces() overwrites last_result()
+pbe.calc_forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
 
 PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::LSDA};  // activation twin
 ```
@@ -312,7 +312,7 @@ Informational wall (PBE + forces + LSDA dual): \(\sim 27\) s; `perf_exempt`.
 
 Nielsen–Martin cell stress for plane-wave LDA on the
 [Common setup](#common-setup) (same twin as [pw-lda-si](#pw-lda-si)).
-`PW::stress`: one SCF, then Hellmann–Feynman cell derivatives under symmetric
+`PW::calc_stress`: one SCF, then Hellmann–Feynman cell derivatives under symmetric
 strain at fixed fractional coordinates, returning Voigt \(\sigma\) in
 **eV/Å³**. The multi-SCF strain finite difference `pw_stress_fd` is the
 dual-gate oracle only (not the hot path); the section gates the analytic stress
@@ -341,9 +341,9 @@ cells (\(h = 2\times 10^{-3}\) default).
 
 | Symbol | Definition | Unit |
 | ------ | ---------- | ---- |
-| \(\sigma_v\) | Analytic Voigt stress from `PW::stress` | eV/Å³ |
+| \(\sigma_v\) | Analytic Voigt stress from `PW::calc_stress` | eV/Å³ |
 | \(\sigma_v^\mathrm{FD}\) | Multi-SCF strain-FD from `pw_stress_fd` / offline pin | eV/Å³ |
-| `kStress` | Frame meta write (virial σΩ) by `PW::stress`, or by a mounted `PW` when the plan consumes stress | eV |
+| `kStress` | Frame meta write (virial σΩ) by `PW::calc_stress`, or by a mounted `PW` when the plan consumes stress | eV |
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2,
@@ -353,7 +353,7 @@ method.max_iter = 50;
 
 // Analytic Nielsen–Martin stress [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 // Also writes W = σ·Ω [eV] to kStress and E [eV] to kEnergy.
-const std::array<double, 6> san = method.stress(frame);
+const std::array<double, 6> san = method.calc_stress(frame);
 
 // Dual-gate oracle only (12 SCFs): pw_stress_fd(frame, method, /*h=*/2e-3);
 // Driver binding: opt.on(minimizer::Phase::force).add(std::move(method)); σΩ lands
@@ -415,7 +415,7 @@ initial guess is seeded by subspace index (not rank), so the SCF trajectory is
 | \(n_k\) | `PWResult::n_kpts` | Total MP k-points of the run (`k_mesh`³ set) |
 | \(n_k^\mathrm{local}\) | `PWResult::n_kpts_local` | k-points owned by **this** rank under RR |
 | \(E\) | `PWResult::energy` | Total energy [Ry] |
-| \(T_\mathrm{run}\) | section wall | `MPI_Wtime` around `run()` (max over ranks) |
+| \(T_\mathrm{run}\) | section wall | `MPI_Wtime` around `calc_energy()` (max over ranks) |
 
 Serial / MPI-inactive: \(n_k^\mathrm{local} = n_k\). Partition identity:
 
@@ -432,7 +432,7 @@ PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.
 method.tol = 1e-6;
 method.max_iter = 50;
 method.build(frame);
-const PWResult& r = method.run(frame);   // under mpiexec -n N
+const PWResult& r = method.calc_energy(frame);   // under mpiexec -n N
 // r.n_kpts (global), r.n_kpts_local (this rank)
 ```
 

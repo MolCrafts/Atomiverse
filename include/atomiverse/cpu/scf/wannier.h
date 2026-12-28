@@ -1,7 +1,7 @@
 /// @file cpu/scf/wannier.h
 /// @brief Foster–Boys maximally localized Wannier functions (molecular Γ).
 ///
-/// After a closed-shell mean-field `run()`, occupied spatial MOs are localized
+/// After a closed-shell mean-field `calc_energy()`, occupied spatial MOs are localized
 /// by successive Jacobi rotations that maximize
 /// \(\sum_i|\langle\mathbf r\rangle_i|^2\) (Foster & Boys, Rev. Mod. Phys.
 /// 32, 300 (1960)). Multipole AO matrices come from `MultipoleIntegrals`
@@ -13,7 +13,7 @@
 ///
 /// @code
 ///   cpu::scf::RHF rhf{BasisSet::STO3G};
-///   rhf.run(frame);
+///   rhf.calc_energy(frame);
 ///   cpu::scf::WannierCenters wb;
 ///   auto r = wb.compute(rhf.result_handle(), frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²]
@@ -63,7 +63,7 @@ class WannierCenters {
     double tol = 1e-10;
 
     /// @brief Localize occupied MOs of a restricted mean-field result.
-    /// @param outs  Shared view after `method.run(frame)` (must be ready,
+    /// @param outs  Shared view after `method.calc_energy(frame)` (must be ready,
     ///              restricted, non-generalized).
     /// @param frame Geometry [Å]; used only for validation context (positions
     ///              enter via shells already stored on `outs`).

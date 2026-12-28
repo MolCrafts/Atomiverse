@@ -376,7 +376,7 @@ def test_pppm_rejects_invalid_mesh():
 @needs_neighbor
 @pytest.mark.parametrize("explicit", [True, False])
 def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
-    from atomiverse import GbObc2
+    from atomiverse.potentials import GbObc2
 
     f = _frame(charges=[0.1, -0.3, 0.4, -0.2])
     f.meta["units_style"] = "real"

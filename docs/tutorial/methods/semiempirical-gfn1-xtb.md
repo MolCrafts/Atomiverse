@@ -36,7 +36,7 @@ On CPU, set `multiplicity` to one plus the number of unpaired electrons
 leaves seven valence electrons in a doublet.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -50,8 +50,8 @@ atoms.insert("y", np.array([0., 0., 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.)
-method = av.GFN1(charge=1, multiplicity=2, device="cpu")
-forces = method.forces(frame)
+method = atv.semiempirical.GFN1(charge=1, multiplicity=2, device="cpu")
+forces = method.calc_forces(frame)
 print(method.last_occupations())  # 2 2 2 1 0 0 0 0
 ```
 
@@ -69,8 +69,8 @@ Using the same water ion and frame above, request the free-energy gradient
 with its sign reversed to obtain forces.
 
 ```python
-hot = av.GFN1(charge=1, multiplicity=2, electronic_temperature=20000)
-forces = hot.forces(frame)
+hot = atv.semiempirical.GFN1(charge=1, multiplicity=2, electronic_temperature=20000)
+forces = hot.calc_forces(frame)
 print(hot.last_entropy(), hot.last_occupations())
 ```
 
@@ -81,7 +81,7 @@ argument for CPU. This water example uses Å and eV. The occupation and
 charge arrays are independent copies.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -95,8 +95,8 @@ atoms.insert("y", np.array([0., 0., 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.)
-method = av.GFN1(electronic_temperature=10000, device="cuda")
-forces = method.forces(frame)
+method = atv.semiempirical.GFN1(electronic_temperature=10000, device="cuda")
+forces = method.calc_forces(frame)
 print(frame.meta["energy"], forces, method.last_occupations())
 ```
 
@@ -106,7 +106,7 @@ failure, correct the controls and rerun the same evaluation.
 
 ```python
 frame.meta["units_style"] = "metal"
-evaluation = av.Evaluate(device=method.device, units="metal").set_evaluator(method)
+evaluation = atv.Evaluate(device=method.device, units="metal").set_evaluator(method)
 evaluation.run(frame)
 print(method.last_charges(), method.last_scc_residual())
 ```
@@ -137,15 +137,15 @@ int main() {
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
     cpu::semiempirical::GFN1 method{0, 1, 10000};
-    method.forces(frame);
+    method.calc_forces(frame);
     std::cout << frame.meta.get(kEnergy) << " eV\n";
     for (double n : method.last_occupations())
         std::cout << n << " electrons\n";
 }
 ```
 
-Use `method.run(frame)` for energy alone. It leaves existing forces intact.
-`method.forces(frame)` replaces them and also writes the free energy. Both
+Use `method.calc_energy(frame)` for energy alone. It leaves existing forces intact.
+`method.calc_forces(frame)` replaces them and also writes the free energy. Both
 calls use Frame units (Å and eV by default). A driver asks an attached method
 for forces unless the step needs the energy alone, as a Monte Carlo trial does.
 
@@ -322,7 +322,7 @@ frame.box = cpu::Box::cubic(20.0);
 cpu::semiempirical::GFN1 gfn1;
 gfn1.scc_tol = 1e-8;
 gfn1.max_scc = 80;
-gfn1.run(frame);
+gfn1.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 // gfn1.last_scc_residual() < gfn1.scc_tol is gated
 ```

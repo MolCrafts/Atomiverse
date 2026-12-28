@@ -22,9 +22,9 @@ class KMC final {
     /// @return This driver.
     KMC& set_event(const cpu::mc::StateTransitions& event);
     /// @brief Select Gillespie direct sampling.
-    /// @param solver Direct solver whose distribution is sampled by prefix search.
+    /// @param selector Direct selection whose distribution is sampled by prefix search.
     /// @return This driver.
-    KMC& set_solver(const cpu::mc::LinearKineticSolver& solver);
+    KMC& set_selector(const cpu::mc::LinearEventSelector& selector);
     /// @brief Advance one chain, optionally recording every transition.
     /// @param frame State and clock in ps.
     /// @param n_events Maximum number of events.

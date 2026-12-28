@@ -18,10 +18,10 @@ TEST(XDM, RunRejectsInvalidDeterminants) {
     XDM x(BasisSet::STO3G, 0, 1, {{1, 1, 1, {{0, 0, 1, 0}}}});
     SlaterDeterminant d(RealMatrix{{1., 0.}, {0., 1.}}, RealVector{0., 1.},
                         RealVector{.5, .5}, 1);
-    EXPECT_THROW(x.run(f, d), std::invalid_argument);
+    EXPECT_THROW(x.calc_energy(f, d), std::invalid_argument);
     SlaterDeterminant unnormalized(RealMatrix{{2., 0.}, {0., 1.}},
                                    RealVector{0., 1.}, RealVector{1., 0.}, 1);
-    EXPECT_THROW(x.run(f, unnormalized), std::runtime_error);
+    EXPECT_THROW(x.calc_energy(f, unnormalized), std::runtime_error);
 }
 TEST(XDM, RunPartitionsBothSpinsAndAttracts) {
     cpu::Frame f(2);
@@ -35,7 +35,7 @@ TEST(XDM, RunPartitionsBothSpinsAndAttracts) {
     c(0, 0) = 0.15432897070298 / 0.15432897;
     SlaterDeterminant d(c, RealVector{0.}, RealVector{1.}, 1);
     XDM x(BasisSet::STO3G, 0, 0.52917720859, {{1, 1, 1, {{0, 0, 1, 0}}}});
-    EXPECT_LT(x.run(f, d), 0);
+    EXPECT_LT(x.calc_energy(f, d), 0);
     auto a = x.atoms();
     EXPECT_NEAR(a[0].population + a[1].population, 2, 1e-4);
     EXPECT_GT(x.forces()[0][0], 0);

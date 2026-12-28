@@ -291,7 +291,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/frame/box.cpp
     src/cpu/component/zero.cpp
     src/cpu/driver/driver.cpp
-    # Multiscale shared machinery (QmEngine slot; used by SE and HF couplings)
+    # Multiscale shared machinery (QmEvaluator slot; used by SE and HF couplings)
     src/cpu/multiscale/internal/qm_subsystem.cpp
     src/cpu/multiscale/internal/qm_mm_vdw.cpp
     src/cpu/asynchronous/async_consumer.cpp
@@ -371,11 +371,11 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/semiempirical.cpp
-        src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/am1.cpp
         src/cpu/semiempirical/gasteiger.cpp
-        src/cpu/semiempirical/rm1_solver.cpp
-        src/cpu/semiempirical/mndo_solver.cpp
-        src/cpu/semiempirical/pm3_solver.cpp
+        src/cpu/semiempirical/rm1.cpp
+        src/cpu/semiempirical/mndo.cpp
+        src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
@@ -878,7 +878,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_canonicalization.cpp
         src/cpu/scf/internal/x2c.cpp
         # Multiscale electrostatic QM/MM (esmm-qmmm-03) — HF engine required.
-        src/cpu/multiscale/nuclear_site_engine.cpp
+        src/cpu/multiscale/nuclear_site_evaluator.cpp
         src/cpu/multiscale/qmmm_electrostatic.cpp
         src/cpu/scf/stages/fock_stage.cpp
         src/cpu/scf/stages/mix_stage.cpp
@@ -1098,7 +1098,7 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/kpoints.cpp
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
-        src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/gpw.cpp
         src/cpu/gpw/internal/occupied_links.cpp
         src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
@@ -1135,7 +1135,7 @@ if(ATV_BUILD_GPW)
             src/cuda/gpw/internal/kpoint_integrate.cu
             src/cuda/gpw/internal/kpoint_diis_eigen.cu
             src/cuda/gpw/internal/kpoint_stvnl.cu
-            src/cuda/gpw/gpw_solver.cu
+            src/cuda/gpw/gpw.cu
         )
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
@@ -1210,7 +1210,7 @@ if(ATV_BUILD_PW)
         src/cpu/electronic/spectrum.cpp
         src/cpu/electronic/wannier_localization.cpp
         src/cpu/planewave/internal/restricted_bands.cpp
-        src/cpu/planewave/pw_solver.cpp
+        src/cpu/planewave/pw.cpp
         src/cpu/planewave/bands_dos.cpp
         src/cpu/planewave/dfpt_phonon.cpp
         src/cpu/planewave/berry_polarization.cpp
@@ -1254,7 +1254,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/internal/periodic_dispersion.cu
             src/cuda/planewave/internal/ts_dispersion.cu
-            src/cuda/planewave/pw_solver.cu
+            src/cuda/planewave/pw.cu
         )
         # Keep the low-density endpoint partials without changing native PBE.
         set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY

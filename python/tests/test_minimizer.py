@@ -41,7 +41,7 @@ from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.minimizer import ForceConverged, LBFGS, Minimize, MinimizeResult
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Harmonic as BondHarmonic
@@ -63,13 +63,6 @@ def make_minimize() -> Minimize:
     opt.set_neighbor(NeighborList(8.5, 0.3))
     opt.set_evaluator(LJCut(0.0104, 3.4, 8.5))
     return opt
-
-
-def test_canonical_identity_exports() -> None:
-    assert av.Minimize is Minimize
-    assert av.LBFGS is LBFGS
-    assert av.ForceConverged is ForceConverged
-    assert av.MinimizeResult is MinimizeResult
 
 
 def test_typed_composition_builds() -> None:
@@ -269,17 +262,17 @@ if hasattr(_cpp, "_CudaMinimize"):
 
         opt = Minimize(device="cuda")
         with pytest.raises(TypeError, match="fixed_fletcher_reeves=True"):
-            opt.set_optimizer(av.CG())
+            opt.set_optimizer(atv.minimizer.CG())
         with pytest.raises(ValueError, match="same device"):
             opt.set_evaluator(CoulCut(3))
         opt.set_optimizer(SteepestDescent())
         with pytest.raises(ValueError, match="set_optimizer already configured"):
-            opt.set_optimizer(av.CG(fixed_fletcher_reeves=True))
+            opt.set_optimizer(atv.minimizer.CG(fixed_fletcher_reeves=True))
 
     @pytest.mark.parametrize("optimizer_first", [True, False])
     @pytest.mark.parametrize(
         "optimizer",
-        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.JointIsotropicRelax()],
+        [atv.minimizer.CG(fixed_fletcher_reeves=True), atv.minimizer.FIRE(), atv.minimizer.JointIsotropicRelax()],
     )
     def test_cuda_lj_requires_lbfgs(optimizer_first, optimizer) -> None:
         opt = Minimize(device="cuda")
@@ -297,8 +290,8 @@ if hasattr(_cpp, "_CudaMinimize"):
     def test_cuda_joint_rejection_preserves_state():
         opt = Minimize(device="cuda", units="lj")
         with pytest.raises(ValueError, match="positive finite step"):
-            opt.set_optimizer(av.JointIsotropicRelax(atom_step=0))
-        opt.set_optimizer(av.JointIsotropicRelax())
+            opt.set_optimizer(atv.minimizer.JointIsotropicRelax(atom_step=0))
+        opt.set_optimizer(atv.minimizer.JointIsotropicRelax())
         opt.set_evaluator(BondHarmonic([2], [2.25]))
         frame = _periodic_bond()
         frame["atoms"].insert("fixed", np.array([1, 0], dtype=np.int32))
@@ -309,7 +302,7 @@ if hasattr(_cpp, "_CudaMinimize"):
 
     def test_cuda_cell_registration() -> None:
         opt = Minimize(device="cuda")
-        opt.add_criterion(av.PressureConverged())
+        opt.add_criterion(atv.minimizer.PressureConverged())
         opt.set_optimizer(LBFGS())
         opt.set_evaluator(BondHarmonic([2], [2.25]))
         with pytest.raises(ValueError, match="cell optimizer"):
@@ -317,11 +310,11 @@ if hasattr(_cpp, "_CudaMinimize"):
         opt = Minimize(device="cuda")
         with pytest.raises(ValueError, match="at least one axis"):
             opt.add_criterion(
-                av.StressConverged(check_x=False, check_y=False, check_z=False)
+                atv.minimizer.StressConverged(check_x=False, check_y=False, check_z=False)
             )
-        opt.add_criterion(av.StressConverged())
+        opt.add_criterion(atv.minimizer.StressConverged())
         opt.set_optimizer(
-            av.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False)
+            atv.minimizer.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False)
         )
         opt.set_evaluator(BondHarmonic([2.0], [2.25]))
         with pytest.raises(ValueError, match="active axis"):
@@ -349,12 +342,12 @@ def test_anisotropic_periodic_bond(device, axis, relax, check):
     frame = _periodic_bond(axis)
     opt = Minimize(device=device, units="lj")
     opt.set_optimizer(
-        av.AnisotropicCellRelax(
+        atv.minimizer.AnisotropicCellRelax(
             alpha0=256, max_scale=0.125, bulk_mod=2, **{f"relax_{axis}": relax}
         )
     )
     opt.set_evaluator(BondHarmonic([2.0], [2.25]))
-    opt.add_criterion(av.StressConverged(stol=1e-12, **{f"check_{axis}": check}))
+    opt.add_criterion(atv.minimizer.StressConverged(stol=1e-12, **{f"check_{axis}": check}))
     result = opt.run(frame, 1)
     edges = [16] * 3
     virial = [0.0] * 6
@@ -374,10 +367,10 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
     @pytest.mark.parametrize(
         "optimizer",
         [
-            av.CG(fixed_fletcher_reeves=True),
-            av.FIRE(),
-            av.AnisotropicCellRelax(),
-            av.JointIsotropicRelax(),
+            atv.minimizer.CG(fixed_fletcher_reeves=True),
+            atv.minimizer.FIRE(),
+            atv.minimizer.AnisotropicCellRelax(),
+            atv.minimizer.JointIsotropicRelax(),
             LBFGS(),
         ],
     )
@@ -387,7 +380,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
-        electronic = getattr(av, method)(device="cuda")
+        electronic = getattr(atv.scf if hasattr(atv.scf, method) else atv.gpw, method)(device="cuda")
         if optimizer_first:
             opt.set_optimizer(optimizer)
             with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
@@ -417,7 +410,7 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
     """Each endpoint feels -u at separation 8 + 2u. Repeat the first step."""
     from atomiverse.minimizer import CG
 
-    assert av.CG is CG
+    assert atv.minimizer.CG is CG
     opt = Minimize(device=device, units="metal")
     opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
     opt.set_evaluator(BondHarmonic([0.25], [8.0]))
@@ -669,7 +662,7 @@ def test_joint_periodic_pressure_step(device, gain, edge):
     # Wxx = 2. Subtracting the target leaves 1/(3V) before division by B.
     opt = Minimize(device=device, units="lj")
     opt.set_optimizer(
-        av.JointIsotropicRelax(
+        atv.minimizer.JointIsotropicRelax(
             P_target=1 / 12288,
             alpha0=gain,
             atom_step=0.125,
@@ -678,7 +671,7 @@ def test_joint_periodic_pressure_step(device, gain, edge):
         )
     )
     opt.set_evaluator(BondHarmonic([2], [2.25]))
-    opt.add_criterion(av.PressureConverged(ptol=1e-12))
+    opt.add_criterion(atv.minimizer.PressureConverged(ptol=1e-12))
     frame = _periodic_bond()
     opt.run(frame, 1)
     np.testing.assert_array_equal(frame.box.matrix, edge * np.eye(3))

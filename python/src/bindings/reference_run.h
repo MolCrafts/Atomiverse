@@ -19,8 +19,17 @@ struct ReferenceRun {
 
     template <class... Args>
     auto run(nb::object frame, Args... args) {
-        return invoke(frame,
-                      [&](auto& work) { return solver.run(work, args...); });
+        return invoke(
+            frame, [&](auto& work) { return solve_(solver, work, args...); });
+    }
+
+    /// An evaluator computes an energy, a propagation runs.
+    template <class S, class... Args>
+    static auto solve_(S& method, Args&&... args) {
+        if constexpr (requires { method.calc_energy(args...); })
+            return method.calc_energy(args...);
+        else
+            return method.run(args...);
     }
 
     template <class Action>

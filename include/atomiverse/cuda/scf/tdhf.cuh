@@ -17,7 +17,7 @@ class TDA<UHF> {
     /// @brief Solve the dense response for at most 512 singles.
     /// @param n_states Number of lowest roots above 0.001 Ha.
     /// @return Excitation energies [eV], dipoles [a.u.] and oscillator strengths.
-    cpu::scf::ExcitedStatesResult run(int n_states);
+    cpu::scf::ExcitedStatesResult solve(int n_states);
 
     /// @brief Jointly normalized X from the last successful solve.
     /// @return Alpha and beta tensors [root, occupied, virtual], dimensionless.
@@ -34,15 +34,15 @@ template <>
 class TDHF<RHF> {
   public:
     /// @brief Borrow a reference that outlives the response calculation.
-    /// @param mf Standalone method, converged before run().
+    /// @param mf Standalone method, converged before calc_energy().
     explicit TDHF(const RHF& mf) : mf_(mf) {}
     /// @brief Solve the lowest positive RPA roots.
     /// @param n_states Root count in [1, occupied × virtual].
     /// @param channel Spin channel.
     /// @return Energies [eV], dipoles [e·Bohr] and dimensionless strengths.
     cpu::scf::ExcitedStatesResult
-    run(int n_states, cpu::scf::ExcitationChannel channel =
-                          cpu::scf::ExcitationChannel::singlet) const;
+    solve(int n_states, cpu::scf::ExcitationChannel channel =
+                            cpu::scf::ExcitationChannel::singlet) const;
 
   private:
     const RHF& mf_;

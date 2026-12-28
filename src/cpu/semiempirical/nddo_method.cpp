@@ -233,7 +233,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver,
     }
     solver.scf_prepare(frame);
 
-    // A mounted method keeps its plan on the parent's Runtime. QmEngine borrows
+    // A mounted method keeps its plan on the parent's Runtime. QmEvaluator borrows
     // a Runtime for one evaluation; standalone entry owns only this pass.
     cpu::Runtime* host = nested_active_ ? host_runtime_ : nullptr;
     cpu::Frame loop_frame;

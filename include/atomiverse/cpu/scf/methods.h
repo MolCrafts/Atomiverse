@@ -14,7 +14,7 @@
 ///
 /// @code
 ///   cpu::scf::RHF rhf{BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-///   rhf.run(frame);                    // frame.meta.get(kEnergy) [eV];
+///   rhf.calc_energy(frame);                    // frame.meta.get(kEnergy) [eV];
 ///                                      // rhf.energy() [Hartree];
 ///                                      // wavefunction on rhf.determinant()
 /// @endcode

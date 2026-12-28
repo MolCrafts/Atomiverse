@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/mp2_kernels.h"
 
@@ -68,9 +68,9 @@ const Mp2Result& GpwDft::mp2() {
             "virtuals/eigenvalues require the diagonalization path "
             "(use_ot = false)");
     if (!result_.converged)
-        throw std::logic_error(
-            "GpwDft::mp2 needs a converged run() first (no correlation on "
-            "an unconverged reference)");
+        throw std::logic_error("GpwDft::mp2 needs a converged calc_energy() "
+                               "first (no correlation on "
+                               "an unconverged reference)");
 
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty()
@@ -112,7 +112,8 @@ const Mp2Result& GpwDft::mp2() {
                     "GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms)
                     + ") does not match the converged orbitals ("
                     + std::to_string(nb)
-                    + ") — same geometry/basis as the last run() required");
+                    + ") — same geometry/basis as the last calc_energy() "
+                      "required");
 
             int n_mo_a_min = static_cast<int>(result_.C_k[0].shape(1));
             int n_mo_b_min = static_cast<int>(result_.C_k_beta[0].shape(1));
@@ -267,7 +268,7 @@ const Mp2Result& GpwDft::mp2() {
                 "GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms)
                 + ") does not match the converged orbitals ("
                 + std::to_string(nb)
-                + ") — same geometry/basis as the last run() required");
+                + ") — same geometry/basis as the last calc_energy() required");
         if (static_cast<int>(result_.eps.size()) != n_mo_a
             || static_cast<int>(result_.eps_beta.size()) != n_mo_b)
             throw std::logic_error("GpwDft::mp2: UKS eps/C shape mismatch in "
@@ -367,7 +368,7 @@ const Mp2Result& GpwDft::mp2() {
                 "GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms)
                 + ") does not match the converged orbitals ("
                 + std::to_string(nb)
-                + ") — same geometry/basis as the last run() required");
+                + ") — same geometry/basis as the last calc_energy() required");
 
         // Per-k virtual count after lindep; require a common n_virt for the
         // doubles sum (drop extras at k with more kept directions).
@@ -476,7 +477,7 @@ const Mp2Result& GpwDft::mp2() {
         throw std::invalid_argument(
             "GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms)
             + ") does not match the converged orbitals (" + std::to_string(nb)
-            + ") — same geometry/basis as the last run() required");
+            + ") — same geometry/basis as the last calc_energy() required");
     if (static_cast<int>(result_.eps.size()) != n_mo)
         throw std::logic_error(
             "GpwDft::mp2: eps/C shape mismatch in the converged result");
@@ -499,7 +500,7 @@ const Mp2Result& GpwDft::mp2() {
             "GpwDft::mp2: vanishing HOMO-LUMO gap (" + std::to_string(gap)
             + " Ha < 1e-6) — canonical MP2 denominators are singular");
 
-    // Same grid + Γ-image-summed compact AO representation as run().
+    // Same grid + Γ-image-summed compact AO representation as calc_energy().
     const bool periodic = !nonperiodic;
     const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
     std::vector<GridBasisFunction> basis;

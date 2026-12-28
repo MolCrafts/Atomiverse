@@ -17,7 +17,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2", "ATV_BUILD_KSPACE")
 
-from atomiverse import KSpacePPPM, forcefield
+from atomiverse import forcefield
+from atomiverse.longrange import KSpacePPPM
 from atomiverse._binding import _cpp
 
 

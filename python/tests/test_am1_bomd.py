@@ -8,7 +8,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL")
 
-import atomiverse as av
+import atomiverse as atv
 
 
 @pytest.fixture(params=[False, True], ids=["native", "sqm"])
@@ -28,11 +28,11 @@ def translating_h2(request):
         }
     )
     frame.meta["units_style"] = "metal"
-    method = av.AM1(device="cpu", sto6g=request.param)
+    method = atv.semiempirical.AM1(device="cpu", sto6g=request.param)
     assert method.sto6g is request.param
-    md = av.MD(device="cpu", units="metal")
+    md = atv.md.MD(device="cpu", units="metal")
     md.set_evaluator(method)
-    md.set_integrator(av.VelocityVerlet(0.1 / 1000))
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
     md.run(frame, 0)
     return md, method, frame
 
@@ -42,7 +42,7 @@ def test_run_zero_publishes_initial_force_and_energy(translating_h2):
     assert frame.meta["energy"] == pytest.approx(method.last_energy(), abs=1e-12)
     fz = np.array(frame["atoms"]["fz"])
     assert fz[0] != 0
-    reference = av.AM1(sto6g=method.sto6g).forces(frame)
+    reference = atv.semiempirical.AM1(sto6g=method.sto6g).calc_forces(frame)
     np.testing.assert_allclose(fz, reference[:, 2], rtol=1e-9)
 
 

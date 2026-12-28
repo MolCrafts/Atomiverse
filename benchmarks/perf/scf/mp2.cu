@@ -4,7 +4,7 @@
 ///
 /// "cold": each sample is the first run of a fresh cuda::scf RHF/MP2
 /// instance (constructed before the samples). "warm": one instance, called
-/// again. A sample covers MP2.run through device completion: setup, SCF,
+/// again. A sample covers MP2.calc_energy through device completion: setup, SCF,
 /// correlation, transfers and call cleanup; the CUDA context is initialized
 /// and Frame copies are made before the samples. --param workspace_mb
 /// (default 4096) is the MP2 workspace budget; the planned workspace must
@@ -45,7 +45,7 @@ wc::Result cpu_mp2(cpu::Frame frame) {
     hf.diis_start_iter = 1;
     hf.diis_max_vectors = 8;
     cpu::scf::MP2<cpu::scf::RHF> mp2{hf};
-    return mp2.run(frame);
+    return mp2.calc_energy(frame);
 }
 
 ATV_PERF_CASE(s, {"scf.mp2",
@@ -83,9 +83,9 @@ ATV_PERF_CASE(s, {"scf.mp2",
         auto f = prototype;
         if (cold) {
             CudaMp2 m{budget};
-            m.mp2.run(f);
+            m.mp2.calc_energy(f);
         } else {
-            methods.front()->mp2.run(f);
+            methods.front()->mp2.calc_energy(f);
         }
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
     });
@@ -94,7 +94,7 @@ ATV_PERF_CASE(s, {"scf.mp2",
     double iterations = 0;
     s.measure(1, "call", [&] {
         auto& m = *methods[cold ? next : 0];
-        last = m.mp2.run(frames[next++]);
+        last = m.mp2.calc_energy(frames[next++]);
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
         iterations += m.hf.iterations();
     });

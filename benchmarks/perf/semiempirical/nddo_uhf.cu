@@ -1,4 +1,4 @@
-#include "atomiverse/cuda/semiempirical/am1_solver.cuh"
+#include "atomiverse/cuda/semiempirical/am1.cuh"
 #include "nddo_uhf.h"
 
 namespace {

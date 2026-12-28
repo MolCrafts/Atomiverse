@@ -11,7 +11,7 @@ forces carry \(V_{\mathrm{nl}}\) in their veff term.
 
 The method is the concrete `cpu::gpw::GpwDft` with one of the bool members
 `vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
-constructor argument plus `vdw_df = true`). `run(frame)` reports
+constructor argument plus `vdw_df = true`). `calc_energy(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
 `e_total`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
 the configured `GpwDft` through `cpu::gpw::GPWEvaluator`. Nonlocal flags are
@@ -88,7 +88,7 @@ gradient:
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
    the SC total density → `GpwResult::e_disp`; fold into `e_total`.
 3. **Forces:** rebuild \(V_{\mathrm{nl}}\) on the SC density and include it in
-   the veff piece of `assemble_gpw_forces` (`GpwDft::forces`).
+   the veff piece of `assemble_gpw_forces` (`GpwDft::calc_forces`).
 
 RPS costs \(O(N_g \log N_g \times n_\alpha)\) with \(n_\alpha = 20\) spline
 channels per evaluation, i.e. \(O(N_{\mathrm{SCF}}\times n_\alpha)\) FFT stacks
@@ -133,7 +133,7 @@ gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
 gpw.vdw_df = true;     // or vdw_df2 / rvv10 — at most one dispersion flag
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
+const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
 ```
 
 Driver path: `ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));` bound on
@@ -255,7 +255,7 @@ not fair-twinned against the short ATV SCF.
 ## gpw-vdw-scf-potential — self-consistent rVV10 energy + forces {#gpw-vdw-scf-potential}
 
 Same settings as [`gpw-rvv10-ice`](#gpw-rvv10-ice), but through
-`GpwDft::forces`: the self-consistent \(E_{\mathrm{disp}}\) is pinned to CP2K
+`GpwDft::calc_forces`: the self-consistent \(E_{\mathrm{disp}}\) is pinned to CP2K
 2026.1 `TYPE RVV10` (self-consistent by default, `RUN_TYPE ENERGY_FORCE`), and
 the analytic \(F_{O0,x}\) (H-bond axis, nonlocal veff included) is checked
 against a central finite difference of \(E_{\mathrm{total}}\) with
@@ -270,7 +270,7 @@ gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
 gpw.rvv10 = true;
 gpw.build(frame);
-const GpwResult res = gpw.forces(frame);  // one SCF + analytic forces
+const GpwResult res = gpw.calc_forces(frame);  // one SCF + analytic forces
 // res.e_disp within 1e-4 of the CP2K SC pin
 // frame kAtom_fx [eV/Å] ÷ units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr; |ΔF| ≤ 5e-4
 ```
@@ -344,7 +344,7 @@ gpw.max_iter = 60;  gpw.tol = 1e-7;
 gpw.nonperiodic = false;
 gpw.vdw_df = true;     // or vdw_df2 / rvv10
 gpw.build(frame);
-const cpu::gpw::GpwResult& r = gpw.run(frame);  // r.e_total, r.e_disp [Ha]
+const cpu::gpw::GpwResult& r = gpw.calc_energy(frame);  // r.e_total, r.e_disp [Ha]
 ```
 
 The section runs the same system twice (`ngrids = 1` and `ngrids = 4`).

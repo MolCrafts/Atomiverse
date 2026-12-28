@@ -57,18 +57,18 @@ Two policy slots let you change *when* a run ends without writing a driver:
 | Extended tight binding | `cpu::semiempirical::GFN0` / `GFN1` / `GFN2` / `IPEA` (`Semiempirical`) | `ATV_BUILD_SEMIEMPIRICAL` |
 
 Most methods are a **concrete type** carrying its parameters as constructor
-arguments and public members, with `run(frame)` as the entry point —
+arguments and public members, with `calc_energy(frame)` as the entry point —
 `cpu::scf::RHF`/`UHF`/`RKS`/`UKS` (`cpu/scf/methods.h`), `cpu::pw::PW`
-(`cpu/planewave/pw_solver.h`), `cpu::gpw::GpwDft` (`cpu/gpw/gpw_solver.h`),
-`cpu::semiempirical::AM1`/`RM1` (`cpu/semiempirical/am1_solver.h`). `PW` and
-`GpwDft` want one `build(reference)` before the first `run()`; Gaussian SCF
+(`cpu/planewave/pw.h`), `cpu::gpw::GpwDft` (`cpu/gpw/gpw.h`),
+`cpu::semiempirical::AM1`/`RM1` (`cpu/semiempirical/am1.h`). `PW` and
+`GpwDft` want one `build(reference)` before the first `calc_energy()`; Gaussian SCF
 and AM1/RM1 build themselves on first use. AM1/RM1 also permit explicit
 `build(reference)` to prepare their workspace.
 
 `GpwDft` takes one `Kind` (element + contracted Gaussian basis + GTH
 pseudopotential) per element and reads positions [Å], Z (`kAtom_atomic_number`) and the
-orthorhombic box from the Frame; `run(frame)` writes the energy [eV] and
-`forces(frame)` also writes `kAtom_f*` [eV/Å]. For Born–Oppenheimer work,
+orthorhombic box from the Frame; `calc_energy(frame)` writes the energy [eV] and
+`calc_forces(frame)` also writes `kAtom_f*` [eV/Å]. For Born–Oppenheimer work,
 mount the method directly on the outer Driver:
 
 ```cpp
@@ -129,18 +129,18 @@ using namespace ATV;
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);                  // returns void — results land on the object
+rhf.calc_energy(frame);                  // returns void — results land on the object
                                  // and on the Frame
 double e_ha = rhf.energy();                  // total energy [Hartree]
 double e_ev = frame.meta.get(ATV::kEnergy);  // the same energy [eV]
 bool ok = rhf.converged();
 
 // forces:
-// cpu::scf::GradientResult g = rhf.forces(frame);  // eV/Å, also written to
+// cpu::scf::GradientResult g = rhf.calc_forces(frame);  // eV/Å, also written to
 //                                                  // the fx/fy/fz columns
 ```
 
-`run()` writes eV to `frame.meta[kEnergy]`; the Hartree internals stay on the
+`calc_energy()` writes eV to `frame.meta[kEnergy]`; the Hartree internals stay on the
 method (`energy()`, `converged()`, `iterations()`, `determinant()`).
 
 Open-shell and KS:
@@ -150,13 +150,13 @@ Open-shell and KS:
 using namespace ATV;
 
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4, /*charge=*/1};
-uhf.run(frame);
+uhf.calc_energy(frame);
 
 cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE};
-rks.run(frame);
+rks.calc_energy(frame);
 
 cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/1, cpu::scf::XCType::LSDA};
-uks.run(frame);
+uks.calc_energy(frame);
 ```
 
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
@@ -197,7 +197,7 @@ the provider's explicit element. See the [independent extension](https://github.
 
 ```cpp
 #include "atomiverse/cpu/evaluate/single_point.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 using namespace ATV;
 
 cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4"),  // in-tree analytic GTH (Si, 4 valence e⁻)
@@ -429,8 +429,8 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   for energy, charges and signed forces in input order.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
-Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
-`run(const Frame&)` updates only the method result; `forces(Frame&)` overwrites
+Runtime. Standalone `calc_energy(Frame&)` overwrites E/q and preserves forces;
+`calc_energy(const Frame&)` updates only the method result; `calc_forces(Frame&)` overwrites
 E/q/F. Mounted evaluation adds energy and requested forces and writes charges.
 Both SCF residual criteria must pass, and failed/trial/initial-force solves do
 not replace the accepted electronic guess. CPU methods remain molecular and
@@ -506,7 +506,7 @@ run. This example inverts ammonia through its planar saddle.
 ```python
 import molpy
 import numpy as np
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.path import Irc
 
 angle = 2 * np.pi / 3 * np.arange(3)
@@ -525,18 +525,18 @@ for key, value in columns.items():
     atoms.insert(key, value)
 saddle["atoms"] = atoms
 
-planar = av.Minimize(units="metal")
-planar.set_evaluator(av.AM1())
-planar.set_optimizer(av.LBFGS())
+planar = atv.minimizer.Minimize(units="metal")
+planar.set_evaluator(atv.semiempirical.AM1())
+planar.set_optimizer(atv.minimizer.LBFGS())
 planar.run(saddle, 200)  # the symmetric start stays planar
 
-hessian = av.Hessian()
+hessian = atv.vibration.Hessian()
 hessian.set_units("metal")
-hessian.set_evaluator(av.AM1())
+hessian.set_evaluator(atv.semiempirical.AM1())
 modes = hessian.run(saddle)
 
 irc = Irc(step=0.05, f_tol=0.02)
-irc.set_evaluator(av.AM1())
+irc.set_evaluator(atv.semiempirical.AM1())
 irc.run(saddle, modes)
 print(irc.forward_converged, irc.backward_converged)
 print(irc.saddle_energy - irc.forward_final_energy)  # barrier, eV
@@ -623,7 +623,7 @@ Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
 ```python
 import molpy
 import numpy as np
-from atomiverse import BondClass2, BondClass2Coeff
+
 from atomiverse.path import NEB
 
 
@@ -646,7 +646,7 @@ def endpoint(r):
 
 
 band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
-band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
 band.run(endpoint(1), max_iter=250)
 if not band.converged:
     raise RuntimeError("The band needs more iterations")

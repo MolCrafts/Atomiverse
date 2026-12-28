@@ -47,7 +47,7 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 
 namespace ATV {
 namespace cpu {
@@ -121,7 +121,7 @@ class PeriodicWannier {
     /// @brief Multi-k SCF + MLWF for the geometry in `frame`.
     ///
     /// Configures `method.k_mesh = {k_mesh,k_mesh,k_mesh}`, disables time
-    /// reversal, runs `method.run(frame)`, then localizes the occupied Bloch
+    /// reversal, runs `method.calc_energy(frame)`, then localizes the occupied Bloch
     /// manifold from `last_result()` (RKS: one channel; UKS: α then β).
     ///
     /// @param method GPW DFT method (members + `build()` already done; k-mesh

@@ -485,16 +485,16 @@ CCSD<UHF>::CCSD(UHF& mf, bool mix, int core, double tolerance, int cap)
     : diis(mix), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
     cpu::scf::internal::validate_uccsd(frozen, tol, max_iter);
 }
-cpu::scf::CCSDResult CCSD<UHF>::run(const cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<UHF>::calc_energy(const cpu::Frame& frame) {
     cpu::Frame copy(frame);
-    return run(copy);
+    return calc_energy(copy);
 }
-cpu::scf::CCSDResult CCSD<UHF>::run(cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<UHF>::calc_energy(cpu::Frame& frame) {
     result_ = {};
     norm_ = maximum_ = 0;
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return run(native);
+            return calc_energy(native);
         });
     cpu::Frame work(frame);
     mf_.ground_state_(work, *this);

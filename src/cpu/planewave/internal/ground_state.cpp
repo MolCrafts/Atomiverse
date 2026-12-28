@@ -45,7 +45,7 @@ PW copy_pw_params(const PW& m) {
 GroundState solve_ground_state(const cpu::Frame& frame, const PW& method) {
     require_secondary_scf(method);
     PW solver = copy_pw_params(method);
-    solver.run(frame);
+    solver.calc_energy(frame);
 
     GroundState out;
     out.scf = std::move(solver.result_);

@@ -5,7 +5,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 #include <memory>
 #include <vector>
@@ -55,7 +55,7 @@ struct GroundState {
 /// @param method Plane-wave method, not changed.
 /// @return Ground state. `scf.converged` is false when `method.max_iter` was
 ///         not enough; the caller must pass the flag on.
-/// @throws std::invalid_argument for TS dispersion, and as `PW::run`.
+/// @throws std::invalid_argument for TS dispersion, and as `PW::calc_energy`.
 GroundState solve_ground_state(const cpu::Frame& frame, const PW& method);
 
 } // namespace internal

@@ -360,7 +360,7 @@ different walls. The same objects report the reaction after a single point
 and after a Verlet step.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse.md import FixWallLJ93, FixWallLJ126
@@ -376,9 +376,9 @@ frame["atoms"] = atoms
 
 low = FixWallLJ93(axis=2, side=-1, wall_pos=4, epsilon=0.010338, sigma=3.6, cutoff=12)
 high = FixWallLJ126(2, 1, 12, 0.010338, 3.6, 12)
-point = av.Evaluate(units="metal")
-md = av.MD(units="metal")
-md.set_integrator(av.VelocityVerlet(0.001))
+point = atv.Evaluate(units="metal")
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
 for driver in (point, md):
     driver.set_evaluator(low)
     driver.set_evaluator(high)
@@ -411,7 +411,7 @@ until the cutoff. The energy is shifted to zero there. The axial force
 is unshifted inside the cutoff and zero at and beyond it.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse.md import FixWallMorse
@@ -427,7 +427,7 @@ frame["atoms"] = atoms
 
 face = FixWallMorse(axis=2, side=-1, wall_pos=4, epsilon=0.010338,
                     alpha=1.25, r0=3.6, cutoff=12)
-point = av.Evaluate(units="metal")
+point = atv.Evaluate(units="metal")
 point.set_evaluator(face)
 point.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fz"], face.last_reaction)

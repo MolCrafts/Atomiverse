@@ -15,7 +15,7 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
     auto frame = nddo_water::water_cluster(s.size(64));
     const auto calls = s.steps(1);
     cpu::semiempirical::IPEA method;
-    auto run = [&] { method.forces(frame); };
+    auto run = [&] { method.calc_forces(frame); };
     s.warmup(run);
     s.measure(static_cast<double>(calls), "call", [&] {
         for (BigInt i = 0; i < calls; ++i)

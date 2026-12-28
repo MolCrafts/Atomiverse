@@ -1,7 +1,7 @@
 /// Standalone aminoalkoxy doublets. Three methylene groups reproduce the
 /// OpenMOPAC aminoalkoxy geometry (version 23.2.5).
 #pragma once
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "nddo_water.h"
 #include <limits>
 #include <memory>
@@ -39,13 +39,13 @@ void measure(Session& s) {
     if (peroxy)
         atom(8, 15.999, groups * 1.252 + 2.34, groups % 2 ? .885 : 0, 0);
     cpu::semiempirical::AM1 reference(0, 2, 1000, 1e-10, 1e-12);
-    const auto& twin = reference.forces(frame);
+    const auto& twin = reference.calc_forces(frame);
     std::unique_ptr<Method> method;
     const bool cold = s.variant().ends_with("cold");
     auto call = [&] {
         if (cold || !method)
             method = std::make_unique<Method>(0, 2, 1000, 1e-10, 1e-12);
-        method->forces(frame);
+        method->calc_forces(frame);
     };
     call();
     nddo_water::check_twin(s, method->last_result(), twin,

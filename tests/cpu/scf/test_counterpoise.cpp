@@ -10,7 +10,7 @@ struct Probe {
     int fail = 0;
     bool history = true;
     void reset_history() { history = false; }
-    void run(const Frame& f) {
+    void calc_energy(const Frame& f) {
         EXPECT_FALSE(history);
         history = true;
         ghosts.push_back(ghost_atoms);

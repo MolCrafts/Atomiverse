@@ -2812,15 +2812,15 @@ void DFTB2::destroy(const DestroyContext& ctx) {
         destroy_on(*ctx.runtime.exec.runtime);
 }
 
-void DFTB2::run(const Frame& frame) {
+void DFTB2::calc_energy(const Frame& frame) {
     workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
 }
 
-void DFTB2::run(Frame& frame) {
+void DFTB2::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { run(native); });
+                           [&](Frame& native) { calc_energy(native); });
         accept_units(frame);
         return;
     }
@@ -2829,10 +2829,10 @@ void DFTB2::run(Frame& frame) {
     publish(frame, false, false, false);
 }
 
-void DFTB2::forces(Frame& frame) {
+void DFTB2::calc_forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { forces(native); });
+                           [&](Frame& native) { calc_forces(native); });
         accept_units(frame);
         return;
     }
@@ -2841,10 +2841,10 @@ void DFTB2::forces(Frame& frame) {
     publish(frame, true, false, false);
 }
 
-std::array<double, 6> DFTB2::stress(Frame& frame) {
+std::array<double, 6> DFTB2::calc_stress(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { stress(native); });
+                           [&](Frame& native) { calc_stress(native); });
         accept_units(frame);
         return last_stress();
     }

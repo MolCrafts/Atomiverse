@@ -33,11 +33,11 @@ ATV_PERF_CASE(s, {"scf.tdhf",
                   double& elapsed) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
-        mf.run(input);
+        mf.calc_energy(input);
         if (!mf.converged())
             throw std::runtime_error("RHF failed");
         auto middle = Clock::now();
-        auto result = response.run(1);
+        auto result = response.solve(1);
         auto end = Clock::now();
         total += std::chrono::duration<double>(end - start).count();
         elapsed += std::chrono::duration<double>(end - middle).count();

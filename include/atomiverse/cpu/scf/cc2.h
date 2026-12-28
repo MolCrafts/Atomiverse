@@ -1,12 +1,12 @@
 /// @file cpu/scf/cc2.h
 /// @brief Canonical closed-shell CC2 correlation energy (public API).
 ///
-/// User path: `CC2<RHF>{rhf}.run(frame)` after (or driving) a closed-shell
+/// User path: `CC2<RHF>{rhf}.calc_energy(frame)` after (or driving) a closed-shell
 /// RHF reference. Approximate coupled-cluster doubles of Christiansen, Koch
 /// & Jørgensen, Chem. Phys. Lett. **243**, 409 (1995): full singles residual,
 /// doubles residual truncated to at most linear in T₂. The product loop is
 /// `cpu::scf::CC2` (`Driver<cc::Phase>`). Hartree stays on `CC2Result`;
-/// `run(Frame&)` writes eV to `kEnergy`.
+/// `calc_energy(Frame&)` writes eV to `kEnergy`.
 #pragma once
 
 namespace ATV {

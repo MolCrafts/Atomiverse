@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from atomiverse import FixSetForce
+from atomiverse.md import FixSetForce
 from atomiverse.md import MD, FixGravity
 
 

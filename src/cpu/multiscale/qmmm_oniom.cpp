@@ -48,15 +48,15 @@ bool QmmmOniom::Middle::same_method() const {
 
 void QmmmOniom::build(const BuildContext& ctx) {
     const auto& atoms = ctx.frame.blocks.at("atoms");
-    if (atoms.contains(kAtomQmIntermediate.key) != has_middle_engines())
+    if (atoms.contains(kAtomQmIntermediate.key) != has_middle_evaluators())
         throw std::invalid_argument(
-            "Supply atoms.qm_intermediate and set_middle_engines together");
+            "Supply atoms.qm_intermediate and set_middle_evaluators together");
     if (middle_) {
         auto& m = *middle_;
         if (!sub_.engine() || sub_.engine() == m.model.engine()
             || sub_.engine() == m.intermediate.engine())
             throw std::invalid_argument(
-                "Call set_engine with a distinct high engine");
+                "Call set_evaluator with a distinct high engine");
         m.cancel = m.same_method();
         if (!atoms.contains(kAtomQm.key))
             throw std::invalid_argument(

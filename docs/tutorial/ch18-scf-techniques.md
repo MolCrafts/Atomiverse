@@ -98,7 +98,7 @@ final convergence criteria rather than treating this sequence as universal.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.damping_factor = 0.5;  // retain half the previous density
 rhf.level_shift = 0.2;     // Hartree; 0 disables
-rhf.run(frame);
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -134,7 +134,7 @@ method.init_guess = "minao"
 alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
 print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
 method.damping = 0.0
-method.run(frame)
+method.calc_energy(frame)
 print(method.energy())  # about -161.78346344 Ha for neutral Na
 ```
 
@@ -185,7 +185,7 @@ method.damping = 0.0
 method.diis_start_cycle = 1
 method.diis_space = 6
 method.conv_tol_grad = 1e-10
-method.run(frame)
+method.calc_energy(frame)
 if not method.converged():
     raise RuntimeError("OH chain did not converge")
 charges, spins = method.mulliken()
@@ -213,7 +213,7 @@ spin-symmetric guess.
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP, /*charge=*/0, /*tol=*/1e-9};
 rhf.init_guess = cpu::scf::InitGuess::Hueckel; // or SAP, MINAO, Hcore
-rhf.run(frame);
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -251,7 +251,7 @@ switch to CDIIS when \(\max|e|\) falls below a threshold.
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
 uhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
 uhf.mixer_switch_tol = 1e-2;
-uhf.run(frame);
+uhf.calc_energy(frame);
 ```
 
 Default `MixerKind::CDIIS` leaves the historical path unchanged.
@@ -291,7 +291,7 @@ uhf.soscf = true;
 uhf.soscf_start = 0.25;
 uhf.soscf_max_micro = 12;
 uhf.soscf_trust = 0.4;
-uhf.run(frame);
+uhf.calc_energy(frame);
 // uhf.soscf_iterations() — Newton macro-steps (diagnostic)
 ```
 

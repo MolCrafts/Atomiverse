@@ -37,7 +37,7 @@ TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy) {
         method->with_gradient(false);
         method->set_threads(1);
     }
-    direct.run(frame);
+    direct.calc_energy(frame);
     frame.meta.get(kEnergy) = 0;
     cpu::single_point(frame, borrowed);
     EXPECT_NEAR(borrowed.energy(), direct.energy(), 1e-11); // [Hartree]

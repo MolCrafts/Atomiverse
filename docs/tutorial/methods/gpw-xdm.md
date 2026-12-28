@@ -10,7 +10,7 @@ electronic forces.
 
 The method is the member `xdm` of `cpu::gpw::GpwDft` (one `Kind` per element
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
-arguments; `build(frame)` → `run(frame)`). Dispersion is reported on
+arguments; `build(frame)` → `calc_energy(frame)`). Dispersion is reported on
 `GpwResult::e_disp` [Hartree] and folded into `e_total`; with forces requested,
 `assemble_gpw_forces` adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
 forces. Driver work binds the configured `GpwDft` through
@@ -122,7 +122,7 @@ gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
 gpw.xdm = true;
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp within 1e-8 of the periodic pin
+const auto& res = gpw.calc_energy(frame);   // res.e_disp within 1e-8 of the periodic pin
 ```
 
 Driver path (forces land on Frame `kAtom_f*` [eV/Å], electronic + XDM):

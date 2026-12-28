@@ -62,7 +62,7 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
     mom = MomStyle::Off;
 
     SCFInitialGuess ground_seed;
-    run(std::as_const(frame), &ground_seed);
+    calc_energy(std::as_const(frame), &ground_seed);
     if (!converged()) {
         throw std::runtime_error(
             "UKS::delta_scf: ground-state SCF did not converge ("
@@ -73,7 +73,7 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
     SCFInitialGuess seed;
     const auto det_ex = prepare_promotion_(from, to, seed);
     mom = MomStyle::IMOM;
-    run(frame, &seed);
+    calc_energy(frame, &seed);
     if (!converged())
         throw std::runtime_error(
             "UKS::delta_scf: excited-state IMOM SCF did not converge ("

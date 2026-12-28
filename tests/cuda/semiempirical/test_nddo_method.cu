@@ -3,9 +3,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/frame/types.cuh"
-#include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
-#include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
-#include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
+#include "atomiverse/cuda/semiempirical/mndo.cuh"
+#include "atomiverse/cuda/semiempirical/pm3.cuh"
+#include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
@@ -46,10 +46,10 @@ TEST(NddoMethod, LastEnergyUsesFrameUnits) {
     ATV::units::annotate(metal, "metal");
     auto real = ATV::units::convert(metal, "real");
     PM3 method;
-    method.run(metal);
+    method.calc_energy(metal);
     const double ev = method.last_energy();
     EXPECT_DOUBLE_EQ(ev, metal.meta.get(ATV::kEnergy));
-    method.run(real);
+    method.calc_energy(real);
     EXPECT_NEAR(method.last_energy(), real.meta.get(ATV::kEnergy),
                 1e-12 * std::abs(method.last_energy()));
     EXPECT_GT(std::abs(method.last_energy() / ev), 20);

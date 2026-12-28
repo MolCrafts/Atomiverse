@@ -158,7 +158,7 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         method.k_points = {{0.0, 0.0, 0.0}};
         method.k_point_weights = {1.0};
     }
-    const GpwResult& scf = method.run(frame);
+    const GpwResult& scf = method.calc_energy(frame);
     override_mesh.reset();
 
     if (scf.P_k.empty() || scf.k_frac.empty()
@@ -364,7 +364,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
             "pass use_method_k_list with a non-Γ GpwDft::k_mesh / k_points). "
             "Example: dos.k_mesh = 2; dos.compute(method, frame);");
 
-    const GpwResult& scf = method.run(frame);
+    const GpwResult& scf = method.calc_energy(frame);
 
     if (scf.eps_k.empty() || scf.k_weights.empty() || scf.n_kpts < 1)
         throw std::runtime_error(

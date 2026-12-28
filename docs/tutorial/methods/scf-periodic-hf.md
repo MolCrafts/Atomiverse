@@ -28,19 +28,19 @@ stage builds `J = Ja+Jb` and `vhf = J−K` per spin (`KUHF.get_veff`);
 occupation fill is 1 (`get_occ`).
 
 Frame in is an orthorhombic cell: positions [Å], species in `kAtom_atomic_number`.
-`run(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
-`run(const Frame&)` writes nothing. `energy()` is the total in Hartree,
+`calc_energy(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
+`calc_energy(const Frame&)` writes nothing. `energy()` is the total in Hartree,
 nuclear repulsion included. `iterations()` is the count of that run.
 `forces(Frame&)` throws `krhf_nuclear_forces`. An outer driver that mounts
 the method with `on(phase).add` accumulates energy instead of overwriting it.
 Shells with l > 0 throw `krhf_ao_lgt0`. CPU `requires_full_frame()` is true.
-`KUHF::forces` throws `kuhf_nuclear_forces`.
+`KUHF::calc_forces` throws `kuhf_nuclear_forces`.
 
 ```cpp
 cpu::Frame frame = /* orthorhombic cell, positions in Å, species in kAtom_atomic_number */;
 cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, /*k_mesh=*/{2, 1, 1},
                     /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/40};
-krhf.run(frame);                              // overwrite kEnergy, kEnergyElectronic [eV]
+krhf.calc_energy(frame);                              // overwrite kEnergy, kEnergyElectronic [eV]
 double e_ev = frame.meta.get(kEnergy);        // eV
 double e_ha = krhf.energy();                  // Hartree
 bool ok = krhf.converged();                   // Driver verdict
@@ -49,14 +49,14 @@ bool ok = krhf.converged();                   // Driver verdict
 // 2-point mesh is Nα = 3, Nβ = 1 (PySCF KUHF.nelec).
 cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1},
                     /*n_alpha=*/3, /*n_beta=*/1, 0, 1e-10, 40};
-kuhf.run(frame);
+kuhf.calc_energy(frame);
 
 // Both Frame energy fields hold this method's total contribution in eV.
 double triplet_ha = kuhf.energy();
 
 // Restricted calculation with the same mesh and Frame.
 cuda::scf::KRHF gpu{cpu::scf::BasisSet::STO3G, {2, 1, 1}};
-gpu.run(frame);
+gpu.calc_energy(frame);
 ```
 
 `k_mesh = {1,1,1}` is the single Γ point of this kernel (not the
@@ -81,7 +81,7 @@ for (int i = 0; i < 2; ++i) {
     frame.span(kAtom_z)[i] = i * 1.4 * bohr;
 }
 cpu::scf::KRHF warm{cpu::scf::BasisSet::STO3G, {1, 1, 2}, 0, 1e-12, 40, 0.10};
-warm.run(frame);
+warm.calc_energy(frame);
 double a_ha = warm.free_energy();
 auto mu_ha = warm.chemical_potential();
 ```

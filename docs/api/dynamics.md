@@ -215,7 +215,7 @@ line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
 
-In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
+In Python, `atomiverse.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
 this formula together with `LineSearchMode::Fixed`. Use it locally without
 the MPI launcher. With `Minimize(device="cuda")` this flag is required for
 CG and only harmonic bonds are supported as force sources for this optimizer.
@@ -238,11 +238,11 @@ Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
 coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
 
-In Python, `av.RmsdCV(reference)` copies the unique `atoms.tag` values and
+In Python, `atv.bias.RmsdCV(reference)` copies the unique `atoms.tag` values and
 centered coordinates of a nonempty `molpy.Frame`. Declare `units_style` on
 the reference. The import converts coordinates to Å, so use a driver with
 Å as its length unit. You can edit or discard the reference afterwards.
-Each `av.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
+Each `atv.bias.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
 the window with `driver.set_evaluator(window)`. On one rank, each selected
 tag must occur once in the current Frame. Extra atoms receive no bias force.
 

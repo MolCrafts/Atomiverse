@@ -4,7 +4,7 @@ import molpy
 import numpy as np
 import pytest
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp, extension_available
 
 _HAS_HF = extension_available() and hasattr(_cpp, "RHF")
@@ -30,14 +30,14 @@ def dimer():
 
 
 def test_run_preserves_frame_and_restores_ghosts(dimer):
-    assert av.Counterpoise is scf.Counterpoise
+    assert atv.scf.Counterpoise is scf.Counterpoise
     method = scf.RHF("STO-3G")
     method.ghost_atoms = [1]
     method.ghost_atoms.clear()
     assert method.ghost_atoms == [1]
     dimer.meta["energy"] = 42.0
     r = scf.Counterpoise().run(dimer, method)
-    assert isinstance(r, av.CounterpoiseResult)
+    assert isinstance(r, atv.scf.CounterpoiseResult)
     assert method.ghost_atoms == [1]
     assert r.e_int_cp == pytest.approx(r.e_int_raw - r.bsse, abs=1e-12)
     assert method.iterations() == r.iterations[-1]
@@ -61,7 +61,7 @@ def test_run_preserves_frame_and_restores_ghosts(dimer):
 def test_ghost_charge_analyses(dimer):
     method = scf.RHF("STO-3G")
     method.ghost_atoms = [1]
-    method.run(dimer)
+    method.calc_energy(dimer)
     assert sum(method.mulliken()[0]) == pytest.approx(0, abs=1e-12)
     np.testing.assert_array_equal(method.lowdin_spin(dimer), np.zeros(2))
     with pytest.raises(ValueError, match="ghost atoms"):
@@ -73,12 +73,12 @@ def test_ghost_charge_analyses(dimer):
 
 def test_run_invalidates_population_cache(dimer):
     method = scf.RHF("STO-3G")
-    method.run(dimer)
+    method.calc_energy(dimer)
     method.mulliken()
     scf.Counterpoise().run(dimer, method)
     with pytest.raises(RuntimeError, match="converged solve"):
         method.mulliken()
-    method.run(dimer)
+    method.calc_energy(dimer)
     method.mulliken()
 
 

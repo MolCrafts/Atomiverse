@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV::cuda::scf::internal {

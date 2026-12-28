@@ -37,10 +37,10 @@ TkatchenkoScheffler::TkatchenkoScheffler(RHF& hf, double sr, double damping)
     internal::validate_ts_damping(sr, damping);
 }
 
-GradientResult TkatchenkoScheffler::run(Frame& frame) {
+GradientResult TkatchenkoScheffler::calc_forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& f) { return run(f); });
+                                  [&](Frame& f) { return calc_forces(f); });
     if (hf_.periodic || frame.box.volume() != 0 || hf_.basis != BasisSet::STO3G
         || hf_.ri != RI::None || hf_.x2c || hf_.d4 || !hf_.ghost_atoms.empty()
         || !hf_.point_charges.empty()
@@ -56,10 +56,10 @@ GradientResult TkatchenkoScheffler::run(Frame& frame) {
             throw std::invalid_argument("Molecular TS requires H, C or O");
         index[a] = it - species.begin();
     }
-    auto result = hf_.forces(frame);
+    auto result = hf_.calc_forces(frame);
     const auto pack = hf_.integral_view_();
-    check_hessian_preconditions("TkatchenkoScheffler::run", hf_.converged(),
-                                hf_.stop_reason(), pack);
+    check_hessian_preconditions("TkatchenkoScheffler::calc_forces",
+                                hf_.converged(), hf_.stop_reason(), pack);
     const auto& det = hf_.determinant();
     const auto density = det.density_total();
     const internal::TsGrid grid(pack, density);

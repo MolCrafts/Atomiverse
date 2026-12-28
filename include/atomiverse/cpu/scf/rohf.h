@@ -52,7 +52,7 @@ class ROHF : public MeanFieldMethod<ROHF> {
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.
     /// @param n_beta  Spin-down electrons (must satisfy n_alpha ≥ n_beta;
-    ///                violated at run() with std::invalid_argument).
+    ///                violated at calc_energy() with std::invalid_argument).
     /// @param charge  Molecular charge [e].
     ROHF(BasisSet basis, int n_alpha, int n_beta, int charge = 0);
     std::string name() const { return "rohf"; }

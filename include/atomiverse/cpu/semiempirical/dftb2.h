@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -156,7 +156,7 @@ enum class DftbBoundary {
 /// Component.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
-              public cpu::QmEngine {
+              public cpu::QmEvaluator {
   public:
     /// @brief SCC tolerance on the largest absolute input-output change [e]
     /// in atomic charge or active spin (atomic for HOAO, per shell for resolved spin).
@@ -323,18 +323,18 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Evaluate energy and charges, preserving existing forces.
     /// @param frame Geometry and overwritten energy/charge outputs.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
     /// @brief Evaluate method results without changing the input Frame.
     /// @param frame Read-only geometry [Å] and species.
-    void run(const Frame& frame);
+    void calc_energy(const Frame& frame);
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
-    void forces(Frame& frame);
+    void calc_forces(Frame& frame);
     /// @brief Evaluate energy, charges and cell stress.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
-    std::array<double, 6> stress(Frame& frame);
+    std::array<double, 6> calc_stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;
     /// @brief Declare a total-energy source.
@@ -422,12 +422,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///         combination is not implemented.
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief `QmEngine` name token; same as `name()` (`"dftb2"`).
-    std::string qm_engine_name() const override { return name(); }
+    /// @brief `QmEvaluator` name token; same as `name()` (`"dftb2"`).
+    std::string qm_evaluator_name() const override { return name(); }
     /// @brief Compile the private QM plan without a persistent Runtime mount.
     /// @param qm_ctx Build context with the molecular species.
     void prepare(const BuildContext& qm_ctx) override;
-    /// @brief `QmEngine` evaluate; forwards to `launch`.
+    /// @brief `QmEvaluator` evaluate; forwards to `launch`.
     /// @param qm_ctx Driver launch context (non-owning `frame` + services).
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr

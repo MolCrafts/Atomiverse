@@ -12,11 +12,11 @@ The switches are bool members of `cpu::gpw::GpwDft` (no `*Config` bag): `d4`
 and `d4_atm` (\(s_9 = 1\); ignored unless `d4` is set; default `false` keeps
 the two-body product). `d4` is mutually exclusive with `d3` / `d3bj` / `ts` /
 `mbd` / `xdm`; any two set throws at run. Energies come from
-`gpw.build(frame)` + `gpw.run(frame)`; forces from `GpwDft::forces(frame)` or
+`gpw.build(frame)` + `gpw.calc_energy(frame)`; forces from `GpwDft::calc_forces(frame)` or
 `cpu::gpw::GPWEvaluator` with `compute_forces = true`; stress from
 `GPWEvaluator` with `compute_stress = true`, `stress_use_fd = false` on a
 `cpu::Evaluate` driver (`last_stress_ha_bohr3()` [Ha/Bohr³], Frame `kStress`
-= σ·Ω [eV]) or `GpwDft::stress`, with `gpw_stress_fd` as the multi-SCF
+= σ·Ω [eV]) or `GpwDft::calc_stress`, with `gpw_stress_fd` as the multi-SCF
 strain-FD twin. The standalone kernel is `cpu::scf::dftd4` /
 `cpu::scf::dftd4_energy` (`D4Result`).
 
@@ -68,7 +68,7 @@ product (dftd4 flag `--mbdscale 0.0`). ATM C9 triples run over atoms
 \(A,B,C\) and lattice images (dftd4 / simple-dftd4 `disp.f90` form; cutoff
 **disp3 = 40 Bohr**; damping exponent **alp = 16**). ATM reweights C6 with
 **neutral-charge** partial charges (\(q = 0\)), matching simple-dftd4; CN and
-two-body \(C_6\) still use EEQ2019. `src/cpu/gpw/gpw_solver.cpp` passes
+two-body \(C_6\) still use EEQ2019. `src/cpu/gpw/gpw.cpp` passes
 `s9 = cfg.d4_atm ? 1.0 : 0.0` into `dftd4_energy`.
 
 **PBE-D4 parameters** (SAW190103 BJ set; dftd4 `pbe-D4` / `pbe-D4-ATM`):
@@ -183,7 +183,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 | Path | Role |
 | ---- | ---- |
-| `gpw_solver.h` | `GpwDft::d4`, `d4_atm`, `GpwResult::e_disp`, `GpwDft::stress` / `gpw_stress_fd` |
+| `gpw.h` | `GpwDft::d4`, `d4_atm`, `GpwResult::e_disp`, `GpwDft::calc_stress` / `gpw_stress_fd` |
 | `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `stress_use_fd`, `last_stress_ha_bohr3`) |
 | `dftd4.h` / tables | `dftd4` / `dftd4_energy(..., s9)` / `D4Result`, molecular `D4`, shared parameter tables |
 | `src/cpu/gpw/internal/gpw_forces.cpp` | Adds `d4.forces` into product forces |
@@ -288,7 +288,7 @@ gpw.nonperiodic = false;
 gpw.d4 = true;         // exclusive vs gpw.d3 / gpw.d3bj
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline dftd4 3.7.0 pin; res.e_total includes e_disp
 ```
 
@@ -465,7 +465,7 @@ gpw.d4 = true;
 gpw.d4_atm = true;     // s9 = 1 (pbe-D4-ATM)
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the dftd4 3.7.0 ATM pin, and different from the two-body pin
 ```
 
@@ -570,7 +570,7 @@ printed displaced energies, not its printed gradient.
 
 ## gpw-d4-atm-stress — ATM (s9 = 1) cell stress {#gpw-d4-atm-stress}
 
-The ATM contribution to the analytic fixed-\(P\) cell stress (`GpwDft::stress`
+The ATM contribution to the analytic fixed-\(P\) cell stress (`GpwDft::calc_stress`
 path, with \(E_{\mathrm{disp}}^{\mathrm{D4+ATM}}\) rebuilt at each strained
 cell; see [Method](#method)). The ATM stress on this cell is **~10⁻¹⁰
 Ha/Bohr³** — three orders below the analytic-vs-FD dual-gate residual
@@ -637,7 +637,7 @@ perf_exempt (no fair QS `STRESS_TENSOR` wall on the pin host). Measured walls
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive two-body D4 BJ
 (ATM off, \(s_9 = 0\)): `GpwDft` with `k_mesh = {1,1,2}`, `d4 = true`,
-`d4_atm = false`, via `GpwDft::forces(frame)` or
+`d4_atm = false`, via `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)` (roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds two-body D4
 into `assemble_gpw_forces` ([gpw-d4-forces](#gpw-d4-forces)); on the multi-k

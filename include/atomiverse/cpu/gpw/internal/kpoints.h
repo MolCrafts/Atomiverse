@@ -39,7 +39,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h" // internal::GpwAtom, GridBasisFunction
+#include "atomiverse/cpu/gpw/gpw.h" // internal::GpwAtom, GridBasisFunction
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 
 namespace ATV {

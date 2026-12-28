@@ -207,7 +207,7 @@ pseudopotential is the analytic in-tree **GTH-PBE-q1**
 nonlocal projectors, so the Kleinman–Bylander term is zero. One valence
 electron is a doublet, so the SCF is collinear spin-polarized
 (`spin_polarized = true`, `multiplicity = 2`; the restricted force path rejects
-an odd electron count). Forces come from the `PW::forces` path — local
+an odd electron count). Forces come from the `PW::calc_forces` path — local
 Hellmann–Feynman + Ewald ionic contribution [eV/Å] — reusing the converged
 density, one SCF per step.
 

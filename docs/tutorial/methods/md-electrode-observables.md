@@ -255,7 +255,8 @@ assigns equal shares of each wall charge to four stationary atoms.
 ```python
 import molpy
 import numpy as np
-from atomiverse import CapacitanceChargeFluctuation, units
+from atomiverse import units
+from atomiverse.md import CapacitanceChargeFluctuation
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -439,7 +440,8 @@ holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ChargingWork, MD, VelocityVerlet
+from atomiverse.md import ChargingWork, MD
+from atomiverse.md.integrator import VelocityVerlet
 
 atoms = molpy.Block()
 atoms.insert("type_id", np.repeat(np.array([1, 2], dtype=np.uint32), 4))
@@ -771,7 +773,8 @@ Only the constant-potential solver requires each of its groups to be populated.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ElectrodeChargeObserver, units
+from atomiverse import units
+from atomiverse.md import ElectrodeChargeObserver
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 

@@ -7,8 +7,8 @@
 /// `Driver<cc::Phase>`; the macro iteration of CASSCF is `Driver<mc::Phase>`.
 ///
 /// Each type holds a reference to a concrete mean-field method (`RHF`, `UHF`,
-/// `ROHF`, `RKS`, …) and drives `run` itself. `MeanFieldMethod` keeps SCF
-/// `run` / `forces` only.
+/// `ROHF`, `RKS`, …) and drives `calc_energy` itself. `MeanFieldMethod` keeps SCF
+/// `calc_energy` / `calc_forces` only.
 #pragma once
 #include <optional>
 
@@ -71,13 +71,14 @@ class MP2 {
     /// @param frame Geometry [Å]; kEnergy overwritten with MP2 total [eV].
     /// @param guess Optional density guess for the reference SCF.
     /// @return Correlation and total energy [Hartree].
-    MP2Result run(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    MP2Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
     /// @param guess Optional density guess for the reference SCF.
     /// @return Forces [eV/Å] and total MP2 energy [eV].
-    GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    GradientResult calc_forces(Frame& frame,
+                               const SCFInitialGuess* guess = nullptr);
 
   private:
     template <typename>
@@ -96,7 +97,7 @@ class MP3 {
     /// @param frame Geometry [Å].
     /// @param guess Optional density guess for the reference SCF.
     /// @return MP3 correlation pieces [Hartree].
-    MP3Result run(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    MP3Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
     Method* mf_ = nullptr;
@@ -112,7 +113,7 @@ class MP4 {
     /// @param frame Geometry [Å].
     /// @param guess Optional density guess for the reference SCF.
     /// @return MP4 correlation pieces [Hartree].
-    MP4Result run(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    MP4Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
     Method* mf_ = nullptr;
@@ -125,7 +126,7 @@ class FCI {
     explicit FCI(Method& mf);
     /// @param frame Geometry [Å]. Drives a fresh SCF, then the CI.
     /// @return Full-CI total and correlation energy [Hartree].
-    FCIResult run(Frame& frame);
+    FCIResult calc_energy(Frame& frame);
 
   private:
     Method* mf_ = nullptr;
@@ -143,7 +144,7 @@ class CASCI {
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
     /// @return CASCI active, total and correlation energies [Hartree].
-    CASCIResult run(Frame& frame, int ncas, int nelecas);
+    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas);
 
   private:
     Method* mf_ = nullptr;
@@ -163,7 +164,7 @@ class CASCI {
 /// for resolved negative curvature.
 ///
 /// Parameters are constructor arguments, fixed after construction.
-/// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy`
+/// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy`
 /// with the correlated total [eV]. Hartree stays on `CASSCFResult`.
 /// Standalone forces require a stationary single root.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is
@@ -242,16 +243,16 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @throws std::invalid_argument if the reference is not closed-shell
     ///         RHF, the SCF did not converge, or the orbital gradient did
     ///         not fall under `orb_tol`.
-    CASSCFResult run(Frame& frame);
+    CASSCFResult calc_energy(Frame& frame);
 
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Total and correlation energy [Hartree].
-    CASSCFResult run(const Frame& frame);
+    CASSCFResult calc_energy(const Frame& frame);
     /// @brief Analytic single-root forces for Cartesian RHF orbitals.
     /// @param frame Molecular geometry in run units. Receives energy and forces.
     /// @return Total energy [eV] and forces [eV/Å].
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief One CASSCF on the parent's Runtime.
     ///
@@ -281,7 +282,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     };
 
     /// @brief SCF total that was on the frame before the reference method's
-    /// `run`.
+    /// `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write,
@@ -320,7 +321,7 @@ class NEVPT2 {
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
     /// @return NEVPT2 total and PT2 correlation [Hartree].
-    NEVPT2Result run(Frame& frame, int ncas, int nelecas);
+    NEVPT2Result calc_energy(Frame& frame, int ncas, int nelecas);
 
   private:
     Method* mf_ = nullptr;
@@ -337,7 +338,7 @@ class NEVPT2 {
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
 /// Parameters are constructor arguments, fixed after construction.
-/// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
+/// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
 /// the correlated total [eV]. Hartree stays on `CCSDResult`.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
 ///         owned and must outlive `*this`.
@@ -376,7 +377,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief Nuclear forces are `forces(Frame&)`.
+    /// @brief Nuclear forces are `calc_forces(Frame&)`.
     bool provides_force() const override {
         return !std::is_same_v<Method, UHF>;
     }
@@ -410,12 +411,12 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @brief Fresh SCF on the reference, then the amplitude solve.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_HF + E_corr [eV].
     /// @return Correlation and total energy [Hartree].
-    CCSDResult run(Frame& frame);
+    CCSDResult calc_energy(Frame& frame);
 
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Correlation and total energy [Hartree].
-    CCSDResult run(const Frame& frame);
+    CCSDResult calc_energy(const Frame& frame);
 
     /// @brief Run fresh RHF, configured spatial CCSD and canonical triples.
     /// @param frame Geometry [Å]. Receives the corrected total in run units.
@@ -426,7 +427,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta [eV].
     /// @return Forces [eV/Å] and total CCSD energy [eV].
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief Singlet EOM-EE-CCSD. Not a member of `RHF`.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
@@ -493,7 +494,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
         double electronic_v = 0.0;
     };
 
-    /// @brief SCF total that was on the frame before the reference `run`.
+    /// @brief SCF total that was on the frame before the reference `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write,
@@ -534,7 +535,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 /// `eom_cc2` stays a method of this object.
 ///
 /// Parameters are constructor arguments, fixed after construction.
-/// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
+/// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
 /// the correlated total [eV]. Hartree stays on `CC2Result`. There is no
 /// `forces` entry.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
@@ -586,12 +587,12 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     /// @brief Fresh SCF on the reference, then the amplitude solve.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_HF + E_corr [eV].
     /// @return Correlation and total energy [Hartree].
-    CC2Result run(Frame& frame);
+    CC2Result calc_energy(Frame& frame);
 
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Correlation and total energy [Hartree].
-    CC2Result run(const Frame& frame);
+    CC2Result calc_energy(const Frame& frame);
 
     /// @brief Singlet EOM-CC2. Not a member of `RHF`.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then CC2, then EOM.
@@ -626,7 +627,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
         double electronic_v = 0.0;
     };
 
-    /// @brief SCF total that was on the frame before the reference `run`.
+    /// @brief SCF total that was on the frame before the reference `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write,

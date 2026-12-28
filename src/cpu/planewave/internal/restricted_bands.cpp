@@ -1,7 +1,7 @@
 /// @file cpu/planewave/internal/restricted_bands.cpp
 /// @brief RestrictedBands: one Fermi level across the restricted k mesh.
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <cmath>

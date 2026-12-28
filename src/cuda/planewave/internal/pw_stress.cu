@@ -6,7 +6,7 @@
 /// potential and includes the same free-energy correction as its SCF.
 
 #include "atomiverse/cuda/planewave/internal/pw_stress.cuh"
-#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "atomiverse/cuda/planewave/pw.cuh"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"

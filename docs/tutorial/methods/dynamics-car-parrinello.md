@@ -21,7 +21,7 @@ the Gaussian SCF side `cpu::electronic::CarParrinelloMethod<Method>{method,
 mu_au}` for `cpu::scf::{RHF, RKS, UHF, UKS}` (`cpu/electronic/aimd_method.h`),
 with optional `ScfElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
 wrapper is bound to `cpu::md::MD` + NVE `cpu::md::VelocityVerlet` with
-`set_evaluator_ref` (a borrow, so readbacks stay live after `run()`), and
+`set_evaluator_ref` (a borrow, so readbacks stay live after `calc_energy()`), and
 `cpu::md::CpmdConserved` publishes the conserved energy. The sections cover
 closed-shell Γ GPW (H₂O), Γ-UKS GPW (O₂ triplet), multi-k RKS and UKS GPW
 (periodic H₂), the electronic Nosé–Hoover thermostat, and the AO methods
@@ -328,7 +328,7 @@ short window.
 ### Pin
 
 - **Contract** (no unit test in the tree gates it): the full
-  refusal lattice; standalone `run()`/`forces()` throws; both dt-gate surfaces;
+  refusal lattice; standalone `calc_energy()`/`calc_forces()` throws; both dt-gate surfaces;
   `compute_at_density` vs `compute` parity at a converged determinant
   (restricted and unrestricted); seed-then-step returns `iterations() == 0`;
   the electronic meta keys are published.

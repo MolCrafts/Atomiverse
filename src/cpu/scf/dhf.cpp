@@ -128,7 +128,7 @@ class EnergyDelta : public cpu::Criterion {
 void require_controls(double tol, int max_iter) {
     if (!(tol > 0.0) || max_iter < 1)
         throw std::invalid_argument(
-            "DHF::run: tol must be positive and max_iter >= 1");
+            "DHF::calc_energy: tol must be positive and max_iter >= 1");
 }
 
 } // namespace
@@ -247,12 +247,12 @@ void DHF::solve(Frame& frame, Write write) {
     }
 }
 
-void DHF::run(const Frame& frame) {
+void DHF::calc_energy(const Frame& frame) {
     Frame scratch(frame);
     solve(scratch, Write::None);
 }
 
-void DHF::run(Frame& frame) { solve(frame, Write::Overwrite); }
+void DHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
 int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     if (units::needs_conversion(frame, "electronic")) {
@@ -272,9 +272,9 @@ int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     return executed;
 }
 
-GradientResult DHF::forces(Frame& /*frame*/) {
+GradientResult DHF::calc_forces(Frame& /*frame*/) {
     throw std::runtime_error(
-        "DHF::forces: analytic Dirac–Hartree–Fock nuclear forces are not "
+        "DHF::calc_forces: analytic Dirac–Hartree–Fock nuclear forces are not "
         "implemented (missing kernel dhf_nuclear_forces)");
 }
 

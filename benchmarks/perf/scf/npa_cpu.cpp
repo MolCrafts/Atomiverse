@@ -19,7 +19,7 @@ ATV_PERF_CASE(
         hf.conv_tol_grad = 1e-8;
         hf.conv_tol_dm = hf.tol;
         if (baseline)
-            hf.run(frame);
+            hf.calc_energy(frame);
         else
             NPA{hf}.run(frame);
         if (!hf.has_result())

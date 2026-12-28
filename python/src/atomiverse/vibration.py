@@ -61,11 +61,11 @@ with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
 ``NeighborList``; an electronic-structure evaluator does not::
 
-    import atomiverse as av
+    import atomiverse as atv
 
-    driver = av.Hessian()
-    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    driver.set_neighbor(av.NeighborList(8.5, 1.0))
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
     result = driver.run(frame)
     print(result.frequencies)          # [cm^-1]
     print(result.zpe, result.g_thermal)  # [Hartree]
@@ -92,7 +92,7 @@ energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
 Four constructor arguments configure it, all defaulted::
 
-    av.Hessian(temperature=298.15,   # [K]
+    atv.vibration.Hessian(temperature=298.15,   # [K]
                pressure=1.01325,    # [bar], default metal style: 1 atm
                multiplicity=1,       # 2S+1; 1 = closed-shell singlet
                symmetry_number=1)    # rotational σ — SEE BELOW

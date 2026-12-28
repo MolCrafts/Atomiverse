@@ -126,29 +126,30 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     cuda::Frame* accumulate_into) {
     const int n = frame.nlocal();
     if (n <= 0)
-        throw std::invalid_argument("cuda::pw::PW::forces: frame has no atoms");
+        throw std::invalid_argument(
+            "cuda::pw::PW::calc_forces: frame has no atoms");
 
     const int ng0 = den.n_g0();
     const double omega = den.omega();
     if (ng0 <= 0 || !(omega > 0.0))
         throw std::runtime_error(
-            "cuda::pw::PW::forces: density sphere empty or omega=0");
+            "cuda::pw::PW::calc_forces: density sphere empty or omega=0");
 
     const bool spin = (n_alpha >= 0);
     if (spin && !den.spin_polarized())
         throw std::runtime_error(
-            "cuda::pw::PW::forces: spin occupations require a spin "
+            "cuda::pw::PW::calc_forces: spin occupations require a spin "
             "DeviceDensity");
     if (spin && n_beta < 0)
         throw std::invalid_argument(
-            "cuda::pw::PW::forces: n_beta must be >= 0 on spin path");
+            "cuda::pw::PW::calc_forces: n_beta must be >= 0 on spin path");
     if (use_smear && !(degauss_ha > 0.0))
         throw std::invalid_argument(
-            "cuda::pw::PW::forces: degauss must be > 0 for smear force "
+            "cuda::pw::PW::calc_forces: degauss must be > 0 for smear force "
             "path");
     if (use_smear && n_elec <= 0)
         throw std::invalid_argument(
-            "cuda::pw::PW::forces: n_elec must be > 0 on smear force "
+            "cuda::pw::PW::calc_forces: n_elec must be > 0 on smear force "
             "path");
 
     if (accumulate_into

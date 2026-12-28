@@ -32,11 +32,11 @@ class CCSD<RHF> {
     /// @brief Solve and publish the correlated total in Frame units.
     /// @param frame Molecular geometry in run units.
     /// @return Energies [Hartree] and iteration count.
-    cpu::scf::CCSDResult run(cpu::Frame& frame);
+    cpu::scf::CCSDResult calc_energy(cpu::Frame& frame);
     /// @brief Solve without changing the geometry or metadata.
     /// @param frame Molecular geometry in run units.
     /// @return Energies [Hartree] and iteration count.
-    cpu::scf::CCSDResult run(const cpu::Frame& frame);
+    cpu::scf::CCSDResult calc_energy(const cpu::Frame& frame);
     /// @brief Report the last solve status.
     /// @return True on successful convergence.
     bool converged() const { return result_.converged; }
@@ -73,11 +73,11 @@ class CCSD<UHF> {
     /// @brief Run UHF and UCCSD and publish total energy.
     /// @param frame Geometry and result in Frame units.
     /// @return Energies in Hartree and amplitude convergence.
-    cpu::scf::CCSDResult run(cpu::Frame& frame);
+    cpu::scf::CCSDResult calc_energy(cpu::Frame& frame);
     /// @brief Evaluate without publishing.
     /// @param frame Geometry in Frame units.
     /// @return Energies in Hartree and amplitude convergence.
-    cpu::scf::CCSDResult run(const cpu::Frame& frame);
+    cpu::scf::CCSDResult calc_energy(const cpu::Frame& frame);
     /// @brief Last solve status.
     /// @return Whether both amplitude checks passed.
     bool converged() const { return result_.converged; }

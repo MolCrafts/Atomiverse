@@ -8,7 +8,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.path import MECP
 
 
@@ -41,7 +41,7 @@ def search():
 
 
 def test_run_retains_callbacks_and_publishes_mean_once(frame, search):
-    assert av.MECP is MECP
+    assert atv.path.MECP is MECP
     snapshots = []
 
     class Tilt:

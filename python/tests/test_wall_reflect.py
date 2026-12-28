@@ -1,5 +1,6 @@
 """Public fixed-face registration and drift semantics."""
 
+import atomiverse as atv
 import gc
 
 import molpy
@@ -56,7 +57,7 @@ def test_run_rejects_open_axis_without_wall(argon_frame, n_atoms):
 
 
 def test_run_slab_preserves_open_axis_and_lateral_images():
-    from atomiverse import NeighborList, PairLJCut
+    from atomiverse.neighbor import NeighborList
 
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -80,7 +81,7 @@ def test_run_slab_preserves_open_axis_and_lateral_images():
     frame["atoms"] = atoms
     sim = MD(dt=1 / 128, units="lj")
     sim.set_neighbor(NeighborList(2.5, 0.3))
-    sim.set_evaluator(PairLJCut(1, 1, 2.5))
+    sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
     sim.set_observer(FixWallReflect(2, 1, 7.5))
     sim.run(frame, 1)
     # The lateral pair at r=sigma contributes +24 to atom one's x force.
@@ -96,7 +97,8 @@ def test_run_slab_preserves_open_axis_and_lateral_images():
 
 @pytest.mark.parametrize("axis", [0, 1, 2])
 def test_run_ewald_slab_allows_only_z_walls(argon_frame, n_atoms, axis):
-    from atomiverse import Ewald2D, NeighborList
+    from atomiverse.longrange import Ewald2D
+    from atomiverse.neighbor import NeighborList
 
     argon_frame.box = molpy.Box.cube(8, pbc=[d != axis for d in range(3)])
     charges = np.zeros(n_atoms)
@@ -124,8 +126,6 @@ def test_run_ewald_slab_allows_only_z_walls(argon_frame, n_atoms, axis):
     ],
 )
 def test_run_rejects_periodic_reciprocal_solver_on_open_z(solver):
-    import atomiverse as av
-
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(10, pbc=[True, True, False])
@@ -140,16 +140,16 @@ def test_run_rejects_periodic_reciprocal_solver_on_open_z(solver):
     atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
     frame["atoms"] = atoms
     driver = MD(dt=0.001, units="lj")
-    driver.set_neighbor(av.NeighborList(4, 0.3))
+    driver.set_neighbor(atv.neighbor.NeighborList(4, 0.3))
     if solver == "PairLJPME":
-        rows = [av.LJTypeCoeff(0, 0, 1, 1)]
-        driver.set_evaluator(av.PairLJPME(rows, 4, 1, (12, 12, 12)))
+        rows = [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)]
+        driver.set_evaluator(atv.longrange.PairLJPME(rows, 4, 1, (12, 12, 12)))
     else:
-        driver.set_evaluator(av.CoulLong(1, 4))
+        driver.set_evaluator(atv.longrange.CoulLong(1, 4))
         if solver == "KSpaceEwald":
-            driver.set_evaluator(av.KSpaceEwald(1, accuracy=1e-10))
+            driver.set_evaluator(atv.longrange.KSpaceEwald(1, accuracy=1e-10))
         else:
-            driver.set_evaluator(getattr(av, solver)(1, 1, 5))
+            driver.set_evaluator(getattr(atv.longrange, solver)(1, 1, 5))
     driver.set_observer(FixWallReflect(2, -1, 0))
     with pytest.raises(ValueError, match="requires periodic x, y and z"):
         driver.run(frame, 0)

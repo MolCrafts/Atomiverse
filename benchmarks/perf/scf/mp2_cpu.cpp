@@ -4,7 +4,7 @@
 ///
 /// "cold": each sample is the first run of a fresh RHF/MP2 instance
 /// (constructed before the samples). "warm": one instance, its density
-/// history reset at the start of every call. A sample covers MP2.run:
+/// history reset at the start of every call. A sample covers MP2.calc_energy:
 /// setup, SCF and correlation; Frame copies are made before the samples.
 /// Checks: E_tot, E_corr and its opposite/same-spin parts against the
 /// PySCF pins (pyscf_pins.h, waters 1, 2, 4, 8; other sizes unverified).
@@ -53,10 +53,10 @@ ATV_PERF_CASE(s, {"scf.mp2-cpu",
         auto f = prototype;
         if (cold) {
             CpuMp2 m;
-            m.mp2->run(f);
+            m.mp2->calc_energy(f);
         } else { // calls of the reused instance
             methods.front()->hf.reset_history();
-            methods.front()->mp2->run(f);
+            methods.front()->mp2->calc_energy(f);
         }
     });
     std::size_t next = 0;
@@ -66,7 +66,7 @@ ATV_PERF_CASE(s, {"scf.mp2-cpu",
         auto& m = *methods[cold ? next : 0];
         if (!cold)
             m.hf.reset_history();
-        last = m.mp2->run(frames[next++]);
+        last = m.mp2->calc_energy(frames[next++]);
         iterations += m.hf.iterations();
     });
     wc::require(last);

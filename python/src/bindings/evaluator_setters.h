@@ -40,7 +40,7 @@
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
 #ifdef ATV_HAS_PW
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #endif
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -62,11 +62,11 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #endif
 // The one params-mirror-to-component factory of the catalogue: the Born table
 // crosses as parallel vectors and has to be transposed back into coefficient

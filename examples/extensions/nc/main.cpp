@@ -1,10 +1,10 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "atomiverse/cuda/planewave/pw.cuh"
 #endif
 #include "operators.h"
 #include "pins.h"
@@ -63,7 +63,7 @@ void force(const auto& method, const cpu::Frame& frame) {
                 method.last_result().iterations);
 }
 auto check_derivatives(auto& method, cpu::Frame& frame) {
-    method.forces(frame);
+    method.calc_forces(frame);
     force(method, frame);
     const auto stress = method.stress(frame);
     energy(method, frame);
@@ -87,7 +87,7 @@ void same_as_fresh(const PW& method, const cpu::Frame& frame) {
     auto copy = frame;
     PW fresh(method.potentials, method.ecut_ry, method.k_mesh, method.xc);
     controls(fresh);
-    fresh.forces(copy);
+    fresh.calc_forces(copy);
     if (!method.last_result().converged || !fresh.last_result().converged)
         throw std::runtime_error("workflow/fresh SCF convergence");
     nc_example::near(method.last_result().energy_ha,
@@ -131,7 +131,7 @@ void check_rejection(auto& method, cpu::Frame& frame) {
     frame.meta.get(kEnergy) = 123;
     bool rejected = false;
     try {
-        method.run(frame);
+        method.calc_energy(frame);
     } catch (const std::invalid_argument&) {
         rejected = true;
     }
@@ -221,12 +221,12 @@ int main(int argc, char** argv) {
 
             cuda::pw::PW pz({identity.lock()}, 12, 1, cpu::xc::XCType::PZ81);
             controls(pz);
-            pz.run(gpu);
+            pz.calc_energy(gpu);
             const double accepted_energy = pz.last_result().energy_ha;
             pz.smearing = electronic::Smearing::none;
             check_rejection(pz, gpu);
             pz.smearing = electronic::Smearing::fermi_dirac;
-            pz.run(gpu);
+            pz.calc_energy(gpu);
             if (!pz.last_result().converged)
                 throw std::runtime_error("PZ81 retry did not converge");
             nc_example::near(pz.last_result().energy_ha, accepted_energy,
@@ -236,11 +236,11 @@ int main(int argc, char** argv) {
 #endif
         } else if (mode == "si2") {
             mark_forces(frame);
-            method.run(frame);
+            method.calc_energy(frame);
             energy(method, frame);
             preserved_forces(frame);
             frame.meta.get(kEnergy) = 123;
-            method.run(static_cast<const cpu::Frame&>(frame));
+            method.calc_energy(static_cast<const cpu::Frame&>(frame));
             nc_example::near(frame.meta.get(kEnergy), 123, 0,
                              "const-Frame energy preservation");
             preserved_forces(frame);
@@ -262,7 +262,7 @@ int main(int argc, char** argv) {
             }
         } else if (mode == "md") {
 #ifdef ATV_HAS_MD
-            method.forces(frame);
+            method.calc_forces(frame);
             force(method, frame);         // Absolute QE pin before any motion.
             constexpr double dt = .00002; // ps; two real Verlet steps.
             for (int i = 0; i < 2; ++i) {
@@ -319,7 +319,7 @@ int main(int argc, char** argv) {
         } else if (mode == "minimize") {
 #ifdef ATV_HAS_MINIMIZER
             frame = reference;
-            method.forces(frame);
+            method.calc_forces(frame);
             force(method, frame);
             const double before = frame.meta.get(kEnergy);
             {
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("minimize mode requires MINIMIZER");
 #endif
         } else {
-            method.run(frame);
+            method.calc_energy(frame);
             energy(method, frame);
             const auto accepted = method.last_result();
             PW peer({provider}, 12, 1, cpu::xc::XCType::PBE);
@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
             auto changed = reference;
             changed.span(kAtom_x)[1] += .01;
             changed.box = cpu::Box::cubic(6.2);
-            peer.run(changed);
+            peer.calc_energy(changed);
             if (!peer.last_result().converged
                 || !std::isfinite(peer.last_result().energy_ha))
                 throw std::runtime_error("changed geometry/cell SCF");
@@ -376,9 +376,9 @@ int main(int argc, char** argv) {
                              0, "independent accepted electronic state");
             check_rejection_and_retry(method, frame);
             // Refresh the same peer object back to the original cell/geometry.
-            peer.run(reference);
+            peer.calc_energy(reference);
             energy(peer, reference);
-            method.forces(frame);
+            method.calc_forces(frame);
             force(method, frame);
         }
         if (method.potentials.front() != identity.lock())

@@ -11,7 +11,7 @@ combines with the other `GpwDft` members — open-shell fillings `n_alpha` /
 `extra_bands` / `mp_order`. The sections bind the configured method through
 `cpu::gpw::GPWEvaluator(std::move(dft), …)` and run `cpu::single_point(frame,
 eval)`; the no-section variants call the method directly (`build(frame)` →
-`run(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
+`calc_energy(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
 \(\langle S^2\rangle\) and the DFT+U, Fermi-level and entropy pieces are on the
 result (`last_energy_hartree()`, `last_s2()`, `GpwResult::{e_total, e_dftu,
 e_fermi, e_entropy, n_elec_occ, s2, n_kpts}`).
@@ -516,7 +516,7 @@ m.k_time_reversal = true;             // TR-fold → 4 k for 2×2×2
 m.use_ot = true;
 m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 m.build(frame);
-const GpwResult& r = m.run(frame);    // r.e_total, r.e_dftu [Ha], r.n_kpts, r.iters
+const GpwResult& r = m.calc_energy(frame);    // r.e_total, r.e_dftu [Ha], r.n_kpts, r.iters
 
 // A1 / A2: explicit single k instead of the mesh
 m.k_points = {{0.25, 0.0, 0.0}};      // or {{0,0,0}} for Γ
@@ -571,7 +571,7 @@ m.extra_bands = 2;
 m.plus_u.push_back({molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 m.use_ot = true;
 m.build(frame);
-const GpwResult& r = m.run(frame);   // r.e_total = F; r.e_dftu, r.e_fermi, r.e_entropy; r.n_elec_occ ≈ 2
+const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu, r.e_fermi, r.e_entropy; r.n_elec_occ ≈ 2
 ```
 
 ### Recorded validation
@@ -609,7 +609,7 @@ ot.use_ot = true;
 ot.k_points.push_back({0.25, 0.0, 0.0});
 ot.k_point_weights.push_back(1.0);
 ot.build(frame);
-const auto& ro = ot.run(frame);       // ro.e_total [Ha]; ro.n_kpts; ro.k_frac
+const auto& ro = ot.calc_energy(frame);       // ro.e_total [Ha]; ro.n_kpts; ro.k_frac
 
 // Monkhorst–Pack 2×1×1 with time reversal (A3)
 GpwDft mp{{H}, 100.0, cpu::xc::XCType::PADE};
@@ -699,7 +699,7 @@ m.k_time_reversal = true;
 m.use_ot = true;
 m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 m.build(frame);
-const GpwResult& r = m.run(frame);   // r.e_total, r.e_dftu [Ha], r.s2, r.n_kpts
+const GpwResult& r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.s2, r.n_kpts
 // A2 class: k_points {{0.25, 0, 0}}, weights {1.0} (overrides k_mesh)
 ```
 
@@ -752,7 +752,7 @@ m.extra_bands = 2;
 m.plus_u.push_back({molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
 m.use_ot = true;
 m.build(frame);
-const GpwResult& r = m.run(frame);   // r.e_total = F; r.e_dftu; r.n_elec_occ ≈ 2
+const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu; r.n_elec_occ ≈ 2
 ```
 
 ### Recorded validation
@@ -793,7 +793,7 @@ ot.use_ot = true;
 ot.k_points.push_back({0.25, 0.0, 0.0});
 ot.k_point_weights.push_back(1.0);
 ot.build(frame);
-const auto& res = ot.run(frame);      // res.e_total [Ha]; res.s2; res.n_kpts; res.k_frac
+const auto& res = ot.calc_energy(frame);      // res.e_total [Ha]; res.s2; res.n_kpts; res.k_frac
 // A3: k_mesh {2,1,1} + k_time_reversal; A1: k_points {{0,0,0}} vs real Γ
 ```
 

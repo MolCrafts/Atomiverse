@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/mp2_kernels.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
@@ -146,9 +146,9 @@ const G0W0Result& GpwDft::g0w0() {
             "virtuals/eigenvalues require the diagonalization path "
             "(use_ot = false)");
     if (!result_.converged)
-        throw std::logic_error(
-            "GpwDft::g0w0 needs a converged run() first (no correlation "
-            "on an unconverged reference)");
+        throw std::logic_error("GpwDft::g0w0 needs a converged calc_energy() "
+                               "first (no correlation "
+                               "on an unconverged reference)");
 
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty()
@@ -196,7 +196,8 @@ const G0W0Result& GpwDft::g0w0() {
                     + std::to_string(nb_atoms)
                     + ") does not match the converged orbitals ("
                     + std::to_string(nb)
-                    + ") — same geometry/basis as the last run() required");
+                    + ") — same geometry/basis as the last calc_energy() "
+                      "required");
 
             int n_mo_a_min = static_cast<int>(result_.C_k[0].shape(1));
             int n_mo_b_min = static_cast<int>(result_.C_k_beta[0].shape(1));
@@ -406,7 +407,7 @@ const G0W0Result& GpwDft::g0w0() {
                 "GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms)
                 + ") does not match the converged orbitals ("
                 + std::to_string(nb)
-                + ") — same geometry/basis as the last run() required");
+                + ") — same geometry/basis as the last calc_energy() required");
         if (static_cast<int>(result_.eps.size()) != n_mo_a
             || static_cast<int>(result_.eps_beta.size()) != n_mo_b)
             throw std::logic_error(
@@ -697,7 +698,7 @@ const G0W0Result& GpwDft::g0w0() {
                 "GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms)
                 + ") does not match the converged orbitals ("
                 + std::to_string(nb)
-                + ") — same geometry/basis as the last run() required");
+                + ") — same geometry/basis as the last calc_energy() required");
 
         int n_mo_min = static_cast<int>(result_.C_k[0].shape(1));
         for (int ik = 0; ik < nk; ++ik) {
@@ -854,7 +855,7 @@ const G0W0Result& GpwDft::g0w0() {
         throw std::invalid_argument(
             "GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms)
             + ") does not match the converged orbitals (" + std::to_string(nb)
-            + ") — same geometry/basis as the last run() required");
+            + ") — same geometry/basis as the last calc_energy() required");
     if (static_cast<int>(result_.eps.size()) != n_mo)
         throw std::logic_error(
             "GpwDft::g0w0: eps/C shape mismatch in the converged result");

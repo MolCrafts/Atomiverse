@@ -2,7 +2,7 @@
 /// @brief Unit tests of `RestrictedBands`
 ///        (cpu/planewave/internal/restricted_bands.h).
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include <array>
 #include <cmath>

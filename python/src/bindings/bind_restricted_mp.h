@@ -51,7 +51,7 @@ void bind_restricted_mp(nb::module_& m, const char* name,
     method
         .def_prop_ro("frozen",
                      [](const Method& self) { return self.solver.frozen; })
-        .def("run", &Method::template run<>, nb::arg("frame"),
+        .def("calc_energy", &Method::template run<>, nb::arg("frame"),
              "Run fresh HF and correlation. Result and HF energies are in "
              "Hartree. frame.meta['energy'] holds the correlated total in "
              "Frame units (eV for electronic, kcal/mol for real).");

@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_dhf.cpp
 /// @brief Unit tests of `cpu::scf::DHF` (cpu/scf/dhf.h): what the
-///        constructor stores, the plan the constructor builds, and the refusal of `forces()`.
+///        constructor stores, the plan the constructor builds, and the refusal of `calc_forces()`.
 ///        No SCF solve.
 
 #include <array>
@@ -59,7 +59,7 @@ TEST(DHF, ForcesThrowsNamingTheMissingKernel) {
     cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
     cpu::Frame frame;
     try {
-        dhf.forces(frame);
+        dhf.calc_forces(frame);
         FAIL() << "forces must throw";
     } catch (const std::runtime_error& e) {
         EXPECT_NE(std::string(e.what()).find("dhf_nuclear_forces"),

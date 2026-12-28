@@ -29,7 +29,7 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital) {
         auto match = [](double actual, double expected) {
             EXPECT_NEAR(actual, expected, 1e-9 * std::abs(expected));
         };
-        match(device.run(frame, det), host.run(frame, det));
+        match(device.calc_energy(frame, det), host.calc_energy(frame, det));
         for (int i = 0; i < n; ++i) {
             const auto a = device.atoms()[i], b = host.atoms()[i];
             match(a.m1, b.m1);
@@ -63,9 +63,10 @@ TEST(XDM, RunKeepsAMoleculeAcrossTheCellFaceWhole) {
         RealVector{0., 0.}, RealVector{1., 0.}, 1);
     ATV::cuda::scf::XDM model(BasisSet::STO3G, 0.754, 1.102,
                               {{1, 1, 1, {{0, 0, 1, 0}}}});
-    const double energy = model.run(frame, det);
+    const double energy = model.calc_energy(frame, det);
     frame.span(kAtom_x)[1] += 32;
-    EXPECT_NEAR(model.run(frame, det), energy, 1e-12 * std::abs(energy));
+    EXPECT_NEAR(model.calc_energy(frame, det), energy,
+                1e-12 * std::abs(energy));
 }
 TEST(XDM, RunRejectsInvalidMetricAndCoincidentCenters) {
     cpu::Frame frame(2);
@@ -78,13 +79,13 @@ TEST(XDM, RunRejectsInvalidMetricAndCoincidentCenters) {
                               {{1, 1, 1, {{0, 0, 1, 0}}}});
     SlaterDeterminant bad(RealMatrix{{2., 0.}, {0., 1.}}, RealVector{0., 1.},
                           RealVector{1., 0.}, 1);
-    EXPECT_THROW(model.run(frame, bad), std::runtime_error);
+    EXPECT_THROW(model.calc_energy(frame, bad), std::runtime_error);
     SlaterDeterminant nonfinite(
         RealMatrix{{std::numeric_limits<double>::quiet_NaN(), 0.}, {0., 1.}},
         RealVector{0., 1.}, RealVector{1., 0.}, 1);
-    EXPECT_THROW(model.run(frame, nonfinite), std::invalid_argument);
+    EXPECT_THROW(model.calc_energy(frame, nonfinite), std::invalid_argument);
     frame.span(kAtom_x)[1] = 0;
-    EXPECT_THROW(model.run(frame, bad), std::invalid_argument);
+    EXPECT_THROW(model.calc_energy(frame, bad), std::invalid_argument);
     EXPECT_TRUE(model.atoms().empty());
 }
 } // namespace

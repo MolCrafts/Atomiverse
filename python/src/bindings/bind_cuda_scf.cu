@@ -54,7 +54,7 @@ class CudaHfHandle {
         auto work = ATV::cpu::from_molpy(*frame);
         {
             nb::gil_scoped_release release;
-            method.run(work);
+            method.calc_energy(work);
             ATV_CUDA_CHECK(cudaDeviceSynchronize());
         }
         ATV::cpu::to_molpy(work, *frame);
@@ -67,7 +67,7 @@ class CudaHfHandle {
         ATV::cpu::scf::GradientResult result;
         {
             nb::gil_scoped_release release;
-            result = method.forces(work);
+            result = method.calc_forces(work);
             ATV_CUDA_CHECK(cudaDeviceSynchronize());
         }
         ATV::cpu::to_molpy(work, *frame);
@@ -79,7 +79,7 @@ class CudaHfHandle {
 template <class Method>
 void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
     using Handle = CudaHfHandle<Method>;
-    cls.def("run", &Handle::run, nb::arg("frame"),
+    cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Energy-only public C++ solve. Writes Frame energy [eV], preserves "
             "forces, and completes cudaDeviceSynchronize before returning.")
         .def(
@@ -113,7 +113,7 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
                  [](const Handle& h) { return h.method.grid_xc_energy(); });
     } else {
         cls.def(
-               "forces", &Handle::forces, nb::arg("frame"),
+               "calc_forces", &Handle::forces, nb::arg("frame"),
                "Public C++ analytic forces [eV/Angstrom], returned as an owned "
                "(N,3) array and written to Frame; synchronized before "
                "returning.")
@@ -178,7 +178,7 @@ void bind_cuda_scf(nb::module_& m) {
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
-            "run",
+            "calc_energy",
             [](FullCI& method, nb::object frame) {
                 CudaHfHandle<RHF>::require_local();
                 auto fref = borrow_molpy_frame(frame);
@@ -186,7 +186,7 @@ void bind_cuda_scf(nb::module_& m) {
                 ATV::cpu::scf::FCIResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = method.run(work);
+                    result = method.calc_energy(work);
                 }
                 ATV::cpu::to_molpy(work, *fref);
                 return result;

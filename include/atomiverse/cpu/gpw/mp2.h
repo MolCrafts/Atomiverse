@@ -1,7 +1,7 @@
 /// @file cpu/gpw/mp2.h
 /// @brief GPW MP2 correlation energy result (public value type).
 ///
-/// User path: `GpwDft::mp2()` after a converged `run()` — the GPW analogue
+/// User path: `GpwDft::mp2()` after a converged `calc_energy()` — the GPW analogue
 /// of molecular `MP2<RHF>` / `MP2<UHF>` (`cpu/scf/post_hf.h`).
 ///
 /// - **RKS:** Γ (real) or multi-k (complex Bloch + momentum conservation).

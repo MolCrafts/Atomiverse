@@ -26,7 +26,7 @@ GHF::GHF(BasisSet basis_in, int n)
 void GHF::resolve_occupation(int) {
     if (n_electrons <= 0)
         throw std::invalid_argument(
-            "GHF::run: n_electrons must be > 0 — got "
+            "GHF::calc_energy: n_electrons must be > 0 — got "
             + std::to_string(n_electrons)
             + ". The spinor aufbau needs the total electron count.");
     // The single spinor channel carries all N electrons; the β channel is

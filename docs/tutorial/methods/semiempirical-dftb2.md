@@ -18,15 +18,15 @@ arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public me
 (`boundary`, `scc_tol`, `max_scc`, `mix_beta`,
 `spin_w_ha`, `d3`, `d3_atm`, `d3_periodic`, `d3_cutoff`, `k_mesh`, `k_time_reversal`,
 `u_eff`, …), bound into `cpu::Evaluate` at `evaluate::Phase::evaluate`. No
-`*Config` bag, no `make_*` / `build_*` factory. `run(frame)` overwrites energy
-[eV] and charges [e], preserving forces; `forces(frame)` also overwrites
-forces [eV/Å]. In electronic units, `stress(frame)` returns intensive
+`*Config` bag, no `make_*` / `build_*` factory. `calc_energy(frame)` overwrites energy
+[eV] and charges [e], preserving forces; `calc_forces(frame)` also overwrites
+forces [eV/Å]. In electronic units, `calc_stress(frame)` returns intensive
 stress [eV/Å³] and writes
 the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. Other
 unit styles use their own pressure and energy units, and the `last_*()`
 results follow the same units. When mounted in Evaluate, the method accumulates the requested energy, force and
 supported stress contributions. +U has no cell-stress implementation; direct
-`stress(frame)` rejects it. Mulliken data are also read back
+`calc_stress(frame)` rejects it. Mulliken data are also read back
 through `last_charges()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
@@ -58,7 +58,7 @@ Both switches default to false. The correction depends only on geometry,
 so it leaves the SCC charges unchanged.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -70,15 +70,15 @@ frame = molpy.Frame({"atoms": {
 }})
 frame.box = molpy.Box.cube(20.)
 frame.meta["units_style"] = "electronic"
-d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
-d.boundary = av.DftbBoundary.cluster
+d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, d3_atm=True)
+d.boundary = atv.semiempirical.DftbBoundary.cluster
 d.d3 = True
 d.d3_cutoff = 40 * 0.529177210903
-forces = d.forces(frame)
+forces = d.calc_forces(frame)
 print(d.last_e_disp())  # BJ plus ATM, eV
 ```
 
-For periodic water set `d.boundary = av.DftbBoundary.lattice` and
+For periodic water set `d.boundary = atv.semiempirical.DftbBoundary.lattice` and
 `d.d3_periodic = True` before the solve. The image sum requires an
 orthorhombic box. The pair cutoff in Å also bounds coordination numbers
 and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
@@ -101,7 +101,7 @@ images from DFTB2. In metal units the positions are in Å, velocities in
 singlet uses mio-1-1 and no thermostat.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -119,13 +119,13 @@ atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
 atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
 frame["atoms"] = atoms
 
-method = av.DFTB2(av.DftbSkSet.mio).predictor(1)
-method.boundary = av.DftbBoundary.cluster
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).predictor(1)
+method.boundary = atv.semiempirical.DftbBoundary.cluster
 method.scc_tol = 1e-10
 method.max_scc = 200
 method.mix_beta = 0.8
-md = av.MD(units="metal")
-md.set_integrator(av.VelocityVerlet(0.0001))
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
 md.set_evaluator(method)
 md.run(frame, 3)
 md.run(frame, 5)
@@ -243,7 +243,7 @@ cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 dftb.boundary = cpu::semiempirical::DftbBoundary::cluster;
 dftb.scc_tol = 1e-8;
 dftb.max_scc = 50;
-dftb.run(frame);
+dftb.calc_energy(frame);
 
 const double E_eV = frame.meta.get(kEnergy);
 // gate: |E_eV − (−18.36635052)| ≤ 1e−3 eV
@@ -343,7 +343,7 @@ the cutoff.
 | SK | 3ob-3-1 (`H-H`, `C-C`, `C-H`, `H-C`) |
 | System | CH₄, tetrahedral, C at origin; H at \(\pm s,\pm s,\pm s\) with \(s=1.09/\sqrt{3}\), \(r(\mathrm{C{-}H})=1.09\) Å |
 | Cell | cubic \(L = 20\) Å, `boundary = cluster` |
-| Forces | off (`run(frame)`) |
+| Forces | off (`calc_energy(frame)`) |
 
 ```cpp
 cpu::Frame frame = make_ch4();   // s = 1.09 / std::sqrt(3.0); box = cpu::Box::cubic(20.0)
@@ -352,7 +352,7 @@ cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::ThreeOb};
 dftb.boundary = cpu::semiempirical::DftbBoundary::cluster;
 dftb.scc_tol = 1e-10;
 dftb.max_scc = 80;
-dftb.run(frame);
+dftb.calc_energy(frame);
 
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 ```
@@ -559,7 +559,7 @@ dftb.scc_tol = 1e-10;
 dftb.max_scc = 80;
 // default shell_resolved_spin = false (DFTB+ ShellResolvedSpin = No)
 
-dftb.run(frame);
+dftb.calc_energy(frame);
 
 const double e = frame.meta.get(kEnergy);          // [eV]
 const auto& m = dftb.last_mulliken_spin();         // m_A [e]
@@ -618,7 +618,7 @@ to use the full symmetric spin matrix of each element. This example uses
 neutral doublet NO with six alpha and five beta electrons.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -631,12 +631,12 @@ frame = molpy.Frame({"atoms": {
 frame.box = molpy.Box.cube(20.0)
 frame.meta["units_style"] = "metal"
 
-d = av.DFTB2(av.DftbSkSet.mio, charge=0, multiplicity=2)
-d.boundary = av.DftbBoundary.cluster
-d.spin_w_ha = av.kDftbSpinConstantsPbeHa
+d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, charge=0, multiplicity=2)
+d.boundary = atv.semiempirical.DftbBoundary.cluster
+d.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
 d.shell_resolved_spin = True
 d.scc_tol = 1e-10
-print(d.forces(frame))
+print(d.calc_forces(frame))
 print(d.last_energy(), d.last_mulliken_spin(), d.last_scc_residual())
 ```
 
@@ -698,7 +698,7 @@ the same number of bands at every point, so choose an insulator with a
 common gap. This example uses eight water molecules in a 7 Å cube.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -718,14 +718,14 @@ frame = molpy.Frame({"atoms": atoms})
 frame.box = molpy.Box.cube(7.0)
 frame.meta["units_style"] = "electronic"
 
-d = av.DFTB2(av.DftbSkSet.mio)
-d.boundary = av.DftbBoundary.lattice
+d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+d.boundary = atv.semiempirical.DftbBoundary.lattice
 d.k_mesh = (3, 1, 1)
 d.k_time_reversal = True
 d.scc_tol = d.ewald_accuracy = 1e-11
 d.max_scc = 200
-forces = d.forces(frame)
-stress = d.stress(frame)
+forces = d.calc_forces(frame)
+stress = d.calc_stress(frame)
 print(d.last_energy(), d.last_scc_residual(), forces[0], stress)
 ```
 
@@ -739,7 +739,7 @@ To evaluate the same cell at Γ only, continue with the same frame and method.
 
 ```python
 d.k_mesh = (1, 1, 1)
-xx, yy, zz, xy, xz, yz = d.stress(frame)
+xx, yy, zz, xy, xz, yz = d.calc_stress(frame)
 sigma = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
 print(d.last_energy(), sigma)
 ```
@@ -893,7 +893,7 @@ constructing the method. This temperature stays fixed during the solve and
 does not thermostat the nuclei.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -903,10 +903,10 @@ frame = molpy.Frame({"atoms": {
 }})
 frame.box = molpy.Box.cube(20.)
 frame.meta["units_style"] = "electronic"
-d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=3000.)
-d.boundary = av.DftbBoundary.cluster
+d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000.)
+d.boundary = atv.semiempirical.DftbBoundary.cluster
 d.scc_tol = 1e-12
-forces = d.forces(frame)
+forces = d.calc_forces(frame)
 print(d.last_occupations(), d.last_electron_count(), d.last_entropy())
 print(d.last_internal_energy(), d.last_energy(), frame.meta["energy"])
 # DFTB+ Total Electronic energy in eV (without +U)

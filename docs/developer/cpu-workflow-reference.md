@@ -45,7 +45,7 @@ Because a Driver is an executable node, the *same object* is the right
 answer for three very different workflows — standalone it runs its own
 loop, nested at an outer force phase it runs via `run_nested`:
 
-- **Single-point energy.** `cpu::scf::RHF rhf{BasisSet::STO3G}; rhf.run(frame);`
+- **Single-point energy.** `cpu::scf::RHF rhf{BasisSet::STO3G}; rhf.calc_energy(frame);`
 - **Geometry optimization.** `cpu::minimizer::Minimize + LBFGS`, with
   `opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis})` (the example in
   [Geometry Optimization](../tutorial/ch12-geometry-optimization.md))
@@ -60,7 +60,9 @@ Same method. Three different drivers. Same `cpu::Frame`.
 
 A **component** is one well-scoped piece of work that runs at a specific
 phase of one step of one driver. The base class
-[`cpu::Component``cpp
+[`cpu::Component`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/component/component.h) has three hooks:
+
+```cpp
 void build  (...);   // one-time setup (allocate scratch)
 void launch (...);   // per-step compute (no allocation)
 void destroy(...);   // teardown
@@ -259,7 +261,7 @@ cpu::md::MD              + scf::RHF          = AIMD
 cpu::minimizer::Minimize + LBFGS + PairLJCut = classical relaxation
 cpu::minimizer::Minimize + LBFGS + scf::RHF  = ab initio geometry opt
 cpu::Evaluate            + PairLJCut         = classical single-point
-scf::RHF{basis}.run(frame)                   = quantum single-point
+scf::RHF{basis}.calc_energy(frame)                   = quantum single-point
 ```
 
 The driver code does not know whether the force is empirical or

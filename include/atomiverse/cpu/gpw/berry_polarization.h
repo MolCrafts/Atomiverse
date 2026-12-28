@@ -48,7 +48,7 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 
 namespace ATV {
 namespace cpu {
@@ -90,7 +90,7 @@ struct BerryPolarizationResult {
 ///        (string-mesh multi-k SCF + occupied overlap determinants).
 ///
 /// For each requested lattice direction the method configures an explicit
-/// string k-mesh (string-major layout; TR folding off), runs `GpwDft::run`,
+/// string k-mesh (string-major layout; TR folding off), runs `GpwDft::calc_energy`,
 /// and averages \(\operatorname{Im}\ln\det M\) over the \(N_\perp^2\)
 /// strings. Occupied-only determinants make the phase gauge-invariant under
 /// band mixing at interior string points.
@@ -117,7 +117,7 @@ class BerryPolarization {
     /// @brief Multi-k SCF strings + Berry phase for the geometry in `frame`.
     ///
     /// For each requested direction: sets `method.k_points` to the string
-    /// mesh (equal weights, TR off), runs `method.run(frame)`, then forms
+    /// mesh (equal weights, TR off), runs `method.calc_energy(frame)`, then forms
     /// link determinants from `last_result()` occupied Bloch MOs. Each
     /// direction converges independently on its own mesh. The spin-independent
     /// AO link is shared by the occupied spin manifolds.

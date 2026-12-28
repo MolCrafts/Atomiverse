@@ -6,7 +6,7 @@
 /// Fragment-level only (not full SCF): build χ^k on a small H₂ grid, fixed
 /// P_k, compare device ρ to host oracle pointwise.
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"

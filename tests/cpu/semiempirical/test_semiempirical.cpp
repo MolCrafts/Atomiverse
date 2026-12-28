@@ -26,7 +26,7 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy) {
             frame.span(key)[i] = 7;
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = 42;
     GFN0 method;
-    method.run(frame);
+    method.calc_energy(frame);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), method.last_energy());
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyElectronic), method.last_energy());
     ASSERT_EQ(method.last_charges().size(), 3u);
@@ -40,11 +40,11 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy) {
 TEST(Semiempirical, ForcesOverwritesTheSameOnRepetition) {
     auto frame = qm::make_stretched_water();
     GFN2 method;
-    method.forces(frame);
+    method.calc_forces(frame);
     const double energy = frame.meta.get(kEnergy);
     const double pull = frame.span(kAtom_fx)[1];
     EXPECT_GT(std::fabs(pull), 1e-3);
-    method.forces(frame);
+    method.calc_forces(frame);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), energy);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], pull);
 }
@@ -54,9 +54,9 @@ TEST(Semiempirical, LastEnergyUsesFrameUnits) {
     units::annotate(metal, "metal");
     auto real = units::convert(metal, "real");
     GFN0 method;
-    method.run(metal);
+    method.calc_energy(metal);
     const double ev = method.last_energy();
-    method.run(real);
+    method.calc_energy(real);
     EXPECT_DOUBLE_EQ(real.meta.get(kEnergy), method.last_energy());
     EXPECT_NEAR(method.last_energy() / ev, 23.0605478, 1e-6); // kcal/mol per eV
 }
@@ -66,10 +66,10 @@ TEST(Semiempirical, FailedRunLeavesFrameAndDropsLastResults) {
     GFN2 method;
     EXPECT_TRUE(std::isnan(method.last_energy()));
     EXPECT_TRUE(method.last_charges().empty());
-    method.run(frame);
+    method.calc_energy(frame);
     const double energy = frame.meta.get(kEnergy);
     method.max_scc = 1;
-    EXPECT_THROW(method.run(frame), std::runtime_error);
+    EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
     EXPECT_EQ(frame.meta.get(kEnergy), energy);
     EXPECT_TRUE(std::isnan(method.last_energy()));
     EXPECT_TRUE(method.last_charges().empty());

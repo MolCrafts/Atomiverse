@@ -24,9 +24,9 @@ ATV_PERF_CASE(s, {"cuda-ccsd.energy",
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
     cuda::scf::RHF hf{basis, 0, 1e-12, water_chain::kMaxIterations};
     cuda::scf::CCSD cc{hf};
-    s.warmup([&] { cc.run(frame); });
+    s.warmup([&] { cc.calc_energy(frame); });
     cpu::scf::CCSDResult result;
-    s.measure(1, "call", [&] { result = cc.run(frame); });
+    s.measure(1, "call", [&] { result = cc.calc_energy(frame); });
     s.metric("nao", 7 * waters, "count");
     s.metric("iterations", result.iterations, "count");
     s.metric("e_corr", result.e_corr, "Ha");
@@ -36,7 +36,7 @@ ATV_PERF_CASE(s, {"cuda-ccsd.energy",
         reference.conv_tol_grad = 1e-11;
         cpu::scf::CCSD<cpu::scf::RHF> twin{reference};
         const auto start = std::chrono::steady_clock::now();
-        const auto ref = twin.run(frame);
+        const auto ref = twin.calc_energy(frame);
         const std::chrono::duration<double> elapsed =
             std::chrono::steady_clock::now() - start;
         s.metric("cpu_seconds", elapsed.count(), "s");

@@ -5,9 +5,9 @@ quasiparticle (QP) energies from one-shot spectral \(G_0W_0\) and from one-shot
 second-order Green's function theory (G0F2), neutral excitations from the
 Bethe–Salpeter equation on \(G_0W_0\) poles, and the direct-RPA correlation
 energy. Each is a class template wrapping an `RHF` that has already run on the
-Frame (`RHF::run(frame)`), mirroring its PySCF counterpart:
+Frame (`RHF::calc_energy(frame)`), mirroring its PySCF counterpart:
 `cpu::scf::G0W0<RHF>{rhf}.run()` → `G0W0Result` (`g0w0.h`),
-`cpu::scf::BSE<RHF>{rhf}.run(n_states, tda)` → `BSEResult` (`bse.h`),
+`cpu::scf::BSE<RHF>{rhf}.solve(n_states, tda)` → `BSEResult` (`bse.h`),
 `cpu::scf::DirectRPA<RHF>{rhf}.run()` → `DirectRPAResult` (`rpa.h`) and
 `cpu::scf::GF2<RHF>{rhf}.run()` → `GF2Result` (`gf2.h`); implementations in
 `src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`. No `*Config` bag, no factory.
@@ -30,13 +30,13 @@ runs the same reference and gates \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha to
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 rhf.max_iter = 100;
-rhf.run(f);
+rhf.calc_energy(f);
 
 cpu::scf::G0W0Result gw = cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run();
 // gw.gap_ev, gw.ip_ev, gw.ea_ev, gw.qp_energy_ha, gw.converged
 ```
 
-The post-SCF entries require a prior successful `run()` on a closed-shell
+The post-SCF entries require a prior successful `calc_energy()` on a closed-shell
 restricted reference and throw otherwise (and, for G0W0 / dRPA, when
 \(n_{\mathrm{occ}}=0\) or \(n_{\mathrm{vir}}=0\)). Mean-field reference values
 used across sections: \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{HF}}\) =
@@ -100,7 +100,7 @@ has up to 100 updates. Both the step and the residual must reach
 \(10^{-8}\) Ha. Near a self-energy pole the equation may have several
 roots, so the starting point matters. For closely spaced levels, tighten
 the RHF gradient threshold (for example, set `rhf.conv_tol_grad = 1e-9`
-before `rhf.run(frame)`) and check that the roots remain stable.
+before `rhf.calc_energy(frame)`) and check that the roots remain stable.
 
 ### Python example
 
@@ -125,7 +125,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 result = scf.G0W0(rhf).run()
@@ -196,7 +196,7 @@ is the default (`tda=false`):
 
 ```cpp
 cpu::scf::BSEResult bse =
-    cpu::scf::BSE<cpu::scf::RHF>{rhf}.run(/*n_states=*/1, /*tda=*/false);
+    cpu::scf::BSE<cpu::scf::RHF>{rhf}.solve(/*n_states=*/1, /*tda=*/false);
 // bse.energy_ev[0] — S1 [eV]; bse.gw.gap_ev — G0W0 QP gap [eV]
 ```
 
@@ -299,7 +299,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 response = scf.DirectRPA(rhf)

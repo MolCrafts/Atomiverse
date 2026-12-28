@@ -40,7 +40,7 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergyAndCharges) {
             for (int i = 0; i < 3; ++i)
                 frame.span(key)[i] = 7;
         frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = 42;
-        method.run(frame);
+        method.calc_energy(frame);
         EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), method.last_energy());
         EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyElectronic),
                          method.last_energy());
@@ -59,9 +59,9 @@ TEST(Semiempirical, ForcesConvertToFrameUnits) {
         auto metal = qm::make_water();
         units::annotate(metal, "metal");
         auto real = units::convert(metal, "real");
-        method.forces(metal);
+        method.calc_forces(metal);
         const double ev = method.last_energy();
-        method.forces(real);
+        method.calc_forces(real);
         EXPECT_DOUBLE_EQ(real.meta.get(kEnergy), method.last_energy());
         const double scale = units::convert(
             1., units::PhysicalUnits::from_style("metal").energy(),
@@ -80,11 +80,11 @@ TEST(Semiempirical, FailedRunClearsResultsAndKeepsTheFrame) {
         auto frame = qm::make_water();
         EXPECT_TRUE(std::isnan(method.last_energy()));
         EXPECT_TRUE(method.last_charges().empty());
-        method.run(frame);
+        method.calc_energy(frame);
         EXPECT_TRUE(std::isfinite(method.last_energy()));
         auto fluorine = qm::make_fluorine_atom();
         fluorine.meta.get(kEnergy) = 42;
-        EXPECT_ANY_THROW(method.run(fluorine));
+        EXPECT_ANY_THROW(method.calc_energy(fluorine));
         EXPECT_TRUE(std::isnan(method.last_energy()));
         EXPECT_TRUE(method.last_charges().empty());
         EXPECT_EQ(fluorine.meta.get(kEnergy), 42);

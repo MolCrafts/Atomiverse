@@ -53,9 +53,9 @@
 #endif
 #ifdef ATV_HAS_PW
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #ifdef ATV_HAS_GPW
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #endif
 #endif
 

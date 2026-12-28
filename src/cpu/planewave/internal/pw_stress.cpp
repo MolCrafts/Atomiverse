@@ -464,7 +464,7 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         && method.smearing == electronic::Smearing::methfessel_paxton
         && method.mp_order == 1;
     PW center = copy_pw_params(method);
-    if (follow_spin && !center.run(frame).converged)
+    if (follow_spin && !center.calc_energy(frame).converged)
         throw std::runtime_error(
             "pw_stress_fd: central spin SCF did not converge");
     const auto scf_energy_ry = [&](const cpu::Frame& sample_frame, int lane,

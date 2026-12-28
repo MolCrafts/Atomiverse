@@ -64,17 +64,17 @@ class QmmmPolarizable : public Potential {
 
     template <typename E,
               std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmPolarizable& set_engine(E&& e) {
-        sub_.set_engine(std::forward<E>(e));
+    QmmmPolarizable& set_evaluator(E&& e) {
+        sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
     template <typename E>
-    QmmmPolarizable& set_engine_ref(E& e) {
-        sub_.set_engine_ref(e);
+    QmmmPolarizable& set_evaluator_ref(E& e) {
+        sub_.set_evaluator_ref(e);
         return *this;
     }
     template <typename E>
-    QmmmPolarizable& set_engine(E&) = delete;
+    QmmmPolarizable& set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

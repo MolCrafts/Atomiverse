@@ -401,7 +401,7 @@ int MP2::default_budget() const {
 void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (uhf_)
         throw std::invalid_argument(
-            "cuda::scf::MP2: UMP2 requires standalone run(frame)");
+            "cuda::scf::MP2: UMP2 requires standalone calc_energy(frame)");
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->build_on(ctx, frame);
@@ -506,14 +506,16 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write,
     return result_;
 }
 
-cpu::scf::MP2Result MP2::run(cpu::Frame& frame) { return solve_(frame, true); }
+cpu::scf::MP2Result MP2::calc_energy(cpu::Frame& frame) {
+    return solve_(frame, true);
+}
 
-cpu::scf::MP2Result MP2::run(cpu::Frame& frame,
-                             const cpu::scf::SCFInitialGuess* guess) {
+cpu::scf::MP2Result MP2::calc_energy(cpu::Frame& frame,
+                                     const cpu::scf::SCFInitialGuess* guess) {
     return solve_(frame, true, guess);
 }
 
-cpu::scf::MP2Result MP2::run(const cpu::Frame& frame) {
+cpu::scf::MP2Result MP2::calc_energy(const cpu::Frame& frame) {
     cpu::Frame scratch(frame);
     return solve_(scratch, false);
 }

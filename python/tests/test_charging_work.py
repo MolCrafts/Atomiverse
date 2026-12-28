@@ -8,7 +8,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import ChargingWork, Evaluate
+from atomiverse import Evaluate
+from atomiverse.md import ChargingWork
 from atomiverse._binding import _cpp
 from atomiverse.md import FixEfield, MD
 from atomiverse.md.integrator import VelocityVerlet

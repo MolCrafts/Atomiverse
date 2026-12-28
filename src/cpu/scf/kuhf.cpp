@@ -242,12 +242,12 @@ void KUHF::solve(Frame& frame, Write write) {
     }
 }
 
-void KUHF::run(const Frame& frame) {
+void KUHF::calc_energy(const Frame& frame) {
     Frame scratch(frame);
     solve(scratch, Write::None);
 }
 
-void KUHF::run(Frame& frame) { solve(frame, Write::Overwrite); }
+void KUHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
 int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     if (units::needs_conversion(frame, "electronic")) {
@@ -276,10 +276,10 @@ int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     return executed;
 }
 
-GradientResult KUHF::forces(Frame& /*frame*/) {
-    throw std::runtime_error(
-        "KUHF::forces: analytic k-point nuclear forces are not implemented "
-        "(missing kernel kuhf_nuclear_forces)");
+GradientResult KUHF::calc_forces(Frame& /*frame*/) {
+    throw std::runtime_error("KUHF::calc_forces: analytic k-point nuclear "
+                             "forces are not implemented "
+                             "(missing kernel kuhf_nuclear_forces)");
 }
 
 } // namespace scf

@@ -31,7 +31,7 @@ the `pw` and `md` modules enabled.
 
 ```python
 import molpy as mp
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.pw import PW, GthPseudopotential
 
 silicon = mp.io.read_xyz(mp.io.Text("""2
@@ -39,19 +39,20 @@ Lattice="0 2.715 2.715 2.715 0 2.715 2.715 2.715 0"
 Si 0       0       0
 Si 1.4375  1.3575  1.3575
 """))
+silicon.meta["units_style"] = "metal"
 mp.Element.fill_atomic_numbers(silicon)
 mp.Element.fill_masses(silicon)
 
 potential = GthPseudopotential(14, "GTH-PBE-q4")
 dft = PW(potentials=[potential], ecut_ry=8.0, k_mesh=1)
 dft.tol = 1e-6
-initial = dft.run(silicon)
+initial = dft.calc_energy(silicon)
 assert initial.converged
 print(f"Initial energy: {initial.energy_ha:.6f} Ha")
 
-md = av.MD(units="metal")
+md = atv.md.MD(units="metal")
 md.set_evaluator(dft)
-md.set_integrator(av.VelocityVerlet(0.0005))  # 0.5 fs
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0005))  # 0.5 fs
 md.run(silicon, 3)
 print(f"Kinetic energy after 3 steps: {silicon.meta['kinetic']:.6f} eV")
 ```

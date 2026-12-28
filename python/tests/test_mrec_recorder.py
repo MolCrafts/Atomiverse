@@ -13,6 +13,7 @@ failure.
 
 from __future__ import annotations
 
+import atomiverse as atv
 import faulthandler
 import gc
 import os
@@ -32,7 +33,6 @@ _HAS_CUDA_MD: bool = extension_available() and hasattr(_cpp, "_CudaMD")
 pytestmark = pytest.mark.skipif(not _HAS_MREC, reason="needs ATV_BUILD_MD")
 
 if _HAS_MREC:
-    import atomiverse as av
     from atomiverse.md import MD
     from atomiverse.md.barostat import BerendsenBarostat
     from atomiverse.md.integrator import VelocityVerlet
@@ -94,7 +94,7 @@ def _read_all(path: Path) -> tuple[list[int], list[float] | None, list]:
 
 class TestMrecRecorderSurface:
     def test_identity_reexport(self) -> None:
-        assert av.MrecRecorder is MrecRecorder
+        assert atv.recorder.MrecRecorder is MrecRecorder
 
     def test_arguments_are_recorded(self) -> None:
         rec = MrecRecorder("traj.mrec", 10, flush_every=5, durable=False)
@@ -337,7 +337,7 @@ class TestMrecRecorderCuda:
     def test_cuda_rejects_cpu_only_recorders(self, tmp_path: Path) -> None:
         sim = MD(device="cuda")
         with pytest.raises(TypeError, match="MrecRecorder"):
-            sim.set_record(av.XYZ(str(tmp_path / "t.xyz"), 1))
+            sim.set_record(atv.recorder.XYZ(str(tmp_path / "t.xyz"), 1))
 
 
 # ── LAMMPS step convention ───────────────────────────────────────────────

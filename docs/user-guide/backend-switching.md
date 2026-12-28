@@ -24,12 +24,12 @@ on the concrete method, and `Frame` is the only token that crosses:
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);                       // frame.meta.get(kEnergy) [eV]
+rhf.calc_energy(frame);                       // frame.meta.get(kEnergy) [eV]
 ```
 
 ```cpp
 cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);                       // same Frame, same key, same units
+rhf.calc_energy(frame);                       // same Frame, same key, same units
 ```
 
 ### Choosing the angular convention
@@ -43,13 +43,13 @@ space and can change the energy. Match the convention when comparing
 energies or forces to another program.
 
 Small force components can remain sensitive to orbital changes after
-the energy has converged. For Cartesian g shells, CPU `RHF.forces(frame)`
+the energy has converged. For Cartesian g shells, CPU `RHF.calc_forces(frame)`
 requires the orbital residual to fall below the smaller of `1e-11` and
 the orbital tolerance (positive `conv_tol_grad`, otherwise `sqrt(tol)`).
 This cap does not apply to energy-only calls. Increase `max_iter` if
 the tighter check requires more iterations.
 
-CUDA `RHF.forces(frame)` uses the same convergence checks as CUDA RHF
+CUDA `RHF.calc_forces(frame)` uses the same convergence checks as CUDA RHF
 energy calculations. The density residual and the absolute energy
 change in Hartree must each fall below `tol`, and the orbital residual
 must fall below `sqrt(tol)`. Both def2-TZVPPD conventions further cap
@@ -66,7 +66,7 @@ existing neutral, closed-shell molecular Frame in metal units,
 ```cpp
 ATV::cuda::scf::RHF method{
     ATV::cpu::scf::BasisSet::Def2TZVPPDCartesian, 0, 1e-12, 200};
-const auto result = method.forces(frame);
+const auto result = method.calc_forces(frame);
 ```
 
 With an HF build, select the same conventions in Python by name.
@@ -87,13 +87,13 @@ arguments, and `run` / `forces` still take one `cpu::Frame`:
 ```cpp
 cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
                    /*n_beta=*/0, /*charge=*/1};
-uhf.run(frame);                       // frame.meta.get(kEnergy) [eV]
-cpu::scf::GradientResult g = uhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+uhf.calc_energy(frame);                       // frame.meta.get(kEnergy) [eV]
+cpu::scf::GradientResult g = uhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 ```
 
 Integrals, the SCF iteration, and the density are private workspace inside the
 method on either device — there is no integral bag to hand around and no
-`*Config` to fill in. Forces are `forces(frame)` on either device.
+`*Config` to fill in. Forces are `calc_forces(frame)` on either device.
 
 The CPU path is the best one for learning, debugging, and validating the
 mathematics: the code is compact and the linear algebra stays close to the

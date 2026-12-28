@@ -5,7 +5,7 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 
 namespace ATV {
 namespace cpu {

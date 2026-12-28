@@ -10,6 +10,7 @@ would have no note from the middle of the call.
 
 from __future__ import annotations
 
+import atomiverse as atv
 import threading
 import time
 
@@ -97,16 +98,12 @@ def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> "molp
 
 @needs("ATV_BUILD_SEMIEMPIRICAL")
 def test_am1_single_point_lets_other_python_threads_run() -> None:
-    import atomiverse as av
-
-    frame, method = _alkane_frame(16), av.AM1(charge=0)
-    _assert_releases_gil(lambda: av.single_point(frame, method))
+    frame, method = _alkane_frame(16), atv.semiempirical.AM1(charge=0)
+    _assert_releases_gil(lambda: atv.single_point(frame, method))
 
 
 @needs("ATV_BUILD_SEMIEMPIRICAL")
 def test_am1bcc_assign_lets_other_python_threads_run() -> None:
-    import atomiverse as av
-
     atoms = _alkane_frame(16)["atoms"]
     xyz = np.column_stack([atoms[k] for k in "xyz"])
     mol = molpy.Atomistic()
@@ -117,7 +114,7 @@ def test_am1bcc_assign_lets_other_python_threads_run() -> None:
     distance = np.linalg.norm(xyz[:, None] - xyz[None], axis=-1)
     for i, j in np.argwhere(np.triu(distance < 1.6, 1)):
         mol.add_bond(added[i], added[j], bond_type=1, bond_number=1)
-    model = av.AM1BCCCharges(method=av.AM1(charge=0), correction="bcc")
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction="bcc")
     _assert_releases_gil(lambda: model.assign(mol))
 
 

@@ -15,7 +15,7 @@
 
 namespace ATV::python {
 
-/// @brief `style`, or — when None — `atomiverse.units_style()`, the style a
+/// @brief `style`, or — when None — `atomiverse.units.units_style()`, the style a
 ///        driver built without `units=` adopts (the Python `units` command).
 /// @throws nanobind::value_error on an unknown style name.
 inline std::string resolve_units(const std::optional<std::string>& style) {

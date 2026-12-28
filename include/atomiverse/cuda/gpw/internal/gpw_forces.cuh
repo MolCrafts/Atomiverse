@@ -10,7 +10,7 @@
 ///   * local-PP HF +∫ ρ ∂V_loc^SR/∂R  (when local PP is on the grid)
 ///   * Gaussian-core overlap pair forces, from immutable cold pair geometry
 ///
-/// Not a public API — composed by `cuda::gpw::GpwDft::forces(Frame&)`.
+/// Not a public API — composed by `cuda::gpw::GpwDft::calc_forces(Frame&)`.
 #pragma once
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"

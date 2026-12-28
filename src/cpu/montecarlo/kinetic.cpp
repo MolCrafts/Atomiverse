@@ -45,7 +45,7 @@ EventResult StateTransitions::apply(cpu::Frame& frame, std::size_t index,
     return {channel.id, std::nullopt};
 }
 
-std::optional<KineticDraw> KineticSolver::draw(std::span<const double> rates,
+std::optional<KineticDraw> EventSelector::draw(std::span<const double> rates,
                                                std::mt19937_64& rng) {
     double total = 0.0;
     for (const double rate : rates) {
@@ -62,13 +62,14 @@ std::optional<KineticDraw> KineticSolver::draw(std::span<const double> rates,
     const auto selected = draw_event(rates, total, rng);
     if (selected.index >= rates.size() || rates[selected.index] == 0.0)
         throw std::runtime_error(
-            "KMC solver selected an event with no positive rate");
+            "KMC selector selected an event with no positive rate");
     if (!std::isfinite(selected.waiting_time) || selected.waiting_time <= 0.0)
-        throw std::runtime_error("KMC solver returned an invalid waiting time");
+        throw std::runtime_error(
+            "KMC selector returned an invalid waiting time");
     return selected;
 }
 
-KineticDraw LinearKineticSolver::draw_event(std::span<const double> rates,
+KineticDraw LinearEventSelector::draw_event(std::span<const double> rates,
                                             double total_rate,
                                             std::mt19937_64& rng) {
     std::uniform_real_distribution<double> uniform(0.0, 1.0);

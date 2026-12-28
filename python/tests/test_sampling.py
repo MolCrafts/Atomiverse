@@ -10,7 +10,7 @@ from _domains import built, needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 from atomiverse.sampling import bidirectional_work
 from atomiverse.units import ReducedReference, annotate, from_style
@@ -63,8 +63,8 @@ HARMONIC_DEVICES = DEVICES if built("ATV_BUILD_MD") else ["cpu"]
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
     a, b = (
-        av.Evaluate(device, units="real").set_evaluator(
-            av.BondHarmonic([0.0, k], [0.0, 0.0])
+        atv.Evaluate(device, units="real").set_evaluator(
+            atv.potentials.bond.Harmonic([0.0, k], [0.0, 0.0])
         )
         for k in (1.0, 0.5)
     )
@@ -93,15 +93,15 @@ def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
 
 @pytest.mark.parametrize("temperature", [0, -1, float("inf"), float("nan")])
 def test_bidirectional_work_invalid_temperature(temperature):
-    a = av.Evaluate()
+    a = atv.Evaluate()
     with pytest.raises(ValueError, match="thermal energy"):
         list(bidirectional_work(a, a, [], [], temperature=temperature))
 
 
 @pytest.fixture
 def endpoint():
-    return av.Evaluate(units="real").set_evaluator(
-        av.BondHarmonic([0.0, 1.0], [0.0, 0.0])
+    return atv.Evaluate(units="real").set_evaluator(
+        atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0])
     )
 
 
@@ -116,7 +116,7 @@ def test_bidirectional_work_invalid_input(frame, endpoint):
     with pytest.raises(ValueError, match="unit style"):
         list(
             bidirectional_work(
-                endpoint, av.Evaluate(units="lj"), [], [], temperature=300
+                endpoint, atv.Evaluate(units="lj"), [], [], temperature=300
             )
         )
     with pytest.raises(ValueError, match="duplicate"):
@@ -146,8 +146,8 @@ def test_bidirectional_work_invalid_input(frame, endpoint):
 def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     frame, device, change
 ):
-    a = av.Evaluate(device, units="lj").set_evaluator(
-        av.BondHarmonic([0.0, 1.0], [0.0, 0.0])
+    a = atv.Evaluate(device, units="lj").set_evaluator(
+        atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0])
     )
     reference = ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21)
     annotate(frame, "lj", reference=None if change == "added" else reference)
@@ -179,7 +179,7 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     originals = frame.copy(), reverse.copy()
     records = bidirectional_work(a, a, [(0, frame)], [(0, reverse)], temperature=1)
     assert next(records).work == 0
-    with patch.object(av.Evaluate, "run") as run, patch.object(a, "_cpp") as native:
+    with patch.object(atv.Evaluate, "run") as run, patch.object(a, "_cpp") as native:
         with pytest.raises(ValueError, match=error):
             next(records)
         run.assert_not_called()
@@ -197,8 +197,8 @@ def test_bidirectional_work_rejects_charge_only_endpoints(device):
     annotate(frame, "real")
     frame.meta["energy"] = -99.0
     before = frame["atoms"]["charge"].copy()
-    charges = av.Evaluate(device, units="real").set_evaluator(
-        av.GasteigerCharges(device=device)
+    charges = atv.Evaluate(device, units="real").set_evaluator(
+        atv.semiempirical.GasteigerCharges(device=device)
     )
     with pytest.raises(ValueError, match="each endpoint must compute potential energy"):
         next(bidirectional_work(charges, charges, [(0, frame)], [], temperature=300))
@@ -223,8 +223,8 @@ def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
     results = {}
     for device in ("cpu", "cuda"):
         a, b = (
-            av.Evaluate(device, units="real").set_evaluator(
-                av.BondHarmonic([0.0, k], [0.0, r0])
+            atv.Evaluate(device, units="real").set_evaluator(
+                atv.potentials.bond.Harmonic([0.0, k], [0.0, r0])
             )
             for k, r0 in ((0.5, 1.0), (1.0, 0.75))
         )
@@ -252,11 +252,11 @@ def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, dev
     bonds.insert("atomj", np.array([1, 3], dtype=np.uint32))
     bonds.insert("type_id", np.array([0, 1], dtype=np.uint32))
     bonded_frame["bonds"] = bonds
-    a = av.Evaluate(device, units="lj").set_evaluator(
-        av.BondHarmonic([2.0, 4.0], [0.5, 0.25])
+    a = atv.Evaluate(device, units="lj").set_evaluator(
+        atv.potentials.bond.Harmonic([2.0, 4.0], [0.5, 0.25])
     )
-    b = av.Evaluate(device, units="lj").set_evaluator(
-        av.BondHarmonic([3.0, 1.0], [0.0, 0.5])
+    b = atv.Evaluate(device, units="lj").set_evaluator(
+        atv.potentials.bond.Harmonic([3.0, 1.0], [0.0, 0.5])
     )
     samples = [(0, bonded_frame)]
     forward, reverse = bidirectional_work(a, b, samples, samples, temperature=2.0)
@@ -275,8 +275,8 @@ def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, dev
         bonds.insert(key, np.array(values, dtype=np.uint32))
     frame["bonds"] = bonds
     endpoints = [
-        av.Evaluate(device, units="real").set_evaluator(
-            av.BondHarmonic([0, k, 2], [0, 1, 0.5])
+        atv.Evaluate(device, units="real").set_evaluator(
+            atv.potentials.bond.Harmonic([0, k, 2], [0, 1, 0.5])
         )
         for k in (1, 3)
     ]
@@ -293,10 +293,10 @@ def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, dev
 
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, device):
-    a, b = (av.Evaluate(device, units="real") for _ in range(2))
+    a, b = (atv.Evaluate(device, units="real") for _ in range(2))
     for rest in (0.0, 2.0):
-        a.set_evaluator(av.BondHarmonic([0, 1], [0, rest]))
-    b.set_evaluator(av.BondHarmonic([0, 4], [0, 1]))
+        a.set_evaluator(atv.potentials.bond.Harmonic([0, 1], [0, rest]))
+    b.set_evaluator(atv.potentials.bond.Harmonic([0, 4], [0, 1]))
     coincident = frame.copy()
     coincident["atoms"]["x"][1] = 2
     wrapped = frame.copy()
@@ -313,7 +313,7 @@ def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, devi
 
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_rejects_missing_raw_bond_type(frame, device):
-    a = av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([1], [0]))
+    a = atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([1], [0]))
     with pytest.raises((ValueError, RuntimeError), match="bond type"):
         next(bidirectional_work(a, a, [(0, frame)], [], temperature=300))
 
@@ -324,7 +324,7 @@ def test_bidirectional_work_uses_nearest_cartesian_image(frame, device):
     for axis in ("x", "y"):
         frame["atoms"][axis][:] = [1, 7]
     a, b = (
-        av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([0, k], [0, 0]))
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0]))
         for k in (1, 2)
     )
     samples = [(0, frame)]
@@ -338,8 +338,8 @@ def test_bidirectional_work_uses_nearest_cartesian_image(frame, device):
 
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, device):
-    endpoint = av.Evaluate(device, units="real").set_evaluator(
-        av.BondHarmonic([0, 1], [0, 0])
+    endpoint = atv.Evaluate(device, units="real").set_evaluator(
+        atv.potentials.bond.Harmonic([0, 1], [0, 0])
     )
     smaller = frame.copy()
     smaller.box = molpy.Box.cube(3.0)
@@ -357,7 +357,7 @@ def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, d
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_rechecks_cached_pair_and_topology(frame, device):
     a, b = [
-        av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([0, k], [0, 0]))
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0]))
         for k in (1, 2)
     ]
     assert (

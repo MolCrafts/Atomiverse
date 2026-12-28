@@ -61,7 +61,7 @@ class KpointDiisEigenDevice {
     /// @brief Download current density P_k (n×n, row-major host).
     void download_P_k(int ik, std::complex<double>* P_host) const;
 
-    /// @brief Clear DIIS history (call once per multi-k `run`).
+    /// @brief Clear DIIS history (call once per multi-k `calc_energy`).
     void reset();
 
     /// @brief Ingest device-resident H_k (row-major, integrate layout) into

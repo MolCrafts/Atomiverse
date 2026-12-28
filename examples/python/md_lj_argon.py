@@ -40,7 +40,7 @@ import sys
 import molpy
 import numpy as np
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse import units
 
 # ── Lennard-Jones argon, the parameters of examples/cpp/08_md_lj.cpp ──
@@ -126,12 +126,12 @@ def main() -> int:
     print(f"=== NVT Lennard-Jones argon: {n_atoms} atoms, {_N_STEPS} × {_DT} ps ===")
 
     # Categorical setters, same vocabulary as cpu::md::MD in C++.
-    sim = av.MD(units="metal")
-    sim.set_integrator(av.VelocityVerlet(_DT))
-    sim.set_observer(av.InitVelocity(_TEMPERATURE, _SEED))
-    sim.set_thermostat(av.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
-    sim.set_neighbor(av.NeighborList(_CUTOFF, _SKIN))
-    sim.set_evaluator(av.PairLJCut(_EPS, _SIGMA, _CUTOFF))
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(_DT))
+    sim.set_observer(atv.md.InitVelocity(_TEMPERATURE, _SEED))
+    sim.set_thermostat(atv.md.thermostat.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
+    sim.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
+    sim.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
     sim.set_thermo(_THERMO_EVERY)
 
     sim.run(frame, _N_STEPS)

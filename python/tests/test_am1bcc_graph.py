@@ -57,7 +57,7 @@ def _snapshot(mol: mp.Atomistic):
 def test_methane_charges_follow_graph_order_without_modifying_chemistry(correction):
     mol = _tetrahedron(6)
     before = _snapshot(mol)
-    model = atv.AM1BCCCharges(method=atv.AM1(charge=0), correction=correction)
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction=correction)
 
     charges = model.assign(mol)
 
@@ -77,8 +77,8 @@ def test_methane_charges_follow_graph_order_without_modifying_chemistry(correcti
 def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
     mol = _tetrahedron(7, formal_charge=1)
     before = _snapshot(mol)
-    model = atv.AM1BCCCharges(
-        method=atv.AM1(charge=1, device="cpu"), correction=correction
+    model = atv.semiempirical.AM1BCCCharges(
+        method=atv.semiempirical.AM1(charge=1, device="cpu"), correction=correction
     )
 
     charges = model.assign(mol)
@@ -90,7 +90,7 @@ def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
 
 
 def test_returned_charges_outlive_the_model_and_are_not_its_work_buffer():
-    model = atv.AM1BCCCharges(method=atv.AM1(charge=0), correction="bcc")
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction="bcc")
     first = model.assign(_tetrahedron(6))
     saved = first.copy()
     second = model.assign(_tetrahedron(6))
@@ -104,17 +104,17 @@ def test_returned_charges_outlive_the_model_and_are_not_its_work_buffer():
 
 def test_unknown_correction_is_refused():
     with pytest.raises(ValueError, match="correction|bcc|abcg2"):
-        atv.AM1BCCCharges(correction="gaff2")
+        atv.semiempirical.AM1BCCCharges(correction="gaff2")
 
 
 def test_frame_is_not_accepted_as_a_molecular_charge_input():
-    model = atv.AM1BCCCharges(correction="bcc")
+    model = atv.semiempirical.AM1BCCCharges(correction="bcc")
     with pytest.raises(TypeError, match="Atomistic|graph|molecule"):
         model.assign(_tetrahedron(6).to_frame())
 
 
 def test_generic_graph_is_not_an_atomistic_charge_input():
-    model = atv.AM1BCCCharges(correction="bcc")
+    model = atv.semiempirical.AM1BCCCharges(correction="bcc")
     with pytest.raises(TypeError, match="Atomistic|graph|molecule"):
         model.assign(mp.MolGraph())
 
@@ -125,7 +125,7 @@ def test_missing_coordinates_are_refused_without_mutation():
     mol.add_bond(*atoms, bond_type=1, bond_number=1)
     before = _snapshot(mol)
     with pytest.raises(ValueError, match="coordinate|position|x"):
-        atv.AM1BCCCharges(correction="bcc").assign(mol)
+        atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 
 
@@ -136,7 +136,7 @@ def test_a_coordinate_missing_on_only_one_atom_is_not_replaced_by_zero():
     mol.add_bond(first, second, bond_type=1, bond_number=1)
     before = _snapshot(mol)
     with pytest.raises(ValueError, match="coordinate|position|z"):
-        atv.AM1BCCCharges(correction="bcc").assign(mol)
+        atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 
 
@@ -147,7 +147,7 @@ def test_nonfinite_coordinates_are_refused(coordinate):
     second = mol.add_atom(atomic_number=1, x=coordinate, y=0.0, z=0.0)
     mol.add_bond(first, second, bond_type=1, bond_number=1)
     with pytest.raises(ValueError, match="finite|coordinate|position"):
-        atv.AM1BCCCharges(correction="bcc").assign(mol)
+        atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
 
 
 def test_multiatom_graph_without_connectivity_is_refused_without_mutation():
@@ -156,23 +156,23 @@ def test_multiatom_graph_without_connectivity_is_refused_without_mutation():
     mol.add_atom(atomic_number=1, x=0.74, y=0.0, z=0.0)
     before = _snapshot(mol)
     with pytest.raises(ValueError, match="bond|connect"):
-        atv.AM1BCCCharges(correction="bcc").assign(mol)
+        atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 
 
 def test_charge_model_converts_declared_geometry_and_charge_units():
     molecule = _tetrahedron(6)
-    native = atv.AM1BCCCharges().assign(molecule)
+    native = atv.semiempirical.AM1BCCCharges().assign(molecule)
     for atom in molecule.atoms:
         for axis in ("x", "y", "z"):
             atom[axis] *= 1.e-10
-    si = atv.AM1BCCCharges().assign(molecule, units="si")
+    si = atv.semiempirical.AM1BCCCharges().assign(molecule, units="si")
     np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.e-10, atol=1.e-12)
 
 
 @pytest.mark.parametrize("correction", ["bcc", "abcg2"])
 def test_borrowed_am1_result_tracks_successful_assignments(correction):
-    model = atv.AM1BCCCharges(atv.AM1(device="cpu"), correction)
+    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(device="cpu"), correction)
     model.assign(_tetrahedron(6))
     result = model.last_am1_result()
     before = np.array(result.mulliken_charges)
@@ -203,7 +203,7 @@ def test_borrowed_am1_result_tracks_successful_assignments(correction):
 def test_invalid_electronic_input_preserves_graph(correction, species, charge, message):
     molecule = _tetrahedron(species)
     before = _snapshot(molecule)
-    model = atv.AM1BCCCharges(atv.AM1(charge=charge), correction)
+    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(charge=charge), correction)
     with pytest.raises(RuntimeError, match=message):
         model.assign(molecule)
     assert _snapshot(molecule) == before
@@ -220,9 +220,9 @@ needs_cuda_bcc = pytest.mark.skipif(
 def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, correction):
     mol = _tetrahedron(species, charge)
     before = _snapshot(mol)
-    method = atv.AM1(charge=charge, density_tol=1e-10)
-    cpu = atv.AM1BCCCharges(method, correction)
-    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    method = atv.semiempirical.AM1(charge=charge, density_tol=1e-10)
+    cpu = atv.semiempirical.AM1BCCCharges(method, correction)
+    gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
     raw = gpu.last_am1_result()
     assert raw.converged and "CUDA" in raw.reference
@@ -243,9 +243,9 @@ def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
     )
     mp.Element.fill_atomic_numbers(frame)
     mol = mp.Atomistic.from_frame(frame)
-    method = atv.AM1(charge={"acetate": -1, "pyridine": 0}[name], density_tol=1e-10, energy_tol=1e-10)
-    cpu = atv.AM1BCCCharges(method, correction, device="cpu")
-    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    method = atv.semiempirical.AM1(charge={"acetate": -1, "pyridine": 0}[name], density_tol=1e-10, energy_tol=1e-10)
+    cpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cpu")
+    gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
 
 
@@ -253,7 +253,7 @@ def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
 def test_cuda_budget_exhaustion_does_not_publish_charges():
     mol = _tetrahedron(6)
     before = _snapshot(mol)
-    model = atv.AM1BCCCharges(atv.AM1(max_iter=1, device="cuda"))
+    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(max_iter=1, device="cuda"))
     with pytest.raises(RuntimeError, match="did not converge"):
         model.assign(mol)
     assert not model.last_am1_result().converged

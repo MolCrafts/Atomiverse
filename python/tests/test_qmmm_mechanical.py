@@ -6,7 +6,7 @@ import molpy
 import numpy as np
 import pytest
 
-import atomiverse as av
+import atomiverse as atv
 from _domains import needs
 
 pytestmark = needs("ATV_BUILD_HF", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")
@@ -33,9 +33,9 @@ def helium(mask, omit=None):
 
 def test_evaluate_retains_method_and_coupling():
     frame = helium(np.array([1, 0], np.uint64))
-    coupling = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
-    driver = av.Evaluate(units="metal").set_evaluator(coupling)
+    coupling = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
+    driver = atv.Evaluate(units="metal").set_evaluator(coupling)
     gc.collect()
     driver.run(frame)
     assert coupling.last_n_links() == 0
@@ -51,10 +51,10 @@ def test_evaluate_retains_method_and_coupling():
     "mask", [None, np.array([0, 0], np.uint64), np.array([2, 0], np.uint64), [1.0, 0.0]]
 )
 def test_evaluate_rejects_invalid_mask(mask):
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="qm|Qm|dtype"):
-        av.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
 @pytest.mark.parametrize("field", ["x", "y", "z", "charge"])
@@ -65,26 +65,26 @@ def test_evaluate_rejects_nonfinite_mechanical_inputs(field, row, value):
     values = frame["atoms"][field].copy()
     values[row] = value
     frame["atoms"].insert(field, values)
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(
         ValueError, match=rf"atoms\.{field} must be finite at row {row}"
     ):
-        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
 
 
 def test_evaluate_rejects_duplicate_tags_without_topology():
     frame = helium(np.array([1, 0], np.uint64))
     frame["atoms"].insert("tag", np.array([7, 7], np.int32))
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="duplicate atom tag"):
-        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
 
 
 def test_other_evaluations_keep_strict_schema():
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
-        av.Evaluate(units="metal").set_evaluator(av.RHF("STO-3G")).run(
+        atv.Evaluate(units="metal").set_evaluator(atv.scf.RHF("STO-3G")).run(
             helium(np.array([1, 0], np.uint64))
         )
 
@@ -116,13 +116,13 @@ def capped_frame(host, partner, charge):
 @pytest.mark.parametrize("lj", [False, True])
 def test_evaluate_rejects_zero_length_link_before_rhf(host, partner, lj):
     frame = capped_frame(host, partner, 0.0)
-    coeffs = [av.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
-    coupling = av.QmmmMechanical(coeffs, 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coeffs = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
+    coupling = atv.scf.QmmmMechanical(coeffs, 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(
         ValueError, match="zero-length link bond at QM row 1 and MM row 2"
     ):
-        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
 
 
 def test_evaluate_preserves_capped_geometry_across_periodic_images():
@@ -130,9 +130,9 @@ def test_evaluate_preserves_capped_geometry_across_periodic_images():
     for host, partner in [(1.5, 2.5), (-18.5, -17.5), (1.5, 22.5), (-18.5, 2.5)]:
         frame = capped_frame(host, partner, 0.1)
         # Start every image from the same SCF guess.
-        coupling = av.QmmmMechanical([], 5.0)
-        coupling.set_engine(av.RHF("STO-3G", tol=1e-12))
-        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+        coupling = atv.scf.QmmmMechanical([], 5.0)
+        coupling.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
+        atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
         assert coupling.last_n_links() == 1
         result = np.hstack(
             [
@@ -152,18 +152,18 @@ def test_evaluate_preserves_distinct_image_columns():
     images = {"ix": [-1, 2], "iy": [3, -4], "iz": [5, -6]}
     for key, values in images.items():
         frame["atoms"].insert(key, np.array(values, np.int32))
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
-    av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
+    atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
     for key, values in images.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
 def test_evaluate_refreshes_borrowed_inputs_between_calls():
     frame = helium(np.array([1, 0], np.uint64))
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
-    driver = av.Evaluate(units="metal").set_evaluator(coupling)
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
+    driver = atv.Evaluate(units="metal").set_evaluator(coupling)
     driver.run(frame)
     energy = coupling.last_coul_energy()
     frame["atoms"].insert("x", np.array([0.0, 4.0]))
@@ -178,8 +178,8 @@ def mechanical_minimize():
 
     driver = Minimize(units="metal")
     driver.set_optimizer(LBFGS())
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     return driver.set_evaluator(coupling)
 
 
@@ -218,7 +218,7 @@ def test_minimize_rejects_unrequested_qm():
 
     driver = Minimize(units="metal")
     driver.set_optimizer(LBFGS())
-    driver.set_evaluator(av.RHF("STO-3G"))
+    driver.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
         driver.run(helium(np.array([1, 0], np.uint64)), 0)
 
@@ -241,8 +241,8 @@ def test_minimize_rejects_mechanical_virial_consumers(optimizer, criterion):
 
     frame = helium(np.array([1, 0], np.uint64))
     frame.box = molpy.Box.cube(12.0)
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
+    coupling = atv.scf.QmmmMechanical([], 5.0)
+    coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     driver = minimizer.Minimize(units="metal")
     driver.set_evaluator(coupling)
     driver.set_optimizer(getattr(minimizer, optimizer)())

@@ -46,7 +46,7 @@ import sys
 import molpy
 import numpy as np
 
-import atomiverse as av
+import atomiverse as atv
 
 #: Tetrahedral CH4: carbon at the origin, the four hydrogens along the
 #: body diagonals at ±_H per axis, giving C-H = sqrt(3)·_H = 1.0897 Å.
@@ -93,8 +93,8 @@ def main() -> int:
     frame = build_ch4_frame()
     print("=== AM1 single point on CH4 (C-H = 1.0897 Å) ===")
 
-    method = av.AM1(charge=0)
-    av.single_point(frame, method)
+    method = atv.semiempirical.AM1(charge=0)
+    atv.single_point(frame, method)
 
     # Two views of the same solve: the frame carries the energy and charges,
     # the last_*() methods repeat them and add further results.

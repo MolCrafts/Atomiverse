@@ -69,7 +69,7 @@ void write_gradient(Frame& frame, const GradientResult& gr) {
 template <typename Method, typename Input>
 void drive_converged(Method& mf, Input& frame, const SCFInitialGuess* guess,
                      const char* entry) {
-    mf.run(frame, guess);
+    mf.calc_energy(frame, guess);
     if (!mf.converged())
         throw std::invalid_argument(
             std::string(entry)
@@ -279,22 +279,24 @@ template <typename Method>
 MP2<Method>::MP2(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
+MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
+            return calc_energy(native, guess);
         });
     Method& mf = *mf_;
     if (mf.method_ == MeanFieldType::KS && mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
-            "MP2::run: Kohn–Sham MP2 is only the restricted double-hybrid path "
+            "MP2::calc_energy: Kohn–Sham MP2 is only the restricted "
+            "double-hybrid path "
             "(RKS). UKS and ROKS are not that product — use RKS or an HF "
             "reference.");
     if (mf.spin_ == SpinType::Generalized)
         throw std::invalid_argument(
-            "MP2::run: a GHF (spinor) reference is not supported — the MP2 "
+            "MP2::calc_energy: a GHF (spinor) reference is not supported — the "
+            "MP2 "
             "pack has no spinor transformation. Use RHF or UHF.");
-    drive_converged(mf, frame, guess, "MP2::run");
+    drive_converged(mf, frame, guess, "MP2::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (mf.ri == RI::None && !cached_jk)
         mf.materialize_eri_();
@@ -302,14 +304,15 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
          || mf.spin_ == SpinType::RestrictedOpen)
         && frozen != 0) {
         throw std::invalid_argument(
-            "MP2::run: frozen-core UMP2/ROMP2 is not supported — set "
+            "MP2::calc_energy: frozen-core UMP2/ROMP2 is not supported — set "
             "frozen=0, or use closed-shell RHF.");
     }
     MP2Result result{};
     if (mf.ri != RI::None) {
         if (mf.spin_ != SpinType::Restricted)
             throw std::invalid_argument(
-                "MP2::run: RI-MP2 is closed-shell only — set ri=RI::None for "
+                "MP2::calc_energy: RI-MP2 is closed-shell only — set "
+                "ri=RI::None for "
                 "UMP2/ROMP2, or use RHF.");
         result = ri_mp2_energy(mf.integral_view_(), mf.determinant(),
                                mf.energy(), mf.post_hf_fitted_pairs_(), frozen,
@@ -330,36 +333,38 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
 }
 
 template <typename Method>
-GradientResult MP2<Method>::forces(Frame& frame, const SCFInitialGuess* guess) {
+GradientResult MP2<Method>::calc_forces(Frame& frame,
+                                        const SCFInitialGuess* guess) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return forces(native, guess);
+            return calc_forces(native, guess);
         });
     Method& mf = *mf_;
     if (mf.method_ == MeanFieldType::KS && mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
-            "MP2::forces: Kohn–Sham MP2 is only the restricted double-hybrid "
+            "MP2::calc_forces: Kohn–Sham MP2 is only the restricted "
+            "double-hybrid "
             "path "
             "(RKS). UKS and ROKS are not that product — use RKS or an HF "
             "reference.");
     if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::Unrestricted)
-        throw std::invalid_argument(
-            "MP2::forces: RMP2 (RHF) or UMP2 (UHF) analytic gradient only — "
-            "ROHF/ROMP2 gradients are a follow-up");
+        throw std::invalid_argument("MP2::calc_forces: RMP2 (RHF) or UMP2 "
+                                    "(UHF) analytic gradient only — "
+                                    "ROHF/ROMP2 gradients are a follow-up");
     if (mf.ri != RI::None)
         throw std::invalid_argument(
-            "MP2::forces: RI-MP2 gradients are not implemented — set "
+            "MP2::calc_forces: RI-MP2 gradients are not implemented — set "
             "ri=RI::None");
     if (frozen != 0)
-        throw std::invalid_argument(
-            "MP2::forces: frozen-core MP2 gradients are not implemented — set "
-            "frozen=0");
+        throw std::invalid_argument("MP2::calc_forces: frozen-core MP2 "
+                                    "gradients are not implemented — set "
+                                    "frozen=0");
     if (std::fabs(os_scale - 1.0) > 0.0 || std::fabs(ss_scale - 1.0) > 0.0)
         throw std::invalid_argument(
-            "MP2::forces: spin-component-scaled MP2 gradients are not "
+            "MP2::calc_forces: spin-component-scaled MP2 gradients are not "
             "implemented — keep os_scale=ss_scale=1");
 
-    drive_converged(mf, frame, guess, "MP2::forces");
+    drive_converged(mf, frame, guess, "MP2::calc_forces");
     mf.materialize_eri_();
 
     GradientResult gr;
@@ -388,21 +393,21 @@ template <typename Method>
 MP3<Method>::MP3(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-MP3Result MP3<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
+MP3Result MP3<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
+            return calc_energy(native, guess);
         });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "MP3::run");
+    refuse_ks(mf.method_, "MP3::calc_energy");
     if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "MP3::run: closed-shell RMP3 only — use RHF (open-shell MP3 is a "
-            "follow-up).");
+        throw std::invalid_argument("MP3::calc_energy: closed-shell RMP3 only "
+                                    "— use RHF (open-shell MP3 is a "
+                                    "follow-up).");
     if (mf.ri != RI::None)
         throw std::invalid_argument(
-            "MP3::run: RI-MP3 is not implemented — set ri=RI::None");
-    drive_converged(mf, frame, guess, "MP3::run");
+            "MP3::calc_energy: RI-MP3 is not implemented — set ri=RI::None");
+    drive_converged(mf, frame, guess, "MP3::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();
@@ -416,21 +421,21 @@ template <typename Method>
 MP4<Method>::MP4(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-MP4Result MP4<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
+MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
+            return calc_energy(native, guess);
         });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "MP4::run");
+    refuse_ks(mf.method_, "MP4::calc_energy");
     if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "MP4::run: closed-shell RMP4 only — use RHF (open-shell MP4 is a "
-            "follow-up).");
+        throw std::invalid_argument("MP4::calc_energy: closed-shell RMP4 only "
+                                    "— use RHF (open-shell MP4 is a "
+                                    "follow-up).");
     if (mf.ri != RI::None)
         throw std::invalid_argument(
-            "MP4::run: RI-MP4 is not implemented — set ri=RI::None");
-    drive_converged(mf, frame, guess, "MP4::run");
+            "MP4::calc_energy: RI-MP4 is not implemented — set ri=RI::None");
+    drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
     return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                       frozen);
@@ -443,14 +448,15 @@ void SelectedCIResult::publish(Frame& frame, double reference_energy) {
         e_tot * units::kHartreeInEv;
 }
 
-SelectedCIResult SelectedCI::run(Frame& frame) {
+SelectedCIResult SelectedCI::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return run(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_energy(native);
+        });
     if (rhf_.periodic || rhf_.ri != RI::None)
         throw std::invalid_argument("SelectedCI requires molecular exact RHF");
     internal::validate_selected_ci(*this, internal::selected_ci_cpu_width);
-    drive_converged(rhf_, frame, nullptr, "SelectedCI::run");
+    drive_converged(rhf_, frame, nullptr, "SelectedCI::calc_energy");
     using Spin = SlaterDeterminant::Spin;
     const auto& det = rhf_.determinant();
     const xt::xtensor<double, 2> c = det.coefficients(Spin::alpha);
@@ -482,21 +488,24 @@ template <typename Method>
 FCI<Method>::FCI(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-FCIResult FCI<Method>::run(Frame& frame) {
+FCIResult FCI<Method>::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return run(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_energy(native);
+        });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "FCI::run");
+    refuse_ks(mf.method_, "FCI::calc_energy");
     if (mf.spin_ == SpinType::RestrictedOpen)
         throw std::invalid_argument(
-            "FCI::run: an ROHF reference is not supported — the FCI pack "
+            "FCI::calc_energy: an ROHF reference is not supported — the FCI "
+            "pack "
             "requires a closed-shell reference. Use RHF.");
     if (mf.spin_ == SpinType::Generalized)
         throw std::invalid_argument(
-            "FCI::run: a GHF (spinor) reference is not supported — the FCI "
+            "FCI::calc_energy: a GHF (spinor) reference is not supported — the "
+            "FCI "
             "pack requires a closed-shell reference. Use RHF.");
-    drive_converged(mf, frame, nullptr, "FCI::run");
+    drive_converged(mf, frame, nullptr, "FCI::calc_energy");
     mf.materialize_eri_();
     return fci_energy(mf.integral_view_(), mf.determinant(), mf.energy());
 }
@@ -505,26 +514,26 @@ template <typename Method>
 CASCI<Method>::CASCI(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-CASCIResult CASCI<Method>::run(Frame& frame, int ncas, int nelecas) {
+CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, ncas, nelecas);
+            return calc_energy(native, ncas, nelecas);
         });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CASCI::run");
+    refuse_ks(mf.method_, "CASCI::calc_energy");
     if (mf.spin_ == SpinType::RestrictedOpen)
-        throw std::invalid_argument(
-            "CASCI::run: an ROHF reference is not supported — closed-shell "
-            "CASCI requires RHF.");
+        throw std::invalid_argument("CASCI::calc_energy: an ROHF reference is "
+                                    "not supported — closed-shell "
+                                    "CASCI requires RHF.");
     if (mf.spin_ == SpinType::Generalized)
         throw std::invalid_argument(
-            "CASCI::run: a GHF (spinor) reference is not supported — "
+            "CASCI::calc_energy: a GHF (spinor) reference is not supported — "
             "closed-shell CASCI requires RHF.");
     if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "CASCI::run: closed-shell RHF reference only — UHF CASCI is not "
-            "implemented (no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CASCI::run");
+        throw std::invalid_argument("CASCI::calc_energy: closed-shell RHF "
+                                    "reference only — UHF CASCI is not "
+                                    "implemented (no fallback). Use RHF.");
+    drive_converged(mf, frame, nullptr, "CASCI::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();
@@ -722,13 +731,13 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
                 binding.emplace(*nested->exec.runtime, native);
             return solve(native, write, cap, nested, gradient);
         });
-    require_reference("CASSCF::run");
+    require_reference("CASSCF::calc_energy");
     if (!(orb_tol > 0.0) || cap < 1)
         throw std::invalid_argument(
             "CASSCF: orb_tol must be positive and max_macro >= 1");
     const PriorEnergy prior = capture(frame);
     Method& mf = *mf_;
-    drive_converged(mf, frame, nullptr, "CASSCF::run");
+    drive_converged(mf, frame, nullptr, "CASSCF::calc_energy");
     const auto* cache = mf.post_hf_coulomb_cache_();
     if (!cache || !cache->coulomb_cache_screening_bound()) {
         mf.materialize_eri_();
@@ -774,7 +783,7 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
 }
 
 template <typename Method>
-GradientResult CASSCF<Method>::forces(Frame& frame) {
+GradientResult CASSCF<Method>::calc_forces(Frame& frame) {
     if (!weights_.empty())
         throw std::invalid_argument(
             "CASSCF forces require a single unweighted root");
@@ -787,17 +796,18 @@ GradientResult CASSCF<Method>::forces(Frame& frame) {
 }
 
 template <typename Method>
-CASSCFResult CASSCF<Method>::run(Frame& frame) {
+CASSCFResult CASSCF<Method>::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return run(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_energy(native);
+        });
     return solve(frame, Write::Overwrite, max_macro, nullptr);
 }
 
 template <typename Method>
-CASSCFResult CASSCF<Method>::run(const Frame& frame) {
+CASSCFResult CASSCF<Method>::calc_energy(const Frame& frame) {
     Frame scratch(frame);
-    return run(scratch);
+    return calc_energy(scratch);
 }
 
 template <typename Method>
@@ -817,26 +827,26 @@ template <typename Method>
 NEVPT2<Method>::NEVPT2(Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
+NEVPT2Result NEVPT2<Method>::calc_energy(Frame& frame, int ncas, int nelecas) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, ncas, nelecas);
+            return calc_energy(native, ncas, nelecas);
         });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "NEVPT2::run");
+    refuse_ks(mf.method_, "NEVPT2::calc_energy");
     if (mf.spin_ == SpinType::RestrictedOpen)
-        throw std::invalid_argument(
-            "NEVPT2::run: an ROHF reference is not supported — closed-shell "
-            "SC-NEVPT2 requires RHF.");
+        throw std::invalid_argument("NEVPT2::calc_energy: an ROHF reference is "
+                                    "not supported — closed-shell "
+                                    "SC-NEVPT2 requires RHF.");
     if (mf.spin_ == SpinType::Generalized)
         throw std::invalid_argument(
-            "NEVPT2::run: a GHF (spinor) reference is not supported — "
+            "NEVPT2::calc_energy: a GHF (spinor) reference is not supported — "
             "closed-shell SC-NEVPT2 requires RHF.");
     if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "NEVPT2::run: closed-shell RHF reference only — UHF NEVPT2 is not "
-            "implemented (no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "NEVPT2::run");
+        throw std::invalid_argument("NEVPT2::calc_energy: closed-shell RHF "
+                                    "reference only — UHF NEVPT2 is not "
+                                    "implemented (no fallback). Use RHF.");
+    drive_converged(mf, frame, nullptr, "NEVPT2::calc_energy");
     const auto* cache = mf.post_hf_coulomb_cache_();
     xt::xtensor<double, 3> packed;
     if (!cache
@@ -1032,49 +1042,51 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write,
 }
 
 template <typename Method>
-CCSDResult CCSD<Method>::run(Frame& frame) {
+CCSDResult CCSD<Method>::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return run(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_energy(native);
+        });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::run");
+    refuse_ks(mf.method_, "CCSD::calc_energy");
     if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
-        throw std::invalid_argument("CCSD::run: requires RHF or UHF");
+        throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame =
         std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr,
-                    "CCSD::run");
+                    "CCSD::calc_energy");
     mf.materialize_eri_();
     return solve_amplitudes(frame, Write::Overwrite, prior, max_iter, nullptr);
 }
 
 template <typename Method>
-CCSDResult CCSD<Method>::run(const Frame& frame) {
+CCSDResult CCSD<Method>::calc_energy(const Frame& frame) {
     Frame scratch(frame);
-    return run(scratch);
+    return calc_energy(scratch);
 }
 
 template <typename Method>
 GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write,
                                             cpu::Context* nested) {
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::forces");
+    refuse_ks(mf.method_, "CCSD::calc_forces");
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
-            "CCSD::forces: closed-shell RHF reference only — UCCSD gradients "
+            "CCSD::calc_forces: closed-shell RHF reference only — UCCSD "
+            "gradients "
             "are not implemented (no fallback). Use RHF.");
     if (mf.ri != RI::None)
         throw std::invalid_argument(
-            "CCSD::forces: RI-CCSD gradients are not implemented — set "
+            "CCSD::calc_forces: RI-CCSD gradients are not implemented — set "
             "ri=RI::None");
     if (frozen != 0)
-        throw std::invalid_argument(
-            "CCSD::forces: frozen-core CCSD gradients are not implemented — "
-            "set frozen=0");
+        throw std::invalid_argument("CCSD::calc_forces: frozen-core CCSD "
+                                    "gradients are not implemented — "
+                                    "set frozen=0");
     const PriorEnergy prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::forces");
+    drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
     mf.materialize_eri_();
     const CCSDResult corr =
         solve_amplitudes(frame, Write::None, prior, max_iter, nested);
@@ -1102,10 +1114,11 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write,
 }
 
 template <typename Method>
-GradientResult CCSD<Method>::forces(Frame& frame) {
+GradientResult CCSD<Method>::calc_forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic", [&](Frame& native) { return forces(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_forces(native);
+        });
     return compute_forces(frame, Write::Overwrite, nullptr);
 }
 
@@ -1124,15 +1137,15 @@ int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         return executed_;
     }
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::run");
+    refuse_ks(mf.method_, "CCSD::calc_energy");
     if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
-        throw std::invalid_argument("CCSD::run: requires RHF or UHF");
+        throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame =
         std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr,
-                    "CCSD::run");
+                    "CCSD::calc_energy");
     mf.materialize_eri_();
     const int cap = budget > 0 ? budget : max_iter;
     solve_amplitudes(frame, Write::Accumulate, prior, cap, &ctx);
@@ -1429,13 +1442,13 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap,
                 binding.emplace(*nested->exec.runtime, native);
             return solve(native, write, cap, nested);
         });
-    require_reference("CC2::run");
+    require_reference("CC2::calc_energy");
     if (!(tol > 0.0) || cap < 1)
         throw std::invalid_argument(
             "CC2: tol must be positive and max_iter >= 1");
     const PriorEnergy prior = capture(frame);
     Method& mf = *mf_;
-    drive_converged(mf, frame, nullptr, "CC2::run");
+    drive_converged(mf, frame, nullptr, "CC2::calc_energy");
     mf.materialize_eri_();
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
                              mf.energy(), diis);
@@ -1470,17 +1483,18 @@ CC2Result CC2<Method>::walk_amplitudes(Frame& frame, Write write,
 }
 
 template <typename Method>
-CC2Result CC2<Method>::run(Frame& frame) {
+CC2Result CC2<Method>::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return run(native); });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return calc_energy(native);
+        });
     return solve(frame, Write::Overwrite, max_iter, nullptr);
 }
 
 template <typename Method>
-CC2Result CC2<Method>::run(const Frame& frame) {
+CC2Result CC2<Method>::calc_energy(const Frame& frame) {
     Frame scratch(frame);
-    return run(scratch);
+    return calc_energy(scratch);
 }
 
 template <typename Method>

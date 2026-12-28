@@ -12,7 +12,7 @@ import molpy
 import numpy as np
 import pytest
 
-import atomiverse as av
+import atomiverse as atv
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_FEM", "ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
@@ -58,15 +58,15 @@ def _bar_frame() -> molpy.Frame:
     return frame
 
 
-def _coupled_md() -> tuple[av.MD, ElasticSolid, ContinuumTie]:
+def _coupled_md() -> tuple[atv.md.MD, ElasticSolid, ContinuumTie]:
     solid = ElasticSolid(_DENSITY)
     solid.set_element(LinearSegment())
     solid.set_weak_form(AxialBar(_STIFFNESS))
     tie = ContinuumTie(_SPRING)
-    sim = av.MD(units="lj")
-    sim.set_neighbor(av.NeighborList(2.5, 0.5))
-    sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.5))
-    sim.set_integrator(av.VelocityVerlet(_DT))
+    sim = atv.md.MD(units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.5))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(_DT))
     sim.set_observer(solid)
     sim.set_observer(tie)
     return sim, solid, tie

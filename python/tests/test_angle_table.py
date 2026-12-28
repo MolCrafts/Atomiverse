@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-from atomiverse import AngleTable
+import atomiverse as atv
 from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
@@ -15,7 +15,7 @@ from atomiverse.potentials.angle import Table
 
 
 def test_constructor_checks_force_slopes():
-    assert AngleTable is Table
+    assert atv.potentials.angle.Table is Table
     with pytest.raises(ValueError, match="matching rows"):
         Table([[0, 180]], [[1, 2]], [[0, 0]], 5, fp=[None, None])
     with pytest.raises(ValueError, match="angle type 1 at 180 degrees"):

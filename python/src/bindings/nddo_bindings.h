@@ -10,7 +10,8 @@
 template <class Method>
 void bind_nddo_method(nb::module_& m, const char* name, const char* device,
                       bool local_forces_in_launcher = false,
-                      void (*run)(Method&, nb::object) = &run_method<Method>) {
+                      void (*energy)(Method&,
+                                     nb::object) = &method_energy<Method>) {
     nb::class_<Method> cls(m, name);
     if constexpr (requires { &Method::sto6g; }) {
         cls.def(nb::init<int, int, int, double, double, bool>(),
@@ -27,11 +28,11 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device,
         .def_rw("density_tol", &Method::density_tol)
         .def_rw("energy_tol", &Method::energy_tol)
         .def_prop_ro("device", [device](const Method&) { return device; });
-    cls.def("run", run, nb::arg("frame"),
+    cls.def("calc_energy", energy, nb::arg("frame"),
             "Write energy and charges; keep existing forces.");
     // AM1/RM1 keep their local CPU force entry under the MPI launcher. The
     // other methods and CUDA have no MPI force payload.
-    cls.def("forces",
+    cls.def("calc_forces",
             local_forces_in_launcher ? &method_forces<Method>
                                      : &local_forces<Method>,
             nb::arg("frame"),

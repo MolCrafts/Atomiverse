@@ -23,7 +23,7 @@
 /// @code{.cpp}
 ///   cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
 ///                      /*n_beta=*/0, /*charge=*/1};
-///   uhf.run(frame);
+///   uhf.calc_energy(frame);
 ///   uhf.forces(frame);
 /// @endcode
 #pragma once
@@ -87,7 +87,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     const double level_shift;
 
     /// @brief Nested Evaluate may assemble forces after SCF. Mutable only
-    ///        for `with_gradient`. Standalone `forces()` always computes them.
+    ///        for `with_gradient`. Standalone `calc_forces()` always computes them.
     bool compute_force = true;
 
     /// @brief Request normalized Löwdin populations on standalone runs.
@@ -142,7 +142,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief One-shot SCF. Writes `kEnergy` [eV].
     /// @param frame Geometry [Å, Z].
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
 
     /// @brief Promote an alpha electron and solve both UHF states.
     /// @param frame Geometry [Å, Z]. Receives the excited energy in run units.
@@ -161,7 +161,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief SCF plus analytic nuclear forces.
     /// @param frame Geometry [Å, Z]. Forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
-    cpu::scf::GradientResult forces(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
 
     /// @brief Total energy of the last successful standalone solve [Hartree].
     /// @throws std::logic_error Before standalone success, after failure, or

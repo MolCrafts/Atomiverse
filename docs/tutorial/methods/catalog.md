@@ -180,7 +180,7 @@ a model atom and zero selects an environment atom. The mask stays on the
 input Frame. The evaluator borrows the engine and retains its Python owner.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -194,9 +194,9 @@ atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
 atoms.insert("type_id", np.array([1, 2, 1], np.uint64))
 atoms.insert("qm", np.array([1, 0, 1], np.uint64))
 frame["atoms"] = atoms
-lj = [av.LJTypeCoeff(1, 1, 0.016, 0.69), av.LJTypeCoeff(2, 2, 0.011, 3.38)]
-term = av.QmmmOniom(lj, 6.0).set_engine(av.RHF("STO-3G", tol=1e-12))
-av.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
+atv.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
 ```
@@ -226,7 +226,7 @@ int main() {
     frame.span(kAtom_x)[2] = 0.78;
     cpu::QmmmOniom term({{1, 1, 0.016, 0.69}, {2, 2, 0.011, 3.38}}, 6.0);
     cpu::scf::RHF high{cpu::scf::BasisSet::STO3G};
-    term.set_engine_ref(high);
+    term.set_evaluator_ref(high);
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(term);
@@ -250,17 +250,17 @@ Both masks must be nonempty, binary and fixed by tag. The total energy is
 H(S) − M(S) + M(I) − L(I) + L(R), where R is the whole Frame.
 The first three terms give `frame.meta["energy_electronic"]`.
 
-Pass two distinct RHF engines to `set_middle_engines(intermediate, model)`
+Pass two distinct RHF engines to `set_middle_evaluators(intermediate, model)`
 in that order. Use the same molecular Hamiltonian and basis for both.
 Set each charge for its own capped molecule, with an even electron count.
 When the masks coincide, equivalent RHF engines share one middle solve.
 Different orbital cutoffs, CFMM parameters or SCF settings keep both solves.
 Mask errors identify the affected column, `atoms.qm` or `atoms.qm_intermediate`.
 The high engine must be a third instance. In C++, keep both borrowed engines
-alive for the duration of the run after calling `set_middle_engines_ref`.
+alive for the duration of the run after calling `set_middle_evaluators_ref`.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -276,10 +276,10 @@ atoms.insert("type_id", np.array([1, 2, 1, 1, 1], np.uint64))
 atoms.insert("qm", np.array([1, 0, 1, 0, 0], np.uint64))
 atoms.insert("qm_intermediate", np.array([1, 0, 1, 1, 1], np.uint64))
 frame["atoms"] = atoms
-lj = [av.LJTypeCoeff(1, 1, 0.016, 0.69), av.LJTypeCoeff(2, 2, 0.011, 3.38)]
-term = av.QmmmOniom(lj, 6.0).set_engine(av.RHF("6-31G", tol=1e-12))
-term.set_middle_engines(av.RHF("STO-3G", tol=1e-12), av.RHF("STO-3G", tol=1e-12))
-av.Evaluate(units="metal").set_evaluator(term).run(frame)
+lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("6-31G", tol=1e-12))
+term.set_middle_evaluators(atv.scf.RHF("STO-3G", tol=1e-12), atv.scf.RHF("STO-3G", tol=1e-12))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy"], frame.meta["energy_electronic"], frame["atoms"]["fx"])
 print(term.last_middle_model_energy(), term.last_middle_intermediate_energy())
 ```

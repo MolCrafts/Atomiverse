@@ -273,10 +273,10 @@ double FCIDevice::retrieve_result_(cuda::Context&) {
 } // namespace ATV::cuda::scf::internal
 
 namespace ATV::cuda::scf {
-cpu::scf::FCIResult FCI<RHF>::run(cpu::Frame& frame) {
+cpu::scf::FCIResult FCI<RHF>::calc_energy(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return run(native);
+            return calc_energy(native);
         });
     mf_.energy_available_ = false;
     mf_.cache_host_types(frame);

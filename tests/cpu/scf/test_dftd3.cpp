@@ -28,7 +28,7 @@ TEST(D3BJ, RunMatchesReferenceEnergiesAndForces) {
     for (const auto& c : wb97m_d3bj_pins::cases()) {
         SCOPED_TRACE(c.name);
         const auto f = frame_for(c);
-        const auto& r = d3.run(f);
+        const auto& r = d3.calc_energy(f);
         ASSERT_EQ(r.forces.size(), c.z.size());
         EXPECT_NEAR(r.energy, c.energy, 1e-8);
         for (std::size_t i = 0; i < c.z.size(); ++i)
@@ -101,15 +101,15 @@ TEST(D3BJ, FrameOverwriteAndConstPurity) {
     f.meta.set(kEnergy, 123.0);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         std::fill(f.span(k).data(), f.span(k).data() + f.nlocal(), 17);
-    d3.run(static_cast<const cpu::Frame&>(f));
+    d3.calc_energy(static_cast<const cpu::Frame&>(f));
     EXPECT_EQ(f.meta.get(kEnergy), 123);
-    d3.run(f);
+    d3.calc_energy(f);
     EXPECT_NEAR(f.meta.get(kEnergy), c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 17);
     for (int trial = 0; trial < 2; ++trial) {
-        d3.forces(f);
+        d3.calc_forces(f);
         for (std::size_t i = 0; i < c.z.size(); ++i)
             for (int d = 0; d < 3; ++d) {
                 auto k = d == 0 ? kAtom_fx : (d == 1 ? kAtom_fy : kAtom_fz);
@@ -162,16 +162,16 @@ TEST(D3BJ, ValidationAndPopulationReuse) {
     auto f = frame_for(wb97m_d3bj_pins::cases()[0]);
     D3BJ d3{1, .3908, .566, 3.128};
     f.span(kAtom_atomic_number)[0] = 0;
-    EXPECT_THROW(d3.run(f), std::invalid_argument);
+    EXPECT_THROW(d3.calc_energy(f), std::invalid_argument);
     f.span(kAtom_atomic_number)[0] = 104;
-    EXPECT_THROW(d3.run(f), std::invalid_argument);
+    EXPECT_THROW(d3.calc_energy(f), std::invalid_argument);
     f.span(kAtom_atomic_number)[0] =
         53; // elemental I survives regardless of ECP.
-    EXPECT_NO_THROW(d3.run(f));
+    EXPECT_NO_THROW(d3.calc_energy(f));
     cpu::Frame empty(0);
-    EXPECT_EQ(d3.forces(empty).energy, 0);
+    EXPECT_EQ(d3.calc_forces(empty).energy, 0);
     EXPECT_EQ(empty.meta.get(kEnergy), 0);
-    EXPECT_NO_THROW(d3.run(f));
+    EXPECT_NO_THROW(d3.calc_energy(f));
 }
 
 TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces) {
@@ -208,13 +208,13 @@ TEST(D3BJ, ForcesIncludeCoordinationNeighborsBeyondPairCutoff) {
     // Only atoms 0 and 1 disperse. Atom 2 changes the C6 of that pair.
     D3BJ extended{1, .7875, .4289, 4.4407, 5, 3.5};
     D3BJ truncated{1, .7875, .4289, 4.4407, 3.5, 3.5};
-    const double force = extended.forces(f).forces[2][0];
+    const double force = extended.calc_forces(f).forces[2][0];
     EXPECT_GT(std::abs(force), 1e-9);
-    EXPECT_EQ(truncated.forces(f).forces[2][0], 0);
+    EXPECT_EQ(truncated.calc_forces(f).forces[2][0], 0);
     constexpr double h = 1e-5;
     f.span(kAtom_x)[2] -= h * units::kBohrInAngstrom;
-    const double left = extended.run(f).energy;
+    const double left = extended.calc_energy(f).energy;
     f.span(kAtom_x)[2] += 2 * h * units::kBohrInAngstrom;
-    const double right = extended.run(f).energy;
+    const double right = extended.calc_energy(f).energy;
     EXPECT_NEAR(force, (left - right) / (2 * h), 1e-12);
 }

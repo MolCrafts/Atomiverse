@@ -57,7 +57,7 @@ SCFInitialGuess UHF::initial_density(const Frame& frame,
     DriveOpts opts;
     opts.unwrap = false;
     opts.seed_only = true;
-    // Same read-only Frame contract as run(const Frame&).
+    // Same read-only Frame contract as calc_energy(const Frame&).
     start.drive_scf_core_(const_cast<Frame&>(frame), nullptr, opts);
     if (overlap)
         *overlap = std::move(start.S_);
@@ -91,7 +91,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
         RHF rhf{basis, charge, tol, max_iter};
         rhf.ghost_atoms = ghost_atoms;
         rhf.ecp = ecp;
-        rhf.run(std::as_const(frame));
+        rhf.calc_energy(std::as_const(frame));
         if (!rhf.converged()) {
             throw std::runtime_error(
                 "UHF::delta_scf: closed-shell RHF warm-start did not converge ("
@@ -104,7 +104,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
         ground_seed.has_beta = true;
     }
 
-    run(std::as_const(frame), guess ? guess : &ground_seed);
+    calc_energy(std::as_const(frame), guess ? guess : &ground_seed);
     if (!converged()) {
         throw std::runtime_error(
             "UHF::delta_scf: ground-state SCF did not converge ("
@@ -115,7 +115,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     SCFInitialGuess seed;
     prepare_promotion_(from, to, seed);
     mom = style;
-    run(frame, &seed);
+    calc_energy(frame, &seed);
     if (!converged())
         throw std::runtime_error(
             "UHF::delta_scf: excited-state MOM/IMOM SCF did not converge ("

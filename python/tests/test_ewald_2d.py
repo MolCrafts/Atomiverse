@@ -8,18 +8,18 @@ from _domains import built, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.longrange import Ewald2D
 
 
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
-DRIVERS = [av.Evaluate] + ([av.MD] if built("ATV_BUILD_MD") else [])
+DRIVERS = [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else [])
 
 
 def test_public_type_and_device():
-    assert av.Ewald2D is Ewald2D
+    assert atv.longrange.Ewald2D is Ewald2D
     slab = Ewald2D(alpha=1.35, cutoff=3.0)
     assert slab.device == "cpu"
     with pytest.raises(AttributeError):
@@ -61,13 +61,13 @@ def device(request):
 
 @pytest.fixture(params=DRIVERS)
 def slab_run(request, device):
-    if request.param is av.Evaluate and not hasattr(_cpp._Evaluate, "set_neighbor"):
+    if request.param is atv.Evaluate and not hasattr(_cpp._Evaluate, "set_neighbor"):
         pytest.skip("needs ATV_BUILD_NEIGHBOR")
     driver = request.param(units="lj", device=device)
-    driver.set_neighbor(av.NeighborList(3.0, 0.2))
+    driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.2))
     driver.set_evaluator(Ewald2D(1.35, 3.0, device=driver.device))
-    if request.param is not av.Evaluate:
-        driver.set_integrator(av.VelocityVerlet(0.001))
+    if request.param is not atv.Evaluate:
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
         return driver, (0,)
     return driver, ()
 

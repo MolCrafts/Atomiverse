@@ -494,11 +494,11 @@ CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
             "tolerance and iteration cap");
 }
 
-cpu::scf::CCSDResult CCSD<RHF>::run(cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame) {
     result_ = {};
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return run(native);
+            return calc_energy(native);
         });
     mf_.energy_available_ = false;
     mf_.cache_host_types(frame);
@@ -532,8 +532,8 @@ cpu::scf::CCSDResult CCSD<RHF>::run(cpu::Frame& frame) {
     }
     return result_;
 }
-cpu::scf::CCSDResult CCSD<RHF>::run(const cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::calc_energy(const cpu::Frame& frame) {
     cpu::Frame scratch(frame);
-    return run(scratch);
+    return calc_energy(scratch);
 }
 } // namespace ATV::cuda::scf

@@ -23,7 +23,7 @@
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/methods.h"
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #endif
 #endif
 
@@ -55,7 +55,7 @@ cpu::Frame make_probe_frame() {
     return frame;
 }
 
-struct ProbeEngine : cpu::QmEngine {
+struct ProbeEngine : cpu::QmEvaluator {
     cpu::Context* prepared = nullptr;
     cpu::Context* evaluated = nullptr;
     bool fail_prepare = false;
@@ -65,7 +65,7 @@ struct ProbeEngine : cpu::QmEngine {
     BigInt step = -1;
     int resets = 0;
 
-    std::string qm_engine_name() const override { return "context_probe"; }
+    std::string qm_evaluator_name() const override { return "context_probe"; }
     void prepare(const cpu::BuildContext& ctx) override {
         prepared = &ctx.runtime;
         EXPECT_EQ(ctx.frame.nlocal(), 1);
@@ -133,7 +133,7 @@ TEST(QmSubsystem, BuildPreparesEngineOnPrivateFrameAndFailureBlocksLaunch) {
     context.exec.runtime = &runtime;
     ProbeEngine engine;
     QmSubsystem sub;
-    sub.set_engine_ref(engine);
+    sub.set_evaluator_ref(engine);
     engine.fail_prepare = true;
     EXPECT_THROW(sub.build({context, frame}, 1, false), std::runtime_error);
     double energy = -1;
@@ -160,7 +160,7 @@ TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine) {
     context.loop = {&status, &metrics};
     ProbeEngine engine;
     QmSubsystem sub;
-    sub.set_engine_ref(engine);
+    sub.set_evaluator_ref(engine);
     sub.reset_history_each_launch() = true;
     sub.build({context, frame}, 1, false);
     double energy = 0;
@@ -198,7 +198,7 @@ TEST(QmSubsystem, LaunchScattersNothingOnEngineFailureAndRetries) {
     context.exec.trial_evaluation = true;
     ProbeEngine engine;
     QmSubsystem sub;
-    sub.set_engine_ref(engine);
+    sub.set_evaluator_ref(engine);
     sub.build({context, frame}, 1, false);
     frame.meta.get(kEnergy) = 11;
     frame.span(kAtom_fx)[0] = 7;
@@ -227,7 +227,7 @@ TEST(QmSubsystem, BuildRejectsMissingMaskNamingColumn) {
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     EXPECT_THROW(
         {
             try {
@@ -248,7 +248,7 @@ TEST(QmSubsystem, BuildRejectsAllZeroMask) {
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     EXPECT_THROW(sub.build({ctx, f}, 1), std::runtime_error);
 }
 
@@ -258,17 +258,17 @@ TEST(QmSubsystem, BuildRejectsNonzeroQmChargeForEmbedding) {
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     EXPECT_THROW(sub.build({ctx, f}, 1), std::runtime_error);
 }
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
-TEST(QmSubsystem, BuildRejectsNonEmbeddingEngineByName) {
+TEST(QmSubsystem, BuildRejectsNonEmbeddingEvaluatorByName) {
     auto f = make_h2o_ar();
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::semiempirical::AM1 am1;
-    sub.set_engine(std::move(am1));
+    sub.set_evaluator(std::move(am1));
     EXPECT_THROW(
         {
             try {
@@ -288,7 +288,7 @@ TEST(QmSubsystem, BuildRejectsMoreThanOneRank) {
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     EXPECT_THROW(sub.build({ctx, f}, 2), std::runtime_error);
 }
 
@@ -297,7 +297,7 @@ TEST(QmSubsystem, BuildAllocatesPrivateFrame) {
     cpu::Context ctx;
     QmSubsystem sub;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     sub.embed_cutoff() = 20.0;
     sub.build({ctx, f}, 1);
     ASSERT_NE(sub.private_frame(), nullptr);
@@ -331,7 +331,7 @@ TEST(QmSubsystem, BuildDerivesNoLinksWithoutBonds) {
     QmSubsystem sub;
     sub.embed_cutoff() = 12.0;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 0);
 }
@@ -369,7 +369,7 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
     sub.embed_cutoff() = 12.0;
     sub.link_scale = 0.709;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 1);
 
@@ -407,7 +407,7 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
     QmSubsystem sub;
     sub.embed_cutoff() = 12.0;
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    sub.set_engine(std::move(rhf));
+    sub.set_evaluator(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 0);
 }
@@ -420,7 +420,7 @@ TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild) {
     cpu::Context ctx;
     ProbeEngine probe;
     QmSubsystem sub;
-    sub.set_engine_ref(probe);
+    sub.set_evaluator_ref(probe);
     sub.build({ctx, f}, 1, false);
     std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
     double energy = 0;
@@ -437,7 +437,7 @@ TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
     cpu::Context ctx;
     ProbeEngine probe;
     QmSubsystem sub;
-    sub.set_engine_ref(probe);
+    sub.set_evaluator_ref(probe);
     sub.build({ctx, f}, 1, false);
     std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
     std::swap(f.span(kAtom_atomic_number)[0], f.span(kAtom_atomic_number)[1]);
@@ -450,9 +450,9 @@ TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
 }
 
 TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
-    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEngine {
+    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEvaluator {
         std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};
-        cpu::EmbeddingEngine* as_embedding() override { return this; }
+        cpu::EmbeddingEvaluator* as_embedding() override { return this; }
         std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override {
             return sites;
         }
@@ -468,7 +468,7 @@ TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     frame.span(kAtom_charge)[1] = .5;
     cpu::Context context;
     QmSubsystem sub;
-    sub.set_engine_ref(engine);
+    sub.set_evaluator_ref(engine);
     sub.build({context, frame}, 1, false);
     double energy = 0;
     sub.launch({context, frame, 0, 0, true, false}, energy);
@@ -487,7 +487,7 @@ TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag) {
     cpu::Context ctx;
     ProbeEngine probe;
     QmSubsystem sub(cpu::kAtomQmIntermediate, true);
-    sub.set_engine_ref(probe);
+    sub.set_evaluator_ref(probe);
     EXPECT_THROW(sub.build({ctx, f}, 1, true), std::invalid_argument);
     sub.build({ctx, f}, 1, false);
     std::swap(mask[0], mask[1]);

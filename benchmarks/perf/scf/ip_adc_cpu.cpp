@@ -20,7 +20,7 @@ ATV_PERF_CASE(s, {"scf.ip-adc2-cpu",
     IPADC2Result result;
     auto run = [&] {
         hf.reset_history();
-        hf.run(frame);
+        hf.calc_energy(frame);
         result = cvs ? adc.cvs_ip_adc2(1) : adc.ip_adc2();
     };
     s.warmup(run);

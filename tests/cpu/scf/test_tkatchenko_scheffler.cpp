@@ -11,8 +11,8 @@ TEST(TkatchenkoScheffler, RunRejectsPeriodicAndUnknownAtoms) {
     TkatchenkoScheffler ts(hf, .94, 20);
     ATV::cpu::Frame f(1);
     f.span(ATV::kAtom_atomic_number)[0] = 7;
-    EXPECT_THROW(ts.run(f), std::invalid_argument);
+    EXPECT_THROW(ts.calc_forces(f), std::invalid_argument);
     f.span(ATV::kAtom_atomic_number)[0] = 6;
     f.box = ATV::cpu::Box::cubic(10);
-    EXPECT_THROW(ts.run(f), std::invalid_argument);
+    EXPECT_THROW(ts.calc_forces(f), std::invalid_argument);
 }

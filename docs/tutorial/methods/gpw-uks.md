@@ -14,10 +14,10 @@ it either through `cpu::single_point(frame, eval)` (energy) or through a
 `cpu::Evaluate` driver (`eval.compute_forces = true` for forces;
 `eval.compute_stress = true`, `eval.stress_use_fd = false` for stress). The
 multi-k, GGA-stress and smearing variants call `GpwDft::build(frame)` and then
-`run(frame)`, `forces(frame)` or `stress(frame)` directly, with
+`calc_energy(frame)`, `calc_forces(frame)` or `calc_stress(frame)` directly, with
 `gpw_stress_fd` as the multi-SCF strain-FD oracle. Frame energy is eV
 (`kEnergy`), Frame forces are eV/Å, Frame `kStress` is the Voigt virial σ·Ω
-[eV], and `GpwDft::stress` / `gpw_stress_fd` return σ in eV/Å³. The pins
+[eV], and `GpwDft::calc_stress` / `gpw_stress_fd` return σ in eV/Å³. The pins
 compare in Ha, Ha/Bohr and Ha/Bohr³ (`last_energy_hartree()`,
 `last_stress_ha_bohr3()`, `GpwResult::e_total`).
 
@@ -89,7 +89,7 @@ h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
 method = gpw.GpwDft([h], 80, "PBE", n_alpha=2, n_beta=1,
                     tol=1e-10, eps_default=1e-10)
 method.build(frame)
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 result = method.last_result
 assert result.converged
 assert abs(sum(result.mulliken_spin) - 1) < 1e-8
@@ -97,7 +97,7 @@ print(result.e_total, forces)
 ```
 
 Lengths are in Å. The result energy is in Ha, the Frame energy in eV and
-forces in eV/Å. For energy alone, use `result = method.run(frame)`.
+forces in eV/Å. For energy alone, use `result = method.calc_energy(frame)`.
 Each result retains its own per-atom alpha minus beta Mulliken populations
 in electrons. Swapping the counts reverses the signed spin. One spin
 channel may be empty. Two zeros request restricted occupations, which
@@ -260,14 +260,14 @@ stresses.
   belongs to Gaussian SCF and the PySCF loop.
 - No MPI scaling claim. All pins are single-rank.
 - XC-kernel and grid unit tests live under `tests/cpu/gpw/`
-  (`test_cpu_gpw_multigrid.cpp`, `test_cpu_gpw_xc_grid_gga.cpp`); UKS
+  (`internal/test_multigrid.cpp`, `test_cpu_gpw_xc_grid_gga.cpp`); UKS
   analytic-vs-FD forces and stress have no unit test in the tree. End-to-end
   oracle parity lives only in the regression case.
 - Public parameters are constructor arguments and `GpwDft` / `GPWEvaluator`
   members. There is no `*Config` bag and no `make_*` factory.
 
-Sources: `gpw_solver.h` (`GpwDft`, `GpwResult`, `Smearing`, `stress`,
-`gpw_stress_fd`), `src/cpu/gpw/gpw_solver.cpp`, `gpw_evaluator.h`,
+Sources: `gpw.h` (`GpwDft`, `GpwResult`, `Smearing`, `stress`,
+`gpw_stress_fd`), `src/cpu/gpw/gpw.cpp`, `gpw_evaluator.h`,
 `src/cpu/gpw/internal/gpw_stress.cpp`, `gpw_forces.h`, `kpoints.h`,
 `multigrid.h`, `xc_grid.h`, `xc_grid_gga.h`.
 
@@ -312,7 +312,7 @@ internal table, the same one used by `gpw-stress-water`).
 
 This section computes analytic nuclear forces on the triplet O₂ system with
 spin-resolved **PBE GGA** (`XCType::PBE`). The UKS branch of
-`GpwDft::forces` assembles
+`GpwDft::calc_forces` assembles
 
 \[
 \mathbf{F}_A = -\frac{\partial E}{\partial \mathbf{R}_A}
@@ -726,7 +726,7 @@ GpwDft m = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common s
 m.nonperiodic = false;
 m.eps_default = 1e-8;
 m.build(frame);
-const GpwResult& er = m.forces(frame);  // e_total [Ha], C_occ_k / C_occ_k_beta
+const GpwResult& er = m.calc_forces(frame);  // e_total [Ha], C_occ_k / C_occ_k_beta
 // kAtom_f* [eV/Å]; ÷ units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
 // fx[0] < 0 < fx[1] (restoring bond); |F[0]+F[1]| ~ machine eps
 ```
@@ -786,16 +786,16 @@ UKS SCF:
    the SCF.
 4. Take \(\sigma_{aa} \approx -\Omega^{-1}[E_L(+h_a)-E_L(-h_a)]/(2h)\). The
    \(-\mathrm{Tr}(W S)\) channel supplies the Pulay term (the GPW analogue of
-   plane-wave `PW::stress`).
+   plane-wave `PW::calc_stress`).
 
 ```cpp
 GpwDft method = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 method.build(frame);
-const GpwResult& er = method.run(frame);  // er.e_total [Ha]
+const GpwResult& er = method.calc_energy(frame);  // er.e_total [Ha]
 
 const double h = 2e-3;
 method.stress_strain_h = h;
-const auto san = method.stress(frame);             // analytic, Voigt [eV/Å³]
+const auto san = method.calc_stress(frame);             // analytic, Voigt [eV/Å³]
 const auto sfd = gpw_stress_fd(frame, method, h);  // multi-SCF oracle
 // san[3..5] shear (0); compare in Ha/Bohr³
 ```
@@ -864,13 +864,13 @@ PBE-mislabelled path.
 ```cpp
 GpwDft energy = make_uks(cpu::xc::XCType::RevPBE);      // RPBE, BLYP likewise
 energy.build(frame);
-const auto& er = energy.run(frame);            // er.e_total [Ha]
+const auto& er = energy.calc_energy(frame);            // er.e_total [Ha]
 
 const double h = 2e-3;
 GpwDft m = make_uks(cpu::xc::XCType::RevPBE);
 m.stress_strain_h = h;
 m.build(frame);
-const auto san = m.stress(frame);                                    // Voigt eV/Å³
+const auto san = m.calc_stress(frame);                                    // Voigt eV/Å³
 const auto sfd = gpw_stress_fd(frame, make_uks(cpu::xc::XCType::RevPBE), h);  // Voigt eV/Å³
 ```
 
@@ -953,7 +953,7 @@ mp.tol = 1e-7;
 mp.k_mesh[0] = mp.k_mesh[1] = mp.k_mesh[2] = 2;
 mp.k_time_reversal = true;      // 8 → 4 irreducible k
 mp.build(frame);
-const cpu::gpw::GpwResult& r = mp.run(frame);
+const cpu::gpw::GpwResult& r = mp.calc_energy(frame);
 // r.e_total [Ha], r.converged, r.n_kpts (== 4 under TR), r.eps_k, r.k_frac
 ```
 
@@ -1294,7 +1294,7 @@ m.degauss = 0.02;   // Ry
 m.extra_bands = 4;  // CP2K ADDED_MOS parity
 
 m.build(frame);
-const cpu::gpw::GpwResult& r = m.run(frame);  // frame.meta[kEnergy] = F [eV]
+const cpu::gpw::GpwResult& r = m.calc_energy(frame);  // frame.meta[kEnergy] = F [eV]
 // r.e_total [Ha] F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy [Ha] (−TS)
 ```
 

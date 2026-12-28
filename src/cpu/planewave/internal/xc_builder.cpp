@@ -11,7 +11,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/signed_spin_gga.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"

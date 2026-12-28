@@ -60,7 +60,7 @@ __global__ void publish(Root* out, const double* omega, const double* mu,
 } // namespace
 
 cpu::scf::ExcitedStatesResult
-TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
+TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const {
     const auto& ws = mf_.reference_();
     const int n = ws.n, o = ws.n_occ, v = n - o;
     // n^3 must fit the int GEMV interface. With this bound all scratch

@@ -7,7 +7,7 @@
 /// `KpointStvnlDevice::compute` / download against the host twin on H₂-class
 /// DZV-GTH (pure-s; Vnl channels empty).
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"

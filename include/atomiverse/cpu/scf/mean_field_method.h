@@ -18,14 +18,14 @@
 /// FD Hessian (`nuclear_hessian.h`), and CPHF response (`response.h`) are
 /// separate types — not methods here.
 /// Nested under an outer MD/Evaluate/Minimize force or energy phase it runs
-/// via `run_nested` → `drive_scf_`. Standalone entry is `run(frame)`. Integrals
+/// via `run_nested` → `drive_scf_`. Standalone entry is `calc_energy(frame)`. Integrals
 /// and AO workspaces are private. The concrete methods live in `rhf.h` /
 /// `uhf.h` / `rks.h` / `uks.h`; `methods.h` is their umbrella.
 ///
 /// @code
 ///   cpu::scf::RHF rhf{BasisSet::STO3G};           // preferred
 ///   // or: RHF{BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/100};
-///   rhf.run(frame);                              // eV on frame.meta[kEnergy]
+///   rhf.calc_energy(frame);                              // eV on frame.meta[kEnergy]
 ///   // forces: RHF{…}.with_gradient(true) nested at force phase, or
 ///   //         GradientResult g = rhf.forces(frame);
 /// @endcode
@@ -41,7 +41,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/component/hf.h"
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/electronic/cpmd.h"
@@ -166,7 +166,7 @@ struct MeanFieldOutputs {
 ///
 /// Derives `cpu::Driver<ATV::scf::Phase>` (the self-consistency loop node)
 /// and pure tag `HF` (not a Component). Nested binding is a native driver node;
-/// the sole compute entry is `drive_scf_` (via `run` / `forces` / nested
+/// the sole compute entry is `drive_scf_` (via `calc_energy` / `calc_forces` / nested
 /// `run_nested_erased`).
 ///
 /// Also a `cpu::TimestepConsumer`, but only under `cpmd = true`: Car–Parrinello
@@ -177,8 +177,8 @@ template <typename Derived>
 class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
                         public HF,
                         public cpu::TimestepConsumer,
-                        public cpu::QmEngine,
-                        public cpu::EmbeddingEngine {
+                        public cpu::QmEvaluator,
+                        public cpu::EmbeddingEvaluator {
   public:
     bool timestep_in_femtoseconds() const override { return true; }
 
@@ -300,7 +300,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// Peng–Reiher). S, ERI, and the Fock loop are unchanged (two-electron
     /// integrals stay non-relativistic — that is the x2c-1e definition).
     ///
-    /// Combining x2c with an ECP-carrying atom throws at run(): relativistic
+    /// Combining x2c with an ECP-carrying atom throws at calc_energy(): relativistic
     /// ECPs already bake scalar relativity into their parameterization, so
     /// stacking x2c on top would double-count it (per-element gate).
     /// Analytic forces replace Tr[P·(dT+dV)] by Tr[P·dh^X2C] (contracted
@@ -433,7 +433,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        energy Aufbau; bit-identical to the pre-MOM path). Set to
     ///        `MomStyle::IMOM` or `MomStyle::MOM` and seed the reference
     ///        occupied subspace via `set_mom_reference` (or `UHF::delta_scf`,
-    ///        which does both) before `run`.
+    ///        which does both) before `calc_energy`.
     MomStyle mom = MomStyle::Off;
 
     /// @brief Install the MOM/IMOM reference occupied MO columns from a
@@ -442,7 +442,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        the density stage. No-op side effect on the determinant.
     /// @param det Seed wavefunction; occupations select the columns.
     /// @throws std::invalid_argument on empty alpha occupation or dimension
-    ///         mismatch with a subsequent `run` basis.
+    ///         mismatch with a subsequent `calc_energy` basis.
     void set_mom_reference(const SlaterDeterminant& det);
 
     // ── Environment (hf-capability-gaps-15-embed / esmm-qmmm-01) ───────
@@ -460,7 +460,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// lives in exactly one place (the MM force field).
     bool embed_self_energy = true;
 
-    /// @brief Forces on embedding sites from the last `forces()` / nested force
+    /// @brief Forces on embedding sites from the last `calc_forces()` / nested force
     ///        evaluation [eV/Å]. Empty when `point_charges` was empty.
     /// @return Const reference to the republished site forces.
     const std::vector<cpu::EmbeddingForce>&
@@ -468,11 +468,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         return embed_site_forces_;
     }
 
-    // ── QmEngine / EmbeddingEngine (esmm-qmmm-02) ─────────────────────
-    std::string qm_engine_name() const override;
+    // ── QmEvaluator / EmbeddingEvaluator (esmm-qmmm-02) ─────────────────────
+    std::string qm_evaluator_name() const override;
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
-    cpu::EmbeddingEngine* as_embedding() override { return this; }
+    cpu::EmbeddingEvaluator* as_embedding() override { return this; }
     void reset_history() override;
     std::vector<cpu::EmbeddingSite>&
     embedding_sites(std::size_t capacity) override {
@@ -511,7 +511,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///
     /// **Nested MD force slot only.** The electrons follow a nuclear
     /// trajectory, so there is nothing to propagate outside an MD loop:
-    /// standalone `run()` / `forces()` with `cpmd = true` throw
+    /// standalone `calc_energy()` / `calc_forces()` with `cpmd = true` throw
     /// `std::logic_error`. Bind the method at `md::Phase::force` and let the
     /// integrator publish the timestep (`TimestepConsumer`; there is
     /// deliberately no `cpmd_dt` member).
@@ -562,8 +562,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///
     /// **Nested-MD state.** The auxiliary density is a dynamical variable on
     /// the nuclear clock: it advances exactly once per **converged nested**
-    /// run, so bind the method at `md::Phase::force`. Standalone `run()` /
-    /// `forces()` with `xl_bomd = true` are allowed (XL is a guess strategy,
+    /// run, so bind the method at `md::Phase::force`. Standalone `calc_energy()` /
+    /// `calc_forces()` with `xl_bomd = true` are allowed (XL is a guess strategy,
     /// not a propagator of the SCF state) but a single point is somewhere else
     /// in configuration space, so a standalone entry leaves the auxiliary
     /// history **untouched** — the same line GPW takes. An unconverged nested
@@ -655,12 +655,13 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @throws std::logic_error when `cpmd` is set — Car–Parrinello is a
     ///         nested-MD-force-slot method (there is no nuclear trajectory
     ///         for the electrons to follow at a standalone single point).
-    void run(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
     /// @brief Const-geometry energy (does not write Frame meta or move
     ///        atoms). Results via `energy()`/`converged()`/`determinant()`.
     /// @param frame  Geometry; left untouched.
     /// @param guess  Optional density guess.
-    void run(const Frame& frame, const SCFInitialGuess* guess = nullptr);
+    void calc_energy(const Frame& frame,
+                     const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
     /// RHF with Cartesian g shells caps the DIIS residual tolerance at
@@ -670,9 +671,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///               multi-minima / continuous FD paths such as ROHF Hessian).
     /// @return Forces + energy in eV / eV·Å⁻¹.
     /// @throws std::logic_error when `cpmd` is set (nested MD force slot only;
-    ///         see `run`).
+    ///         see `calc_energy`).
     /// @throws std::runtime_error when the SCF does not converge.
-    GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    GradientResult calc_forces(Frame& frame,
+                               const SCFInitialGuess* guess = nullptr);
 
     /// @brief The wavefunction of the most recent run (last iterate when not
     ///        converged). Empty (0 electrons, 0 orbitals) before any run.
@@ -932,7 +934,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         /// instead of overwriting. True on the **in-plan** entry
         /// (`run_nested_erased`), where the hosting driver owns zeroing and
         /// this method is one co-author among however many sources the loop
-        /// binds. False on the **standalone** entries (`run`, `forces`,
+        /// binds. False on the **standalone** entries (`calc_energy`, `forces`,
         /// post-HF forces): "the mutating entry always writes" is
         /// their documented Frame-out contract, and overwrite is the correct
         /// self-zeroing for a sole author that cannot have a co-author.

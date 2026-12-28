@@ -37,7 +37,7 @@ namespace scf {
 /// This link is real-algebra only (planar noncollinear spin; no complex
 /// coefficients, no spin–orbit coupling). Analytic nuclear gradients are
 /// supported via the spinor energy-weighted density and the unsymmetrized
-/// four-block exchange contraction (`forces()`). Not supported (throws, no
+/// four-block exchange contraction (`calc_forces()`). Not supported (throws, no
 /// fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, EDIIS/ADIIS mixers,
 /// the ASPC predictor, and non-Hcore initial guesses. Uses
 /// the automatic exact J/K engine, including nonsymmetric spin blocks.

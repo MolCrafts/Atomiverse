@@ -34,7 +34,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 namespace ATV {
 namespace cpu {

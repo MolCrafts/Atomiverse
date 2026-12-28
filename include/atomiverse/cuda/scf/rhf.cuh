@@ -13,14 +13,14 @@
 /// Uniform STO-3G s/p and ragged all-electron shells through g use
 /// device integrals and analytic gradients. The const run omits forces.
 ///
-/// Units: `kEnergy` [eV] from `run(Frame&)` only; forces `kAtom_f*`
-/// [eV/Å]; `energy()` [Hartree]. `run(const Frame&)` writes nothing.
+/// Units: `kEnergy` [eV] from `calc_energy(Frame&)` only; forces `kAtom_f*`
+/// [eV/Å]; `energy()` [Hartree]. `calc_energy(const Frame&)` writes nothing.
 ///
 /// @code{.cpp}
 ///   cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-///   rhf.run(frame);                 // overwrites kEnergy [eV]
+///   rhf.calc_energy(frame);                 // overwrites kEnergy [eV]
 ///   const cpu::Frame& geometry = frame;
-///   rhf.run(geometry);              // writes nothing; energy() [Ha]
+///   rhf.calc_energy(geometry);              // writes nothing; energy() [Ha]
 ///
 ///   cuda::md::MD sim;
 ///   sim.set_integrator(cuda::md::VelocityVerlet{0.5});
@@ -39,7 +39,7 @@
 #include <vector>
 
 #include "atomiverse/core/stage.h"
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -98,7 +98,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     const double level_shift;
 
     /// @brief When true, nested Evaluate / the SCF epilogue may assemble
-    ///        nuclear forces after SCF (standalone `forces()` always
+    ///        nuclear forces after SCF (standalone `calc_forces()` always
     ///        computes them). Mutable for `with_gradient` chaining only.
     bool compute_force = true;
 
@@ -182,15 +182,15 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// The total is the electronic energy plus the nuclear repulsion.
     /// Overwrites `kEnergy` [eV]. Hartree stays on `energy()`.
     /// @param frame System state [Å, Z]; energy written back [eV on meta].
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
 
-    /// @brief Same SCF as `run(Frame&)`, geometry read-only.
+    /// @brief Same SCF as `calc_energy(Frame&)`, geometry read-only.
     ///
     /// `kernel` / `energy_elec` / `energy_tot` still run. Nuclear forces
     /// are not assembled, and the device frame is not retrieved, so
     /// positions, forces, and meta (including `kEnergy`) are unchanged.
     /// @param frame System state [Å, Z]. Not written.
-    void run(const cpu::Frame& frame);
+    void calc_energy(const cpu::Frame& frame);
 
 #ifndef ATV_GPU_HIP
     /// @brief Run energy-only RHF and solve static singlet CPHF.
@@ -202,7 +202,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
-    cpu::scf::GradientResult forces(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
 
     /// @brief Total energy of the last successful standalone solve [Hartree].
     /// @throws std::logic_error Before standalone success, after failure, or
@@ -226,12 +226,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief True when the most recent force assembly used device kernels
     ///        for the gradient. False for energy-only. Out-of-coverage
-    ///        `forces()` throws instead of a host fallback.
+    ///        `calc_forces()` throws instead of a host fallback.
     bool last_force_on_device() const { return last_force_device_; }
 
     /// @brief True when the most recent SCF built integrals on device
     ///        (uniform or ragged), including a non-zero
-    ///        level shift. False only if `run` / `forces` has not completed
+    ///        level shift. False only if `calc_energy` / `calc_forces` has not completed
     ///        a device SCF (a missing kernel throws instead of host-filling).
     bool last_scf_on_device() const { return last_device_sp_; }
 
@@ -269,8 +269,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief SCF on an already-resident device frame.
     /// @param nuclear_forces Assemble device nuclear forces after the
-    ///        loop. `run(Frame&)` and the nested mount pass
-    ///        `compute_force`. `run(const Frame&)` passes false.
+    ///        loop. `calc_energy(Frame&)` and the nested mount pass
+    ///        `compute_force`. `calc_energy(const Frame&)` passes false.
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
     /// @return Iterations executed.
     template <class Correlation = MP2>

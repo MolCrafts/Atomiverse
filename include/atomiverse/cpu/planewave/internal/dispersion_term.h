@@ -9,7 +9,7 @@
 
 #include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace ATV::cpu::pw::internal {

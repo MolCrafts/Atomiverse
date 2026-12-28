@@ -87,7 +87,7 @@ struct PWSetup {
 /// bands hold `n_elec` electrons only when `n_elec` is even. On an odd count
 /// the integer division silently drops one electron and the run reports a
 /// converged energy for the wrong system — which is why this is a throw, not
-/// a clamp, and why `PW::run`, `pw_forces_analytic` and `pw_stress` all call
+/// a clamp, and why `PW::calc_energy`, `pw_forces_analytic` and `pw_stress` all call
 /// it: an energy the force path refuses to differentiate is not an energy the
 /// energy path may quietly report.
 ///
@@ -96,7 +96,7 @@ struct PWSetup {
 /// count — aluminium's three valence electrons are the standard case).
 ///
 /// @param n_elec Valence-electron count of the cell (dimensionless).
-/// @param where  Entry-point name used as the message prefix, e.g. "PW::run".
+/// @param where  Entry-point name used as the message prefix, e.g. "PW::calc_energy".
 /// @throws std::invalid_argument when @p n_elec is odd.
 void require_closed_shell(int n_elec, const char* where);
 
@@ -271,7 +271,7 @@ struct PWEnergyTerms {
 /// and must not be reassociated by any caller.
 ///
 /// Shared by `iteration_energy` (CPU, after its Parseval G-loop) and
-/// `cuda::pw::PW::run`, which supplies the same integrals reduced on the
+/// `cuda::pw::PW::calc_energy`, which supplies the same integrals reduced on the
 /// device — there is exactly one definition of the decomposition.
 ///
 /// @param e_band    Occupation-weighted band-energy sum Σ f_i ε_i [Hartree].
@@ -291,7 +291,7 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band,
 
 /// @brief Emit the per-iteration SCF energy summary as a rank-0-only
 ///        ATV_DEBUG line — the single formatter path shared by the CPU
-///        (`PW::run`) and CUDA (`cuda::pw::PW::run`) SCF loops.
+///        (`PW::calc_energy`) and CUDA (`cuda::pw::PW::calc_energy`) SCF loops.
 ///
 /// Host-compiled on purpose: `core/log.h` is CUDA-free, so `.cu` callers
 /// delegate their logging here instead of including the logging library.

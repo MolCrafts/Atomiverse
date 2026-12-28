@@ -571,23 +571,23 @@ void KUHF::solve(cpu::Frame& frame) {
     }
     release_backend_();
 }
-void KUHF::run(const cpu::Frame& frame) {
+void KUHF::calc_energy(const cpu::Frame& frame) {
     auto scratch = units::needs_conversion(frame, "electronic")
                        ? units::convert(frame, "electronic")
                        : cpu::Frame(frame);
     solve(scratch);
 }
-void KUHF::run(cpu::Frame& frame) {
+void KUHF::calc_energy(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](cpu::Frame& native) { run(native); });
+                           [&](cpu::Frame& native) { calc_energy(native); });
         return;
     }
     solve(frame);
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
         energy_ha_ * units::kHartreeInEv;
 }
-cpu::scf::GradientResult KUHF::forces(cpu::Frame&) {
+cpu::scf::GradientResult KUHF::calc_forces(cpu::Frame&) {
     throw std::runtime_error("KUHF: missing kernel kuhf_nuclear_forces");
 }
 } // namespace ATV::cuda::scf

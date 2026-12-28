@@ -17,9 +17,9 @@ ATV_PERF_CASE(s, {"scf.uhf-tda-cpu",
                water_chain::kMaxIterations);
         mf.init_guess = InitGuess::MINAO;
         mf.conv_tol_grad = tol;
-        mf.run(frame);
+        mf.calc_energy(frame);
         return std::tuple{mf.energy(), mf.iterations(),
-                          TDA<UHF>{mf}.run(roots)};
+                          TDA<UHF>{mf}.solve(roots)};
     });
 }
 } // namespace

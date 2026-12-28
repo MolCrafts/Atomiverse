@@ -22,13 +22,13 @@ KMC& KMC::set_event(std::shared_ptr<Event> event) {
     return *this;
 }
 
-KMC& KMC::set_solver(std::shared_ptr<KineticSolver> solver) {
+KMC& KMC::set_selector(std::shared_ptr<EventSelector> selector) {
     this->require_mutable_();
-    if (!solver)
-        throw std::invalid_argument("KMC::set_solver requires a solver");
+    if (!selector)
+        throw std::invalid_argument("KMC::set_selector requires a selector");
     if (this->live_ || this->attached_runtime_)
-        throw std::logic_error("Configure the KMC solver before running");
-    solver_ = std::move(solver);
+        throw std::logic_error("Configure the KMC selector before running");
+    selector_ = std::move(selector);
     return *this;
 }
 
@@ -45,8 +45,8 @@ void KMC::require_trial_statistics_() const {
 void KMC::validate_components() const {
     if (!event_)
         throw std::runtime_error("KMC requires an event component (set_event)");
-    if (!solver_)
-        throw std::runtime_error("KMC requires a solver (set_solver)");
+    if (!selector_)
+        throw std::runtime_error("KMC requires a selector (set_selector)");
     if (this->outcome_)
         throw std::runtime_error(
             "KMC cannot use an equilibrium outcome policy");
@@ -69,7 +69,7 @@ bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt) {
     cpu::Runtime::DispatchScope dispatch(&runtime);
     event_rates_.clear();
     event_->rates(frame, event_rates_);
-    const auto selected = solver_->draw(event_rates_, rng_);
+    const auto selected = selector_->draw(event_rates_, rng_);
     if (!selected)
         return false;
 

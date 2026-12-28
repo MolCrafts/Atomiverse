@@ -20,7 +20,7 @@ TEST(KUHF, ConstructorMatchesCpuSpinAndMeshControls) {
 TEST(KUHF, ForcesRejectsUnsupportedGradient) {
     cuda::scf::KUHF device{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 1};
     cpu::Frame frame(2);
-    EXPECT_THROW(device.forces(frame), std::runtime_error);
+    EXPECT_THROW(device.calc_forces(frame), std::runtime_error);
 }
 
 TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback) {
@@ -32,7 +32,7 @@ TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback) {
     frame.meta.get(kEnergy) = 11;
     frame.meta.get(kEnergyElectronic) = 12;
     cuda::scf::KUHF device{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 1, 0};
-    EXPECT_THROW(device.run(frame), std::runtime_error);
+    EXPECT_THROW(device.calc_energy(frame), std::runtime_error);
     EXPECT_EQ(frame.meta.get(kEnergy), 11);
     EXPECT_EQ(frame.meta.get(kEnergyElectronic), 12);
     EXPECT_EQ(device.iterations(), 0);
@@ -43,12 +43,12 @@ TEST(KUHF, RunRejectsInvalidDevicePoliciesBeforeAssembly) {
     cuda::ForceConverged extra;
     cuda::scf::KUHF policies{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
     policies.add_criterion_ref(extra);
-    EXPECT_THROW(policies.run(frame), std::invalid_argument);
+    EXPECT_THROW(policies.calc_energy(frame), std::invalid_argument);
 
     cuda::scf::KUHF stages{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
     stages.on(ATV::scf::Phase::check).add_ref(extra);
     try {
-        stages.run(frame);
+        stages.calc_energy(frame);
         FAIL() << "accepted a host-only stage";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find(extra.name()),

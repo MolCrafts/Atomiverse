@@ -3,8 +3,8 @@
 ///        Hellmann–Feynman kernel `accumulate_local_forces_device` against a
 ///        host twin on synthetic ρ(G).
 ///
-/// UNIT SCOPE: no SCF. The public `cuda::pw::PW::forces` admission guards are
-/// tested in tests/cuda/planewave/test_pw_solver.cu.
+/// UNIT SCOPE: no SCF. The public `cuda::pw::PW::calc_forces` admission guards are
+/// tested in tests/cuda/planewave/test_pw.cu.
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"

@@ -1,7 +1,7 @@
 /// @file cpu/scf/internal/integrals.h
 /// @brief Host integral **computation** (private). No user pack/bag API.
 ///
-/// Public code: `RHF{basis}.run(frame)` only. Matrices live as **private
+/// Public code: `RHF{basis}.calc_energy(frame)` only. Matrices live as **private
 /// members of the concrete method** (`MeanFieldMethod` / `cuda::scf::RHF`);
 /// this header provides fill helpers and transitional storage used only
 /// inside mean-field rebuild. Do **not** invent a parallel public integral

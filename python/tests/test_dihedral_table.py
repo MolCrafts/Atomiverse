@@ -3,7 +3,7 @@
 import gc
 
 import pytest
-from atomiverse import DihedralTable
+import atomiverse as atv
 from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
@@ -11,7 +11,7 @@ from atomiverse.potentials.dihedral import Table
 
 
 def test_constructor_rejects_incomplete_tables():
-    assert DihedralTable is Table
+    assert atv.potentials.dihedral.Table is Table
     with pytest.raises(ValueError, match="matching"):
         Table([[1, 2]], [], [[1, 2]], 5)
 

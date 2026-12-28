@@ -71,7 +71,7 @@ TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy) {
     cpu::QmmmMechanical qmmm{{{1, 1, 0.01, 3.4}, {18, 18, 0.01, 3.4}}, 10.0};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    qmmm.set_engine(std::move(dftb));
+    qmmm.set_evaluator(std::move(dftb));
     qmmm.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};
     lc.forces_requested = false;
@@ -109,7 +109,7 @@ TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm) {
     cpu::QmmmMechanical q2{{{1, 1, 0.0, 3.4}, {18, 18, 0.0, 3.4}}, 10.0};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
-    q2.set_engine(std::move(dftb));
+    q2.set_evaluator(std::move(dftb));
     cpu::Context ctx;
     q2.build({ctx, f});
     cpu::LaunchContext lc{ctx, f, 0, 0};

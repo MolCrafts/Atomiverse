@@ -709,7 +709,7 @@ xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda) {
     auto rsh = xc::rsh_exchange_params(mf.xc);
     if (rsh.beta != 0.0 && !(tda && mf.xc == xc::XCType::CAMB3LYP))
         throw std::invalid_argument(
-            std::string(tda ? "TDA<RKS>::run" : "TDDFT<RKS>::run")
+            std::string(tda ? "TDA<RKS>::solve" : "TDDFT<RKS>::solve")
             + ": range-separated exact exchange (erf-attenuated K) has no "
               "response kernel; refusing to drop it (no fallback)");
     if (mf.hybrid_alpha_override >= 0.0)
@@ -750,11 +750,11 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B,
         (void)U;
         if (s(0) <= kFloor)
             throw std::runtime_error(
-                "TDDFT<UKS>::run: (A - B) is not positive definite "
+                "TDDFT<UKS>::solve: (A - B) is not positive definite "
                 "(lowest eigenvalue = "
                 + std::to_string(s(0))
                 + " Ha) — Hermitian RPA reduction undefined (no fallback)");
-        return linalg::sym_power(M, p, kFloor, "TDDFT<UKS>::run");
+        return linalg::sym_power(M, p, kFloor, "TDDFT<UKS>::solve");
     };
 
     const RealMatrix T = make_power(Mm, 0.5);
@@ -776,11 +776,11 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B,
     for (std::size_t s = 0; s < k; ++s) {
         if (w2(s) < -kW2Tol)
             throw std::runtime_error(
-                "TDDFT<UKS>::run: reduced RPA omega^2 = "
+                "TDDFT<UKS>::solve: reduced RPA omega^2 = "
                 + std::to_string(w2(s)) + " Ha^2 (root " + std::to_string(s)
                 + ") is negative — imaginary excitation energy (no fallback)");
         if (w2(s) <= kW2Tol)
-            throw std::runtime_error("TDDFT<UKS>::run: reduced RPA omega^2 = "
+            throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = "
                                      + std::to_string(w2(s)) + " Ha^2 (root "
                                      + std::to_string(s)
                                      + ") is numerically zero (no fallback)");
@@ -891,12 +891,12 @@ template <typename Method>
 TDA<Method>::TDA(const Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-ExcitedStatesResult TDA<Method>::run(int n_states,
-                                     ExcitationChannel channel) const {
+ExcitedStatesResult TDA<Method>::solve(int n_states,
+                                       ExcitationChannel channel) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDA::run: no SCF result — call run(frame) first");
+            "TDA::solve: no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     const auto* cache =
@@ -912,13 +912,13 @@ ExcitedStatesResult TDA<Method>::run(int n_states,
 }
 
 template <>
-ExcitedStatesResult TDA<RKS>::run(int n_states,
-                                  ExcitationChannel channel) const {
+ExcitedStatesResult TDA<RKS>::solve(int n_states,
+                                    ExcitationChannel channel) const {
     const RKS& mf = *mf_;
     const auto exchange = rks_response_exchange(mf, true);
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDA::run: no SCF result — call run(frame) first");
+            "TDA::solve: no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     const auto* cache =
@@ -952,8 +952,8 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
 }
 
 template <>
-ExcitedStatesResult TDDFT<RKS>::run(int n_states,
-                                    ExcitationChannel channel) const {
+ExcitedStatesResult TDDFT<RKS>::solve(int n_states,
+                                      ExcitationChannel channel) const {
     return restricted(n_states, channel, {}, {});
 }
 
@@ -980,7 +980,7 @@ TDDFT<Method>::restricted(int n_states, ExcitationChannel channel,
     const double alpha_hf = rks_response_exchange(mf, false).alpha;
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDDFT::run: no SCF result — call run(frame) first");
+            "TDDFT::solve: no SCF result — call calc_energy(frame) first");
     if ((core || window) && !mf.converged())
         throw std::runtime_error(
             "Selected TDDFT requires a converged RKS solve");
@@ -1039,20 +1039,20 @@ void copy_rhf_controls(const RHF& src, RHF& probe) {
 } // namespace
 
 template <>
-std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
-                                     bool analytic) const {
+std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state,
+                                          double h, bool analytic) const {
     if (state < 0 || state == std::numeric_limits<int>::max())
-        throw std::invalid_argument("TDA::forces: state out of range");
+        throw std::invalid_argument("TDA::calc_forces: state out of range");
     if (!analytic && (!(h > 0) || !std::isfinite(h)))
         throw std::invalid_argument(
-            "TDA::forces: h must be finite and positive");
+            "TDA::calc_forces: h must be finite and positive");
     if (units::needs_conversion(frame, "electronic")) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto native = units::PhysicalUnits::from_style("electronic");
         const units::Conversion length(source.length(), native.length());
         auto result = units::evaluate_in(frame, "electronic", [&](Frame& work) {
-            return forces(work, state, length(h), analytic);
+            return calc_forces(work, state, length(h), analytic);
         });
         const units::Conversion force(native.force(), source.force());
         for (auto& value : result)
@@ -1068,18 +1068,18 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
         || src.external_field != std::array<double, 3>{} || src.is_cpmd()
         || src.is_xl_bomd())
         throw std::invalid_argument(
-            "TDA::forces requires canonical all-electron vacuum RHF");
+            "TDA::calc_forces requires canonical all-electron vacuum RHF");
 
     auto converge = [&src](RHF& probe, const Frame& geometry) {
         probe.set_threads(src.requested_threads_);
         probe.mpi = src.mpi;
         copy_rhf_controls(src, probe);
-        probe.run(geometry);
+        probe.calc_energy(geometry);
         if (probe.integral_view_().has_ecp)
             throw std::invalid_argument(
-                "TDA::forces requires an all-electron basis");
+                "TDA::calc_forces requires an all-electron basis");
         if (!probe.converged())
-            throw std::runtime_error("TDA::forces: SCF did not converge");
+            throw std::runtime_error("TDA::calc_forces: SCF did not converge");
     };
     if (analytic) {
         RHF probe{src.basis, src.charge, src.tol, src.max_iter};
@@ -1090,9 +1090,9 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
         if (!jk) {
             local.prepare(pack, src.max_memory_mb);
             if (!local.cached())
-                throw std::runtime_error(
-                    "TDA::forces needs packed Coulomb integrals. Increase RHF "
-                    "max_memory_mb.");
+                throw std::runtime_error("TDA::calc_forces needs packed "
+                                         "Coulomb integrals. Increase RHF "
+                                         "max_memory_mb.");
             jk = &local;
         }
         return internal::tda_analytic_forces(pack, *jk, probe.determinant(),
@@ -1103,7 +1103,7 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
         RHF probe{src.basis, src.charge, src.tol, src.max_iter};
         converge(probe, work);
         return probe.energy() * units::kHartreeInEv
-               + TDA<RHF>{probe}.run(state + 1).energy_ev.at(state);
+               + TDA<RHF>{probe}.solve(state + 1).energy_ev.at(state);
     };
     std::vector<double> forces(3 * frame.nlocal());
     StorageReal* coords[3] = {work.span(kAtom_x), work.span(kAtom_y),
@@ -1166,7 +1166,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
         r.d4 = src.d4;
         r.requested_threads_ = src.requested_threads_;
         r.compute_force = false;
-        r.run(work);
+        r.calc_energy(work);
         if (!r.converged())
             throw std::runtime_error("TDA NAC: RHF did not converge");
         // Use the same packed Coulomb integrals as this geometry's RHF
@@ -1264,13 +1264,13 @@ double TDA<RHF>::nac_strength(cpu::Frame& frame, int state_i,
 }
 
 template <typename Method>
-ExcitedStatesResult TDHF<Method>::run(int n_states,
-                                      ExcitationChannel channel) const {
+ExcitedStatesResult TDHF<Method>::solve(int n_states,
+                                        ExcitationChannel channel) const {
     const Method& mf = *mf_;
 
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDHF::run: no SCF result — call run(frame) first");
+            "TDHF::solve: no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     const auto* cache =
@@ -1288,13 +1288,13 @@ ExcitedStatesResult TDHF<Method>::run(int n_states,
     const double lowest = analysis.lowest(ch);
     if (lowest < -1e-8)
         throw std::runtime_error(
-            std::string("TDHF::run: the ")
+            std::string("TDHF::solve: the ")
             + (channel == ExcitationChannel::triplet ? "triplet" : "singlet")
             + " (A + B) block of the reference is unstable (lowest "
               "eigenvalue = "
             + std::to_string(lowest)
             + " Ha) — full RPA would give imaginary excitation energies; "
-              "use TDA<RHF>::run or reconverge the reference along the "
+              "use TDA<RHF>::solve or reconverge the reference along the "
               "instability mode (Stability<RHF>::run().rotated_C) first "
               "(no fallback)");
 
@@ -1364,7 +1364,7 @@ void split_occ_virt(const RealVector& f, std::vector<int>& occ,
             virt.push_back(p);
         else
             throw std::invalid_argument(
-                "TDA::run: fractional occupation f[" + std::to_string(p)
+                "TDA::solve: fractional occupation f[" + std::to_string(p)
                 + "] = " + std::to_string(fp)
                 + " — open-shell TDA requires integer occupations");
     }
@@ -1767,10 +1767,10 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack,
 
 } // namespace
 
-ExcitedStatesResult TDA<UHF>::run(int n_states) {
+ExcitedStatesResult TDA<UHF>::solve(int n_states) {
     if (!mf_.has_result() || !mf_.converged())
         throw std::runtime_error(
-            "TDA<UHF>: converge UHF with run(frame) first");
+            "TDA<UHF>: converge UHF with calc_energy(frame) first");
     const auto& det = mf_.determinant();
     const auto pack = mf_.integral_view_();
     const internal::UnrestrictedCasida w(
@@ -1789,7 +1789,7 @@ ExcitedStatesResult TDA<UHF>::run(int n_states) {
 }
 
 template <>
-ExcitedStatesResult TDA<UKS>::run(int n_states, ExcitationChannel) const {
+ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel) const {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
@@ -1797,27 +1797,27 @@ ExcitedStatesResult TDA<UKS>::run(int n_states, ExcitationChannel) const {
 
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDA::run: no SCF result — call run(frame) first");
+            "TDA::solve: no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error(
-            "TDA::run: requires an unrestricted (UKS) determinant");
+            "TDA::solve: requires an unrestricted (UKS) determinant");
     if (mf.xc != xc::XCType::LSDA)
         throw std::runtime_error(
-            "TDA::run: only LSDA is implemented (pure open-shell ALDA); "
+            "TDA::solve: only LSDA is implemented (pure open-shell ALDA); "
             "requested functional is not LSDA (no fallback)");
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
         build_uks_lsda_casida_A(det, pack, mf.grid_level, mf.n_radial,
-                                mf.n_angular, n_states, "TDA::run");
+                                mf.n_angular, n_states, "TDA::solve");
 
     const auto roots = w.tda();
     return package_unrestricted(pack, w, roots, /*tda_flag=*/true);
 }
 
 template <>
-ExcitedStatesResult TDDFT<UKS>::run(int n_states, ExcitationChannel) const {
+ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel) const {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
@@ -1825,20 +1825,20 @@ ExcitedStatesResult TDDFT<UKS>::run(int n_states, ExcitationChannel) const {
 
     if (!mf.has_result())
         throw std::runtime_error(
-            "TDDFT::run: no SCF result — call run(frame) first");
+            "TDDFT::solve: no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error(
-            "TDDFT::run: requires an unrestricted (UKS) determinant");
+            "TDDFT::solve: requires an unrestricted (UKS) determinant");
     if (mf.xc != xc::XCType::LSDA)
         throw std::runtime_error(
-            "TDDFT::run: only LSDA is implemented (pure open-shell ALDA); "
+            "TDDFT::solve: only LSDA is implemented (pure open-shell ALDA); "
             "requested functional is not LSDA (no fallback)");
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
         build_uks_lsda_casida_A(det, pack, mf.grid_level, mf.n_radial,
-                                mf.n_angular, n_states, "TDDFT::run");
+                                mf.n_angular, n_states, "TDDFT::solve");
 
     // Pure LSDA, real MOs: B = Coulomb + fxc = A − diag(ε_a − ε_i).
     RealMatrix B = w.A;
@@ -1866,8 +1866,9 @@ template <typename Method>
 SfIdx sf_indices(const Method& mf, int n_states, int nov_cap, const char* entry,
                  const char* cap_tail) {
     if (!mf.has_result())
-        throw std::runtime_error(std::string(entry)
-                                 + ": no SCF result — call run(frame) first");
+        throw std::runtime_error(
+            std::string(entry)
+            + ": no SCF result — call calc_energy(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error(
@@ -2001,9 +2002,9 @@ RealMatrix sf_cis_B(const SfIdx& s, const xt::xtensor<double, 4>& ibaj) {
 } // namespace
 
 template <typename Method>
-ExcitedStatesResult SfTDA<Method>::run(int n_states) const {
+ExcitedStatesResult SfTDA<Method>::solve(int n_states) const {
     const Method& mf = *mf_;
-    const SfIdx ix = sf_indices(mf, n_states, /*nov_cap=*/512, "SfTDA::run",
+    const SfIdx ix = sf_indices(mf, n_states, /*nov_cap=*/512, "SfTDA::solve",
                                 " exceeds dense threshold 512 (no fallback)");
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri =
@@ -2041,7 +2042,7 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A,
         || static_cast<int>(B.shape()[0]) != nov
         || static_cast<int>(B.shape()[1]) != nov)
         throw std::invalid_argument(
-            "SfTDHF::run: A/B must be square and equal size");
+            "SfTDHF::solve: A/B must be square and equal size");
     // Non-Hermitian RPA: [[A, B], [-B, -A]] (X;Y) = ω (X;Y). Spectrum is
     // ± pairs when stable; collinear SF may leave (A−B) indefinite so the
     // Hermitian Casida reduction is not used. RealMatrix is column-major, so
@@ -2065,7 +2066,7 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A,
         }
     }
     RealVector wr, wi;
-    linalg::eig_nonsymmetric(M, wr, wi, nullptr, "SfTDHF::run");
+    linalg::eig_nonsymmetric(M, wr, wi, nullptr, "SfTDHF::solve");
     std::vector<double> pos;
     pos.reserve(static_cast<std::size_t>(nov));
     for (std::size_t i = 0; i < n; ++i) {
@@ -2079,10 +2080,10 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A,
 } // namespace
 
 template <typename Method>
-ExcitedStatesResult SfTDHF<Method>::run(int n_states) const {
+ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const {
     const Method& mf = *mf_;
     const SfIdx ix =
-        sf_indices(mf, n_states, /*nov_cap=*/256, "SfTDHF::run",
+        sf_indices(mf, n_states, /*nov_cap=*/256, "SfTDHF::solve",
                    " exceeds dense SF-RPA threshold 256 (no fallback)");
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri =
@@ -2095,7 +2096,7 @@ ExcitedStatesResult SfTDHF<Method>::run(int n_states) const {
     const std::vector<double> pos = sf_rpa_positive_roots_(A, B);
     if (static_cast<int>(pos.size()) < n_states)
         throw std::runtime_error(
-            "SfTDHF::run: only " + std::to_string(pos.size())
+            "SfTDHF::solve: only " + std::to_string(pos.size())
             + " positive real RPA roots (need " + std::to_string(n_states)
             + ") — possible SF-RPA instability or complex spectrum "
               "(no fallback)");
@@ -2114,9 +2115,10 @@ ExcitedStatesResult SfTDHF<Method>::run(int n_states) const {
 }
 
 template <typename Method>
-std::vector<double> TDA<Method>::forces(cpu::Frame&, int, double, bool) const {
+std::vector<double> TDA<Method>::calc_forces(cpu::Frame&, int, double,
+                                             bool) const {
     throw std::logic_error(
-        "TDA::forces: CIS nuclear forces are closed-shell RHF only "
+        "TDA::calc_forces: CIS nuclear forces are closed-shell RHF only "
         "(TDA<RHF>)");
 }
 

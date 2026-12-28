@@ -7,10 +7,10 @@ TkatchenkoScheffler::TkatchenkoScheffler(RHF& hf, double sr, double damping)
     : hf_(hf), sr_(sr), damping_(damping) {
     cpu::scf::internal::validate_ts_damping(sr, damping);
 }
-cpu::scf::GradientResult TkatchenkoScheffler::run(cpu::Frame& frame) {
+cpu::scf::GradientResult TkatchenkoScheffler::calc_forces(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return run(native);
+            return calc_forces(native);
         });
     if (frame.box.volume() != 0 || hf_.basis != cpu::scf::BasisSet::STO3G
         || !hf_.point_charges.empty())

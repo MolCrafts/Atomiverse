@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -37,7 +37,7 @@ namespace semiempirical {
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.forces(frame);
 /// @endcode
-class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
+class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator {
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     /// The energy change must also fall below 1e-8 Hartree.
@@ -70,7 +70,7 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    std::string qm_engine_name() const override { return name(); }
+    std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 

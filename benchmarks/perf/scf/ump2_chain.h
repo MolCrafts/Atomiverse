@@ -46,7 +46,7 @@ inline auto cation(Session& s) {
     // Both solvers still canonicalize their own orbitals before MP2.
     cpu::scf::UHF seed(basis, alpha, beta, 1, 1e-12, kMaxIterations);
     seed.conv_tol_grad = 1e-12;
-    seed.run(frame);
+    seed.calc_energy(frame);
     if (!seed.converged())
         throw std::runtime_error("UHF seed did not converge");
     using Spin = cpu::scf::SlaterDeterminant::Spin;

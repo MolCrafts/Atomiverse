@@ -7,7 +7,7 @@ observable. All in reduced units with k_B = 1 and T = 1 unless the row says othe
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-import atomiverse as av
+import atomiverse as atv
 import numpy as np
 import pytest
 from catalog import needs
@@ -39,11 +39,11 @@ def _kinetic(thermostat):
 
     def samples():
         frame = _gas(16, 8.0)
-        driver = av.MD(units="lj")
-        driver.set_integrator(av.VelocityVerlet(0.002))
-        driver.set_neighbor(av.NeighborList(2.5, 0.3))
-        driver.set_evaluator(av.PairLJCut(0.0, 1.0, 2.5))
-        driver.set_observer(av.InitVelocity(1.0, 5))
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+        driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+        driver.set_observer(atv.md.InitVelocity(1.0, 5))
         driver.set_thermostat(thermostat())
         driver.enable_profiling("off")
         driver.run(frame, 500)
@@ -57,12 +57,12 @@ def _kinetic(thermostat):
 def _dense_argon():
     """Kinetic energy in units of k_B T. A Nose-Hoover chain needs collisions to forget its start."""
     frame, temperature, dt = argon(3).frame(), 300.0, 0.004
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.VelocityVerlet(dt))
-    driver.set_neighbor(av.NeighborList(3.8, 0.5))
-    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 3.8))
-    driver.set_observer(av.InitVelocity(temperature, 5))
-    driver.set_thermostat(av.NoseHoover(temperature, 0.1, dt))
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(3.8, 0.5))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 3.8))
+    driver.set_observer(atv.md.InitVelocity(temperature, 5))
+    driver.set_thermostat(atv.md.thermostat.NoseHoover(temperature, 0.1, dt))
     driver.enable_profiling("off")
     driver.run(frame, 2000)
     while True:
@@ -79,16 +79,16 @@ def _rigid_group():
     bonds = np.arange(16).reshape(8, 2)
     xyz = np.vstack([pairs, rng.uniform(0, 8, (16, 3))])
     frame = System(np.full(32, 18), xyz, np.eye(3) * 8.0, "lj", types=np.repeat([1, 2], 16), topology={"bonds": bonds}).frame()
-    driver = av.MD(units="lj")
-    driver.set_integrator(av.VelocityVerlet(0.002))
-    driver.set_neighbor(av.NeighborList(2.5, 0.3))
-    driver.set_evaluator(av.PairLJCut(0.0, 1.0, 2.5))
-    rigid = av.md.FixShake(0.002, tolerance=1e-10)
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    rigid = atv.md.FixShake(0.002, tolerance=1e-10)
     rigid.constrain_bond(1, 1.0)
     driver.set_observer(rigid)
-    driver.set_observer(av.InitVelocity(1.0, 5))
-    driver.set_thermostat(av.CSVR(1.0, 0.02, 0.002, 7, types=[1], bias="com"))
-    driver.set_thermostat(av.CSVR(3.0, 0.02, 0.002, 8, types=[2], bias="com"))
+    driver.set_observer(atv.md.InitVelocity(1.0, 5))
+    driver.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.02, 0.002, 7, types=[1], bias="com"))
+    driver.set_thermostat(atv.md.thermostat.CSVR(3.0, 0.02, 0.002, 8, types=[2], bias="com"))
     driver.enable_profiling("off")
     driver.run(frame, 500)
     while True:
@@ -104,9 +104,9 @@ def _pair_on_a_spring():
 def _spring():
     """Potential energy of two atoms on a spring, U = r^2."""
     frame = _pair_on_a_spring()
-    chain = av.MC(1.0, 23, units="lj")
-    chain.set_mover(av.TranslateMove(1.0))
-    chain.set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    chain = atv.montecarlo.MC(1.0, 23, units="lj")
+    chain.set_mover(atv.montecarlo.TranslateMove(1.0))
+    chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
     while True:
         chain.run(frame, 20)
         yield frame.meta["energy"]
@@ -115,9 +115,9 @@ def _spring():
 def _diffusion():
     """The same spring under Brownian motion. The step lowers the stiffness by 2 D dt = 0.5 %."""
     frame = _pair_on_a_spring()
-    driver = av.MD(units="lj")
-    driver.set_integrator(av.Brownian(0.0025, 1.0, temperature=1.0, seed=37))
-    driver.set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.Brownian(0.0025, 1.0, temperature=1.0, seed=37))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
     driver.enable_profiling("off")
     while True:
         driver.run(frame, 100)
@@ -130,10 +130,10 @@ def _open_gas():
     frame = _gas(20, volume ** (1 / 3))
     frame.meta["units_style"] = "metal"
     wavelength = 4.135667696e-3 / np.sqrt(2 * np.pi * mass * 1.0364269e-4 * KB * temperature)  # h [eV ps]
-    chain = av.GCMC(temperature, KB * temperature * np.log(20 / volume * wavelength**3), mass, 29, units="metal")
-    chain.set_mover(av.InsertDeleteMove(1, 18, mass))
-    chain.set_evaluator(av.PairLJCut(0.0, 1.0, 5.0))
-    chain.set_neighbor(av.NeighborList(5.0, 0.5))
+    chain = atv.montecarlo.GCMC(temperature, KB * temperature * np.log(20 / volume * wavelength**3), mass, 29, units="metal")
+    chain.set_mover(atv.montecarlo.InsertDeleteMove(1, 18, mass))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 5.0))
+    chain.set_neighbor(atv.neighbor.NeighborList(5.0, 0.5))
     while True:
         chain.run(frame, 40)
         yield len(frame["atoms"]["x"])
@@ -148,11 +148,11 @@ def _barostat():
     unit = 1.987204259e-3 * 68568.415 * temperature / pressure  # k_B in kcal/mol/K, one kcal/mol/Å³ in atm
     frame = _gas(count, (count * unit) ** (1 / 3))
     frame.meta["units_style"] = "real"
-    driver = av.MD(units="real")
-    driver.set_integrator(av.NoseHooverNH(temperature, 50.0, pressure, 100.0, dt))
-    driver.set_neighbor(av.NeighborList(1.0, 0.5))
-    driver.set_evaluator(av.PairLJCut(0.0, 1.0, 1.0))
-    driver.set_observer(av.InitVelocity(temperature, 7))
+    driver = atv.md.MD(units="real")
+    driver.set_integrator(atv.md.integrator.NoseHooverNH(temperature, 50.0, pressure, 100.0, dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(1.0, 0.5))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    driver.set_observer(atv.md.InitVelocity(temperature, 7))
     driver.enable_profiling("off")
     driver.run(frame, 2000)
     while True:
@@ -163,12 +163,12 @@ def _barostat():
 def _configurational():
     """|dU/dR|^2 and k_B T times the Laplacian of U have equal means: 1 plus their difference, scaled."""
     frame, temperature = argon(3).frame(), 300.0
-    observer = av.ConfigurationalTemperature()
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.GearPC(0.002, av.ConfigurationalThermostat(temperature, 1e-3)))
-    driver.set_neighbor(av.NeighborList(4.8, 0.4))
-    driver.set_evaluator(av.PairBorn([0], [0], [0.02], [0.35], [3.4], [0.0], [0.0], 4.8))
-    driver.set_observer(av.InitVelocity(temperature, 5))
+    observer = atv.md.ConfigurationalTemperature()
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.GearPC(0.002, atv.md.thermostat.ConfigurationalThermostat(temperature, 1e-3)))
+    driver.set_neighbor(atv.neighbor.NeighborList(4.8, 0.4))
+    driver.set_evaluator(atv.potentials.pair.Born([0], [0], [0.02], [0.35], [3.4], [0.0], [0.0], 4.8))
+    driver.set_observer(atv.md.InitVelocity(temperature, 5))
     driver.set_observer(observer)
     driver.enable_profiling("off")
     driver.run(frame, 4000)
@@ -185,7 +185,7 @@ _MODES = 1 / np.sin(np.pi * np.arange(1, RING) / RING) ** 2
 def _ring_polymer():
     """Mean square radius of 16 free rings, in units of its exact mean."""
     frame, hbar, mass = _gas(16, 8.0), 1 / (2 * np.pi), 39.948  # h = 1 in reduced units
-    polymer = av.path.Pimd(RING, 1.0, 0.02, 40, seed=41, units="lj")
+    polymer = atv.path.Pimd(RING, 1.0, 0.02, 40, seed=41, units="lj")
     polymer.set_local_pile(0.1)
     exact = 3 * hbar**2 / (4 * mass * RING**2) * _MODES.sum()
     while True:
@@ -209,8 +209,8 @@ def _exchange():
     frame = System(np.full(count + 1, 18), xyz, np.eye(3) * 60, "lj", topology={"bonds": bonds}).frame()
     while True:
         seed += 1
-        ladder = av.Remd([1.0, 1.5], 0.1, 20, seed, 0.5, units="lj")  # every run starts both replicas from the frame
-        ladder.set_evaluator(av.BondHarmonic([0.0, STIFFNESS], [0.0, 1.0]))
+        ladder = atv.md.Remd([1.0, 1.5], 0.1, 20, seed, 0.5, units="lj")  # every run starts both replicas from the frame
+        ladder.set_evaluator(atv.potentials.bond.Harmonic([0.0, STIFFNESS], [0.0, 1.0]))
         ladder.run(frame, 50)
         arms = np.diff(np.column_stack([frame["atoms"][k] for k in "xyz"]), axis=0)
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
@@ -219,10 +219,10 @@ def _exchange():
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
-    chain = av.NptMC(1.0, 0.1, 31, units="lj")
-    chain.set_mover(av.VolumeMove(60.0))
-    chain.set_evaluator(av.PairLJCut(0.0, 1.0, 1.0))
-    chain.set_neighbor(av.NeighborList(1.0, 0.1))
+    chain = atv.montecarlo.NptMC(1.0, 0.1, 31, units="lj")
+    chain.set_mover(atv.montecarlo.VolumeMove(60.0))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    chain.set_neighbor(atv.neighbor.NeighborList(1.0, 0.1))
     while True:
         chain.run(frame, 10)
         yield chain.current_volume()
@@ -241,9 +241,9 @@ class Sampler:
 _MC, _MD, _PATH = "ATV_BUILD_MC", "ATV_BUILD_MD", "ATV_BUILD_PATH"
 FREE = 3 * 16 / 2  # half the degrees of freedom
 ROWS = [
-    Sampler("langevin", _kinetic(lambda: av.Langevin(1.0, 1.0, 0.02, 0.002, 7)), FREE, FREE, (_MD,)),
+    Sampler("langevin", _kinetic(lambda: atv.md.thermostat.Langevin(1.0, 1.0, 0.02, 0.002, 7)), FREE, FREE, (_MD,)),
     # CSVR keeps the net momentum at zero: three degrees of freedom less.
-    Sampler("csvr", _kinetic(lambda: av.CSVR(1.0, 0.02, 0.002, 7)), FREE - 1.5, FREE - 1.5, (_MD,)),
+    Sampler("csvr", _kinetic(lambda: atv.md.thermostat.CSVR(1.0, 0.02, 0.002, 7)), FREE - 1.5, FREE - 1.5, (_MD,)),
     # Eight constraints and the momentum of the group take 11 of its 48 degrees of freedom.
     Sampler("csvr-group-constraints", _rigid_group, 37 / 2, 37 / 2, (_MD,)),
     Sampler("nose-hoover", _dense_argon, (3 * 27 - 3) / 2, (3 * 27 - 3) / 2, (_MD,)),

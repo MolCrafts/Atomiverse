@@ -110,8 +110,8 @@ this manual. The concrete method is `cpu::gpw::GpwDft` — a
 check), Frame in / Frame out, the same shape as [`cpu::scf::RHF`](ch02-rhf.md).
 It owns per-element kinds, cutoff and XC as constructor identity, with SCF/grid
 controls as public members;
-`dft.run(frame)` writes the total energy to `frame.meta.get(kEnergy)` in eV and
-`dft.forces(frame)` additionally writes `kAtom_fx/fy/fz` in eV/Å.
+`dft.calc_energy(frame)` writes the total energy to `frame.meta.get(kEnergy)` in eV and
+`dft.calc_forces(frame)` additionally writes `kAtom_fx/fy/fz` in eV/Å.
 
 For Born–Oppenheimer outer-loop use (Evaluate, MD, Minimize), mount `GpwDft`
 directly on the parent Driver. It runs on the parent's Runtime, accumulates
@@ -122,7 +122,7 @@ awaiting migration; examples using that wrapper show the transitional path.
 ## A GPW water calculation
 
 For a complete program see `examples/cpp/10_gpw.cpp`. To run the three
-blocks below, include `atomiverse/cpu/gpw/gpw_solver.h` and place them
+blocks below, include `atomiverse/cpu/gpw/gpw.h` and place them
 in order inside `main()`.
 
 **Step 1 — build the Frame.** GPW reads `frame.span(kAtom_atomic_number)` as the atomic number
@@ -177,14 +177,14 @@ dft.mix         = 0.3;
 dft.nonperiodic = true;                    // isolated: Martyna-Tuckerman electrostatics
 
 dft.build(f);                              // fail-fast validation
-const cpu::gpw::GpwResult& r = dft.run(f); // kEnergy now set (eV)
+const cpu::gpw::GpwResult& r = dft.calc_energy(f); // kEnergy now set (eV)
 
 const double e_ha = r.e_total;             // total energy (Hartree)
 const bool   ok   = r.converged;
 const int    n    = r.iters;
 ```
 
-Set `nonperiodic = false` for a periodic cell. Use `dft.forces(f)` to
+Set `nonperiodic = false` for a periodic cell. Use `dft.calc_forces(f)` to
 request forces with the SCF calculation.
 
 ### How DIIS stops
@@ -220,7 +220,7 @@ enabled. It runs periodic H₂ with one occupied orbital and prints the
 number of completed KS builds and the energy in Hartree.
 
 ```cpp
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 #include <iostream>
 
 int main() {
@@ -240,7 +240,7 @@ int main() {
         80.0, cpu::xc::XCType::PADE};
     method.nonperiodic = false;
     method.build(frame);
-    const auto& result = method.run(frame);
+    const auto& result = method.calc_energy(frame);
     if (!result.converged)
         return 1;
     std::cout << result.iters << " builds, " << result.e_total << " Ha\n";
@@ -329,7 +329,7 @@ kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
 dft = GpwDft(kinds, 400, "PBE", nonperiodic=True, ngrids=4,
              rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3)
 dft.build(frame)
-forces = dft.forces(frame)
+forces = dft.calc_forces(frame)
 assert dft.last_result.converged
 print(dft.last_result.e_total, forces)  # Ha and eV/Å
 ```
@@ -381,7 +381,7 @@ You will learn:
 2. **The representation** — the `GpwDft` Driver node (Frame in / Frame out),
    mounted directly into outer drivers for Born–Oppenheimer work, with
    `GPWEvaluator` retained for electronic propagators and unmigrated callers.
-3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds + public members), and `run(frame)`,
+3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds + public members), and `calc_energy(frame)`,
    walked through for an isolated water molecule.
 4. **The expected result** — comparison with CP2K Quickstep at the recorded
    basis/grid settings and tolerances.
@@ -509,7 +509,7 @@ centered = gpw.GpwDft(
     k_gamma_centered=True, k_time_reversal=False,
 )
 centered.build(frame)
-result = centered.run(frame)
+result = centered.calc_energy(frame)
 assert result.converged
 print(result.k_frac, result.k_weights)  # z = 0 and 0.5, weights [0.5, 0.5]
 ```

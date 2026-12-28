@@ -7,15 +7,15 @@ from _domains import built, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.longrange import PeriodicFMM
 
 
 def test_periodic_fmm_registration():
-    assert av.PeriodicFMM is PeriodicFMM
+    assert atv.longrange.PeriodicFMM is PeriodicFMM
     evaluator = PeriodicFMM(order=30, shells=4, special=[0, 0, 0.5], leaf_capacity=64)
     assert evaluator.device == "cpu"
-    for driver in [av.Evaluate] + ([av.MD] if built("ATV_BUILD_MD") else []):
+    for driver in [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else []):
         simulation = driver(units="lj")
         assert simulation.set_evaluator(evaluator) is simulation
 
@@ -38,7 +38,7 @@ def test_periodic_fmm_accepts_grouped_neutral_charges():
     for i, axis in enumerate("xyz"):
         atoms.insert(axis, ((rows // 40**i) % 40).astype(float))
     frame["atoms"] = atoms
-    driver = av.Evaluate(units="lj")
+    driver = atv.Evaluate(units="lj")
     driver.set_evaluator(PeriodicFMM(order=8, shells=2, leaf_capacity=128))
     driver.run(frame)
     assert np.isfinite(frame.meta["energy"])

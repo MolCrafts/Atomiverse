@@ -3,7 +3,7 @@
 ///
 /// CUDA twin of host `cpu::linalg::internal::DIISMixer` + `diagonalize_fock` /
 /// `diagonalize_fock_shifted` + `build_density_matrix` used inside
-/// `cuda::gpw::GpwDft::run` after the device KS product stage builds H.
+/// `cuda::gpw::GpwDft::calc_energy` after the device KS product stage builds H.
 ///
 /// Work stays on device: commutator residual
 /// `e = Xᵀ (H P S − S P H) X`, history of (H, e), extrapolated H, F′ = Xᵀ H X
@@ -67,7 +67,7 @@ class AoDiisEigenDevice {
     /// @brief Download current density P (n×n, column-major).
     void download_P(double* P_host) const;
 
-    /// @brief Clear DIIS history (call once per `GpwDft::run`).
+    /// @brief Clear DIIS history (call once per `GpwDft::calc_energy`).
     void reset();
 
     /// @brief Form DIIS residual from a **device-resident** H (D2D into `d_H_`).

@@ -123,7 +123,7 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
 rhf.ri = cpu::scf::RI::JK; // None | J | JK
 rhf.aux_basis = cpu::scf::AuxBasis::Def2JKFIT;
 rhf.tol = 1e-12;
-rhf.run(frame);
+rhf.calc_energy(frame);
 ```
 
 Unsupported combinations (e.g. analytic forces with RI) throw.
@@ -227,7 +227,7 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.coulomb = cpu::scf::Coulomb::CFMM;
 rhf.cfmm_order = 10;
 rhf.cfmm_threshold = 1e-9;
-rhf.run(frame);
+rhf.calc_energy(frame);
 // CFMM + ri = RI::J/JK → throws
 ```
 

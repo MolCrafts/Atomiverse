@@ -4,7 +4,6 @@ import gc
 
 import pytest
 
-import atomiverse as av
 from test_hf_bindings import h2_frame, scf
 
 
@@ -15,7 +14,7 @@ def test_charged_roots(channel):
     gc.collect()
     run = getattr(cc, f"eom_{channel}_ccsd")
     first = run(frame)
-    assert isinstance(first, getattr(av, f"EOM{channel.upper()}CCSDResult"))
+    assert isinstance(first, getattr(scf, f"EOM{channel.upper()}CCSDResult"))
     assert len(first.energy_ev) == 1
     assert first.converged and cc.converged() and first.ccsd_iterations > 0
     assert frame.meta["energy"] == pytest.approx(first.e_ccsd_ha * 27.211386245988)

@@ -46,7 +46,7 @@ class TrialEvent final : public cpu::mc::Event {
     }
 };
 
-class FixedSolver final : public cpu::mc::KineticSolver {
+class FixedSolver final : public cpu::mc::EventSelector {
   public:
     int calls = 0;
 
@@ -69,7 +69,7 @@ TEST(KMC, RunRestoresFrameAndClockWhenEventFails) {
     event->fail = true;
     kmc.set_event(event);
     const auto solver = std::make_shared<FixedSolver>();
-    kmc.set_solver(solver);
+    kmc.set_selector(solver);
     cpu::mc::MC& driver = kmc;
 
     EXPECT_THROW(driver.run(frame, 1), std::logic_error);

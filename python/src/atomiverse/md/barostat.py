@@ -5,7 +5,7 @@ periodic cell change size: it reads the instantaneous pressure from the
 stress tensor and rescales the box (and the atom positions with it).
 
 Canonical deep path: ``atomiverse.md.barostat.BerendsenBarostat``; the
-top-level convenience name ``atomiverse.BerendsenBarostat`` is the same
+top-level convenience name ``atomiverse.md.barostat.BerendsenBarostat`` is the same
 class.
 
 Install via ``MD.set_barostat(BerendsenBarostat(P_target, tau_P, dt))``,

@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 
 pytestmark = pytest.mark.parametrize(
@@ -35,10 +35,10 @@ def test_step_scales_by_mass_and_clips_each_vector(device, cap, fractions):
     for key, values in (("atomi", [0, 0]), ("atomj", [1, 2]), ("type_id", [0, 0])):
         bonds.insert(key, np.array(values, dtype=np.uint32))
     frame["bonds"] = bonds
-    opt = av.Minimize(device=device, units="lj")
-    opt.set_optimizer(av.SteepestDescent(0.5, device=device, max_step=cap))
-    opt.set_evaluator(av.BondHarmonic([0.5], [0.0]))
-    opt.add_criterion(av.ForceConverged())
+    opt = atv.minimizer.Minimize(device=device, units="lj")
+    opt.set_optimizer(atv.minimizer.SteepestDescent(0.5, device=device, max_step=cap))
+    opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+    opt.add_criterion(atv.minimizer.ForceConverged())
     result = opt.run(frame, 1)
     assert result.iterations == 1 and not result.converged and not result.stop_reason
     expected = initial.copy()
@@ -57,9 +57,9 @@ def test_step_scales_by_mass_and_clips_each_vector(device, cap, fractions):
 @pytest.mark.parametrize("bad", [0, -1, np.inf, np.nan])
 def test_constructor_rejects_invalid_steps(device, bad):
     with pytest.raises(ValueError, match="alpha"):
-        av.SteepestDescent(bad, device=device)
+        atv.minimizer.SteepestDescent(bad, device=device)
     with pytest.raises(ValueError, match="max_step"):
-        av.SteepestDescent(device=device, max_step=bad)
+        atv.minimizer.SteepestDescent(device=device, max_step=bad)
 
 
 @pytest.mark.parametrize(
@@ -75,8 +75,8 @@ def test_run_rejects_invalid_mask_or_mobile_mass(device, mask, mass, error):
     atoms.insert("mass", np.array([12.0, mass]))
     atoms.insert("fixed", np.array([1, mask], dtype=np.int32))
     frame["atoms"] = atoms
-    opt = av.Minimize(device=device, units="lj")
-    opt.set_optimizer(av.SteepestDescent(device=device, max_step=0.5))
-    opt.set_evaluator(av.BondHarmonic([0.5], [0.0]))
+    opt = atv.minimizer.Minimize(device=device, units="lj")
+    opt.set_optimizer(atv.minimizer.SteepestDescent(device=device, max_step=0.5))
+    opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
     with pytest.raises(ValueError, match=error):
         opt.run(frame, 1)

@@ -121,10 +121,10 @@ pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
 pw.fft_grid = [48] * 3
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
 pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
-forces = pw.forces(frame)
+forces = pw.calc_forces(frame)
 if not pw.last_result.converged:
     raise RuntimeError("Si SCF did not converge")
-stress = pw.stress(frame)
+stress = pw.calc_stress(frame)
 print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
 print(forces, stress)
 ```
@@ -252,7 +252,7 @@ pw.fft_grid = [72, 72, 72]
 pw.mix_beta = 0.35
 pw.max_iter = 250
 pw.tol = 1e-9
-forces = pw.forces(frame)  # eV/Å
+forces = pw.calc_forces(frame)  # eV/Å
 result = pw.last_result
 print(result.converged, result.energy_ha, result.magnetization, forces)
 ```
@@ -338,7 +338,7 @@ pw.multiplicity = 2
 pw.mix_beta = 0.5
 pw.max_iter = 60
 pw.build(frame)
-result = pw.run(frame)
+result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.magnetization)
 ```
@@ -365,9 +365,9 @@ pw.spin_polarized = True
 pw.multiplicity = 2
 pw.mix_beta = 0.5
 pw.max_iter = 60
-forces = pw.forces(frame)
+forces = pw.calc_forces(frame)
 assert pw.last_result.converged
-print(pw.last_result.energy_ha, forces, pw.stress(frame))
+print(pw.last_result.energy_ha, forces, pw.calc_stress(frame))
 ```
 
 `D2()` uses the PBE scale of 0.75 and a 200 Bohr image cutoff.
@@ -385,7 +385,7 @@ breakdown stays on `last_result()`). Run it through the one-pass
 ```cpp
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
                30.0,  // wavefunction cutoff [Ry]
@@ -396,15 +396,6 @@ cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 
 const auto& r = pw.last_result();
 // r.energy [Ry], r.energy_ha (Hartree), r.converged, r.iterations
-```
-
-Low-level code uses the same explicit solver lifecycle:
-
-```cpp
-#include "atomiverse/cpu/planewave/pw_solver.h"
-cpu::pw::PW& solver = pw;  // concrete method
-solver.build(frame);
-const cpu::pw::PWResult& r = solver.run(frame);
 ```
 
 By default PW selects a unique NC provider for each atomic number.
@@ -449,7 +440,7 @@ atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("pw_species", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
 pw = PW(potentials=providers, ecut_ry=26, k_mesh=1, xc="PBE")
-print(pw.run(frame).energy_ha)
+print(pw.calc_energy(frame).energy_ha)
 ```
 
 In C++, include `atomiverse/core/pw_species.h` and insert the dynamic
@@ -484,7 +475,7 @@ correction in
 
 In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
 `atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
-read-only on the result of `run(frame)` and on `solver.last_result`.
+read-only on the result of `calc_energy(frame)` and on `solver.last_result`.
 Without TS the correction is zero and both site lists are empty.
 From the source root, run three silicon atoms without symmetry with
 
@@ -511,7 +502,7 @@ pw = PW(potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
 pw.fft_grid = [48] * 3
 pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 4
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-10, 250
-forces = pw.forces(frame)
+forces = pw.calc_forces(frame)
 print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
@@ -524,7 +515,7 @@ same three atoms.
 ```
 immutable NC provider + cpu::Frame (Si diamond, 2 atoms) + PW
   → PW::build(frame)         // validate identity and snapshot physical data
-  → PW::run(frame):          // geometry-dependent setup rebuilt each run:
+  → PW::calc_energy(frame):          // geometry-dependent setup rebuilt each run:
       Ewald sum, G-vectors, FFT plans, V_loc, KB projectors
       SCF loop (internal step helpers, fixed order):
         PoissonSolver   → V_H(G)
@@ -537,11 +528,11 @@ immutable NC provider + cpu::Frame (Si diamond, 2 atoms) + PW
 ```
 
 The provider parses or constructs its data once. The geometry-dependent structures are
-rebuilt inside each `run()`, so the same solver handles a moving geometry (AIMD,
+rebuilt inside each `calc_energy()`, so the same solver handles a moving geometry (AIMD,
 optimization). Under MPI the solver distributes k-points round-robin across
 `MPI_COMM_WORLD` and Allreduces the density and band-energy accumulations.
 
-A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and public members as `cpu::pw::PW` plus `build(reference)` / `run(frame)` /
+A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and public members as `cpu::pw::PW` plus `build(reference)` / `calc_energy(frame)` /
 `last_result()`, and returns the same `PWResult`. Both halves of the SCF
 iteration are device-resident: the Davidson hot path (cuFFT for $H\psi$,
 cuBLAS for the subspace algebra) and the whole density side — $\rho(G) \to
@@ -556,7 +547,7 @@ the per-k tables.
 ```cpp
 cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, 2, cpu::xc::XCType::LSDA};
 pw.build(frame);
-const auto& r = pw.run(frame);    // r.energy [Ry], r.energy_ha [Ha]
+const auto& r = pw.calc_energy(frame);    // r.energy [Ry], r.energy_ha [Ha]
 ```
 
 CUDA accepts builtin GTH and scalar NC-UPF providers in the same list. The
@@ -601,7 +592,7 @@ pw.fft_grid = (72, 72, 72)
 pw.tol = 1e-9
 pw.mix_beta = 0.35
 pw.max_iter = 250
-forces = np.asarray(pw.forces(frame)) * 0.529177210903 / 27.211386245988
+forces = np.asarray(pw.calc_forces(frame)) * 0.529177210903 / 27.211386245988
 result = pw.last_result
 assert result.converged and result.magnetization == 2
 print(result.energy_ha, forces)  # Ha and Ha/Bohr
@@ -660,7 +651,7 @@ The guiding question:
 
 ## Source references
 
-1. `pw_solver.h` — `PW` (the user-facing method), `PWResult`
+1. `pw.h` — `PW` (the user-facing method), `PWResult`
 2. `internal` — the step helpers and numerics
    (`g_vector.h`, `fft.h`, `ewald.h`, `kpoint.h`, `upf_reader.h`, …)
 

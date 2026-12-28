@@ -12,12 +12,12 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa) {
     ATV::cpu::scf::DirectRPAResult last;
     const bool response = s.variant() == "response";
     if (response)
-        hf.run(frame);
+        hf.calc_energy(frame);
     auto run = [&] {
         if (!response) {
             if constexpr (requires { hf.reset_history(); })
                 hf.reset_history();
-            hf.run(frame);
+            hf.calc_energy(frame);
         }
         last = rpa.run();
     };

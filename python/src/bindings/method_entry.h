@@ -1,5 +1,5 @@
 /// @file python/src/bindings/method_entry.h
-/// @brief Shared Python entries `run`, `forces` and `last_*` of the
+/// @brief Shared Python entries `calc_energy`, `calc_forces` and `last_*` of the
 ///        semiempirical methods over a borrowed molpy.Frame.
 #pragma once
 
@@ -40,13 +40,13 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame) {
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 template <class Method>
-void run_method(Method& method, nb::object frame_obj) {
+void method_energy(Method& method, nb::object frame_obj) {
     require_no_launcher();
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
     {
         nb::gil_scoped_release release;
-        method.run(work);
+        method.calc_energy(work);
     }
     publish_energy(work, *frame);
 }
@@ -61,7 +61,7 @@ ForceArray method_forces(Method& method, nb::object frame_obj) {
     auto work = ATV::cpu::from_molpy(*frame);
     {
         nb::gil_scoped_release release;
-        method.forces(work);
+        method.calc_forces(work);
     }
     const int n = work.nlocal();
     std::vector<double> flat(static_cast<std::size_t>(3 * n));
@@ -83,13 +83,13 @@ ForceArray local_forces(Method& method, nb::object frame_obj) {
     return method_forces(method, frame_obj);
 }
 
-/// @brief Bind `run(frame)` and `forces(frame)`.
+/// @brief Bind `calc_energy(frame)` and `calc_forces(frame)`.
 /// @param cls Python class of the method.
 template <class Method, class... Extra>
 void bind_entries(nb::class_<Method, Extra...>& cls) {
-    cls.def("run", &run_method<Method>, nb::arg("frame"),
+    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"),
             "Write energy and charges; keep existing forces.")
-        .def("forces", &local_forces<Method>, nb::arg("frame"),
+        .def("calc_forces", &local_forces<Method>, nb::arg("frame"),
              "Write energy, charges and forces; return the (N, 3) forces in "
              "Frame units.");
 }

@@ -22,7 +22,7 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
     const auto run = [&] {
         if (!host || wc::cold(s.variant()))
             wc::reset_host(host, alpha);
-        result = cpu::scf::MP2<cpu::scf::UHF>{*host}.run(frame, &guess);
+        result = cpu::scf::MP2<cpu::scf::UHF>{*host}.calc_energy(frame, &guess);
     };
     s.warmup(run);
     s.measure(1, "call", run);

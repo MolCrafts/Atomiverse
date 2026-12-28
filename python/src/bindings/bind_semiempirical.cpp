@@ -2,8 +2,8 @@
 /// @brief Semiempirical bindings: the NDDO methods, GFN-xTB, IPEA-xTB, DFTB
 ///        and the AM1-BCC / ABCG2 charge model.
 ///
-/// Every method has the same entries: `run(frame)` writes energy and charges
-/// to the borrowed molpy.Frame, `forces(frame)` also writes and returns the
+/// Every method has the same entries: `calc_energy(frame)` writes energy and charges
+/// to the borrowed molpy.Frame, `calc_forces(frame)` also writes and returns the
 /// forces, and the `last_*()` methods read the results of the last evaluation
 /// (`method_entry.h`).
 
@@ -27,8 +27,8 @@
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #endif
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -37,9 +37,9 @@
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -106,7 +106,7 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
         return;
     }
 #endif
-    run_method(method, frame_obj);
+    method_energy(method, frame_obj);
 }
 
 template <class Method, class... Base>
@@ -579,7 +579,7 @@ void bind_semiempirical(nb::module_& m) {
              "discontinuity or a restart. History also resets on its own "
              "when the atom count changes.")
         .def(
-            "stress",
+            "calc_stress",
             [](DFTB2& self, nb::object frame_obj) {
                 require_no_launcher();
                 auto fref = borrow_molpy_frame(frame_obj);
@@ -587,7 +587,7 @@ void bind_semiempirical(nb::module_& m) {
                 std::array<double, 6> stress;
                 {
                     nb::gil_scoped_release release;
-                    stress = self.stress(work);
+                    stress = self.calc_stress(work);
                 }
                 publish_energy(work, *fref);
                 return stress;
@@ -680,7 +680,7 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_n_links", &QmmmOniom::last_n_links,
              "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {
-        oniom.def("set_engine", &QmmmOniom::set_engine_ref<E>,
+        oniom.def("set_evaluator", &QmmmOniom::set_evaluator_ref<E>,
                   nb::arg("engine"), nb::rv_policy::reference_internal,
                   nb::keep_alive<1, 2>(),
                   "Borrow a vacuum engine for the lifetime of this evaluator.");

@@ -4,7 +4,7 @@
 
 #include "../harness/perf.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -66,14 +66,14 @@ void pz81_derivatives(Session& s) {
         method.mix_beta = .35;
         method.max_iter = spin ? 250 : 200;
         method.tol = tolerance;
-        const auto& result = method.forces(frame);
+        const auto& result = method.calc_forces(frame);
         if (!result.converged || !std::isfinite(result.energy_ha))
             throw std::runtime_error("PZ81 force SCF failed");
         energy = result.energy_ha;
         population = result.n_elec_occ;
         moment = result.magnetization;
         iterations = result.iterations;
-        auto stress = method.stress(frame);
+        auto stress = method.calc_stress(frame);
         if (!method.last_result().converged
             || !std::all_of(stress.begin(), stress.end(),
                             [](double x) { return std::isfinite(x); }))

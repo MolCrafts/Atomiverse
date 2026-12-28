@@ -4,8 +4,8 @@ Generalized Hartree–Fock lets each spinor mix \(\alpha\) and \(\beta\)
 components, so noncollinear spin arrangements are reachable that no UHF
 (collinear) determinant can represent. The real two-component method is
 `cpu::scf::GHF{basis, n_electrons}` (members `tol`, `max_iter`,
-`guess_spin_rotation` for a per-atom Néel guess); `run(frame)` gives the
-energy and `forces(frame)` returns a `cpu::scf::GradientResult` (energy [eV],
+`guess_spin_rotation` for a per-atom Néel guess); `calc_energy(frame)` gives the
+energy and `calc_forces(frame)` returns a `cpu::scf::GradientResult` (energy [eV],
 forces [eV/Å]). Complex spinor variants are `cpu::scf::ComplexGHF` (`cpu::Driver<scf::Phase>` + `cpu::HF`) and
 Dirac–Hartree–Fock `cpu::scf::DHF` (`cpu::Driver<scf::Phase>` + `cpu::HF`).
 
@@ -38,7 +38,7 @@ ghf.conv_tol_grad = 1e-8
 ghf.damping = 0.7
 ghf.diis_space = 6
 ghf.diis_start_cycle = 5
-forces = np.asarray(ghf.forces(frame))
+forces = np.asarray(ghf.calc_forces(frame))
 assert ghf.converged()
 assert np.linalg.norm(ghf.spin_density_block("alpha", "beta")) > 0.1
 print(ghf.energy(), frame.meta["energy"], forces)
@@ -80,7 +80,7 @@ cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, /*n_electrons=*/3};
 ghf.tol = 1e-12;
 ghf.max_iter = 200;
 ghf.guess_spin_rotation = 2.0 * M_PI / 3.0;   // 120° Néel guess
-const cpu::scf::GradientResult res = ghf.forces(frame);  // energy [eV], forces [eV/Å]
+const cpu::scf::GradientResult res = ghf.calc_forces(frame);  // energy [eV], forces [eV/Å]
 ```
 
 ### Results

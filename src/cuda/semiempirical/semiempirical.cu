@@ -23,9 +23,13 @@ void Semiempirical::accept_results_(const BuildContext& ctx) {
     energy_scale_ = semiempirical::internal::energy_per_ev(ctx.runtime);
 }
 
-void Semiempirical::run(cpu::Frame& frame) { evaluate_alone_(frame, false); }
+void Semiempirical::calc_energy(cpu::Frame& frame) {
+    evaluate_alone_(frame, false);
+}
 
-void Semiempirical::forces(cpu::Frame& frame) { evaluate_alone_(frame, true); }
+void Semiempirical::calc_forces(cpu::Frame& frame) {
+    evaluate_alone_(frame, true);
+}
 
 void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces) {
     clear_results_();

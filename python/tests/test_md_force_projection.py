@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import FixLineForce, FixPlaneForce
+from atomiverse.md import FixLineForce, FixPlaneForce
 from atomiverse.md import MD, FixGravity
 
 

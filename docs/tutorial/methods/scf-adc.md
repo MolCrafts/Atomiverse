@@ -30,7 +30,7 @@ of virtual orbitals (32 here).
 ```python
 import molpy
 import numpy as np
-from atomiverse import ADC, RHF
+from atomiverse.scf import ADC, RHF
 
 frame = molpy.Frame()
 atoms = molpy.Block()
@@ -45,7 +45,7 @@ frame.meta["units_style"] = "electronic"
 
 rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
 rhf.conv_tol_grad = 1e-12
-rhf.run(frame)
+rhf.calc_energy(frame)
 assert rhf.converged()
 adc = ADC(rhf)
 for result in (adc.adc2(n_states=3), adc.adc2x(n_states=3)):
@@ -82,7 +82,7 @@ requested states must meet the Davidson residual threshold of 1e-8.
 ### Theory shared by all variants
 
 - **Reference:** restricted HF (singlet, charge 0); canonical MOs and chemist
-  MO ERIs after `RHF::run`.
+  MO ERIs after `RHF::calc_energy`.
 - **Ground-state doubles:** first-order MP2 amplitudes on the \(N\)-electron
   reference,
   \[
@@ -107,7 +107,7 @@ shared by `adc2` and `adc2x`.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 rhf.max_iter = 200;
-rhf.run(frame);                       // required before any ADC call
+rhf.calc_energy(frame);                       // required before any ADC call
 
 const cpu::scf::ADC2Result adc =
     cpu::scf::ADC<cpu::scf::RHF>{rhf}.adc2(/*n_states=*/1);
@@ -286,7 +286,7 @@ The same reference gives both valence and core ionizations.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ADC, RHF
+from atomiverse.scf import ADC, RHF
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -301,7 +301,7 @@ frame["atoms"] = atoms
 
 rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.conv_tol_grad = 1e-12
-rhf.run(frame)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 adc = ADC(rhf)
@@ -380,7 +380,7 @@ spin-summed pole strength of the corresponding entry of `energy_ev`.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ADC, RHF
+from atomiverse.scf import ADC, RHF
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -393,7 +393,7 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 rhf = RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
+rhf.calc_energy(frame)
 result = ADC(rhf).ea_adc2(n_states=2)
 for energy, strength in zip(result.energy_ev, result.spec_factor):
     print(f"{energy:.6f} eV  {strength:.6f}")

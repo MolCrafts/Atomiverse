@@ -21,16 +21,16 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
-#include "atomiverse/cuda/semiempirical/am1_solver.cuh"
-#include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
-#include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
-#include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
+#include "atomiverse/cuda/semiempirical/am1.cuh"
+#include "atomiverse/cuda/semiempirical/mndo.cuh"
+#include "atomiverse/cuda/semiempirical/pm3.cuh"
+#include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "nddo_water.h"
 
 static_assert(sizeof(ATV::StorageReal) == sizeof(double)
@@ -56,7 +56,7 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame) {
         method, [&]<class M>() {
             M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
                 nddo_water::kEnergyTolEv);
-            out = m.run(frame);
+            out = m.calc_energy(frame);
         });
     return out;
 }
@@ -108,12 +108,12 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
                                        nddo_water::kDensityTol,
                                        nddo_water::kEnergyTolEv);
         };
-        s.warmup([&] { fresh()->run(frame); });
+        s.warmup([&] { fresh()->calc_energy(frame); });
         std::vector<std::unique_ptr<M>> methods; // destruction is not timed
         methods.reserve(static_cast<std::size_t>(s.repeats()));
         s.measure(1, "call", [&] {
             methods.push_back(fresh());
-            methods.back()->run(frame);
+            methods.back()->calc_energy(frame);
         });
         const auto result = methods.back()->last_result();
         double iterations = 0;
@@ -142,12 +142,12 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
             nddo_water::kEnergyTolEv);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
-                m.run(frame);
+                m.calc_energy(frame);
         });
         double iterations = 0;
         s.measure(static_cast<double>(calls), "call", [&] {
             for (BigInt c = 0; c < calls; ++c)
-                iterations += m.run(frame).iterations;
+                iterations += m.calc_energy(frame).iterations;
         });
         s.metric("scf_iterations", iterations, "count");
         check_all(s, m.last_result(), frame, method, waters);

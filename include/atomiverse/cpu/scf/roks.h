@@ -29,7 +29,7 @@ namespace scf {
 /// (Guest–Saunders). Total energy is portable; orbital energies are
 /// convention-bound.
 ///
-/// Analytic nuclear forces are supported (`forces()`): ROHF-style
+/// Analytic nuclear forces are supported (`calc_forces()`): ROHF-style
 /// energy-weighted density W = O_a F_a O_a + O_b F_b O_b on the KS spin Focks,
 /// plus the unrestricted KS J/K and XC grid gradient path. Not yet supported
 /// (throws, no fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, density
@@ -50,7 +50,7 @@ class ROKS : public MeanFieldMethod<ROKS> {
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.
     /// @param n_beta  Spin-down electrons (must satisfy n_alpha ≥ n_beta;
-    ///                violated at run() with std::invalid_argument).
+    ///                violated at calc_energy() with std::invalid_argument).
     /// @param xc      Exchange–correlation functional.
     /// @param charge  Molecular charge [e].
     ROKS(BasisSet basis, int n_alpha, int n_beta,

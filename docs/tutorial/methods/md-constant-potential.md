@@ -992,7 +992,7 @@ BO matrix \(A\). `PairGaussianCoul` takes a hard cutoff, a per-`kAtom_type`
 **on**); it is a `NeighborConsumer`, so the driver requires a neighbor list.
 
 The [Python example](../../user-guide/python.md#fixed-gaussian-charges)
-uses `av.PairGaussianCoul(3.0, [0.0, 0.8])` for a point ion and a Gaussian
+uses `atv.potentials.pair.GaussianCoul(3.0, [0.0, 0.8])` for a point ion and a Gaussian
 site. Supply fixed charges on the frame. To isolate the interaction term,
 pass `include_self=False` and rerun with the same neighbor list settings.
 The difference in energy is the diagonal below. Forces and virials stay
@@ -1564,7 +1564,8 @@ evaluators, induced-dipole models and charging-work components.
 ```python
 import molpy
 import numpy as np
-from atomiverse import DipoleElectrodeJoint, MD, units
+from atomiverse import units
+from atomiverse.md import DipoleElectrodeJoint, MD
 from atomiverse.md.integrator import VelocityVerlet
 
 frame = molpy.Frame()

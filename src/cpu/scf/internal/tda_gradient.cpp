@@ -52,7 +52,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
                                         int state) {
     const OrbitalHessian oh{det, pack.ERI, &jk};
     if (state < 0 || state >= oh.n_ov())
-        throw std::invalid_argument("TDA::forces: state out of range");
+        throw std::invalid_argument("TDA::calc_forces: state out of range");
     const auto roots = TDHFPack{oh, Channel::singlet}.tda(state + 1);
     const int no = oh.n_occ(), nv = oh.n_virt(), nm = no + nv;
     const auto spin = SlaterDeterminant::Spin::alpha;

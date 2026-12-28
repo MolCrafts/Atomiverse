@@ -22,6 +22,7 @@ extensive virial in eV.
 
 from __future__ import annotations
 
+import atomiverse as atv
 import json
 from pathlib import Path
 
@@ -78,7 +79,7 @@ _H_ECUT_RY: float = 5.0
 _H_MIX_BETA: float = 0.5
 _H_MAX_ITER: int = 60
 #: One unpaired electron ⇒ N↑ − N↓ = multiplicity − 1 = 1 with fixed
-#: occupations (pw_solver.h:57-60).
+#: occupations (pw.h:57-60).
 _H_MULTIPLICITY: int = 2
 _PIN_H_MAGNETIZATION: float = 1.0
 _TOL_MAGNETIZATION: float = 1.0e-6
@@ -89,7 +90,7 @@ _BOMD_DT_FS: float = 0.5
 _BOMD_TOL: float = 1.0e-4
 _BOMD_MAX_ITER: int = 12
 
-#: The four ATV::electronic::Smearing spellings of pw_solver.h:79-84.
+#: The four ATV::electronic::Smearing spellings of pw.h:79-84.
 _SMEARING_NAMES: tuple[str, ...] = (
     "none",
     "fermi_dirac",
@@ -177,7 +178,7 @@ def _h_atom_frame() -> "molpy.Frame":
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwKnobDefaults:
-    """The new members carry the C++ defaults of pw_solver.h:117-139."""
+    """The new members carry the C++ defaults of pw.h:117-139."""
 
     def test_cuda_rejects_host_stepped_scf(self) -> None:
         if hasattr(_cpp, "CudaPW"):
@@ -233,7 +234,7 @@ class TestPwKnobDefaults:
 
     def test_xc_defaults_to_pbe(self) -> None:
         """``xc`` is a functional *name* on the Python surface; the C++
-        default is ``XCType::PBE`` (pw_solver.h:122)."""
+        default is ``XCType::PBE`` (pw.h:122)."""
         assert _si2_method().xc == "PBE"
         assert not _si2_method().rounded_pw92
 
@@ -250,17 +251,17 @@ class TestPwKnobDefaults:
                 PW(**args, xc=name, rounded_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
-        """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""
+        """Default is restricted, multiplicity 1 (pw.h:126,130)."""
         pw = _si2_method()
         assert pw.spin_polarized is False
         assert pw.multiplicity == 1
 
     def test_smearing_defaults_to_none(self) -> None:
-        """Fixed occupations by default (pw_solver.h:133)."""
+        """Fixed occupations by default (pw.h:133)."""
         assert _si2_method().smearing == "none"
 
     def test_smearing_parameter_defaults(self) -> None:
-        """degauss [Ry], MP order and extra bands (pw_solver.h:134-139)."""
+        """degauss [Ry], MP order and extra bands (pw.h:134-139)."""
         pw = _si2_method()
         assert pw.degauss == pytest.approx(0.02)
         assert pw.mp_order == 1
@@ -288,7 +289,7 @@ class TestPwKnobRoundTrip:
 
     @pytest.mark.parametrize("name", _SMEARING_NAMES)
     def test_smearing_name_roundtrip(self, name: str) -> None:
-        """Every ``ATV::electronic::Smearing`` spelling of pw_solver.h:79-84 round-trips."""
+        """Every ``ATV::electronic::Smearing`` spelling of pw.h:79-84 round-trips."""
         pw = _si2_method()
         pw.smearing = name
         assert pw.smearing == name
@@ -331,18 +332,18 @@ class TestPwKnobRoundTrip:
         grid[axis] = 2
         pw.fft_grid = grid
         with pytest.raises(ValueError, match="fft_grid"):
-            pw.run(_si2_frame(_STRETCH))
+            pw.calc_energy(_si2_frame(_STRETCH))
 
     def test_forces_rechecks_grid_after_run(self) -> None:
         frame = _si2_frame(_STRETCH)
         pw = _si2_method()
-        assert pw.run(frame).converged
+        assert pw.calc_energy(frame).converged
         pw.fft_grid = (24, 2, 30)
         with pytest.raises(ValueError, match="fft_grid"):
-            pw.forces(frame)
+            pw.calc_forces(frame)
 
     def test_spin_knobs_roundtrip(self) -> None:
-        """Collinear switch + multiplicity (pw_solver.h:126-130)."""
+        """Collinear switch + multiplicity (pw.h:126-130)."""
         pw = _si2_method()
         pw.spin_polarized = True
         pw.multiplicity = 3
@@ -383,7 +384,7 @@ class TestPwIdentity:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwForces:
-    """``PW.forces(frame)`` — analytic local + Ewald + KB ionic forces.
+    """``PW.calc_forces(frame)`` — analytic local + Ewald + KB ionic forces.
 
     Each fixture is class-scoped: one SCF plus the nonlocal band re-solve is
     the expensive part (~0.5 s on this cell). They are ``@staticmethod``
@@ -409,7 +410,7 @@ class TestPwForces:
             frame.box = molpy.Box(molpy.core.Cell.matrix(
                 [[length, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
             ))
-            forces = pw.forces(frame)
+            forces = pw.calc_forces(frame)
             assert pw.last_result.converged
             assert pw.last_result.n_elec_occ == pytest.approx(1.0, abs=1e-7)
             assert pw.last_result.magnetization > 0.99
@@ -421,7 +422,7 @@ class TestPwForces:
         frame = _si2_frame(_STRETCH)
         pw = _si2_method(xc="LSDA")
         pw.build(frame)
-        forces = pw.forces(frame)
+        forces = pw.calc_forces(frame)
         np.testing.assert_allclose(forces, _PIN_FORCE_EV_A,
                                    atol=_TOL_FORCE_PIN_EV_A, rtol=0)
         written = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
@@ -435,7 +436,7 @@ class TestPwForces:
         the atoms stay where they are."""
         frame = _si2_frame(_STRETCH)
         x = np.array(frame["atoms"]["x"])
-        stress = _si2_method().stress(frame)
+        stress = _si2_method().calc_stress(frame)
         assert stress.shape == (6,)
         np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume())
         np.testing.assert_array_equal(frame["atoms"]["x"], x)
@@ -446,7 +447,7 @@ class TestPwForces:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwResultFields:
-    """The ``PWResult`` members of pw_solver.h:52-70 that the binding never
+    """The ``PWResult`` members of pw.h:52-70 that the binding never
     exposed: magnetization, e_fermi, n_elec_occ, e_entropy, n_kpts."""
 
     @pytest.fixture(scope="class")
@@ -456,7 +457,7 @@ class TestPwResultFields:
         frame = _si2_frame(_STRETCH)
         pw = _si2_method()
         pw.build(frame)
-        result = pw.run(frame)
+        result = pw.calc_energy(frame)
         assert frame.meta["energy"] == pytest.approx(
             result.energy * 13.605693, rel=1e-12
         )
@@ -473,7 +474,7 @@ class TestPwResultFields:
             method.multiplicity = multiplicity
             method.smearing = filling
             method.degauss = 0.02
-            result = method.run(_si2_frame(_STRETCH))
+            result = method.calc_energy(_si2_frame(_STRETCH))
             assert result.n_elec_occ == pytest.approx(8, abs=1e-9)
             if spin and filling != "none":
                 alpha, beta = np.asarray(result.scf_occupations).reshape(2, -1)
@@ -485,11 +486,11 @@ class TestPwResultFields:
 
     def test_n_kpts_is_one_at_gamma(self, si2_result: "PWResult") -> None:
         """k_mesh = 1 is the Γ point only, so the Monkhorst-Pack set has a
-        single member (pw_solver.h:65-66)."""
+        single member (pw.h:65-66)."""
         assert si2_result.n_kpts == 1
 
     def test_e_fermi_finite(self, si2_result: "PWResult") -> None:
-        """Documented as 0 with fixed occupations (pw_solver.h:62); the gate
+        """Documented as 0 with fixed occupations (pw.h:62); the gate
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
@@ -498,14 +499,14 @@ class TestPwResultFields:
         assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
     def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
-        """Exactly zero when ``spin_polarized == false`` (pw_solver.h:57-59)."""
+        """Exactly zero when ``spin_polarized == false`` (pw.h:57-59)."""
         assert si2_result.n_dn == si2_result.n_elec_occ / 2
         assert not si2_result.scf_occupations
         assert si2_result.magnetization == pytest.approx(0.0, abs=_TOL_MAGNETIZATION)
 
     def test_entropy_zero_without_smearing(self, si2_result: "PWResult") -> None:
         """−TS enters the energy only with metallic smearing
-        (pw_solver.h:64); this run has ``smearing = none``."""
+        (pw.h:64); this run has ``smearing = none``."""
         assert si2_result.e_entropy == pytest.approx(0.0, abs=1e-12)
 
 
@@ -538,7 +539,7 @@ class TestPwSpinPolarized:
         pw.tol = 1e-9
         pw.mix_beta = 0.35
         pw.max_iter = 250
-        forces = np.asarray(pw.forces(frame)) * 0.529177210903 / _HARTREE_EV
+        forces = np.asarray(pw.calc_forces(frame)) * 0.529177210903 / _HARTREE_EV
         result = pw.last_result
         assert result.converged and result.n_kpts == 8
         assert result.magnetization == 2
@@ -574,7 +575,7 @@ class TestPwSpinPolarized:
         pw.tol = 1e-9
         pw.mix_beta = .35
         pw.max_iter = 250
-        result = pw.run(frame)
+        result = pw.calc_energy(frame)
         assert result.converged
         assert result.energy_ha == pytest.approx(energy_ha, abs=1e-5)
         beta = result.n_dn
@@ -585,11 +586,11 @@ class TestPwSpinPolarized:
             assert 0 < result.e_entropy < 1e-80
         assert not result.final_occupations and not result.final_eigenvalues_ha
         if model == "PBE":
-            pw.forces(frame)
+            pw.calc_forces(frame)
             final = pw.last_result
             assert len(final.final_eigenvalues_ha) == len(final.final_occupations) == 64
             assert np.all(np.asarray(final.final_occupations)[32:] < 0)
-            pw.forces(frame)
+            pw.calc_forces(frame)
             assert pw.last_result.final_eigenvalues_ha == final.final_eigenvalues_ha
         assert beta < 0
         assert beta == pytest.approx(minority_ref, abs=5e-5)
@@ -606,7 +607,7 @@ class TestPwSpinPolarized:
         pw.spin_polarized = True
         pw.multiplicity = _H_MULTIPLICITY
         pw.build(frame)
-        return pw.run(frame)
+        return pw.calc_energy(frame)
 
     def test_converges(self, h_atom_result: "PWResult") -> None:
         assert h_atom_result.converged is True
@@ -620,7 +621,7 @@ class TestPwSpinPolarized:
         self, h_atom_result: "PWResult"
     ) -> None:
         """Fixed occupations set N↑ − N↓ = multiplicity − 1 exactly
-        (pw_solver.h:57-60), i.e. 1 electron for a doublet."""
+        (pw.h:57-60), i.e. 1 electron for a doublet."""
         assert h_atom_result.magnetization == pytest.approx(
             _PIN_H_MAGNETIZATION, abs=_TOL_MAGNETIZATION
         )
@@ -651,19 +652,19 @@ class TestPwFailsLoud:
         assert frame.box is None
 
     def test_run_without_box_raises(self) -> None:
-        """``build`` is lazy inside ``run`` (src/cpu/planewave/pw_solver.cpp:
+        """``build`` is lazy inside ``run`` (src/cpu/planewave/pw.cpp:
         219-221), so the guard may fire in either call — both are inside the
         raises block."""
         frame, pw = self._boxless_case()
         with pytest.raises(RuntimeError, match="(?i)box"):
             pw.build(frame)
-            pw.run(frame)
+            pw.calc_energy(frame)
 
     def test_forces_without_box_raises(self) -> None:
         frame, pw = self._boxless_case()
         with pytest.raises(RuntimeError, match="(?i)box"):
             pw.build(frame)
-            pw.forces(frame)
+            pw.calc_forces(frame)
 
 
 # ── PW as an MD force source (plane-wave BOMD) ───────────────────────
@@ -805,11 +806,10 @@ class TestSpectra:
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestDfptPhonon:
     def test_public_controls(self):
-        import atomiverse as av
         from atomiverse.pw import DfptPhonon, DfptPhononResult
 
-        assert av.DfptPhonon is DfptPhonon
-        assert av.DfptPhononResult is DfptPhononResult
+        assert atv.pw.DfptPhonon is DfptPhonon
+        assert atv.pw.DfptPhononResult is DfptPhononResult
         calc = DfptPhonon()
         for name, value in (("response_tol", 2e-6), ("response_max_iter", 45),
                             ("cg_tol", 3e-9), ("cg_max_iter", 150), ("mix_beta", .7)):
@@ -992,7 +992,7 @@ class TestPeriodicWannier:
                        k_mesh=plain.k_mesh, xc="PBE", dispersion=D2())
         corrected.tol, corrected.max_iter = plain.tol, plain.max_iter
         shift = mlwf.compute(corrected, frame).energy_ry - mlwf.compute(plain, frame).energy_ry
-        expected = corrected.run(frame).energy - plain.run(frame).energy
+        expected = corrected.calc_energy(frame).energy - plain.calc_energy(frame).energy
         assert expected < 0
         assert shift == pytest.approx(expected, rel=1e-9)
 

@@ -18,7 +18,7 @@ namespace internal {
 void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr) {
     if (!d4)
         return;
-    const auto f_disp = D4{}.forces(frame);
+    const auto f_disp = D4{}.calc_forces(frame);
     const int natm = static_cast<int>(gr.forces.shape()[0]);
     if (static_cast<int>(f_disp.size()) != natm)
         throw std::runtime_error(

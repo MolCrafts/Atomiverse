@@ -8,8 +8,8 @@ analytic GTH pseudopotentials. The concrete method is
 `cpu::gpw::GpwDft{kinds, cutoff_ry, xc}`; every knob (`tol`, `mix`,
 `max_iter`, `nonperiodic`, `k_mesh`, `ngrids`, `rel_cutoff`, `smearing`,
 `stress_strain_h`, …) is a public member, with no `*Config` bag and no
-factories. It runs directly through `build(frame)` / `run(frame)` (energy on
-`GpwResult`, plus `kEnergy` [eV] on the Frame), `forces(frame)` and
+factories. It runs directly through `build(frame)` / `calc_energy(frame)` (energy on
+`GpwResult`, plus `kEnergy` [eV] on the Frame), `calc_forces(frame)` and
 `stress(frame)`, or bound by `cpu::gpw::GPWEvaluator` into `cpu::Evaluate` /
 `cpu::single_point` (`compute_forces`, `compute_stress`, `stress_use_fd`;
 pin channels `last_energy_hartree()`, `last_stress_ha_bohr3()`).
@@ -82,17 +82,17 @@ frame.box = molpy.Box.cube(6.0)
 
 method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 80, "PBEsol")
 method.build(frame)
-initial = method.forces(frame)
+initial = method.calc_forces(frame)
 for x in (2.8 - 6.0, 2.7, 2.8):
     frame["atoms"]["x"][0] = x
-    forces = method.forces(frame)
-    stress = method.stress(frame)
+    forces = method.calc_forces(frame)
+    stress = method.calc_stress(frame)
     print(x, frame.meta["energy"], forces, stress[:3])
 np.testing.assert_allclose(forces, initial, atol=1e-10, rtol=0)
 ```
 
 The printed energy is in eV, forces in eV/Å and compression-positive
-diagonal stresses in eV/Å³. `stress(frame)` requires fixed-occupation Γ RKS.
+diagonal stresses in eV/Å³. `calc_stress(frame)` requires fixed-occupation Γ RKS.
 The three shear entries are zero placeholders. The Frame stores the
 extensive virial, so divide `frame.meta["stress"]` by the cell volume
 to compare with the returned stress.
@@ -205,7 +205,7 @@ expanding the box lowers the energy. Voigt order
 default \(h = 2\times 10^{-3}\) (`GpwDft::stress_strain_h`, axis mask
 `stress_axes`). Off-diagonal shear is **exactly 0** (orthorhombic only).
 
-- **Product (analytic fixed-\(P\) + Pulay).** `GpwDft::stress` and
+- **Product (analytic fixed-\(P\) + Pulay).** `GpwDft::calc_stress` and
   `GPWEvaluator{compute_stress = true}` (default `stress_use_fd = false`): one
   SCF, then central FD of the non-self-consistent Lagrangian at fixed density
   matrix — see [gpw-analytic-stress](#gpw-analytic-stress).
@@ -249,7 +249,7 @@ hard-coded in the section sources — **never** live CP2K (or any third-party
 process) from ctest. Fair wall: single rank, \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\)
 on the same host / core count; a section without a timed CP2K twin is
 `perf_exempt` and states no ratio. Mechanism unit tests live under
-`tests/cpu/gpw/` (e.g. `test_cpu_gpw_multigrid.cpp`); analytic-vs-FD forces and
+`tests/cpu/gpw/` (e.g. `internal/test_multigrid.cpp`); analytic-vs-FD forces and
 stress and the smearing path have no unit test in the tree. CP2K parity is
 exclusively the regression case.
 
@@ -534,7 +534,7 @@ kernel bit-parity (erf-screened MT tuning) is not this section's bar.
 ## gpw-kpoint-stress — analytic stress at k-points — diamond Si / PBE {#gpw-kpoint-stress}
 
 Hellmann–Feynman fixed-\(P_k\) analytic cell stress on the Si BCT cell with
-MP sampling. `GpwDft::stress(frame)` [eV/Å³] (also writes `kStress` /
+MP sampling. `GpwDft::calc_stress(frame)` [eV/Å³] (also writes `kStress` /
 `kEnergy`) is the product; `gpw_stress_fd` is the dual-gate oracle. The
 driver-facing equivalent is `GPWEvaluator{compute_stress = true}` in
 `cpu::Evaluate`; this section calls the method directly.
@@ -578,13 +578,13 @@ auto make_cfg = [&] {
 };
 cpu::gpw::GpwDft energy = make_cfg();
 energy.build(frame);
-const auto& er = energy.run(frame);            // er.e_total [Ha], er.C_occ_k
+const auto& er = energy.calc_energy(frame);            // er.e_total [Ha], er.C_occ_k
 
 cpu::gpw::GpwDft sm = make_cfg();
 sm.stress_strain_h = 2e-3;
 cpu::Frame sframe = frame;                     // stress writes kStress / kEnergy
 sm.build(sframe);
-auto san = sm.stress(sframe);                  // analytic [eV/Å³]
+auto san = sm.calc_stress(sframe);                  // analytic [eV/Å³]
 auto sfd = cpu::gpw::gpw_stress_fd(frame, make_cfg(), 2e-3);  // oracle [eV/Å³]
 // compare in Ha/Bohr³: divide by units::kHartreePerBohr3InEvPerAngstrom3
 ```
@@ -676,7 +676,7 @@ m.n_occ = 8;  m.max_iter = 60;  m.tol = 1e-8;  m.eps_default = 1e-7;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
 m.k_time_reversal = true;                      // 4 k, w = ¼
 m.build(frame);
-const auto& r = m.run(frame);   // r.e_total, r.converged, r.k_frac / r.k_weights / r.eps_k
+const auto& r = m.calc_energy(frame);   // r.e_total, r.converged, r.k_frac / r.k_weights / r.eps_k
 ```
 
 ### Validation
@@ -692,7 +692,7 @@ SCF: DIIS depth 6, tol 1e-8 Ha, `EPS_DEFAULT 1e-7` on both sides; CP2K
 converges in 13 steps
 (`ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]     -15.802416412503845`).
 
-Exactness identities (unit-pinned in `test_cpu_gpw_multigrid.cpp`,
+Exactness identities (unit-pinned in `internal/test_multigrid.cpp`,
 `GpwMultigridCells.*`):
 
 | Identity | Measured |
@@ -746,7 +746,7 @@ m.n_occ = 8;  m.max_iter = 40;  m.tol = 1e-7;  m.eps_default = 1e-6;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
 m.k_time_reversal = true;
 m.build(frame);
-const auto& r = m.run(frame);
+const auto& r = m.calc_energy(frame);
 // r.e_total identical on every rank; r.n_kpts == 4; sum of r.n_kpts_local == n_kpts
 ```
 
@@ -772,7 +772,7 @@ number.
 
 
 Water setup above with `XCType::BLYP`, run directly as
-`dft.build(frame); dft.run(frame)` (`GpwResult::e_total` [Ha]). BLYP (Becke,
+`dft.build(frame); dft.calc_energy(frame)` (`GpwResult::e_total` [Ha]). BLYP (Becke,
 *Phys. Rev. A* **38**, 3098 (1988) + Lee–Yang–Parr, *Phys. Rev. B* **37**, 785
 (1988)) is the pure GGA
 
@@ -800,7 +800,7 @@ Release). UKS + GGA is [gpw-uks-pbe](gpw-uks.md#gpw-uks-pbe).
 
 
 Periodic multi-k RKS with **analytic ionic forces** on a compressed H₂ bond:
-`GpwDft` with `k_mesh`, then `forces(frame)` (SCF + one gradient pass,
+`GpwDft` with `k_mesh`, then `calc_forces(frame)` (SCF + one gradient pass,
 `kAtom_f*` [eV/Å]). One SCF on the complex Bloch path builds \(S_k\), \(T_k\),
 nonlocal PP and grid \(\chi^k\) (`kpoints.h`); the gradient assembles
 Hellmann–Feynman + Pulay terms k-summed with weights,
@@ -830,7 +830,7 @@ m.nonperiodic = false;  m.local_pp_on_grid = true;
 m.k_mesh[0] = 1;  m.k_mesh[1] = 1;  m.k_mesh[2] = 2;
 frame.box = cpu::Box::cubic(12.0 * units::kBohrInAngstrom);   // positions in Bohr × kBohrInAngstrom
 m.build(frame);
-m.forces(frame);   // kAtom_f* [eV/Å]; / units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
+m.calc_forces(frame);   // kAtom_f* [eV/Å]; / units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
 ```
 
 ### Validation
@@ -914,7 +914,7 @@ m.smearing = cpu::gpw::Smearing::fermi_dirac;
 m.degauss = 0.02;      // Ry (≈ CP2K ELECTRONIC_TEMPERATURE 3157.75 K)
 m.extra_bands = 4;     // CP2K ADDED_MOS
 m.build(frame);
-const auto& r = m.run(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
+const auto& r = m.calc_energy(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
 ```
 
 ### Validation
@@ -977,7 +977,7 @@ method = GpwDft(
     mix=0.3, local_pp_on_grid=False,
 )
 method.build(frame)
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 result = method.last_result
 print(result.e_total, result.iters, forces)
 print(np.dot(result.k_weights, np.sum(result.f_k, axis=1)))  # 12 electrons
@@ -1032,7 +1032,7 @@ cpu::gpw::GpwDft m{{si}, 200.0, cpu::xc::XCType::PBEsol};  // cpu::xc::XCType::P
 m.n_occ = 4;  m.max_iter = 60;  m.tol = 1e-6;  m.mix = 0.4;
 m.nonperiodic = true;
 m.build(frame);
-const auto& r = m.run(frame);   // or GPWEvaluator + cpu::single_point
+const auto& r = m.calc_energy(frame);   // or GPWEvaluator + cpu::single_point
 ```
 
 ### Validation (dual-gate)
@@ -1134,15 +1134,15 @@ h = Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
 method = GpwDft([h], cutoff_ry=80, xc="PBEsol", tol=1e-10,
                 max_iter=100, diis_depth=6, eps_default=1e-10)
 method.build(frame)
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 print(method.last_result.e_total, method.last_result.iters)
 print(frame.meta["energy"], forces)
-sigma = method.stress(frame)
+sigma = method.calc_stress(frame)
 print(sigma[:3])  # xx, yy, zz in eV/Å³
 np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
 ```
 
-For energy alone, call `result = method.run(frame)` after `build`. Check
+For energy alone, call `result = method.calc_energy(frame)` after `build`. Check
 `result.converged` before using `result.e_total` (Ha). Existing forces are
 preserved. For both quantities, `forces` runs one SCF, writes energy and
 `fx`, `fy`, `fz` in Frame units and returns an independent N × 3 array in
@@ -1156,7 +1156,7 @@ request forces directly. The earlier force array remains independent.
 
 ```python
 frame["atoms"]["x"][0] = 5.05 * bohr
-moved = method.forces(frame)
+moved = method.calc_forces(frame)
 print(method.last_result.e_total, moved)  # about −1.137567 Ha
 ```
 

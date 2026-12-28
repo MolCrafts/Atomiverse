@@ -7,9 +7,9 @@ to the solute potential \(V_k\) and add the electrostatic free energy
 negative) to the SCF. The public wrapper is
 `cpu::scf::WithSolvent<Method>{std::move(mf), SolventModel, eps}` around a
 concrete mean-field method (here `cpu::scf::RHF`), with members
-`radii_scale` and `x` (`x = 0` selects C-PCM); `run(frame)` performs the
+`radii_scale` and `x` (`x = 0` selects C-PCM); `calc_energy(frame)` performs the
 solvated SCF, `e_solvent()` returns \(\Delta G_{\mathrm{el}}\) [Ha], `mf`
-exposes the wrapped method, and `forces(frame)` returns the analytic
+exposes the wrapped method, and `calc_forces(frame)` returns the analytic
 free-energy gradient (`cpu::scf::GradientResult`).
 
 All sections run on CPU: `h2o_rhf_631gs_cpcm` (C-PCM energy; oracle record
@@ -49,7 +49,7 @@ sol_mf.tol = 1e-10;
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{
     std::move(sol_mf), cpu::scf::SolventModel::IEFPCM, /*eps=*/78.4};
 sol.radii_scale = 1.2;
-sol.run(frame);
+sol.calc_energy(frame);
 double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 ```
 
@@ -93,7 +93,7 @@ cpu::scf::WithSolvent<cpu::scf::RHF> sol{
     std::move(rhf), cpu::scf::SolventModel::CPCM, /*eps=*/78.4};
 sol.radii_scale = 1.2;
 sol.x = 0.0;                                       // C-PCM
-const cpu::scf::GradientResult res = sol.forces(frame);   // [eV/Å]
+const cpu::scf::GradientResult res = sol.calc_forces(frame);   // [eV/Å]
 ```
 
 ### Results

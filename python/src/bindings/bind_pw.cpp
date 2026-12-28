@@ -17,9 +17,9 @@
 ///
 /// | Call | Returns | Writes back to the frame |
 /// | ---- | ------- | ------------------------ |
-/// | `run(frame)` | `PWResult` (energies [Ry]/[Ha], smearing channels) | energy [eV] |
-/// | `forces(frame)` | `(n_atoms, 3)` [eV/Å] | fx/fy/fz [eV/Å] + energy [eV] |
-/// | `stress(frame)` | Voigt 6-vector [eV/Å³] | stress [eV], energy [eV] |
+/// | `calc_energy(frame)` | `PWResult` (energies [Ry]/[Ha], smearing channels) | energy [eV] |
+/// | `calc_forces(frame)` | `(n_atoms, 3)` [eV/Å] | fx/fy/fz [eV/Å] + energy [eV] |
+/// | `calc_stress(frame)` | Voigt 6-vector [eV/Å³] | stress [eV], energy [eV] |
 ///
 /// Units are the solver's on `PWResult` (Rydberg, the plane-wave convention:
 /// 1 Ry = ½ Hartree, and 1 Ry = 13.605693 eV exactly as this engine spells it
@@ -71,11 +71,11 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/periodic_wannier.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
-#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "atomiverse/cuda/planewave/pw.cuh"
 #endif
 
 namespace {
@@ -181,7 +181,7 @@ void validate_execution(const Method& solver) {
 /// @brief Reuse or run the plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
-/// `PW::forces` writes both the forces and the energy of
+/// `PW::calc_forces` writes both the forces and the energy of
 /// that same SCF onto the frame, so the number and the forces describe the
 /// same converged density; `PW::last_result()` holds that SCF afterwards.
 ///
@@ -194,7 +194,7 @@ void validate_execution(const Method& solver) {
 ///         cell, on an unconverged CPU SCF, and if the solver returns a force
 ///         count that disagrees with the atom count.
 /// @throws std::invalid_argument (Python `ValueError`) from
-///         `PW::forces`: odd valence-electron count on the
+///         `PW::calc_forces`: odd valence-electron count on the
 ///         restricted fixed-occupation path, incompatible multiplicity
 ///         parity, empty frame.
 template <class Method>
@@ -205,7 +205,7 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj) {
     std::vector<double> flat;
     {
         nb::gil_scoped_release release;
-        solver.forces(work);
+        solver.calc_forces(work);
         const auto fx = work.span(ATV::kAtom_fx);
         const auto fy = work.span(ATV::kAtom_fy);
         const auto fz = work.span(ATV::kAtom_fz);
@@ -233,7 +233,7 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj) {
 /// @return Voigt stress (xx, yy, zz, xy, xz, yz) [eV/Å³].
 /// @throws std::runtime_error (Python `RuntimeError`) on a frame with no
 ///         cell or an unconverged reference SCF.
-/// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
+/// @throws std::invalid_argument (Python `ValueError`) from `PW::calc_stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
 ///         path, incompatible multiplicity parity, empty frame.
 template <class Method>
@@ -244,7 +244,7 @@ VectorArray pw_cell_stress(Method& solver, nb::object frame_obj) {
     std::array<double, 6> stress{};
     {
         nb::gil_scoped_release release;
-        stress = solver.stress(work);
+        stress = solver.calc_stress(work);
     }
     ATV::cpu::to_molpy(work, *fref);
     return to_vector_array(
@@ -468,7 +468,7 @@ void bind_method(nb::module_& m, const char* name) {
             "plane-wave basis is defined by the cell — and ValueError when "
             "the named potential is unknown or unreadable.")
         .def(
-            "run",
+            "calc_energy",
             [](PW& solver, nb::object frame_obj) {
                 validate_execution(solver);
                 auto fref = borrow_molpy_frame(frame_obj);
@@ -476,7 +476,7 @@ void bind_method(nb::module_& m, const char* name) {
                 PWResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = solver.run(work);
+                    result = solver.calc_energy(work);
                 }
                 ATV::cpu::to_molpy(work, *fref);
                 return result;
@@ -494,7 +494,7 @@ void bind_method(nb::module_& m, const char* name) {
             "(set spin_polarized, or a smearing), when multiplicity and the "
             "electron count have incompatible parity, or Frame species differ "
             "from the provider atomic number.")
-        .def("forces", &pw_forces<PW>, nb::arg("frame"),
+        .def("calc_forces", &pw_forces<PW>, nb::arg("frame"),
              "Reuse a matching SCF or solve again. Return the analytic ionic "
              "forces F = -dE/dR as "
              "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
@@ -508,7 +508,7 @@ void bind_method(nb::module_& m, const char* name) {
              "when the restricted fixed-occupation path is asked for an odd "
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
-        .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
+        .def("calc_stress", &pw_cell_stress<PW>, nb::arg("frame"),
              stress_doc.c_str())
         .def_prop_ro(
             "last_result",

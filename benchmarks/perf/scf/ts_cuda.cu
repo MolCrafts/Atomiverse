@@ -12,6 +12,6 @@ ATV_PERF_CASE(s, {"scf.ts-cuda",
                   1e-4}) {
     // TS reuses the bare gradient at unchanged coordinates.
     water_chain::measure_ts<cuda::scf::RHF, cuda::scf::TkatchenkoScheffler>(
-        s, [](auto& hf, auto& frame) { hf.forces(frame); });
+        s, [](auto& hf, auto& frame) { hf.calc_forces(frame); });
 }
 } // namespace

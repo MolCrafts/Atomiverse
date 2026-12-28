@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 namespace ATV::cpu::pw::internal {
 

@@ -46,7 +46,7 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun) {
     auto& method = cp.method();
     cpu::scf::MP2<cpu::scf::RHF> mp2(method);
     cpu::Frame frame;
-    EXPECT_THROW(mp2.run(frame), std::logic_error);
+    EXPECT_THROW(mp2.calc_energy(frame), std::logic_error);
 }
 
 // ── CASSCF ────────────────────────────────────────────────────────────────
@@ -193,7 +193,7 @@ TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve) {
               /*max_iter=*/40};
     cpu::Frame frame;
     try {
-        ccsd.forces(frame);
+        ccsd.calc_forces(frame);
         FAIL() << "frozen-core forces must throw before a solve";
     } catch (const std::invalid_argument& e) {
         EXPECT_NE(std::string(e.what()).find("frozen-core"), std::string::npos);
@@ -284,5 +284,5 @@ TEST(CCSD, ForcesRefusesUhfBeforeReferenceSolve) {
     cpu::Frame frame;
     EXPECT_FALSE(method.provides_force());
     EXPECT_FALSE(method.converged());
-    EXPECT_THROW(method.forces(frame), std::invalid_argument);
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
 }

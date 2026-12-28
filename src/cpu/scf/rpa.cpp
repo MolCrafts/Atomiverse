@@ -32,7 +32,7 @@ DirectRPAResult DirectRPA<Method>::run() const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "DirectRPA::run: no SCF result — call run(frame) first");
+            "DirectRPA::run: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     if (!det.restricted() || det.generalized())

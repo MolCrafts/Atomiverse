@@ -95,7 +95,9 @@ energy and force conventions have been checked.
 ## Matrix construction
 
 Atomiverse selects a functional with the `XCType` enum
-([`xc_functional.h`cpp
+([`xc_functional.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/xc/xc_functional.h)):
+
+```cpp
 enum class XCType { LSDA, PBE, B3LYP, PBE0 };
 ```
 
@@ -138,7 +140,7 @@ cpu::Frame frame = /* H2O, positions in Å, type = Z */;
 cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};  // or XCType::PBE0
 rks.max_iter = 300;
 
-rks.run(frame);                  // eV energy on frame.meta[kEnergy]
+rks.calc_energy(frame);                  // eV energy on frame.meta[kEnergy]
 double e_ha = rks.energy();      // total energy [Hartree]
 bool   ok   = rks.converged();   // loop state lives on the method's driver
 ```
@@ -149,22 +151,22 @@ hybrids use a GGA grid, so a polarized basis such as
 6-31G* (`Pople631Gs`) or def2-SVP is the natural choice; see
 [Basis Sets](ch04-basis-sets.md).
 
-Forces come from `forces(frame)` on the same method object, which runs a
+Forces come from `calc_forces(frame)` on the same method object, which runs a
 fresh SCF and then the analytic gradient. The return type is
 [`gradient_result.h`cpp
-cpu::scf::GradientResult grad = rks.forces(frame);
+cpu::scf::GradientResult grad = rks.calc_forces(frame);
 
 // grad.forces : xtensor [n_atoms, 3] in eV/Å   (FORCE = -dE/dR)
 // grad.energy : total energy in eV
 ```
 
-`forces()` is the *unified* analytic gradient for every mean-field
+`calc_forces()` is the *unified* analytic gradient for every mean-field
 method — underneath, one routine computes the HF Coulomb+exchange
 two-electron terms for HF methods and Coulomb + XC-grid contributions for KS,
 with the hybrid case adding the exchange gradient weighted by
 $\alpha_{\text{HF}}$. The same entry point serves RHF, UHF, RKS, UKS, and both
 hybrids; you never pick a method-specific gradient routine. Note the units
-and sign: `forces()` returns **forces** (the negative energy gradient) in
+and sign: `calc_forces()` returns **forces** (the negative energy gradient) in
 eV/Å, consistent with what the frame's `fx/fy/fz` arrays expect, whereas
 PySCF's `grad` returns $\partial E/\partial R$ in Hartree/Bohr — convert with
 `core/units.h` before comparing.
@@ -176,7 +178,7 @@ routine for a hybrid is:
 auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
     cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, xc};
     rks.max_iter = 300;
-    return rks.forces(frame);   // runs the SCF, then the analytic gradient
+    return rks.calc_forces(frame);   // runs the SCF, then the analytic gradient
 };
 ```
 
@@ -184,7 +186,7 @@ auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
 
 Everything in this chapter produced a `GradientResult` by hand, which is the
 right way to *validate* a gradient. In a real workflow you rarely call
-`forces()` directly — you bind the **method itself** at the `force` phase.
+`calc_forces()` directly — you bind the **method itself** at the `force` phase.
 Nested there, `RKS` runs exactly this "rebuild integrals → run SCF → compute
 analytic gradient → write forces into the frame" sequence on every outer
 step, and it is functional-agnostic: construct it with `XCType::B3LYP` and it
@@ -249,7 +251,7 @@ deliberate:
    again to **≤ 1e-5 Ha/Bohr**. This oracle trusts nothing but the energy
    itself (the pattern from [Systems and Units](ch01-foundations.md)), and you can
    write it from the public surface alone — each displaced energy is just a
-   fresh `run(frame)`:
+   fresh `calc_energy(frame)`:
 
 ```cpp
 const double h_ang = 1e-3 / ATV::units::kAngstromInBohr;   // 1e-3 Bohr in Å
@@ -257,12 +259,12 @@ auto e_at = [&](int A, int d, double h) {         // E at a displaced geometry
     cpu::Frame moved = frame;
     /* shift atom A's coordinate d by h [Å] */
     cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};
-    rks.run(moved);
+    rks.calc_energy(moved);
     return rks.energy();                          // [Hartree]
 };
 const double f_fd =                               // force, central difference
     -(e_at(A, d, +h_ang) - e_at(A, d, -h_ang)) / (2 * h_ang);
-// compare (after unit conversion) against rks.forces(frame).forces(A, d)
+// compare (after unit conversion) against rks.calc_forces(frame).forces(A, d)
 ```
 
 The moving-grid FD check matters for hybrids specifically: the XC grid moves

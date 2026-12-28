@@ -9,12 +9,12 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md.integrator import Brownian
 
 
 def test_constructor():
-    assert av.Brownian is Brownian
+    assert atv.md.integrator.Brownian is Brownian
     move = Brownian(dt=0.01, D=0.125)
     assert (move.dt, move.D) == (0.01, 0.125)
     with pytest.raises(AttributeError):
@@ -25,7 +25,7 @@ def test_constructor():
 
 
 def test_reject_wrong_device(monkeypatch):
-    sim = av.MD(device="cpu", units="lj")
+    sim = atv.md.MD(device="cpu", units="lj")
     monkeypatch.setattr(sim, "device", "cuda")
     with pytest.raises(ValueError, match="requires MD"):
         sim.set_integrator(Brownian(0.01, 0.125))
@@ -33,9 +33,9 @@ def test_reject_wrong_device(monkeypatch):
 
 @pytest.mark.parametrize("first", [True, False])
 def test_reject_extra_thermostat(first):
-    sim = av.MD(device="cpu", units="lj")
+    sim = atv.md.MD(device="cpu", units="lj")
     move = Brownian(0.01, 0.125)
-    bath = av.Langevin(1.25, 1.25, 1, 0.01, 7)
+    bath = atv.md.thermostat.Langevin(1.25, 1.25, 1, 0.01, 7)
     if first:
         sim.set_integrator(move)
         with pytest.raises(ValueError, match="thermostat"):
@@ -56,9 +56,9 @@ def test_run_keeps_temporary_alive_and_uses_initial_force(argon_frame, n_atoms):
     positions = []
     for field in (0.0, 0.5):
         frame = argon_frame.copy()
-        sim = av.MD(device="cpu", units="lj")
+        sim = atv.md.MD(device="cpu", units="lj")
         sim.set_integrator(Brownian(0.01, 0.125, temperature=1.25, seed=271828))
-        sim.set_evaluator(av.FixEfield(field, 0.0, 0.0))
+        sim.set_evaluator(atv.md.FixEfield(field, 0.0, 0.0))
         gc.collect()
         sim.run(frame, 1)
         result = frame["atoms"]

@@ -1,5 +1,5 @@
 /// @file cpu/scf/fci.h
-/// @brief Tiny full CI (public API) — use `FCI<RHF>{rhf}.run(frame)`.
+/// @brief Tiny full CI (public API) — use `FCI<RHF>{rhf}.calc_energy(frame)`.
 #pragma once
 
 namespace ATV {

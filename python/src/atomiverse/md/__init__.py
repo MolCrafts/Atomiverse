@@ -164,8 +164,8 @@ class MD:
         ``"metal"``, ``"si"``, ``"cgs"``, ``"electron"``, ``"micro"``,
         ``"nano"``). Every parameter, ``dt``, temperature, pressure and the
         numeric parameters use that style. Annotated Frame data is adapted
-        at import and results are written back in its source units. Default: :func:`atomiverse.units_style`
-        (``"lj"`` unless :func:`atomiverse.set_units` chose another).
+        at import and results are written back in its source units. Default: :func:`atomiverse.units.units_style`
+        (``"lj"`` unless :func:`atomiverse.units.set_units` chose another).
     capture_buffer_bytes : int, optional
         Byte budget [bytes, >= 1] of the driver's ONE shared asynchronous
         capture buffer. Every asynchronous recorder (on CUDA:
@@ -181,12 +181,12 @@ class MD:
 
     Example (mirrors ``examples/cpp/08_md_lj.cpp``)::
 
-        import atomiverse as av
+        import atomiverse as atv
 
-        sim = av.MD(units="real")  # kcal/mol, Å, fs, K, atm
-        sim.set_evaluator(av.PairLJCut(0.2381, 3.4, 8.5))  # argon
-        sim.set_neighbor(av.NeighborList(8.5, 0.5))
-        sim.set_integrator(av.VelocityVerlet(1.0))
+        sim = atv.md.MD(units="real")  # kcal/mol, Å, fs, K, atm
+        sim.set_evaluator(atv.potentials.pair.LJCut(0.2381, 3.4, 8.5))  # argon
+        sim.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
+        sim.set_integrator(atv.md.integrator.VelocityVerlet(1.0))
         sim.set_thermo(200)
         sim.build()
         sim.run(frame, 1000)
@@ -660,7 +660,7 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
-        For implicit TIP4P water, register both ``PairLJCutTip4pLong`` and
+        For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
         ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
         ``neighbor_cutoff()`` to cover the displaced charge sites.
 
@@ -677,7 +677,7 @@ class MD:
           rejects a lone half at :meth:`build`, not here.
         * every Coulomb style reads the per-atom ``charge`` column [e] of
           the frame, and :meth:`run` refuses a frame that has none.
-        * ``PairDpd`` is a thermostat as well as a potential — its
+        * ``potentials.pair.Dpd`` is a thermostat as well as a potential — its
           dissipative and random terms are what hold the temperature — so
           register it *instead of* ``NoseHoover`` / ``Langevin`` / ``CSVR``,
           and give it the same ``dt`` as the integrator. Nothing here

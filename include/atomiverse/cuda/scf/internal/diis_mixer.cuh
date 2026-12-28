@@ -61,7 +61,7 @@ class DIISMixer {
     /// @brief Free device buffers and the cuBLAS handle.
     void destroy();
 
-    /// @brief Clear DIIS history (call once at the start of each SCF `run()`).
+    /// @brief Clear DIIS history (call once at the start of each SCF `calc_energy()`).
     void reset();
 
     /// @brief Pre-extrapolation physical commutator, retained for acceptance.

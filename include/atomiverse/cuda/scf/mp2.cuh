@@ -27,7 +27,7 @@ class MP2Device;
 
 /// @brief Canonical MP2 with occupied tiling and device-only HF handoff.
 ///
-/// Construct with a CUDA RHF or UHF that outlives this object, then `run(frame)`.
+/// Construct with a CUDA RHF or UHF that outlives this object, then `calc_energy(frame)`.
 /// Setup budgets O(B n_AO^3) scratch for B occupied columns. The HF orbitals,
 /// energies and AO integrals remain on device through correlation. Only the
 /// final scalar result and requested Frame output are retrieved. Nuclear
@@ -65,17 +65,17 @@ class MP2 : public cuda::DriverNode {
     /// @brief Solve HF then MP2, overwriting Frame energy [eV].
     /// @param frame Geometry [Å], with nuclear atomic numbers in `kAtom_atomic_number`.
     /// @return Unscaled spin channels, correlation and total energy [Hartree].
-    cpu::scf::MP2Result run(cpu::Frame& frame);
+    cpu::scf::MP2Result calc_energy(cpu::Frame& frame);
     /// @brief Solve UHF then UMP2 with optional initial spin densities.
     /// @param frame Geometry [Å], receives total energy [eV].
     /// @param guess Initial alpha and beta AO density matrices [dimensionless].
     /// @return Spin channels, correlation and total energy [Hartree].
-    cpu::scf::MP2Result run(cpu::Frame& frame,
-                            const cpu::scf::SCFInitialGuess* guess);
+    cpu::scf::MP2Result calc_energy(cpu::Frame& frame,
+                                    const cpu::scf::SCFInitialGuess* guess);
     /// @brief Solve HF then MP2 without writing the input Frame.
     /// @param frame Geometry [Å], read only.
     /// @return Spin channels, correlation and total energy [Hartree].
-    cpu::scf::MP2Result run(const cpu::Frame& frame);
+    cpu::scf::MP2Result calc_energy(const cpu::Frame& frame);
 
     /// @brief This method contributes a system total energy.
     /// @return True.

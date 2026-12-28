@@ -35,15 +35,15 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.zeros(2))
 frame["atoms"] = atoms
 
-method = atv.GFN2(charge=0)
-forces = method.forces(frame)
+method = atv.semiempirical.GFN2(charge=0)
+forces = method.calc_forces(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
 print(forces)
 print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
 With these units the energy is in eV, Mulliken charges in e and forces in
-eV/Å, in input order. `method.run(frame)` writes energy and charges only.
+eV/Å, in input order. `method.calc_energy(frame)` writes energy and charges only.
 `method.last_energy()` (in the Frame's energy unit) and
 `method.last_charges()` (e) describe the last successful solve. The SCC loop mixes populations and atomic multipoles
 with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
@@ -590,7 +590,7 @@ term.
 ```cpp
 cpu::semiempirical::GFN2 gfn2;
 gfn2.scc_tol = 1e-8;
-gfn2.run(frame);                     // near-eq geometry
+gfn2.calc_energy(frame);                     // near-eq geometry
 
 const double E_eV = frame.meta.get(kEnergy);
 const double pin_eV = -5.070383095219 * units::kHartreeInEv;

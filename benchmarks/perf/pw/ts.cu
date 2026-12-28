@@ -1,4 +1,4 @@
-#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "atomiverse/cuda/planewave/pw.cuh"
 #include "ts.h"
 namespace {
 using namespace atv_perf;

@@ -8,7 +8,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_PATH")
 
 import atomiverse.path
-from atomiverse import BondHarmonic
+import atomiverse as atv
 from atomiverse.path import NEB
 
 
@@ -39,7 +39,7 @@ def test_run_retains_evaluator_aligns_tags_and_reports_evaluated_image():
     start = endpoint(1.0)
     end = endpoint(tags=(7, 41), reverse=True)
     band = NEB(end, 3, 2.0)
-    band.set_evaluator(BondHarmonic([1.0], [1.0]))
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
     assert band.run(start, 1) == band.iterations == 1
     assert not band.converged and band.climbing_image == -1
     middle = band.images[1]
@@ -54,7 +54,7 @@ def test_run_retains_evaluator_aligns_tags_and_reports_evaluated_image():
 @pytest.mark.parametrize("spacing", [1e-3, 1e-5])
 def test_run_converges_at_harmonic_minimum_on_short_band(spacing):
     band = NEB(endpoint(1.0 + spacing), 3, 2.0, climb_after=0)
-    band.set_evaluator(BondHarmonic([1.0], [1.0]))
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
     assert band.run(endpoint(1.0 - spacing), 1) == 1
     assert band.converged
 
@@ -74,7 +74,7 @@ def test_run_rejects_invalid_inputs():
         band.set_evaluator(object())
     with pytest.raises(ValueError):
         band.run(endpoint(1.0), 1)
-    band.set_evaluator(BondHarmonic([1.0], [1.0]))
+    band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
     with pytest.raises(ValueError):
         band.run(endpoint(1.0), 0)
     with pytest.raises(ValueError, match="tags"):
@@ -85,7 +85,7 @@ def test_run_rejects_invalid_inputs():
         band.run(endpoint(kind=1), 1)
     with pytest.raises(ValueError, match="tangent"):
         band.run(endpoint(), 1)
-    band.set_evaluator(BondHarmonic([], []))
+    band.set_evaluator(atv.potentials.bond.Harmonic([], []))
     with pytest.raises(ValueError, match="bond type"):
         band.run(endpoint(1.0), 1)
     for field in ("units", "boxes", "identities"):
@@ -231,7 +231,7 @@ def test_string_takes_bond_evaluator(method):
     string = method(3, max_iter=1)
     with pytest.raises(RuntimeError):
         string.run(endpoint(), endpoint())
-    string.set_evaluator(BondHarmonic(K=[2.0], r0=[2.0]))
+    string.set_evaluator(atv.potentials.bond.Harmonic(K=[2.0], r0=[2.0]))
     string.run(endpoint(2.5), endpoint(3.0))
     # E = K (r - r0)**2
     assert string.energy(0) == pytest.approx(0.5, rel=1e-6)

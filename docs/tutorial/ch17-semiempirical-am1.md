@@ -68,7 +68,7 @@ the reference program's printed precision with any numerical comparison.
 Forces use **three-direction analytic differentiation** of the same pair
 integrals and core–core repulsion as the energy. The derivatives are contracted
 with a force density derived from the first converged SCF solution. For
-AM1, RM1, MNDO and PM3, `forces(frame)` corrects the residual mixing between
+AM1, RM1, MNDO and PM3, `calc_forces(frame)` corrects the residual mixing between
 occupied and virtual orbitals before this contraction. The correction leaves
 the reported SCF iteration count, energy, charges and warm start unchanged.
 If the orbital gap is below 0.5 eV or the correction fails to settle within
@@ -77,7 +77,7 @@ sensitivity to the SCF tolerances for small gaps.
 
 For AM1, RM1, MNDO and PM3 above 512 orbitals, CUDA divides the Fock
 matrix into blocks and diagonalizes pairs of blocks together on the device.
-Use the same `run(frame)` and `forces(frame)` calls. The extra workspace
+Use the same `calc_energy(frame)` and `calc_forces(frame)` calls. The extra workspace
 grows quadratically with the number of orbitals. The block sweeps are
 internal to one diagonalization and do not count toward `max_iter`.
 
@@ -116,7 +116,7 @@ allow integer alpha and beta occupations within the valence basis. For example,
 a hydrogen atom has one alpha electron and an empty beta space.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -128,10 +128,10 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 atoms.insert("mass", np.array([1.008]))
 frame["atoms"] = atoms
 frame.meta["units_style"] = "electronic"
-method = av.AM1(multiplicity=2, energy_tol=1e-12)
-method.run(frame)
+method = atv.semiempirical.AM1(multiplicity=2, energy_tol=1e-12)
+method.calc_energy(frame)
 print(method.last_energy())  # -11.396427 eV
-print(method.forces(frame))  # eV/Å
+print(method.calc_forces(frame))  # eV/Å
 ```
 
 The second call reuses the converged spin densities. Both spins and the total
@@ -150,9 +150,9 @@ There is no NDDO lattice stress or solvent model.
 
 The C++ CUDA types are `cuda::semiempirical::AM1` and `RM1`. They provide total
 energy, Mulliken charges, heat of formation and analytic forces for **neutral
-closed-shell CHNO isolated molecules in FP64**. `run(frame)` writes energy and charges while
-preserving existing forces. `run(const frame)` updates only the method result.
-`forces(frame)` overwrites energy, charges and forces. An explicit
+closed-shell CHNO isolated molecules in FP64**. `calc_energy(frame)` writes energy and charges while
+preserving existing forces. `calc_energy(const Frame&)` updates only the method result.
+`calc_forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve can download charges and requested forces.
 Stress, non-CHNO species, nonzero charge and periodic cells are
 rejected. CUDA Evaluate mounts the method directly and accumulates requested
@@ -203,8 +203,8 @@ write the method's atomic charges. There is no evaluator wrapper. Successful
 normal calls retain the accepted density as the next guess; initialization,
 trial evaluations and failed solves do not advance that accepted history.
 
-For standalone C++ calls, `run(Frame&)` overwrites energy and charges while
-preserving forces; `forces(Frame&)` overwrites all three. `run(const Frame&)`
+For standalone C++ calls, `calc_energy(Frame&)` overwrites energy and charges while
+preserving forces; `calc_forces(Frame&)` overwrites all three. `calc_energy(const Frame&)`
 updates the method result without writing the Frame. First use builds the
 workspace automatically; `build(reference)` is available for explicit setup.
 `last_result()` exposes `ATV::semiempirical::NDDOResult` through the existing
@@ -237,7 +237,7 @@ backend at construction; a mounted method retains its own controls and accepted
 electronic state. The parent borrows that same native object.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 
 import molpy
 import numpy as np
@@ -251,13 +251,13 @@ atoms.insert("y", np.array([0., 0., .93]))
 atoms.insert("z", np.array([0., 0., .10]))
 frame["atoms"] = atoms
 
-method = av.AM1(device="cuda", max_iter=1000,
+method = atv.semiempirical.AM1(device="cuda", max_iter=1000,
                 density_tol=1e-10, energy_tol=1e-12)
-force = method.forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
-method.run(frame)            # returns None; overwrites E/q, preserves frame forces
+force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
+method.calc_energy(frame)            # returns None; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
 
-evaluation = av.Evaluate(device="cuda", units="metal").set_evaluator(method)
+evaluation = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
 ```
 
@@ -271,7 +271,7 @@ chunks. Replacing that Python object is not a continuation operation.
 
 ```cpp
 #include "atomiverse/cpu/evaluate/evaluate.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/core/stage.h"
 
 cpu::Frame frame = /* water: type = Z, positions (Å) */;
@@ -295,7 +295,7 @@ a 0.1 fs step takes 0.0001 ps and a velocity of 0.01 Å/fs becomes 10 Å/ps.
 This isolated water molecule starts with zero total momentum.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -310,10 +310,10 @@ frame = molpy.Frame({"atoms": {
     "vz": np.array([-1./16, 0., 1.]),
 }})
 frame.meta["units_style"] = "metal"
-method = av.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
-md = av.MD(device="cpu", units="metal")
+method = atv.semiempirical.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
+md = atv.md.MD(device="cpu", units="metal")
 md.set_evaluator(method)
-md.set_integrator(av.VelocityVerlet(0.1 / 1000))
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
 for sample in range(21):
     md.run(frame, 0 if sample == 0 else 5)
     print(sample * 0.5, frame.meta["energy"] + frame.meta["kinetic"])
@@ -328,7 +328,7 @@ uses this convention because native AM1 evaluates analytic Slater overlaps.
 AmberTools SQM uses an STO-6G expansion and gives different water forces
 even at the starting geometry. To propagate with the SQM Hamiltonian,
 replace the method line above with
-`method = av.AM1(device="cpu", sto6g=True, max_iter=400, density_tol=1e-10, energy_tol=1e-12)`.
+`method = atv.semiempirical.AM1(device="cpu", sto6g=True, max_iter=400, density_tol=1e-10, energy_tol=1e-12)`.
 This local option accepts closed-shell molecules containing H, C, N and O.
 It changes both overlaps and electrostatic constants. Compare single points
 at identical coordinates because the two trajectories will separate.

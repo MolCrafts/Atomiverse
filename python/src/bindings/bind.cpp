@@ -61,13 +61,13 @@
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #endif
 
 namespace nb = nanobind;
@@ -441,7 +441,7 @@ NB_MODULE(_atomiverse, m) {
                 ATV::cpu::internal::AtomViews views;
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
                 views.qm_intermediate =
-                    self.oniom && self.oniom->has_middle_engines();
+                    self.oniom && self.oniom->has_middle_evaluators();
 #endif
                 if (self.qm_mask) {
                     for (const char* field : {"type_id", "atomic_number"})

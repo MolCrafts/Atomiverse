@@ -18,8 +18,8 @@ ATV_PERF_CASE(s, {"scf.d4-cpu",
     double energy = 0.0;
     std::vector<std::array<double, 3>> forces;
     auto evaluate = [&] {
-        energy = method.energy(frame);
-        forces = method.forces(frame);
+        energy = method.calc_energy(frame);
+        forces = method.calc_forces(frame);
     };
     s.warmup(evaluate);
     s.measure(1, "call", evaluate);

@@ -62,7 +62,7 @@ U = -\sum_i q_i\,\mathbf{E}\cdot\mathbf{r}_i^{\mathrm{u}}
   \((7,10,10)\) Å, atom 3 \(q=+0.5\) at \((10,12,8)\) Å; image flags all zero;
   no pair (LAMMPS twin `pair_style zero`). Here \(\sum_i q_i z_i = 4\) Å·e.
 - **Fair-wall twins** (LAMMPS sections): 1000 atoms, 5000 steps, OMP=1, same
-  login node; LAMMPS `pair zero` + `fix nve`; ATV inert `PairLJCut` (rc = 2 Å ≪
+  login node; LAMMPS `pair zero` + `fix nve`; ATV inert `atv.potentials.pair.LJCut` (rc = 2 Å ≪
   spacing) + VelocityVerlet, dt = 1 fs. The walls isolate field bookkeeping + MD
   step overhead, not a neighbor/kspace-heavy EDL bench.
 - **Shared limitations.** Charges are inputs: the field Components do not
@@ -245,7 +245,7 @@ explicit charges in elementary charge units and start at rest.
 ```python
 import molpy
 import numpy as np
-from atomiverse import NeighborList
+from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixOscillatingEfield
 
 atoms = molpy.Block()
@@ -331,7 +331,8 @@ e·Å and the polarization is in e/Å².
 ```python
 import molpy
 import numpy as np
-from atomiverse import NeighborList, PairLJCut
+import atomiverse as atv
+from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, ClassicalPolarization
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -352,7 +353,7 @@ device = "cpu"  # or "cuda" with a CUDA build
 sim = MD(units="metal", device=device)
 sim.set_integrator(VelocityVerlet(1.0))
 sim.set_neighbor(NeighborList(2.0, 0.3))
-sim.set_evaluator(PairLJCut(0.0, 1.0, 2.0))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.0))
 pol = ClassicalPolarization(device=device)
 sim.set_observer(pol)
 sim.run(frame, 1)
@@ -471,7 +472,7 @@ cpu::md::FixEfield field(0.0, 0.0, 0.1);
 
 cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/2.0, /*skin=*/0.3});
-sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0, /*sigma=*/1.0, /*cutoff=*/2.0});
+sim.set_evaluator(cpu::atv.potentials.pair.LJCut{/*eps=*/0.0, /*sigma=*/1.0, /*cutoff=*/2.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 sim.set_observer_ref(conp);    // pre_force −50
 sim.set_observer_ref(field);   // post_force +100
@@ -638,7 +639,8 @@ Here a pair at rest screens the applied field along z.
 ```python
 import molpy
 import numpy as np
-from atomiverse import NeighborList
+import atomiverse as atv
+from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixDfield
 
 device = "cpu"

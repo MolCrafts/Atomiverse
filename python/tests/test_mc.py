@@ -17,6 +17,7 @@ compressive); μ [eV]; mass [amu]; lengths [Å]; volumes [Å³]; energies [eV].
 
 from __future__ import annotations
 
+import atomiverse as atv
 import math
 
 import numpy as np
@@ -33,7 +34,7 @@ from atomiverse.montecarlo import (
     KMC,
     MC,
     InsertDeleteMove,
-    LinearKineticSolver,
+    LinearEventSelector,
     MoveSelector,
     NptMC,
     StateTransitions,
@@ -183,9 +184,9 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert not hasattr(MC, "set_event")
     driver.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
 
-    with pytest.raises(RuntimeError, match="set_solver"):
+    with pytest.raises(RuntimeError, match="set_selector"):
         driver.run(frame, 1)
-    driver.set_solver(LinearKineticSolver())
+    driver.set_selector(LinearEventSelector())
     assert driver.run(frame, n_events=1) == 1
     assert frame.meta["kmc_state"] == 1
     assert frame.meta["kmc_event_id"] == 0
@@ -210,7 +211,7 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     full = KMC(seed=17, device="cpu")
     full.set_units("real")
     full.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
-    full.set_solver(LinearKineticSolver())
+    full.set_selector(LinearEventSelector())
     assert full.run(full_frame, 100) == 2
     assert full_frame.meta["kmc_time_ps"] == final_time
 
@@ -229,7 +230,7 @@ def test_kmc_continues_competing_clocks_across_run_boundaries(kmc_device):
         frame.meta["kmc_state"] = 0
         driver = KMC(seed=17011, device=kmc_device)
         driver.set_event(StateTransitions(edges))
-        driver.set_solver(LinearKineticSolver())
+        driver.set_selector(LinearEventSelector())
         assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
         last = tuple(frame.meta[key] for key in keys)
         assert driver.run(frame, n_events=1) == 1
@@ -246,7 +247,7 @@ def test_kmc_stops_at_explicit_zero_rates(initial, kmc_device):
     frame.meta["kmc_state"] = initial
     driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
-    driver.set_solver(LinearKineticSolver())
+    driver.set_selector(LinearEventSelector())
     assert driver.run(frame, n_events=10) == 1 - initial
     assert frame.meta["kmc_state"] == 1
     clock = frame.meta["kmc_time_ps"]
@@ -261,7 +262,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
     frame.meta["kmc_state"] = 99
     driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0)], states=[2]))
-    driver.set_solver(LinearKineticSolver())
+    driver.set_selector(LinearEventSelector())
     with pytest.raises(ValueError, match="unknown kmc_state"):
         driver.run(frame, n_events=1)
 
@@ -269,7 +270,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
     frame.meta["kmc_time"] = 1.5
     isolated = KMC(seed=17, device=kmc_device)
     isolated.set_event(StateTransitions([], states=[2]))
-    isolated.set_solver(LinearKineticSolver())
+    isolated.set_selector(LinearEventSelector())
     assert isolated.run(frame, n_events=1) == 0
     assert frame.meta["kmc_time_ps"] == 1.5
 
@@ -697,7 +698,7 @@ def _linear_polymer_frame(chains, extra_bonds=()):
 
 @pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
 def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
-    from atomiverse import AngleCosine, PivotMove
+    from atomiverse.montecarlo import PivotMove
     import molpy
 
     frame = _linear_polymer_frame([[(28, 5, 5), (29, 5, 5), (0, 5, 5), (1, 5, 5)]])
@@ -709,7 +710,7 @@ def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
         angle.insert(key, np.array([value], dtype=np.uint32))
     frame["angles"] = angle
     mc = MC(1.0, 191, units="lj")
-    mc.set_evaluator(AngleCosine([stiffness]))
+    mc.set_evaluator(atv.potentials.angle.Cosine([stiffness]))
     mc.set_mover(PivotMove(paths=[(42, 18)], max_angle=np.pi))
     mc.run(frame, 0)
     keys = ("x", "y", "z", "ix", "iy", "iz")
@@ -738,7 +739,7 @@ def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
     ],
 )
 def test_local_closure_transaction(parallel, s, seed, limit, accepted):
-    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+    from atomiverse.montecarlo import ConRotMove, ParallelRotationMove
 
     x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
     if s is None:
@@ -750,7 +751,7 @@ def test_local_closure_transaction(parallel, s, seed, limit, accepted):
     points = np.cumsum([(4.0, 4.0, 4.0), *bonds], axis=0)
     frame = _linear_polymer_frame([points])
     mc = MC(1.0, seed, units="lj")
-    mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
     mover = ParallelRotationMove if parallel else ConRotMove
     # Avoid a library-dependent draw for a one-element distribution.
     path = list(range(6 if parallel else 8))
@@ -771,7 +772,7 @@ def test_local_closure_transaction(parallel, s, seed, limit, accepted):
 
 @pytest.mark.parametrize("parallel", [False, True])
 def test_complete_closure_reports_only_valid_proposals(parallel):
-    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+    from atomiverse.montecarlo import ConRotMove, ParallelRotationMove
 
     n = 6 if parallel else 8
     cls = ParallelRotationMove if parallel else ConRotMove
@@ -785,7 +786,7 @@ def test_complete_closure_reports_only_valid_proposals(parallel):
     for valid in (True, False):
         frame = _linear_polymer_frame([points if valid else [(i, 4, 4) for i in range(n)]])
         mc = MC(1.0, 1, units="lj")
-        mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+        mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
         mc.set_mover(move)
         assert mc.run(frame, 1) == 1
         if valid:
@@ -796,13 +797,13 @@ def test_complete_closure_reports_only_valid_proposals(parallel):
 
 
 def test_python_polymer_movers_compose_with_bonded_evaluator():
-    from atomiverse import BondHarmonic, CBMCMove, TorsionMove
+    from atomiverse.montecarlo import CBMCMove, TorsionMove
 
     frame = _linear_polymer_frame(
         [[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]]
     )
     mc = MC(1.0, 6203)
-    mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
     mc.set_mover(
         MoveSelector()
         .add(TorsionMove(paths=[(1, 2)], max_angle=0.8), weight=1)
@@ -822,7 +823,7 @@ def test_python_polymer_movers_compose_with_bonded_evaluator():
 
 
 def test_generalized_reptation_writes_accepted_bonds_back():
-    from atomiverse import BondHarmonic, GeneralizedReptationMove
+    from atomiverse.montecarlo import GeneralizedReptationMove
 
     frame = _linear_polymer_frame(
         [[(4, 5, 6), (5, 5, 6), (6, 5, 6)], [(4, 8, 6), (5, 8, 6), (6, 8, 6)]]
@@ -830,7 +831,7 @@ def test_generalized_reptation_writes_accepted_bonds_back():
     mc = MC(1.0, 755)
     # With U(b)=0.5|b|^2 and sigma=1 at k_B T=1 LJ, the proposal
     # density cancels the Boltzmann ratio for every admissible transfer.
-    mc.set_evaluator(BondHarmonic([0.5], [0.0]))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
     mc.set_mover(GeneralizedReptationMove(1.0))
 
     def edges():
@@ -854,11 +855,11 @@ def test_generalized_reptation_writes_accepted_bonds_back():
 
 @pytest.mark.parametrize("fixed_endpoint", [False, True])
 def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fixed_endpoint):
-    from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
+    from atomiverse.montecarlo import CBMCMove, ExtendedCBMCMove
 
     frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)]])
     driver = MC(1.0, 164)
-    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
     mover = ExtendedCBMCMove if fixed_endpoint else CBMCMove
     driver.set_mover(mover(paths=[(0, 1, 2)], trials=1, bond_sigma=1.0, bias_beta=1.0))
     assert driver.run(frame, 15) == 15
@@ -872,7 +873,7 @@ def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fix
 @pytest.mark.parametrize("accept", [False, True])
 @pytest.mark.parametrize("move_branches", [False, True])
 def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
-    from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
+    from atomiverse.montecarlo import CBMCMove, ExtendedCBMCMove
 
     backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
     frame = _linear_polymer_frame(
@@ -887,7 +888,7 @@ def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
         atoms.insert(axis, np.arange(7, dtype=np.int32))
     before = {key: np.array(atoms[key]).copy() for key in ("x", "y", "z", "ix", "iy", "iz")}
     driver = MC(100.0 if accept else 0.001, 191, units="lj")
-    driver.set_evaluator(BondHarmonic([2.0], [0.6]))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.6]))
     driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
     driver.set_neighbor(NeighborList(2.5, 0.4))
     mover = ExtendedCBMCMove if bridge else CBMCMove
@@ -923,22 +924,21 @@ def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
 
 
 def test_mc_constructors_use_explicit_or_current_unit_style():
-    import atomiverse as av
-
-    previous_style = av.units_style()
+    previous_style = atv.units.units_style()
     try:
-        av.set_units("metal")
+        atv.units.set_units("metal")
         assert MC(seed=1).units_style == "metal"
         assert MC(300.0, 1, units="real").units_style == "real"
         assert NptMC(300.0, 1.0, 1, units="real").units_style == "real"
         assert GCMC(300.0, -1.0, 40.0, 1, units="lj").units_style == "lj"
         assert KMC(seed=1, units="real").units_style == "real"
     finally:
-        av.set_units(previous_style)
+        atv.units.set_units(previous_style)
 
 
 def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
-    from atomiverse import AtomIdentityExchangeMove, BondHarmonic, FixEfield
+    from atomiverse.md import FixEfield
+    from atomiverse.montecarlo import AtomIdentityExchangeMove
 
     for uphill in (False, True):
         frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
@@ -952,7 +952,7 @@ def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
         frame["atoms"] = atoms
         mc = MC(300.0, 42, units="metal")
         mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
-        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
         if uphill:
             mc.set_evaluator(FixEfield(-1.0, 0.0, 0.0))
         mc.run(frame, 0)
@@ -974,14 +974,14 @@ def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
 
 
 def test_identity_exchange_rejects_invalid_tag_pairs():
-    from atomiverse import AtomIdentityExchangeMove, BondHarmonic
+    from atomiverse.montecarlo import AtomIdentityExchangeMove
 
     with pytest.raises(ValueError, match="distinct tags"):
         AtomIdentityExchangeMove(pairs=[(0, 0)])
     for pair, message in [((0, 3), "unknown atom tag"), ((0, 1), "terminal")]:
         frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
         mc = MC(1.0, 42, units="lj")
-        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
         mc.set_mover(AtomIdentityExchangeMove(pairs=[pair]))
         with pytest.raises(ValueError, match=message):
             mc.run(frame, 1)
@@ -991,7 +991,7 @@ def test_identity_exchange_rejects_invalid_tag_pairs():
 @pytest.mark.parametrize("stiff", [True, False])
 def test_generalized_reptation_roundtrips_centered_angles(stiff):
     import molpy
-    from atomiverse import AngleHarmonic, BondHarmonic, GeneralizedReptationMove
+    from atomiverse.montecarlo import GeneralizedReptationMove
 
     frame = _linear_polymer_frame(
         [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
@@ -1008,8 +1008,8 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
     accepts = 0
     for seed in range(24):
         driver = MC(1.0, seed)
-        driver.set_evaluator(BondHarmonic([0.5], [0.0]))
-        driver.set_evaluator(AngleHarmonic([stiffness], [np.pi / 2]))
+        driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+        driver.set_evaluator(atv.potentials.angle.Harmonic([stiffness], [np.pi / 2]))
         driver.set_mover(GeneralizedReptationMove(1.0))
         old = {
             (name, key): frame[name][key].copy()
@@ -1041,7 +1041,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
 
 def test_generalized_reptation_rejects_nonuniform_angle_annotations():
     import molpy
-    from atomiverse import BondHarmonic, GeneralizedReptationMove
+    from atomiverse.montecarlo import GeneralizedReptationMove
 
     frame = _linear_polymer_frame(
         [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
@@ -1057,7 +1057,7 @@ def test_generalized_reptation_rejects_nonuniform_angle_annotations():
         angles.insert(key, np.array(values, dtype=np.uint32))
     frame["angles"] = angles
     driver = MC(1.0, 4)
-    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
     driver.set_mover(GeneralizedReptationMove(1.0))
     with pytest.raises(ValueError, match="uniform topology annotations"):
         driver.run(frame, 1)

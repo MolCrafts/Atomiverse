@@ -132,7 +132,8 @@ To use the same search through `Minimize`, replace the standalone
 `steps = search.run(...)` and the lines after it with the following.
 
 ```python
-from atomiverse import Minimize, SaddleConverged
+from atomiverse.minimizer import Minimize
+from atomiverse.path import SaddleConverged
 
 opt = Minimize(units="metal").set_optimizer(search)
 opt.add_criterion(SaddleConverged(search))
@@ -247,7 +248,8 @@ encoding:
 ## Optimization criteria
 
 `cpu::minimizer::Minimize`
-([`cpu/minimize/minimize.hcpu::Driver<minimizer::Phase>`.
+([`cpu/minimize/minimize.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/minimize/minimize.h))
+is a **preset** over the CPU loop node, `cpu::Driver<minimizer::Phase>`.
 "Preset" means: it is an ordinary driver whose constructor pre-attaches
 the pieces a geometry optimization wants — the zeroing components, and a
 termination policy. It owns the loop:
@@ -445,7 +447,7 @@ coordinates. Use one optimizer instance per local, single-rank driver with a
 fixed cell. The MPI launcher cannot serialize this optimizer.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -464,11 +466,11 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
     bonds.insert(key, np.array([value], dtype=np.uint32))
 frame["bonds"] = bonds
 
-driver = av.Minimize(units="metal")
-optimizer = av.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
+driver = atv.minimizer.Minimize(units="metal")
+optimizer = atv.minimizer.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
 driver.set_optimizer(optimizer)
-driver.set_evaluator(av.BondHarmonic([0.5], [1.0]))
-driver.add_criterion(av.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
+driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [1.0]))
+driver.add_criterion(atv.minimizer.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
 result = driver.run(frame, 100)
 assert result.converged
 np.testing.assert_allclose(frame["atoms"]["x"], [0., 1.], atol=1e-8)
@@ -631,7 +633,7 @@ near the outer minimum of a double well. The shifted Lennard-Jones attraction
 creates a deeper well at 1 Å. The bonded pair has full Lennard-Jones weight.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -652,13 +654,13 @@ frame["atoms"] = atoms
 frame["bonds"] = bonds
 frame.box = molpy.Box.cube(20.0)
 
-local = av.Minimize(units="metal")
-local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
-local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
-local.set_neighbor(av.NeighborList(1.5, 0.3))
-local.set_evaluator(av.PairLJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
-local.set_evaluator(av.BondHarmonic([57 / 200], [2.0]))
-search = av.BasinHopping(local, temperature=9252.379273311378,
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+local.set_evaluator(atv.potentials.pair.LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+local.set_evaluator(atv.potentials.bond.Harmonic([57 / 200], [2.0]))
+search = atv.minimizer.BasinHopping(local, temperature=9252.379273311378,
                          displacement=0.85, seed=3, max_iter=250)
 accepted = search.run(frame, hops=1)
 print(accepted, search.current_energy, search.best_energy)
@@ -698,7 +700,7 @@ example the first launch reaches a well 1 eV higher. The threshold starts
 at 0.99 eV, so the search rejects that move and accepts it on the retry.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -719,11 +721,11 @@ def dimer(speed):
     frame["bonds"] = bonds
     return frame
 
-local = av.Minimize(units="metal")
-local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
-local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
-local.set_evaluator(av.BondClass2([av.BondClass2Coeff(1, 1., 18., -32., 15.)]))
-search = av.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 1., 18., -32., 15.)]))
+search = atv.minimizer.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
 frame = dimer(0)
 assert search.run(frame, 2, [dimer(1), dimer(1)]) == 1
 print(search.current_energy, search.best_energy)  # about 1 and 0 eV
@@ -824,7 +826,7 @@ midpoint energy and forces, including after a final translation. Calling
 
 ## Finding a minimum-energy crossing
 
-Use `atomiverse.path.MECP` (also `atomiverse.MECP`) to minimize the mean
+Use `atomiverse.path.MECP` (also `atomiverse.path.MECP`) to minimize the mean
 energy of two smooth surfaces where their energies agree. The example
 uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
 quadratic confinement in y and z. Coordinates are in Å and energies in eV.

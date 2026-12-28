@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 
 
@@ -26,24 +26,24 @@ def water():
 
 
 def test_run_requires_explicit_derivatives(water):
-    method = av.DFTB3(av.DftbSkSet.threeob)
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     with pytest.raises(ValueError, match="hubbard_du_ha"):
-        method.run(water)
+        method.calc_energy(water)
 
 
 def test_forces_overwrite_and_run_preserves_force_columns(water):
-    method = av.DFTB3(av.DftbSkSet.threeob)
-    method.hubbard_du_ha = av.k3obHubbardDerivsHa
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+    method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
     method.scc_tol = 1e-10
     method.max_scc = 200
     method.mix_beta = 0.65
-    force = method.forces(water)
+    force = method.calc_forces(water)
     assert force.shape == (3, 3)
     assert np.linalg.norm(force) > 0.1
     assert water["atoms"]["charge"][0] < 0
     energy = water.meta["energy"]
-    np.testing.assert_allclose(method.forces(water), force, atol=1e-9)
-    method.run(water)
+    np.testing.assert_allclose(method.calc_forces(water), force, atol=1e-9)
+    method.calc_energy(water)
     assert water.meta["energy"] == pytest.approx(energy, abs=1e-10)
     assert 0 < method.last_scc_iterations() <= method.max_scc
     assert method.last_scc_residual() < method.scc_tol
@@ -52,7 +52,7 @@ def test_forces_overwrite_and_run_preserves_force_columns(water):
 
 
 @pytest.mark.parametrize("units", ["metal", "real"])
-@pytest.mark.parametrize("boundary", [av.DftbBoundary.cluster, av.DftbBoundary.lattice])
+@pytest.mark.parametrize("boundary", [atv.semiempirical.DftbBoundary.cluster, atv.semiempirical.DftbBoundary.lattice])
 def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(
     water, units, boundary
 ):
@@ -66,30 +66,30 @@ def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(
     frame.meta["units_style"] = units
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(40.0)
-    method = av.DFTB3(av.DftbSkSet.threeob, boundary)
-    method.hubbard_du_ha = av.k3obHubbardDerivsHa
-    av.Evaluate(units=units).set_evaluator(method).run(frame)
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary)
+    method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
+    atv.Evaluate(units=units).set_evaluator(method).run(frame)
     energy = frame.meta["energy"]
     charges = np.array(frame["atoms"]["charge"])
     forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
-    expected = method.forces(frame)
+    expected = method.calc_forces(frame)
     assert energy == pytest.approx(frame.meta["energy"], abs=1e-10)
     np.testing.assert_allclose(charges, frame["atoms"]["charge"], atol=1e-10)
     np.testing.assert_allclose(forces, expected, atol=1e-9)
 
 
 def test_constructor_selects_boundary():
-    assert av.DFTB3(av.DftbSkSet.threeob).boundary == av.DftbBoundary.cluster
-    assert av.DFTB3(av.DftbSkSet.mio).boundary == av.DftbBoundary.lattice
+    assert atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob).boundary == atv.semiempirical.DftbBoundary.cluster
+    assert atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.mio).boundary == atv.semiempirical.DftbBoundary.lattice
     with pytest.raises(ValueError, match="boundary"):
-        av.DFTB3(av.DftbSkSet.mio, boundary=av.DftbBoundary.cluster)
+        atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
 
 
 def test_run_rejects_coincident_images(water):
-    method = av.DFTB3(av.DftbSkSet.threeob, av.DftbBoundary.lattice)
-    method.hubbard_du_ha = av.k3obHubbardDerivsHa
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, atv.semiempirical.DftbBoundary.lattice)
+    method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
     water.box = molpy.Box(
         molpy.core.Cell.matrix([[0.98, 0, 0], [0.02, 8, 0], [-0.03, 0, 8]])
     )
     with pytest.raises(ValueError, match="coincident"):
-        method.run(water)
+        method.calc_energy(water)

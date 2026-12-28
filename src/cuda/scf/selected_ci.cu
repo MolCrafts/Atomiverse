@@ -696,10 +696,10 @@ void SelectedCI::solve_(const SCFWorkspace&, cudaStream_t) {
 }
 #endif
 
-cpu::scf::SelectedCIResult SelectedCI::run(cpu::Frame& frame) {
+cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return run(native);
+            return calc_energy(native);
         });
     orbitals_.clear();
     cpu::scf::internal::validate_selected_ci(*this, 32);

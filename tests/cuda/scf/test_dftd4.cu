@@ -26,8 +26,8 @@ TEST_F(D4, EnergyMatchesChargedAndNeutralCpu) {
         gpu.charge = cpu_method.charge = j % 2;
         gpu.s9 = cpu_method.s9 = j / 2;
         frame.span(kAtom_x)[2] += 0.01;
-        double ref = cpu_method.energy(frame);
-        EXPECT_NEAR(gpu.energy(frame), ref, 1e-9 * std::abs(ref));
+        double ref = cpu_method.calc_energy(frame);
+        EXPECT_NEAR(gpu.calc_energy(frame), ref, 1e-9 * std::abs(ref));
     }
 }
 
@@ -37,8 +37,8 @@ TEST_F(D4, ForcesMatchCpuAfterChangingSpeciesAndDamping) {
         gpu.s9 = cpu_method.s9 = j / 2;
         frame.span(kAtom_atomic_number)[2] = 6 + j % 2;
         gpu.ga = cpu_method.ga = 3 + 0.1 * j;
-        auto ref = cpu_method.forces(frame);
-        auto got = gpu.forces(frame);
+        auto ref = cpu_method.calc_forces(frame);
+        auto got = gpu.calc_forces(frame);
         ASSERT_EQ(got.size(), ref.size());
         for (size_t i = 0; i < ref.size(); ++i)
             for (int k = 0; k < 3; ++k)
@@ -57,18 +57,18 @@ TEST_F(D4, EnergyIncludesTrianglesAcrossScanBlocks) {
     }
     chain.box = cpu::Box::cubic(500);
     gpu.s9 = cpu_method.s9 = 1;
-    double ref = cpu_method.energy(chain);
-    EXPECT_NEAR(gpu.energy(chain), ref, 1e-9 * std::abs(ref));
+    double ref = cpu_method.calc_energy(chain);
+    EXPECT_NEAR(gpu.calc_energy(chain), ref, 1e-9 * std::abs(ref));
 }
 
 TEST_F(D4, ForcesKeepAMoleculeAcrossTheCellFaceWhole) {
     frame.span(kAtom_x)[0] = -0.5;
-    const auto ref = gpu.forces(frame);
-    const double energy = gpu.energy(frame);
+    const auto ref = gpu.calc_forces(frame);
+    const double energy = gpu.calc_energy(frame);
     frame.span(kAtom_x)[0] = 29.5;
     frame.span(kAtom_image)(0, 0) = -1;
-    EXPECT_NEAR(gpu.energy(frame), energy, 1e-12 * std::abs(energy));
-    const auto got = gpu.forces(frame);
+    EXPECT_NEAR(gpu.calc_energy(frame), energy, 1e-12 * std::abs(energy));
+    const auto got = gpu.calc_forces(frame);
     for (size_t i = 0; i < ref.size(); ++i)
         for (int k = 0; k < 3; ++k)
             EXPECT_NEAR(got[i][k], ref[i][k], 1e-12);
@@ -76,7 +76,7 @@ TEST_F(D4, ForcesKeepAMoleculeAcrossTheCellFaceWhole) {
 
 TEST_F(D4, EnergyRejectsMissingReference) {
     frame.span(kAtom_atomic_number)[1] = 95;
-    EXPECT_THROW(gpu.energy(frame), std::runtime_error);
+    EXPECT_THROW(gpu.calc_energy(frame), std::runtime_error);
 }
 
 TEST_F(D4, ForcesRejectInvalidSolve) {
@@ -85,6 +85,6 @@ TEST_F(D4, ForcesRejectInvalidSolve) {
         frame.span(kAtom_y)[k] = 0;
         frame.span(kAtom_z)[k] = 0;
     }
-    EXPECT_THROW(gpu.forces(frame), std::runtime_error);
+    EXPECT_THROW(gpu.calc_forces(frame), std::runtime_error);
 }
 } // namespace

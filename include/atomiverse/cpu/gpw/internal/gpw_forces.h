@@ -41,7 +41,7 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h" // GpwDft, internal::GpwAtom
+#include "atomiverse/cpu/gpw/gpw.h" // GpwDft, internal::GpwAtom
 
 namespace ATV {
 namespace cpu {

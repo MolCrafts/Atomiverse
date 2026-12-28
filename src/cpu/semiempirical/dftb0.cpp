@@ -416,12 +416,12 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const {
         (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_;
 }
 
-void DFTB0::run(const Frame& frame) { evaluate(frame, false); }
+void DFTB0::calc_energy(const Frame& frame) { evaluate(frame, false); }
 
-void DFTB0::run(Frame& frame) {
+void DFTB0::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { run(native); });
+                           [&](Frame& native) { calc_energy(native); });
         accept_results_(frame);
         return;
     }
@@ -429,10 +429,10 @@ void DFTB0::run(Frame& frame) {
     publish(frame, false, false);
 }
 
-void DFTB0::forces(Frame& frame) {
+void DFTB0::calc_forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { forces(native); });
+                           [&](Frame& native) { calc_forces(native); });
         accept_results_(frame);
         return;
     }

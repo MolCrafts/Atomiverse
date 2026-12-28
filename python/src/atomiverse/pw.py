@@ -25,10 +25,10 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     pw.mix_beta = 0.2
     pw.max_iter = 200
     pw.tol = 1e-9
-    forces = pw.forces(frame)
+    forces = pw.calc_forces(frame)
     if not pw.last_result.converged:
         raise RuntimeError("PW did not converge")
-    stress = pw.stress(frame)
+    stress = pw.calc_stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
 
 Set ``rounded_pw92=True`` at construction for the published
@@ -39,7 +39,7 @@ PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
 ``rounded_pw92``. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
-``pw.run(frame)`` for energy alone. The energy includes the entropy term
+``pw.calc_energy(frame)`` for energy alone. The energy includes the entropy term
 ``e_entropy`` (−TS in Ry). Read ``n_dn`` directly for the spin-down
 population, including signed MP1 tails. For collinear smearing,
 ``scf_occupations`` holds the unweighted last iterate in spin, k point,
@@ -54,7 +54,7 @@ To include periodic Grimme D2 with PBE on the same frame::
     from atomiverse.pw import D2
 
     pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
-    result = pw.run(frame)
+    result = pw.calc_energy(frame)
 
 CudaPW requires CUDA 12.4+ and positive ``max_iter``. It takes fixed
 occupations or ``smearing="fermi_dirac"``, closed-shell or spin-polarized, on
@@ -84,7 +84,7 @@ Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
 (order 1) and converge ``extra_bands`` at the chosen ``degauss`` in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
-Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
+Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;
 ``forces`` overwrites them. ``stress`` returns mechanical stress in eV/A^3.
 SCF controls remain writable on the method. Mount the method with
 ``MD.set_evaluator(pw)`` to reuse the same electronic loop in dynamics.

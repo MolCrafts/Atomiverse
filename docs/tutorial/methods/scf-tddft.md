@@ -7,11 +7,11 @@ ground-state method (`tdhf.h`), returning `ExcitedStatesResult` (`energy_ev`
 [eV], `oscillator_strength` (length gauge), and the `tda` / `alda` flags that
 record which path ran):
 
-- `cpu::scf::TDA<RKS>{rks}.run(n, ExcitationChannel::singlet)` — Tamm–Dancoff
+- `cpu::scf::TDA<RKS>{rks}.solve(n, ExcitationChannel::singlet)` — Tamm–Dancoff
   (A only), including hybrid exact-exchange kernels;
-- `cpu::scf::TDDFT<RKS>{rks}.run(n, ExcitationChannel::singlet)` and
-  `cpu::scf::TDDFT<UKS>{uks}.run(n)` — full Casida A/B (RPA);
-- `cpu::scf::SfTDA<UHF>{uhf}.run(n)` and `cpu::scf::SfTDHF<UHF>{uhf}.run(n)` —
+- `cpu::scf::TDDFT<RKS>{rks}.solve(n, ExcitationChannel::singlet)` and
+  `cpu::scf::TDDFT<UKS>{uks}.solve(n)` — full Casida A/B (RPA);
+- `cpu::scf::SfTDA<UHF>{uhf}.solve(n)` and `cpu::scf::SfTDHF<UHF>{uhf}.solve(n)` —
   collinear spin-flip TDA (SF-CIS) and full spin-flip RPA (SF-TDHF).
 
 Parameters are constructor arguments / members of the SCF object
@@ -56,13 +56,13 @@ to prepare the H₂ Frame. With a global hybrid, the exchange fraction enters
 the excitation block even when you omit de-excitations.
 
 ```python
-from atomiverse import ExcitationChannel, RKS, TDA
+from atomiverse.scf import ExcitationChannel, RKS, TDA
 
 mf = RKS("STO-3G", "B3LYP", tol=1e-10)
-mf.run(frame)
+mf.calc_energy(frame)
 response = TDA(mf)
-singlet = response.run(1)
-triplet = response.run(1, ExcitationChannel.triplet)
+singlet = response.solve(1)
+triplet = response.solve(1, ExcitationChannel.triplet)
 print(singlet.energy_ev[0], triplet.energy_ev[0])
 print(triplet.oscillator_strength[0])  # zero by spin symmetry
 ```
@@ -88,7 +88,7 @@ exchange raises `ValueError`.
 cpu::scf::ROHF rohf(cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7);
 rohf.tol = 1e-12;
 rohf.max_iter = 200;
-rohf.run(frame);
+rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 cpu::scf::SCFInitialGuess guess;
@@ -99,7 +99,7 @@ guess.has_alpha = guess.has_beta = true;
 cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 9, 7);
 uhf.tol = 1e-12;
 uhf.max_iter = 200;
-uhf.run(frame, &guess);
+uhf.calc_energy(frame, &guess);
 ```
 
 Build with `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU login-shell
@@ -135,7 +135,7 @@ excitations out of the oxygen 1s orbital in two ways.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ExcitationChannel, RKS, TDDFT
+from atomiverse.scf import ExcitationChannel, RKS, TDDFT
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -148,7 +148,7 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
 mf = RKS("STO-3G", "PBE", tol=1e-12)
-mf.run(frame)
+mf.calc_energy(frame)
 td = TDDFT(mf)
 core = td.cvs(n_states=2, n_core=1)
 window = td.rew(n_states=2, min_ev=200.0, max_ev=800.0)
@@ -220,9 +220,9 @@ both the ground-state Fock and the response kernel. Related:
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B3LYP);
 rks.tol = 1e-10;
 rks.max_iter = 100;
-rks.run(f);
+rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDA<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDA<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 // es.energy_ev[0] [eV]; es.oscillator_strength[0]; es.tda == true
 ```
 
@@ -257,7 +257,7 @@ spin-flip full TDDFT are not on this path.
 
 ```cpp
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 ```
 
 ### Pins
@@ -304,9 +304,9 @@ semi-local without \(\alpha_{\mathrm{hf}}\). Hybrid TDA:
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE);
 rks.tol = 1e-10;
 rks.max_iter = 100;
-rks.run(f);
+rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.run(1, cpu::scf::ExcitationChannel::singlet);
+    cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 ```
 
 ### Pins
@@ -331,7 +331,7 @@ The twin is TDA (conservative for comparing full RPA cost).
 ## uks-full-lr-o2-lsda — UKS full-LR TDDFT (Casida A/B), O₂ / LSDA / STO-3G {#uks-full-lr-o2-lsda}
 
 Follow the [Python example](../../user-guide/python.md) to converge triplet
-oxygen with MINAO and call `TDDFT(mf).run(5)`. Look at the fourth root to
+oxygen with MINAO and call `TDDFT(mf).solve(5)`. Look at the fourth root to
 distinguish full response (8.3863 eV) from TDA (8.4033 eV). The lowest
 root agrees in both calculations.
 
@@ -369,8 +369,8 @@ cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
 uks.tol = 1e-12;
 uks.max_iter = 200;
 uks.grid_level = cpu::scf::GridLevel::Fine;
-uks.run(frame, &guess);                     // guess from ROKS/LSDA
-const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.run(5);
+uks.calc_energy(frame, &guess);                     // guess from ROKS/LSDA
+const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.solve(5);
 ```
 
 ### Pins
@@ -409,7 +409,7 @@ regression binary includes the ROKS warm-start, pin checks and TDA guard.
 
 ## sf-tddft-o2 — Collinear spin-flip full TDDFT (SF-RPA), O₂ UHF / STO-3G {#sf-tddft-o2}
 
-`SfTDHF<UHF>{uhf}.run(n_states)` (after `UHF::run`) solves collinear
+`SfTDHF<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear
 spin-flip full linear response (SF-TDHF / SF-RPA) on the high-spin UHF
 reference. The response space is the same Ms-decreasing singles manifold as
 SF-TDA (majority occupied → minority virtual; for \(n_\alpha\ge n_\beta\)):
@@ -498,7 +498,7 @@ bases, CUDA.
 
 ## spin-flip-tda-o2 — Collinear spin-flip TDA (SF-CIS), O₂ UHF / STO-3G {#spin-flip-tda-o2}
 
-`SfTDA<UHF>{uhf}.run(n_states)` (after `UHF::run`) solves collinear spin-flip
+`SfTDA<UHF>{uhf}.solve(n_states)` (after `UHF::calc_energy`) solves collinear spin-flip
 Tamm–Dancoff (SF-CIS / SF-TDA) on the high-spin UHF reference: Ms-decreasing
 singles \(i_\alpha\to a_\beta\) (or \(\beta\to\alpha\) when
 \(n_\beta>n_\alpha\)), same space and exchange-only \(A\) as
@@ -513,7 +513,7 @@ only.
 
 ```cpp
 const cpu::scf::ExcitedStatesResult es =
-    cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.run(/*n_states=*/5);
+    cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.solve(/*n_states=*/5);
 ```
 
 ### Pins

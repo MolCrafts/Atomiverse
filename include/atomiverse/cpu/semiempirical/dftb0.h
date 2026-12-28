@@ -48,13 +48,13 @@ class DFTB0 : public cpu::Semiempirical {
 
     /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
-    void run(const Frame& frame);
+    void calc_energy(const Frame& frame);
     /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
-    void forces(Frame& frame);
+    void calc_forces(Frame& frame);
 
     std::string name() const override { return "dftb0"; }
     /// @brief Allocate or rebuild scratch for the Frame's atom identities.

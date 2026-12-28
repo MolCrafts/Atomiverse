@@ -326,7 +326,7 @@ IPEA::IPEA(int charge, int multiplicity)
 IPEA::~IPEA() = default;
 IPEA::IPEA(IPEA&&) noexcept = default;
 IPEA::IPEA(const IPEA& m)
-    : Semiempirical(m), QmEngine(m), scc_tol(m.scc_tol), max_scc(m.max_scc),
+    : Semiempirical(m), QmEvaluator(m), scc_tol(m.scc_tol), max_scc(m.max_scc),
       mix_beta(m.mix_beta), charge(m.charge), multiplicity(m.multiplicity),
       compute_vip(m.compute_vip), compute_vea(m.compute_vea),
       workspace_(m.workspace_ ? std::make_unique<Workspace>(*m.workspace_)

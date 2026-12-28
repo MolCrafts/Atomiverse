@@ -142,8 +142,8 @@ string-meta format.
 
 ### Molecular SCF moments
 
-Successful CPU `scf::RKS` and `scf::UKS` mutable `run(Frame&)`,
-`forces(Frame&)` and nested mounts overwrite these serializable properties
+Successful CPU `scf::RKS` and `scf::UKS` mutable `calc_energy(Frame&)`,
+`calc_forces(Frame&)` and nested mounts overwrite these serializable properties
 from the final accepted density:
 
 | Key | Units | Components and origin |
@@ -159,7 +159,7 @@ charge moment, without division by two or a traceless transform. Coordinates
 are the geometry used by the accepted SCF calculation, including its molecular
 unwrapping on a nested mount.
 
-`run(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
+`calc_energy(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
 moment values untouched and invalidate result readiness; callers must require
 successful completion and `has_result()` before consuming them. Each key is independently
 inserted or overwritten. Existing `kDipole`, `kQuadrupole` and

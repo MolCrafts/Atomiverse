@@ -3,14 +3,14 @@
 Grimme-type dispersion corrections add a geometry-only London dispersion
 energy to a molecular SCF; the correction is independent of the electronic
 density and basis. `cpu::scf::D3BJ` is a single-pass Potential with constructor
-parameters (PBE defaults). Its `run(const Frame&)` returns an owned energy and
+parameters (PBE defaults). Its `calc_energy(const Frame&)` returns an owned energy and
 force result in Hartree and Hartree/Bohr without modifying Frame.
-`run(Frame&)` overwrites Frame energy in eV; `forces(Frame&)` also overwrites
+`calc_energy(Frame&)` overwrites Frame energy in eV; `calc_forces(Frame&)` also overwrites
 Frame forces in eV/Å. Mounted beside RKS/UKS, it accumulates one correction
 into the parent's energy and requested forces. There is no molecular SCF
 `d3bj` flag.
 
-Use `D4.energy(frame)` and `D4.forces(frame)` for a standalone dispersion
+Use `D4.energy(frame)` and `D4.calc_forces(frame)` for a standalone dispersion
 correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
@@ -22,7 +22,7 @@ dispersion correction alone. No basis or SCF calculation is needed.
 This example uses a C–O pair with coordinates in Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 from molpy.io import read_xyz
 
@@ -30,7 +30,7 @@ frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
 molpy.Element.fill_atomic_numbers(frame)
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(100)
-driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
+driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 for key in ("fx", "fy", "fz"):
@@ -39,7 +39,7 @@ for key in ("fx", "fy", "fz"):
 
 Forces are the negative Cartesian energy gradient. Supply elemental
 `atomic_number` values from 1 through 103 and use physical run units.
-`av.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
+`atv.scf.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
 Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
 for coordination and 60 Bohr for dispersion. It ignores periodic images
 and excludes three-body ATM terms and stress.
@@ -76,7 +76,7 @@ Frame box is ignored. Besides the D4 section below, the case carries
 `d3bj-molecular-pbe` (H₂O D3(BJ) energy with PBE parameters,
 historically `cpu::scf::D3BJ{}.energy(frame)`), whose oracle record lives in
 the case `REFERENCE.md`. The current standalone equivalent is
-`cpu::scf::D3BJ{}.run(static_cast<const cpu::Frame&>(frame)).energy`.
+`cpu::scf::D3BJ{}.calc_energy(static_cast<const cpu::Frame&>(frame)).energy`.
 Periodic D3 / D4 live under GPW
 ([gpw-d3.md](gpw-d3.md), [gpw-d4.md](gpw-d4.md)).
 
@@ -116,11 +116,11 @@ H 0 -0.7572 -0.4692
 frame.meta["units_style"] = "electronic"  # coordinates in Å
 molpy.Element.fill_atomic_numbers(frame)
 d4 = D4(charge=0, s9=1)
-print(d4.energy(frame))  # Ha
-print(d4.forces(frame))  # Ha/Bohr, one xyz row per atom
+print(d4.calc_energy(frame))  # Ha
+print(d4.calc_forces(frame))  # Ha/Bohr, one xyz row per atom
 ```
 
-`atomiverse.D4` is the same class. Its keyword arguments are read-only
+`atomiverse.scf.D4` is the same class. Its keyword arguments are read-only
 after construction. The BJ defaults below use PBE. The charge-scaling
 parameters are `ga=3` and `gc=2`, and `wf=6` sets the Gaussian weight
 for coordination numbers. Set the net molecular charge for EEQ in units
@@ -172,7 +172,7 @@ here):
 #include "atomiverse/cpu/scf/dftd4.h"
 
 const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults as members
-const double e_disp = d4.energy(frame);    // [Hartree]
+const double e_disp = d4.calc_energy(frame);    // [Hartree]
 ```
 
 Optional fold-in on a mean-field method (not used by the section):
@@ -180,7 +180,7 @@ Optional fold-in on a mean-field method (not used by the section):
 ```cpp
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::PBE};
 rks.d4 = true;
-rks.run(frame);
+rks.calc_energy(frame);
 const double ed = rks.energy_disp();       // [Hartree]
 ```
 
@@ -250,7 +250,7 @@ int main() {
     }
     ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
     ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
-    auto total = ts.run(frame);
+    auto total = ts.calc_energy(frame);
     std::cout << total.energy << " " << ts.correction.energy << "\n";
 }
 ```
@@ -258,7 +258,7 @@ int main() {
 For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
 and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
 To isolate the dispersion force by subtraction on CUDA, call
-`auto bare = hf.forces(frame);` immediately before `ts.run(frame)`.
+`auto bare = hf.calc_forces(frame);` immediately before `ts.calc_energy(frame)`.
 For unchanged species and coordinates the correction uses the same
 RHF density and bare forces. Changing the geometry triggers a new solve.
 

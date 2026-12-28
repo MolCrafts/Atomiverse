@@ -2,7 +2,7 @@
 /// @file cpu/gpw/internal/gpw_stress.cpp
 /// @brief GPW cell stress: Hellmann–Feynman fixed-P product path + multi-SCF FD.
 ///
-/// Fixed-P product path (GpwDft::stress / gpw_stress_at_state_impl):
+/// Fixed-P product path (GpwDft::calc_stress / gpw_stress_at_state_impl):
 ///   1. One full SCF at the reference geometry → density matrix P (Γ RKS),
 ///      spin pair {Pα,Pβ,Wα,Wβ} (Γ UKS), per-k {P_k, W_k} from C_occ_k /
 ///      eps_k (multi-k RKS, occ=2), or per-k spin {P_k^σ, W_k^σ} from
@@ -1191,14 +1191,16 @@ std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method,
     return sigma;
 }
 
-std::array<double, 6> GpwDft::stress(Frame& frame) {
+std::array<double, 6> GpwDft::calc_stress(Frame& frame) {
     internal::validate_stress_projector(*this);
     if (units::needs_conversion(frame, "electronic")) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto e = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& native) { return stress(native); });
+        auto result =
+            units::evaluate_in(frame, "electronic", [&](Frame& native) {
+                return calc_stress(native);
+            });
         const units::Conversion scale(
             e.energy() / (e.length() * e.length() * e.length()),
             source.pressure());
@@ -1207,11 +1209,12 @@ std::array<double, 6> GpwDft::stress(Frame& frame) {
         return result;
     }
     internal::validate_stress_probe(stress_strain_h, stress_axes,
-                                    "GpwDft::stress");
-    const GpwResult& scf = run(std::as_const(frame));
+                                    "GpwDft::calc_stress");
+    const GpwResult& scf = calc_energy(std::as_const(frame));
     if (!scf.converged)
         throw std::runtime_error(
-            "GpwDft::stress: SCF did not converge — raise max_iter or loosen "
+            "GpwDft::calc_stress: SCF did not converge — raise max_iter or "
+            "loosen "
             "tol; a stress at an unconverged density is not a derivative of "
             "anything");
     std::array<double, 6> sigma = internal::gpw_stress_at_state_impl(

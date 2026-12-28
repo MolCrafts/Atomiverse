@@ -150,7 +150,7 @@ convergence test.
 
 **Algorithm.** Atomiverse exposes the threshold as
 `RHF::lindep_threshold` (or the mean-field member) (default $\tau = 10^{-8}$ on the raw $S$
-eigenvalues; PySCF ≥ 2.13 applies $10^{-6}$ by default). Each `run()` builds
+eigenvalues; PySCF ≥ 2.13 applies $10^{-6}$ by default). Each `calc_energy()` builds
 the orthogonalizer once: if nothing falls below $\tau$ the solver keeps its
 LAPACK `dsygvd` fast path — pre-existing results are bit-identical by
 construction — and only when columns are actually dropped does
@@ -246,7 +246,7 @@ rhf.conv_tol_grad = 1e-8
 for depth, start in [(2, 1), (8, 4)]:
     rhf.diis_space = depth
     rhf.diis_start_cycle = start
-    rhf.run(frame)
+    rhf.calc_energy(frame)
     print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
 ```
 
@@ -267,7 +267,7 @@ for damping in (0.0, 0.1):
     method.damping = damping
     method.diis_start_cycle = 5
     method.conv_tol_grad = 1e-8
-    forces = method.forces(frame)
+    forces = method.calc_forces(frame)
     assert method.converged()
     print(damping, method.iterations(), forces)
 ```
@@ -316,7 +316,7 @@ rhf.damping = 0.0
 rhf.diis_space = 8
 rhf.diis_start_cycle = 1
 rhf.level_shift = 0.5  # Hartree
-rhf.run(frame)
+rhf.calc_energy(frame)
 assert rhf.converged()
 print(rhf.iterations(), rhf.energy())  # total energy in Hartree
 ```
@@ -356,7 +356,7 @@ frame.box = cpu::Box::cubic(100.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);                        // eV on frame.meta.get(kEnergy)
+rhf.calc_energy(frame);                        // eV on frame.meta.get(kEnergy)
 double e_ha = rhf.energy();            // total energy [Hartree]
 ```
 
@@ -389,17 +389,17 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(100.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);   // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+rhf.calc_energy(frame);   // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 
-cpu::scf::MP2Result mp2 = cpu::scf::MP2<cpu::scf::RHF>{rhf}.run(frame);
+cpu::scf::MP2Result mp2 = cpu::scf::MP2<cpu::scf::RHF>{rhf}.calc_energy(frame);
 cpu::vib::HessianResult H =
     cpu::scf::Hessian<cpu::scf::RHF>{rhf}.run(frame); // [eV/Å²]
 ```
 
-`Polarizability<RHF>::run()` does not take a Frame: call `rhf.run(frame)`
+`Polarizability<RHF>::run()` does not take a Frame: call `rhf.calc_energy(frame)`
 first, then read the 3×3 tensor [a.u.]. Continuum solvent is
-`WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}.run(frame)`.
+`WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}.calc_energy(frame)`.
 
 Orbital stability and CIS/TDA read that same converged determinant. They are
 not members of `RHF` (`pyscf.scf.stability.rhf_stability`,
@@ -408,7 +408,7 @@ not members of `RHF` (`pyscf.scf.stability.rhf_stability`,
 
 ```cpp
 cpu::scf::StabilityResult st = cpu::scf::Stability<cpu::scf::RHF>{rhf}.run();
-cpu::scf::ExcitedStatesResult ex = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(1);
+cpu::scf::ExcitedStatesResult ex = cpu::scf::TDA<cpu::scf::RHF>{rhf}.solve(1);
 cpu::scf::EOMEECCSDResult eom =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.eom_ee_ccsd(frame, /*n_states=*/1);
 ```
@@ -419,7 +419,7 @@ Stretching H₂ can make a converged RHF solution unstable to spin separation.
 This example uses a bond length of 1.5 Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -434,9 +434,9 @@ atoms.insert("z", np.array([0.0, 1.5]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = av.RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
-result = av.Stability(rhf).run()
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+rhf.calc_energy(frame)
+result = atv.scf.Stability(rhf).run()
 print(result.internal_stable, result.external_stable)  # True False
 print(result.internal_eigenvalue, result.external_eigenvalue)  # Hartree
 ```
@@ -497,7 +497,7 @@ The response uses double precision in every CUDA precision mode.
 ## TDHF, CIS(D), and G0W0
 
 Full TDHF, CIS(D), and spectral G0W0 are not members of `RHF`.
-`TDHF<RHF>::run`, `CISD<RHF>::run`, and `G0W0<RHF>::run` read the
+`TDHF<RHF>::solve`, `CISD<RHF>::solve`, and `G0W0<RHF>::run` read the
 determinant from a finished `run` and do not write the Frame. `run` writes
 the energy. `forces` writes the energy and the nuclear forces.
 `Hessian<RHF>::run` writes the energy and returns the nuclear Hessian.
@@ -517,13 +517,13 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-rhf.run(frame); // frame.meta.get(kEnergy) [eV]
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+rhf.calc_energy(frame); // frame.meta.get(kEnergy) [eV]
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 
 cpu::scf::ExcitedStatesResult tdhf =
-    cpu::scf::TDHF<cpu::scf::RHF>{rhf}.run(1); // pyscf.tdscf.rhf.TDHF
+    cpu::scf::TDHF<cpu::scf::RHF>{rhf}.solve(1); // pyscf.tdscf.rhf.TDHF
 cpu::scf::CISDResult cisd =
-    cpu::scf::CISD<cpu::scf::RHF>{rhf}.run(1); // not pyscf.ci.cisd.CISD
+    cpu::scf::CISD<cpu::scf::RHF>{rhf}.solve(1); // not pyscf.ci.cisd.CISD
 cpu::scf::G0W0Result gw =
     cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run(); // pyscf.gw.gw_exact.GWExact
 cpu::vib::HessianResult H =
@@ -563,7 +563,7 @@ iteration ever runs.
 ```cpp
 // H2O+, 9 electrons — integrals stay private inside the method.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/1};
-rhf.run(frame);               // throws std::invalid_argument — not silence
+rhf.calc_energy(frame);               // throws std::invalid_argument — not silence
 ```
 
 Because the guard is read-only and runs before any work, valid closed-shell
@@ -644,7 +644,7 @@ the sorted orbital energies; the HOMO is the last occupied one:
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);
+rhf.calc_energy(frame);
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 double eps_homo = rhf.determinant().homo(Spin::alpha);    // (Hartree)
 double ip_eV    = -eps_homo * 27.211386245988;            // 1 Ha = 27.211386245988 eV
@@ -721,7 +721,7 @@ an open shell, so the cation is a UHF run):
 ```cpp
 // Neutral N2 at the experimental bond length (1.0977 Å): RHF/6-31G*.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, /*charge=*/0, /*tol=*/1e-12};
-rhf.run(frame);
+rhf.calc_energy(frame);
 double e_n2 = rhf.energy();                              // [Hartree]
 
 // Koopmans, read straight off the converged determinant (zero extra cost) —
@@ -733,7 +733,7 @@ double ip_koopmans =
 // Cation N2+: one α electron removed — members only, no new API.
 cpu::scf::UHF uhf{cpu::scf::BasisSet::Pople631Gs, /*n_alpha=*/7, /*n_beta=*/6, /*charge=*/1};   // 13 electrons: doublet
 uhf.tol = 1e-12;
-uhf.run(frame);
+uhf.calc_energy(frame);
 double ip_delta = (uhf.energy() - e_n2) * 27.211386245988;   // [eV]
 ```
 

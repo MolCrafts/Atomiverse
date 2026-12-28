@@ -5,7 +5,7 @@ level \(\mu\) that conserves the valence electron count. Atomiverse exposes this
 on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) as public members —
 `smearing` (`Smearing::fermi_dirac` / `gaussian` / `methfessel_paxton`, order
 `mp_order`), width `degauss` [Ry] and `extra_bands` — with no `*Config` bag and
-no factory; `build(frame)` → `run(frame)` returns a `PWResult` whose `energy`
+no factory; `build(frame)` → `calc_energy(frame)` returns a `PWResult` whose `energy`
 [Ry] is the **free energy** \(F = E_{\mathrm{KS}} - TS\), plus `energy_ha`,
 `e_fermi` (\(\mu\), Ry), `n_elec_occ`, `e_entropy` (\(-TS\), Ry) and, for
 collinear spin, `magnetization`. Occupations live in
@@ -104,13 +104,13 @@ pw.fft_grid = (72, 72, 72)
 pw.tol = 1e-9
 pw.mix_beta = 0.35
 pw.max_iter = 250
-result = pw.run(frame)
+result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.n_dn)
 ```
 
 Expect about −0.431839 Ha and −0.00141 minority electrons. Use
-`pw.forces(frame)` for eV/Å or `pw.stress(frame)` for eV/Å³.
+`pw.calc_forces(frame)` for eV/Å or `pw.calc_stress(frame)` for eV/Å³.
 Each call leaves its SCF result in `pw.last_result`.
 
 ## Oracle
@@ -219,14 +219,14 @@ pw.degauss = 0.02;                 // Ry (second solve: 0.005)
 pw.extra_bands = 4;                // per spin
 
 pw.build(f);
-const PWResult& r = pw.run(f);
+const PWResult& r = pw.calc_energy(f);
 // r.energy [Ry] free energy; r.magnetization; r.e_fermi [Ry];
 // r.n_elec_occ ≈ 16; r.e_entropy [Ry]; r.converged, r.iterations
 ```
 
 The section calls `PW` directly; a Driver can mount a moved `PW` as a nested
 node, in which case the Frame energy is eV. Spin × smear branch:
-`src/cpu/planewave/pw_solver.cpp`. Spin symmetry (no unit test in the tree
+`src/cpu/planewave/pw.cpp`. Spin symmetry (no unit test in the tree
 gates it): with `multiplicity = 1` both channels are seeded identically and
 every operator is spin-symmetric, so \(M \equiv 0\) exactly; on a multi-k mesh
 the shared \(\mu\) conserves the electron count.
@@ -342,7 +342,7 @@ pw.degauss = 0.02;   // Ry
 pw.extra_bands = 4;  // → 6 bands for N_e = 3
 
 pw.build(f);
-const PWResult& r = pw.run(f);
+const PWResult& r = pw.calc_energy(f);
 // r.energy [Ry] free energy; r.e_fermi [Ry]; r.n_elec_occ ≈ 3;
 // r.e_entropy [Ry] (−TS); r.converged, r.iterations
 ```

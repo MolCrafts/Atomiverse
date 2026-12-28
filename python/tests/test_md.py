@@ -40,7 +40,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md import MD, InitVelocity
 from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import NoseHooverNH, ParrinelloRahmanNPT, VelocityVerlet
@@ -173,15 +173,15 @@ class TestPairLJSetters:
         return frame.meta["energy"]
 
     def test_setters_chain_and_refuse_the_single_type_form(self):
-        lj = LJCut([av.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
-        assert lj.set_type_coeff(av.LJTypeCoeff(1, 1, 0.011, 3.4)) is lj
+        lj = LJCut([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
+        assert lj.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is lj
         assert lj.set_tail_correction(True) is lj
         with pytest.raises(Exception, match="single epsilon/sigma"):
             LJCut(0.0104, 3.4, 8.5).set_type_coeff(
-                av.LJTypeCoeff(1, 1, 0.011, 3.4))
-        fused = av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0104, 3.4)],
+                atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
+        fused = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)],
                                      0.3, 8.5)
-        assert fused.set_type_coeff(av.LJTypeCoeff(1, 1, 0.011, 3.4)) is fused
+        assert fused.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is fused
         assert fused.set_tail_correction(True) is fused
         assert fused.set_force_switch(7.0) is fused
         with pytest.raises(ValueError, match="force-switch"):
@@ -189,8 +189,8 @@ class TestPairLJSetters:
 
     def test_set_type_coeff_overrides_the_row(self, argon_frame):
         e_ref = self._energy(argon_frame, LJCut(0.011, 3.4, 8.5))
-        typed = LJCut([av.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
-        typed.set_type_coeff(av.LJTypeCoeff(1, 1, 0.011, 3.4))
+        typed = LJCut([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
+        typed.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
         assert self._energy(argon_frame, typed) == pytest.approx(e_ref,
                                                                  rel=1e-12)
 
@@ -208,7 +208,7 @@ class TestPairLJSetters:
         frame.meta["units_style"] = "lj"
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(20.0)
-        typed = LJCut([av.LJTypeCoeff(18, 18, 0.0104, 3.4)], 8.5)
+        typed = LJCut([atv.potentials.pair.LJTypeCoeff(18, 18, 0.0104, 3.4)], 8.5)
         with pytest.raises(RuntimeError, match="type_id"):
             self._energy(frame, typed)
         # The single-pair form reads no type and runs on the same frame.
@@ -364,17 +364,17 @@ class TestMdLateSetters:
 class TestTopLevelConvenience:
     def test_full_run_via_top_level_names(self, argon_frame):
         """One complete LJ run built entirely from the top-level
-        re-exports (av.MD, av.PairLJCut, ...) — proving the convenience
+        re-exports (atv.md.MD, atv.potentials.pair.LJCut, ...) — proving the convenience
         spelling drives the same identity-re-exported classes as the
         deep canonical paths used everywhere else in this file."""
-        assert av.MD is MD
-        assert av.PairLJCut is LJCut
+        assert atv.md.MD is MD
+        assert atv.potentials.pair.LJCut is LJCut
         cutoff = 8.5
-        sim = av.MD()
-        sim.set_integrator(av.VelocityVerlet(0.001))
-        sim.set_observer(av.InitVelocity(10.0, 42))
-        sim.set_neighbor(av.NeighborList(cutoff))
-        sim.set_evaluator(av.PairLJCut(0.0104, 3.4, cutoff))
+        sim = atv.md.MD()
+        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+        sim.set_observer(atv.md.InitVelocity(10.0, 42))
+        sim.set_neighbor(atv.neighbor.NeighborList(cutoff))
+        sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, cutoff))
         x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
         sim.run(argon_frame, 10)
         x_after = np.asarray(argon_frame["atoms"]["x"])
@@ -394,8 +394,8 @@ class TestFrameBindingRemoved:
 
     def test_no_frame_attr_on_package(self):
         # Frame and Block have one owner: molpy.
-        assert not hasattr(av, "Frame")
-        assert not hasattr(av, "Block")
+        assert not hasattr(atv, "Frame")
+        assert not hasattr(atv, "Block")
 
     @pytest.mark.parametrize("name", ("Frame", "Block"))
     def test_no_frame_or_block_import(self, name):

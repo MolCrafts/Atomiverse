@@ -135,8 +135,8 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs,
     if (!(tol > 0.0))
         throw std::invalid_argument("WannierCenters: tol must be > 0");
     if (!outs.ready || !*outs.ready)
-        throw std::invalid_argument(
-            "WannierCenters: mean-field result is not ready — run() first");
+        throw std::invalid_argument("WannierCenters: mean-field result is not "
+                                    "ready — calc_energy() first");
     if (!outs.result || !outs.shells)
         throw std::invalid_argument(
             "WannierCenters: empty MeanFieldOutputs handles");

@@ -13,11 +13,11 @@ two-body flag is set; ignored when neither is), and `d3_rcut_bohr` (pair /
 triple hard cutoff, default `kD3SumCutoffBohr`). `d3` and `d3bj` are
 mutually exclusive with each other and with `d4` / `ts` / `mbd` / `xdm`; any
 two set throws at run. Energies come from `gpw.build(frame)` +
-`gpw.run(frame)`; forces from `GpwDft::forces(frame)` or
+`gpw.calc_energy(frame)`; forces from `GpwDft::calc_forces(frame)` or
 `cpu::gpw::GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; stress from
 `GPWEvaluator` with `compute_stress = true`, `stress_use_fd = false` on a
 `cpu::Evaluate` driver (`last_stress_ha_bohr3()` [Ha/Bohr³], Frame `kStress`
-= σ·Ω [eV]), or `GpwDft::stress`, with the free oracle `gpw_stress_fd` as the
+= σ·Ω [eV]), or `GpwDft::calc_stress`, with the free oracle `gpw_stress_fd` as the
 multi-SCF strain-FD twin.
 
 The sections cover the CPU backend only: dispersion energy
@@ -223,7 +223,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 | Path | Role |
 | ---- | ---- |
-| `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `d3`, `d3bj`, `d3_atm`, `d3_rcut_bohr`, `GpwDft::stress` / `gpw_stress_fd` |
+| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `d3`, `d3bj`, `d3_atm`, `d3_rcut_bohr`, `GpwDft::calc_stress` / `gpw_stress_fd` |
 | `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `last_stress_ha_bohr3`) |
 | `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3SumCutoffBohr` (private) |
 | `core/dispersion/dftd3_parameters.h` | In-tree D3 tables shared with PW (`dispersion::D3Params{}`) |
@@ -304,7 +304,7 @@ m.mix = 0.4;
 m.nonperiodic = true;    // CP2K PERIODIC NONE + PSOLVER MT
 m.d3 = true;
 cpu::gpw::GPWEvaluator eval(std::move(m), /*compute_forces=*/true);
-// plain twin: same method with d3 = false, GpwDft::forces(frame_plain)
+// plain twin: same method with d3 = false, GpwDft::calc_forces(frame_plain)
 ```
 
 ### Validation
@@ -415,7 +415,7 @@ gpw.d3 = true;          // zero damping
 gpw.d3_atm = true;      // CP2K CALCULATE_C9_TERM
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-9 of the offline CP2K pin; res.e_total includes e_disp
 ```
 
@@ -467,7 +467,7 @@ The electronic force cancels to ~2e−15 Ha/Bohr (the symmetry-zero
 y-components of the printed tables differ only in the 15th digit), leaving
 the pure ATM gradient at 4.6e−7 (iso) / 6.9e−7 (per) Ha/Bohr — ~500× above
 the `FORCES|` print resolution. The product wiring runs `GPWEvaluator` with
-`d3_atm = true` (cutoff 300 Ry, `tol = 1e-7`) minus a `GpwDft::forces` twin
+`d3_atm = true` (cutoff 300 Ry, `tol = 1e-7`) minus a `GpwDft::calc_forces` twin
 with `d3_atm` off.
 
 ### Validation
@@ -576,7 +576,7 @@ node — settings caveats in REFERENCE.md).
 The BJ sibling of [gpw-d3-forces](#gpw-d3-forces), on the **periodic** 12 Å
 cell, so the dispersion lattice sum and its gradient are both exercised
 (CUTOFF 300 Ry, `tol = 1e-7` = CP2K EPS_SCF, PERIODIC XYZ; product
-`GPWEvaluator` with `compute_forces = true` minus a plain `GpwDft::forces`
+`GPWEvaluator` with `compute_forces = true` minus a plain `GpwDft::calc_forces`
 twin).
 
 ### Validation
@@ -670,7 +670,7 @@ gpw.nonperiodic = false;
 gpw.d3bj = true;       // mutually exclusive with gpw.d3
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline CP2K pin; res.e_total includes e_disp
 ```
 

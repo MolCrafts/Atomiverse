@@ -43,7 +43,7 @@ For GaN, set `atomic_number` to 31 for Ga and 7 for N on every row.
 The force-field index `type_id` does not select the species.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -59,15 +59,15 @@ atoms.insert("type_id", np.array([0, 1, 0], dtype=np.uint64))
 atoms.insert("atomic_number", np.array([31, 7, 31], dtype=np.uint64))
 frame["atoms"] = atoms
 
-sw = av.StillingerWeber("GaN")
-driver = av.Evaluate(device="cpu", units="metal")
-driver.set_neighbor(av.NeighborList(sw.neighbor_cutoff, 0.3))
+sw = atv.potentials.StillingerWeber("GaN")
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
 driver.set_evaluator(sw)
 driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
-Use `av.StillingerWeber("Si")` for silicon. Its equilibrium cosine is
+Use `atv.potentials.StillingerWeber("Si")` for silicon. Its equilibrium cosine is
 −0.333333333333, as distributed in LAMMPS `Si.sw`. Both tables include angles by
 default. Pass `threebody=False` for the pair term alone. The neighbour
 cutoff must cover `sw.neighbor_cutoff` before adding the skin. Forces
@@ -79,7 +79,7 @@ xx, yy, zz, xy, xz, yz. Reusing the frame preserves the input row order.
 Pass the contents of an original LAMMPS `tersoff` file and map each
 `atomic_number` to its file label. The example uses illustrative parameters
 to show the format. For a material calculation use a fitted table, for
-example `av.Tersoff(Path("SiC.tersoff").read_text(), {14: "Si", 6: "C"})`
+example `atv.potentials.Tersoff(Path("SiC.tersoff").read_text(), {14: "Si", 6: "C"})`
 with `Path` from `pathlib`. Each ordered triple of selected labels must
 appear once. Comments start with `#` and records can span lines.
 The constructor assumes metal units (eV and Å) for untagged files and
@@ -88,7 +88,7 @@ energy coefficients A and B to eV before using a real-units file and
 update its header accordingly.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -96,7 +96,7 @@ text = """# i j k m gamma lambda3 c d h n beta lambda2 B R D lambda1 A
 Si Si Si 3 1 0.6 2 1 -0.4 1
          1 1 5 3 0.25 2 30
 """
-term = av.Tersoff(text, {14: "Si"}, shift=0.0)
+term = atv.potentials.Tersoff(text, {14: "Si"}, shift=0.0)
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(12)
@@ -108,8 +108,8 @@ atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
 atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
 atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint64))
 frame["atoms"] = atoms
-driver = av.Evaluate(device="cpu", units="metal")
-driver.set_neighbor(av.NeighborList(term.neighbor_cutoff, 0.3))
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
 driver.set_evaluator(term)
 driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
@@ -123,9 +123,9 @@ The MPI launcher cannot transport this evaluator.
 for key in ("vx", "vy", "vz"):
     frame["atoms"].insert(key, np.zeros(3))
 frame["atoms"].insert("mass", np.full(3, 28.085))
-md = av.MD(device="cpu", units="metal")
-md.set_integrator(av.VelocityVerlet(0.001))
-md.set_neighbor(av.NeighborList(term.neighbor_cutoff, 0.3))
+md = atv.md.MD(device="cpu", units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+md.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
 md.set_evaluator(term)
 md.run(frame, 0)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])

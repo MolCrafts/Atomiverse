@@ -4,7 +4,7 @@ Unrestricted Kohn–Sham DFT uses separate \(\alpha\)/\(\beta\) spatial MOs and
 densities (\(n_\alpha \neq n_\beta\) for open shells) with an
 exchange–correlation functional integrated on a molecular quadrature grid.
 The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (members
-`tol`, `max_iter`, `grid_level`, …) with `run(frame)` and analytic
+`tol`, `max_iter`, `grid_level`, …) with `calc_energy(frame)` and analytic
 `forces(frame)`; the nuclear Hessian is the companion
 `cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess)`
 (`cpu/scf/response.h`).
@@ -94,11 +94,11 @@ method.damping = 0.0
 method.diis_space = 8
 method.diis_start_cycle = 1
 method.conv_tol_grad = 1e-8
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 print(method.energy(), forces)  # Hartree and eV/Å
 ```
 
-For energy alone, call `method.run(frame)` and read `method.energy()`.
+For energy alone, call `method.calc_energy(frame)` and read `method.energy()`.
 
 ## uks-hessian-o2-sto3g — UKS nuclear Hessian, O₂ / LSDA / STO-3G {#uks-hessian-o2-sto3g}
 
@@ -167,7 +167,7 @@ molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the unrestricted KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
-terms (`UKS::forces`). Public units: eV/Å.
+terms (`UKS::calc_forces`). Public units: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:
@@ -204,7 +204,7 @@ ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta
 roks.tol = 1e-12;
 roks.max_iter = 200;
 roks.grid_level = ATV::cpu::scf::GridLevel::Fine;
-roks.run(frame);
+roks.calc_energy(frame);
 
 using Spin = ATV::cpu::scf::SlaterDeterminant::Spin;
 ATV::cpu::scf::SCFInitialGuess guess;

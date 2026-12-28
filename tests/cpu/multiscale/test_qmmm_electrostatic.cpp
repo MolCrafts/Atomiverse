@@ -70,14 +70,14 @@ TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines) {
     {
         cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
         cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-        qmmm.set_engine(std::move(rhf));
+        qmmm.set_evaluator(std::move(rhf));
         EXPECT_NO_THROW(qmmm.build({ctx, f}));
     }
     {
         auto f2 = make_embed_h2o();
         cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
         cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE};
-        qmmm.set_engine(std::move(rks));
+        qmmm.set_evaluator(std::move(rks));
         EXPECT_NO_THROW(qmmm.build({ctx, f2}));
     }
 }

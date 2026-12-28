@@ -1,34 +1,15 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
-import importlib
 from math import pi
 
 import molpy
 import numpy as np
 import pytest
 
-import atomiverse as av
-from _domains import built, needs
+import atomiverse as atv
+from _domains import needs
 
-
-def test_path_exports():
-    if built("ATV_BUILD_PATH"):
-        from atomiverse import bias
-
-        for name in bias.__all__:
-            assert getattr(av, name) is getattr(bias, name)
-    else:
-        from atomiverse._binding import MissingDomainError
-
-        assert "HarmonicBias" not in av.__all__
-        assert "RmsdCV" not in av.__all__
-        with pytest.raises(AttributeError, match="ATV_BUILD_PATH"):
-            av.RmsdCV
-        with pytest.raises(AttributeError, match="ATV_BUILD_PATH"):
-            av.HarmonicBias
-        with pytest.raises(MissingDomainError, match="ATV_BUILD_PATH"):
-            importlib.import_module("atomiverse.bias")
 
 
 @pytest.fixture
@@ -44,41 +25,41 @@ def tagged(argon_frame):
 )
 def test_distinct_tags(name, tags):
     with pytest.raises(ValueError, match="tags"):
-        getattr(av, name)(*tags)
+        getattr(atv.bias, name)(*tags)
 
 
 @needs("ATV_BUILD_PATH")
 def test_window_arguments():
-    cv = av.DistanceCV(tag_i=10, tag_j=11)
+    cv = atv.bias.DistanceCV(tag_i=10, tag_j=11)
     for k in (0, -1, np.nan):
         with pytest.raises(ValueError, match="k must"):
-            av.HarmonicBias(cv, k, 0)
+            atv.bias.HarmonicBias(cv, k, 0)
     with pytest.raises(TypeError):
-        av.HarmonicBias((10, 11), 1, 0)
+        atv.bias.HarmonicBias((10, 11), 1, 0)
     with pytest.raises(TypeError):
-        av.AngleCV(1, "2", 3)
-    bias = av.HarmonicBias(cv=cv, k=2, center=1)
+        atv.bias.AngleCV(1, "2", 3)
+    bias = atv.bias.HarmonicBias(cv=cv, k=2, center=1)
     assert bias.device == "cpu"
     with pytest.raises(AttributeError):
         bias.device = "cuda"
     with pytest.raises(ValueError, match="does not match"):
-        av.single_point(None, bias, device="cuda")
+        atv.single_point(None, bias, device="cuda")
 
 
 @needs("ATV_BUILD_PATH")
 def test_missing_tag(tagged):
-    bias = av.HarmonicBias(av.DistanceCV(10, 18), 1, 0)
+    bias = atv.bias.HarmonicBias(atv.bias.DistanceCV(10, 18), 1, 0)
     with pytest.raises(RuntimeError, match="missing tag"):
-        av.Evaluate(units="lj").set_evaluator(bias).run(tagged)
+        atv.Evaluate(units="lj").set_evaluator(bias).run(tagged)
 
 
 @needs("ATV_BUILD_PATH")
 def test_windows_share_coordinate_and_add(tagged):
-    cv = av.DistanceCV(10, 11)
-    first = av.HarmonicBias(cv, 2, 2.4)
-    second = av.HarmonicBias(cv, 4, 2.4)
+    cv = atv.bias.DistanceCV(10, 11)
+    first = atv.bias.HarmonicBias(cv, 2, 2.4)
+    second = atv.bias.HarmonicBias(cv, 4, 2.4)
     del cv
-    driver = av.Evaluate(units="lj")
+    driver = atv.Evaluate(units="lj")
     driver.set_evaluator(first).set_evaluator(second).run(tagged)
     assert first.last_cv() == pytest.approx(3.4)
     assert first.last_bias_energy() == pytest.approx(1)
@@ -89,9 +70,9 @@ def test_windows_share_coordinate_and_add(tagged):
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
 def test_md_retains_temporary_right_angle(tagged):
-    driver = av.MD(units="lj")
-    driver.set_integrator(av.VelocityVerlet(0.001))
-    driver.set_evaluator(av.HarmonicBias(av.AngleCV(10, 11, 13), 2, 0))
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+    driver.set_evaluator(atv.bias.HarmonicBias(atv.bias.AngleCV(10, 11, 13), 2, 0))
     gc.collect()
     driver.run(tagged, 0)
     assert tagged.meta["energy"] == pytest.approx((pi / 2) ** 2)
@@ -99,8 +80,8 @@ def test_md_retains_temporary_right_angle(tagged):
 
 @needs("ATV_BUILD_PATH")
 def test_planar_torsion(tagged):
-    bias = av.HarmonicBias(av.DihedralCV(10, 11, 13, 12), 2, -0.5)
-    av.Evaluate(units="lj").set_evaluator(bias).run(tagged)
+    bias = atv.bias.HarmonicBias(atv.bias.DihedralCV(10, 11, 13, 12), 2, -0.5)
+    atv.Evaluate(units="lj").set_evaluator(bias).run(tagged)
     assert bias.last_cv() == pytest.approx(0, abs=1e-14)
     assert bias.last_bias_energy() == pytest.approx(0.25)
 
@@ -110,8 +91,8 @@ def test_tilted_trans_torsion(tagged):
     a = np.array([1.125 + 10 * 2**-30, 0.5, 1.25])
     c = np.array([0.75, 1.5, -0.5])
     xyz = np.array([a, np.zeros(3), c, c - 1.5 * a])
-    bias = av.HarmonicBias(av.DihedralCV(10, 11, 12, 13), 2, -0.5)
-    driver = av.Evaluate(units="lj").set_evaluator(bias)
+    bias = atv.bias.HarmonicBias(atv.bias.DihedralCV(10, 11, 12, 13), 2, -0.5)
+    driver = atv.Evaluate(units="lj").set_evaluator(bias)
     for stride in (1, -1):
         atoms = molpy.Block()
         atoms.insert("tag", np.arange(10, 14, dtype=np.int32)[::stride].copy())
@@ -136,8 +117,8 @@ def test_trans_after_bond_subtraction(image):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
     frame.meta["units_style"] = "metal"
-    bias = av.HarmonicBias(av.DihedralCV(1, 2, 3, 4), 2, 0.5)
-    driver = av.Evaluate(units="metal").set_evaluator(bias)
+    bias = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, 0.5)
+    driver = atv.Evaluate(units="metal").set_evaluator(bias)
     for x in (np.nextafter(trans, 0), trans, np.nextafter(trans, 1)):
         atoms = molpy.Block()
         atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
@@ -167,8 +148,8 @@ def test_collinear_angle_after_bond_subtraction(image):
     atoms.insert("y", np.array([1.0, 0.0, -3.0]))
     atoms.insert("z", np.zeros(3))
     frame["atoms"] = atoms
-    bias = av.HarmonicBias(av.AngleCV(1, 2, 3), 1, 0)
-    av.Evaluate(units="metal").set_evaluator(bias).run(frame)
+    bias = atv.bias.HarmonicBias(atv.bias.AngleCV(1, 2, 3), 1, 0)
+    atv.Evaluate(units="metal").set_evaluator(bias).run(frame)
     assert bias.last_cv() == pi
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], 0)
@@ -189,30 +170,30 @@ def _rmsd_frame(tags, xyz):
 @needs("ATV_BUILD_PATH")
 def test_rmsd_reference_errors(argon_frame):
     with pytest.raises(RuntimeError, match="expected a molpy.Frame"):
-        av.RmsdCV([1, 2])
+        atv.bias.RmsdCV([1, 2])
     with pytest.raises(ValueError, match="atoms.tag"):
-        av.RmsdCV(argon_frame)
+        atv.bias.RmsdCV(argon_frame)
     with pytest.raises(RuntimeError, match="missing or empty"):
-        av.RmsdCV(_rmsd_frame([], []))
+        atv.bias.RmsdCV(_rmsd_frame([], []))
     with pytest.raises(RuntimeError, match="duplicate atom tag"):
-        av.RmsdCV(_rmsd_frame([1, 1], np.zeros((2, 3))))
+        atv.bias.RmsdCV(_rmsd_frame([1, 1], np.zeros((2, 3))))
     with pytest.raises(ValueError, match="finite reference positions"):
-        av.RmsdCV(_rmsd_frame([1], [[0, np.nan, 0]]))
+        atv.bias.RmsdCV(_rmsd_frame([1], [[0, np.nan, 0]]))
 
 
 @needs("ATV_BUILD_PATH")
 def test_rmsd_window_copies_reference_and_fits_proper_rotations():
     xyz = np.array([[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]])
     reference = _rmsd_frame([7, 2, 8, 4], xyz)
-    cv = av.RmsdCV(reference=reference)
+    cv = atv.bias.RmsdCV(reference=reference)
     reference["atoms"] = _rmsd_frame([9], [[0, 0, 0]])["atoms"]
     del reference
     gc.collect()
-    first = av.HarmonicBias(cv=cv, k=2, center=0.5)
-    second = av.HarmonicBias(cv, 4, 1)
+    first = atv.bias.HarmonicBias(cv=cv, k=2, center=0.5)
+    second = atv.bias.HarmonicBias(cv, 4, 1)
     del cv
     gc.collect()
-    driver = av.Evaluate(units="metal").set_evaluator(first).set_evaluator(second)
+    driver = atv.Evaluate(units="metal").set_evaluator(first).set_evaluator(second)
     rotated = xyz[:, [1, 0, 2]] * [-1, 1, 1] + 5
     current = _rmsd_frame([4, 8, 2, 7, 99], np.vstack([rotated[::-1], [11, 8, 9]]))
     driver.run(current)
@@ -229,8 +210,8 @@ def test_rmsd_window_copies_reference_and_fits_proper_rotations():
 @needs("ATV_BUILD_PATH")
 def test_rmsd_driver_retains_window_and_checks_current_tags():
     xyz = [[0, 0, 0], [2, 0, 0]]
-    driver = av.Evaluate(units="metal")
-    driver.set_evaluator(av.HarmonicBias(av.RmsdCV(_rmsd_frame([3, 5], xyz)), 2, 1))
+    driver = atv.Evaluate(units="metal")
+    driver.set_evaluator(atv.bias.HarmonicBias(atv.bias.RmsdCV(_rmsd_frame([3, 5], xyz)), 2, 1))
     gc.collect()
     current = _rmsd_frame([3, 5], xyz)
     driver.run(current)
@@ -245,9 +226,9 @@ def test_rmsd_driver_retains_window_and_checks_current_tags():
 def test_rmsd_converts_si_reference_to_angstroms():
     reference = _rmsd_frame([3, 5], [[0, 0, 0], [2e-10, 0, 0]])
     reference.meta["units_style"] = "si"
-    window = av.HarmonicBias(av.RmsdCV(reference), 2, 0.5)
+    window = atv.bias.HarmonicBias(atv.bias.RmsdCV(reference), 2, 0.5)
     current = _rmsd_frame([5, 3], [[4, 0, 0], [0, 0, 0]])
-    av.Evaluate(units="metal").set_evaluator(window).run(current)
+    atv.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_cv() == pytest.approx(1)
     assert current.meta["energy"] == pytest.approx(0.25)
 
@@ -255,8 +236,8 @@ def test_rmsd_converts_si_reference_to_angstroms():
 @needs("ATV_BUILD_PATH")
 def test_rmsd_reused_driver_refreshes_geometry_and_recovers_after_bad_tags():
     reference = _rmsd_frame([3, 5], [[0, 0, 0], [2, 0, 0]])
-    window = av.HarmonicBias(av.RmsdCV(reference), 2, 0)
-    driver = av.Evaluate(units="metal").set_evaluator(window)
+    window = atv.bias.HarmonicBias(atv.bias.RmsdCV(reference), 2, 0)
+    driver = atv.Evaluate(units="metal").set_evaluator(window)
     driver.run(reference)
     current = _rmsd_frame([5, 3], [[4, 0, 0], [0, 0, 0]])
     driver.run(current)
@@ -276,9 +257,9 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     tags = np.arange(1, 18)
     xyz = np.column_stack((tags, tags % 3, tags % 5)).astype(float)
     xyz -= xyz.mean(axis=0)
-    window = av.HarmonicBias(av.RmsdCV(_rmsd_frame(tags, xyz)), len(tags), 0)
+    window = atv.bias.HarmonicBias(atv.bias.RmsdCV(_rmsd_frame(tags, xyz)), len(tags), 0)
     current = _rmsd_frame(np.arange(19), np.pad(2 * xyz, ((1, 1), (0, 0))))
-    av.Evaluate(units="metal").set_evaluator(window).run(current)
+    atv.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
         np.testing.assert_allclose(

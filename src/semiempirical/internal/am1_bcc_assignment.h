@@ -14,7 +14,7 @@
 #include "../../cpu/io/molpy_meta.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
 #include "rust/cxx.h"
@@ -107,7 +107,7 @@ std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction,
                                 {bond_i.data(), bond_i.size()});
     molrs::frame_set_column_u64(*graph, "bonds", "atomj",
                                 {bond_j.data(), bond_j.size()});
-    auto& populations = am1.run(std::as_const(work));
+    auto& populations = am1.calc_energy(std::as_const(work));
     const auto& base = populations.mulliken_charges;
     auto result =
         molrs::bcc_model_new({correction.data(), correction.size()})

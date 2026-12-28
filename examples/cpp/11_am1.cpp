@@ -18,7 +18,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 
 namespace {
 
@@ -69,7 +69,7 @@ int main() {
     {
         cpu::semiempirical::AM1 method;
         method.build(frame);
-        const auto& r = method.run(frame);
+        const auto& r = method.calc_energy(frame);
         ATV_INFO("AM1: converged={}  E={:.6f} eV  ΔHf={:.3f} kcal/mol  "
                  "iters={}",
                  r.converged, r.total_energy_ev, r.heat_of_formation_kcal_mol,

@@ -85,7 +85,7 @@ positive = compressive). Left at ``None``, ``bulk_mod``, ``ptol`` and
 Three details matter when configuring a run:
 
 * **The force source must write that virial.** The classical evaluators
-  (``PairLJCut``, ``PairCoulCut``, ``CoulLong`` + ``KSpacePME``, the bonded
+  (``potentials.pair.LJCut``, ``potentials.pair.CoulCut``, ``CoulLong`` + ``KSpacePME``, the bonded
   styles) do, by default. ``AM1`` writes none — it is a molecular
   method with no cell — so it cannot drive a cell step. A mounted ``PW``
   computes its analytic virial whenever the plan reads stress (a cell relaxer
@@ -107,7 +107,7 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``PairLJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
+``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
 Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
@@ -198,8 +198,8 @@ class Minimize:
         Stop policy. If omitted, C++ ``install_defaults()`` attaches a
         default ``ForceConverged`` at build time.
     units : str, optional
-        Unit style of the run (see :class:`atomiverse.MD`);
-        default :func:`atomiverse.units_style`.
+        Unit style of the run (see :class:`atomiverse.md.MD`);
+        default :func:`atomiverse.units.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
         harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves

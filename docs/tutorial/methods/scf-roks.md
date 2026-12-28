@@ -9,7 +9,7 @@ coupling, `get_roothaan_fock`), and the total energy is the coupling-free UKS
 functional on that constrained RO density. It is the KS analogue of
 [ROHF](scf-rohf.md). The public method is
 `cpu::scf::ROKS{basis, n_alpha, n_beta, xc}` (members `tol`, `max_iter`) with
-`run(frame)` for the energy and `forces(frame)` → `GradientResult` [eV/Å].
+`calc_energy(frame)` for the energy and `calc_forces(frame)` → `GradientResult` [eV/Å].
 
 ## Triplet oxygen in Python
 
@@ -34,7 +34,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 method = ROKS("STO-3G", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 if not method.converged():
     raise RuntimeError("O₂ SCF did not converge")
 print(method.energy(), frame.meta["energy"])  # Ha, eV
@@ -42,8 +42,8 @@ print(forces)  # eV/Å, also in atoms.fx, atoms.fy and atoms.fz
 print(method.spin_contamination())  # near zero for a pure triplet
 ```
 
-For energy alone, use `method.run(frame)` in place of `method.forces(frame)`.
-If `run()` or `forces()` fails, `spin_contamination()` raises `RuntimeError`
+For energy alone, use `method.calc_energy(frame)` in place of `method.calc_forces(frame)`.
+If `calc_energy()` or `calc_forces()` fails, `spin_contamination()` raises `RuntimeError`
 until a new solve converges.
 
 Each call performs its own SCF. After convergence, `spin_contamination()`
@@ -114,7 +114,7 @@ roks.max_iter = 200;
 ### Practice
 
 ```cpp
-roks.run(frame);   // O₂ r = 1.2075 Å
+roks.calc_energy(frame);   // O₂ r = 1.2075 Å
 ```
 
 ### Results
@@ -130,7 +130,7 @@ roks.run(frame);   // O₂ r = 1.2075 Å
 
 ### Summary
 
-ROKS analytic nuclear forces on high-spin O₂. `ROKS::forces` returns a
+ROKS analytic nuclear forces on high-spin O₂. `ROKS::calc_forces` returns a
 `GradientResult` in eV/Å. Convert to Ha/Bohr for the pin
 (PySCF `dft.ROKS.nuc_grad_method`). The ROHF counterpart is
 the `o2_rohf_grad` section of [scf/rohf](scf-rohf.md).
@@ -166,7 +166,7 @@ W = O_\alpha F_\alpha O_\alpha + O_\beta F_\beta O_\beta,
 ### Implementation
 
 ```cpp
-const cpu::scf::GradientResult res = roks.forces(frame);
+const cpu::scf::GradientResult res = roks.calc_forces(frame);
 // res.forces(A, d) in eV/Å; convert for Ha/Bohr pins:
 // units::convert(..., units::Force::eVPerAngstrom, units::Force::HartreePerBohr)
 ```

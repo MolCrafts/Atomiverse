@@ -2,7 +2,7 @@
 /// @brief Device multi-k phased analytic STVnl (\(S_k\), \(T_k\), \(V_{\mathrm{nl}}^k\)).
 ///
 /// CUDA twin of host `build_overlap_kinetic_k` + `add_nonlocal_kb_k` setup
-/// (once per geometry / multi-k `run`). Contracted McMurchie–Davidson / s–s
+/// (once per geometry / multi-k `calc_energy`). Contracted McMurchie–Davidson / s–s
 /// ST over lattice images with Bloch phases; Kleinman–Bylander nonlocal when
 /// atoms expose channels (H GTH-PADE-q1 has none → device-zero Vnl). Domain-
 /// local to `cuda::gpw::internal`.
@@ -12,7 +12,7 @@
 #include <complex>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h" // GpwAtom, GridBasisFunction
+#include "atomiverse/cpu/gpw/gpw.h" // GpwAtom, GridBasisFunction
 
 namespace ATV {
 namespace cuda {

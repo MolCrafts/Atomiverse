@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
@@ -29,33 +29,33 @@ def model(request):
 
 
 def test_set_evaluator_retains_temporary_and_uses_default_gamma(model):
-    assert model.Mode is av.GbObc2.Mode
-    driver = av.Evaluate(device="cuda", units="real").set_evaluator(model([1.5], [0.8]))
+    assert model.Mode is atv.potentials.GbObc2.Mode
+    driver = atv.Evaluate(device="cuda", units="real").set_evaluator(model([1.5], [0.8]))
     gc.collect()
     frame = _frame()
     driver.run(frame)
     gamma = 28.3919551 / (4 * math.pi) if model is cuda.GbObc1 else 2.25936
     explicit = model([1.5], [0.8], gamma=gamma)
-    av.single_point(_frame(), explicit, device="cuda")
+    atv.single_point(_frame(), explicit, device="cuda")
     assert frame.meta["energy"] == pytest.approx(
         explicit.polar_energy + explicit.ace_energy, rel=1e-13
     )
     with pytest.raises(ValueError, match="same device"):
-        av.Evaluate().set_evaluator(explicit)
+        atv.Evaluate().set_evaluator(explicit)
 
 
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
 def test_run_requires_fields(model, missing):
     with pytest.raises(RuntimeError, match=missing):
-        av.single_point(_frame(missing=missing), model([1.5], [0.8]), device="cuda")
+        atv.single_point(_frame(missing=missing), model([1.5], [0.8]), device="cuda")
 
 
 @needs_neighbor
 def test_run_boundary_and_snapshots(model):
     first = model is cuda.GbObc1
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
-    driver = av.Evaluate(device="cuda", units="real").set_evaluator(gb)
-    driver.set_neighbor(av.NeighborList(5, 0 if first else 0.5))
+    driver = atv.Evaluate(device="cuda", units="real").set_evaluator(gb)
+    driver.set_neighbor(atv.neighbor.NeighborList(5, 0 if first else 0.5))
     driver.run(_frame(distance=5))
     tags, radii = gb.radius_tags, gb.born_radii
     np.testing.assert_array_equal(tags, [12, 7])
@@ -73,9 +73,9 @@ def test_run_boundary_and_snapshots(model):
 @needs_neighbor
 def test_run_rejects_inadequate_list(model):
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
-    driver = av.Evaluate(device="cuda", units="real").set_evaluator(gb)
+    driver = atv.Evaluate(device="cuda", units="real").set_evaluator(gb)
     driver.set_neighbor(
-        av.NeighborList(4.5, 1) if model is cuda.GbObc1 else av.NeighborList(5, 0)
+        atv.neighbor.NeighborList(4.5, 1) if model is cuda.GbObc1 else atv.neighbor.NeighborList(5, 0)
     )
     with pytest.raises((RuntimeError, ValueError), match="cutoff|skin"):
         driver.run(_frame())
@@ -85,11 +85,11 @@ def test_run_contained_neutral_screener(model):
     frame = _frame(distance=0.7)
     frame["atoms"].insert("type_id", np.array([0, 1], dtype=np.uint64))
     frame["atoms"].insert("charge", np.array([1.0, 0.0]))
-    host_model = av.GbObc1 if model is cuda.GbObc1 else av.GbObc2
+    host_model = atv.potentials.GbObc1 if model is cuda.GbObc1 else atv.potentials.GbObc2
     host = host_model([1.2, 2.4], [0.85, 0.92])
     gpu = model([1.2, 2.4], [0.85, 0.92])
-    av.single_point(frame, host)
+    atv.single_point(frame, host)
     expected = np.array(frame["atoms"]["fx"])
-    av.single_point(frame, gpu, device="cuda")
+    atv.single_point(frame, gpu, device="cuda")
     np.testing.assert_allclose(gpu.born_radii, host.born_radii, rtol=1e-9)
     np.testing.assert_allclose(frame["atoms"]["fx"], expected, rtol=1e-9)

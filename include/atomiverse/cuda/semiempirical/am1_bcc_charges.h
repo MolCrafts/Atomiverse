@@ -2,7 +2,7 @@
 /// @brief Standalone FP64 AM1 populations with host graph corrections.
 #pragma once
 
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/molpy.hpp"
 #include <string>
 #include <string_view>

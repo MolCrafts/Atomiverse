@@ -218,12 +218,12 @@ RKS::RKS(BasisSet basis, cpu::xc::XCType xc, int charge)
     this->build();
 }
 
-void RKS::run(cpu::Frame& frame) {
+void RKS::calc_energy(cpu::Frame& frame) {
     iterations_ = 0;
     mutable_outer_status().reset();
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](cpu::Frame& native) { run(native); });
+                           [&](cpu::Frame& native) { calc_energy(native); });
         return;
     }
     const int na = frame.nlocal();

@@ -5,9 +5,9 @@ n_\beta\), one set of spatial MOs) with an exchange–correlation functional
 integrated on a molecular quadrature grid; hybrids add a fraction of exact
 exchange in the Fock build and double hybrids add scaled MP2 on the KS
 orbitals. The public method is `cpu::scf::RKS{basis, xc}` (members `tol`,
-`max_iter`, `grid_level`, …) with `run(frame)` and analytic `forces(frame)`.
+`max_iter`, `grid_level`, …) with `calc_energy(frame)` and analytic `calc_forces(frame)`.
 Companion types bind it for the rest: `cpu::scf::MP2<cpu::scf::RKS>{rks}`
-(members `os_scale`, `ss_scale`; `run(frame)`) completes a double hybrid,
+(members `os_scale`, `ss_scale`; `calc_energy(frame)`) completes a double hybrid,
 and `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)` gives the nuclear
 Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
@@ -58,11 +58,11 @@ method.damping = 0.0
 method.diis_space = 8
 method.diis_start_cycle = 1
 method.conv_tol_grad = 1e-8
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 print(method.energy(), forces)  # Hartree and eV/Å
 ```
 
-For energy alone, call `method.run(frame)` and read `method.energy()`.
+For energy alone, call `method.calc_energy(frame)` and read `method.energy()`.
 
 ## Common setup and oracle
 
@@ -93,7 +93,7 @@ correlation form.
 cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::BLYP};
 rks.tol = 1e-10;
 rks.max_iter = 100;
-rks.run(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
+rks.calc_energy(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
 ```
 
 The section also checks `hybrid_exchange_fraction(BLYP) == 0` and
@@ -175,7 +175,7 @@ ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
 mp_corr.os_scale = a_c;
 mp_corr.ss_scale = a_c;
 
-const ATV::cpu::scf::MP2Result dh = mp_corr.run(frame);
+const ATV::cpu::scf::MP2Result dh = mp_corr.calc_energy(frame);
 // rks.energy()      [Ha] hybrid KS only
 // dh.e_corr_os/ss   [Ha] unscaled channels
 // dh.e_corr         [Ha] a_c * (OS+SS)
@@ -324,7 +324,7 @@ molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
-terms (`RKS::forces`). Public units: eV/Å.
+terms (`RKS::calc_forces`). Public units: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:
@@ -479,7 +479,7 @@ frame.box = molpy.Box.cube(40.0)
 ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
 ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
-forces = ks.forces(frame)
+forces = ks.calc_forces(frame)
 print(ks.xc, ks.energy())  # Hartree
 print(forces)             # eV/Å
 ```
@@ -502,9 +502,9 @@ With the water Frame from the preceding example, run
 ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
 ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
-ks.run(frame)
+ks.calc_energy(frame)
 print(ks.energy())       # Hartree
-print(ks.forces(frame))  # eV/Å
+print(ks.calc_forces(frame))  # eV/Å
 ```
 
 Below a total density of 1e-15 electrons/Bohr³ the contribution vanishes.

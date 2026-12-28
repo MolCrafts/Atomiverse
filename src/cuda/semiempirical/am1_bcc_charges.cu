@@ -41,7 +41,7 @@ struct PopulationSolve {
         w.prepare(frame, stream, method.max_iter);
     }
 
-    NDDOResult& run(const cpu::Frame& source) {
+    NDDOResult& calc_energy(const cpu::Frame& source) {
         build(source);
         ATV_CUDA_CHECK(cudaGraphLaunch(w.graph, stream));
         internal::atomic_charges(w.n_atoms, w.n, w.atoms, w.p, w.charges,

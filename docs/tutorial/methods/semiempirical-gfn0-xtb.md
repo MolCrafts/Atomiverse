@@ -9,7 +9,7 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atomiverse.GFN0` (also `atomiverse.semiempirical.GFN0`) for an
+Use `atomiverse.semiempirical.GFN0` (also `atomiverse.semiempirical.GFN0`) for an
 isolated, closed-shell molecule containing H, C, N and O. Occupations are
 integers. The net molecular charge in units of the elementary charge is
 fixed at construction and defaults to zero. Choose a charge that gives a
@@ -18,7 +18,7 @@ positive even valence electron count.
 This example evaluates distorted water with coordinates in Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -31,8 +31,8 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
-method = av.GFN0(charge=0)
-driver = av.Evaluate(units="metal").set_evaluator(method)
+method = atv.semiempirical.GFN0(charge=0)
+driver = atv.Evaluate(units="metal").set_evaluator(method)
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 print(frame["atoms"]["charge"])  # e
@@ -42,8 +42,8 @@ print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
 Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
 the Hamiltonian. D4 uses separate internal charges. Without a driver,
-`method.run(frame)` writes energy and charges only, and
-`method.forces(frame)` also writes the forces and returns them as an
+`method.calc_energy(frame)` writes energy and charges only, and
+`method.calc_forces(frame)` also writes the forces and returns them as an
 `(N, 3)` array. `method.last_energy()` returns the most recent total energy
 in the Frame's energy unit.
 

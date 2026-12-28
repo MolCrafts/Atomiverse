@@ -13,8 +13,8 @@ The method is the member `mbd` of `cpu::gpw::GpwDft` (one `Kind` per element
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
 arguments). `mbd_k_mesh = {0,0,0}` (default) evaluates **isolated** MBD on the
 nuclear coordinates; a non-zero mesh switches to periodic Ewald dipole tensors
-with Brillouin-zone k-mesh averaging. `run(frame)` reports \(E_{\mathrm{disp}}\)
-on `GpwResult::e_disp` [Hartree] and folds it into `e_total`; `forces(frame)`
+with Brillouin-zone k-mesh averaging. `calc_energy(frame)` reports \(E_{\mathrm{disp}}\)
+on `GpwResult::e_disp` [Hartree] and folds it into `e_total`; `calc_forces(frame)`
 adds \(\mathbf F^{\mathrm{MBD}}\) to the electronic forces on the Γ and the
 multi-k path; `cpu::gpw::GPWEvaluator` binds the configured method into a
 driver and, with `compute_stress = true`, returns the analytic fixed-\(P\)
@@ -134,7 +134,7 @@ gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
 gpw.mbd = true;
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp within 1e-8 of the pin
+const auto& res = gpw.calc_energy(frame);   // res.e_disp within 1e-8 of the pin
 ```
 
 Driver path (the same configured method bound as a component):
@@ -430,7 +430,7 @@ cfg.local_pp_on_grid = true;
 cfg.k_mesh[0] = 1;  cfg.k_mesh[1] = 1;  cfg.k_mesh[2] = 2;   // electronic multi-k
 cfg.mbd = true;                                              // vs a plain twin
 cfg.build(frame);
-const auto& scf = cfg.forces(frame);   // kAtom_f* [eV/Å] = F_k-HF/Pulay + F_MBD(geom)
+const auto& scf = cfg.calc_forces(frame);   // kAtom_f* [eV/Å] = F_k-HF/Pulay + F_MBD(geom)
 ```
 
 | Quantity | Gate | Tol | Notes |

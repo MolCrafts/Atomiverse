@@ -14,10 +14,10 @@
 #include <memory>
 #include <vector>
 
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #include "nddo_water.h"
 
 namespace {
@@ -59,12 +59,12 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-cold",
                                        nddo_water::kDensityTol,
                                        nddo_water::kEnergyTolEv);
         };
-        s.warmup([&] { fresh()->run(frame); });
+        s.warmup([&] { fresh()->calc_energy(frame); });
         std::vector<std::unique_ptr<M>> methods; // destruction is not timed
         methods.reserve(static_cast<std::size_t>(s.repeats()));
         s.measure(1, "call", [&] {
             methods.push_back(fresh());
-            methods.back()->run(frame);
+            methods.back()->calc_energy(frame);
         });
         const auto& r = methods.back()->last_result();
         double iterations = 0;
@@ -94,12 +94,12 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-warm",
             nddo_water::kEnergyTolEv);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
-                m.run(frame);
+                m.calc_energy(frame);
         });
         double iterations = 0;
         s.measure(static_cast<double>(calls), "call", [&] {
             for (BigInt c = 0; c < calls; ++c)
-                iterations += m.run(frame).iterations;
+                iterations += m.calc_energy(frame).iterations;
         });
         s.metric("scf_iterations", iterations, "count");
         const auto& r = m.last_result();
@@ -109,7 +109,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-warm",
         auto at = nddo_water::water_cluster(waters);
         M cold(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
                nddo_water::kEnergyTolEv);
-        nddo_water::check_twin(s, r, cold.run(at), nddo_water::kColdRestartWhy);
+        nddo_water::check_twin(s, r, cold.calc_energy(at),
+                               nddo_water::kColdRestartWhy);
     });
 }
 

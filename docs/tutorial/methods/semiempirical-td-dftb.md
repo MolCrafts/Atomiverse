@@ -15,7 +15,7 @@ isolated water molecule. Positions are in Å. Set the spin constants in
 Hartree before requesting triplets.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -30,23 +30,23 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-method = av.DFTB2(av.DftbSkSet.mio)
-method.boundary = av.DftbBoundary.cluster
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+method.boundary = atv.semiempirical.DftbBoundary.cluster
 method.scc_tol = 1e-12
 method.max_scc = 120
 singlet = method.td_casida(frame, 2)
-method.spin_w_ha = av.kDftbSpinConstantsPbeHa
-triplet = method.td_casida(frame, 2, av.TdDftbChannel.triplet)
+method.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
+triplet = method.td_casida(frame, 2, atv.semiempirical.TdDftbChannel.triplet)
 print(singlet.energy_ev, triplet.energy_ev)
 print(singlet.oscillator_strength)
 bare = method.td_casida(frame, 1, n_occ_window=1, n_virt_window=1, coupling_scale=0)
 print(bare.ks_gap_ev)
 ```
 
-Use `av.DftbBoundary.cluster` for an isolated molecule. With the Cartesian
+Use `atv.semiempirical.DftbBoundary.cluster` for an isolated molecule. With the Cartesian
 coordinates fixed, replacing the example box with `molpy.Box.cube(4.0)`
 leaves the ground state and excitation spectrum unchanged. The default
-`av.DftbBoundary.lattice` includes periodic images, so changing the box
+`atv.semiempirical.DftbBoundary.lattice` includes periodic images, so changing the box
 changes the physical system. Optional D3 dispersion has its own
 `d3_periodic` setting.
 

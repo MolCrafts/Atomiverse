@@ -13,7 +13,7 @@ def test_forces_full_active_space_and_frame_units(style, factor):
     frame = h2_frame()
     frame.meta["units_style"] = style
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2)
-    forces = method.forces(frame)
+    forces = method.calc_forces(frame)
     # PySCF 2.15.1
     gradient = np.zeros((2, 3))
     gradient[:, 2] = [-0.004554286543358543, 0.004554286543358543]
@@ -32,14 +32,14 @@ def test_forces_reject_unstationary_orbitals_before_publication():
     frame.meta["energy"] = 123.0
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2, 1.0, 1)
     with pytest.raises(ValueError, match="stationarity"):
-        method.forces(frame)
+        method.calc_forces(frame)
     assert frame.meta["energy"] == 123.0
 
 
 def test_forces_reject_state_average():
     method = scf.CASSCF(scf.RHF("STO-3G"), 2, 2)
     with pytest.raises(TypeError):
-        method.forces(h2_frame(), weights=[0.5, 0.5])
+        method.calc_forces(h2_frame(), weights=[0.5, 0.5])
     weighted = scf.CASSCF(scf.RHF("STO-3G"), 2, 2, weights=[0.5, 0.5])
     with pytest.raises(ValueError, match="single unweighted root"):
-        weighted.forces(h2_frame())
+        weighted.calc_forces(h2_frame())

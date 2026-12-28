@@ -1,7 +1,7 @@
 /// @file cpu/gpw/g0w0.h
 /// @brief GPW spectral G0W0 quasiparticle result (public value type).
 ///
-/// User path: `GpwDft::g0w0(atoms)` after a converged `run()` — the GPW
+/// User path: `GpwDft::g0w0(atoms)` after a converged `calc_energy()` — the GPW
 /// analogue of molecular `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson) and **multi-k RKS**
 ///   (complex Bloch + **finite-\(q\) inter-\(k\)** dRPA; RI-GPW product);

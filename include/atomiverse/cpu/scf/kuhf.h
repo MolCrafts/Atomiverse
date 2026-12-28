@@ -7,7 +7,7 @@
 /// Ja+Jb` and `vhf = J−K` per spin; DIIS is off. It is not a `MeanFieldMethod`
 /// (that class stays molecular / Γ).
 ///
-/// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+/// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear forces are not this product — `forces` throws
 /// naming `kuhf_nuclear_forces`.
 #pragma once
@@ -101,23 +101,23 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å], species in `kAtom_atomic_number`.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void run(const Frame& frame);
+    void calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.
     /// @return Never returns.
     /// @throws std::runtime_error naming `kuhf_nuclear_forces`.
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief Last converged total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last converged `run`.
+    /// @brief SCF iterations of the last converged `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 

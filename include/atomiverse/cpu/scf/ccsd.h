@@ -1,7 +1,7 @@
 /// @file cpu/scf/ccsd.h
 /// @brief Canonical CCSD / restricted CCSD(T) correlation energy (public API).
 ///
-/// User path: `CCSD{mf}.run(frame)` with RHF or UHF and
+/// User path: `CCSD{mf}.calc_energy(frame)` with RHF or UHF and
 /// `CCSD{rhf}.ccsd_t(frame)` with RHF. Restricted amplitudes and triples
 /// use spatial orbitals. (T) from Raghavachari et al., Chem. Phys. Lett.
 /// **157**, 479 (1989) / Watts, Gauss, Bartlett, J. Chem. Phys. **98**, 8718

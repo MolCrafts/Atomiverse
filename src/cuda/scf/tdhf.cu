@@ -116,7 +116,7 @@ struct Response {
 
 } // namespace
 
-cpu::scf::ExcitedStatesResult TDA<UHF>::run(int count) {
+cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count) {
     void* raw;
     const auto& cycle = mf_.reference_(raw);
     auto stream = static_cast<cudaStream_t>(raw);
@@ -354,7 +354,7 @@ __global__ void diagnostics(Root* out, const double* P, const double* Q,
 } // namespace
 
 cpu::scf::ExcitedStatesResult
-TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
+TDHF<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const {
     const auto& ws = mf_.reference_();
     int n = ws.n, o = ws.n_occ, v = n - o;
     if (n > 215 || o <= 0 || v <= 0 || k < 1 || k > o * v)

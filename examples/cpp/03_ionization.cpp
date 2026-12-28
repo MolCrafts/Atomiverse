@@ -23,7 +23,7 @@ int main() {
 
     cpu::scf::RHF neutral{cpu::scf::BasisSet::STO3G, /*charge=*/0,
                           /*tol=*/1e-10};
-    neutral.run(frame);
+    neutral.calc_energy(frame);
 
     using Spin = cpu::scf::SlaterDeterminant::Spin;
     const auto& det = neutral.determinant();
@@ -35,7 +35,7 @@ int main() {
     cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                          /*charge=*/1};
     cation.tol = 1e-10;
-    cation.run(frame);
+    cation.calc_energy(frame);
     const double delta_scf_ev =
         (cation.energy() - neutral.energy()) * units::kHartreeInEv;
 

@@ -7,7 +7,7 @@
 /// Single-function path only — not a full multi-k SCF solve: a small H₂-class
 /// χ^k, a synthetic V_eff grid and a synthetic H0.
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"

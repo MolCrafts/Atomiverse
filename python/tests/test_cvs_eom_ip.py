@@ -7,7 +7,8 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_HF")
 
 import molpy
-from atomiverse import EOMIPCCSDResult, scf
+from atomiverse import scf
+from atomiverse.scf import EOMIPCCSDResult
 
 
 def test_cvs_eom_ip_ccsd():

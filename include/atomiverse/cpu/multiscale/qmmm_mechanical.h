@@ -17,7 +17,7 @@ namespace cpu {
 
 /// @brief Mechanical embedding: E_QM(vacuum) + E_QM–MM^{LJ} + E_QM–MM^{Coul}.
 ///
-/// The QM region comes from `kAtomQm`. Any `QmEngine` can evaluate it.
+/// The QM region comes from `kAtomQm`. Any `QmEvaluator` can evaluate it.
 /// Coordinates and classical charges must be finite on every row.
 /// In periodic cells the QM region must fit in the nearest images around
 /// its first atom. Each link follows the minimum image from its QM host.
@@ -49,20 +49,20 @@ class QmmmMechanical : public Potential {
     /// @return This coupling.
     template <typename E,
               std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmMechanical& set_engine(E&& e) {
-        sub_.set_engine(std::forward<E>(e));
+    QmmmMechanical& set_evaluator(E&& e) {
+        sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
     /// @brief Borrow a vacuum method.
     /// @param e QM engine that must outlive this coupling.
     /// @return This coupling.
     template <typename E>
-    QmmmMechanical& set_engine_ref(E& e) {
-        sub_.set_engine_ref(e);
+    QmmmMechanical& set_evaluator_ref(E& e) {
+        sub_.set_evaluator_ref(e);
         return *this;
     }
     template <typename E>
-    QmmmMechanical& set_engine(E&) = delete;
+    QmmmMechanical& set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

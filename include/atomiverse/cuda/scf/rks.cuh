@@ -30,7 +30,7 @@ class RKS : public cuda::Driver<ATV::scf::Phase> {
     /// @brief Solve and write the energy in Frame units.
     /// @param frame Nuclear geometry and atomic numbers.
     /// @throws std::runtime_error if the iteration limit is reached.
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
     /// @brief Report the accepted total.
     /// @return Energy [Ha].
     double energy() const;

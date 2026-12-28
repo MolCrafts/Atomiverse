@@ -8,7 +8,7 @@ import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
-import atomiverse as av
+import atomiverse as atv
 from atomiverse import units
 from atomiverse.md import VoronoiVolume
 
@@ -28,9 +28,9 @@ def snapshot(points, lengths=(10, 4, 4), style="metal"):
 def test_volumes_fcc():
     basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
     points = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
-    assert av.VoronoiVolume is VoronoiVolume
+    assert atv.md.VoronoiVolume is VoronoiVolume
     for rows in (points, np.random.default_rng(42).permutation(points)):
-        volumes = av.VoronoiVolume().volumes(snapshot(rows, [8.14] * 3))
+        volumes = atv.md.VoronoiVolume().volumes(snapshot(rows, [8.14] * 3))
         assert len(volumes) == 32 and min(volumes) > 0
         np.testing.assert_allclose(volumes, 16.85478575, rtol=1e-9, atol=0)
         np.testing.assert_allclose(sum(volumes), 539.353144, rtol=1e-10, atol=0)

@@ -26,7 +26,7 @@ class DensityBuilder {
   public:
     /// @brief Default construct. Mixing parameters are NOT snapshotted here:
     ///        `finish()` reads the live `ws.mix_beta` / `ws.pulay_depth`, so a
-    ///        caller changing them between run()s takes effect.
+    ///        caller changing them between calc_energy()s takes effect.
     DensityBuilder() = default;
 
     /// @brief Size FFT and joint-spin density scratch to the workspace.

@@ -87,7 +87,7 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
         method.k_points = kf;
         method.k_point_weights.assign(kf.size(), 1.0 / nk);
 
-        const GpwResult& res = method.run(frame);
+        const GpwResult& res = method.calc_energy(frame);
         out.scf_converged = out.scf_converged && res.converged;
         out.energy_ha = res.e_total;
         if (!res.converged)

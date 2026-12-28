@@ -5,11 +5,11 @@
 ///        `GpwForceWorkspace::evaluate` on tiny resident fixtures. No SCF.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_access.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 

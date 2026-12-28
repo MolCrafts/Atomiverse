@@ -11,7 +11,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.potentials import dihedral, pair
 
 NEAR = [[4, 4, 4], [4.75, 4.5, 4.25]]
@@ -28,7 +28,7 @@ TERSOFF = "\n".join(
 
 ROWS = {
     "lj-expand": (
-        "lj", 12, NEAR, None, lambda: av.PairLJExpand(1, 1, -0.25, 2.5, True),
+        "lj", 12, NEAR, None, lambda: atv.potentials.pair.LJExpand(1, 1, -0.25, 2.5, True),
         [-0.8914501583442818,
          1.6334571969253726, 1.088971464616915, 0.5444857323084575,
          -1.6334571969253726, -1.088971464616915, -0.5444857323084575,
@@ -53,7 +53,7 @@ ROWS = {
     ),
     "tersoff": (
         "metal", 11, [[3, 3, 3], [4.8, 3.4, 3.3], [3.7, 5.5, 3.8]], [14, 14, 6],
-        lambda: av.Tersoff(TERSOFF, {14: "Si", 6: "C"}),
+        lambda: atv.potentials.Tersoff(TERSOFF, {14: "Si", 6: "C"}),
         [0.19624390611622386,
          -1.1610059496993537, -0.3166846463378896, -0.21060537283562222,
          1.1498648289095152, 0.24192680100170866, 0.1876805311998087,
@@ -100,7 +100,7 @@ def test_term_matches_reference(name):
     if numbers:
         atoms.insert("atomic_number", np.array(numbers, dtype=np.uint64))
     frame["atoms"] = atoms
-    driver = av.Evaluate(units=units)
+    driver = atv.Evaluate(units=units)
     if name == "multi-harmonic":
         torsions = molpy.Block()
         for i, key in enumerate("ijkl"):
@@ -108,7 +108,7 @@ def test_term_matches_reference(name):
         torsions.insert("type_id", np.arange(3, dtype=np.uint64))
         frame["dihedrals"] = torsions
     else:
-        driver.set_neighbor(av.NeighborList(3.3, 0.3))
+        driver.set_neighbor(atv.neighbor.NeighborList(3.3, 0.3))
     driver.set_evaluator(term()).run(frame)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])

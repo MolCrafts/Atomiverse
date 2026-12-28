@@ -27,7 +27,7 @@ NDDO/AM1 is a different family with an OpenMOPAC oracle) and
 ## Python single point
 
 Use an isolated, even-electron singlet. Supply coordinates in Å and atomic
-numbers for H, C, N or O. `run(frame)` gives energy and charges; `forces(frame)`
+numbers for H, C, N or O. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
 also gives the signed analytic forces.
 
 ```python
@@ -45,8 +45,8 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
-method = atv.IPEA(charge=0, multiplicity=1)
-forces = method.forces(frame)
+method = atv.semiempirical.IPEA(charge=0, multiplicity=1)
+forces = method.calc_forces(frame)
 print(frame.meta["energy"])  # eV
 print(forces)  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
@@ -86,9 +86,9 @@ atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
 atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
 frame["atoms"] = atoms
 
-method = atv.IPEA()
-md = atv.MD(units="metal")
-md.set_integrator(atv.VelocityVerlet(0.0001))  # ps
+method = atv.semiempirical.IPEA()
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))  # ps
 md.set_evaluator(method)
 md.run(frame, 0)  # prepare forces without moving the nuclei
 print(frame["atoms"]["fx"])  # eV/Å
@@ -332,7 +332,7 @@ Fair wall vs xtb: \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\). xtb
 ```cpp
 cpu::semiempirical::IPEA ipea;
 ipea.scc_tol = 1e-8;                 // max_scc stays at the default 250
-ipea.run(frame);
+ipea.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 ```
 
@@ -550,7 +550,7 @@ cpu::semiempirical::IPEA ipea;
 ipea.compute_vip = true;
 ipea.compute_vea = true;
 ipea.scc_tol = 1e-8;
-ipea.run(frame);
+ipea.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // N-electron [eV]
 const double vip = ipea.last_vip();          // IP_v [eV]
 const double vea = ipea.last_vea();          // EA_v [eV]
@@ -602,7 +602,7 @@ For a physical spectrum, optimize the geometry first. The example uses
 the fixed methane geometry from the xtb comparison.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -617,8 +617,8 @@ atoms.insert("y", np.array([0., s, -s, s, -s]))
 atoms.insert("z", np.array([0., s, -s, -s, s]))
 frame["atoms"] = atoms
 
-driver = av.Hessian()
-driver.set_evaluator(av.IPEA())
+driver = atv.vibration.Hessian()
+driver.set_evaluator(atv.semiempirical.IPEA())
 result = driver.run(frame)
 print(result.hessian.shape, result.hessian[0, 0])  # (15, 15), eV/Å²
 print(result.frequencies)  # nine modes in cm⁻¹
@@ -630,7 +630,7 @@ once to initialize the shell populations for both signs of every displacement.
 Each displaced calculation starts with fresh mixer history and must meet the
 same SCC thresholds. The supplied method's results stay unchanged.
 Configure the evaluator before the first run. You can reuse the driver
-with another frame. Use `av.single_point` for the equilibrium energy.
+with another frame. Use `atv.single_point` for the equilibrium energy.
 
 Both programs differentiate analytic gradients. Compare `result.hessian`
 in atom-major xyz order with the raw symmetrized matrix in xtb 6.8.0

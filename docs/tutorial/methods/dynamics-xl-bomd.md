@@ -150,14 +150,14 @@ Sources: `xl_bomd.h` + `src/cpu/electronic/xl_bomd.cpp` (propagators),
 (`XlBomdMethod`), `gpw_evaluator.h` + `src/cpu/gpw/gpw_evaluator.cpp`
 (GPW XL advance, `guess_P_k`, warm shadow paths),
 `src/cpu/gpw/internal/gpw_forces.cpp` (`internal::gpw_forces_at_density`,
-`assemble_gpw_forces_kpoints`), `src/cpu/gpw/gpw_solver.cpp`
+`assemble_gpw_forces_kpoints`), `src/cpu/gpw/gpw.cpp`
 (`run_gpw_scf_kpoints_uks`).
 
 **Unit coverage.** No unit test in the tree gates the XL path (GPW, the
 Gaussian-SCF seam, or the propagator coefficients). Its stated properties:
 Table-I coefficients for every \(K\in[3,9]\) bitwise (real and complex),
 fixed point on a constant density, bounded response under oscillatory driving,
-`GpwDft::run` `guess_P` plumbing (converged-density guess reaches the cold
+`GpwDft::calc_energy` `guess_P` plumbing (converged-density guess reaches the cold
 fixed point in ≤ cold iterations); XL + UKS occupations allowed at `build()`,
 XL + OT refused, invalid \(K\) refused; illegal linearized combos throw; shadow
 fixed-point identities (Γ real, dual-spin, k-weighted complex): when \(D = n\),
@@ -316,7 +316,7 @@ and set `tol` / `max_iter` before moving it in; inspect it afterwards through
 
 | Rank | Source | When it wins |
 | --- | --- | --- |
-| 1 | the caller's **explicit** `SCFInitialGuess` | whenever `run(frame, &guess)` supplies one |
+| 1 | the caller's **explicit** `SCFInitialGuess` | whenever `calc_energy(frame, &guess)` supplies one |
 | 2 | **XL** `aux()` | `xl_bomd` and the history is seeded |
 | 3 | **ASPC** `predict()` | `predictor(n)` set and the polynomial is filled |
 | 4 | **last-P** reuse | a previous converged density exists |
@@ -334,7 +334,7 @@ entry, as `GPWEvaluator::build` does. The auxiliary density lives on the
 
 - it advances exactly **once per converged nested run** (`xl_advances()`
   increments in lockstep with the MD steps);
-- a **standalone** `run()` / `forces()` is allowed but leaves the history
+- a **standalone** `calc_energy()` / `calc_forces()` is allowed but leaves the history
   untouched — a single point is somewhere else in configuration space (GPW
   behaves the same);
 - an **unconverged** nested run *drops* the history rather than propagating an

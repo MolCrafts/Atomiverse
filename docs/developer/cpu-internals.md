@@ -97,7 +97,9 @@ adding a stopping rule never means adding a class.
 
 ## Termination Is a Criterion
 
-A `Criterion` ([`cpu/component/criterion.hATV::Verdict`: `Continue`, `Converged`, or `Stop`. Criteria are
+A `Criterion` ([`cpu/component/criterion.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/component/criterion.h))
+is a Component the driver polls once per iteration; it answers with an
+`ATV::Verdict`: `Continue`, `Converged`, or `Stop`. Criteria are
 **plural** — several can be attached, and their verdicts compose by
 severity, **Stop > Converged > Continue**, so a run that has gone
 numerically insane cannot report success by also happening to satisfy a
@@ -106,7 +108,8 @@ force tolerance.
 The criterion sees a `cpu::LoopState` — iteration index, frame, Context,
 metrics — and deliberately **never a phase**. That is what lets one
 criterion serve MD, Minimize, MC and Path alike. Three ship in-tree
-([`cpu/driver/criteria.h`criteria.h)):`ForceConverged` (the five-criteria geometry test), `AllReplicasConverged`,
+([`cpu/driver/criteria.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/criteria.h)):
+`ForceConverged` (the five-criteria geometry test), `AllReplicasConverged`,
 and `StopOnNaN`. A user writes their own from outside the library:
 
 ```cpp
@@ -172,7 +175,10 @@ own.
 ## The Component Lifecycle, Strictly
 
 The base class
-[`cpu::Component``cpp
+[`cpu::Component`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/component/component.h) defines
+exactly three hooks:
+
+```cpp
 virtual void build  (const BuildContext&)       {}
 virtual void launch (const LaunchContext&) = 0;  // pure
 virtual void destroy(const DestroyContext&)     {}
@@ -328,7 +334,7 @@ design feared:
    inner SCF verdict cannot stop the outer loop.
 
 Results follow the driver-world channels instead of a result bag.
-`run(frame)` is `void`: the eV energy always lands on
+`calc_energy(frame)` is `void`: the eV energy always lands on
 `frame.meta.get(kEnergy)`; `energy()` reports Hartree; loop state is
 `converged()` / `stop_reason()` / `iterations()` on the method
 (Driver-owned); and the wavefunction is `determinant()` — a
@@ -372,7 +378,10 @@ wrong everywhere outside MD.
 
 Every CPU file that loops over pairs of atoms, wraps a position into
 the cell, or applies the minimum-image convention reads
-[`cpu::Box``cpp
+[`cpu::Box`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/box.h). The full set of
+methods is:
+
+```cpp
 double length(int d)        const;   // edge length along axis d
 double volume()             const;
 void   min_image(double& dx, double& dy, double& dz) const;

@@ -51,10 +51,10 @@ def solve(case, reverse=False, collapse=False):
     pw.tol = 1e-12
     pw.mix_beta = 0.5
     pw.max_iter = 200
-    forces = np.asarray(pw.forces(frame)) * BOHR / 27.211386245988
+    forces = np.asarray(pw.calc_forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
     return dict(energy=pw.last_result.energy_ha, forces=forces.ravel().tolist(),
-                stress=list(pw.stress(frame)), iterations=pw.last_result.iterations)
+                stress=list(pw.calc_stress(frame)), iterations=pw.last_result.iterations)
 
 
 def test_provider_and_atom_permutations():

@@ -32,11 +32,11 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     /// Prepare persistent device workspace for the supplied molecular identity.
     void build(const cpu::Frame& frame);
     /// Compute energy/charges, overwrite these outputs, preserve existing forces.
-    ATV::semiempirical::NDDOResult& run(cpu::Frame& frame);
+    ATV::semiempirical::NDDOResult& calc_energy(cpu::Frame& frame);
     /// Compute method results without modifying any caller Frame field.
-    ATV::semiempirical::NDDOResult& run(const cpu::Frame& frame);
+    ATV::semiempirical::NDDOResult& calc_energy(const cpu::Frame& frame);
     /// Compute energy, charges and analytic forces; overwrite these Frame outputs.
-    ATV::semiempirical::NDDOResult& forces(cpu::Frame& frame);
+    ATV::semiempirical::NDDOResult& calc_forces(cpu::Frame& frame);
     /// Explicit result-read boundary; downloads charges and requested forces.
     const ATV::semiempirical::NDDOResult& last_result() const;
     /// @brief Last total energy, equal to the value given to the Frame.

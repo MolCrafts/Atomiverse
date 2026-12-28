@@ -12,7 +12,7 @@ The method runs through the concrete `cpu::gpw::GpwDft`: one `Kind` per element
 built from the lookup constructors `GaussianBasis` / `GthPotential`, `cutoff_ry`
 and `xc` as constructor arguments, then the members `mbd` (or `ts`),
 `hirshfeld`, `k_mesh` / `k_time_reversal`, `n_occ` or `n_alpha` / `n_beta`, and
-the SCF knobs; `build(frame)` → `run(frame)`. Dispersion lands on
+the SCF knobs; `build(frame)` → `calc_energy(frame)`. Dispersion lands on
 `GpwResult::e_disp` [Hartree] and is folded into `e_total`; per-atom ratios on
 `GpwResult::volume_ratios`. Driver work binds the same configured `GpwDft`
 through `cpu::gpw::GPWEvaluator`, which carries no method parameters of its
@@ -166,7 +166,7 @@ gpw.nonperiodic = true;
 gpw.mbd = true;
 gpw.hirshfeld = true;
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.e_disp [Ha], res.volume_ratios, res.s2
+const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha], res.volume_ratios, res.s2
 ```
 
 ### Validation
@@ -222,7 +222,7 @@ gpw.hirshfeld = true;
 gpw.k_mesh[0] = gpw.k_mesh[1] = gpw.k_mesh[2] = 2;
 gpw.k_time_reversal = true;
 gpw.build(frame);
-const auto& res = gpw.run(frame);   // res.n_kpts; res.e_disp within 1e-8 of the pin
+const auto& res = gpw.calc_energy(frame);   // res.n_kpts; res.e_disp within 1e-8 of the pin
 ```
 
 ### Validation

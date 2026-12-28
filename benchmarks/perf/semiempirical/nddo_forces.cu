@@ -18,16 +18,16 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
-#include "atomiverse/cuda/semiempirical/am1_solver.cuh"
-#include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
-#include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
-#include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
+#include "atomiverse/cuda/semiempirical/am1.cuh"
+#include "atomiverse/cuda/semiempirical/mndo.cuh"
+#include "atomiverse/cuda/semiempirical/pm3.cuh"
+#include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "nddo_water.h"
 
 static_assert(sizeof(ATV::StorageReal) == sizeof(double)
@@ -53,7 +53,7 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame) {
         method, [&]<class M>() {
             M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
                 nddo_water::kEnergyTolEv);
-            out = m.forces(frame);
+            out = m.calc_forces(frame);
         });
     return out;
 }
@@ -88,13 +88,13 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
                                        nddo_water::kDensityTol,
                                        nddo_water::kEnergyTolEv);
         };
-        s.warmup([&] { fresh()->forces(frame); });
+        s.warmup([&] { fresh()->calc_forces(frame); });
         s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
         std::vector<std::unique_ptr<M>> methods; // destruction is not timed
         methods.reserve(static_cast<std::size_t>(s.repeats()));
         s.measure(1, "call", [&] {
             methods.push_back(fresh());
-            methods.back()->forces(frame);
+            methods.back()->calc_forces(frame);
         });
         s.metric("device_free_live_bytes", free_device_bytes(), "bytes");
         const auto result = methods.back()->last_result();

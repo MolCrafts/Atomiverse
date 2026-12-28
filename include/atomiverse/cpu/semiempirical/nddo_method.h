@@ -135,7 +135,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
                   bool accumulate);
 
     /// Borrow the caller Runtime and history policy for one private/outer solve.
-    /// Only the outer-plan entry accumulates; QmEngine evaluates overwrite.
+    /// Only the outer-plan entry accumulates; QmEvaluator evaluates overwrite.
     void publish_in_context_(const cpu::LaunchContext& ctx, bool accumulate,
                              int budget = -1);
 

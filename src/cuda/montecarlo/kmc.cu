@@ -260,7 +260,7 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event) {
     graph_ = std::move(graph);
     return *this;
 }
-KMC& KMC::set_solver(const cpu::mc::LinearKineticSolver&) {
+KMC& KMC::set_selector(const cpu::mc::LinearEventSelector&) {
     if (!offsets_.empty())
         throw std::logic_error("Configure KMC before running");
     direct_ = true;
@@ -278,7 +278,7 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget,
                                  std::vector<Record>* history) {
     using namespace ATV::cpu::mc;
     if (!graph_ || !direct_)
-        throw std::runtime_error("KMC requires set_event and set_solver");
+        throw std::runtime_error("KMC requires set_event and set_selector");
     if (budget < 0 || frames.empty() || frames.size() > INT_MAX
         || (!offsets_.empty() && offsets_.size() != frames.size()))
         throw std::invalid_argument(

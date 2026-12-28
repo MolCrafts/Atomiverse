@@ -18,7 +18,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     semiempirical method) this is exactly ``evaluator.run(frame)``: the energy
     goes to the frame's typed ``meta`` map in run units, charge-capable
     methods write the atom charges, and force columns are neither created nor
-    changed. Call ``evaluator.forces(frame)`` for forces. The evaluator is
+    changed. Call ``evaluator.calc_forces(frame)`` for forces. The evaluator is
     borrowed; read its ``last_*()`` methods afterwards for further results.
 
     A force-field term has no ``run``. It goes through one ``Evaluate`` pass,
@@ -53,7 +53,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
-    run = getattr(evaluator, "run", None)
+    run = getattr(evaluator, "calc_energy", None)
     if callable(run):
         run(frame)
         return
@@ -75,7 +75,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
         )
         raise TypeError(
             f"single_point cannot run {type(evaluator).__name__}: "
-            "expected a method with run(frame) or an evaluator component" + hint
+            "expected a method with calc_energy(frame) or an evaluator component" + hint
         )
 
 
@@ -83,7 +83,7 @@ class Evaluate:
     """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
     ``units`` is the run's unit style (see
-    :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
+    :class:`atomiverse.md.MD`); default :func:`atomiverse.units.units_style`.
     """
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:

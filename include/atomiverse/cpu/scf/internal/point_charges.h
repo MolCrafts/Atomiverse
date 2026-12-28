@@ -16,7 +16,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
 namespace ATV {

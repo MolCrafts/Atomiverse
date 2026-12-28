@@ -8,7 +8,7 @@ unrestricted Pople–Nesbet build are coupled into a single effective Fock
 restricted diagonalization; the energy is the coupling-free Pople–Nesbet
 functional on the true spin Focks. The public method is
 `cpu::scf::ROHF{basis, n_alpha, n_beta}` (members `tol`, `max_iter`) with
-`run(frame)` and analytic `forces(frame)`; the nuclear Hessian is the
+`calc_energy(frame)` and analytic `calc_forces(frame)`; the nuclear Hessian is the
 companion `cpu::scf::Hessian<cpu::scf::ROHF>{rohf}.run(frame)`
 (`cpu/scf/response.h`), not a member of the method.
 
@@ -64,7 +64,7 @@ method.damping = 0.0
 method.diis_start_cycle = 1
 method.diis_space = 12
 method.conv_tol_grad = 1e-8
-forces = method.forces(frame)
+forces = method.calc_forces(frame)
 if not method.converged():
     raise RuntimeError("ROHF did not converge")
 print(method.energy(), forces)  # Hartree and eV/Å
@@ -96,7 +96,7 @@ is a PySCF 2.14.0 FD of analytic ROHF gradients (PySCF has no
 \[
 W = O_\alpha F_\alpha O_\alpha + O_\beta F_\beta O_\beta
 \]
-(`ROHF::forces`). Units on the public path: eV/Å.
+(`ROHF::calc_forces`). Units on the public path: eV/Å.
 
 **Hessian.** Central FD of analytic forces, step \(h = 10^{-4}\) Bohr
 (displaced in Å via CODATA conversion), then symmetrized:

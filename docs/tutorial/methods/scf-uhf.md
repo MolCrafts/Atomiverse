@@ -5,7 +5,7 @@ so open-shell, ionized and non-Aufbau (excited) determinants are described by
 one spin-unrestricted Slater determinant. The public entry point is the
 concrete method `cpu::scf::UHF{basis, n_alpha, n_beta}` (members `tol`,
 `max_iter`, optional `MomStyle mom`); single-point energies run through
-`run(frame)`, and the ΔSCF excited-state product path is
+`calc_energy(frame)`, and the ΔSCF excited-state product path is
 `UHF::delta_scf(frame, from, to, MomStyle)`.
 
 The case also carries sections without a tutorial page — `h2_uhf_sto3g`

@@ -73,11 +73,11 @@ class Counterpoise {
     ///
     /// Temporarily rewrites `m.ghost_atoms`, restored on exit even if an
     /// SCF throws. Geometry is const — uses
-    /// `Method::run(const Frame&)`. Energies are read from `m.energy()`
+    /// `Method::calc_energy(const Frame&)`. Energies are read from `m.energy()`
     /// [Hartree].
     ///
     /// @tparam Method Concrete mean-field type (e.g. `RHF`) exposing
-    ///         `ghost_atoms`, `charge`, `run(const Frame&)`, `energy()`,
+    ///         `ghost_atoms`, `charge`, `calc_energy(const Frame&)`, `energy()`,
     ///         `reset_history()`, `iterations()` and `converged()`.
     /// @param dimer Full complex geometry (Å); left untouched.
     /// @param m     Neutral method (charge 0) whose basis and knobs apply to
@@ -139,7 +139,7 @@ class Counterpoise {
                          int leg, const char* name) {
             m.reset_history();
             m.ghost_atoms = ghosts;
-            m.run(frame);
+            m.calc_energy(frame);
             if (!m.converged())
                 throw std::runtime_error(std::string("cpu::scf::Counterpoise: ")
                                          + name + " SCF did not converge");

@@ -1,5 +1,5 @@
 /// @file cpu/montecarlo/kinetic.h
-/// @brief Event components and solvers for continuous-time KMC.
+/// @brief Event components and selectors for continuous-time KMC.
 #pragma once
 
 #include <cmath>
@@ -110,9 +110,9 @@ struct KineticDraw {
     double waiting_time; ///< Time in ps before the selected event.
 };
 
-class KineticSolver {
+class EventSelector {
   public:
-    virtual ~KineticSolver() = default;
+    virtual ~EventSelector() = default;
 
     /// Validate the full list of rates [ps^-1] and sample the next event
     /// and waiting time. This interface scans all rates on each call.
@@ -128,7 +128,7 @@ class KineticSolver {
 };
 
 /// Gillespie direct method with linear event selection.
-class LinearKineticSolver final : public KineticSolver {
+class LinearEventSelector final : public EventSelector {
   protected:
     KineticDraw draw_event(std::span<const double> rates, double total_rate,
                            std::mt19937_64& rng) override;

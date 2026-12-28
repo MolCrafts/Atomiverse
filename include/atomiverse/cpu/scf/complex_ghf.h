@@ -7,7 +7,7 @@
 /// `cpu::md::MD`. It is not a `MeanFieldMethod` (that class stores real
 /// matrices).
 ///
-/// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+/// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear gradients are not this product — `forces` throws
 /// `complex_ghf_nuclear_forces` (`GHF.nuc_grad_method` /
 /// `x2c.SCF.nuc_grad_method` raise NotImplementedError).
@@ -33,7 +33,7 @@ namespace scf {
 /// relativity and spin–orbit). `x2c == false` is non-relativistic
 /// complex GHF (`get_hcore` = block-diagonal T+V). Two-electron
 /// integrals stay non-relativistic (`ghf.get_jk` on the dense ERI).
-/// `run` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
+/// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
 /// Hartree. l > 3 on the X2C path throws `complex_ghf_ao_lgt3`.
 class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
   public:
@@ -96,23 +96,23 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Positions [Å], species in `kAtom_atomic_number`.
-    void run(Frame& frame);
+    void calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Geometry (read only).
-    void run(const Frame& frame);
+    void calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.
     /// @return Never returns.
     /// @throws std::runtime_error naming `complex_ghf_nuclear_forces`.
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last `run`.
+    /// @brief SCF iterations of the last `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 

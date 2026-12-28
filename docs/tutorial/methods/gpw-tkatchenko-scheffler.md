@@ -7,8 +7,8 @@ reported on `GpwResult::e_disp` [Hartree] and folded into `e_total`, and its
 analytic ionic forces and cell stress are added to the electronic terms.
 
 The switch is the bool member `ts` on `cpu::gpw::GpwDft` (no `*Config` bag).
-The method runs directly (`gpw.build(frame)`, then `gpw.run(frame)` for the
-energy or `gpw.forces(frame)` for SCF + analytic forces on `kAtom_f*` [eV/Å])
+The method runs directly (`gpw.build(frame)`, then `gpw.calc_energy(frame)` for the
+energy or `gpw.calc_forces(frame)` for SCF + analytic forces on `kAtom_f*` [eV/Å])
 or mounted through `cpu::gpw::GPWEvaluator` on an `Evaluate` / `MD` /
 `Minimize` force slot. `ts` is mutually exclusive with `d3`, `d3bj`, `d4`,
 `mbd`, `xdm` and nonlocal vdW: any two set throws at run.
@@ -114,7 +114,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
 | Path | Role |
 | ---- | ---- |
-| `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `ts` |
+| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `ts` |
 | `gpw_evaluator.h` | `GPWEvaluator` (binds the `GpwDft`; `compute_forces`) |
 | `ts_dispersion.h` | `ts_pbe`, `TsResult` (private kernel) |
 | `ts_tables.h` | Free-atom libMBD `ts_vdw_params` |
@@ -220,7 +220,7 @@ gpw.nonperiodic = false;
 gpw.ts = true;         // exclusive vs gpw.d3 / d3bj / d4
 
 gpw.build(frame);
-const auto& res = gpw.run(frame);
+const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline pure-RS / libMBD-class pin
 // res.e_total includes e_disp
 ```
@@ -245,7 +245,7 @@ difference and
 
 Gates both the **dispersion energy** and the **analytic ionic forces**
 \(F_A = -\partial E_{\mathrm{disp}}/\partial R_A\) [Ha/Bohr].
-`GpwDft::forces(frame)` with `ts = true` **adds** these geometry-only forces
+`GpwDft::calc_forces(frame)` with `ts = true` **adds** these geometry-only forces
 to the electronic Hellmann–Feynman / Pulay / grid-core terms.
 
 The force oracle is a **dual-gate**: product analytic
@@ -277,7 +277,7 @@ gpw.local_pp_on_grid = true;
 gpw.ts = true;         // exclusive vs d3 / d3bj / d4 / mbd / xdm / …
 
 gpw.build(frame);
-const auto& res = gpw.forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
+const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
 // res.e_disp [Ha] within 1e-8 of the periodic pin; folded into res.e_total
 // F(ts) − F(plain), converted to Ha/Bohr (÷ units::kHartreePerBohrInEvPerAngstrom),
 // matches ts_per.forces within 1e-7 Ha/Bohr
@@ -313,11 +313,11 @@ geometry-only TS contribution without double-counting or omission.
 
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive free-atom TS
-(`GpwDft::ts` + `k_mesh`, `GpwDft::forces(frame)` or
+(`GpwDft::ts` + `k_mesh`, `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds TS into
 `assemble_gpw_forces` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
-matching `stress(frame)` path. On the multi-k force path the same
+matching `calc_stress(frame)` path. On the multi-k force path the same
 geometry-only
 
 \[
@@ -347,6 +347,6 @@ cpu::gpw::GpwDft gpw{kinds, 300.0, cpu::xc::XCType::PADE};   // one Kind per ele
 gpw.k_mesh[0] = 1; gpw.k_mesh[1] = 1; gpw.k_mesh[2] = 2;
 gpw.ts = true;
 gpw.build(frame);                     // positions [Å], Z in kAtom_atomic_number, box [Å]
-const auto& scf = gpw.forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
+const auto& scf = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
 // scf.e_disp [Ha] is geometry-only TS
 ```

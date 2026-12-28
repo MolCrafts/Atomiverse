@@ -54,12 +54,12 @@ Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
 ``atomiverse.<Name>`` are the same objects. They exist on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
-naming the flag, and ``atomiverse.MC`` raises ``AttributeError`` with the
+naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
 same message.
 
 The equilibrium ``MC`` constructors run on the CPU and take no ``device``
 argument. For kinetic Monte Carlo on CUDA, use ``KMC(device="cuda")``
-with fixed ``StateTransitions`` and ``LinearKineticSolver``. The ``Widom``
+with fixed ``StateTransitions`` and ``LinearEventSelector``. The ``Widom``
 estimator also accepts ``device="cuda"``.
 
 Units
@@ -67,7 +67,7 @@ Units
 Equilibrium MC uses the selected ``units_style`` for temperature,
 pressure, chemical potential, mass, displacement, volume and energy.
 The ``units=`` argument selects the style, with the default taken from
-``atomiverse.units_style()`` (initially reduced ``lj``). For example,
+``atomiverse.units.units_style()`` (initially reduced ``lj``). For example,
 ``metal`` uses K, bar, eV, g/mol and Å. Pressure is positive in compression.
 Chemical potential
 includes the ideal part. Kinetic rates and the KMC clock use ps-based
@@ -81,13 +81,13 @@ and the frame is still the only I/O currency. That is the whole handle
 surface: there is no ``set_thermostat`` / ``set_thermo`` / ``set_record``
 and no explicit ``build()``; the first ``run()`` compiles the plan::
 
-    import atomiverse as av
+    import atomiverse as atv
 
-    sim = av.MC(300.0, seed=42)
+    sim = atv.montecarlo.MC(300.0, seed=42)
     sim.set_units("metal")
-    sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    sim.set_neighbor(av.NeighborList(8.5, 1.0))
-    sim.set_mover(av.TranslateMove(0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    sim.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
+    sim.set_mover(atv.montecarlo.TranslateMove(0.3))
     sim.run(frame, 100_000)
     print(sim.acceptance_ratio(), sim.current_energy())
 
@@ -212,7 +212,7 @@ per rank.
 Kinetic Monte Carlo
 -------------------
 Configure ``KMC(seed=...)`` with ``set_event(StateTransitions(edges))`` and
-``set_solver(LinearKineticSolver())``.
+``set_selector(LinearEventSelector())``.
 Each edge is ``(source, destination, rate)`` with a rate in inverse picoseconds.
 On a ``molpy.Frame``, set the integer initial label in ``meta["kmc_state"]``.
 After a run, Frame metadata holds the clock ``kmc_time_ps`` and the last
@@ -242,7 +242,7 @@ require_domain(__name__, "mc")
 MC = _cpp.MC
 WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
-LinearKineticSolver = _cpp.LinearKineticSolver
+LinearEventSelector = _cpp.LinearEventSelector
 
 
 class KMC(_cpp.KMC):
@@ -250,7 +250,7 @@ class KMC(_cpp.KMC):
 
     KMC(seed=0, units=None, *, device="cpu") keeps the random stream across
     run calls. Attach an event model and a solver before the first run.
-    CUDA accepts StateTransitions and LinearKineticSolver only. Use
+    CUDA accepts StateTransitions and LinearEventSelector only. Use
     run_history(frame, n_events) for a scalar trace or run_ensemble(frames,
     n_events) for independent chains in fixed order. Philox streams differ
     from CPU streams. An unavailable device raises ValueError.
@@ -353,5 +353,5 @@ __all__ = [
     "CBMCMove",
     "ExtendedCBMCMove",
     "StateTransitions",
-    "LinearKineticSolver",
+    "LinearEventSelector",
 ]

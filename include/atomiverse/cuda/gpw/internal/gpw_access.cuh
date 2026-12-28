@@ -2,7 +2,7 @@
 /// @brief Private algorithm/unit access; not part of the Frame method API.
 #pragma once
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 
 namespace ATV::cuda::gpw {
 struct GpwDft::ScfAssembly {

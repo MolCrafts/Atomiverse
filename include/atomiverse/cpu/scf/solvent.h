@@ -22,7 +22,7 @@ namespace scf {
 
 /// @brief Mean-field method plus a continuum solvent.
 ///
-/// Owns the method. `run` / `forces` bind the solvent onto the private SCF
+/// Owns the method. `calc_energy` / `calc_forces` bind the solvent onto the private SCF
 /// reaction-field slot, then call the method. Gas phase is an unwrapped
 /// method, not `eps = 0` on `MeanFieldMethod`.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `RKS`, `UKS`, …).
@@ -30,8 +30,8 @@ template <typename Method>
 class WithSolvent {
   public:
     /// @brief The mean-field method. Configure basis, charge, and tolerance
-    ///        here. Do not call `mf.run` if the solvent must be active —
-    ///        call `WithSolvent::run`.
+    ///        here. Do not call `mf.calc_energy` if the solvent must be active —
+    ///        call `WithSolvent::calc_energy`.
     Method mf;
 
     /// @brief C-PCM, COSMO (via `x`) or IEF-PCM.
@@ -57,27 +57,28 @@ class WithSolvent {
     /// @brief SCF with the reaction field in the Fock build.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
     /// @param guess Optional density guess.
-    void run(Frame& frame, const SCFInitialGuess* guess = nullptr) {
+    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr) {
         bind_();
-        mf.run(frame, guess);
+        mf.calc_energy(frame, guess);
     }
 
     /// @brief Const-geometry SCF. Does not write Frame meta.
     /// @param frame Geometry [Å], left untouched.
     /// @param guess Optional density guess.
-    void run(const Frame& frame, const SCFInitialGuess* guess = nullptr) {
+    void calc_energy(const Frame& frame,
+                     const SCFInitialGuess* guess = nullptr) {
         bind_();
-        mf.run(frame, guess);
+        mf.calc_energy(frame, guess);
     }
 
     /// @brief Analytic free-energy forces [eV/Å], including ΔG_el.
     /// @param frame Geometry. Forces and energy written on the frame.
     /// @param guess Optional density guess.
     /// @return Forces and total free energy.
-    GradientResult forces(Frame& frame,
-                          const SCFInitialGuess* guess = nullptr) {
+    GradientResult calc_forces(Frame& frame,
+                               const SCFInitialGuess* guess = nullptr) {
         bind_();
-        return mf.forces(frame, guess);
+        return mf.calc_forces(frame, guess);
     }
 
     /// @brief Electrostatic solvation free energy of the most recent run.

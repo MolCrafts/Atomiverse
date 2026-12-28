@@ -425,20 +425,21 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame,
     energy_scale_ = internal::energy_per_ev(frame);
     return workspace_->result;
 }
-ATV::semiempirical::NDDOResult& NddoMethod::run(const cpu::Frame& frame) {
+ATV::semiempirical::NDDOResult&
+NddoMethod::calc_energy(const cpu::Frame& frame) {
     return run_host_(frame, false);
 }
-ATV::semiempirical::NDDOResult& NddoMethod::run(cpu::Frame& frame) {
+ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto& result = ATV::units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> ATV::semiempirical::NDDOResult& {
-                return run(native);
+                return calc_energy(native);
             });
         energy_scale_ = internal::energy_per_ev(frame);
         return result;
     }
-    auto& result = run(static_cast<const cpu::Frame&>(frame));
+    auto& result = calc_energy(static_cast<const cpu::Frame&>(frame));
     frame.meta.get(kEnergy) = result.total_energy_ev;
     frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
     auto q = frame.span(kAtom_charge);
@@ -446,12 +447,12 @@ ATV::semiempirical::NDDOResult& NddoMethod::run(cpu::Frame& frame) {
         q[i] = result.mulliken_charges[i];
     return result;
 }
-ATV::semiempirical::NDDOResult& NddoMethod::forces(cpu::Frame& frame) {
+ATV::semiempirical::NDDOResult& NddoMethod::calc_forces(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto& result = ATV::units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> ATV::semiempirical::NDDOResult& {
-                return forces(native);
+                return calc_forces(native);
             });
         energy_scale_ = internal::energy_per_ev(frame);
         return result;
@@ -539,7 +540,7 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame) {
         throw std::logic_error("Moved-from CUDA NDDO");
     if (multiplicity > 1)
         throw std::invalid_argument(
-            "CUDA unrestricted NDDO requires standalone run or forces");
+            "CUDA unrestricted NDDO requires standalone calc_energy or calc_forces");
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA NDDO is already attached");
     release_backend_();

@@ -22,8 +22,8 @@ void measure_ts(Session& s, const char* name) {
     method.max_iter = 150;
     method.mix_beta = 0.25;
     method.build(frame);
-    s.warmup([&] { method.run(frame); });
-    s.measure(1, "call", [&] { method.run(frame); });
+    s.warmup([&] { method.calc_energy(frame); });
+    s.measure(1, "call", [&] { method.calc_energy(frame); });
     const auto& last = method.last_result();
     require(last, name);
     if (!(last.ts_energy_ha < 0))

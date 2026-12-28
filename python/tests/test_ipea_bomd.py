@@ -1,5 +1,6 @@
 """IPEA force preparation and full-step Frame continuation in MD."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
@@ -11,8 +12,6 @@ pytestmark = needs("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL")
 
 @pytest.fixture
 def water():
-    import atomiverse as av
-
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
@@ -23,9 +22,9 @@ def water():
     atoms.insert("y", np.array([5.0, 5.0, 5.93]))
     atoms.insert("z", np.full(3, 5.0))
     frame["atoms"] = atoms
-    method = av.IPEA()
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.VelocityVerlet(1e-4))
+    method = atv.semiempirical.IPEA()
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
     driver.set_evaluator(method)
     return frame, method, driver
 

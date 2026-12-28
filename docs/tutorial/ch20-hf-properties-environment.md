@@ -110,7 +110,7 @@ first atom. For an isolated molecule, choose a box large enough to keep the
 intended geometry within half a box length of that atom along each axis.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -124,8 +124,8 @@ atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
 atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
-rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
-driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
+rhf = atv.scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+driver = atv.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
 driver.run(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
@@ -197,7 +197,7 @@ frame["atoms"] = atoms
 
 hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
 hf.conv_tol_grad = 1e-12
-hf.run(frame)
+hf.calc_energy(frame)
 print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
 print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
 ```
@@ -244,7 +244,7 @@ frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
 rhf.conv_tol_grad = 1e-11
-rhf.run(frame)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 
@@ -303,9 +303,9 @@ After a successful fit, `method.energy()` (Hartree) and `method.iterations()`
 describe the RHF calculation used for the fit. The fit clears the method’s
 previous Löwdin populations and standalone RHF reference without retaining
 replacements. Even if you enabled `with_lowdin()`, `method.result_handle()`
-throws after fitting. Run `method.run(frame)` separately after the fit to
+throws after fitting. Run `method.calc_energy(frame)` separately after the fit to
 retain a reference. To obtain populations too, use
-`method.with_lowdin().run(frame)` and then call `method.result_handle()`.
+`method.with_lowdin().calc_energy(frame)` and then call `method.result_handle()`.
 
 For an external potential, evaluate one sample
 per point in the order returned by `auto points = mk.grid(frame)`, then call
@@ -386,7 +386,7 @@ and want partial charges without an electronic density. Register each
 types. This example uses illustrative parameters in metal units (Å, eV, e).
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -399,7 +399,7 @@ atoms.insert("z", np.zeros(2))
 atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
 frame["atoms"] = atoms
 
-model = av.QEq(cutoff=2.0, qtot=0.25)
+model = atv.md.QEq(cutoff=2.0, qtot=0.25)
 model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
 model.run(frame, units="metal")
 print(model.charges, model.net_charge, model.qeq_energy)
@@ -408,10 +408,10 @@ print(np.asarray(frame["atoms"]["charge"]))
 ```
 
 To run this example on one CUDA device, change the constructor to
-`av.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
+`atv.md.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
 `device="cpu"`. Both accept a fixed geometry without an MD driver.
 For a separate charge-only Evaluate pass, replace `model.run(frame, units="metal")`
-with `av.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
+with `atv.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
 for the CUDA model. Use `device="cpu"` for the CPU model. This replaces
 existing charges or adds the charge column. Read the objective from
 `model.qeq_energy` and run force evaluators in a separate pass.
@@ -437,7 +437,7 @@ A direct solve reports two zeros. The counts reset on each solve.
 Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the
 run units, including electronegativity and hardness contributions.
-Omitting `units` selects `av.units_style()`. Repeat the call after editing
+Omitting `units` selects `atv.units.units_style()`. Repeat the call after editing
 the geometry. A zero-row Frame clears the population and energy when
 the target is zero. A nonzero target requires at least one site.
 The call evaluates neither forces nor an MD step.

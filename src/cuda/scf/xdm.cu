@@ -385,8 +385,8 @@ XDM::Pair XDM::pair(std::size_t i, std::size_t j) const {
     return math::xdm_pair<Pair>(atoms_.at(i), atoms_.at(j), a1_, a2_);
 }
 
-double XDM::run(const cpu::Frame& frame,
-                const cpu::scf::SlaterDeterminant& det) {
+double XDM::calc_energy(const cpu::Frame& frame,
+                        const cpu::scf::SlaterDeterminant& det) {
     // The same image of each atom as in the HF run that made the determinant.
     cpu::Frame whole(frame);
     const cpu::internal::OpenPositions open(

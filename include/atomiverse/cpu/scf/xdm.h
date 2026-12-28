@@ -39,7 +39,8 @@ class XDM {
     /// @param frame Isolated geometry [Å] and atomic numbers.
     /// @param determinant Matched restricted orbitals in Atomiverse AO order.
     /// @return Correction energy [Ha].
-    double run(const Frame& frame, const SlaterDeterminant& determinant);
+    double calc_energy(const Frame& frame,
+                       const SlaterDeterminant& determinant);
     /// @brief Integrated atomic properties. @return Frame-ordered diagnostics.
     std::span<const Atom> atoms() const { return atoms_; }
     /// @brief Explicit forces holding moments and damping fixed. @return Ha/Bohr.

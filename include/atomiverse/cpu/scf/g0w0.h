@@ -2,7 +2,7 @@
 /// @brief Spectral G0W0 on a closed-shell RHF reference (result + the
 ///        `G0W0` type; not a member of `RHF`).
 ///
-/// User path: `G0W0<RHF>{mf}.run()` after `mf.run` (not a member of
+/// User path: `G0W0<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
 /// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA) screening of
 /// W. The reference is HF. Quasiparticle equation solved orbit-by-orbit
 /// (nonlinear secant iteration, not linearized).
@@ -47,7 +47,7 @@ struct G0W0Result {
 /// @brief Spectral G0W0 quasiparticle energies of a converged closed-shell RHF.
 ///
 /// dRPA screening is built inside the call to `run` ( `tdmf` is None). Not a
-/// method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+/// method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class G0W0 {
@@ -58,7 +58,7 @@ class G0W0 {
 
     /// @brief Diagonal G0W0 quasiparticle spectrum.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV].
-    /// @throws std::runtime_error when called before `mf.run`, on a
+    /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when dRPA is ill-conditioned.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
     G0W0Result run() const;

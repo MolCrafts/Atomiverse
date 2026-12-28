@@ -17,8 +17,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 
 using namespace ATV;
 using ATV::cpu::semiempirical::AM1;

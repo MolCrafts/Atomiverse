@@ -10,12 +10,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2")
 
-from atomiverse import (
-    AngleClass2,
-    BondClass2,
-    DihedralClass2,
-    forcefield,
-)
+import atomiverse as atv
+from atomiverse import forcefield
 
 
 def _system(*, harmonic_angle=False):
@@ -91,16 +87,16 @@ Angles
 def test_compile_class2_bond_angle_source_ids(units):
     ff, frame = _system()
     result = forcefield.compile(ff, frame, units=units)
-    assert {type(term) for term in result.evaluators} == {BondClass2, AngleClass2}
+    assert {type(term) for term in result.evaluators} == {atv.potentials.bond.Class2, atv.potentials.angle.Class2}
     assert list(result.frame["bonds"]["type_id"]) == [17, 3]
     assert list(result.frame["angles"]["type_id"]) == [23]
-    bonds = next(t for t in result.evaluators if isinstance(t, BondClass2))
+    bonds = next(t for t in result.evaluators if isinstance(t, atv.potentials.bond.Class2))
     assert [row.type_id for row in bonds.rows] == [3, 17]
     factor = 1.0 if units == "real" else 1.0 / 23.060547830619
     for row, expected in zip(bonds.rows, [(1.6, 4, 5, 6), (1.0, 1, -2, 3)], strict=True):
         assert row.r0 == expected[0]
         np.testing.assert_allclose([row.k2, row.k3, row.k4], np.array(expected[1:]) * factor, rtol=1e-8)
-    angle, = next(t for t in result.evaluators if isinstance(t, AngleClass2)).rows
+    angle, = next(t for t in result.evaluators if isinstance(t, atv.potentials.angle.Class2)).rows
     assert angle.theta0 == pytest.approx(math.radians(70))
     assert (angle.bb_r1, angle.bb_r2, angle.ba_r1, angle.ba_r2) == (1.3, 0.9, 1.1, 1.7)
     np.testing.assert_allclose([angle.k2, angle.k3, angle.k4, angle.bb_m, angle.ba_n1, angle.ba_n2],
@@ -170,7 +166,7 @@ Dihedrals
     torsions.def_type("unused", atom, atom, atom, atom, lammps_type_id=3, **(params | {"k1": 100}))
     result = forcefield.compile(ff, frame, units=units)
     (term,) = result.evaluators
-    assert isinstance(term, DihedralClass2)
+    assert isinstance(term, atv.potentials.dihedral.Class2)
     assert list(result.frame["dihedrals"]["type_id"]) == [18]
     assert [row.type_id for row in term.rows] == [3, 18]
     row = term.rows[1]

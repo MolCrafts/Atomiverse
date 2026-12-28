@@ -66,7 +66,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #endif
 #include "atomiverse/cpu/task/internal/potential_builders.h"

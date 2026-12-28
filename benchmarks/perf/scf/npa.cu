@@ -18,7 +18,7 @@ ATV_PERF_CASE(
         RHF hf{ATV::cpu::scf::BasisSet::STO3G, 0,  1e-12,
                water_chain::kMaxIterations,    0., false};
         if (baseline)
-            hf.run(frame);
+            hf.calc_energy(frame);
         else
             NPA{hf}.run(frame);
     });

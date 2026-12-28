@@ -14,7 +14,7 @@ class TkatchenkoScheffler {
     /// @brief Publish corrected energy and forces, reusing a matching RHF force result.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].
-    cpu::scf::GradientResult run(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.
     using Atom = cpu::scf::TkatchenkoScheffler::Atom;
     std::size_t grid_points = 0; ///< Signed quadrature size before screening.

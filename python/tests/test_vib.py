@@ -48,7 +48,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 from atomiverse.vibration import Hessian, HessianResult
@@ -251,11 +251,11 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
 @pytest.mark.parametrize("device", _DEVICES)
 def test_hessian_classical_sources_require_charges(device: str, ar_dimer_frame: molpy.Frame) -> None:
     driver = Hessian(device=device)
-    driver.set_evaluator(av.BondHarmonic([1.0], [1.0]))
-    driver.set_evaluator(av.AngleHarmonic([1.0], [1.5]))
-    driver.set_evaluator(av.CoulLong(0.32, _CUTOFF_A))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
+    driver.set_evaluator(atv.potentials.angle.Harmonic([1.0], [1.5]))
+    driver.set_evaluator(atv.longrange.CoulLong(0.32, _CUTOFF_A))
     if hasattr(_cpp, "KSpaceEwald"):
-        driver.set_evaluator(av.KSpaceEwald(0.32))
+        driver.set_evaluator(atv.longrange.KSpaceEwald(0.32))
     driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
     with pytest.raises(RuntimeError, match="atoms.charge"):
         driver.run(ar_dimer_frame)

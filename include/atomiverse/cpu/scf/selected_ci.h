@@ -62,7 +62,7 @@ class SelectedCI {
     /// @brief Solve and publish the correlated energy in the Frame's units.
     /// @param frame Molecular geometry and species in the run's units.
     /// @return Energies [Ha] and selected state. Throws on nonconvergence.
-    SelectedCIResult run(Frame& frame);
+    SelectedCIResult calc_energy(Frame& frame);
 
   private:
     RHF& rhf_;

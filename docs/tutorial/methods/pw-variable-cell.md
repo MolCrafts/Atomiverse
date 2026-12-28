@@ -112,7 +112,7 @@ const double e_ev = frame.meta.get(kEnergy);  // eV
 
 Headers: `cpu/minimize/minimize.h`, `cpu/minimize/cell_relax.h`
 (`IsotropicCellRelax`), `cpu/driver/criteria.h` (`StressConverged`),
-`cpu/planewave/pw_solver.h` (`PW`). The UPF is the in-tree
+`cpu/planewave/pw.h` (`PW`). The UPF is the in-tree
 `tests/data/pw/Si_lda_nc.upf`.
 
 ### Validation

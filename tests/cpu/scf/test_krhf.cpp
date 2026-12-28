@@ -75,7 +75,7 @@ TEST(KRHF, ForcesThrowsNamingTheMissingKernel) {
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
     cpu::Frame frame;
     try {
-        krhf.forces(frame);
+        krhf.calc_forces(frame);
         FAIL() << "forces must throw";
     } catch (const std::runtime_error& e) {
         EXPECT_NE(std::string(e.what()).find("krhf_nuclear_forces"),

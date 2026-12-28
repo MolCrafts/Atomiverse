@@ -9,7 +9,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_HF")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.scf import D3Zero
 
 
@@ -23,9 +23,9 @@ def _frame(numbers, xyz):
 
 
 def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
-    assert av.D3Zero is D3Zero
+    assert atv.scf.D3Zero is D3Zero
     assert D3Zero().device == "cpu"
-    driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
+    driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
     gc.collect()
     # simple-dftd3 1.7.0, molecular-d3-zero/dimer.xyz (Ha and Ha/Bohr).
     frame = _frame(
@@ -64,7 +64,7 @@ def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
 @pytest.mark.parametrize("numbers", [[10], [6, 8]])
 def test_run_without_pairs_returns_exact_zeros(numbers):
     frame = _frame(numbers, [[0, 0, 0], [32, 0, 0]][: len(numbers)])
-    av.Evaluate(units="metal").set_evaluator(D3Zero()).run(frame)
+    atv.Evaluate(units="metal").set_evaluator(D3Zero()).run(frame)
     assert frame.meta["energy"] == 0
     for key in ("fx", "fy", "fz"):
         np.testing.assert_array_equal(frame["atoms"][key], 0)
@@ -74,4 +74,4 @@ def test_run_without_pairs_returns_exact_zeros(numbers):
 def test_run_requires_elemental_identity(numbers):
     frame = _frame(numbers, [[0, 0, 0]])
     with pytest.raises((ValueError, RuntimeError), match="atomic_number|elemental Z"):
-        av.Evaluate(units="metal").set_evaluator(D3Zero()).run(frame)
+        atv.Evaluate(units="metal").set_evaluator(D3Zero()).run(frame)

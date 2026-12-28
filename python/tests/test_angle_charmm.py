@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-from atomiverse import AngleCharmm
+import atomiverse as atv
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
 from atomiverse.potentials.angle import Charmm, Harmonic
@@ -18,7 +18,7 @@ needs_cuda = pytest.mark.skipif(
 
 
 def test_constructor_checks_table_lengths():
-    assert AngleCharmm is Charmm
+    assert atv.potentials.angle.Charmm is Charmm
     with pytest.raises(ValueError, match="equal length"):
         Charmm([1], [2], [3, 4], [5])
 

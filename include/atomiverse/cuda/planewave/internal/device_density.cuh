@@ -5,7 +5,7 @@
 ///
 /// Owned by `cuda::pw::PW`, never registered in any Driver Plan (same
 /// internal-helper contract as `cuda::scf::internal::*`). One method per CPU
-/// stage helper — the SCF order is composed by `PW::run`, not hidden here.
+/// stage helper — the SCF order is composed by `PW::calc_energy`, not hidden here.
 ///
 /// A mounted method keeps this object between evaluations and refills it with
 /// `reset` while the shape stays the same.

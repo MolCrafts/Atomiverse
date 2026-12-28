@@ -76,8 +76,8 @@ void require_fixed_volumes(const GpwDft& cfg) {
 }
 
 // Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u.
-// Mirrors gpw_solver.cpp / gpw_stress.cpp — a shared extraction is blocked
-// by layering (internal/dft_plus_u.h cannot include gpw_solver.h).
+// Mirrors gpw.cpp / gpw_stress.cpp — a shared extraction is blocked
+// by layering (internal/dft_plus_u.h cannot include gpw.h).
 // Returns false when no entry is active (U ≤ 0 everywhere).
 bool pack_plus_u_tables(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
                         int nb, std::vector<internal::AoShellTag>& tags,

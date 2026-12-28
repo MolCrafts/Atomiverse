@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import molpy
-import atomiverse as av
+import atomiverse as atv
 
 METHODS = ("AM1", "RM1", "MNDO", "PM3")
 THREAD_KEYS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS")
@@ -73,12 +73,12 @@ def scientific_sample(method, forces, kind, repeat, seconds, atoms):
 
 def measure(name, nwater):
     frame, original = make_frame(nwater)
-    method_type = getattr(av, name)
+    method_type = getattr(atv.semiempirical, name)
     samples = []
     for repeat in range(5):
         start = time.perf_counter()
         method = method_type(**CONTROLS)
-        forces = method.forces(frame)
+        forces = method.calc_forces(frame)
         elapsed = time.perf_counter() - start
         samples.append(scientific_sample(method, forces, 'cold', repeat, elapsed, len(original)))
         del method  # Destruction is outside the measured cold interval.
@@ -86,12 +86,12 @@ def measure(name, nwater):
         set_geometry(frame, original)
         method = method_type(**CONTROLS)
         for _ in range(5):
-            method.forces(frame)
+            method.calc_forces(frame)
         for repeat in range(20):
             if kind == 'warm_moving':
                 set_geometry(frame, original, repeat + 1)
             start = time.perf_counter()
-            forces = method.forces(frame)
+            forces = method.calc_forces(frame)
             elapsed = time.perf_counter() - start
             samples.append(scientific_sample(method, forces, kind, repeat, elapsed, len(original)))
         del method
@@ -109,7 +109,7 @@ def main():
         raise SystemExit('set OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1')
     names = (sys.argv[2],) if len(sys.argv) == 3 else METHODS
     rows = [measure(name, nwater) for name in names for nwater in (1, 4, 8, 16)]
-    module = Path(av.require_cpp().__file__)
+    module = Path(atv.require_cpp().__file__)
     Path(sys.argv[1]).write_text(json.dumps(dict(
         schema_version=3,
         boundary='CPU public forces including Python/Frame conversion; zero cell; cold includes constructor; '

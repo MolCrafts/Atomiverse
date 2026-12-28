@@ -173,7 +173,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input,
     det.validate(internal::IntegralWorkspace::overlap(shells));
 }
 
-double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
+double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det) {
     // The same image of each atom as in the SCF that made the determinant.
     Frame whole(frame);
     const cpu::internal::OpenPositions open(

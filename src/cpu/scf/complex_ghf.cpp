@@ -251,12 +251,12 @@ void ComplexGHF::solve(Frame& frame, Write write) {
     }
 }
 
-void ComplexGHF::run(const Frame& frame) {
+void ComplexGHF::calc_energy(const Frame& frame) {
     Frame scratch(frame);
     solve(scratch, Write::None);
 }
 
-void ComplexGHF::run(Frame& frame) { solve(frame, Write::Overwrite); }
+void ComplexGHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
 int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
                                   int budget) {
@@ -278,9 +278,10 @@ int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     return executed;
 }
 
-GradientResult ComplexGHF::forces(Frame& /*frame*/) {
+GradientResult ComplexGHF::calc_forces(Frame& /*frame*/) {
     throw std::runtime_error(
-        "ComplexGHF::forces: analytic complex-spinor nuclear forces are not "
+        "ComplexGHF::calc_forces: analytic complex-spinor nuclear forces are "
+        "not "
         "implemented (missing kernel complex_ghf_nuclear_forces)");
 }
 

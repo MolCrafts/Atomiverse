@@ -26,7 +26,7 @@ class FCI<RHF> {
     /// @brief Solve RHF and full CI with up to 14 orbitals and 2000 determinants.
     /// @param frame Molecular geometry in the Frame's run units.
     /// @return Total and correlation energies [Hartree].
-    cpu::scf::FCIResult run(cpu::Frame& frame);
+    cpu::scf::FCIResult calc_energy(cpu::Frame& frame);
 
   private:
     RHF& mf_;

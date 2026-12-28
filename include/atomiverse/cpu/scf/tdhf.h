@@ -2,7 +2,7 @@
 /// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers
 ///        (public, result-only header — mp2.h precedent).
 ///
-/// User path: `TDA<RHF>{mf}.run` and `TDHF<RHF>{mf}.run` after `mf.run`.
+/// User path: `TDA<RHF>{mf}.solve` and `TDHF<RHF>{mf}.solve` after `mf.calc_energy`.
 /// Neither is a member of `RHF`. KS linear response is `TDA<RKS>` /
 /// `TDDFT<RKS>` / `TDA<UKS>` / `TDDFT<UKS>`. Spin-flip is `SfTDA<UHF>` /
 /// `SfTDHF<UHF>`. The eigenproblem machinery is private
@@ -69,7 +69,7 @@ struct ExcitedStatesResult {
 /// @brief Tamm–Dancoff (CIS on HF) excitations of a converged closed-shell
 ///        reference.
 ///
-/// Call `mf.run` first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS
+/// Call `mf.calc_energy` first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS
 /// use the same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
@@ -87,12 +87,12 @@ class TDA {
     ///                 triplet roots are spin-forbidden (μ = 0, f = 0).
     /// @return Excitation energies [eV], transition dipoles [a.u.],
     ///         oscillator strengths, `tda = true`.
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
     ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    solve(int n_states,
+          ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
     /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
@@ -101,8 +101,9 @@ class TDA {
     /// @param h Central difference step in Frame length units, ignored for analytic forces.
     /// @param analytic Use integral derivatives and one adjoint solve when true.
     /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
-    std::vector<double> forces(cpu::Frame& frame, int state = 0,
-                               double h = 1e-3, bool analytic = true) const;
+    std::vector<double> calc_forces(cpu::Frame& frame, int state = 0,
+                                    double h = 1e-3,
+                                    bool analytic = true) const;
 
     /// @brief Singlet coupling d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ for molecular RHF.
     ///
@@ -141,10 +142,10 @@ class TDA<UHF> {
     /// @param mf Reference that must outlive this solver.
     explicit TDA(const UHF& mf) : mf_(mf) {}
 
-    /// @brief Solve after UHF::run(frame), for at most 512 singles.
+    /// @brief Solve after UHF::calc_energy(frame), for at most 512 singles.
     /// @param n_states Number of lowest roots above 0.001 Ha.
     /// @return Energies [eV], length-gauge dipoles [a.u.] and strengths.
-    ExcitedStatesResult run(int n_states);
+    ExcitedStatesResult solve(int n_states);
 
     /// @brief Normalized X from the last successful solve.
     /// @return Dimensionless [root, occupied, virtual] tensors, alpha then
@@ -158,7 +159,7 @@ class TDA<UHF> {
 
 /// @brief Full TDHF/RPA excitations of a converged closed-shell RHF.
 ///
-/// Call `mf.run` first. Not a method of `RHF`. An unstable (A+B) block throws.
+/// Call `mf.calc_energy` first. Not a method of `RHF`. An unstable (A+B) block throws.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class TDHF {
@@ -172,11 +173,11 @@ class TDHF {
     /// @param channel Singlet or triplet.
     /// @return Excitation energies [eV], transition dipoles [a.u.],
     ///         oscillator strengths, `tda = false`.
-    /// @throws std::runtime_error before `mf.run`, on an unstable (A+B)
+    /// @throws std::runtime_error before `mf.calc_energy`, on an unstable (A+B)
     ///         block, or when (A−B) is not positive definite.
     ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    solve(int n_states,
+          ExcitationChannel channel = ExcitationChannel::singlet) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -184,7 +185,7 @@ class TDHF {
 
 /// @brief Full linear-response TDDFT (Casida A/B) on a KS reference.
 ///
-/// Not a method of `RKS` or `UKS`. Call `mf.run` first. Instantiated for `RKS`
+/// Not a method of `RKS` or `UKS`. Call `mf.calc_energy` first. Instantiated for `RKS`
 /// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
@@ -200,8 +201,8 @@ class TDDFT {
     ///        UKS (no singlet/triplet split on the open-shell reference).
     /// @return Excitation energies [eV] and transition properties.
     ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    solve(int n_states,
+          ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Core-valence separation on a converged RKS reference.
     /// @param n_states Number of roots in the selected space.
@@ -235,7 +236,7 @@ class TDDFT {
 /// @brief Collinear spin-flip TDA (SF-CIS) on a high-spin UHF reference.
 ///
 /// Not the spin-conserving TDA, and not a method of `UHF`. Shao, Head-Gordon &
-/// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.run` first.
+/// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
 class SfTDA {
@@ -247,7 +248,7 @@ class SfTDA {
     /// @brief Lowest `n_states` spin-flip TDA roots.
     /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
     /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult run(int n_states) const;
+    ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -267,7 +268,7 @@ class SfTDHF {
     /// @brief Lowest positive real spin-flip RPA roots.
     /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
     /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult run(int n_states) const;
+    ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;

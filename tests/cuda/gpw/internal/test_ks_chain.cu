@@ -8,7 +8,7 @@
 ///        - `KsMultiGridChainDevice::run`: products on fine + coarse levels →
 ///          spectral prolong → KS on fine → spectral restrict → integrate.
 ///        Not a full GPW SCF product.
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/ks_grid_build.h"

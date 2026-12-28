@@ -2,7 +2,7 @@
 /// @brief Thread-local FFT plan + r/c buffer cache keyed by grid shape.
 ///
 /// GPW Poisson / GGA / multigrid would otherwise plan and allocate on every
-/// transform. Geometry is fixed for a `run()`, and SCF reuses the same few grid
+/// transform. Geometry is fixed for a `calc_energy()`, and SCF reuses the same few grid
 /// shapes (primary + multigrid levels). This cache mirrors the plane-wave
 /// `FFTPlan3D` / `FftBuffer` pattern without a public API: one r2c/c2r (or
 /// c2c) plan pair per thread per `(n0,n1,n2)`, with reusable aligned scratch.

@@ -32,7 +32,7 @@ The transverse box edges and four repeats along x keep the interaction
 range below half the shortest supercell edge.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse.neighbor import NeighborList
@@ -49,12 +49,12 @@ atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
 atoms.insert("mass", np.array([12.011, 28.085]))
 unit["atoms"] = atoms
 
-driver = av.Phonon(na=4, nb=1, nc=1)
+driver = atv.vibration.Phonon(na=4, nb=1, nc=1)
 driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
 driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
-path = av.PhononDispersion()
+path = atv.vibration.PhononDispersion()
 path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)

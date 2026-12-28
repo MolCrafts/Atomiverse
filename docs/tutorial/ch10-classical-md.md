@@ -635,7 +635,7 @@ of −0.1. Its velocity is free to evolve.
 ```python
 import molpy
 import numpy as np
-from atomiverse import FixSetForce
+from atomiverse.md import FixSetForce
 from atomiverse.md import MD, FixGravity
 
 frame = molpy.Frame()

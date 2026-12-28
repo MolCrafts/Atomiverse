@@ -172,7 +172,7 @@ LJSoft = _cpp.PairLJSoft
 #: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
-#: Single-amplitude pair evaluator. See ``PairDpd`` for units and thermostat semantics.
+#: Single-amplitude pair evaluator. See ``potentials.pair.Dpd`` for units and thermostat semantics.
 Dpd = _cpp.PairDpd
 
 __all__ = [

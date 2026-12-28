@@ -92,28 +92,28 @@ def test_build_requires_cell_and_mapped_species(h):
 def test_rebuild_infers_occupations(h):
     method = GpwDft([h], 80, "PBE")
     frame = hydrogen()
-    for call in (method.run, method.forces, method.stress):
+    for call in (method.calc_energy, method.calc_forces, method.calc_stress):
         with pytest.raises(RuntimeError, match="build"):
             call(frame)
     method.build(frame)
     odd = hydrogen((1,))
     with pytest.raises(ValueError, match="changed"):
-        method.run(odd)
+        method.calc_energy(odd)
     with pytest.raises(ValueError, match="even"):
         method.build(odd)
     with pytest.raises(RuntimeError, match="build"):
-        method.forces(frame)
+        method.calc_forces(frame)
 
 
 def test_build_validates_neutral_spin_counts_before_caching(h):
     method = GpwDft([h], 80, "PBE", n_alpha=1)
     atom = hydrogen((1,))
     method.build(atom)
-    assert method.run(atom).mulliken_spin == pytest.approx([1], abs=1e-8)
+    assert method.calc_energy(atom).mulliken_spin == pytest.approx([1], abs=1e-8)
     with pytest.raises(ValueError, match=r"n_alpha .* n_beta .*valence.*2"):
         method.build(hydrogen())
     with pytest.raises(RuntimeError, match="build"):
-        method.run(atom)
+        method.calc_energy(atom)
 
 
 @pytest.mark.parametrize(("alpha", "beta"), [(2, 1), (1, 2)])
@@ -133,14 +133,14 @@ def test_run_signed_spin_snapshot(h, alpha, beta):
         [h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10
     )
     method.build(frame)
-    snapshot = method.run(frame)
+    snapshot = method.calc_energy(frame)
     spin = snapshot.mulliken_spin
     assert snapshot.converged and len(spin) == 3
     assert sum(spin) == pytest.approx(alpha - beta, abs=1e-8)
     with pytest.raises(AttributeError):
         snapshot.mulliken_spin = []
     frame["atoms"]["x"][0] += 0.01
-    assert method.run(frame).mulliken_spin != spin
+    assert method.calc_energy(frame).mulliken_spin != spin
     assert snapshot.mulliken_spin == spin
 
 
@@ -148,14 +148,14 @@ def test_run_preserves_forces_and_returns_snapshot(h):
     method = GpwDft([h], 80, "PBEsol")
     frame = hydrogen()
     method.build(frame)
-    result = method.run(frame)
+    result = method.calc_energy(frame)
     assert result.mulliken_spin == []
     energy = result.e_total
     assert result.converged and result.iters > 0
     assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988)
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
-    assert method.run(hydrogen(shift=0.1)).e_total != energy
+    assert method.calc_energy(hydrogen(shift=0.1)).e_total != energy
     assert result.e_total == energy
     with pytest.raises(AttributeError):
         result.e_total = 0
@@ -165,7 +165,7 @@ def test_forces_publishes_and_owns_array(h):
     method = GpwDft([h], 80, "PBEsol")
     frame = hydrogen()
     method.build(frame)
-    forces = method.forces(frame)
+    forces = method.calc_forces(frame)
     saved = forces.copy()
     assert forces.shape == (2, 3)
     assert frame.meta["energy"] == pytest.approx(
@@ -176,14 +176,14 @@ def test_forces_publishes_and_owns_array(h):
     np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
     np.testing.assert_array_equal(frame["atoms"]["mass"], [1.008, 1.008])
     frame["atoms"]["x"][0] += 0.1
-    displaced = method.forces(frame)
+    displaced = method.calc_forces(frame)
     snapshot = displaced.copy()
     assert not np.allclose(displaced, saved)
     for i, axis in enumerate("xyz"):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], displaced[:, i])
     frame["atoms"]["x"][0] = 2.8
-    np.testing.assert_allclose(method.forces(frame), saved, atol=1e-12, rtol=1e-12)
-    replacement = method.forces(hydrogen(shift=0.1))
+    np.testing.assert_allclose(method.calc_forces(frame), saved, atol=1e-12, rtol=1e-12)
+    replacement = method.calc_forces(hydrogen(shift=0.1))
     assert not np.allclose(replacement, saved)
     np.testing.assert_allclose(replacement, snapshot, atol=1e-12, rtol=1e-12)
     np.testing.assert_array_equal(displaced, snapshot)
@@ -203,7 +203,7 @@ def test_forces_weighted_fermi_snapshot(h):
         local_pp_on_grid=False,
     )
     method.build(frame)
-    forces = method.forces(frame)
+    forces = method.calc_forces(frame)
     result = method.last_result
     assert result.converged and result.iters > 0
     np.testing.assert_allclose(result.k_weights, np.array([1, 1, 2, 2]) / 6)
@@ -220,14 +220,14 @@ def test_stress_publishes_virial_and_owns_array(h):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBEsol")
     method.build(frame)
-    sigma = method.stress(frame)
+    sigma = method.calc_stress(frame)
     assert sigma.shape == (6,) and sigma.dtype == np.float64
     assert np.isfinite(sigma).all() and np.any(sigma[:3])
     np.testing.assert_array_equal(sigma[3:], 0)
     saved = sigma.copy()
     frame.meta["stress"] = [42.0] * 6
     frame.meta["energy"] = 42.0
-    repeated = method.stress(frame)
+    repeated = method.calc_stress(frame)
     np.testing.assert_allclose(repeated, saved)
     np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
     assert frame.meta["energy"] == pytest.approx(
@@ -235,7 +235,7 @@ def test_stress_publishes_virial_and_owns_array(h):
     )
     real = hydrogen()
     real.meta["units_style"] = "real"
-    np.testing.assert_allclose(method.stress(real), saved)
+    np.testing.assert_allclose(method.calc_stress(real), saved)
     kcal_per_mol_per_ev = 23.060547830619
     assert real.meta["energy"] == pytest.approx(
         frame.meta["energy"] * kcal_per_mol_per_ev
@@ -243,7 +243,7 @@ def test_stress_publishes_virial_and_owns_array(h):
     np.testing.assert_allclose(
         real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
     )
-    assert not np.allclose(method.stress(hydrogen(shift=0.1)), saved)
+    assert not np.allclose(method.calc_stress(hydrogen(shift=0.1)), saved)
     np.testing.assert_array_equal(sigma, saved)
 
 
@@ -261,7 +261,7 @@ def test_stress_rejects_other_scf_paths(h, options):
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(ValueError, match="fixed-occupation Gamma RKS"):
-        method.stress(frame)
+        method.calc_stress(frame)
     assert frame.meta["energy"] == 42.0
 
 
@@ -270,10 +270,10 @@ def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(ValueError, match="box"):
-        method.stress(hydrogen(box=False))
+        method.calc_stress(hydrogen(box=False))
     frame.meta["stress"] = [42.0] * 6
     with pytest.raises(RuntimeError, match="did not converge"):
-        method.stress(frame)
+        method.calc_stress(frame)
     assert frame.meta["energy"] == 42.0
     np.testing.assert_array_equal(frame.meta["stress"], [42.0] * 6)
 
@@ -283,7 +283,7 @@ def test_forces_nonconvergence_does_not_publish(h):
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(RuntimeError, match="did not converge"):
-        method.forces(frame)
+        method.calc_forces(frame)
     assert frame.meta["energy"] == 42.0
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
@@ -296,7 +296,7 @@ def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)
     method.build(frame)
-    expected = method.forces(frame)
+    expected = method.calc_forces(frame)
     energy = method.last_result.e_total
     start = Barrier(6, timeout=5)
 
@@ -306,11 +306,11 @@ def test_concurrent_run_and_forces_match_serial(h, options):
         method.build(frame)
         start.wait()
         if with_forces:
-            forces = method.forces(frame)
+            forces = method.calc_forces(frame)
             np.testing.assert_allclose(forces, expected, rtol=1e-12, atol=1e-12)
             result = method.last_result
         else:
-            result = method.run(frame)
+            result = method.calc_energy(frame)
         assert result.converged
         assert result.e_total == pytest.approx(energy, abs=1e-12)
 
@@ -336,7 +336,7 @@ def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
     method.build(frame)
     for origin in (1.0625, 1.3125):
         frame["atoms"]["x"][:] = [origin, origin + 1.0]
-        result = method.run(frame)
+        result = method.calc_energy(frame)
         assert result.converged
         assert result.e_disp == pytest.approx(-1.7707651014483483e-6, rel=1e-12)
 
@@ -353,7 +353,7 @@ def test_run_d2_rejects_frame_overflow(h, method_type):
     method = method_type([h], 80, "PBEsol", dispersion=model)
     method.build(frame)
     with pytest.raises(RuntimeError, match="GPW D2"):
-        method.run(frame)
+        method.calc_energy(frame)
     assert frame.meta["energy"] == 42.0
 
 
@@ -372,22 +372,22 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     opts = dict(tol=1e-10, eps_default=1e-10, max_iter=200)
     bare = method_type([h], 80, "PBEsol", **opts)
     bare.build(frame)
-    off = bare.run(frame)
+    off = bare.calc_energy(frame)
     assert off.converged and off.e_disp == 0
     model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
     method = method_type(
         [h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts
     )
     method.build(frame)
-    result = method.run(frame)
+    result = method.calc_energy(frame)
     assert result.converged
     assert result.e_total == pytest.approx(-1.158402818256711, abs=5e-6)
     assert result.e_disp == pytest.approx(-0.00001771699841, abs=1e-9)
     assert result.e_total - off.e_total == pytest.approx(result.e_disp, abs=1e-9)
     hartree = 27.211386
-    forces = method.forces(frame)
+    forces = method.calc_forces(frame)
     assert forces[0, 0] * bohr / hartree == pytest.approx(0.201425144514393, abs=5e-5)
-    xx, *masked = method.stress(frame)
+    xx, *masked = method.calc_stress(frame)
     assert xx * bohr**3 / hartree == pytest.approx(0.00017636871887680928, abs=5e-5)
     assert masked == [0.0] * 5
     assert method.last_result.e_disp == result.e_disp
@@ -443,7 +443,7 @@ def test_mesh_snapshot(h, options, z):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", k_mesh=(1, 1, 2), **options)
     method.build(frame)
-    mesh = method.run(frame)
+    mesh = method.calc_energy(frame)
     np.testing.assert_array_equal(mesh.k_frac, [[0, 0, k] for k in z])
     assert mesh.k_weights == [1 / len(z)] * len(z)
 
@@ -540,7 +540,7 @@ def test_direct_rpa_snapshot(h):
     method.build(frame)
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
-    scf = method.run(frame)
+    scf = method.calc_energy(frame)
     result = method.direct_rpa()
     roots = result.omega_ha
     assert (result.n_occ, result.n_virt, result.n_kpts) == (1, 3, 0)
@@ -552,14 +552,14 @@ def test_direct_rpa_snapshot(h):
     with pytest.raises(AttributeError):
         result.e_corr = 0
     frame["atoms"]["x"][0] += 0.01
-    assert method.run(frame).converged
+    assert method.calc_energy(frame).converged
     assert method.direct_rpa().omega_ha != roots
     assert result.omega_ha == roots
     frame.box = molpy.Box.cube(7.0)
     method.build(frame)
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
-    assert method.run(frame).converged
+    assert method.calc_energy(frame).converged
     assert method.direct_rpa().omega_ha != roots
 
 
@@ -567,7 +567,7 @@ def test_direct_rpa_rejects_unconverged_reference(h):
     method = GpwDft([h], 80, "PBE", max_iter=1)
     frame = hydrogen()
     method.build(frame)
-    assert not method.run(frame).converged
+    assert not method.calc_energy(frame).converged
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
 
@@ -576,21 +576,21 @@ def test_direct_rpa_rejects_failed_cell_change(h):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE")
     method.build(frame)
-    assert method.run(frame).converged
+    assert method.calc_energy(frame).converged
     frame.box = molpy.Box.cube(8.0)
     frame["atoms"]["atomic_number"][0] = 8
     with pytest.raises(ValueError, match="Atomic numbers changed"):
-        method.run(frame)
+        method.calc_energy(frame)
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
     frame["atoms"]["atomic_number"][0] = 1
-    assert method.run(frame).converged
+    assert method.calc_energy(frame).converged
     assert method.direct_rpa().e_corr < 0
     frame.box = molpy.Box.cube(7.0)
     for axis in "xyz":
         frame["atoms"][axis][1] = frame["atoms"][axis][0]
     with pytest.raises(ValueError, match="coincident charged sites"):
-        method.run(frame)
+        method.calc_energy(frame)
     with pytest.raises(RuntimeError, match="converged"):
         method.direct_rpa()
 
@@ -607,7 +607,7 @@ def test_direct_rpa_rejects_smearing(h):
         extra_bands=3,
     )
     method.build(frame)
-    result = method.run(frame)
+    result = method.calc_energy(frame)
     assert result.converged and 0 < result.f_k[0][0] < 2
     with pytest.raises(ValueError, match="fixed occupations"):
         method.direct_rpa()
@@ -620,7 +620,7 @@ def test_isolated_multigrid(h):
         method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=grids, rel_cutoff=60)
         frame = hydrogen()
         method.build(frame)
-        method.run(frame)
+        method.calc_energy(frame)
         energy[grids] = frame.meta["energy"]
     assert energy[2] == pytest.approx(energy[1], abs=1e-5)
 

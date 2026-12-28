@@ -19,7 +19,7 @@ class NPA {
     /// @brief Compute populations and spin in electrons and charge in Frame units.
     /// Skips force assembly even with compute_force enabled and leaves host
     /// force columns unchanged. NPA releases the converged UHF reference.
-    /// Run UHF::run(frame) again before computing a UHF response.
+    /// Run UHF::calc_energy(frame) again before computing a UHF response.
     /// @param frame Molecular input and output with the CPU NPA column keys.
     /// @return Nothing. Throws on SCF, rank, partition or trace failure.
     void run(cpu::Frame& frame);

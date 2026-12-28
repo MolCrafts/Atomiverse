@@ -9,9 +9,9 @@ from pair densities on the GPW density grid with the plane-wave **RI-GPW**
 identity, on real Γ-point orbitals or on complex Bloch orbitals of a
 Monkhorst–Pack mesh, closed-shell (RKS) or unrestricted (UKS).
 
-The public API is the concrete `cpu::gpw::GpwDft` (`cpu/gpw/gpw_solver.h`):
+The public API is the concrete `cpu::gpw::GpwDft` (`cpu/gpw/gpw.h`):
 construct it with one `Kind` per element, the density cutoff [Ry] and the XC
-functional; set members; `build(frame)` and `run(frame)`; then make one
+functional; set members; `build(frame)` and `calc_energy(frame)`; then make one
 post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 (`cpu/gpw/mp2.h`), `direct_rpa()` → `RpaResult` (`cpu/gpw/rpa.h`) or
 `g0w0()` → `G0W0Result` (`cpu/gpw/g0w0.h`). The spin branch follows the SCF
@@ -22,7 +22,7 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 
 Use a converged canonical reference with virtual orbitals and fixed
 occupations (`degauss_ry=0`). Direct RPA rejects smeared references because
-it partitions the orbitals into occupied and empty states. If `run(frame)` fails,
+it partitions the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
 
@@ -48,7 +48,7 @@ frame["atoms"] = atoms
 method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE",
                 tol=1e-11, residual_tol=1e-11, eps_default=1e-10)
 method.build(frame)
-if not method.run(frame).converged:
+if not method.calc_energy(frame).converged:
     raise RuntimeError("PBE did not converge")
 rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
@@ -92,7 +92,7 @@ which throw on an unsupported element or name.
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"   // GpwDft; includes mp2.h, rpa.h, g0w0.h
+#include "atomiverse/cpu/gpw/gpw.h"   // GpwDft; includes mp2.h, rpa.h, g0w0.h
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/molpy.hpp"
 
@@ -129,7 +129,7 @@ GpwDft mk{{si}, /*cutoff_ry=*/80.0, cpu::xc::XCType::PBE};
 
 // ... set members (per section), then
 m.build(frame);
-const GpwResult& scf = m.run(frame);   // SCF [Ha] on the result, eV on kEnergy
+const GpwResult& scf = m.calc_energy(frame);   // SCF [Ha] on the result, eV on kEnergy
 const Mp2Result& r = m.mp2();          // or m.direct_rpa() / m.g0w0()
 ```
 
@@ -143,9 +143,9 @@ Members shared by the three post-SCF calls:
 | `mp2_n_virt` | virtual-space cap (per spin for UKS); 0 = all kept virtuals |
 | `mp2_os_scale`, `mp2_ss_scale` | Grimme scales applied to `Mp2Result::e_corr` (default 1.0) |
 
-Each call runs at the geometry the last `run()` converged on and returns an
+Each call runs at the geometry the last `calc_energy()` converged on and returns an
 owned result valid until the next call of the same method. Guards (throw, no
-silent fallback): `std::logic_error` before `build()` or a converged `run()`,
+silent fallback): `std::logic_error` before `build()` or a converged `calc_energy()`,
 or when UKS β orbitals are missing; `std::invalid_argument` for `use_ot` (OT
 stores no canonical virtuals), a multi-k reference without stored `C_k` /
 `C_k_beta`, multi-k with `mp2_ri = false`, an empty virtual space after the
@@ -157,7 +157,7 @@ stay eV on `kEnergy`. Kernels are private (`cpu/gpw/internal/mp2_kernels.h`).
 
 | Path | Role |
 | ---- | ---- |
-| `cpu/gpw/gpw_solver.h` | `GpwDft::{mp2, direct_rpa, g0w0}` and the members above |
+| `cpu/gpw/gpw.h` | `GpwDft::{mp2, direct_rpa, g0w0}` and the members above |
 | `cpu/gpw/mp2.h`, `rpa.h`, `g0w0.h` | `Mp2Result`, `RpaResult`, `G0W0Result` value types |
 | `src/cpu/gpw/mp2.cpp`, `rpa.cpp`, `g0w0.cpp` | dispatch (RI vs Poisson, Γ vs multi-k, RKS vs UKS) |
 | `src/cpu/gpw/internal/mp2_kernels.cpp` | MO-on-grid, RI-GPW \((ia|jb)\), doubles sums, plasmon and spectral kernels |
@@ -432,7 +432,7 @@ m.mix = 0.3;
 m.level_shift = 0.3;          // convergence aid; eps unshifted in MP2
 m.mp2_ri = true;              // product default
 m.build(frame);
-const GpwResult& scf = m.run(frame);
+const GpwResult& scf = m.calc_energy(frame);
 
 m.mp2_n_virt = 0;             // all kept virtuals
 const Mp2Result r_ri = m.mp2();   // r_ri.ri == true
@@ -538,7 +538,7 @@ m.n_occ = 4;
 m.level_shift = 0.3;
 m.mp2_ri = false;              // Poisson per pair
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;
 const Mp2Result& r = m.mp2();
 ```
@@ -570,7 +570,7 @@ minimum HOMO–LUMO gap on the mesh throws.
 ```cpp
 mk.n_occ = 8;                 // multi-k deck members (Common setup)
 mk.build(frame4);
-mk.run(frame4);               // stores C_k / eps_k / k_frac / weights
+mk.calc_energy(frame4);               // stores C_k / eps_k / k_frac / weights
 const Mp2Result& r = mk.mp2();   // r.ri && r.n_kpts == 2
 ```
 
@@ -622,7 +622,7 @@ m.n_beta  = 4;
 m.level_shift = 0.3;
 m.mp2_ri = true;
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;              // all kept virtuals per spin
 const Mp2Result& r = m.mp2();  // r.n_occ == 8; r.ri == true; r.n_kpts == 0
 ```
@@ -668,7 +668,7 @@ reported `n_virt = 4`.
 mk.n_alpha = 8;
 mk.n_beta  = 8;               // other members: multi-k deck
 mk.build(frame4);
-mk.run(frame4);               // C_k + C_k_beta
+mk.calc_energy(frame4);               // C_k + C_k_beta
 const Mp2Result& r = mk.mp2();   // r.n_kpts == 2; r.ri
 ```
 
@@ -701,7 +701,7 @@ m.n_occ = 4;
 m.level_shift = 0.3;
 m.mp2_ri = true;               // product RI-GPW (ia|jb)
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;
 const RpaResult& r = m.direct_rpa();   // r.e_corr, r.e_total, r.tr_A, r.omega_ha, r.ri
 ```
@@ -772,7 +772,7 @@ n_\Omega = N_q\,N_k\,n_{\mathrm{occ}}\,n_{\mathrm{virt}} = N_k^2\,n_{\mathrm{ov}
 ```cpp
 mk.n_occ = 8;                 // multi-k deck members
 mk.build(frame4);
-mk.run(frame4);
+mk.calc_energy(frame4);
 const RpaResult& r = mk.direct_rpa();   // r.e_corr, r.omega_ha, r.tr_A, r.n_kpts, r.ri
 ```
 
@@ -809,7 +809,7 @@ m.n_beta = 4;                  // UKS closed-shell occupations
 m.level_shift = 0.3;
 m.mp2_ri = true;
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;              // per spin
 const RpaResult& r = m.direct_rpa();   // r.omega_ha composite α⊕β; r.ri == true
 ```
@@ -846,7 +846,7 @@ bit for bit.
 mk.n_alpha = 8;
 mk.n_beta  = 8;               // multi-k deck members; mp2_n_virt = 2 per spin
 mk.build(frame4);
-mk.run(frame4);
+mk.calc_energy(frame4);
 const RpaResult& r = mk.direct_rpa();   // multi-k URPA
 ```
 
@@ -878,7 +878,7 @@ m.n_occ = 4;
 m.level_shift = 0.3;
 m.mp2_ri = true;
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;              // all kept virtuals in dRPA
 const G0W0Result& gw = m.g0w0();   // gw.gap_ev [eV], gw.qp_energy_ha [Ha], gw.converged, gw.ri
 ```
@@ -946,7 +946,7 @@ it recovers the real Γ spectral path (unit-tested).
 ```cpp
 mk.n_occ = 8;                 // multi-k deck members; mp2_ri required
 mk.build(frame4);
-mk.run(frame4);
+mk.calc_energy(frame4);
 const G0W0Result& gw = mk.g0w0();   // gw.gap_ev, gw.mf_gap_ev, gw.ip_ev, gw.ea_ev; gw.n_kpts == 2
 ```
 
@@ -985,7 +985,7 @@ m.n_beta = 4;                  // UKS closed-shell occupations
 m.level_shift = 0.3;
 m.mp2_ri = true;
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;              // per spin
 const G0W0Result& gw = m.g0w0();   // gw.n_occ == n_α; gw.n_virt == n_vα + n_vβ
 ```
@@ -1017,7 +1017,7 @@ min-direct QP gap over the mesh. `mp2_n_virt = 2` per spin → reported
 mk.n_alpha = 8;
 mk.n_beta = 8;                // multi-k deck members
 mk.build(frame4);
-mk.run(frame4);
+mk.calc_energy(frame4);
 const G0W0Result& gw = mk.g0w0();   // gw.n_kpts == 2; gw.gap_ev = min_k direct α QP gap
 ```
 
@@ -1057,7 +1057,7 @@ m.mix = 0.3;
 m.level_shift = 0.3;
 m.mp2_ri = true;
 m.build(frame);
-m.run(frame);
+m.calc_energy(frame);
 m.mp2_n_virt = 0;
 const G0W0Result& gw = m.g0w0();      // dual-gate twin: same deck with n_occ = 4
 ```

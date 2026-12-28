@@ -40,15 +40,15 @@ class D3BJ final : public cpu::Potential {
     /// @brief Evaluate without Frame mutation, using elemental Z and xyz [Angstrom].
     /// @param frame Isolated molecule; box ignored, elemental Z includes ECP atoms.
     /// @return Owned energy/force result [Hartree, Hartree/Bohr], valid until next call.
-    const D3BJResult& run(const Frame& frame);
+    const D3BJResult& calc_energy(const Frame& frame);
     /// @brief Evaluate and overwrite kEnergy [eV]; force columns unchanged.
     /// @param frame Isolated molecule [Angstrom, elemental Z].
     /// @return Owned physical result [Hartree, Hartree/Bohr].
-    const D3BJResult& run(Frame& frame);
+    const D3BJResult& calc_energy(Frame& frame);
     /// @brief Evaluate and overwrite energy [eV] and negative gradient [eV/Angstrom].
     /// @param frame Isolated molecule [Angstrom, elemental Z].
     /// @return Owned physical result [Hartree, Hartree/Bohr].
-    const D3BJResult& forces(Frame& frame);
+    const D3BJResult& calc_forces(Frame& frame);
 
     /// @brief Component name. @return "d3bj".
     std::string name() const override { return "d3bj"; }

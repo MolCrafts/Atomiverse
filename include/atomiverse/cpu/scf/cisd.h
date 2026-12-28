@@ -1,7 +1,7 @@
 /// @file cpu/scf/cisd.h
 /// @brief CIS(D) doubles correction to TDA/CIS excitation energies (public API).
 ///
-/// User path: `CISD<RHF>{mf}.run(n_states)` after `mf.run`
+/// User path: `CISD<RHF>{mf}.solve(n_states)` after `mf.calc_energy`
 /// (not a member of `RHF`). Head-Gordon, Rico, Oumi & Lee, Chem. Phys.
 /// Lett. **219**, 21 (1994), DOI 10.1016/0009-2614(94)00070-0 —
 /// spin-orbital second-order doubles correction on a CIS zeroth-order root
@@ -19,7 +19,7 @@ namespace scf {
 struct CISDResult {
     /// @brief CIS(D) excitation energies ω_CIS(D) = ω_CIS + U + V [eV],
     ///        ascending in the parent CIS order (same root indexing as
-    ///        `TDA<RHF>::run`).
+    ///        `TDA<RHF>::solve`).
     std::vector<double> energy_ev;
 
     /// @brief Parent CIS / TDA excitation energies ω_CIS [eV].
@@ -32,8 +32,8 @@ struct CISDResult {
 
 /// @brief CIS(D) doubles correction on a converged closed-shell RHF.
 ///
-/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first. Parent
-/// singles are the same TDA roots as `TDA<RHF>::run`.
+/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first. Parent
+/// singles are the same TDA roots as `TDA<RHF>::solve`.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class CISD {
@@ -47,10 +47,10 @@ class CISD {
     ///                 n_occ·n_virt; dimensionless count).
     /// @return CIS(D) and parent CIS excitation energies [eV] plus the
     ///         doubles correction U+V [eV] per root.
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
-    CISDResult run(int n_states = 1) const;
+    CISDResult solve(int n_states = 1) const;
 
   private:
     const Method* mf_ = nullptr;

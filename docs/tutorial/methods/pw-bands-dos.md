@@ -18,7 +18,7 @@ occupations.
 
 With fixed occupations, a restricted calculation fills each occupied band
 with two electrons. Both `Bands.compute` and `Dos.compute` reject an odd
-valence electron count, just as `PW.run` does. For an open-shell system,
+valence electron count, just as `PW.calc_energy` does. For an open-shell system,
 set `method.spin_polarized = True` and choose the appropriate multiplicity.
 For metallic occupations, set `method.smearing` and a positive `method.degauss`.
 

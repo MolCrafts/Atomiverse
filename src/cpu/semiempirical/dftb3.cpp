@@ -627,8 +627,10 @@ void DFTB3::launch(const LaunchContext& ctx) {
     evaluate(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
 }
 
-void DFTB3::run(Frame& frame) { evaluate(frame, false, false, nullptr); }
-void DFTB3::forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
+void DFTB3::calc_energy(Frame& frame) {
+    evaluate(frame, false, false, nullptr);
+}
+void DFTB3::calc_forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
 
 void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                      Runtime* host) {

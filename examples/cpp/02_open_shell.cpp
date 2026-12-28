@@ -24,11 +24,11 @@ int main() {
 
     cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0};
     uhf.tol = 1e-8;
-    uhf.run(frame);
+    uhf.calc_energy(frame);
 
     cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0,
                       cpu::xc::XCType::LSDA};
-    uks.run(frame);
+    uks.calc_energy(frame);
 
     std::cout << std::fixed << std::setprecision(8)
               << "H atom / STO-3G (doublet)\n"

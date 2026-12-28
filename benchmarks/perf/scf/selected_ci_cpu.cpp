@@ -32,10 +32,10 @@ ATV_PERF_CASE(s, {"scf.selected-ci-cpu",
     auto run = [&] {
         if (s.variant() == "cold") {
             cpu::scf::RHF fresh{cpu::scf::BasisSet::STO3G, 0, 1e-12};
-            last = cpu::scf::SelectedCI{fresh}.run(frame);
+            last = cpu::scf::SelectedCI{fresh}.calc_energy(frame);
         } else {
             hf.reset_history();
-            last = cpu::scf::SelectedCI{hf}.run(frame);
+            last = cpu::scf::SelectedCI{hf}.calc_energy(frame);
         }
     };
     s.warmup(run);

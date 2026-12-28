@@ -322,7 +322,7 @@ a private member of `MixStage`, and dispatching on `mixer` inside
 ```cpp
 cpu::scf::RHF rhf{BasisSet::STO3G};
 rhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
-rhf.run(frame);
+rhf.calc_energy(frame);
 ```
 
 Do **not** introduce a `SCFConfig` / `DIISVariant` bag to carry the

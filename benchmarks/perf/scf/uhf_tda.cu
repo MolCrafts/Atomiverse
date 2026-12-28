@@ -14,9 +14,9 @@ ATV_PERF_CASE(s, {"scf.uhf-tda",
                            double tol, int roots) {
         UHF mf(ATV::cpu::scf::BasisSet::STO3G, alpha, beta, 1, tol,
                water_chain::kMaxIterations, 0., false);
-        mf.run(frame);
+        mf.calc_energy(frame);
         return std::tuple{mf.energy(), mf.iterations(),
-                          TDA<UHF>{mf}.run(roots)};
+                          TDA<UHF>{mf}.solve(roots)};
     });
 }
 } // namespace

@@ -3,7 +3,7 @@
 ///
 /// One concept: a method is a concrete object whose parameters are
 /// constructor arguments, and the `cpu::Frame` is its only input and output.
-/// `RHF::run` writes the energy [eV] into the frame's metadata; the method
+/// `RHF::calc_energy` writes the energy [eV] into the frame's metadata; the method
 /// keeps the Hartree energy and the converged determinant for inspection.
 ///
 /// Build:  -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON, target `01_rhf`
@@ -22,7 +22,7 @@ int main() {
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                       /*max_iter=*/100};
-    rhf.run(frame);
+    rhf.calc_energy(frame);
 
     std::cout << "H2 / STO-3G / RHF\n"
               << "converged : " << (rhf.converged() ? "yes" : "no") << " ("

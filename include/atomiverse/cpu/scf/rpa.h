@@ -2,7 +2,7 @@
 /// @brief Direct RPA (dRPA) correlation energy (public, result-only header —
 ///        mp2.h / g0w0.h / mp3.h precedent).
 ///
-/// User path: `DirectRPA<RHF>{mf}.run()` after `mf.run` (not a member of
+/// User path: `DirectRPA<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
 /// `RHF`).
 /// Correlation energy via the Furche plasmon formula on the full direct-RPA
 /// (Coulomb-only, α_hf = 0) Casida spectrum:
@@ -53,7 +53,7 @@ struct DirectRPAResult {
 
 /// @brief Direct RPA correlation energy of a converged closed-shell reference.
 ///
-/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// Instantiated for `RHF`. No density fitting.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
@@ -66,7 +66,7 @@ class DirectRPA {
     /// @brief Furche plasmon correlation energy on the Coulomb-only Casida
     ///        spectrum (α_hf = 0).
     /// @return Correlation and total energy [Hartree], plus Ω_s [Hartree].
-    /// @throws std::runtime_error when called before `mf.run`, on a
+    /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when dRPA is ill-conditioned.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
     DirectRPAResult run() const;

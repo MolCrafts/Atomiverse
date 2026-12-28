@@ -19,7 +19,7 @@ Foster–Boys path is a separate method,
 
 Run this example from the repository root with a PW-enabled installation.
 Use a restricted insulator with fixed occupations. Spin polarization and
-smearing are rejected by this Python entry point. No separate `PW.run` is
+smearing are rejected by this Python entry point. No separate `PW.calc_energy` is
 needed. The input frame is unchanged.
 
 ```python
@@ -198,7 +198,7 @@ const PeriodicWannierResult r = mlwf.compute(method, frame);
 const auto mids = diamond_bond_midpoints(5.43);  // four tetrahedral midpoints [Å]
 ```
 
-Headers: `cpu/planewave/periodic_wannier.h`, `cpu/planewave/pw_solver.h`;
+Headers: `cpu/planewave/periodic_wannier.h`, `cpu/planewave/pw.h`;
 implementation `src/cpu/planewave/periodic_wannier.cpp` (SCF → freeze
 \(V_\mathrm{eff}\) → NSCF occupied manifold → \(M^{(\mathbf k,\mathbf b)}\) →
 projection → minimization). The neighbor weights, spread, gradient and

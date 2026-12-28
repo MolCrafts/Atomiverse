@@ -87,14 +87,14 @@ int main(int argc, char** argv) {
                             method.name().c_str(), energy, 3 * n);
             };
             frame.span(kAtom_fx)[0] = 17;
-            method.run(frame);
+            method.calc_energy(frame);
             verify(false);
             if (frame.span(kAtom_fx)[0] != 17)
                 throw std::runtime_error("run() changed an unrequested force");
             // A const-Frame energy request preserves caller-owned results.
             frame.meta.get(kEnergy) = 123;
             frame.span(kAtom_fx)[0] = 17;
-            method.run(static_cast<const cpu::Frame&>(frame));
+            method.calc_energy(static_cast<const cpu::Frame&>(frame));
             if (frame.meta.get(kEnergy) != 123 || frame.span(kAtom_fx)[0] != 17
                 || std::abs(method.energy() - want) > xc_example::energy_tol)
                 throw std::runtime_error("energy-only output preservation");
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
             method.hybrid_alpha_override = 0.25;
             bool rejected = false;
             try {
-                method.run(frame);
+                method.calc_energy(frame);
             } catch (const std::invalid_argument&) {
                 rejected = true;
             }
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
                     "unsupported request did not fail atomically");
             method.hybrid_alpha_override =
                 0; // explicit zero is still semi-local
-            auto forces = method.forces(frame);
+            auto forces = method.calc_forces(frame);
             verify();
             if (forces.forces.shape()[0] != std::size_t(n))
                 throw std::runtime_error("force result shape");
@@ -131,12 +131,12 @@ int main(int argc, char** argv) {
             }
             const double z = frame.span(kAtom_z)[1];
             frame.span(kAtom_z)[1] += 0.01;
-            method.run(frame);
+            method.calc_energy(frame);
             if (!method.converged())
                 throw std::runtime_error("geometry refresh");
             frame.span(kAtom_z)[1] = z;
             frame.box = cpu::Box::cubic(22);
-            method.forces(frame);
+            method.calc_forces(frame);
             verify();
 #ifdef ATV_HAS_MD
             {
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
                 frame.span(kAtom_y)[i] = water ? xyz[i][1] : 0;
                 frame.span(kAtom_z)[i] = water ? xyz[i][2] : double(i);
             }
-            method.forces(frame);
+            method.calc_forces(frame);
             verify();
             auto peer = [&] {
                 if constexpr (std::is_same_v<std::decay_t<decltype(method)>,
@@ -182,12 +182,12 @@ int main(int argc, char** argv) {
             peer.grid_level = cpu::scf::GridLevel::Fine;
             peer.tol = 1e-12;
             peer.max_iter = 150;
-            peer.run(frame);
+            peer.calc_energy(frame);
             if (!peer.converged()
                 || std::abs(peer.energy() - want) > xc_example::energy_tol)
                 throw std::runtime_error(
                     "shared provider contaminated an independent method");
-            method.forces(frame);
+            method.calc_forces(frame);
             verify();
         };
         if (water)

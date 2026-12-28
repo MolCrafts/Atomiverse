@@ -9,7 +9,9 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2", "ATV_BUILD_KSPACE")
 
-from atomiverse import KSpacePPPM, PairLJClass2CoulLong, forcefield
+import atomiverse as atv
+from atomiverse import forcefield
+from atomiverse.longrange import KSpacePPPM
 from atomiverse._binding import _cpp
 
 
@@ -67,7 +69,7 @@ def test_compile_class2_pair():
         kspace_mesh=(20, 20, 20),
     )
     pair, pppm = system.evaluators
-    assert isinstance(pair, PairLJClass2CoulLong)
+    assert isinstance(pair, atv.potentials.pair.LJClass2CoulLong)
     assert isinstance(pppm, KSpacePPPM)
     assert (pppm.alpha, pppm.order, list(pppm.mesh)) == (0.27, 5, [20, 20, 20])
     assert list(system.frame["atoms"]["tag"]) == [9, 7]
@@ -76,7 +78,7 @@ def test_compile_class2_pair():
 def test_compile_class2_explicit_pairij():
     coefficients = "PairIJ Coeffs # lj/class2/coul/long\n\n1 1 0.1 2\n1 2 0.75 3\n2 2 0.2 3"
     ff, frame = _dimer(coefficients, tail=False)
-    with patch.object(_cpp, "PairLJClass2CoulLong", wraps=PairLJClass2CoulLong) as constructor:
+    with patch.object(_cpp, "PairLJClass2CoulLong", wraps=atv.potentials.pair.LJClass2CoulLong) as constructor:
         forcefield.compile(ff, frame, units="real", kspace_accuracy=1e-4, kspace_order=5)
     constructor.assert_called_once()
     rows = constructor.call_args.args[0]

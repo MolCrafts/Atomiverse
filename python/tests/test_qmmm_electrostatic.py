@@ -2,7 +2,7 @@
 
 import gc
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
@@ -31,17 +31,17 @@ def helium_pair(**changes):
     return frame
 
 
-@pytest.mark.parametrize("method", ["RHF", "RKS", "NuclearSiteEngine"])
+@pytest.mark.parametrize("method", ["RHF", "RKS", "NuclearSiteEvaluator"])
 def test_evaluate_retains_engine_and_coupling(method):
-    term = av.QmmmElectrostatic([], lj_cutoff=5, embed_cutoff=3)
+    term = atv.scf.QmmmElectrostatic([], lj_cutoff=5, embed_cutoff=3)
     if method == "RHF":
-        term.set_engine(av.RHF("STO-3G"))
+        term.set_evaluator(atv.scf.RHF("STO-3G"))
     elif method == "RKS":
-        term.set_engine(av.RKS("STO-3G", "LSDA"))
+        term.set_evaluator(atv.scf.RKS("STO-3G", "LSDA"))
     else:
-        term.set_engine(av.NuclearSiteEngine())
+        term.set_evaluator(atv.scf.NuclearSiteEvaluator())
     frame = helium_pair()
-    driver = av.Evaluate(units="metal").set_evaluator(term)
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
     gc.collect()
     driver.run(frame)
     energy = term.last_qm_energy()
@@ -72,23 +72,23 @@ def test_evaluate_retains_engine_and_coupling(method):
     ],
 )
 def test_evaluate_validates_embedding_fields(changes, pattern):
-    term = av.QmmmElectrostatic([], 5, 3)
-    term.set_engine(av.NuclearSiteEngine())
+    term = atv.scf.QmmmElectrostatic([], 5, 3)
+    term.set_evaluator(atv.scf.NuclearSiteEvaluator())
     with pytest.raises((RuntimeError, ValueError), match=pattern):
-        av.Evaluate(units="metal").set_evaluator(term).run(helium_pair(**changes))
+        atv.Evaluate(units="metal").set_evaluator(term).run(helium_pair(**changes))
 
 
 def test_evaluate_requires_engine():
-    term = av.QmmmElectrostatic([], 5, 3)
-    with pytest.raises(RuntimeError, match="set_engine"):
-        av.Evaluate(units="metal").set_evaluator(term).run(helium_pair())
+    term = atv.scf.QmmmElectrostatic([], 5, 3)
+    with pytest.raises(RuntimeError, match="set_evaluator"):
+        atv.Evaluate(units="metal").set_evaluator(term).run(helium_pair())
 
 
 def test_evaluate_drops_site_after_cutoff_crossing():
-    term = av.QmmmElectrostatic([], 5, 2)
-    term.set_engine(av.NuclearSiteEngine())
+    term = atv.scf.QmmmElectrostatic([], 5, 2)
+    term.set_evaluator(atv.scf.NuclearSiteEvaluator())
     frame = helium_pair()
-    driver = av.Evaluate(units="metal").set_evaluator(term)
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
     driver.run(frame)
     assert term.last_qm_energy() > 0
     frame["atoms"].insert("x", np.array([0.0, 2.01]))

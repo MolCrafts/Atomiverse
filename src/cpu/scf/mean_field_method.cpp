@@ -87,7 +87,7 @@ void publish_electronic_energies(Frame& frame, double te_ev, double etherm_ev) {
 
 /// @brief Refuse a standalone (non-nested) entry under Car-Parrinello.
 ///
-/// `run` / `forces` evaluate ONE geometry, and CP is the dynamics of the
+/// `calc_energy` / `calc_forces` evaluate ONE geometry, and CP is the dynamics of the
 /// electrons ALONG a nuclear trajectory — there is no trajectory here to
 /// follow, so the request is meaningless rather than merely unsupported.
 /// Hence `std::logic_error`, matching the GPW twin's entry-point convention.
@@ -523,7 +523,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
     //
     // One ordered resolution, highest rung wins, nothing below it runs:
     //
-    //   1. the caller's explicit guess   — a caller who hands run() a density
+    //   1. the caller's explicit guess   — a caller who hands calc_energy() a density
     //      has a reason (a chosen SCF branch, a continuous finite-difference
     //      path), so no internal warm state may silently displace it;
     //   2. the XL-BOMD auxiliary density — a dynamical variable on the nuclear
@@ -797,7 +797,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // fallback (counterpoise for KS is a follow-up chain link).
     if (!ghost_atoms.empty() && !is_hf)
         throw std::invalid_argument(
-            "MeanFieldMethod::run: ghost_atoms is non-empty but the method is "
+            "MeanFieldMethod::calc_energy: ghost_atoms is non-empty but the "
+            "method is "
             "Kohn-Sham (RKS/UKS) — ghost / counterpoise support is pure HF "
             "only in this link. Use RHF/UHF, or clear ghost_atoms.");
 
@@ -851,7 +852,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // wrong surface. Refuse — no fallback.
     if (soscf && !is_hf)
         throw std::invalid_argument(
-            "MeanFieldMethod::run: soscf=true is supported for HF (RHF/UHF) "
+            "MeanFieldMethod::calc_energy: soscf=true is supported for HF "
+            "(RHF/UHF) "
             "only — the Kohn-Sham orbital Hessian needs the XC second-order "
             "kernel, which this SOSCF link does not include. Disable soscf "
             "or run RHF/UHF.");
@@ -864,25 +866,29 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (generalized) {
         if (soscf)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: soscf=true is not supported for GHF "
+                "MeanFieldMethod::calc_energy: soscf=true is not supported for "
+                "GHF "
                 "— the CIAH orbital Hessian has no spinor rotation blocks. "
                 "Disable soscf.");
         if (std::abs(level_shift) > internal::kLevelShiftSkipThreshold)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: level_shift is not supported for GHF "
+                "MeanFieldMethod::calc_energy: level_shift is not supported "
+                "for GHF "
                 "— the restricted shift projector 0.5*P is not the spinor "
                 "occupied projector. Set level_shift = 0.");
         if (mixer != MixerKind::CDIIS)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: EDIIS/ADIIS mixers are not validated "
+                "MeanFieldMethod::calc_energy: EDIIS/ADIIS mixers are not "
+                "validated "
                 "for the GHF spinor loop — use MixerKind::CDIIS.");
         if (use_predictor_)
-            throw std::invalid_argument(
-                "MeanFieldMethod::run: the ASPC density predictor is not "
-                "supported for GHF in this link.");
+            throw std::invalid_argument("MeanFieldMethod::calc_energy: the "
+                                        "ASPC density predictor is not "
+                                        "supported for GHF in this link.");
         if (init_guess != InitGuess::Hcore)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: GHF supports InitGuess::Hcore only — "
+                "MeanFieldMethod::calc_energy: GHF supports InitGuess::Hcore "
+                "only — "
                 "the MINAO/Hueckel/SAP guesses are spin-balanced, which "
                 "makes the collinearity-breaking spin rotation a no-op "
                 "(silent UHF-saddle trap). Keep the GHF default.");
@@ -894,36 +900,41 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (rohf) {
         if (soscf)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: soscf=true is not supported for ROHF "
+                "MeanFieldMethod::calc_energy: soscf=true is not supported for "
+                "ROHF "
                 "— the CIAH orbital Hessian does not include the Roothaan "
                 "coupling terms. Disable soscf.");
         if (std::abs(level_shift) > internal::kLevelShiftSkipThreshold)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: level_shift is not supported for ROHF "
+                "MeanFieldMethod::calc_energy: level_shift is not supported "
+                "for ROHF "
                 "— the restricted shift projector 0.5*P_tot is not the "
                 "open-shell occupied projector. Set level_shift = 0.");
     }
     if (mom != MomStyle::Off) {
         if (spin_ == SpinType::Generalized || rohf)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: mom != Off is not supported for ROHF/"
+                "MeanFieldMethod::calc_energy: mom != Off is not supported for "
+                "ROHF/"
                 "GHF in this link — use RHF/UHF/RKS/UKS with set_mom_reference "
                 "or UHF::delta_scf");
         if (mom_ref_C_alpha_.size() == 0)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: mom != Off requires set_mom_reference "
+                "MeanFieldMethod::calc_energy: mom != Off requires "
+                "set_mom_reference "
                 "(or UHF::delta_scf) before run — empty MOM reference");
         if (static_cast<int>(mom_ref_C_alpha_.shape()[1]) != n_alpha_
             || (!restricted_
                 && static_cast<int>(mom_ref_C_beta_.shape()[1]) != n_beta_))
             throw std::invalid_argument(
-                "MeanFieldMethod::run: MOM reference occupation count does "
+                "MeanFieldMethod::calc_energy: MOM reference occupation count "
+                "does "
                 "not match n_alpha/n_beta (got C_ref_a cols="
                 + std::to_string(mom_ref_C_alpha_.shape()[1])
                 + ", n_alpha=" + std::to_string(n_alpha_) + ")");
         if (static_cast<int>(mom_ref_C_alpha_.shape()[0]) != ints.n_basis)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: MOM reference AO dimension "
+                "MeanFieldMethod::calc_energy: MOM reference AO dimension "
                 + std::to_string(mom_ref_C_alpha_.shape()[0]) + " != n_basis "
                 + std::to_string(ints.n_basis));
     }
@@ -935,7 +946,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (n_alpha < 0 || n_beta < 0 || n_alpha + n_beta != ints.n_electrons
         || (restricted && n_alpha != n_beta)) {
         throw std::invalid_argument(
-            "MeanFieldMethod::run: inconsistent occupation configuration "
+            "MeanFieldMethod::calc_energy: inconsistent occupation "
+            "configuration "
             "(n_electrons="
             + std::to_string(ints.n_electrons) + ", n_alpha="
             + std::to_string(n_alpha) + ", n_beta=" + std::to_string(n_beta)
@@ -1005,7 +1017,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (solvent_active) {
         if (generalized)
             throw std::invalid_argument(
-                "MeanFieldMethod::run: solvent_eps_ > 0 is not supported for "
+                "MeanFieldMethod::calc_energy: solvent_eps_ > 0 is not "
+                "supported for "
                 "GHF in this link — clear solvent_eps_ or use "
                 "RHF/UHF/RKS/UKS.");
         pcm_ = std::make_unique<internal::Pcm>(
@@ -1184,7 +1197,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             (init_guess == InitGuess::SAP) && !valid_guess_alpha;
         if ((want_hueckel || want_sap) && ints.has_ecp)
             throw std::runtime_error(
-                "MeanFieldMethod::run: the Hueckel/SAP initial guesses are not "
+                "MeanFieldMethod::calc_energy: the Hueckel/SAP initial guesses "
+                "are not "
                 "available with an ECP (the pack stores valence-reduced Z, so "
                 "the atomic tables would resolve the wrong element). Use "
                 "InitGuess::MINAO or InitGuess::Hcore.");
@@ -1474,7 +1488,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
 
     // Geometry-only D4 correction, with its matching gradient leg below and
     // in post-HF forces. D3BJ composes separately beside the method.
-    e_disp_ = d4 ? D4{}.energy(frame) : 0.0;
+    e_disp_ = d4 ? D4{}.calc_energy(frame) : 0.0;
     e_total_ += e_disp_;
 
     if (opts.forces) {
@@ -1917,8 +1931,9 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
 // ── Entry points ──────────────────────────────────────────────────────────────
 
 template <typename D>
-void MeanFieldMethod<D>::run(Frame& frame, const SCFInitialGuess* guess) {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::run");
+void MeanFieldMethod<D>::calc_energy(Frame& frame,
+                                     const SCFInitialGuess* guess) {
+    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
     DriveOpts opts;
     // A molecular single point evaluates the supplied geometry, matching
     // the const and force entries. A box alone does not identify bonded
@@ -1930,8 +1945,9 @@ void MeanFieldMethod<D>::run(Frame& frame, const SCFInitialGuess* guess) {
 }
 
 template <typename D>
-void MeanFieldMethod<D>::run(const Frame& frame, const SCFInitialGuess* guess) {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::run");
+void MeanFieldMethod<D>::calc_energy(const Frame& frame,
+                                     const SCFInitialGuess* guess) {
+    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
     // SCF is read-only w.r.t. the frame: the stages compute on private member
     // matrices, never frame fields; this entry unwraps nothing and writes
     // nothing back. The const_cast is therefore never a mutation of the
@@ -1945,9 +1961,9 @@ void MeanFieldMethod<D>::run(const Frame& frame, const SCFInitialGuess* guess) {
 }
 
 template <typename D>
-GradientResult MeanFieldMethod<D>::forces(Frame& frame,
-                                          const SCFInitialGuess* guess) {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::forces");
+GradientResult MeanFieldMethod<D>::calc_forces(Frame& frame,
+                                               const SCFInitialGuess* guess) {
+    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_forces");
     DriveOpts opts;
     opts.unwrap = false;
     opts.write_energy = false;
@@ -2003,10 +2019,10 @@ void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
         mom_ref_C_beta_ = internal::gather_occupied_columns(det, Spin::beta);
 }
 
-// ── QmEngine / EmbeddingEngine (esmm-qmmm-02) ─────────────────────────
+// ── QmEvaluator / EmbeddingEvaluator (esmm-qmmm-02) ─────────────────────────
 
 template <typename D>
-std::string MeanFieldMethod<D>::qm_engine_name() const {
+std::string MeanFieldMethod<D>::qm_evaluator_name() const {
     return static_cast<const D*>(this)->name();
 }
 

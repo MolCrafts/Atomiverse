@@ -19,11 +19,11 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 #endif
 
 namespace {
@@ -288,7 +288,7 @@ void bind_method(nb::module_& m, const char* name) {
             "restricted "
             "occupations. Rebuild if atomic numbers change.")
         .def(
-            "run",
+            "calc_energy",
             [](Handle& self, nb::object frame) {
                 if constexpr (std::is_same_v<Method, GpwDft>)
                     internal::GpwDftAccess::invalidate_reference(self.solver);
@@ -296,7 +296,7 @@ void bind_method(nb::module_& m, const char* name) {
                 auto work = self.import_frame(*ref);
                 {
                     nb::gil_scoped_release release;
-                    self.solver.run(work);
+                    self.solver.calc_energy(work);
                 }
                 ATV::cpu::to_molpy(work, *ref);
                 return Summary(self.solver.last_result());
@@ -305,7 +305,7 @@ void bind_method(nb::module_& m, const char* name) {
             "Return a GpwResult and publish energy in Frame units. Check "
             "converged before using the energy.")
         .def(
-            "stress",
+            "calc_stress",
             [](Handle& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
@@ -322,7 +322,7 @@ void bind_method(nb::module_& m, const char* name) {
                 std::array<double, 6> sigma;
                 {
                     nb::gil_scoped_release release;
-                    sigma = self.solver.stress(work);
+                    sigma = self.solver.calc_stress(work);
                 }
                 ATV::cpu::to_molpy(work, *ref);
                 return to_vector_array(sigma);
@@ -336,14 +336,14 @@ void bind_method(nb::module_& m, const char* name) {
             "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
             "on nonconvergence.")
         .def(
-            "forces",
+            "calc_forces",
             [](Handle& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 std::vector<double> flat;
                 {
                     nb::gil_scoped_release release;
-                    self.solver.forces(work);
+                    self.solver.calc_forces(work);
                     const auto x = work.span(ATV::kAtom_fx);
                     const auto y = work.span(ATV::kAtom_fy);
                     const auto z = work.span(ATV::kAtom_fz);

@@ -1175,7 +1175,7 @@ void bind_potentials(nb::module_& m) {
                         req.mesh[d] = (*mesh)[d];
                 // The charge and Coulomb constants of the run's unit style.
                 // No `units=`: the style new drivers adopt
-                // (atomiverse.units_style()), never a fixed one.
+                // (atomiverse.units.units_style()), never a fixed one.
                 req.unit_system =
                     units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
@@ -1189,7 +1189,8 @@ void bind_potentials(nb::module_& m) {
             "accuracy, the real-space Coulomb cutoff, the cell and the "
             "charges. The charge and Coulomb constants come from `units`, the "
             "unit style of the run that will use the result (pass the "
-            "driver's units_style; None takes atomiverse.units_style(), the "
+            "driver's units_style; None takes atomiverse.units.units_style(), "
+            "the "
             "style a driver built without units= adopts). The mesh counts "
             "stay fixed after this call. A later cell change rebuilds the "
             "Green's function only and does not choose the mesh again. "

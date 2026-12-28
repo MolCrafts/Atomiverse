@@ -28,7 +28,7 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 
 - `cpu::mc::MC` runs single-rank equilibrium sampling with `set_nvt`,
   `set_npt`, `set_gcmc` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
-  the run lifecycle and uses `set_event` and `set_solver` for continuous-time sampling.
+  the run lifecycle and uses `set_event` and `set_selector` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
@@ -61,7 +61,7 @@ MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
 so avoid crossing the signed angle boundary.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -75,10 +75,10 @@ for axis in "xyz":
     atoms.insert(axis, np.array([4.0, 6.0 if axis == "x" else 4.0]))
     atoms.insert("v" + axis, np.zeros(2))
 frame["atoms"] = atoms
-bias = av.Metadynamics1D(av.DistanceCV(1, 2), height=0.1, sigma=0.2,
+bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), height=0.1, sigma=0.2,
                           temperature=300, bias_factor=10, pace=2)
-md = av.MD(units="metal")
-md.set_integrator(av.VelocityVerlet(0.0))
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
 md.set_evaluator(bias)
 md.run(frame, 2)
 md.run(frame, 5)
@@ -131,7 +131,7 @@ among locally owned atoms. Use a single rank. Reordering rows preserves
 the selection.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -148,14 +148,14 @@ atoms.insert("y", np.array([3., 2., 2., 2.]))
 atoms.insert("z", np.array([2., 2., 2., 3.]))
 frame["atoms"] = atoms
 
-cv = av.DihedralCV(17, 4, 81, 39)
-window = av.HarmonicBias(cv, k=2.5, center=0.0)
-driver = av.Evaluate(device="cpu", units="metal")
+cv = atv.bias.DihedralCV(17, 4, 81, 39)
+window = atv.bias.HarmonicBias(cv, k=2.5, center=0.0)
+driver = atv.Evaluate(device="cpu", units="metal")
 driver.set_evaluator(window).run(frame)
 print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
 ```
 
-Use `av.DistanceCV(17, 4)` for a distance or `av.AngleCV(17, 4, 81)`
+Use `atv.bias.DistanceCV(17, 4)` for a distance or `atv.bias.AngleCV(17, 4, 81)`
 for the angle at tag 4. Each bond uses the minimum image. Zero lengths
 and undefined torsion planes raise errors. Collinearity is judged from the
 stored coordinates and their lattice translations. Exactly collinear bonds give
@@ -174,7 +174,7 @@ center is direct, so opposite sides of the cut can be nearly 2π apart.
 
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
-use `md.set_evaluator(window)` on an `av.MD` driver with an integrator.
+use `md.set_evaluator(window)` on an `atv.md.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
 
@@ -185,7 +185,7 @@ stretches a pair from 2 Å to 4 Å and leaves tag 9 outside the window.
 After alignment each selected atom is 1 Å from its reference position.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -203,10 +203,10 @@ def geometry(tags, x):
     return frame
 
 
-cv = av.RmsdCV(geometry([3, 5], [0, 2]))
-window = av.HarmonicBias(cv, k=2.0, center=0.5)
+cv = atv.bias.RmsdCV(geometry([3, 5], [0, 2]))
+window = atv.bias.HarmonicBias(cv, k=2.0, center=0.5)
 current = geometry([5, 9, 3], [7, 8, 3])
-av.Evaluate(units="metal").set_evaluator(window).run(current)
+atv.Evaluate(units="metal").set_evaluator(window).run(current)
 print(window.last_cv(), window.last_bias_energy())  # 1 Å, 0.25 eV
 ```
 
@@ -225,7 +225,7 @@ last accepted state, even if you edit or replace the Frame. Construct a
 fresh MC handle to start from new coordinates.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -241,10 +241,10 @@ for axis, values in zip("xyz", ([1.25, 0.25], [4., 4.5], [4., 4.25])):
     atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
 frame["atoms"] = atoms
 
-mc = av.MC(0.5, 290417, units="lj")
-mc.set_neighbor(av.NeighborList(3, 0.3))
-mc.set_evaluator(av.PairLJCut(1, 1, 3, energy_shift=True))
-mc.set_mover(av.TranslateMove(2))
+mc = atv.montecarlo.MC(0.5, 290417, units="lj")
+mc.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+mc.set_evaluator(atv.potentials.pair.LJCut(1, 1, 3, energy_shift=True))
+mc.set_mover(atv.montecarlo.TranslateMove(2))
 for trials in (0, 1, 1):
     mc.run(frame, trials)
     print(mc.attempts(), mc.accepts(), mc.current_energy(), frame["atoms"]["ix"])
@@ -261,7 +261,7 @@ this uniform field. Swap sites at fixed volume and population to estimate
 the relative number of configurations at each energy.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -277,10 +277,10 @@ for key in ("ix", "iy", "iz"):
     atoms.insert(key, np.zeros(3, dtype=np.int32))
 atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
 frame["atoms"] = atoms
-mc = av.MC(seed=42, units="metal")
+mc = atv.montecarlo.MC(seed=42, units="metal")
 mc.set_wang_landau(0.5, 2.5, 2, min_log_growth=1)
-mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(1, 2), (1, 3), (2, 3)]))
-mc.set_evaluator(av.FixEfield(-1.0, 0.0, 0.0))
+mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(1, 2), (1, 3), (2, 3)]))
+mc.set_evaluator(atv.md.FixEfield(-1.0, 0.0, 0.0))
 mc.run(frame, 0)
 mc.run(frame, 200000)
 if mc.wang_landau_complete:
@@ -323,15 +323,15 @@ relative draw weight, and each trial picks exactly one child. A selector can
 contain another selector. A rejected trial consumes its draw.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 
-mc = av.MC(seed=23)
+mc = atv.montecarlo.MC(seed=23)
 mc.set_nvt(300)
 mc.set_units("metal")
 mc.set_mover(
-    av.MoveSelector()
-    .add(av.TorsionMove(paths=[(23, 24)], max_angle=0.4), weight=4)
-    .add(av.CBMCMove(paths=[(24, 25, 26)], trials=6, bond_sigma=1.4, bias_beta=15), weight=1)
+    atv.montecarlo.MoveSelector()
+    .add(atv.montecarlo.TorsionMove(paths=[(23, 24)], max_angle=0.4), weight=4)
+    .add(atv.montecarlo.CBMCMove(paths=[(24, 25, 26)], trials=6, bond_sigma=1.4, bias_beta=15), weight=1)
 )
 # Attach the same classical evaluators and neighbor settings used for this
 # system in MD, then call mc.run(frame, n_trials).
@@ -384,11 +384,11 @@ trial energy. Use flexible bonds. A list of paths offers alternatives for
 one attempt. The mover chooses one path uniformly.
 
 Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
-`av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
+`atv.montecarlo.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
 as another off-path neighbor. The example uses reduced units.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -407,9 +407,9 @@ bonds.insert("atomj", np.array([1, 2, 3, 4], dtype=np.uint32))
 bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
 frame["bonds"] = bonds
 
-mc = av.MC(1.0, 191, units="lj")
-mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
-mc.set_mover(av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
+mc = atv.montecarlo.MC(1.0, 191, units="lj")
+mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
+mc.set_mover(atv.montecarlo.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
 mc.run(frame, 10)
 print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
 ```
@@ -427,9 +427,9 @@ Using the frame above, tag 4 now follows tag 1. In terminal growth
 with path `(0, 1, 2)`, tag 3 would also follow tag 2.
 
 ```python
-move = av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0, move_branches=True)
-mc = av.MC(1.0, 191, units="lj")
-mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+move = atv.montecarlo.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0, move_branches=True)
+mc = atv.montecarlo.MC(1.0, 191, units="lj")
+mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
 mc.set_mover(move)
 mc.run(frame, 1)
 if move.last_proposal is not None:
@@ -475,7 +475,7 @@ outside the chain selection. The example starts with a trimer and a dimer.
 Connectivity columns refer to rows even when tags are sparse.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -500,10 +500,10 @@ for name, keys, rows in [
     block.insert("type_id", np.zeros(len(rows), dtype=np.uint32))
     frame[name] = block
 
-mc = av.MC(1.0, 191)
-mc.set_evaluator(av.BondHarmonic([0.5], [0.8]))
-mc.set_evaluator(av.AngleHarmonic([0.4], [2.1]))
-mc.set_mover(av.GeneralizedReptationMove(bond_sigma=1.0))
+mc = atv.montecarlo.MC(1.0, 191)
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.8]))
+mc.set_evaluator(atv.potentials.angle.Harmonic([0.4], [2.1]))
+mc.set_mover(atv.montecarlo.GeneralizedReptationMove(bond_sigma=1.0))
 mc.run(frame, 100)
 print(mc.accepts(), mc.current_energy(), frame["angles"]["atomj"])
 ```
@@ -524,7 +524,7 @@ The first move holds the two beads at each end fixed. The second translates
 the outgoing chain without rotating it.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -545,9 +545,9 @@ frame.box = molpy.Box.cube(30.0)
 frame.meta["units_style"] = "lj"
 frame["atoms"], frame["bonds"] = atoms, bonds
 
-mc = av.MC(1.0, seed=1, units="lj")
-mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
-move = av.ConRotMove(paths=[list(range(8))], max_angle=0.2, all_roots=True)
+mc = atv.montecarlo.MC(1.0, seed=1, units="lj")
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+move = atv.montecarlo.ConRotMove(paths=[list(range(8))], max_angle=0.2, all_roots=True)
 mc.set_mover(move)
 mc.run(frame, 1)
 print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
@@ -555,7 +555,7 @@ print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
 ```
 
 To try parallel rotation, replace the mover with
-`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01, all_roots=True)`.
+`atv.montecarlo.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01, all_roots=True)`.
 Angles are in radians. If the forward and reverse sets contain `Nf` and
 `Nr` solutions, Metropolis accepts with probability
 `min(1, exp(-β ΔU) (D_old / D_new) (Nf / Nr))`. Here `D` is the absolute
@@ -587,7 +587,7 @@ at 2 eV and the move is accepted. Adding a field or other interactions can
 change the energy and the Metropolis acceptance probability.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -607,9 +607,9 @@ bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
 bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
 frame["bonds"] = bonds
 
-mc = av.MC(300., 42, units="metal")
-mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(17, 83)]))
-mc.set_evaluator(av.BondHarmonic([2.], [1.]))
+mc = atv.montecarlo.MC(300., 42, units="metal")
+mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(17, 83)]))
+mc.set_evaluator(atv.potentials.bond.Harmonic([2.], [1.]))
 mc.run(frame, 1)
 assert list(frame["atoms"]["x"]) == [5., 4., 2.]
 ```
@@ -623,7 +623,7 @@ For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
 support the selected device. The CUDA Python build requires MD, minimization
 or semiempirical support to expose Evaluate. The harmonic example below
 requires `ATV_BUILD_MD=ON` for CUDA. When both endpoints contain only
-`BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
+`atv.potentials.bond.Harmonic` terms, the iterator imports each snapshot once. CUDA reuses
 the bond tables for the iterator and computes both energies together.
 Keep atom order, bond types and connectivity fixed across both sample sets.
 Coordinates and the periodic cell may change between snapshots. Harmonic
@@ -637,7 +637,7 @@ input and raises `ValueError` for charge-only evaluators such as `GasteigerCharg
 ```python
 import molpy
 import numpy as np
-from atomiverse import BondHarmonic, Evaluate
+from atomiverse import Evaluate
 from atomiverse.sampling import bidirectional_work
 from atomiverse.units import annotate
 
@@ -661,8 +661,8 @@ samples_a = [(0, frame)]
 samples_b = [(0, other)]
 device = "cpu"
 
-a = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
-b = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
+a = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0., 0.5], [0., 0.]))
+b = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0., 1.0], [0., 0.]))
 
 for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
     print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
@@ -689,7 +689,7 @@ Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -701,8 +701,8 @@ for axis in "xyz":
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
-w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=av.WidomPotential.hard_sphere,
+w = atv.montecarlo.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
+             seed=20260723, potential=atv.montecarlo.WidomPotential.hard_sphere,
              device="cpu")
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
@@ -716,7 +716,7 @@ in place, and returns `None`. Both devices draw the same uniform sites from
 MT19937-64 in x, y, z order for a given seed and box.
 
 Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
-Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
+Lennard-Jones interaction, use `atv.montecarlo.Widom(temperature=1.0, epsilon=1.0,
 sigma=1.0, cutoff=2.5, n_trials=1000, seed=1)` on the same frame.
 
 Each call reads the current snapshot and adds another batch to the running
@@ -735,7 +735,7 @@ has finite energy. Call
 Use `Remd` to sample a cold configuration while allowing exchanges with
 warmer replicas. Each slot starts from the same geometry and has its own
 velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
-interface accepts one `BondHarmonic` evaluator. Supply a nonempty bonds block
+interface accepts one `atv.potentials.bond.Harmonic` evaluator. Supply a nonempty bonds block
 with zero-based endpoint rows and positive coefficients for each raw
 `type_id`. Calling `set_evaluator` again replaces the copied tables.
 
@@ -748,7 +748,7 @@ are in K and the energy is in eV. The spring energy is
 \(2.5(r-4)^2\) for a distance in Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -767,9 +767,9 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
     bonds.insert(key, np.array([value], dtype=np.uint32))
 frame["bonds"] = bonds
 
-run = av.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
+run = atv.md.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
               seed=7, thermostat_tau=0.1, units="metal")
-run.set_evaluator(av.BondHarmonic([2.5], [4.0]))
+run.set_evaluator(atv.potentials.bond.Harmonic([2.5], [4.0]))
 run.run(frame, n_exchanges=4)
 assert run.exchange_attempts == 6
 print(run.exchange_accepts, frame.meta["energy"])
@@ -804,7 +804,8 @@ values are in eV. The coupling is dimensionless.
 ```python
 import molpy
 import numpy as np
-from atomiverse import NeighborList, SoftCorePerturbation
+from atomiverse.neighbor import NeighborList
+from atomiverse.perturbation import SoftCorePerturbation
 from atomiverse.potentials.pair import LJSoft
 
 frame = molpy.Frame()

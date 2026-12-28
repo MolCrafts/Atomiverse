@@ -7,7 +7,7 @@
 ///        the builder's padded shape (`xc_quadrature_dimension`).
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

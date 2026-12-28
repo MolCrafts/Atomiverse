@@ -18,7 +18,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
@@ -194,7 +194,6 @@ TEST(GpwForces, GpwForcesAtDensityRejectsMovingHirshfeldVolumes) {
                                                  s.shadow_b, s.c, s.h),
                  std::invalid_argument);
     s.method.hirshfeld = false;
-    EXPECT_NO_THROW(internal::gpw_forces_at_density(s.geometry(), s.method,
-                                                    s.shadow_a, s.c, s.h,
-                                                    s.shadow_b, s.c, s.h));
+    EXPECT_NO_THROW(internal::gpw_forces_at_density(
+        s.geometry(), s.method, s.shadow_a, s.c, s.h, s.shadow_b, s.c, s.h));
 }

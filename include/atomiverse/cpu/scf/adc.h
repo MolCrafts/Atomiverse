@@ -2,7 +2,7 @@
 /// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
-/// `cvs_ip_adc2` / `ea_adc2` after `mf.run` (not a member of `RHF`). EE is
+/// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
 /// `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
 ///
@@ -64,7 +64,7 @@ struct EAADC2Result {
 
 /// @brief ADC(2) family on a converged closed-shell mean-field reference.
 ///
-/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
+/// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
@@ -77,7 +77,7 @@ class ADC {
     /// @brief Strict ADC(2) singlet excitation energies.
     /// @param n_states Number of lowest roots (1 ≤ n_states ≤ n_occ·n_virt).
     /// @return Excitation energies [eV] and the MP2 correlation energy [Ha].
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
     ADC2Result adc2(int n_states = 1) const;
@@ -85,7 +85,7 @@ class ADC {
     /// @brief ADC(2)-x singlet excitation energies (first-order doubles block).
     /// @param n_states Number of lowest roots (1 ≤ n_states ≤ n_occ·n_virt).
     /// @return Excitation energies [eV] and the MP2 correlation energy [Ha].
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
     ADC2Result adc2x(int n_states = 1) const;
@@ -93,7 +93,7 @@ class ADC {
     /// @brief Strict ADC(2) ionization potentials.
     /// @param n_states Number of lowest IP roots (1 ≤ n_states ≤ n_occ).
     /// @return Ionization potentials [eV] and the MP2 correlation energy [Ha].
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside [1, n_occ] or
     ///         the system has no virtual orbitals.
     IPADC2Result ip_adc2(int n_states = 1) const;
@@ -111,7 +111,7 @@ class ADC {
     /// @param n_states Number of lowest EA roots
     ///                 (1 ≤ n_states ≤ n_virt + n_occ·n_virt²).
     /// @return Attachment energies [eV], pole strengths and MP2 correlation [Ha].
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
     EAADC2Result ea_adc2(int n_states = 1) const;

@@ -11,9 +11,9 @@ more than a classical force field, and it is only as good as its fit.
 For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
 ``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
-Every method has the same entries. ``run(frame)`` writes the energy and the
+Every method has the same entries. ``calc_energy(frame)`` writes the energy and the
 atom charges and leaves force columns alone; ``single_point(frame, method)`` is
-the same call. ``forces(frame)`` also writes the forces and returns them as an
+the same call. ``calc_forces(frame)`` also writes the forces and returns them as an
 (N, 3) array. ``last_energy()``, ``last_charges()`` and the further ``last_*()``
 methods read the last evaluation back, energies in the units of its frame.
 Mounted with ``set_evaluator`` on a driver, a method computes forces when the
@@ -31,19 +31,19 @@ Example::
 
     import atomiverse as atv
 
-    am1 = atv.AM1(charge=0)
-    am1.run(frame)                   # energy [eV] + charges [e] on frame
+    am1 = atv.semiempirical.AM1(charge=0)
+    am1.calc_energy(frame)                   # energy [eV] + charges [e] on frame
     am1.last_heat_of_formation()     # [eV] here, as last_energy()
-    f = am1.forces(frame)            # (N, 3) forces [eV/Å], also on fx/fy/fz
+    f = am1.calc_forces(frame)            # (N, 3) forces [eV/Å], also on fx/fy/fz
 
 BOMD (Born-Oppenheimer molecular dynamics) is the same method in the MD
 evaluator slot. The frame needs a per-atom ``mass`` column [amu] here, which a
 single point does not::
 
-    sim = atv.MD(units="metal")                       # Å, eV, ps, g/mol, K
-    sim.set_integrator(atv.VelocityVerlet(0.00025))   # [ps] (0.25 fs)
-    sim.set_observer(atv.InitVelocity(300.0, 42))     # [K], RNG seed
-    sim.set_evaluator(atv.AM1())
+    sim = atv.md.MD(units="metal")                       # Å, eV, ps, g/mol, K
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.00025))   # [ps] (0.25 fs)
+    sim.set_observer(atv.md.InitVelocity(300.0, 42))     # [K], RNG seed
+    sim.set_evaluator(atv.semiempirical.AM1())
     sim.run(frame, 100)
 
 Drivers borrow the method and keep its Python owner alive. Results remain
@@ -69,7 +69,7 @@ def GFN1(
     CUDA requires a singlet.
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
-    run(frame) writes free energy. forces(frame) also returns analytic forces.
+    calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
     Drivers borrow this instance.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
@@ -133,7 +133,7 @@ PM3Result = _cpp.PM3Result
 #: AM1-BCC / ABCG2 partial charges — the GAFF / GAFF2 charge model, at the frame's
 #: geometry. The molecule is a molpy.Atomistic chemical graph::
 #:
-#:     model = atv.AM1BCCCharges(method=atv.AM1(charge=-1), correction="bcc")
+#:     model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=-1), correction="bcc")
 #:     charges = model.assign(molecule)  # owned float64 charges [e], graph unchanged
 def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = None):
     """Select the SCF device for fixed-geometry AM1-BCC or ABCG2.
@@ -171,16 +171,16 @@ GFN0 = _cpp.GFN0
 #:
 #: Example::
 #:
-#:     d = atv.DFTB2(atv.DftbSkSet.mio)
-#:     d.boundary = atv.DftbBoundary.lattice
+#:     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+#:     d.boundary = atv.semiempirical.DftbBoundary.lattice
 #:     d.k_mesh = (3, 3, 3)
-#:     forces = d.forces(frame)      # (N, 3) [eV/Å]; energy on frame.meta
+#:     forces = d.calc_forces(frame)      # (N, 3) [eV/Å]; energy on frame.meta
 #:
 #: Open shell (triplet O₂, one spin constant per atom)::
 #:
-#:     d = atv.DFTB2(atv.DftbSkSet.mio, multiplicity=3)
-#:     d.boundary = atv.DftbBoundary.cluster
-#:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
+#:     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, multiplicity=3)
+#:     d.boundary = atv.semiempirical.DftbBoundary.cluster
+#:     d.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult

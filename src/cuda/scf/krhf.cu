@@ -1549,10 +1549,10 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
     return iterations_;
 }
 
-void KRHF::run(const cpu::Frame& frame) {
+void KRHF::calc_energy(const cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         auto native = units::convert(frame, "electronic");
-        run(std::as_const(native));
+        calc_energy(std::as_const(native));
         return;
     }
     cpu::Frame scratch(frame);
@@ -1567,10 +1567,10 @@ void KRHF::run(const cpu::Frame& frame) {
     }
 }
 
-void KRHF::run(cpu::Frame& frame) {
+void KRHF::calc_energy(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
-                           [&](cpu::Frame& native) { run(native); });
+                           [&](cpu::Frame& native) { calc_energy(native); });
         return;
     }
     this->setup_pass(frame);
@@ -1588,15 +1588,15 @@ int KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                             int budget) {
     if (sigma_ha > 0)
         throw std::invalid_argument(
-            "KRHF: Fermi filling requires standalone run(Frame)");
+            "KRHF: Fermi filling requires standalone calc_energy(frame)");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     cpu::Frame host = host_geometry(frame, stream);
     return drive(ctx, host, &frame, budget, Write::Accumulate);
 }
 
-cpu::scf::GradientResult KRHF::forces(cpu::Frame& /*frame*/) {
+cpu::scf::GradientResult KRHF::calc_forces(cpu::Frame& /*frame*/) {
     throw std::runtime_error(
-        "cuda::scf::KRHF::forces: analytic k-point nuclear forces are not "
+        "cuda::scf::KRHF::calc_forces: analytic k-point nuclear forces are not "
         "implemented (missing kernel krhf_nuclear_forces)");
 }
 

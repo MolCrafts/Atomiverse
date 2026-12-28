@@ -7,7 +7,7 @@ void validate_xdm(BasisSet basis, double a1, double a2,
                   std::span<const XDM::Reference> references);
 
 // Validated host setup shared by the two molecular quadratures. References
-// borrow the method's immutable neutral data for the duration of run().
+// borrow the method's immutable neutral data for the duration of calc_energy().
 struct XDMInput {
     AtomList mol;
     ShellList shells;

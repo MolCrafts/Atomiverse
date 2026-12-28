@@ -94,7 +94,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
         const RestoreGradient restore{grad, grad};
         grad = std::min(grad > 0 ? grad : std::sqrt(reference_.tol),
                         impulse_.gradient_limit);
-        reference_.run(frame);
+        reference_.calc_energy(frame);
     }
     if (!reference_.has_result() || !reference_.converged())
         throw std::runtime_error("RTTDHF requires converged RHF");

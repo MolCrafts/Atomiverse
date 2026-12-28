@@ -281,7 +281,7 @@ density guess), unrestricted spin-orbital CCSD, then EOM spin-flip with
 \]
 
 The UCCSD step uses the same DIIS setting, amplitude tolerance, energy
-criterion and iteration limit as `CCSD<UHF>::run`. A fully polarized
+criterion and iteration limit as `CCSD<UHF>::calc_energy`. A fully polarized
 reference can have zero correlation energy and still admit spin flips.
 For example, a hydrogen atom in STO-3G has one spin-flip root at zero eV.
 Requesting more roots than the spin-flip space contains raises
@@ -313,7 +313,7 @@ UHF may land on a different SCF minimum:
 cpu::scf::ROHF rohf(cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7);
 rohf.tol = 1e-12;
 rohf.max_iter = 200;
-rohf.run(frame);
+rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 cpu::scf::SCFInitialGuess guess;

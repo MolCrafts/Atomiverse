@@ -71,7 +71,7 @@ TEST(KUHF, ForcesThrowsNamingTheMissingKernel) {
         cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
     cpu::Frame frame;
     try {
-        kuhf.forces(frame);
+        kuhf.calc_forces(frame);
         FAIL() << "forces must throw";
     } catch (const std::runtime_error& e) {
         EXPECT_NE(std::string(e.what()).find("kuhf_nuclear_forces"),
@@ -88,7 +88,7 @@ TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame) {
     frame.meta.get(kEnergy) = 11;
     frame.meta.get(kEnergyElectronic) = 12;
     cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 1, 0};
-    EXPECT_THROW(kuhf.run(frame), std::runtime_error);
+    EXPECT_THROW(kuhf.calc_energy(frame), std::runtime_error);
     EXPECT_EQ(frame.meta.get(kEnergy), 11);
     EXPECT_EQ(frame.meta.get(kEnergyElectronic), 12);
     EXPECT_EQ(kuhf.iterations(), 0);

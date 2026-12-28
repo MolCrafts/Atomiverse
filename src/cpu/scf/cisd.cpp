@@ -92,7 +92,7 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo,
                         - eps_so(occ[static_cast<std::size_t>(jj)]);
                     if (std::abs(denom) < 1e-12)
                         throw std::runtime_error(
-                            "CISD::run: near-zero MP2 doubles denominator "
+                            "CISD::solve: near-zero MP2 doubles denominator "
                             "(degenerate or non-aufbau reference)");
                     const double abij =
                         antisym_eri(eri_mo, vir[static_cast<std::size_t>(aa)],
@@ -153,7 +153,7 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo,
                         - eps_so(occ[static_cast<std::size_t>(jj)]) - omega_ha;
                     if (std::abs(denom) < 1e-12)
                         throw std::runtime_error(
-                            "CISD::run: near-zero CIS(D) doubles denominator "
+                            "CISD::solve: near-zero CIS(D) doubles denominator "
                             "(Δ − ω)");
                     V += s * s / denom;
                 }
@@ -199,11 +199,11 @@ template <typename Method>
 CISD<Method>::CISD(const Method& mf) : mf_(&mf) {}
 
 template <typename Method>
-CISDResult CISD<Method>::run(int n_states) const {
+CISDResult CISD<Method>::solve(int n_states) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "CISD::run: no SCF result — call run(frame) first");
+            "CISD::solve: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
@@ -226,7 +226,7 @@ CISDResult CISD<Method>::run(int n_states) const {
             ++n_occ;
     if (n_occ == 0 || n_occ >= n_mo)
         throw std::invalid_argument(
-            "CISD::run: no virtual orbitals (e.g. He/STO-3G — no fallback)");
+            "CISD::solve: no virtual orbitals (e.g. He/STO-3G — no fallback)");
 
     // Full MO ERI (pq|rs) chemist notation.
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);

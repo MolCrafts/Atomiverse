@@ -281,7 +281,7 @@ void NPA<Method>::run(Frame& frame) {
         if (method_.periodic)
             throw std::invalid_argument("NPA: molecular RHF required");
     internal::NpaBasis::validate_columns(frame);
-    method_.run(frame);
+    method_.calc_energy(frame);
     if (!method_.has_result())
         throw std::runtime_error("NPA: reference did not converge");
     const auto ints = method_.integral_view_();

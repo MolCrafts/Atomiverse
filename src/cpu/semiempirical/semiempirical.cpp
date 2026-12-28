@@ -42,9 +42,9 @@ void Semiempirical::accept_results_(const Frame& frame) {
     energy_scale_ = semiempirical::internal::energy_per_ev(frame);
 }
 
-void Semiempirical::run(Frame& frame) { evaluate_alone_(frame, false); }
+void Semiempirical::calc_energy(Frame& frame) { evaluate_alone_(frame, false); }
 
-void Semiempirical::forces(Frame& frame) { evaluate_alone_(frame, true); }
+void Semiempirical::calc_forces(Frame& frame) { evaluate_alone_(frame, true); }
 
 void Semiempirical::evaluate_alone_(Frame& frame, bool forces) {
     // launch() accumulates, and an SCC can fail after a partial write.

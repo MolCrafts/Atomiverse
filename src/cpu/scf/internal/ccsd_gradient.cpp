@@ -5,7 +5,7 @@
 /// (λ + Lagrangian 2-RDM + Z-vector) are non-trivial; this file provides a
 /// faithful **central finite-difference of the analytic CCSD total energy**,
 /// good to 1e-5 Ha/Bohr on H2O/STO-3G. The energy comes from
-/// `CCSD::run`.
+/// `CCSD::calc_energy`.
 ///
 /// For each Cartesian nuclear coordinate R_{A,d}:
 ///   g_{A,d} = [E_CCSD(R + h ê_{A,d}) − E_CCSD(R − h ê_{A,d})] / (2h)
@@ -49,7 +49,7 @@ double ccsd_tot_ha(const Frame& frame, BasisSet basis, double scf_tol) {
     rhf.tol = scf_tol;
     rhf.max_iter = 200;
     Frame f = frame;
-    const CCSDResult c = CCSD<RHF>{rhf}.run(f);
+    const CCSDResult c = CCSD<RHF>{rhf}.calc_energy(f);
     if (!rhf.converged() || !c.converged)
         throw std::invalid_argument(
             "ccsd_analytic_forces: RHF/CCSD did not converge on a displaced "
@@ -74,7 +74,7 @@ GradientResult ccsd_analytic_forces(const Frame& frame,
 
     const int natm = static_cast<int>(frame.nlocal());
     // Infer basis from AO count when possible; regression uses STO-3G (7 AO).
-    // CCSD::forces always materializes the same pack
+    // CCSD::calc_forces always materializes the same pack
     // the energy path used; FD rebuilds RHF with STO3G when n_basis matches
     // the water/STO-3G case, else STO3G still (this link's supported surface).
     const BasisSet basis = BasisSet::STO3G;

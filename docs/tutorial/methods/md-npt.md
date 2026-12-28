@@ -20,7 +20,7 @@ uses the mean pressure. This example lets x and z respond independently
 and keeps the y length fixed. All parameters use reduced Lennard-Jones units.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -35,10 +35,10 @@ atoms.insert("mass", np.ones(2))
 atoms.insert("type_id", np.ones(2, dtype=np.uint32))
 frame["atoms"] = atoms
 
-md = av.MD(device="cpu", units="lj")
-md.set_neighbor(av.NeighborList(2.5, 0.3))
-md.set_evaluator(av.PairLJCut(1., 1., 2.5, energy_shift=False))
-md.set_integrator(av.NoseHooverNH(
+md = atv.md.MD(device="cpu", units="lj")
+md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+md.set_evaluator(atv.potentials.pair.LJCut(1., 1., 2.5, energy_shift=False))
+md.set_integrator(atv.md.integrator.NoseHooverNH(
     1., 0.05, 0.005, 0.1, 0.002,  # T, damping time, P, damping time, dt
     mtchain=3, mpchain=1, couple_axis=(True, False, True),
 ))

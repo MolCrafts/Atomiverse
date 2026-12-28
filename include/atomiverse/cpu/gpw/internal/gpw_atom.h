@@ -3,7 +3,7 @@
 ///
 /// `GpwAtom` is the flattened (basis-on-centre + GTH) form every GPW kernel
 /// consumes. It is **not** public currency: the public surface is
-/// `GpwDft::run(Frame&)` / `forces(Frame&)`, and the method derives these
+/// `GpwDft::calc_energy(Frame&)` / `calc_forces(Frame&)`, and the method derives these
 /// from the Frame (Å → Bohr, Z → `GpwDft::kinds`). Engine code that must
 /// drive the solver at a hand-built geometry (the `GPWEvaluator` AIMD
 /// branches, strained-cell stress samples, FD oracles, CUDA product shell)

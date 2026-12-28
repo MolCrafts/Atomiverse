@@ -15,7 +15,7 @@ gives its columns), and both components are added to an ``MD`` run::
     solid.set_weak_form(Elasticity(youngs_modulus=30, poisson_ratio=0.25))
     tie = ContinuumTie(stiffness=20)
 
-    sim.set_observer(solid)     # sim is an atomiverse.MD
+    sim.set_observer(solid)     # sim is an atomiverse.md.MD
     sim.set_observer(tie)
     sim.run(frame, 1000)
 

@@ -18,7 +18,7 @@ namespace internal {
 ///        atomic numbers, provider slots and cell of the Frame, plus each mutable method knob.
 ///
 /// A derivative call whose key equals the previous call's key reuses that
-/// call's final state instead of another SCF (`PW::forces` then `PW::stress`).
+/// call's final state instead of another SCF (`PW::calc_forces` then `PW::calc_stress`).
 /// Constructor arguments are immutable and need no entry.
 struct SolveKey {
     std::vector<double> values; ///< positions [Å], cell [Å], knobs.

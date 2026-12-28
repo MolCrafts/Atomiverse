@@ -19,7 +19,7 @@ class KMC : public MC {
     ~KMC() override;
 
     KMC& set_event(std::shared_ptr<Event> event);
-    KMC& set_solver(std::shared_ptr<KineticSolver> solver);
+    KMC& set_selector(std::shared_ptr<EventSelector> selector);
     AccReal current_energy() const override;
 
   protected:
@@ -32,7 +32,7 @@ class KMC : public MC {
 
   private:
     std::shared_ptr<Event> event_;
-    std::shared_ptr<KineticSolver> solver_;
+    std::shared_ptr<EventSelector> selector_;
     std::vector<double> event_rates_;
 };
 

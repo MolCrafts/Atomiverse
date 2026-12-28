@@ -39,7 +39,7 @@ and 1.54×10⁻⁹ Ha/Bohr³ across the three diagonal stresses (GH200 job
 
 The H₂ periodic benchmark varies the progression factor at fixed cutoff and relative cutoff to test the effect on
 energy, all forces and diagonal stress.
-[Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
+[Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/internal/test_multigrid.cpp)
 · [CP2K grid controls](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html).
 
 With an empty MGRID section, CP2K 2026.2 used four levels starting at
@@ -69,7 +69,7 @@ grid levels. The earlier even-length rounding differed on 27 of them.
 For H₂ with an empty MGRID section, the grids run from 64 × 60 × 54 to
 15 × 12 × 12. CPU transfer of the highest sine mode on a 15-point axis
 passed in both directions at an absolute tolerance of 1e−12.
-[Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+[Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/internal/test_multigrid.cpp).
 
 For three H₂ inputs and a fourth cell at an FFT size boundary, the CPU grid
 constructor matched CP2K on all 252 axis and level counts under ±0.001 Bohr
@@ -133,7 +133,7 @@ the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
 At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 16 in the same cell.
-[Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+[Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/internal/test_multigrid.cpp).
 
 The x86 CPU grid initializer (`c1444406f`) matched CP2K 2026.2
 (`c92cc08`) on 5,632 orthorhombic inputs. The comparison called CP2K's
@@ -339,7 +339,7 @@ physical principles.
   frozen XC virial reduces six symmetric entries with CUB block reductions;
   Fermi–Dirac occupations follow QE's 200 cutoff while the entropy keeps
   QE's 36 cutoff, and all smearing bisections allow 300 steps;
-  non-finite `degauss` is rejected; `forces()` then `stress()` at an equal
+  non-finite `degauss` is rejected; `calc_forces()` then `calc_stress()` at an equal
   geometry and settings reuse the first call's final state.
 - [x] `pw-periodic-d3`: PBE-D3 zero and BJ damping, with optional ATM three-body
   term, on CPU and CUDA PW (`pw::D3` passed to the `PW` constructor). Energy,
@@ -378,7 +378,7 @@ physical principles.
   is the G-space Parseval sum for LSDA too (was the real-space sum; equal to
   roundoff); UPF header flags also accept QE's `.false.` spelling. The PR's solver changes (PBE-only CPU
   predictor, zgemm Davidson, device Davidson/Jacobi/Pulay rewrite,
-  `forces(frame, with_stress)`) were not merged.
+  `calc_forces(frame, with_stress)`) were not merged.
 - [x] `pw-nc-f-projectors`: scalar NC f projectors (l = 3) on CPU and
   CUDA PW, as one more channel of the KB projector, force and stress path
   (shared `RadialTable` radial transforms; one host/device real solid
@@ -827,7 +827,7 @@ passes 39 distinct CPU units, eight public PW RKS/UKS cases and four public
 GPW RKS cases across PBE, PBEsol, revPBE and RPBE. Independent ionic force
 differences are within 2.705e-7 eV/Å on PW and 2.249e-5 eV/Å on GPW. Both
 backends share immutable model parameters and GPW probe admission. CUDA GPW
-now has `stress(Frame&)`, using one device solve plus host fixed-density
+now has `calc_stress(Frame&)`, using one device solve plus host fixed-density
 strain assembly, with orthorhombic shear still zero. The CUDA library and
 both diagnostics compile, and 20 host admission checks pass. Actual GH200
 job 4519883 passed all eight PW and four GPW public CPU/CUDA cases, but five
@@ -910,11 +910,11 @@ meta-GGA, GAPW/PAW, stock VV10. rVV10 ships.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | RKS / UKS | ✓ | ◐ | [scf/rks][scf-rks], [scf/uks][scf-uks]. Water LSDA/STO-3G covers total energy, grid electron count and XC energy against PySCF 2.15.1. CUDA RKS supports this energy path with H, C, N, O and F. CUDA UKS, other functionals and gradients remain open. |
-| ROKS | ✓ | ○ | [scf/roks][scf-roks]: energy + analytic gradient Python ROKS.run, triplet O₂ LSDA energy and determinant spin against PySCF [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
+| ROKS | ✓ | ○ | [scf/roks][scf-roks]: energy + analytic gradient Python ROKS.calc_energy, triplet O₂ LSDA energy and determinant spin against PySCF [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS analytic gradient | ✓ | ○ | Current live matrix (campaign `2026-10-26-dft-wave2`): standard CAM and PBE-family full forces, plus the previous LSDA/PBE/PBE0 envelope; spherical def2-SVP for PBE/PBE0/CAM, including non-symmetric water and empty-spin H₂⁺. The archived external-provider pins cover scaled Slater only; other models remain open · Spherical def2-SVP PBEsol, revPBE and RPBE moving-grid forces agree with PySCF 2.15.1 on water, asymmetric water, H₂⁺ and triplet O₂. [scf/gga-family-def2svp](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/gga-family-def2svp/REFERENCE.md) PBEsol also matches all 69 components for the seven-water chain with terminal OH. |
 | UKS ΔKS frozen IMOM | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
 | External CPU XC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/xc/README.md); batched rho/sigma contract on existing RKS/UKS, energy + first derivatives; the cited force pins exercise rho-only exchange. No injected PW/GPW, ROKS, meta-GGA, hybrid or response kernel support |
-| ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient Python ROKS.forces, triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
+| ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient Python ROKS.calc_forces, triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS) Python `scf.Hessian(ks).run(frame)` supports both references. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | Periodic DFT+U is GPW (§4) Only UKS ΔKS with frozen IMOM is covered. Molecular DFT+U and GKS remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
 

@@ -307,7 +307,8 @@ into slabs of widths 3.5, 2.5 and 4 Å.
 ```python
 import molpy
 import numpy as np
-from atomiverse import VoronoiVolume, units
+from atomiverse import units
+from atomiverse.md import VoronoiVolume
 
 frame = molpy.Frame()
 atoms = molpy.Block()

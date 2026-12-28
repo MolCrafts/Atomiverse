@@ -125,7 +125,7 @@ stretch. Select the device when constructing the driver. Omit `device` for
 CPU. The input frame stays unchanged.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -138,9 +138,9 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 3.4 * 2 ** (1 / 6)]))
 atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))
 frame["atoms"] = atoms
-driver = av.Hessian(device="cuda")
-driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-driver.set_neighbor(av.NeighborList(8.5, 1.0))
+driver = atv.vibration.Hessian(device="cuda")
+driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
 print(driver.run(frame).frequencies)  # cm⁻¹
 ```
 
@@ -183,7 +183,7 @@ along x. Its energy depends on the difference of the two x displacements,
 so its curvature is the outer product of the stretch vector times 4.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -199,7 +199,7 @@ frame.box = molpy.Box.cube(50.0)
 
 stretch = np.array([1., 0., 0., -1., 0., 0.])
 h = 4.0 * np.outer(stretch, stretch)
-driver = av.Hessian(device="cuda")  # omit device for the default driver
+driver = atv.vibration.Hessian(device="cuda")  # omit device for the default driver
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
@@ -240,7 +240,10 @@ cpu::vib::HessianResult H = driver.run(frame);   // 6N + 1 force evaluations
 ```
 
 `HessianResult`
-([`hessian_result.h`cpp
+([`hessian_result.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/vibration/hessian_result.h))
+carries the full analysis:
+
+```cpp
 H.hessian;        // [3N, 3N] second derivatives, eV/Å²
 H.frequencies;    // wavenumbers [cm⁻¹], length 3N−6 (or 3N−5), ascending;
                   //   imaginary modes reported as NEGATIVE values

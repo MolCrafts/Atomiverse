@@ -89,7 +89,7 @@ C-PCM free energy (`pcm-grad-h2o`).
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.point_charges = {{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}};
 rhf.external_field = {0.0, 0.0, 1e-4};
-rhf.run(frame);
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -128,10 +128,10 @@ cpu::scf::WithSolvent<cpu::scf::RHF> sol{std::move(rhf), cpu::scf::SolventModel:
                                           /*eps=*/78.4};
 sol.radii_scale = 1.2;  // Bondi-radius multiplier
 sol.x = 0.0;            // 0 = C-PCM, 0.5 = COSMO
-sol.run(frame);
+sol.calc_energy(frame);
 double dg_kcal = sol.e_solvent() * 627.509474;
 // forces of G = E_HF + ΔG_el:
-auto g = sol.forces(frame); // eV/Å on frame fx/fy/fz
+auto g = sol.calc_forces(frame); // eV/Å on frame fx/fy/fz
 ```
 
 In Python, compare gas and solvated closed-shell molecular RHF at the
@@ -141,7 +141,7 @@ with 302 Lebedev points. A unit dielectric gives zero reaction field.
 
 Check both the cavity radii and the basis set for every element in your
 molecule. The cavity has radii only for H, He, C, N, O, F, Ne, P, S, Cl and Br.
-For example, STO-3G covers lithium, but `CPCM.run(frame)` raises `ValueError`
+For example, STO-3G covers lithium, but `CPCM.calc_energy(frame)` raises `ValueError`
 for LiH because the cavity has no radius for lithium.
 
 ```python
@@ -162,8 +162,8 @@ frame.box = molpy.Box.cube(20.0)
 
 gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
 sol = scf.CPCM("6-31G*", eps=78.4, radii_scale=1.2, tol=1e-10, max_iter=100)
-gas.run(frame)
-sol.run(frame)
+gas.calc_energy(frame)
+sol.calc_energy(frame)
 if not (gas.converged() and sol.converged()):
     raise RuntimeError("RHF did not converge")
 print("Electrostatic contribution (kcal/mol)", sol.e_solvent() * 627.5094740631)
@@ -202,7 +202,7 @@ This example evaluates a helium atom near a charged classical site in
 metal units (Å, eV and elementary charges).
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -218,9 +218,9 @@ atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
 atoms.insert("qm", np.array([1, 0], dtype=np.uint64))
 frame["atoms"] = atoms
 
-term = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
-term.set_engine(av.RHF("STO-3G"))
-av.Evaluate(units="metal").set_evaluator(term).run(frame)
+term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
+term.set_evaluator(atv.scf.RHF("STO-3G"))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
 ```
@@ -273,7 +273,7 @@ selects the region. Supply finite coordinates and explicit charges in e
 on every row, with zero classical charge on each QM atom.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -289,9 +289,9 @@ atoms.insert("qm", np.array([1, 0], np.uint64))
 atoms.insert("charge", np.array([0.0, 0.5]))
 frame["atoms"] = atoms
 
-term = av.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
-term.set_engine(av.RHF("STO-3G"))
-av.Evaluate(units="metal").set_evaluator(term).run(frame)
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
+term.set_evaluator(atv.scf.RHF("STO-3G"))
+atv.Evaluate(units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_vdw_energy())
 print(term.last_n_links(), term.last_force_residual())
@@ -300,14 +300,14 @@ print(term.last_n_links(), term.last_force_residual())
 Use a dedicated `RHF` or `RKS` method for the relaxed calculation.
 The coupling retains it and replaces its point charges each evaluation.
 For just the bare interaction of nuclear charges with the selected sites,
-use `term.set_engine(av.NuclearSiteEngine())` instead. This diagnostic
+use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnostic
 omits electrons and internal QM energy. All three choices return reciprocal
 forces on the selected sites and omit MM self-energy.
 
 Run on one rank with the molecule and sites in a common image. Both cutoffs
 must be positive. A non-link MM site at or within `embed_cutoff` of any
 real QM atom interacts with the entire capped region. Supply a list of
-`av.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
+`atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
 With metal units distances are in Å, energies in eV and forces in eV/Å.
 The residual sums all Frame forces immediately after embedding scatter,
 before the cross LJ term. Use the coupling alone to check force balance.
@@ -319,7 +319,7 @@ Same shape as AIMD: one outer `MD` (or `Evaluate` / `Minimize`) and plural
 1 = QM); a QM atom's element is its species `kAtom_atomic_number`, and the MM
 pair tables key on the force-field `kAtom_type` — a QM/MM frame carries both
 columns. Hand any embedding-capable engine to
-`QmmmElectrostatic` via **`set_engine`**. Covalent **link cuts** come from
+`QmmmElectrostatic` via **`set_evaluator`**. Covalent **link cuts** come from
 mask × Frame bond topology (no `set_links`; no bonds ⇒ zero links). MM–MM
 uses ordinary pair styles; the coupling owns QM–MM cross terms and third-law
 site forces.
@@ -336,7 +336,7 @@ z[0] = 8; z[1] = 1; z[2] = 1;               // its species
 cpu::QmmmElectrostatic qmmm{{{2, 2, 0.0065, 3.15}}, 10.0, 12.0};
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.predictor(3);
-qmmm.set_engine(std::move(rhf));
+qmmm.set_evaluator(std::move(rhf));
 // Optional MC posture: qmmm.reset_history_each_launch() = true;
 
 sim.set_evaluator(cpu::PairLJCut{...}); // MM–MM
@@ -368,7 +368,7 @@ The unsigned `qm` mask selects the quantum atoms. The independent int32
 relaxes in metal units (Å, eV, eV/Å and elementary charges).
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.minimizer import ForceConverged, LBFGS, Minimize
 import molpy
 import numpy as np
@@ -384,8 +384,8 @@ atoms.insert("type_id", np.array([1, 2, 2, 3], np.uint64))
 atoms.insert("qm", np.array([1, 1, 1, 0], np.uint64))
 atoms.insert("fixed", np.array([0, 0, 0, 1], np.int32))
 frame["atoms"] = atoms
-term = av.QmmmMechanical([av.LJTypeCoeff(1, 3, .001, 2.5)], 6.)
-term.set_engine(av.RHF("STO-3G", tol=1e-12))
+term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 3, .001, 2.5)], 6.)
+term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
 opt = Minimize(units="metal", convergence=ForceConverged())
 opt.set_optimizer(LBFGS())
 opt.set_evaluator(term)

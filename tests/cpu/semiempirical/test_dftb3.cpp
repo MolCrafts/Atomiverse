@@ -102,7 +102,7 @@ TEST(DFTB3, RunRejectsNonfiniteThreeObDerivative) {
     DFTB3 d3{DftbSkSet::ThreeOb};
     d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
     d3.hubbard_du_ha[1] = std::numeric_limits<double>::infinity();
-    qm::expect_throw_has<std::invalid_argument>([&] { d3.run(f); },
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.calc_energy(f); },
                                                 {"hubbard_du_ha"});
 }
 

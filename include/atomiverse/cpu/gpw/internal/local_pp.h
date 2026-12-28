@@ -23,7 +23,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
 namespace ATV {

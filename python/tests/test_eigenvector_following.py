@@ -8,7 +8,7 @@ from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
-from atomiverse import EigenvectorFollowing
+from atomiverse.path import EigenvectorFollowing
 
 
 def geometry():
@@ -163,7 +163,8 @@ def test_curvature_uses_stored_probe_distances():
 @needs("ATV_BUILD_MINIMIZER")
 @pytest.mark.parametrize("optimizer_first", [True, False])
 def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
-    from atomiverse import CG, LBFGS, Minimize, SaddleConverged
+    from atomiverse.minimizer import CG, LBFGS, Minimize
+    from atomiverse.path import SaddleConverged
 
     driver = Minimize(units="metal").set_optimizer(CG(fixed_fletcher_reeves=True))
     search = EigenvectorFollowing()
@@ -178,7 +179,8 @@ def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
 
 @needs("ATV_BUILD_MINIMIZER")
 def test_minimize_certifies_only_the_followed_saddle():
-    from atomiverse import Minimize, MinimizeResult, SaddleConverged
+    from atomiverse.minimizer import Minimize, MinimizeResult
+    from atomiverse.path import SaddleConverged
 
     frame = geometry()
     search = EigenvectorFollowing()
@@ -207,7 +209,8 @@ def test_minimize_releases_callback_capturing_driver():
     import gc
     import weakref
 
-    from atomiverse import Minimize, SaddleConverged
+    from atomiverse.minimizer import Minimize
+    from atomiverse.path import SaddleConverged
 
     def configure():
         search = EigenvectorFollowing()

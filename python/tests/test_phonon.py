@@ -8,7 +8,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 
@@ -63,7 +63,7 @@ def chain(n):
 
 
 def driver(na=4, nb=1):
-    phonon = av.Phonon(na=na, nb=nb)
+    phonon = atv.vibration.Phonon(na=na, nb=nb)
     phonon.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     phonon.set_neighbor(NeighborList(96.0, 0.3))
     return phonon
@@ -86,7 +86,7 @@ def test_crystal_spectrum(n, expected):
     }
     box = np.array(unit.box.matrix)
     result = driver().run(unit)
-    assert isinstance(result, av.PhononResult)
+    assert isinstance(result, atv.vibration.PhononResult)
     assert (result.n_unit, result.n_atoms) == (n, 4 * n)
     assert (result.na, result.nb, result.nc) == (4, 1, 1)
     assert result.frequency_units == "cm^-1"
@@ -96,11 +96,11 @@ def test_crystal_spectrum(n, expected):
     check_spectrum(
         result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3])
     )
-    path = av.PhononDispersion()
+    path = atv.vibration.PhononDispersion()
     path.qfrac = Q
     result.hessian[:] = 0  # exported arrays are independent copies
     bands = path.compute(result, unit)
-    assert isinstance(bands, av.PhononDispersionResult)
+    assert isinstance(bands, atv.vibration.PhononDispersionResult)
     assert (bands.n_atoms_unit, bands.n_branches) == (n, 3 * n)
     assert (bands.na, bands.nb, bands.nc) == (4, 1, 1)
     q, frequencies = bands.qfrac, bands.frequencies_cm
@@ -114,7 +114,7 @@ def test_crystal_spectrum(n, expected):
 
 def test_configuration_and_path_errors():
     with pytest.raises(ValueError):
-        av.Phonon(0)
+        atv.vibration.Phonon(0)
     oversized = driver(65536, 65536)
     with pytest.raises(ValueError, match="index range"):
         oversized.run(chain(1))
@@ -124,7 +124,7 @@ def test_configuration_and_path_errors():
         p.set_neighbor(NeighborList(96.0, 0.3))
     with pytest.raises(RuntimeError):
         p.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
-    path = av.PhononDispersion()
+    path = atv.vibration.PhononDispersion()
     with pytest.raises(TypeError):
         path.qfrac = [[0, 1]]
     with pytest.raises(ValueError, match="finite"):

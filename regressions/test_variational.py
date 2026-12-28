@@ -1,6 +1,6 @@
 """More freedom in the wave function never raises the energy."""
 
-import atomiverse as av
+import atomiverse as atv
 import numpy as np
 import pytest
 from catalog import needs
@@ -11,36 +11,36 @@ HARTREE = 27.211386245988
 
 def _run(method, system):
     frame = system.frame()
-    method.run(frame)
+    method.calc_energy(frame)
     return frame.meta["energy"]
 
 
 def _basis():
     """Each basis contains the one before it."""
     for name in ("6-31G", "6-31G*"):
-        yield name, _run(av.RHF(name, tol=1e-11), water())
+        yield name, _run(atv.scf.RHF(name, tol=1e-11), water())
 
 
 def _configurations():
     """One determinant, an active space, its best orbitals, all determinants."""
-    rhf = av.RHF("STO-3G", tol=1e-12)
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
     yield "RHF", _run(rhf, water())
-    yield "CASCI(4,4)", av.CASCI(rhf).run(water().frame(), 4, 4).e_casci * HARTREE
-    yield "CASSCF(4,4)", av.CASSCF(rhf, 4, 4).run(water().frame()).e_casscf * HARTREE
-    yield "FCI", av.FCI(rhf).run(water().frame()).e_fci * HARTREE
+    yield "CASCI(4,4)", atv.scf.CASCI(rhf).calc_energy(water().frame(), 4, 4).e_casci * HARTREE
+    yield "CASSCF(4,4)", atv.scf.CASSCF(rhf, 4, 4).calc_energy(water().frame()).e_casscf * HARTREE
+    yield "FCI", atv.scf.FCI(rhf).calc_energy(water().frame()).e_fci * HARTREE
 
 
 def _spin():
     """Triplet oxygen with equal, then with separate orbitals for the two spins."""
     oxygen = System(np.array([8, 8]), np.array([[0, 0, 0], [0, 0, 1.2]]))
-    yield "ROHF", _run(av.ROHF("6-31G*", 9, 7, tol=1e-11), oxygen)
-    yield "UHF", _run(av.UHF("6-31G*", 9, 7, tol=1e-11), oxygen)
+    yield "ROHF", _run(atv.scf.ROHF("6-31G*", 9, 7, tol=1e-11), oxygen)
+    yield "UHF", _run(atv.scf.UHF("6-31G*", 9, 7, tol=1e-11), oxygen)
 
 
 def _cutoff():
     """Plane waves up to a rising kinetic energy."""
     for cutoff in (8, 12, 16):
-        method = av.pw.PW(potentials=[av.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, k_mesh=2, xc="PBE")
+        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, k_mesh=2, xc="PBE")
         method.tol = 1e-9
         method.build(silicon_cell().frame())
         yield f"{cutoff} Ry", _run(method, silicon_cell())

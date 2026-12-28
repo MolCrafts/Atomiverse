@@ -4,7 +4,7 @@ Split by kind: ``pair`` / ``bond`` / ``angle`` / ``dihedral`` /
 ``improper`` submodules, prefix-stripped class names
 (``potentials.pair.LJCut`` is the C++ ``cpu::PairLJCut``). The top-level
 convenience names keep the compound spelling
-(``atomiverse.PairLJCut``) and are the same classes.
+(``atomiverse.potentials.pair.LJCut``) and are the same classes.
 
 Parameters use the run's units (kcal/mol under ``real``, eV under
 ``metal``, and Å for length in both). The ACE coefficient ``gamma`` of

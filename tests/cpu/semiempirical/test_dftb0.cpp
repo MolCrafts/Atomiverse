@@ -27,9 +27,9 @@ TEST(DFTB0, ComponentBaseSharesObjectAddress) {
 TEST(DFTB0, RunRejectsUnsupportedSpeciesAndOddValence) {
     DFTB0 method;
     auto frame = atv_test::semiempirical::make_fluorine_atom();
-    EXPECT_THROW(method.run(frame), std::runtime_error);
+    EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
     frame.span(kAtom_atomic_number)[0] = 7;
-    EXPECT_THROW(method.run(frame), std::invalid_argument);
+    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_TRUE(std::isnan(method.last_energy()));
 }
@@ -40,7 +40,7 @@ TEST(DFTB0, ForcesRejectsCoincidentSitesWithoutPublishing) {
     frame.meta.get(kEnergy) = 42;
     frame.span(kAtom_charge)[0] = 3;
     frame.span(kAtom_fx)[1] = 7;
-    EXPECT_THROW(method.forces(frame), std::invalid_argument);
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
     EXPECT_EQ(frame.meta.get(kEnergy), 42);
     EXPECT_EQ(frame.span(kAtom_charge)[0], 3);
     EXPECT_EQ(frame.span(kAtom_fx)[1], 7);
@@ -52,7 +52,7 @@ TEST(DFTB0, RunPublishesNeutralChargesAndPreservesForces) {
     frame.span(kAtom_charge)[0] = 1;
     frame.span(kAtom_charge)[1] = -1;
     frame.span(kAtom_fx)[0] = 7;
-    method.run(frame);
+    method.calc_energy(frame);
     EXPECT_TRUE(std::isfinite(method.last_energy()));
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), method.last_energy());
     ASSERT_EQ(method.last_charges().size(), 2u);
@@ -68,7 +68,7 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers) {
     // degenerate occupied levels and no inter-dimer matrix elements.
     auto pair = atv_test::semiempirical::make_h2();
     DFTB0 method;
-    method.forces(pair);
+    method.calc_forces(pair);
     constexpr int count = 32;
     cpu::Frame frame(2 * count);
     frame.box = cpu::Box::cubic(20.0 * count);
@@ -78,7 +78,7 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers) {
         frame.span(kAtom_y)[i] = 20.0 * (i / 2);
         frame.span(kAtom_z)[i] = 0;
     }
-    method.forces(frame);
+    method.calc_forces(frame);
     for (int i = 0; i < 2 * count; ++i) {
         EXPECT_NEAR(frame.span(kAtom_fx)[i], pair.span(kAtom_fx)[i % 2], 1e-10);
         EXPECT_NEAR(frame.span(kAtom_fy)[i], 0, 1e-10);

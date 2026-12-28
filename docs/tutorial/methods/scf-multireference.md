@@ -5,13 +5,13 @@ reference: Head–Gordon CIS(D) excitation energies, complete active-space CI
 (CASCI), complete active-space SCF (CASSCF) and strongly contracted NEVPT2 on
 a CASSCF reference. Each is a concrete class template wrapping the RHF it
 correlates (`post_hf.h`, `cisd.h`), mirroring the PySCF object of the same
-name: `cpu::scf::CISD<RHF>{rhf}.run(n_states)` (after `rhf.run(frame)`),
-`cpu::scf::CASCI<RHF>{rhf}.run(frame, ncas, nelecas)`,
+name: `cpu::scf::CISD<RHF>{rhf}.solve(n_states)` (after `rhf.calc_energy(frame)`),
+`cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`,
 `cpu::scf::CASSCF<RHF>{rhf, ncas, nelecas}` —
 `cpu::Driver<mc::Phase>` (`rotate → casci → gradient → check`;
 [Call](#call)),
-`cpu::scf::NEVPT2<RHF>{rhf}.run(frame, ncas, nelecas)` and
-`cpu::scf::FCI<RHF>{rhf}.run(frame)`. The active-space entries drive their own
+`cpu::scf::NEVPT2<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` and
+`cpu::scf::FCI<RHF>{rhf}.calc_energy(frame)`. The active-space entries drive their own
 SCF; CASCI, CASSCF and FCI share one dense determinant-CI engine.
 
 The examples cover energies for CIS(D) on formaldehyde, the
@@ -39,7 +39,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
-result = scf.FCI(rhf).run(frame)
+result = scf.FCI(rhf).calc_energy(frame)
 print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
@@ -50,7 +50,7 @@ reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
 ```python
 cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
 cuda_ci = scf.FCI(cuda_rhf)
-result = cuda_ci.run(frame)
+result = cuda_ci.calc_energy(frame)
 print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
 
@@ -91,16 +91,16 @@ frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12)
 method = scf.CASSCF(rhf, ncas=2, nelecas=2)
-result = method.run(frame)
+result = method.calc_energy(frame)
 print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
 print(result.ncore, result.iterations, result.converged)
 print(result.density.shape)  # (7, 7) in the original AO basis
 print(frame.meta["energy"])  # optimized total in eV
-forces = method.forces(frame)  # fresh optimization, shape (3, 3), eV/Å
+forces = method.calc_forces(frame)  # fresh optimization, shape (3, 3), eV/Å
 print(forces)
 ```
 
-The standalone `forces(frame)` call returns the negative analytic energy gradient
+The standalone `calc_forces(frame)` call returns the negative analytic energy gradient
 in eV/Å and writes the total energy and force columns in Frame units. It
 requires an isolated, nonrelativistic all-electron molecule, Cartesian
 orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
@@ -131,7 +131,7 @@ guarantee a global minimum. For an example with two waters, see the
 Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
 fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
-determinants. After RHF, `run(frame)` raises `ValueError` if the space exceeds
+determinants. After RHF, `calc_energy(frame)` raises `ValueError` if the space exceeds
 the available orbitals or either dense CI limit, before allocating orbital
 optimization buffers. A full space such as H₂/STO-3G with two active electrons
 and both orbitals needs just one CI pass.
@@ -149,7 +149,7 @@ optimize one set of orbitals for two states.
 
 ```python
 sa = scf.CASSCF(rhf, 2, 2, weights=[0.75, 0.25], orb_tol=1e-8, max_macro=500)
-ensemble = sa.run(frame)
+ensemble = sa.calc_energy(frame)
 print(ensemble.root_energies)  # total energies in Hartree, lowest first
 print(ensemble.e_casscf, ensemble.orbital_gradient_norm)
 ```
@@ -198,11 +198,11 @@ reference energy.
 and `max_macro` to 50. The explicit overload is
 `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned
 and must outlive the CASSCF object. There is no `HF` tag and no CUDA path.
-Closed-shell RHF only. The standalone `forces(Frame&)` returns a `GradientResult`.
+Closed-shell RHF only. The standalone `calc_forces(Frame&)` returns a `GradientResult`.
 
-Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
+Frame in is positions [Å] and species in `kAtom_atomic_number`. `calc_energy(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
-Hartree stays on `CASSCFResult` (`e_casscf`, `e_corr`). `run(const Frame&)`
+Hartree stays on `CASSCFResult` (`e_casscf`, `e_corr`). `calc_energy(const Frame&)`
 writes nothing. `provides_energy()` and `requires_full_frame()` are true;
 `provides_force()` is false, so `kAtom_f*` are not written. An outer driver
 that mounts CASSCF with `on(phase).add` accumulates `kEnergy` and refuses a
@@ -213,7 +213,7 @@ cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CASSCF<cpu::scf::RHF> cas{rhf, /*ncas=*/2, /*nelecas=*/2};
 // orb_tol = max(rhf.tol, 1e-8) [Hartree], max_macro = 50
-const cpu::scf::CASSCFResult energy = cas.run(frame); // overwrite kEnergy [eV]
+const cpu::scf::CASSCFResult energy = cas.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);                 // correlated total [eV]
 double e_ha = energy.e_casscf;                         // Hartree
 bool ok = cas.converged();                             // Criterion verdict
@@ -244,7 +244,7 @@ rhf.tol = 1e-12;
 rhf.max_iter = 100;
 
 const cpu::scf::CASSCFResult cas =
-    cpu::scf::CASSCF<cpu::scf::RHF>{rhf, /*ncas=*/2, /*nelecas=*/2}.run(frame);
+    cpu::scf::CASSCF<cpu::scf::RHF>{rhf, /*ncas=*/2, /*nelecas=*/2}.calc_energy(frame);
 // cas.e_casscf, cas.e_corr [Ha]; cas.ncas, cas.nelecas, cas.ncore
 // cas.iterations, cas.converged; rhf.energy() = E_RHF [Ha]
 ```
@@ -287,7 +287,7 @@ reliable large-CAS / large-virtual-space predictor.
   nuclear derivatives are unavailable.
 - **Dense FCI** active-space kernel only — exponential in active size; no
   RAS/GAS or DMRG. For an adaptive product of spin strings in the full
-  canonical orbital basis, use `SelectedCI{rhf}.run(frame)`. Its variational
+  canonical orbital basis, use `SelectedCI{rhf}.calc_energy(frame)`. Its variational
   energy excludes perturbative corrections.
 - Canonical MO integrals; no DF/CD/local CAS.
 - **CUDA / Kokkos:** ○ (CPU only).
@@ -329,7 +329,7 @@ frame.box = molpy.Box.cube(40.0)
 
 rhf = RHF("STO-3G", tol=1e-12)
 ci = SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)
-state = ci.run(frame)
+state = ci.calc_energy(frame)
 print(state.e_tot, state.e_corr, state.residual)  # Hartree
 print(state.alpha, state.beta, state.coefficients)
 print(frame.meta["energy"])  # eV with electronic units
@@ -365,8 +365,8 @@ each closed-shell CIS root (Head–Gordon et al., *Chem. Phys. Lett.* **219**, 2
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 rhf.max_iter = 200;
-rhf.run(frame);   // C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587) Å; Box::cubic(30)
-const cpu::scf::CISDResult cisd = cpu::scf::CISD<cpu::scf::RHF>{rhf}.run(/*n_states=*/1);
+rhf.calc_energy(frame);   // C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587) Å; Box::cubic(30)
+const cpu::scf::CISDResult cisd = cpu::scf::CISD<cpu::scf::RHF>{rhf}.solve(/*n_states=*/1);
 ```
 
 ### Oracle
@@ -423,7 +423,7 @@ switches to symmetric rank-one updates. These allow uphill steps and
 limit each rotation component to 0.02 rad. Different starting orbitals
 can lead to different stationary states.
 
-`CASSCF{rhf, ncas, nelecas}.run(frame)` overwrites `kEnergy` [eV] and returns
+`CASSCF{rhf, ncas, nelecas}.calc_energy(frame)` overwrites `kEnergy` [eV] and returns
 `CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged, density}`
 with energies in Hartree (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`.
@@ -470,11 +470,11 @@ the `pin_scf` `water` preset.
 | \(E_{\mathrm{tot}}\) (CASSCF) | **−74.96427677061173 Ha** | **\(10^{-6}\) Ha** | Primary product gate |
 | Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=4`, `iterations >= 2`, `converged` | exact | Orbital step ran |
 | Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Regression check |
-| Frame | `kEnergy` [eV] equals \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `run(Frame&)` overwrite |
+| Frame | `kEnergy` [eV] equals \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `calc_energy(Frame&)` overwrite |
 
 ## nevpt2-h2-sto3g — SC-NEVPT2, H₂ / STO-3G {#nevpt2-h2-sto3g}
 
-`NEVPT2<RHF>::run` drives RHF → state-specific CASSCF → strongly contracted
+`NEVPT2<RHF>::calc_energy` drives RHF → state-specific CASSCF → strongly contracted
 NEVPT2 (Angeli et al. 2001, 2002): second-order *n*-electron valence
 perturbation theory with a Dyall zeroth-order Hamiltonian on
 \(\lvert\Psi^{(0)}\rangle = \lvert\Psi_{\mathrm{CAS}}\rangle\), with core
@@ -535,7 +535,7 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 rhf = scf.RHF("STO-3G", tol=1e-12)
-result = scf.NEVPT2(rhf).run(frame, ncas=2, nelecas=2)
+result = scf.NEVPT2(rhf).calc_energy(frame, ncas=2, nelecas=2)
 print(result.ncore, result.nvirt)
 print(result.e_casscf, result.e_corr, result.e_nevpt2)
 ```
@@ -610,7 +610,7 @@ Run a fresh RHF calculation and keep its orbitals fixed during CI.
 ```python
 import molpy
 import numpy as np
-from atomiverse import CASCI, RHF
+from atomiverse.scf import CASCI, RHF
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -622,7 +622,7 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 rhf = RHF("STO-3G", tol=1e-12)
-result = CASCI(rhf).run(frame, ncas=2, nelecas=2)
+result = CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2)
 print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
 ```
 
@@ -647,7 +647,7 @@ E_{\mathrm{CASCI}} = \min_{\mathbf{c}}
 E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
-`CASCI<RHF>{rhf}.run(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
+`CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
 e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Twin:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.

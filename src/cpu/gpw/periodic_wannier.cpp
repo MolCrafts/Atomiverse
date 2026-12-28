@@ -278,7 +278,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method,
     method.k_points.clear();
     method.k_point_weights.clear();
 
-    const GpwResult& res = method.run(frame);
+    const GpwResult& res = method.calc_energy(frame);
     PeriodicWannierResult out;
     out.scf_converged = res.converged;
     out.energy_ha = res.e_total;

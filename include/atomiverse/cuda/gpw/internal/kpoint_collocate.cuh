@@ -2,7 +2,7 @@
 /// @brief Device multi-k density collocate from χ^k · P_k · χ^{k†}.
 ///
 /// CUDA twin of host `cpu::gpw::internal::collocate_density_k`. Geometry-
-/// fixed Bloch basis values χ_u^k(g) are uploaded once per `run`; each SCF
+/// fixed Bloch basis values χ_u^k(g) are uploaded once per `calc_energy`; each SCF
 /// iteration only refreshes the small Hermitian P_k and accumulates
 ///   ρ(g) += w_k · Re[ Σ_{uv} P_uv χ_u(g) conj(χ_v(g)) ]
 /// into a device density buffer (no host grid loop / mid-SCF H2D ρ).

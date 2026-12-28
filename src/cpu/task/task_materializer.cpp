@@ -35,7 +35,7 @@
 #endif
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #ifdef ATV_HAS_PW
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #endif
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -61,7 +61,7 @@
 #include "atomiverse/cpu/record/xyz_recorder.h"
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cpu/task/internal/minimize_builders.h"

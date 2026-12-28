@@ -3,7 +3,7 @@
 ///        (cuda/gpw/internal/spectral_fft.cuh): spectral `gradient` and
 ///        `divergence` against CPU `cpu::gpw::gradient` / `divergence` on a
 ///        smooth periodic field (Γ small grid).
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 

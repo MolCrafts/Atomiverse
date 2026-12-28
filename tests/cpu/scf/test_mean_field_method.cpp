@@ -2,9 +2,9 @@
 /// @brief Unit tests of `cpu::scf::MeanFieldMethod` (cpu/scf/mean_field_method.h),
 ///        exercised through its concrete RHF / UHF / RKS methods: the outer
 ///        budget, the XC-provider admission of the Kohn-Sham constructors,
-///        the QM/MM embedding surface (`as_embedding`, `qm_engine_name`,
+///        the QM/MM embedding surface (`as_embedding`, `qm_evaluator_name`,
 ///        embedding sites, the CPMD / XL-BOMD refusal of `evaluate`), the
-///        guards `run()` / the nested entry raise before any SCF iteration
+///        guards `calc_energy()` / the nested entry raise before any SCF iteration
 ///        (occupation consistency, the per-element ECP <-> x2c
 ///        double-counting gate, Car-Parrinello refusing reversible trials,
 ///        SOSCF refused for Kohn-Sham), the Hcore initial guess of a
@@ -30,7 +30,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/potential.h"
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/internal/density_builder.h"
@@ -205,27 +205,27 @@ TEST(MeanFieldMethod, SelectFunctionalRejectsLaplacianOrNullProvider) {
 
 // ── QM/MM embedding surface ─────────────────────────────────────────
 
-TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEngine) {
+TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEvaluator) {
     RHF rhf{BasisSet::STO3G};
     UHF uhf{BasisSet::STO3G, 0, 0};
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
-    cpu::QmEngine* engines[] = {&rhf, &uhf, &rks};
-    for (cpu::QmEngine* e : engines)
+    cpu::QmEvaluator* evaluators[] = {&rhf, &uhf, &rks};
+    for (cpu::QmEvaluator* e : evaluators)
         EXPECT_NE(e->as_embedding(), nullptr);
 }
 
-TEST(MeanFieldMethod, QmEngineNameIsNotEmpty) {
+TEST(MeanFieldMethod, QmEvaluatorNameIsNotEmpty) {
     RHF rhf{BasisSet::STO3G};
     UHF uhf{BasisSet::STO3G, 0, 0};
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
-    cpu::QmEngine* engines[] = {&rhf, &uhf, &rks};
-    for (cpu::QmEngine* e : engines)
-        EXPECT_FALSE(e->qm_engine_name().empty());
+    cpu::QmEvaluator* evaluators[] = {&rhf, &uhf, &rks};
+    for (cpu::QmEvaluator* e : evaluators)
+        EXPECT_FALSE(e->qm_evaluator_name().empty());
 }
 
 TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
     RHF rhf{BasisSet::STO3G};
-    cpu::EmbeddingEngine* emb = rhf.as_embedding();
+    cpu::EmbeddingEvaluator* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
     EXPECT_GE(emb->embedding_sites(1).capacity(), 1u);
     emb->embedding_sites(0) = {{0.0, 0.0, 3.0, 0.5}};
@@ -234,13 +234,13 @@ TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
 
 TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag) {
     RHF rhf{BasisSet::STO3G};
-    cpu::EmbeddingEngine* emb = rhf.as_embedding();
+    cpu::EmbeddingEvaluator* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
     emb->set_site_self_energy(false);
     EXPECT_FALSE(rhf.embed_self_energy);
 }
 
-// Called as a QmEngine under a CPMD or XL-BOMD wrapper, `evaluate()` throws
+// Called as a QmEvaluator under a CPMD or XL-BOMD wrapper, `evaluate()` throws
 // before solving.
 TEST(MeanFieldMethod, EvaluateRejectsCpmdAndXlBomdPropagation) {
     cpu::Frame frame(0);
@@ -278,13 +278,13 @@ TEST(MeanFieldMethod, RunNestedRejectsTrialEvaluationUnderCarParrinello) {
 TEST(MeanFieldMethod, RunRejectsOddElectronCountForRestrictedMethod) {
     auto frame = make_water();
     RHF rhf{BasisSet::STO3G, /*charge=*/1}; // 9 electrons
-    EXPECT_THROW(rhf.run(frame), std::invalid_argument);
+    EXPECT_THROW(rhf.calc_energy(frame), std::invalid_argument);
 }
 
 TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount) {
     auto frame = make_water();      // 10 e-
     UHF uhf{BasisSet::STO3G, 5, 4}; // sum 9
-    EXPECT_THROW(uhf.run(frame), std::invalid_argument);
+    EXPECT_THROW(uhf.calc_energy(frame), std::invalid_argument);
 }
 
 TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement) {
@@ -294,7 +294,7 @@ TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement) {
     rhf.ecp = "def2-ECP";
     rhf.x2c = true;
     try {
-        rhf.run(frame);
+        rhf.calc_energy(frame);
         FAIL() << "expected std::runtime_error";
     } catch (const std::runtime_error& e) {
         const std::string msg = e.what();
@@ -307,7 +307,7 @@ TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham) {
     cpu::Frame f = make_h2_frame();
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
     rks.soscf = true; // HF-only in this link — no fallback
-    EXPECT_THROW(rks.run(f), std::invalid_argument);
+    EXPECT_THROW(rks.calc_energy(f), std::invalid_argument);
 }
 
 // One iteration from the automatic Hcore guess of an open-shell UHF equals
@@ -333,8 +333,8 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
         method->max_iter = 1;
         method->set_threads(1);
     }
-    explicit_aufbau.run(frame, &guess);
-    automatic.run(frame);
+    explicit_aufbau.calc_energy(frame, &guess);
+    automatic.calc_energy(frame);
 
     EXPECT_NEAR(automatic.energy(), explicit_aufbau.energy(), 1e-11);
     for (auto spin :
@@ -356,7 +356,7 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
     for (auto* method : {&hcore, &fallback}) {
         method->max_iter = 1;
         method->set_threads(1);
-        method->run(frame);
+        method->calc_energy(frame);
     }
     EXPECT_NE(::testing::internal::GetCapturedStdout().find(
                   "MINAO unavailable for Z=18, using Hcore"),
@@ -384,7 +384,7 @@ TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy) {
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
         method.max_iter = 2;
-        EXPECT_NO_THROW(method.run(frame));
+        EXPECT_NO_THROW(method.calc_energy(frame));
         EXPECT_FALSE(method.converged());
         EXPECT_EQ(method.iterations(), 2);
     });
@@ -396,7 +396,7 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf) {
         auto frame = make_h2o();
         frame.span(kAtom_fx)[0] = 7.0;
         method.max_iter = 2;
-        EXPECT_THROW(method.forces(frame), std::runtime_error);
+        EXPECT_THROW(method.calc_forces(frame), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
     });
 }
@@ -473,7 +473,7 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
     }
     native.box = cpu::Box::cubic(20.);
     RHF reference{BasisSet::STO3G};
-    reference.forces(native);
+    reference.calc_forces(native);
     for (const auto* style :
          {"metal", "real", "si", "electron", "micro", "nano", "cgs"}) {
         SCOPED_TRACE(style);

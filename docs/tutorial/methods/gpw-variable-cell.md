@@ -168,7 +168,7 @@ opt.run(frame, 6);
 ```
 
 Headers involved: `gpw_evaluator.h` (`compute_stress`, `stress_use_fd`,
-`method()`, `last_stress_ha_bohr3()`), `gpw_solver.h`
+`method()`, `last_stress_ha_bohr3()`), `gpw.h`
 (`GpwDft::stress_strain_h`, `GpwDft::stress_axes`),
 `anisotropic_cell_relax.h` (diagonal cell optimizer + axis mask),
 `criteria.h` (`StressConverged`), `minimize.h`; the analytic fixed-\(P\)

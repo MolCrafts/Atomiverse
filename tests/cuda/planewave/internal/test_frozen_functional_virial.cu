@@ -7,7 +7,7 @@
 ///        buffer handover between two `FrozenFunctionalWorkspace`. No SCF.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
 #include <array>

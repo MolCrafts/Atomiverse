@@ -15,7 +15,7 @@
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/electronic/cpmd.h"
 #include "atomiverse/cpu/electronic/xl_bomd.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/molpy.hpp"
 
 namespace ATV {
@@ -70,7 +70,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     ///        shadow-density stress (no reference SCF); cold seed stays classic.
     bool compute_stress = false;
     /// @brief When true, use multi-SCF strain-FD (`gpw_stress_fd`) instead of
-    ///        the product analytic path (`GpwDft::stress`). Default false.
+    ///        the product analytic path (`GpwDft::calc_stress`). Default false.
     ///        Strain step / axis mask are the method's `stress_strain_h` /
     ///        `stress_axes`.
     ///        Refused with `xl_bomd_linearized` at `build()` (BO stress, not
@@ -232,9 +232,9 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     std::vector<electronic::XlBomdCplx> xl_k_;
     /// Multi-k UKS XL β: one complex propagator per k (empty for RKS / Γ).
     std::vector<electronic::XlBomdCplx> xl_k_beta_;
-    /// Scratch for multi-k XL `guess_P_k` (lifetime covers `run`).
+    /// Scratch for multi-k XL `guess_P_k` (lifetime covers `calc_energy`).
     std::vector<linalg::CplxMatrix> xl_guess_p_k_;
-    /// Scratch for multi-k UKS XL `guess_P_k_beta` (lifetime covers `run`).
+    /// Scratch for multi-k UKS XL `guess_P_k_beta` (lifetime covers `calc_energy`).
     std::vector<linalg::CplxMatrix> xl_guess_p_k_beta_;
     /// CPMD electronic propagator (engaged when `cpmd` on Γ). RKS: total occ.
     /// UKS: α channel (occ=1). Empty when multi-k CPMD is active.
@@ -259,7 +259,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     std::optional<electronic::ASPCPredictor> sgcp_aspc_;
     /// Second-gen CP β-spin ASPC (Γ-UKS only; empty for RKS / multi-k).
     std::optional<electronic::ASPCPredictor> sgcp_aspc_beta_;
-    /// Scratch for ASPC → column-major `guess_P` (lifetime covers `run`).
+    /// Scratch for ASPC → column-major `guess_P` (lifetime covers `calc_energy`).
     linalg::RealMatrix sgcp_guess_p_;
     /// Scratch for ASPC β → column-major `guess_P_beta` (UKS).
     linalg::RealMatrix sgcp_guess_p_beta_;
@@ -267,7 +267,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     std::vector<electronic::ASPCPredictorCplx> sgcp_aspc_k_;
     /// Multi-k SGCP β: one complex ASPC per k (empty for RKS / Γ).
     std::vector<electronic::ASPCPredictorCplx> sgcp_aspc_k_beta_;
-    /// Scratch for multi-k SGCP `guess_P_k` (lifetime covers `run`).
+    /// Scratch for multi-k SGCP `guess_P_k` (lifetime covers `calc_energy`).
     std::vector<linalg::CplxMatrix> sgcp_guess_p_k_;
     /// Scratch for multi-k UKS SGCP `guess_P_k_beta`.
     std::vector<linalg::CplxMatrix> sgcp_guess_p_k_beta_;

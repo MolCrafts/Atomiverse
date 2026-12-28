@@ -7,7 +7,7 @@
 /// Host oracles: `k_diis_error`, `diagonalize_k`, closed-shell density.
 
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
@@ -145,7 +145,7 @@ std::vector<GridBasisFunction> flatten_basis_local(
     return basis;
 }
 
-// density_from_fixed_k is private to gpw_solver; rebuild closed-shell P here.
+// density_from_fixed_k is private to gpw.cpp; rebuild closed-shell P here.
 CplxMatrix density_closed(const CplxMatrix& C, int n_occ, int nb) {
     CplxMatrix P = xt::zeros<Cplx>({nb, nb});
     const int m = static_cast<int>(C.shape(1));

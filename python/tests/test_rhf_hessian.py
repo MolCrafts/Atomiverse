@@ -10,8 +10,8 @@ from test_hf_bindings import h2_frame, scf
 def test_rhf_hessian_retains_reference_and_returns_independent_matrix():
     import atomiverse
 
-    assert atomiverse.RHFHessian is scf.RHFHessian
-    driver = atomiverse.RHFHessian(scf.RHF("STO-3G"))
+    assert atomiverse.scf.RHFHessian is scf.RHFHessian
+    driver = atomiverse.scf.RHFHessian(scf.RHF("STO-3G"))
     gc.collect()
     frame = h2_frame()
     forces = np.asarray(frame["atoms"]["fx"]).copy()

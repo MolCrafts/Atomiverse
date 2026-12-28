@@ -111,31 +111,31 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References) {
 
 TEST(D4, EnergyVanishesWithoutAnInteractingPair) {
     const D4 method{.s9 = 1};
-    EXPECT_EQ(method.energy(cpu::Frame(0)), 0);
+    EXPECT_EQ(method.calc_energy(cpu::Frame(0)), 0);
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 8;
-    EXPECT_EQ(method.energy(atom), 0);
+    EXPECT_EQ(method.calc_energy(atom), 0);
     cpu::Frame pair(2);
     pair.span(kAtom_atomic_number)[0] = pair.span(kAtom_atomic_number)[1] = 6;
     pair.span(kAtom_x)[1] = 61 * units::kBohrInAngstrom;
     pair.box = cpu::Box::cubic(32);
-    EXPECT_EQ(method.energy(pair), 0);
+    EXPECT_EQ(method.calc_energy(pair), 0);
     pair.span(kAtom_x)[1] = 59 * units::kBohrInAngstrom;
-    EXPECT_LT(method.energy(pair), 0);
+    EXPECT_LT(method.calc_energy(pair), 0);
 }
 
 TEST(D4, EnergyRejectsUnsupportedSpecies) {
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 95;
-    EXPECT_THROW(D4{}.energy(f), std::runtime_error);
+    EXPECT_THROW(D4{}.calc_energy(f), std::runtime_error);
 }
 
 TEST(D4, ForcesVanishWithoutAnInteractingPair) {
     const D4 method{.s9 = 1};
-    EXPECT_TRUE(method.forces(cpu::Frame(0)).empty());
+    EXPECT_TRUE(method.calc_forces(cpu::Frame(0)).empty());
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 8;
-    const auto forces = method.forces(atom);
+    const auto forces = method.calc_forces(atom);
     ASSERT_EQ(forces.size(), 1u);
     for (double component : forces.front())
         EXPECT_EQ(component, 0.0);
@@ -144,7 +144,7 @@ TEST(D4, ForcesVanishWithoutAnInteractingPair) {
 TEST(D4, ForcesRejectUnsupportedSpecies) {
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 0;
-    EXPECT_THROW(D4{}.forces(f), std::runtime_error);
+    EXPECT_THROW(D4{}.calc_forces(f), std::runtime_error);
 }
 
 TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples) {
@@ -163,14 +163,14 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples) {
         D4 method{.charge = double(q)};
         for (int s9 : {0, 1}) {
             method.s9 = s9;
-            const auto forces = method.forces(f);
+            const auto forces = method.calc_forces(f);
             ASSERT_EQ(forces.size(), 3u);
             constexpr double h = 1e-4;
             const double initial = x[1];
             x[1] = initial + h * units::kBohrInAngstrom;
-            const double plus = method.energy(f);
+            const double plus = method.calc_energy(f);
             x[1] = initial - h * units::kBohrInAngstrom;
-            const double minus = method.energy(f);
+            const double minus = method.calc_energy(f);
             x[1] = initial;
             EXPECT_NEAR(forces[1][0], (minus - plus) / (2 * h), 1e-10);
             if (s9)
@@ -195,7 +195,7 @@ TEST(D4, ForcesFollowTranslatedAndPermutedAtoms) {
         b.span(kAtom_y)[j] = i * i - 2;
     }
     const D4 method{.s9 = 1};
-    const auto fa = method.forces(a), fb = method.forces(b);
+    const auto fa = method.calc_forces(a), fb = method.calc_forces(b);
     ASSERT_EQ(fa.size(), 3u);
     ASSERT_EQ(fb.size(), 3u);
     for (int d = 0; d < 3; ++d) {

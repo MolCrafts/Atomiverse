@@ -11,7 +11,7 @@
 /// Iteration 0 always reports `converged=false` (no `E_prev` yet).
 ///
 /// Stateful: caches `prev_energy` between `step()` calls. Reset at the
-/// start of each SCF loop (`MeanFieldMethod::run` / `ScfConverged` setup).
+/// start of each SCF loop (`MeanFieldMethod::calc_energy` / `ScfConverged` setup).
 #pragma once
 
 #include <cmath>

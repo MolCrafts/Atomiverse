@@ -53,7 +53,7 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #ifdef ATV_HAS_PW
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #endif
 #include "atomiverse/cpu/dynamics/fix_efield.h"
@@ -80,7 +80,7 @@
 #include "atomiverse/molpy.hpp"
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #endif
 #include "atomiverse/cpu/task/task_materializer.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -758,7 +758,7 @@ TEST(TaskMaterializer, RunPublishesSinglePointEnergyInMetalUnits) {
     TaskMaterializer(TaskSpec(SinglePointTask{AM1Params{}})).run(frame);
     cpu::semiempirical::AM1 am1;
     am1.build(direct);
-    EXPECT_EQ(frame.meta.get(kEnergy), am1.run(direct).total_energy_ev);
+    EXPECT_EQ(frame.meta.get(kEnergy), am1.calc_energy(direct).total_energy_ev);
 }
 #else
 // Gating contract, same shape as the PW one below: `AM1Params` and

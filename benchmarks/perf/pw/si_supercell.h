@@ -24,7 +24,7 @@
 #include "../harness/perf.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace atv_perf::pw_si {
@@ -108,13 +108,13 @@ cpu::pw::PWResult run_case(Session& s, const Settings& o,
     auto m = built<Method>(o, prototype);
     cpu::Frame frame = prototype;
     s.warmup([&] {
-        m->run(frame);
+        m->calc_energy(frame);
         sync();
     });
     cpu::pw::PWResult last;
     double iterations = 0;
     s.measure(1, "call", [&] {
-        last = m->run(frame);
+        last = m->calc_energy(frame);
         sync();
         iterations += last.iterations;
     });

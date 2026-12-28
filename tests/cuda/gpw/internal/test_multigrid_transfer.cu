@@ -3,7 +3,7 @@
 ///        (cuda/gpw/internal/multigrid_transfer.cuh): spectral `prolong` and
 ///        `restrict` against CPU `prolong_fft` / `restrict_fft` on even
 ///        (8 → 16) and odd (15 → 30) grids.
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 

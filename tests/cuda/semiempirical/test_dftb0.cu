@@ -16,9 +16,9 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
                 for (int i = 0; i < f.nlocal(); ++i)
                     f.span(key)[i] = static_cast<float>(f.span(key)[i]);
         auto ref = f;
-        cpu::semiempirical::DFTB0{}.forces(ref);
+        cpu::semiempirical::DFTB0{}.calc_forces(ref);
         DFTB0 method;
-        method.forces(f);
+        method.calc_forces(f);
         constexpr double tol = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-4;
         EXPECT_NEAR(f.meta.get(kEnergy), ref.meta.get(kEnergy),
                     tol * std::abs(ref.meta.get(kEnergy)));
@@ -87,9 +87,9 @@ TEST(DFTB0, RunPreservesForcesAndMatchesCpu) {
     auto f = qm::make_water();
     f.span(kAtom_fx)[0] = 17;
     cpu::semiempirical::DFTB0 ref;
-    ref.run(std::as_const(f));
+    ref.calc_energy(std::as_const(f));
     DFTB0 method;
-    method.run(f);
+    method.calc_energy(f);
     EXPECT_NEAR(method.last_energy(), ref.last_energy(),
                 sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-4);
     EXPECT_EQ(f.span(kAtom_fx)[0], 17);
@@ -100,11 +100,11 @@ TEST(DFTB0, RunRejectsInvalidGeometryAndBasis) {
     auto f = qm::make_water();
     DFTB0 method;
     f.span(kAtom_x)[1] = 0;
-    EXPECT_THROW(method.run(f), std::invalid_argument);
+    EXPECT_THROW(method.calc_energy(f), std::invalid_argument);
     f.span(kAtom_atomic_number)[0] = 9;
-    EXPECT_THROW(method.run(f), std::runtime_error);
+    EXPECT_THROW(method.calc_energy(f), std::runtime_error);
     f.span(kAtom_atomic_number)[0] = 7;
-    EXPECT_THROW(method.run(f), std::invalid_argument);
+    EXPECT_THROW(method.calc_energy(f), std::invalid_argument);
 }
 
 TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
@@ -123,14 +123,14 @@ TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
     f.span(kAtom_charge)[0] = 3;
     f.span(kAtom_fx)[1] = 7;
     DFTB0 method;
-    EXPECT_THROW(method.forces(f), std::runtime_error);
+    EXPECT_THROW(method.calc_forces(f), std::runtime_error);
     EXPECT_EQ(f.meta.get(kEnergy), 42);
     EXPECT_EQ(f.span(kAtom_charge)[0], 3);
     EXPECT_EQ(f.span(kAtom_fx)[1], 7);
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_TRUE(std::isnan(method.last_energy()));
     f.span(kAtom_x)[1] = 1;
-    method.forces(f);
+    method.calc_forces(f);
     EXPECT_TRUE(std::isfinite(method.last_energy()));
     EXPECT_EQ(method.last_charges().size(), 34);
 }

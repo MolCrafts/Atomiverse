@@ -137,7 +137,10 @@ double E = f.meta.get(kEnergy);    // (eV) for classical/AM1; SCF writes eV too
 ### The frame holds the system
 
 In these CPU examples,
-[`cpu::Frame`cpp
+[`cpu::Frame`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/frame.h) holds the atoms, the
+box and the results:
+
+```cpp
 using namespace ATV;
 
 cpu::Frame frame(3);                       // three atoms: an H2O
@@ -305,7 +308,7 @@ the Hamiltonian is physically adequate or that the two paths share no error.
 
 Atomiverse ships this oracle as a public function so you can validate any
 geometry yourself, using the same
-`RHF::forces` (private gradient engine) /
+`RHF::calc_forces` (private gradient engine) /
 `scf_finite_difference_gradient` pair the test suite uses:
 
 ```cpp
@@ -315,10 +318,10 @@ cpu::Frame frame = /* H2O, positions in Å, type = Z */;
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0,
                   /*tol=*/1e-12};   // tight for FD comparisons
-rhf.run(frame);
+rhf.calc_energy(frame);
 
 // Analytic forces [n_atoms, 3] eV/Å — method owns private workspace.
-auto analytic = rhf.forces(frame);
+auto analytic = rhf.calc_forces(frame);
 // max |F| or FD comparisons use analytic.forces / analytic.energy
 ```
 

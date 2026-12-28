@@ -74,11 +74,11 @@ The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 
 Start with these CPU headers:
 
-- [`methods.h` — RHF / UHF / RKS / UKS (`run(frame)`, `energy()`, `converged()`, `determinant()`)](electronic.md)
+- [`methods.h` — RHF / UHF / RKS / UKS (`calc_energy(frame)`, `energy()`, `converged()`, `determinant()`)](electronic.md)
 - [`slater_determinant.h` — SlaterDeterminant (per-spin orbitals, `homo()`/`lumo()`, densities, `spin_contamination()`)](electronic.md)
 - [`scf_enums.h` — SpinType / MeanFieldType / InitGuess](electronic.md)
 - [`scf_guess.h` — SCFInitialGuess](electronic.md)
-- [`gradient_result.h` — GradientResult (the `forces()` return)](electronic.md)
+- [`gradient_result.h` — GradientResult (the `calc_forces()` return)](electronic.md)
 - [`XCType`](electronic.md)
 - [`cpu::pw::PW`](electronic.md) — plane-wave DFT
 - [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT: a `Driver<gpw::Phase>` node with Frame `run` / `forces` / `stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) remains for electronic propagators and unmigrated callers.
@@ -86,8 +86,8 @@ Start with these CPU headers:
 - [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
 - [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus F for `GFN2`)
 
-Gaussian `run(frame)` requests energy and preserves unrequested forces;
-`forces(frame)` explicitly requests the analytic nuclear forces.
+Gaussian `calc_energy(frame)` requests energy and preserves unrequested forces;
+`calc_forces(frame)` explicitly requests the analytic nuclear forces.
 
 ### Extend molecular CPU exchange–correlation
 
@@ -108,8 +108,8 @@ member is needed.
 ### Run SCF workflows on the CUDA backend
 
 CUDA SCF presents the same public shape as CPU —
-`cuda::scf::RHF{basis}.run(frame)` / `.forces(frame)` and
-`cuda::scf::UHF{basis, n_alpha, n_beta, charge}.run(frame)` / `.forces(frame)`,
+`cuda::scf::RHF{basis}.calc_energy(frame)` / `.calc_forces(frame)` and
+`cuda::scf::UHF{basis, n_alpha, n_beta, charge}.calc_energy(frame)` / `.calc_forces(frame)`,
 `Frame` in and out. The iteration is `cuda::Driver<scf::Phase>` (`fock`,
 `mix`, `diagonalize`, `density`, `check`). `set_evaluator` mounts that
 driver in one Plan slot. See the [HF roadmap](../roadmap/hartree-fock.md)
@@ -124,9 +124,9 @@ headers:
 - [`cuda::Evaluate`](cuda.md)
 - [`cuda::single_point`](cuda.md)
 
-`cuda::scf::MP2{cuda_rhf}.run(frame)` performs canonical closed-shell
+`cuda::scf::MP2{cuda_rhf}.calc_energy(frame)` performs canonical closed-shell
 correlation on the live device RHF workspace with optional frozen core.
-Use `cuda::scf::MP2{cuda_uhf}.run(frame, &guess)` for standalone all-electron
+Use `cuda::scf::MP2{cuda_uhf}.calc_energy(frame, &guess)` for standalone all-electron
 UMP2 with initial alpha and beta AO densities, or omit the guess to use
 the UHF default. Both methods accept OS/SS scaling and compute energy only. Mutable calls publish the
 correlated total in the Frame [eV] and return spin channels and energies

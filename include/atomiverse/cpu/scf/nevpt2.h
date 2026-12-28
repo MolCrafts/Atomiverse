@@ -1,5 +1,5 @@
 /// @file cpu/scf/nevpt2.h
-/// @brief Strongly contracted NEVPT2 — public API `NEVPT2<RHF>{rhf}.run(frame, ncas, nelecas)`.
+/// @brief Strongly contracted NEVPT2 — public API `NEVPT2<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`.
 ///
 /// Closed-shell SC-NEVPT2 on a CASSCF reference (Angeli, Cimiraglia, Malrieu,
 /// J. Chem. Phys. **114**, 10252 (2001); **117**, 9138 (2002)).

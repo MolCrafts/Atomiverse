@@ -19,7 +19,7 @@ void bind_uccsd(nb::module_& m, const char* name) {
         .def_prop_ro(
             "residual_max",
             [](const Uccsd& self) { return self.solver.residual_max(); })
-        .def("run", &Uccsd::template run<>, nb::arg("frame"),
+        .def("calc_energy", &Uccsd::template run<>, nb::arg("frame"),
              "Run fresh UHF and UCCSD. Return energies in Hartree and publish "
              "the total in Frame units.");
 }

@@ -1807,11 +1807,11 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces) {
 
 } // namespace
 
-double D4::energy(const Frame& frame) const {
+double D4::calc_energy(const Frame& frame) const {
     return evaluate_d4(frame, *this, /*want_forces=*/false).energy;
 }
 
-std::vector<std::array<double, 3>> D4::forces(const Frame& frame) const {
+std::vector<std::array<double, 3>> D4::calc_forces(const Frame& frame) const {
     return evaluate_d4(frame, *this, /*want_forces=*/true).forces;
 }
 

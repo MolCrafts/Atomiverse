@@ -82,7 +82,7 @@ TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
     cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
     rhf.with_gradient(false).with_lowdin();
     try {
-        rhf.run(frame);
+        rhf.calc_energy(frame);
         FAIL() << "expected rejection of spherical AO map";
     } catch (const std::invalid_argument& e) {
         EXPECT_NE(std::string(e.what()).find("lowdin"), std::string::npos);
@@ -93,14 +93,14 @@ TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
 TEST(RHF, RunRejectsOddElectronCount) {
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 1};
-    EXPECT_THROW(rhf.run(frame), std::invalid_argument);
+    EXPECT_THROW(rhf.calc_energy(frame), std::invalid_argument);
 }
 
 TEST(RHF, RunThrowsWithoutConvergence) {
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2};
-    EXPECT_THROW(rhf.run(frame), std::runtime_error);
-    EXPECT_THROW(rhf.forces(frame), std::runtime_error);
+    EXPECT_THROW(rhf.calc_energy(frame), std::runtime_error);
+    EXPECT_THROW(rhf.calc_forces(frame), std::runtime_error);
     EXPECT_THROW(rhf.energy(), std::logic_error);
 }
 
@@ -111,7 +111,7 @@ TEST(RHF, ForcesRejectsUnsupportedEcp) {
                        cpu::scf::BasisSet::Def2TZVPPDCartesian}) {
         cuda::scf::RHF rhf{basis};
         try {
-            (void)rhf.forces(frame);
+            (void)rhf.calc_forces(frame);
             FAIL() << "expected invalid_argument for def2-ECP device forces";
         } catch (const std::invalid_argument& e) {
             EXPECT_NE(std::string(e.what()).find("def2-ECP"),

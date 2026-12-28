@@ -87,12 +87,12 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory,
     }
     Outcome out;
     if (forces) {
-        const GradientResult g = mf.forces(frame);
+        const GradientResult g = mf.calc_forces(frame);
         for (int i = 0; i < frame.nlocal(); ++i)
             for (int d = 0; d < 3; ++d)
                 out.forces.push_back(g.forces(i, d));
     } else {
-        mf.run(frame);
+        mf.calc_energy(frame);
     }
     if (!mf.converged())
         throw std::runtime_error("SCF did not converge");

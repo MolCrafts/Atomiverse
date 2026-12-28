@@ -73,18 +73,18 @@ void D3BJ::publish_(Frame& frame, bool force, bool accumulate) const {
         fz[i] = (accumulate ? fz[i] : 0.0) + result.forces[i][2] * scale;
     }
 }
-const D3BJResult& D3BJ::run(const Frame& frame) {
+const D3BJResult& D3BJ::calc_energy(const Frame& frame) {
     prepare_(frame);
     evaluate_(frame, units::kAngstromInBohr);
     return impl_->result;
 }
-const D3BJResult& D3BJ::run(Frame& frame) {
-    run(static_cast<const Frame&>(frame));
+const D3BJResult& D3BJ::calc_energy(Frame& frame) {
+    calc_energy(static_cast<const Frame&>(frame));
     publish_(frame, false, false);
     return impl_->result;
 }
-const D3BJResult& D3BJ::forces(Frame& frame) {
-    run(static_cast<const Frame&>(frame));
+const D3BJResult& D3BJ::calc_forces(Frame& frame) {
+    calc_energy(static_cast<const Frame&>(frame));
     publish_(frame, true, false);
     return impl_->result;
 }

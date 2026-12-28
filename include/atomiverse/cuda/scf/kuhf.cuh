@@ -21,7 +21,7 @@ struct KuhfLoop;
 
 /// @brief Device KUHF (FFTDF J/K, Ewald exchange divergence).
 /// Graph replay requires the built-in stages and energy criterion.
-/// run() rejects additional components and termination policies.
+/// calc_energy() rejects additional components and termination policies.
 class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
   public:
     /// @brief Use electronic native units.
@@ -66,16 +66,16 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
 
     /// @brief SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å].
-    void run(cpu::Frame& frame);
+    void calc_energy(cpu::Frame& frame);
 
     /// @brief SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void run(const cpu::Frame& frame);
+    void calc_energy(const cpu::Frame& frame);
 
     /// @brief Throws `kuhf_nuclear_forces`.
     /// @param frame Unused.
     /// @return Never returns.
-    cpu::scf::GradientResult forces(cpu::Frame& frame);
+    cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
@@ -86,7 +86,7 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
     /// @brief Occupations in spin, k, then ascending valid band order.
     /// @return Unit occupations [electrons] for the accepted density.
     const std::vector<int>& occupations() const { return occupations_; }
-    /// @brief Iterations of the last converged `run`.
+    /// @brief Iterations of the last converged `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 

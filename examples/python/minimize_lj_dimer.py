@@ -43,7 +43,7 @@ import sys
 import molpy
 import numpy as np
 
-import atomiverse as av
+import atomiverse as atv
 
 # ── Lennard-Jones argon ──
 _EPS: float = 0.0104  # well depth [eV]
@@ -115,17 +115,17 @@ def main() -> int:
     frame = build_dimer_frame(_R_START)
     print(f"=== L-BFGS on an Ar2 Lennard-Jones dimer, start r = {_R_START:.6f} Å ===")
 
-    opt = av.Minimize(units="metal")
-    opt.set_optimizer(av.LBFGS(memory=10, alpha0=0.05, max_ls=20))
+    opt = atv.minimizer.Minimize(units="metal")
+    opt.set_optimizer(atv.minimizer.LBFGS(memory=10, alpha0=0.05, max_ls=20))
     # Tolerances belong to the criterion, never to the optimizer: all five
     # must hold at once (max/RMS force [eV/Å], max/RMS step [Å], ΔE [eV]).
     opt.add_criterion(
-        av.ForceConverged(
+        atv.minimizer.ForceConverged(
             ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
         )
     )
-    opt.set_neighbor(av.NeighborList(_CUTOFF, _SKIN))
-    opt.set_evaluator(av.PairLJCut(_EPS, _SIGMA, _CUTOFF))
+    opt.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
+    opt.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
 
     result = opt.run(frame, _MAX_ITER)
 

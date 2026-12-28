@@ -2,7 +2,7 @@
 
 import math
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 import molpy
 import numpy as np
@@ -13,13 +13,13 @@ import pytest
 def widom(request):
     from functools import partial
 
-    return partial(av.Widom, device=request.param)
+    return partial(atv.montecarlo.Widom, device=request.param)
 
 
 def test_device_selection():
-    assert isinstance(av.Widom(1, 1, 1, 2.5), av.Widom)
+    assert isinstance(atv.montecarlo.Widom(1, 1, 1, 2.5), atv.montecarlo.Widom)
     with pytest.raises(ValueError, match="device"):
-        av.Widom(1, 1, 1, 2.5, device="unknown")
+        atv.montecarlo.Widom(1, 1, 1, 2.5, device="unknown")
 
 
 def _host(count=1, units="lj", **coordinates):
@@ -81,7 +81,7 @@ def test_hard_sphere_free_volume_and_seeded_reset(widom):
         diameter=2.0,
         n_trials=500_000,
         seed=20260723,
-        potential=av.WidomPotential.hard_sphere,
+        potential=atv.montecarlo.WidomPotential.hard_sphere,
     )
     w.sample(frame)
     first = w.boltzmann_avg
@@ -105,7 +105,7 @@ def test_hard_sphere_free_volume_and_seeded_reset(widom):
 
 
 def test_all_overlaps_count(widom):
-    w = widom(1.0, 12.0, 100, 42, av.WidomPotential.hard_sphere)
+    w = widom(1.0, 12.0, 100, 42, atv.montecarlo.WidomPotential.hard_sphere)
     w.sample(_host())
     assert w.n_insertions == 100
     assert w.boltzmann_avg == 0
@@ -167,4 +167,4 @@ def test_invalid_lj_parameters(widom, field):
 
 def test_invalid_hard_sphere_tag(widom):
     with pytest.raises(ValueError, match="hard_sphere"):
-        widom(1.0, 2.0, 5, 1, av.WidomPotential.lj_cut)
+        widom(1.0, 2.0, 5, 1, atv.montecarlo.WidomPotential.lj_cut)

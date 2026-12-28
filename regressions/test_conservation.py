@@ -7,7 +7,7 @@ energy is the business of ``test_force.py``.
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
@@ -31,18 +31,18 @@ def _with_velocities(system, temperature):
 
 
 def _md(dt, *terms, cutoff=None):
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.VelocityVerlet(dt))
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
     driver.enable_profiling("off")
     if cutoff:
-        driver.set_neighbor(av.NeighborList(cutoff, 0.5))
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.5))
     for term in terms:
         driver.set_evaluator(term)
     return driver
 
 
 def _classical(dt):
-    return _md(dt, av.PairLJCut(0.0104, 3.4, 8.5), cutoff=8.5)
+    return _md(dt, atv.potentials.pair.LJCut(0.0104, 3.4, 8.5), cutoff=8.5)
 
 
 def _electronic(dt):
@@ -50,9 +50,9 @@ def _electronic(dt):
 
 
 def _constrained(dt):
-    oxygen = av.PairLJCut([av.LJTypeCoeff(8, 8, 0.0066, 3.15)], 6.0)  # hydrogen has no site
+    oxygen = atv.potentials.pair.LJCut([atv.potentials.pair.LJTypeCoeff(8, 8, 0.0066, 3.15)], 6.0)  # hydrogen has no site
     driver = _md(dt, oxygen, cutoff=6.0)
-    rigid = av.md.FixRattle(dt, tolerance=1e-12)
+    rigid = atv.md.FixRattle(dt, tolerance=1e-12)
     rigid.constrain_bond(1, 0.9572)
     rigid.constrain_angle(1, np.deg2rad(104.52))
     driver.set_observer(rigid)
@@ -61,8 +61,8 @@ def _constrained(dt):
 
 def _multiple_steps(dt):
     """Four steps of the bonds and the angles in one of the pairs."""
-    oxygen = av.PairLJCut([av.LJTypeCoeff(8, 8, 0.0066, 3.15)], 6.0)
-    bond, angle = av.BondHarmonic([0.0, 22.965], [0.0, 0.9572]), av.AngleHarmonic([0.0, 1.476], [0.0, 1.8242])
+    oxygen = atv.potentials.pair.LJCut([atv.potentials.pair.LJTypeCoeff(8, 8, 0.0066, 3.15)], 6.0)
+    bond, angle = atv.potentials.bond.Harmonic([0.0, 22.965], [0.0, 0.9572]), atv.potentials.angle.Harmonic([0.0, 1.476], [0.0, 1.8242])
     return _md(dt, oxygen, bond, angle, cutoff=6.0).set_respa([4], {"bond": 1, "angle": 1, "pair": 2})
 
 
@@ -70,7 +70,7 @@ def _multiple_steps(dt):
 class Dynamics:
     name: str
     frame: Callable[[], molpy.Frame]
-    driver: Callable[[float], av.MD]
+    driver: Callable[[float], atv.md.MD]
     dt: float  # [ps]
     steps: int
     bound: float  # energy error per atom at dt [eV]

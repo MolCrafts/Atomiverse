@@ -10,12 +10,12 @@ TEST(SelectedCI, RunRejectsInvalidInputsBeforeRHF) {
     SelectedCI method{hf};
     method.max_cycle = INT_MAX / 57 + 1;
     try {
-        method.run(frame);
+        method.calc_energy(frame);
         FAIL() << "Expected unsafe action count to be rejected";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(),
                      "SelectedCI: invalid thresholds or workspace bounds");
     }
     hf.periodic = true;
-    EXPECT_THROW(SelectedCI{hf}.run(frame), std::invalid_argument);
+    EXPECT_THROW(SelectedCI{hf}.calc_energy(frame), std::invalid_argument);
 }

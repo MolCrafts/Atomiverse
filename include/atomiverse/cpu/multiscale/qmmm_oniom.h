@@ -27,7 +27,7 @@ namespace cpu {
 ///
 /// - **model** — QM atoms from Frame `kAtomQm` (high also gets topology-derived
 ///   link H via `QmSubsystem`).
-/// - **high** — any vacuum `QmEngine` (`set_engine`).
+/// - **high** — any vacuum `QmEvaluator` (`set_evaluator`).
 /// - **low** — classical nonbonded (LJ table + optional Coulomb) on the full
 ///   Frame and on the model atom set.
 ///
@@ -60,31 +60,31 @@ class QmmmOniom : public Potential {
 
     template <typename E,
               std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmOniom& set_engine(E&& e) {
-        sub_.set_engine(std::forward<E>(e));
+    QmmmOniom& set_evaluator(E&& e) {
+        sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
     template <typename E>
-    QmmmOniom& set_engine_ref(E& e) {
-        sub_.set_engine_ref(e);
+    QmmmOniom& set_evaluator_ref(E& e) {
+        sub_.set_evaluator_ref(e);
         return *this;
     }
     template <typename E>
-    QmmmOniom& set_engine(E&) = delete;
+    QmmmOniom& set_evaluator(E&) = delete;
 
     /// @brief Borrow distinct vacuum engines for M(I) and M(S).
     /// @param intermediate Engine for atoms.qm_intermediate (I).
     /// @param model Same method for atoms.qm (S). Charges may differ.
     /// @return This evaluator, computing H(S) - M(S) + M(I) + L(R) - L(I).
     template <class E>
-    QmmmOniom& set_middle_engines_ref(E& intermediate, E& model) {
+    QmmmOniom& set_middle_evaluators_ref(E& intermediate, E& model) {
         if (&intermediate == &model || sub_.engine() == &model
             || sub_.engine() == &intermediate)
             throw std::invalid_argument(
                 "ONIOM requires three distinct engines");
         auto middle = std::make_unique<Middle>();
-        middle->intermediate.set_engine_ref(intermediate);
-        middle->model.set_engine_ref(model);
+        middle->intermediate.set_evaluator_ref(intermediate);
+        middle->model.set_evaluator_ref(model);
         middle->same_method();
         middle_ = std::move(middle);
         return *this;
@@ -92,7 +92,7 @@ class QmmmOniom : public Potential {
 
     /// @brief Select the required Frame schema.
     /// @return True when atoms.qm_intermediate is required.
-    bool has_middle_engines() const { return bool(middle_); }
+    bool has_middle_evaluators() const { return bool(middle_); }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

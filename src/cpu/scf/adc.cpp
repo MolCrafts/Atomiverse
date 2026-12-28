@@ -813,7 +813,7 @@ ADC2Result ADC<Method>::adc2(int n_states) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "ADC::adc2: no SCF result — call run(frame) first");
+            "ADC::adc2: no SCF result — call calc_energy(frame) first");
     return run_adc_ee_member_(n_states, /*extended=*/false, mf.integral_view_(),
                               mf.determinant());
 }
@@ -823,7 +823,7 @@ ADC2Result ADC<Method>::adc2x(int n_states) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "ADC::adc2x: no SCF result — call run(frame) first");
+            "ADC::adc2x: no SCF result — call calc_energy(frame) first");
     return run_adc_ee_member_(n_states, /*extended=*/true, mf.integral_view_(),
                               mf.determinant());
 }
@@ -1004,7 +1004,7 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "ADC::ip_adc2: no SCF result — call run(frame) first");
+            "ADC::ip_adc2: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
@@ -1080,7 +1080,7 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
-            "ADC::ea_adc2: no SCF result — call run(frame) first");
+            "ADC::ea_adc2: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);

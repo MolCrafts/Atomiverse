@@ -10,7 +10,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import NeighborList, PairLJCut
+import atomiverse as atv
+from atomiverse.neighbor import NeighborList
 from atomiverse._binding import _cpp
 from atomiverse.md import FixEfield, MD, PotentialProfile
 from atomiverse.md.integrator import VelocityVerlet
@@ -107,7 +108,7 @@ def test_run_requires_explicit_charges(capacitor, device):
     sim.set_integrator(VelocityVerlet(0.001))
     # Use a force source that has no charge requirement of its own.
     sim.set_neighbor(NeighborList(3.0))
-    sim.set_evaluator(PairLJCut(0.01, 1.0, 3.0))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.01, 1.0, 3.0))
     sim.set_observer(PotentialProfile(20, 0, 20))
     gc.collect()
     with pytest.raises(RuntimeError, match="charge"):

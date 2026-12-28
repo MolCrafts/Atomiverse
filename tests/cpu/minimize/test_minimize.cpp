@@ -138,7 +138,7 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>,
                           int /*budget*/) final {
         ++calls;
         // Park the resolution window like a real method node does
-        // (`MeanFieldMethod::run`): a driver op is dispatched OUTSIDE the
+        // (`MeanFieldMethod::calc_energy`): a driver op is dispatched OUTSIDE the
         // per-component window, and a line-search trial re-enters it from
         // inside the optimizer's own window.
         const auto saved = f.resolution_window();

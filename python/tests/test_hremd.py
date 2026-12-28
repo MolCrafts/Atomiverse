@@ -10,13 +10,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 
-import atomiverse
-from atomiverse import HRemd, units
-
-
-def test_top_level_export():
-    assert HRemd is atomiverse.path.HRemd
-    assert "HRemd" in atomiverse.__all__
+from atomiverse import units
+from atomiverse.path import HRemd
 
 
 def dimer(masses=(39.948, 39.948)):

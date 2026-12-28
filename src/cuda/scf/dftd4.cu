@@ -517,10 +517,11 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const {
     return result;
 }
 
-double D4::energy(const cpu::Frame& frame) const {
+double D4::calc_energy(const cpu::Frame& frame) const {
     return evaluate(frame, false).energy;
 }
-std::vector<std::array<double, 3>> D4::forces(const cpu::Frame& frame) const {
+std::vector<std::array<double, 3>>
+D4::calc_forces(const cpu::Frame& frame) const {
     return evaluate(frame, true).forces;
 }
 } // namespace ATV::cuda::scf

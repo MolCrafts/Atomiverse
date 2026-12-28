@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-import atomiverse as av
+import atomiverse as atv
 import numpy as np
 import pytest
 from catalog import FORCE, method, needs
@@ -11,23 +11,23 @@ from systems import System, argon_crystal, water
 
 
 def _rhf(system):
-    return av.RHFHessian(av.RHF("6-31G*", tol=1e-12)).run(system.frame())
+    return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
 
 
 def _mp2(system):
-    return av.MP2Hessian(av.MP2(av.RHF("6-31G*", tol=1e-12))).run(system.frame())
+    return atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12))).run(system.frame())
 
 
 def _am1(system):
-    driver = av.Hessian()
-    driver.set_evaluator(av.AM1())
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(atv.semiempirical.AM1())
     return driver.run(system.frame()).hessian
 
 
 def _phonon(system):
-    driver = av.Phonon()
-    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    driver.set_neighbor(av.NeighborList(8.5, 0.3))
+    driver = atv.vibration.Phonon()
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
     return driver.run(system.frame()).hessian
 
 

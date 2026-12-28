@@ -440,9 +440,9 @@ struct KmcHandle : McHandle {
         static_cast<cpu::mc::KMC&>(*driver).set_event(std::move(event));
     }
 
-    void set_solver(std::shared_ptr<cpu::mc::KineticSolver> solver) {
-        require_configurable_("set_solver");
-        static_cast<cpu::mc::KMC&>(*driver).set_solver(std::move(solver));
+    void set_selector(std::shared_ptr<cpu::mc::EventSelector> selector) {
+        require_configurable_("set_selector");
+        static_cast<cpu::mc::KMC&>(*driver).set_selector(std::move(selector));
     }
 };
 
@@ -743,9 +743,9 @@ void bind_mc(nb::module_& m) {
              nb::arg("move_branches") = false);
 
     nb::class_<cpu::mc::Event>(m, "_Event");
-    nb::class_<cpu::mc::KineticSolver>(m, "_KineticSolver");
-    nb::class_<cpu::mc::LinearKineticSolver, cpu::mc::KineticSolver>(
-        m, "LinearKineticSolver",
+    nb::class_<cpu::mc::EventSelector>(m, "_EventSelector");
+    nb::class_<cpu::mc::LinearEventSelector, cpu::mc::EventSelector>(
+        m, "LinearEventSelector",
         "Gillespie direct solver with linear event selection.")
         .def(nb::init<>());
     nb::class_<cpu::mc::StateTransitions, cpu::mc::Event>(
@@ -867,11 +867,11 @@ void bind_mc(nb::module_& m) {
             nb::arg("event"),
             "Upload a StateTransitions graph with rates in inverse ps.")
         .def(
-            "set_solver",
-            [](CudaKmcHandle& h, const cpu::mc::LinearKineticSolver& solver) {
-                h.driver.set_solver(solver);
+            "set_selector",
+            [](CudaKmcHandle& h, const cpu::mc::LinearEventSelector& selector) {
+                h.driver.set_selector(selector);
             },
-            nb::arg("solver"), "Use the direct Gillespie law.")
+            nb::arg("selector"), "Use the direct Gillespie law.")
         .def(
             "run",
             [](CudaKmcHandle& h, nb::object f, BigInt n) {
@@ -915,7 +915,7 @@ void bind_mc(nb::module_& m) {
             "executed. "
             "The clock is in Frame.meta['kmc_time_ps'].")
         .def("set_event", &KmcHandle::set_event, nb::arg("event"))
-        .def("set_solver", &KmcHandle::set_solver, nb::arg("solver"));
+        .def("set_selector", &KmcHandle::set_selector, nb::arg("selector"));
 }
 
 #endif // ATV_HAS_MC

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 namespace ATV {
@@ -40,7 +40,7 @@ class QmSubsystem {
     /// @brief Own an embedding-capable engine (heap-stable address).
     template <typename E,
               std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    void set_engine(E&& e) {
+    void set_evaluator(E&& e) {
         auto owned = std::make_unique<std::decay_t<E>>(std::forward<E>(e));
         engine_ = owned.get();
         owned_engine_ = std::move(owned);
@@ -48,13 +48,13 @@ class QmSubsystem {
 
     /// @brief Borrow an embedding-capable engine.
     template <typename E>
-    void set_engine_ref(E& e) {
+    void set_evaluator_ref(E& e) {
         owned_engine_.reset();
         engine_ = &e;
     }
 
     template <typename E>
-    void set_engine(E&) = delete;
+    void set_evaluator(E&) = delete;
 
     /// @brief Link-H scale g ∈ (0,1). Parameter, not a region list.
     double link_scale = 0.709;
@@ -75,7 +75,7 @@ class QmSubsystem {
     /// @param mpi_size Communicator size (v1 requires 1).
     /// @param require_embedding When true (electrostatic/polarizable), the
     ///        engine must implement `as_embedding()` and QM charges must be 0.
-    ///        When false (mechanical), any `QmEngine` is accepted and QM
+    ///        When false (mechanical), any `QmEvaluator` is accepted and QM
     ///        charges may be nonzero.
     /// @throws std::runtime_error / invalid_argument on validation failure.
     void build(const BuildContext& ctx, int mpi_size,
@@ -100,7 +100,7 @@ class QmSubsystem {
     }
 
     const Frame* private_frame() const { return qm_frame_.get(); }
-    QmEngine* engine() const { return engine_; }
+    QmEvaluator* engine() const { return engine_; }
 
     double native_position_to_run(double value) const {
         return length_to_qm_.inverse(value);
@@ -118,9 +118,9 @@ class QmSubsystem {
     void collect_sites_(const Frame& frame);
     void scatter_(Frame& frame, bool forces_requested, double e_qm);
 
-    std::unique_ptr<QmEngine> owned_engine_;
-    QmEngine* engine_ = nullptr;
-    EmbeddingEngine* embedding_ = nullptr;
+    std::unique_ptr<QmEvaluator> owned_engine_;
+    QmEvaluator* engine_ = nullptr;
+    EmbeddingEvaluator* embedding_ = nullptr;
 
     double embed_cutoff_ = 12.0;
     bool reset_history_each_launch_ = false;

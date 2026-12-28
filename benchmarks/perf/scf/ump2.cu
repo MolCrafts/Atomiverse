@@ -45,9 +45,9 @@ ATV_PERF_CASE(s, {"scf.ump2",
         }
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
-        ref = cpu_mp2->run(frame, &guess);
+        ref = cpu_mp2->calc_energy(frame, &guess);
         const auto middle = Clock::now();
-        result = gpu_mp2->run(gpu_frame, &guess);
+        result = gpu_mp2->calc_energy(gpu_frame, &guess);
         const auto end = Clock::now();
         const double cpu =
             std::chrono::duration<double>(middle - start).count();

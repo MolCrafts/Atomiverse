@@ -46,7 +46,7 @@ frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12)
 method = scf.CCSD(rhf, diis=True, tol=1e-10, max_iter=100)
-result = method.run(frame)
+result = method.calc_energy(frame)
 print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
 print(result.iterations, method.converged(), frame.meta["energy"])  # total in eV
 ```
@@ -69,10 +69,10 @@ construction. `diis = false` is Jacobi, the same fixed point. The reference
 is not owned and must outlive the CCSD object. The restricted examples use a
 closed-shell RHF reference. Calling `forces` with `frozen != 0` throws.
 
-Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
+Frame in is positions [Å] and species in `kAtom_atomic_number`. `calc_energy(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
-Hartree stays on `CCSDResult`. `run(const Frame&)` writes nothing.
-`forces(Frame&)` overwrites `kAtom_fx` / `kAtom_fy` / `kAtom_fz` [eV/Å] and
+Hartree stays on `CCSDResult`. `calc_energy(const Frame&)` writes nothing.
+`calc_forces(Frame&)` overwrites `kAtom_fx` / `kAtom_fy` / `kAtom_fz` [eV/Å] and
 `kEnergy` [eV], and returns `GradientResult` (forces [eV/Å], energy [eV]).
 `ccsd_t(Frame&)` returns `CCSDTResult` [Hartree]. An outer driver that
 mounts CCSD with `on(phase).add` accumulates `kEnergy`, and accumulates
@@ -82,16 +82,16 @@ mounts CCSD with `on(phase).add` accumulates `kEnergy`, and accumulates
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CCSD<cpu::scf::RHF> ccsd{rhf}; // diis true, frozen 0, tol 1e-10, max_iter 100
-const cpu::scf::CCSDResult energy = ccsd.run(frame); // overwrite kEnergy [eV]
+const cpu::scf::CCSDResult energy = ccsd.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);               // correlated total [eV]
 double e_ha = energy.e_tot;                          // Hartree
 bool ok = ccsd.converged();                          // Criterion verdict
 
-const cpu::scf::GradientResult grad = ccsd.forces(frame);
+const cpu::scf::GradientResult grad = ccsd.calc_forces(frame);
 // grad.forces [eV/Å], grad.energy [eV]; frame kAtom_f* and kEnergy overwritten
 ```
 
-With RHF, `CCSD::run` and `CC2::run` solve the closed-shell **spatial-orbital**
+With RHF, `CCSD::calc_energy` and `CC2::calc_energy` solve the closed-shell **spatial-orbital**
 amplitude equations (\(n_o^2 n_v^2\) storage) with amplitude DIIS. CC2's
 doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
 singles; \(T_2\) at most linear in \(T_2\)). The EOM amplitude
@@ -115,7 +115,7 @@ int main() {
     auto frame = examples::h2();
     ATV::cuda::scf::RHF reference{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
     ATV::cuda::scf::CCSD method{reference};
-    const auto result = method.run(frame);
+    const auto result = method.calc_energy(frame);
     std::printf("Total energy %.12f Ha\n", result.e_tot);
 }
 ```
@@ -195,7 +195,7 @@ rhf.tol = 1e-12;
 rhf.max_iter = 100;
 
 const cpu::scf::CCSDResult ccsd =
-    cpu::scf::CCSD<cpu::scf::RHF>{rhf}.run(frame);
+    cpu::scf::CCSD<cpu::scf::RHF>{rhf}.calc_energy(frame);
 // ccsd.e_corr, ccsd.e_tot [Ha]; ccsd.converged; ccsd.iterations
 // rhf.energy() = E_RHF [Ha] after the internal RHF
 ```
@@ -245,8 +245,8 @@ a density or a Hessian.
 
 ### Summary
 
-Closed-shell **CCSD nuclear forces** via `CCSD<RHF>::forces`, which drives a
-fresh RHF, then the RHF→CCSD energy path of `CCSD::run`, and returns
+Closed-shell **CCSD nuclear forces** via `CCSD<RHF>::calc_forces`, which drives a
+fresh RHF, then the RHF→CCSD energy path of `CCSD::calc_energy`, and returns
 `GradientResult{forces, energy}` with forces in **eV/Å** and the total CCSD
 energy in **eV** (internal pin math is Ha/Bohr). \(\partial E_{\mathrm{CCSD}}/\partial R\)
 is a **central finite difference** of the analytic CCSD total energy
@@ -265,8 +265,8 @@ Cartesian displacements in Bohr:
 \frac{E(R_{A,d}+h) - E(R_{A,d}-h)}{2h},\qquad h = 10^{-4}\,\mathrm{Bohr}.
 \]
 
-Each displaced geometry re-runs the same RHF→`CCSD::run` path.
-`CCSD::forces` negates the energy derivatives into **forces** and converts to
+Each displaced geometry re-runs the same RHF→`CCSD::calc_energy` path.
+`CCSD::calc_forces` negates the energy derivatives into **forces** and converts to
 eV/Å for Frame/`GradientResult`; the section converts back to Ha/Bohr for
 comparison with the PySCF analytic pin.
 
@@ -291,7 +291,7 @@ rhf.tol = 1e-12;
 rhf.max_iter = 200;
 
 const cpu::scf::GradientResult res =
-    cpu::scf::CCSD<cpu::scf::RHF>{rhf}.forces(frame);
+    cpu::scf::CCSD<cpu::scf::RHF>{rhf}.calc_forces(frame);
 // res.forces(A, d) [eV/Å]; res.energy [eV] (total CCSD)
 // Compare vs pin: -convert(force, eV/Å → Ha/Bohr)
 ```
@@ -301,7 +301,7 @@ const cpu::scf::GradientResult res =
 
 | Path | Role |
 | ---- | ---- |
-| `post_hf.h` | `CCSD<Method>::forces` (RHF-only gates) |
+| `post_hf.h` | `CCSD<Method>::calc_forces` (RHF-only gates) |
 | `gradient_result.h` | Public `GradientResult` |
 | `src/cpu/scf/internal/ccsd_gradient.cpp` | FD of CCSD energy |
 
@@ -490,12 +490,12 @@ PySCF on parallel waters spaced 4 Å apart, freezing one orbital per oxygen.
 
 ## Run closed-shell CC2 in Python
 
-Each call to `run(frame)` solves RHF again for the current geometry. The
+Each call to `calc_energy(frame)` solves RHF again for the current geometry. The
 method keeps its RHF reference alive. For H₂ at a separation of 0.74 Å,
 the total is about −1.12989738 Ha.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -510,9 +510,9 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
-method = av.CC2(rhf, diis=True, tol=1e-12, max_iter=100)
-result = method.run(frame)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+method = atv.scf.CC2(rhf, diis=True, tol=1e-12, max_iter=100)
+result = method.calc_energy(frame)
 print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
 print(result.iterations, method.converged())
 print(frame.meta["energy"])  # correlated total in eV
@@ -530,7 +530,7 @@ It leaves existing force columns unchanged.
 ### Summary
 
 Closed-shell **CC2** (Christiansen–Koch–Jørgensen second-order approximate
-coupled-cluster singles and doubles) correlation energy via `CC2<RHF>::run`,
+coupled-cluster singles and doubles) correlation energy via `CC2<RHF>::calc_energy`,
 returning `CC2Result{e_corr, e_tot, iterations, converged}` in Hartree. On
 this minimal H₂ basis \(T_1 \approx 0\) by symmetry, so CC2 coincides with
 MP2 to \(\sim 10^{-15}\) Ha and is intentionally distinct from full
@@ -577,7 +577,7 @@ On H₂/STO-3G CC2 \(E_{\mathrm{corr}}\) equals RMP2; full CCSD / FCI
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CC2<cpu::scf::RHF> cc2{rhf}; // diis true, tol 1e-10, max_iter 100
-const cpu::scf::CC2Result energy = cc2.run(frame); // overwrite kEnergy [eV]
+const cpu::scf::CC2Result energy = cc2.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);             // correlated total [eV]
 double e_ha = energy.e_tot;                        // Hartree
 bool ok = cc2.converged();                         // Criterion verdict
@@ -642,7 +642,7 @@ python <pyscf pin> cc2 \
 
 ### Summary
 
-Same `CC2<RHF>::run` as [cc2-h2-sto3g](#cc2-h2-sto3g), on the `pin_scf`
+Same `CC2<RHF>::calc_energy` as [cc2-h2-sto3g](#cc2-h2-sto3g), on the `pin_scf`
 water geometry. PySCF reports \(\lVert T_1\rVert = 9.663220868048\times 10^{-3}\),
 so the singles residual is exercised. CC2 \(E_{\mathrm{corr}}\) is
 **−0.035668770406499 Ha**, 1.231e-4 Ha below MP2
@@ -658,5 +658,5 @@ so the singles residual is exercised. CC2 \(E_{\mathrm{corr}}\) is
 | \(E_{\mathrm{tot}}\) (CC2) | **−74.998691908869361 Ha** | **\(10^{-6}\) Ha** | Gate |
 | Amplitudes | — | `converged == true` | Gate |
 | Not MP2 | \(\lvert E_{\mathrm{corr,CC2}} - E_{\mathrm{corr,MP2}}\rvert = 1.231\times 10^{-4}\) Ha | \(> 10^{-6}\) Ha | Gate |
-| `kEnergy` | \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `run(Frame&)` overwrite |
-| `run(const Frame&)` | no `kEnergy` write | — | Gate |
+| `kEnergy` | \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `calc_energy(Frame&)` overwrite |
+| `calc_energy(const Frame&)` | no `kEnergy` write | — | Gate |

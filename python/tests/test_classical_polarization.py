@@ -9,7 +9,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 from atomiverse.md import MD, ClassicalPolarization
 from atomiverse.md.integrator import VelocityVerlet
@@ -36,14 +36,14 @@ def frame():
 def sim(request):
     sim = MD(units="metal", device=request.param)
     sim.set_integrator(VelocityVerlet(1.0))
-    sim.set_neighbor(av.NeighborList(2.0, 0.3))
-    sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))
+    sim.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.0))
     return sim
 
 
 @pytest.mark.parametrize("split", [False, True])
 def test_run_tracks_unwrapped_charge_moment(frame, sim, split):
-    assert av.ClassicalPolarization is ClassicalPolarization
+    assert atv.md.ClassicalPolarization is ClassicalPolarization
     frame["atoms"].insert("charge", np.array([1.0, -1.0]))
     pol = ClassicalPolarization(device=sim.device)
     sim.set_observer(pol)

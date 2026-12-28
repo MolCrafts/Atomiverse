@@ -27,7 +27,7 @@ class SelectedCI {
     /// @brief Solve and publish the correlated energy in the Frame's units.
     /// @param frame Molecular geometry and species in the run's units.
     /// @return Energies [Ha] and selected state. Throws on nonconvergence.
-    cpu::scf::SelectedCIResult run(cpu::Frame& frame);
+    cpu::scf::SelectedCIResult calc_energy(cpu::Frame& frame);
 
     /// @brief Canonical coefficients used for determinant phases.
     /// @return AO-by-MO matrix in column-major order after success (dimensionless).

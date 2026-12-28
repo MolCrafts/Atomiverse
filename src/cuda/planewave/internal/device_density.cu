@@ -1,7 +1,7 @@
 /// @file cuda/planewave/internal/device_density.cu
 /// @brief Device-resident density side of the plane-wave SCF.
 ///
-/// Stage-for-stage mirror of the CPU helpers driven by `cpu::pw::PW::run`:
+/// Stage-for-stage mirror of the CPU helpers driven by `cpu::pw::PW::calc_energy`:
 ///
 /// | method                    | CPU twin                                  |
 /// |---------------------------|-------------------------------------------|

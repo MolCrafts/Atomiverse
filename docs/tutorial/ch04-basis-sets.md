@@ -171,7 +171,9 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 
 Atomiverse names each basis with an enum and resolves it to concrete shells
 inside the method's private integral workspace. From
-[`basis_set.h`cpp
+[`basis_set.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/basis_set.h):
+
+```cpp
 enum class BasisSet {
     STO3G,       // minimal (H–O). The production baseline.
     Pople631G,   // 6-31G  split-valence, no polarization
@@ -188,13 +190,13 @@ Under the hood a `BasisSet` + the frame's atoms is resolved into a
 is why the machine handles mixed contractions (6-31G's 6/3/1, def2-SVP's up
 to 7) without special-casing. You do not touch `ShellList` directly for a
 normal calculation; the method rebuilds it from the Frame on every
-`run(frame)`. The AO count surfaces on the wavefunction — it is the row
+`calc_energy(frame)`. The AO count surfaces on the wavefunction — it is the row
 dimension of the MO coefficient matrix:
 
 ```cpp
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
-rhf.run(frame);
+rhf.calc_energy(frame);
 const auto& det = rhf.determinant();
 int n_ao    = static_cast<int>(det.coefficients(Spin::alpha).shape()[0]);
 int n_alpha = det.n_electrons(Spin::alpha);   // (Σ Z − charge) split by spin;
@@ -213,7 +215,7 @@ def2/cc families extend the range through the **third period (Na–Ar, Z =
 11–18)**, with the Pople sets additionally carrying K/Ca. Coverage is
 honest: if you ask for a
 basis/element combination that is not tabulated, the shell-list build inside
-`run(frame)` **throws** `std::runtime_error` rather than
+`calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
 Among the shipped sets, STO-3G through def2-SVP are production-ready;
@@ -237,7 +239,7 @@ for (auto basis : {cpu::scf::BasisSet::STO3G,
                    cpu::scf::BasisSet::Pople631Gs,
                    cpu::scf::BasisSet::Def2SVP}) {
     cpu::scf::RHF rhf{basis, /*charge=*/0, /*tol=*/1e-9, /*max_iter=*/100};
-    rhf.run(frame);
+    rhf.calc_energy(frame);
 
     const int n_ao = static_cast<int>(
         rhf.determinant().coefficients(Spin::alpha).shape()[0]);
@@ -247,7 +249,7 @@ for (auto basis : {cpu::scf::BasisSet::STO3G,
 }
 ```
 
-`run(frame)` writes the eV total energy to `frame.meta.get(kEnergy)`;
+`calc_energy(frame)` writes the eV total energy to `frame.meta.get(kEnergy)`;
 `energy()` reports the same total (electronic + nuclear) energy in
 **Hartree**, alongside `converged()` and `iterations()` on the method, with
 the spin-resolved orbital eigenvalues on `determinant()`. `basis_set_name`
@@ -259,7 +261,7 @@ config step:
 ```cpp
 // Restricted HF, MINAO guess
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.run(frame);                               // rhf.energy() in Ha
+rhf.calc_energy(frame);                               // rhf.energy() in Ha
 ```
 
 The electron counts (`n_alpha`, `n_beta`) are resolved from the Frame
@@ -292,7 +294,7 @@ unit spherical overlap.
 ```cpp
 // def2-SVP is spherical by definition
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.run(frame); // H2O: 24 spherical AOs (25 Cartesian)
+rhf.calc_energy(frame); // H2O: 24 spherical AOs (25 Cartesian)
 ```
 
 Water RHF/def2-SVP energies agree with PySCF to \(\sim10^{-13}\,\mathrm{Ha}\)
@@ -322,7 +324,7 @@ engine rejects that combination element-wise.
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
 rhf.ecp = "def2-ECP";
-rhf.run(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
+rhf.calc_energy(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
 ```
 
 For def2-SVP, select the family explicitly before the solve. Use the
@@ -347,7 +349,7 @@ frame["atoms"] = atoms
 
 rhf = RHF("def2-SVP", tol=1e-12, max_iter=200)
 rhf.ecp = "def2-ECP"
-rhf.run(frame)
+rhf.calc_energy(frame)
 assert rhf.converged() and rhf.electron_count == 50
 print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
 ```
@@ -440,7 +442,7 @@ Reading this property gives a copy of the zero-based indices. Assign a new
 list to change them. RHF diagnostics describe the last attempted leg.
 Run RHF again on the desired system before requesting populations.
 For a monomer in the dimer basis, set `rhf.ghost_atoms = [3, 4, 5]`, call
-`rhf.run(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
+`rhf.calc_energy(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
 Löwdin charges and the MK and CHELPG fits use the nuclear charges from
 the Frame, so these Python calls raise `ValueError` for ghost centers.
 Löwdin spin populations remain available.
@@ -498,11 +500,11 @@ atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
 rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
-forces = rhf.forces(frame)
+forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
 ```
 
-Use `rhf.run(frame)` for energy alone. Both calls write the total in eV to
+Use `rhf.calc_energy(frame)` for energy alone. Both calls write the total in eV to
 `frame.meta["energy"]` and expose it in Hartree through `rhf.energy()`.
 The force array and the `fx`, `fy`, `fz` columns contain the negative energy
 gradient in eV/Å. The basis must be all-electron on every center. For
@@ -513,12 +515,12 @@ In C++, set the flag before the calculation.
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
 rhf.x2c = true;
-rhf.run(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
+rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
 ### Nuclear forces
 
-`RHF::forces(Frame&)` with `RHF::x2c = true` runs that same SCF and
+`RHF::calc_forces(Frame&)` with `RHF::x2c = true` runs that same SCF and
 replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
 not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
 Pulay term stay non-relativistic. The call returns `GradientResult`
@@ -540,7 +542,7 @@ frame.box = cpu::Box::cubic(30.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 rhf.x2c = true;
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]; g.energy [eV]
 ```
 
