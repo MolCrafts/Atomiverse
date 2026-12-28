@@ -9,8 +9,7 @@ converted to Hartree inside), next to the integer spin fillings `n_alpha` /
 `n_beta` and, for Bloch sampling, `k_mesh` / `k_points` + `k_point_weights` /
 `k_time_reversal`. No `*Config` bag, no factories. The method runs directly
 (`build(frame)` → `run(frame)` / `forces(frame)` / `stress(frame)`, with the
-multi-SCF finite-difference oracles `gpw_forces_fd` / `gpw_stress_fd`), or is
-bound into an outer `cpu::Evaluate` / `cpu::single_point` through
+multi-SCF finite-difference oracle `gpw_stress_fd`), or is bound into an outer `cpu::Evaluate` / `cpu::single_point` through
 `cpu::gpw::GPWEvaluator` (`compute_forces`, `compute_stress`,
 `stress_use_fd`). Total energy on the Frame is **eV** (`kEnergy`); Hartree
 totals, the DFT+U contribution `GpwResult::e_dftu`, \(\langle S^2\rangle\) and
@@ -361,15 +360,13 @@ m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/2.0});
 
 m.build(frame);
 m.forces(frame);                                   // kAtom_fx/fy/fz [eV/Å]
-const auto F_fd = gpw_forces_fd(frame, m, /*h=*/1e-3 * b2a);  // FD oracle [eV/Å]
 ```
 
 U−J = 2 eV deliberately: at 4 eV this DZV s-shell toy sits in the
 strong-overlap regime (CP2K itself warns "unphysical Mulliken charges") and the
 displaced multi-SCF FD oracle hops between SCF branches — no dual gate holds on
-a multi-valued surface. At 2 eV the SCF is single-branch. Both entry points
-(`GpwDft::forces`, `gpw_forces_fd`) are public in `gpw_solver.h`; the assembly
-is in `internal/gpw_forces.h`.
+a multi-valued surface. At 2 eV the SCF is single-branch. `GpwDft::forces` is
+public in `gpw_solver.h`; the assembly is in `internal/gpw_forces.h`.
 
 ### Validation
 
@@ -379,7 +376,7 @@ L=0 U−J = 2 eV:
 | Gate | Quantity | Measured | Tol |
 | ---- | -------- | -------: | --- |
 | A1 | E(k-UKS+U 1×1×2, 100 Ry) | −0.611940650579 Ha (e_dftu −0.10209345) | payload sanity |
-| A2 | max\|F_an − F_fd\| (full-6N `gpw_forces_fd`, h=1e-3) | **6.4×10⁻⁶ Ha/Bohr** | 5×10⁻⁵ |
+| A2 | max\|F_an − F_fd\| (full-6N central differences of the energy, h=1e-3) | **6.4×10⁻⁶ Ha/Bohr** | 5×10⁻⁵ |
 | A3 | \|ΣF\| / Newton-3 on the bond axis | 1.1×10⁻¹⁴ | 1×10⁻⁶ |
 | A4 | max\|F(U) − F(U=0)\| (U-term activation) | 5.4×10⁻² Ha/Bohr | ≥ 1×10⁻⁴ |
 | A5 | max\|F_kΓ − F_Γ\| (explicit k=Γ ≡ real Γ fold) | 6.0×10⁻⁸ Ha/Bohr | 5×10⁻⁶ |

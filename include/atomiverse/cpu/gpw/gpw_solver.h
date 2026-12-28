@@ -20,7 +20,7 @@
 /// (DIIS **and** OT); multi-k UKS OT+DFT+U product for integer occ **and**
 /// for metallic smear — joint free-energy OT+U+smear). Periodic neutral
 /// electrostatics via the GTH Gaussian core charge. Analytic forces cover
-/// Γ RKS/UKS and multi-k RKS/UKS (`gpw_forces_analytic`); analytic cell
+/// Γ RKS/UKS and multi-k RKS/UKS (`gpw_forces_from_scf`); analytic cell
 /// stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
 /// multi-k (`GpwDft::stress` via fixed-\(P_k^\sigma\) + BZ-averaged \(E_U\)).
 #pragma once
@@ -794,33 +794,39 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
                         const std::vector<linalg::CplxMatrix>* guess_P_k_beta);
 
     /// @brief Wire path-local stage Ops + compile Plan (rebinds after move).
-    /// @param ks   `gpw::Phase::ks_build` body (residual gate sets skip_).
-    /// @param mix  `gpw::Phase::mix` body (skipped when skip_).
-    /// @param diag `gpw::Phase::diagonalize` body (skipped when skip_).
-    /// @param dens `gpw::Phase::density` body (skipped when skip_).
+    /// @param ks   `gpw::Phase::ks_build` body: publishes energy and residual.
+    /// @param mix  `gpw::Phase::mix` body. This and the next two are skipped
+    ///             once `GpwConverged` accepts the published values.
+    /// @param diag `gpw::Phase::diagonalize` body.
+    /// @param dens `gpw::Phase::density` body.
     void ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
                              DiagonalizeStage::Op diag, DensityStage::Op dens,
                              bool respect_nostop = true);
 
-    /// @brief Path-local Op factory: receives DIIS gate refs, returns stage Ops.
-    using PathOpFactory = std::function<std::tuple<
-        KsBuildStage::Op, MixStage::Op, DiagonalizeStage::Op, DensityStage::Op>(
-        bool& skip, double& e_total, double& err_norm, double& prev_energy)>;
+    /// @brief Path-local Op factory: receives the published energy, residual
+    /// and previous energy [Ha], returns stage Ops.
+    using PathOpFactory =
+        std::function<std::tuple<KsBuildStage::Op, MixStage::Op,
+                                 DiagonalizeStage::Op, DensityStage::Op>(
+            double& e_total, double& err_norm, const double& prev_energy)>;
 
-    /// @brief Wire factory Ops onto gate fields and run the Driver loop.
-    /// @param factory Builds path Ops bound to the shared DIIS gate.
+    /// @brief Wire factory Ops onto the published values and run the loop.
+    /// @param factory Builds path Ops that write energy and residual.
+    /// @param tol Energy change threshold [Ha].
+    /// @param residual_tol Residual threshold [Ha].
     /// @param max_iter SCF iteration budget (dimensionless).
     /// @param res Result buffer (writes iters / e_total / converged).
-    /// @return true if the residual gate fired (Driver converged).
-    bool drive_path_diis_(PathOpFactory factory, int max_iter, GpwResult& res);
+    /// @return True when the loop's criteria converged.
+    bool drive_path_diis_(PathOpFactory factory, double tol,
+                          double residual_tol, int max_iter, GpwResult& res);
 
     /// @brief One OT measurement and orbital-update operation per Driver step.
-    /// Measurement returns the original convergence gate and physical residual.
+    /// Measurement returns the physical residual and its limit this step.
     /// Update returns true only for an exhausted bounded polish, never success.
-    using OtMeasure = std::function<std::pair<bool, double>(int)>;
+    using OtMeasure = std::function<OtResidual(int)>;
     using OtUpdate = std::function<bool(int)>;
-    bool drive_path_ot_(OtMeasure measure, OtUpdate update, int max_iter,
-                        GpwResult& res);
+    bool drive_path_ot_(OtMeasure measure, OtUpdate update, double tol,
+                        int max_iter, GpwResult& res);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -878,7 +884,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     int nested_budget_ =
         -1; ///< Call-scoped cap; public max_iter never changes.
 
-    // ── Shared DIIS gate flag + Γ RKS loop matrices (path Ops capture) ──
+    // ── Published loop values + Γ RKS loop matrices (path Ops capture) ──
     linalg::RealMatrix loop_P_;
     linalg::RealMatrix loop_S_;
     linalg::RealMatrix loop_X_;
@@ -889,6 +895,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     double loop_e_total_ = 0;
     double loop_err_norm_ = 0;
     double loop_prev_energy_ = std::numeric_limits<double>::quiet_NaN();
+    double loop_tol_ = 0;          ///< Energy change threshold [Ha].
+    double loop_residual_tol_ = 0; ///< Residual threshold of this step [Ha].
     bool loop_skip_update_ = false;
     int loop_iteration_ = 0;
     bool loop_ot_path_ = false; ///< OT updates can carry a newer trial energy.
@@ -901,20 +909,6 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     std::unique_ptr<DensityStage> density_stage_;
     std::unique_ptr<GpwConverged> converged_stage_;
 };
-
-/// @brief Finite-difference forces F_a = -dE/dR_a via central differences
-///        (oracle / twin of `GpwDft::forces`).
-///
-/// Runs a fresh copy of `method` at ±h displacements of each atom along each
-/// axis (6·N SCF solves). Correct but expensive — the product path is
-/// `GpwDft::forces`. `frame` is not modified.
-/// @param frame Geometry (positions [Å], Z in `kAtom_atomic_number`, orthorhombic box).
-/// @param method Configured method (parameters + kinds; need not be built).
-/// @param h Displacement step [Å] (default 10⁻³ Bohr).
-/// @return Forces [eV/Å], one xyz triple per atom.
-std::vector<std::array<double, 3>>
-gpw_forces_fd(const Frame& frame, const GpwDft& method,
-              double h = 1e-3 * units::kBohrInAngstrom);
 
 /// @brief Multi-SCF strain-FD cell stress σ [eV/Å³] (oracle / twin of
 ///        `GpwDft::stress`).

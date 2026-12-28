@@ -345,7 +345,6 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
         if (cfg.mbd) {
             // Geometry-only MBD@rsSCS, rebuilt at the strained cell exactly
             // as on the Gamma path (energy_fixed_P). The k path is already
@@ -365,11 +364,11 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
             e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0,
                                       vr, mbd_per ? cfg.mbd_k_mesh : nullptr);
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             e_disp = xdm_pbe(Z, pos, cell.data(), /*periodic=*/true, kRcutXdm)
                          .energy;
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             const std::vector<double> empty;
             const std::vector<double>& vr =
                 (vol_ratio != nullptr) ? *vol_ratio : empty;
@@ -663,7 +662,6 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
         if (cfg.mbd) {
             const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0
                                  || cfg.mbd_k_mesh[2] > 0;
@@ -679,10 +677,10 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
             e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0,
                                       vr, mbd_per ? cfg.mbd_k_mesh : nullptr);
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             e_disp = xdm_pbe(Z, pos, cell.data(), periodic, kRcutXdm).energy;
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             const std::vector<double> empty;
             const std::vector<double>& vr =
                 (vol_ratio != nullptr) ? *vol_ratio : empty;

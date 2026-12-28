@@ -74,6 +74,12 @@ struct GpwAtom {
 /// @throws std::invalid_argument when `box` has a non-zero off-diagonal.
 std::array<double, 3> cell_from_box(const Box& box);
 
+/// @brief Refuse an unconverged SCF where a parent loop would use it.
+/// @param result Result of the last run.
+/// @param max_iter Iteration cap of that run, for the message.
+/// @throws std::runtime_error when `result.converged` is false.
+void require_converged(const GpwResult& result, int max_iter);
+
 /// @brief Atom-level door into `GpwDft` for engine-internal callers.
 ///
 /// Every public entry of `GpwDft` takes a `Frame`; these static members

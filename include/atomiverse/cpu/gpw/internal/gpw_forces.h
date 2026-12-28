@@ -1,8 +1,7 @@
 /// @file cpu/gpw/internal/gpw_forces.h
 /// @brief Analytic ionic forces for the GPW SCF (Γ RKS/UKS; k-point RKS/UKS).
 ///
-/// Replaces the 6N+1-SCF finite-difference oracle (`gpw_forces_fd`) with a
-/// single SCF solve followed by one gradient pass. At the SCF stationary point
+/// One gradient pass after a converged SCF. At the SCF stationary point
 /// the force on atom A is
 ///
 ///   F_A = -Σ_μν P_μν d(T+V_pp+V_grid)_μν/dR_A
@@ -77,33 +76,14 @@ linalg::RealMatrix energy_weighted_gamma(const linalg::RealMatrix& C,
                                          const std::vector<double>& eps,
                                          int n_occ, double occ);
 
-/// @brief Analytic GPW forces F_a = -dE/dR_a (one SCF + one gradient pass).
-///
-/// Runs `GpwDft`, then assembles the Pulay (W·dS), core-Hamiltonian (P·dT,
-/// P·dV_pp), grid (P·dV_grid against the converged V_eff) and ionic-core
-/// Hellmann–Feynman (∫V_es ∂n_c) terms analytically. Supports closed-shell RKS,
-/// Γ-point UKS, multi-k collinear UKS (`cfg.n_alpha`/`n_beta` + k mesh), and
-/// multi-k RKS/UKS **free-energy** forces under metallic FD/MP smearing
-/// (\(F=-\partial F_{\mathrm{Mermin}}/\partial R\) via fractional \(P_k,W_k\)).
-///
-/// @param atoms GPW atoms (basis + GTH PP), as for `GpwDft::run`.
-/// @param cfg   SCF configuration (grid, XC, electrostatics, UKS occupations,
-///        optional `smearing`/`degauss`/`extra_bands`).
-/// @param guess_C Optional warm-start MO coefficients for the internal SCF
-///        (e.g. the energy pass just converged at this geometry — XL-BOMD
-///        path). Default nullptr keeps the cold solve bit-for-bit. UKS ignores
-///        this warm-start (same as energy path).
-/// @return Forces [Hartree/Bohr], one xyz triple per atom, in input order.
-/// @throws std::runtime_error if the SCF does not converge.
-std::vector<std::array<double, 3>>
-gpw_forces_analytic(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
-                    const linalg::RealMatrix* guess_C = nullptr);
-
 /// @brief Analytic forces from a **converged** `GpwResult` (no second SCF).
 ///
-/// Product path for `GPWEvaluator` after its energy SCF: builds the
-/// energy-weighted density (RKS or UKS) and runs the same assembly as
-/// `gpw_forces_analytic`. Forces match the density that produced `scf.e_total`.
+/// Builds the energy-weighted density and assembles the Pulay (W·dS),
+/// core-Hamiltonian (P·dT, P·dV_pp), grid (P·dV_grid against the converged
+/// V_eff) and ionic-core Hellmann–Feynman (∫V_es ∂n_c) terms. Covers Γ and
+/// multi-k RKS/UKS; under metallic smearing these are free-energy forces
+/// (\(F=-\partial F_{\mathrm{Mermin}}/\partial R\) via fractional \(P_k,W_k\)).
+/// Forces match the density that produced `scf.e_total`.
 ///
 /// @param atoms Geometry + basis/PP [Bohr].
 /// @param cfg   Grid / XC / occupations (must match the SCF that produced `scf`).
@@ -124,7 +104,7 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
 /// \(W = 2\,C\,(C^\top H C)\,C^\top\). Collinear UKS: pass spin-resolved
 /// \(P_\alpha, C_\alpha, H_\alpha\) and \(P_\beta, C_\beta, H_\beta\) via the
 /// overload; \(W = W_\alpha + W_\beta\) with occupancy-1 spin channels.
-/// Same force assembly as `gpw_forces_analytic` after its SCF.
+/// Same force assembly as `gpw_forces_from_scf`.
 ///
 /// @param atoms Geometry + basis/PP [Bohr].
 /// @param cfg   Grid / XC / electrostatics (same functional as the energy).

@@ -139,34 +139,11 @@ RealMatrix OtPrecondSingleInverse::apply(const RealMatrix& g) const {
     return dot(m_inv_, g);
 }
 
-OtFixedResult ot_minimize_fixed(const RealMatrix& H, const RealMatrix& S,
-                                const RealMatrix& T, const RealMatrix& C0,
-                                double tol, int max_iter, double occ) {
-    // Fixed-H global min = lowest no generalized eigenvectors.
-    (void)T;
-    (void)tol;
-    (void)max_iter;
-    const int nb = static_cast<int>(H.shape(0));
-    const int no = static_cast<int>(C0.shape(1));
-    OtFixedResult res;
-    res.iters = 0;
-    res.converged = true;
-    if (no <= 0) {
-        res.C = C0;
-        res.band_energy = 0.0;
-        return res;
-    }
-    auto [eig, Cfull] = linalg::diagonalize_fock_generalized(H, S);
-    RealMatrix C = xt::zeros<double>({nb, no});
-    for (int i = 0; i < no; ++i)
-        for (int u = 0; u < nb; ++u)
-            C(u, i) = Cfull(u, i);
-    C = linalg::lowdin_orthonormalize(C, S);
-    res.C = C;
-    res.band_energy = occ * frob(C, dot(H, C));
-    res.iters = 1;
-    (void)eig;
-    return res;
+RealMatrix occupied_eigenvectors(const RealMatrix& H, const RealMatrix& S,
+                                 int n_occ) {
+    const RealMatrix C = linalg::diagonalize_fock_generalized(H, S).second;
+    return linalg::lowdin_orthonormalize(
+        RealMatrix(xt::view(C, xt::all(), xt::range(0, n_occ))), S);
 }
 
 // ── OT orbital DIIS ─────────────────────────

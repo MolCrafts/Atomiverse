@@ -124,7 +124,6 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     double last_electronic_thermostat_ev() const { return last_etherm_ev_; }
     bool is_cpmd() const { return cpmd; }
     bool is_xl_bomd() const { return xl_bomd; }
-    bool is_second_gen_cp() const { return second_gen_cp; }
     int xl_bomd_order() const { return xl_bomd_k; }
 
     // AIMD wrappers (types, not flags) configure private mode bits.

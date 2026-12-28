@@ -688,7 +688,6 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
         // Hirshfeld-scaled TS/MBD: fixed volume ratios from SCF density (or
         // recompute from rho if scf_vol_ratio_ not threaded — assemble uses rho).
         const std::vector<double> vol_ratio =
@@ -707,14 +706,14 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             const XdmResult xdm =
                 xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
             for (int i = 0; i < na; ++i)
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic,
                                        kRcutTs, 0.94, 20.0, vol_ratio);
             for (int i = 0; i < na; ++i)
@@ -1423,7 +1422,6 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                     atoms[static_cast<std::size_t>(i)].pos[1],
                     atoms[static_cast<std::size_t>(i)].pos[2]};
             }
-            constexpr double kAng2Bohr = 1.0 / 0.52917720859;
             // Prefer SCF volume_ratios (energy fold); fall back to k-summed rho.
             const std::vector<double> vol_ratio = ts_mbd_vol_ratio(
                 cfg, grid, rho, Z, pos, periodic, &scf.volume_ratios);
@@ -1443,7 +1441,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                         forces[i][k] +=
                             mbd.forces[static_cast<std::size_t>(i)][k];
             } else if (cfg.xdm) {
-                constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+                constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
                 const XdmResult xdm =
                     xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
                 for (int i = 0; i < na; ++i)
@@ -1451,7 +1449,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                         forces[i][k] +=
                             xdm.forces[static_cast<std::size_t>(i)][k];
             } else if (cfg.ts) {
-                constexpr double kRcutTs = 50.0 * kAng2Bohr;
+                constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
                 const TsResult ts =
                     ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs,
                            0.94, 20.0, vol_ratio);
@@ -1562,24 +1560,6 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
     RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, n_occ, 2.0);
     return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr,
                                &scf.volume_ratios, &workspace);
-}
-
-std::vector<std::array<double, 3>>
-gpw_forces_analytic(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
-                    const linalg::RealMatrix* guess_C) {
-    GpwDft solver = GpwDftAccess::clone(cfg);
-    GpwDftAccess::build(solver, atoms);
-    // UKS has no guess_C warm-start on the energy path; keep the cold solve.
-    const auto& scf =
-        GpwDftAccess::run(solver, atoms, cfg.is_uks() ? nullptr : guess_C);
-    if (!scf.converged)
-        throw std::runtime_error("gpw_forces_analytic: SCF did not converge");
-
-    if (uses_kpath(cfg) && guess_C != nullptr)
-        throw std::invalid_argument("gpw_forces_analytic: k-path does not "
-                                    "accept guess_C (no-fallback)");
-    return gpw_forces_from_scf(GpwDftAccess::geometry(solver), cfg, scf,
-                               GpwDftAccess::workspace(solver));
 }
 
 std::vector<std::array<double, 3>> gpw_forces_at_density(
