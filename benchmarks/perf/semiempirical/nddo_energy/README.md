@@ -35,7 +35,9 @@ remain in the first call. Method construction is inside a cold sample; Frame
 construction and method destruction are not. The resident interval excludes
 setup/build, the warm-up steps, teardown and the `last_result()` charge
 download: one final energy/charge vector is downloaded after the samples.
-Iteration counts are the `scf_iterations` metric.
+Iteration counts are the `scf_iterations` metric; the resident case reports the
+count of its last step as `last_step_scf_iterations`, because its SCF loop runs
+inside one device graph.
 
 ```sh
 "$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-energy.*' --variant am1 --threads 1 --json "$OUT/energy.json"

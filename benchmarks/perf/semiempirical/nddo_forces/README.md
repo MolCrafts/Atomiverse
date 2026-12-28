@@ -138,7 +138,8 @@ python -m benchmarks perf ab --binary-a "$BEFORE/bin/atv_perf" \
 
 `perf ab` runs the rounds in ABBA order, pools the samples per side and writes
 `a/`, `b/` and `comparison.{json,md}`. Iteration counts are recorded as the
-`scf_iterations` metric: a ratio alone cannot separate a change in iteration
+`scf_iterations` metric (`last_step_scf_iterations` in the resident case, whose
+SCF loop runs inside one device graph): a ratio alone cannot separate a change in iteration
 count from a change in per-iteration cost.
 
 ## Full-process residency trace

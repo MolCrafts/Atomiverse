@@ -948,14 +948,16 @@ TEST(MultiGpu, MigrationOverflowInRunReportsTheReserveOnTwoGpus) {
 // 50-step calls end where one 200-step call does (same reneighbor cadence;
 // each call's opening reneighbor and force at unchanged positions repeat the
 // previous call's last ones). Reserves sized for a layer and a half of
-// migrants per channel.
+// migrants per channel, plus one: an odd reserve leaves the columns of a
+// channel unaligned unless they are padded.
 TEST(MultiGpu, RunNvePeContinuesAcrossCallsOnTwoGpus) {
     const int side = 16;
     const auto g = make_drifting_chains(side);
     const double layer = 2.0 / side; // one x-layer / owned atoms
     auto run = [&](int calls, int steps, cpu::Frame& out) {
         cuda::md::MultiGpu mg(2);
-        setup_drifting_chains(mg, g, 7.5 * layer, 1.5 * layer);
+        setup_drifting_chains(mg, g, 7.5 * layer,
+                              1.5 * layer + 0.5 / g.nlocal());
         for (int c = 0; c < calls; ++c)
             mg.run_nve_pe(steps, 0.005, 10);
         EXPECT_EQ(mg.n_local(0) + mg.n_local(1), g.nlocal());

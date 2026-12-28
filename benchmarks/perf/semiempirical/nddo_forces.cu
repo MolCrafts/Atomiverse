@@ -137,20 +137,12 @@ class MovingGeometry final : public cuda::Component {
     }
 };
 
-/// Counts the SCF convergence checks the nested method launches.
-class Iterations final : public cuda::Component {
-  public:
-    int count = 0;
-    std::string name() const override { return "benchmark_iteration_count"; }
-    void launch(const cuda::LaunchContext&) override { ++count; }
-};
-
 /// Benchmark-only composition of the Evaluate lifecycle: setup once, many
 /// mounted steps, teardown once. The production Evaluate stays one pass.
 class ResidentEvaluate final : public cuda::Evaluate {
   public:
-    void measure(Session& s, cpu::Frame& frame, Iterations& iterations,
-                 MovingGeometry& geometry, BigInt steps) {
+    void measure(Session& s, cpu::Frame& frame, MovingGeometry& geometry,
+                 BigInt steps) {
         try {
             setup_pass(frame);
             BigInt index = 0;
@@ -159,18 +151,12 @@ class ResidentEvaluate final : public cuda::Evaluate {
                     step_once(index++);
             });
             s.metric("device_free_live_bytes", free_device_bytes(), "bytes");
-            const int before = iterations.count;
             s.measure(static_cast<double>(steps), "step", [&] {
                 for (BigInt k = 0; k < steps; ++k) {
                     ++geometry.step;
-                    const int seen = iterations.count;
                     step_once(index++);
-                    if (iterations.count == seen)
-                        throw std::runtime_error(
-                            "resident step executed no SCF check");
                 }
             });
-            s.metric("scf_iterations", iterations.count - before, "count");
             teardown_pass(frame);
         } catch (...) {
             // Release the acquired components before the borrowed method is
@@ -202,19 +188,19 @@ ATV_PERF_CASE(
     auto frame = nddo_water::water_cluster(waters);
     s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
     with_cuda_method(method, [&]<class M>() {
-        Iterations iterations;
         MovingGeometry geometry;
         M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
             nddo_water::kEnergyTolEv);
-        m.on(ATV::nddo::Phase::check).add_ref(iterations, 100);
         ResidentEvaluate outer;
         outer.set_units("metal"); // NDDO publishes eV and eV/Å
         if (move)
             outer.on(evaluate::Phase::prepare).add_ref(geometry);
         outer.on(evaluate::Phase::evaluate).add_ref(m);
         outer.build();
-        outer.measure(s, frame, iterations, geometry, steps);
+        outer.measure(s, frame, geometry, steps);
         const auto result = m.last_result(); // downloaded after the samples
+        // The SCF loop is one device graph: only its last count is on the host.
+        s.metric("last_step_scf_iterations", result.iterations, "count");
         m.shutdown();
         s.metric("device_free_after_bytes", free_device_bytes(), "bytes");
         nddo_water::check_publication(result, frame);

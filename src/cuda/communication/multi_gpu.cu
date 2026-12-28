@@ -215,7 +215,12 @@ constexpr int kBlock = 256;
 int blocks_for(long long n) {
     return n > 0 ? static_cast<int>((n + kBlock - 1) / kBlock) : 1;
 }
-std::size_t align8(std::size_t bytes) { return (bytes + 7) & ~std::size_t(7); }
+// Column segments start on the widest element of a row: the FP64 force words
+// are 16 byte aligned.
+std::size_t align_segment(std::size_t bytes) {
+    static_assert(alignof(fixed_t) <= 16);
+    return (bytes + 15) & ~std::size_t(15);
+}
 constexpr std::size_t kHeaderBytes = 16; // live row count, padded
 
 // Device count words of one subdomain (MultiGpu::counts_).
@@ -719,7 +724,8 @@ MigLayout migration_layout(const MigCols& c, int rows) {
     auto add = [&](int column, const auto* p, int width) {
         layout.offset[column] = at;
         if (p != nullptr && width > 0)
-            at += align8(static_cast<std::size_t>(rows) * width * sizeof(*p));
+            at += align_segment(static_cast<std::size_t>(rows) * width
+                                * sizeof(*p));
     };
 #define ATV_MIG_ADD(i, p, w) add(i, p, w);
     ATV_MIG_COLUMNS(ATV_MIG_ADD, c)
@@ -1394,10 +1400,10 @@ void MultiGpu::create_halo_plans_(const std::vector<int>& rows) {
         const std::size_t R = static_cast<std::size_t>(rows[k]);
         L.rows = rows[k];
         L.x = kHeaderBytes;
-        L.y = L.x + align8(R * sizeof(pos_t));
-        L.z = L.y + align8(R * sizeof(pos_t));
+        L.y = L.x + align_segment(R * sizeof(pos_t));
+        L.z = L.y + align_segment(R * sizeof(pos_t));
         L.forward_bytes = L.z + R * sizeof(pos_t);
-        L.tag = L.z + align8(R * sizeof(pos_t));
+        L.tag = L.z + align_segment(R * sizeof(pos_t));
         L.type = L.tag + R * sizeof(std::int64_t);
         L.build_bytes = L.type + R * sizeof(int);
         L.fx = kHeaderBytes;
