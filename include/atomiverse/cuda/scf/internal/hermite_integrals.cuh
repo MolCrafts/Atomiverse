@@ -19,10 +19,14 @@ class HermiteIntegrals {
         return std::size_t(axis) * stride + slot;
     }
 
+    /// Allocate, upload the shells and order the geometry-independent tiles.
     void build(SCFWorkspace& ws, const std::vector<int>& angular,
                const std::vector<int>& atoms, const std::vector<int>& count,
                const std::vector<int>& offset, bool spherical, void* handle,
-               double* kinetic, double* attraction, cudaStream_t stream);
+               cudaStream_t stream);
+    /// S, T, V and ERI at `ws.d_atom_pos`; neither allocates nor waits.
+    void evaluate(const SCFWorkspace& ws, double* kinetic, double* attraction,
+                  cudaStream_t stream) const;
     void forces(const SCFWorkspace& ws, cudaStream_t stream) const;
 
   private:

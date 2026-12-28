@@ -1,5 +1,5 @@
 /// @file cuda/scf/convergence_check.cu
-/// @brief internal::ConvergenceCheck: ||P - P_old||_F on device (no D2H).
+/// @brief internal::ConvergenceCheck: HF convergence measured on the device.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
@@ -60,14 +60,6 @@ __global__ void update_hf_converged(int* flag, prec_t* residual,
 
 } // namespace
 
-/// *d_converged = 1 when step>0 and residual < tol (device-only control).
-__global__ void update_scf_converged_kernel(int* __restrict__ d_converged,
-                                            const prec_t* __restrict__ residual,
-                                            prec_t tol, int step) {
-    if (step > 0 && (*residual) < tol)
-        *d_converged = 1;
-}
-
 void ConvergenceCheck::build(const SolverContext& ctx, SCFWorkspace& ws) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     if (cublas_handle_)
@@ -83,16 +75,14 @@ void ConvergenceCheck::build(const SolverContext& ctx, SCFWorkspace& ws) {
         check_blas(cublasCreate(&handle));
         cublas_handle_ = handle;
         check_blas(cublasSetStream(handle, stream));
-        if (!compute_energy_) {
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_difference_,
-                                                    static_cast<std::size_t>(n_)
-                                                        * n_ * sizeof(prec_t)));
-            ATV_CUDA_CHECK(
-                ATV::cuda::device_malloc(&d_metrics_, 6 * sizeof(prec_t)));
-            reset(ctx.stream);
-        }
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_difference_,
+                                                static_cast<std::size_t>(n_)
+                                                    * n_ * sizeof(prec_t)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d_metrics_, 6 * sizeof(prec_t)));
+        reset(ctx.stream);
     } catch (...) {
-        destroy(ctx, ws);
+        destroy();
         throw;
     }
 }
@@ -104,20 +94,15 @@ void ConvergenceCheck::reset(void* stream, double gradient_limit) {
     if (gradient_limit > 0)
         orbital_limit_ =
             std::min(orbital_limit_, std::sqrt(2.) * gradient_limit);
-    if (d_metrics_) {
-        reset_hf_convergence<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
-            d_metrics_);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
+    reset_hf_convergence<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+        d_metrics_);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void ConvergenceCheck::step_hf(const SolverContext& ctx, SCFWorkspace& ws,
-                               const prec_t* error_alpha,
-                               const prec_t* error_beta,
-                               const prec_t* density_beta,
-                               const prec_t* old_density_beta) {
-    if (ws.converged)
-        return;
+void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws,
+                            const prec_t* error_alpha, const prec_t* error_beta,
+                            const prec_t* density_beta,
+                            const prec_t* old_density_beta) {
     const bool beta = error_beta != nullptr;
     if (!cublas_handle_ || !d_difference_ || !d_metrics_ || ws.n != n_ || !ws.P
         || !ws.P_old || !error_alpha || !ws.d_residual || !ws.d_converged
@@ -163,72 +148,7 @@ void ConvergenceCheck::step_hf(const SolverContext& ctx, SCFWorkspace& ws,
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 }
 
-void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws) {
-    auto& scf = ws;
-    if (scf.converged)
-        return;
-
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    int n = scf.n;
-    int nn = n * n;
-
-    // work = P - P_old
-    cudaMemcpyAsync(scf.work, scf.P, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
-    prec_t neg_one = prec_t(-1);
-    detail::axpy(handle, nn, &neg_one, scf.P_old, 1, scf.work, 1);
-
-    // Device residual path (RHF device integrals): no D2H of residual.
-    if (scf.d_residual && scf.d_converged) {
-        cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-        detail::nrm2(handle, nn, scf.work, 1, scf.d_residual);
-        update_scf_converged_kernel<<<1, 1, 0, stream>>>(
-            scf.d_converged, scf.d_residual, static_cast<prec_t>(tol_),
-            ctx.step);
-        cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
-        // Host scf.converged is filled by the RHF criterion (poll_converged)
-        // after this stage. The device path does not D2H the residual
-        // matrix; the mapped flag is what ends the Driver loop.
-        if (compute_energy_ && ctx.frame.scalars) {
-            // Toy path should not mix with d_residual device control usually;
-            // keep host energy write for synthetic if requested.
-            cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
-            prec_t energy = 0;
-            detail::dot(handle, nn, scf.H, 1, scf.P, 1, &energy);
-            energy *= static_cast<prec_t>(units::kHartreeInEv);
-            cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy, sizeof(prec_t),
-                            cudaMemcpyHostToDevice, stream);
-        }
-        return;
-    }
-
-    // Host residual path (synthetic / host-integral uploads).
-    cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
-    prec_t norm = 0;
-    detail::nrm2(handle, nn, scf.work, 1, &norm);
-
-    if (compute_energy_) {
-        prec_t energy = 0;
-        detail::dot(handle, nn, scf.H, 1, scf.P, 1, &energy);
-        energy *= static_cast<prec_t>(units::kHartreeInEv);
-        cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy, sizeof(prec_t),
-                        cudaMemcpyHostToDevice, stream);
-    }
-    // Single host-mode fence for residual visibility (legacy paths only).
-    cudaStreamSynchronize(stream);
-
-    scf.residual = static_cast<double>(norm);
-    scf.iteration = ctx.step;
-
-    if (ctx.step > 0 && static_cast<double>(norm) < tol_) {
-        scf.converged = true;
-    }
-}
-
-void ConvergenceCheck::destroy(const SolverContext& /*ctx*/,
-                               SCFWorkspace& /*ws*/) {
+void ConvergenceCheck::destroy() {
     if (cublas_handle_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;

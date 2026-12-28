@@ -15,6 +15,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -119,7 +120,8 @@ __global__ void publish_energy(Packet* packet, SystemScalars* scalars,
     if (!packet->channels.invalid)
         scalars->energy =
             packet->prior_ev + packet->total * units::kHartreeInEv;
-    *status = packet->channels.invalid;
+    // Keep the error of an earlier solve until `validate` reads it.
+    *status |= packet->channels.invalid;
 }
 
 std::size_t multiply(std::size_t a, std::size_t b) {
@@ -160,8 +162,7 @@ void MP2Device::clear_() noexcept {
 
 void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
                       double ss_scale, std::size_t budget, cuda::Frame& frame,
-                      bool accumulate, cudaStream_t stream,
-                      const UhfBeta* beta) {
+                      cudaStream_t stream, const UhfBeta* beta) {
     if (ws.n <= 0 || ws.n_occ < 0 || ws.n_occ > ws.n || frozen < 0
         || frozen > ws.n_occ || !ws.C || !ws.eig || !ws.ERI || !frame.scalars)
         throw std::invalid_argument(
@@ -262,7 +263,7 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
         ATV_CUDA_CHECK(
             cudaHostAlloc(&h_status_, sizeof(unsigned), cudaHostAllocMapped));
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(&d_status_, h_status_, 0));
-        *h_status_ = 4u; // Pending: no scientific payload may be read yet.
+        *h_status_ = 0u;
         if (first_bytes) {
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&first_, first_bytes));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&second_, second_bytes));
@@ -272,13 +273,17 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
             check_blas(cublasSetStream(blas_, stream));
             check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST));
         }
-        initialize_packet<<<1, 1, 0, stream>>>(static_cast<Packet*>(packet_),
-                                               frame.scalars, accumulate);
-        ATV_CUDA_CHECK(cudaGetLastError());
     } catch (...) {
         clear_();
         throw;
     }
+}
+
+void MP2Device::begin(const cuda::Frame& frame, bool accumulate,
+                      cudaStream_t stream) {
+    initialize_packet<<<1, 1, 0, stream>>>(static_cast<Packet*>(packet_),
+                                           frame.scalars, accumulate);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void MP2Device::evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
@@ -351,7 +356,7 @@ void MP2Device::validate(cudaStream_t stream) const {
     if (!packet_ || !h_status_)
         throw std::logic_error("cuda::scf::MP2: no prepared result storage");
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (*h_status_)
+    if (std::exchange(*h_status_, 0u))
         throw std::invalid_argument("cuda::scf::MP2: non-negative/non-finite "
                                     "orbital denominator or non-finite result");
 }
@@ -400,6 +405,7 @@ void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->build_on(ctx, frame);
+    prepare_device_(mf_->workspace(), ctx, frame, true);
 }
 
 void MP2::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -426,21 +432,27 @@ int MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
 
 void MP2::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                           cuda::Frame& frame, bool accumulate) {
-    device_ = std::make_unique<internal::MP2Device>();
-    device_->build(ws, frozen, os_scale, ss_scale, workspace_budget_bytes,
-                   frame, accumulate, static_cast<cudaStream_t>(ctx.stream));
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    // A nested solve keeps the scratch next to the workspace of its RHF.
+    if (!device_) {
+        auto device = std::make_unique<internal::MP2Device>();
+        device->build(ws, frozen, os_scale, ss_scale, workspace_budget_bytes,
+                      frame, stream);
+        device_ = std::move(device);
+    }
+    device_->begin(frame, accumulate, stream);
 }
 
 void MP2::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                           cuda::Frame& frame, bool retrieve) {
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
-    device_->evaluate(ws, frame, stream);
-    if (!retrieve) {
-        // A nested evaluator publishes only to the parent's device Frame.
-        // Check the control flag, never read a physical result mirror.
-        device_->validate(stream);
-        device_.reset();
-    }
+                           cuda::Frame& frame, bool) {
+    // A nested evaluator publishes only to the parent's device Frame, and
+    // `retrieve_nested` reports an invalid result at the end of the run.
+    device_->evaluate(ws, frame, static_cast<cudaStream_t>(ctx.stream));
+}
+
+void MP2::retrieve_nested(cuda::Context& ctx) {
+    if (device_)
+        device_->validate(static_cast<cudaStream_t>(ctx.stream));
 }
 
 double MP2::retrieve_result_(cuda::Context& ctx) {
@@ -467,6 +479,7 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write,
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->energy_available_ = false;
+    device_.reset();
     mf_->cache_host_types(frame);
     try {
         mf_->setup_pass(frame);

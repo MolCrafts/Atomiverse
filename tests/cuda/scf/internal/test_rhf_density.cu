@@ -18,7 +18,7 @@ TEST(RHFDensity,
                 std::make_shared<ATV::cuda::scf::internal::HermiteIntegrals>();
         ws.n = 1;
         // One orbital with roundoff in its norm. Input P = 1, output P = 2.
-        double values[] = {1 + 0x1p-47, 0, 1, 1, 0, -400, -300, 0};
+        double values[] = {1 + 0x1p-47, 0, 1, 1, 0, -400, -300, 0, 10};
         double* data = nullptr;
         ATV_CUDA_CHECK(cudaMalloc(&data, sizeof(values)));
         ATV_CUDA_CHECK(
@@ -31,6 +31,7 @@ TEST(RHFDensity,
         ws.Hcore = data + 5;
         ws.work = data + 6;
         ws.d_scalar_scratch = data + 7;
+        ws.d_V_nuc = data + 8;
         ATV_CUDA_CHECK(cudaMalloc(&frame.scalars, sizeof(SystemScalars)));
         ATV::cuda::scf::internal::RHFDensity density{1};
         const ATV::cuda::scf::internal::SolverContext ctx{nullptr, frame, 1};
@@ -43,8 +44,8 @@ TEST(RHFDensity,
                                   sizeof(energy), cudaMemcpyDeviceToHost));
         EXPECT_DOUBLE_EQ(values[3], 2.);
         // The s/p path extrapolates the Fock and uses the output density.
-        EXPECT_DOUBLE_EQ(energy, (sp ? -700 : -350) * units::kHartreeInEv);
-        density.destroy(ctx, ws);
+        EXPECT_DOUBLE_EQ(energy, (sp ? -690 : -340) * units::kHartreeInEv);
+        density.destroy();
         cudaFree(frame.scalars);
         cudaFree(data);
     }
@@ -82,6 +83,6 @@ TEST(RHFDensity, StepCorrectsOccupiedVirtualResidualBeforeBackTransform) {
         cudaMemcpy(values, data, sizeof(values), cudaMemcpyDeviceToHost));
     EXPECT_DOUBLE_EQ(values[12], 2.);
     EXPECT_NEAR(values[13], 0., 1e-16);
-    density.destroy(ctx, ws);
+    density.destroy();
     cudaFree(data);
 }

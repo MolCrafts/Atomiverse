@@ -12,6 +12,7 @@
 #include <climits>
 #include <cmath>
 #include <numeric>
+#include <optional>
 
 namespace ATV::cuda::scf {
 namespace {
@@ -101,6 +102,7 @@ struct RKS::Cycle {
     internal::DIISMixer mixer{8, 1};
     internal::EigenSolver solver;
     internal::LsdaGrid grid;
+    std::optional<internal::UhfMinaoGuess> guess;
     cublasHandle_t blas = nullptr;
     Result *device = nullptr, *host = nullptr;
     double *v = nullptr, *totals = nullptr;
@@ -115,9 +117,9 @@ struct RKS::Cycle {
                     shells.atom_of.data(), occ),
           tol(tolerance), grad(gradient) {}
     ~Cycle() {
-        solver.destroy(ctx, w);
-        mixer.destroy(ctx, w);
-        integrals.destroy(ctx, w);
+        solver.destroy();
+        mixer.destroy();
+        integrals.destroy(w);
         internal::free_workspace_device(w);
         if (blas)
             cublasDestroy(blas);
@@ -130,21 +132,22 @@ struct RKS::Cycle {
     void setup(const int* z, const cpu::scf::native::Atom* atoms) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
         order.reserve(stream);
-        integrals.build(ctx, w, order);
+        ATV_CUDA_CHECK(device_malloc(&device, sizeof(Result)));
+        ATV_CUDA_CHECK(cudaMemsetAsync(device, 0, sizeof(Result), stream));
+        integrals.build(ctx, w);
+        integrals.refresh(ctx, w, order, nullptr, &device->error);
         mixer.build(ctx, w);
         solver.build(ctx, w);
         require_blas(cublasCreate(&blas));
         require_blas(cublasSetStream(blas, stream));
-        ATV_CUDA_CHECK(device_malloc(&device, sizeof(Result)));
         ATV_CUDA_CHECK(
             cudaMallocHost(reinterpret_cast<void**>(&host), sizeof(Result)));
-        ATV_CUDA_CHECK(cudaMemsetAsync(device, 0, sizeof(Result), stream));
         ATV_CUDA_CHECK(device_malloc(&v, w.n * w.n * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&totals, 3 * sizeof(double)));
         grid.build(atoms, w, stream);
-        internal::UhfMinaoGuess guess(z, w.natm);
-        guess.build(w, stream);
-        guess.seed(w, w.P_old, stream);
+        guess.emplace(z, w.natm);
+        guess->build(w, stream);
+        guess->seed(w, w.P_old, stream, &device->error);
         double one = 1;
         require_blas(cublasDaxpy(blas, w.n * w.n, &one, w.P_old, 1, w.P, 1));
     }

@@ -36,6 +36,7 @@ cpu::Frame geometry(const std::vector<int>& z,
 struct DeviceInput {
     cuda::scf::SCFWorkspace ws;
     double* beta = nullptr;
+    int* error = nullptr;
     cudaStream_t stream = nullptr;
     std::vector<void*> allocations;
 
@@ -69,6 +70,7 @@ struct DeviceInput {
         allocate(beta, n * n);
         allocate(ws.d_shell_center, n * 3);
         allocate(ws.d_atom_pos, cpu.atoms.size() * 3);
+        allocate(error, 1);
         refresh(cpu);
     }
 
@@ -115,6 +117,17 @@ struct DeviceInput {
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
+    /// Seed and return the first device error.
+    int seed(cuda::scf::internal::UhfMinaoGuess& guess, double* second) {
+        ATV_CUDA_CHECK(cudaMemsetAsync(error, 0, sizeof(int), stream));
+        guess.seed(ws, second, stream, error);
+        int status = -1;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&status, error, sizeof(int),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return status;
+    }
+
     std::vector<double> read(const double* ptr) const {
         std::vector<double> values(ws.n * ws.n);
         ATV_CUDA_CHECK(cudaMemcpyAsync(values.data(), ptr,
@@ -129,10 +142,10 @@ void expect_projection(DeviceInput& input,
                        cuda::scf::internal::UhfMinaoGuess& guess,
                        const cpu::scf::internal::IntegralWorkspace& cpu) {
     const auto reference = cpu::scf::build_minao_density(cpu);
-    guess.seed(input.ws, input.beta, input.stream);
+    ASSERT_EQ(input.seed(guess, input.beta), 0);
     const auto alpha = input.read(input.ws.P), beta = input.read(input.beta);
     ASSERT_EQ(alpha, beta);
-    guess.seed(input.ws, nullptr, input.stream);
+    ASSERT_EQ(input.seed(guess, nullptr), 0);
     const auto total = input.read(input.ws.P);
     for (std::size_t k = 0; k < total.size(); ++k)
         EXPECT_NEAR(total[k], 2 * alpha[k], 4e-12);
@@ -220,7 +233,7 @@ TEST(UhfMinaoGuess, SeedRetainsTargetOrbitalsOnAnInteriorGhost) {
     expect_projection(input, guess, cpu);
 }
 
-TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
+TEST(UhfMinaoGuess, SeedReportsSingularOverlapWithoutPublishingDensity) {
     const int z = 1;
     const auto frame = geometry({z}, {0, 0, 0});
     const cpu::scf::internal::IntegralWorkspace cpu{frame,
@@ -234,12 +247,11 @@ TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
         cudaMemsetAsync(input.ws.P, 0, sizeof(double), input.stream));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(input.beta, 0, sizeof(double), input.stream));
-    EXPECT_THROW(guess.seed(input.ws, input.beta, input.stream),
-                 std::runtime_error);
+    EXPECT_NE(input.seed(guess, input.beta), 0);
     EXPECT_EQ(input.read(input.ws.P)[0], 0);
     EXPECT_EQ(input.read(input.beta)[0], 0);
     input.refresh(cpu);
-    EXPECT_NO_THROW(guess.seed(input.ws, input.beta, input.stream));
+    EXPECT_EQ(input.seed(guess, input.beta), 0);
     expect_projection(input, guess, cpu);
 }
 
@@ -260,7 +272,7 @@ TEST(UhfMinaoGuess, SeedKeepsCoreHamiltonianStartForUnsupportedElement) {
                                    cudaMemcpyHostToDevice, input.stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(input.beta, &beta, sizeof(double),
                                    cudaMemcpyHostToDevice, input.stream));
-    EXPECT_NO_THROW(guess.seed(input.ws, input.beta, input.stream));
+    EXPECT_EQ(input.seed(guess, input.beta), 0);
     EXPECT_EQ(input.read(input.ws.P)[0], alpha);
     EXPECT_EQ(input.read(input.beta)[0], beta);
 }

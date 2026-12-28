@@ -332,7 +332,7 @@ IpAdcDevice::IpAdcDevice(const SCFWorkspace& ws, IpRequest& request,
 
 IpAdcDevice::~IpAdcDevice() { release(); }
 void IpAdcDevice::release() noexcept {
-    solver_.destroy(ctx_, projected_);
+    solver_.destroy();
     if (blas_)
         cublasDestroy(blas_);
     for (auto p : buffers_)

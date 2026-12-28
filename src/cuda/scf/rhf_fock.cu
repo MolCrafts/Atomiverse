@@ -1,7 +1,6 @@
 /// @file cuda/scf/rhf_fock.cu
-/// @brief internal::RHFFock (host-matrix upload) and RHFFockDevice (GPU
-///        integrals). Device Löwdin X uses scale_columns_by_rsqrt_kernel
-///        (CUDA skill patterns: coalesced col-major, 32×8 launch, thresh).
+/// @brief internal::RHFFockDevice — device integrals, Fock matrix and the
+///        orthogonalizer.
 
 #ifdef ATV_HAS_HF
 
@@ -24,15 +23,11 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
-#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/reducers/xnorm.hpp>
-#include <xtensor/views/xview.hpp>
 
 namespace ATV {
 namespace cuda {
@@ -268,164 +263,8 @@ __global__ void transform_fock(const double* x, const double* f,
         tail[ij] = (sum - out[ij]) + error;
 }
 
-void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto& scf = ws;
-    int n = n_basis_;
-    require_dense_eri_index_range(n);
-    if (n_occ_ < 0 || n_occ_ > n)
-        throw std::invalid_argument(
-            "CUDA RHF: occupied orbital count must be between zero and nAO");
-    int nn = n * n;
-    int n4 = nn * nn;
-
-    // Set workspace metadata
-    scf.n = n;
-    scf.n_occ = n_occ_;
-    scf.V_nuc = V_nuc_;
-    scf.converged = false;
-
-    // Allocate device matrices
-    ATV::cuda::device_malloc(&scf.H, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.P, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.P_old, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.C, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.C_prime, nn * sizeof(prec_t));
-    cudaMemsetAsync(scf.C_prime, 0, nn * sizeof(prec_t), stream);
-    ATV::cuda::device_malloc(&scf.eig, n * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.Hcore, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.S, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
-    ATV::cuda::device_malloc(&d_temp_, nn * sizeof(prec_t));
-
-    // Zero P
-    cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
-    cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
-
-    // Upload Hcore (row-major host -> column-major device) For symmetric
-    // matrices, row-major == column-major, so direct copy works.
-    std::vector<work_t> buf(nn);
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            buf[i + j * n] = Hcore_(i, j); // col-major
-    cudaMemcpy(scf.Hcore, buf.data(), nn * sizeof(prec_t),
-               cudaMemcpyHostToDevice);
-
-    // Upload S for device CDIIS error e = Xᵀ (FPS − SPF) X.
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            buf[i + j * n] = S_(i, j);
-    cudaMemcpy(scf.S, buf.data(), nn * sizeof(prec_t), cudaMemcpyHostToDevice);
-
-    // Upload ERI (row-major 4D host -> column-major 4D device)
-    std::vector<work_t> eri_buf(n4);
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l)
-                    eri_buf[i + j * n + k * nn + l * nn * n] = ERI_(i, j, k, l);
-    cudaMemcpy(scf.ERI, eri_buf.data(), n4 * sizeof(prec_t),
-               cudaMemcpyHostToDevice);
-
-    // Compute X = S^{-1/2} on host
-    auto [s_eig, U] = xt::linalg::eigh(S_);
-    xt::xtensor<work_t, 2> s_inv_sqrt = xt::zeros<work_t>({n, n});
-    for (int i = 0; i < n; ++i)
-        s_inv_sqrt(i, i) = work_t(1) / std::sqrt(s_eig(i));
-    auto X_host =
-        xt::linalg::dot(xt::linalg::dot(U, s_inv_sqrt), xt::transpose(U));
-
-    // Upload X (col-major)
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            buf[i + j * n] = X_host(i, j);
-    cudaMemcpy(scf.X, buf.data(), nn * sizeof(prec_t), cudaMemcpyHostToDevice);
-
-    // cuBLAS handle
-    cublasHandle_t handle;
-    cublasCreate(&handle);
-    cublasSetStream(handle, stream);
-    cublas_handle_ = handle;
-
-    cudaStreamSynchronize(stream);
-}
-
-void RHFFock::step(const SolverContext& ctx, SCFWorkspace& ws) {
-    auto& scf = ws;
-    if (scf.converged)
-        return;
-
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    int n = scf.n;
-    int nn = n * n;
-
-    // Step 1: G(P) from ERI
-    // Use work buffer for G
-    cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
-    int threads = cuda::kDefaultBlock;
-    int blocks = cuda::grid_size(nn, threads);
-    build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
-
-    // Step 2: F = Hcore + G (H serves as F)
-    cudaMemcpyAsync(scf.H, scf.Hcore, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
-    work_t one = work_t(1);
-    detail::axpy(handle, nn, &one, scf.work, 1, scf.H, 1);
-
-    // Step 3: F' = X^T * F * X
-    // temp = F * X
-    work_t zero = work_t(0);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.H, n,
-                 scf.X, n, &zero, d_temp_, n);
-    // F' = X^T * temp
-    detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.X, n,
-                 d_temp_, n, &zero, scf.F_prime, n);
-
-    // EigenSolver will diagonalize F_prime (stored where H usually goes for toy-scf).
-    // Copy F' -> H so EigenSolver picks it up via scf.H
-    // Actually, EigenSolver reads from scf.H and writes to scf.C/eig.
-    // We need it to read F_prime. Swap: copy F_prime into the slot EigenSolver reads.
-    // EigenSolver copies scf.H -> scf.C then diag in-place. So set scf.H = F_prime.
-    // But we need scf.H (Fock matrix F) later for energy. Save F in work temporarily.
-    // Simpler: F_prime is separate. Copy F_prime -> H for EigenSolver.
-    // After EigenSolver runs, H contains F_prime (overwritten by copy to C).
-    // The real Fock F is in d_temp_ ... no, d_temp_ was overwritten.
-    // Let me just swap: save F somewhere, put F_prime in H.
-    // We can use P_old as temp (it's only used later in build_density).
-    // Actually, simpler: EigenSolver reads scf.H. So we just overwrite scf.H with F_prime.
-    // We need F for energy later → store it in work.
-    cudaMemcpyAsync(scf.work, scf.H, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
-    cudaMemcpyAsync(scf.H, scf.F_prime, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
-    // Now: scf.H = F' (seed for EigenSolver), scf.work = unshifted AO F.
-    // Device CDIIS (DIISMixer) extrapolates work, rebuilds F', and applies
-    // the Saunders–Hillier level shift before diagonalization — matching
-    // CPU MixStage order (DIIS on unshifted F, then level shift).
-    (void)level_shift_;
-    (void)ctx;
-}
-
-void RHFFock::destroy(const SolverContext& /*ctx*/, SCFWorkspace& /*ws*/) {
-    if (cublas_handle_) {
-        cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
-        cublas_handle_ = nullptr;
-    }
-    cudaFree(d_temp_);
-    d_temp_ = nullptr;
-}
-
 } // namespace internal
 } // namespace scf
-
-// ══════════════════════════════════════════════════════════════════════
-// RHFFockDevice — CUDA-only path: GPU integral kernels, zero CPU integrals
-// Wave 4: molecular s+p shell list + launch_*_sp (AO-indexed)
-// ══════════════════════════════════════════════════════════════════════
 
 // Expand shell centers from atom_of[s] → atom_pos (Bohr). One thread / shell.
 __global__ void expand_shell_centers_kernel(prec_t* __restrict__ shell_centers,
@@ -447,9 +286,8 @@ namespace internal {
 RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, int n_prim,
                              const double* alpha_mol, const double* coeff_mol,
                              const int* L_mol, const int* atom_of_mol,
-                             int n_occ, double level_shift)
-    : n_shells_(n_shells), n_ao_(n_ao), n_prim_(n_prim), n_occ_(n_occ),
-      level_shift_(level_shift), pure_s_broadcast_(false) {
+                             int n_occ)
+    : n_shells_(n_shells), n_ao_(n_ao), n_prim_(n_prim), n_occ_(n_occ) {
     const std::size_t nflat =
         static_cast<std::size_t>(n_shells) * static_cast<std::size_t>(n_prim);
     alpha_mol_.assign(alpha_mol, alpha_mol + nflat);
@@ -462,10 +300,9 @@ RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, const double* alpha,
                              const double* coeff, int n_prim_total,
                              const int* nprim, const int* prim_off,
                              const int* L_mol, const int* atom_of_mol,
-                             int n_occ, double level_shift, bool spherical)
+                             int n_occ, bool spherical)
     : n_shells_(n_shells), n_ao_(n_ao), n_prim_(0), n_occ_(n_occ),
-      level_shift_(level_shift), pure_s_broadcast_(false), ragged_(true),
-      spherical_(spherical) {
+      ragged_(true), spherical_(spherical) {
     if (n_prim_total < 1 || nprim == nullptr || prim_off == nullptr)
         throw std::invalid_argument(
             "RHFFockDevice: ragged Cartesian shells need a primitive list");
@@ -485,85 +322,11 @@ RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, const double* alpha,
     }
 }
 
-RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
-                             const double* alpha_atom, const double* coeff_atom,
-                             int n_occ, int natm, double level_shift)
-    : n_prim_(n_prim), n_occ_(n_occ), level_shift_(level_shift),
-      pure_s_broadcast_(false), n_shells_per_atom_(n_shells_per_atom) {
-    // Expand pure-s atom block to molecular shells immediately.
-    n_shells_ = natm * n_shells_per_atom;
-    n_ao_ = n_shells_; // pure-s: 1 AO / shell
-    const std::size_t nflat_atom = static_cast<std::size_t>(n_shells_per_atom)
-                                   * static_cast<std::size_t>(n_prim);
-    alpha_mol_.resize(static_cast<std::size_t>(n_shells_)
-                      * static_cast<std::size_t>(n_prim));
-    coeff_mol_.resize(alpha_mol_.size());
-    L_mol_.assign(static_cast<std::size_t>(n_shells_), 0);
-    atom_of_mol_.resize(static_cast<std::size_t>(n_shells_));
-    for (int a = 0; a < natm; ++a) {
-        for (int ish = 0; ish < n_shells_per_atom; ++ish) {
-            const int s = a * n_shells_per_atom + ish;
-            atom_of_mol_[static_cast<std::size_t>(s)] = a;
-            for (int p = 0; p < n_prim; ++p) {
-                const std::size_t dst =
-                    static_cast<std::size_t>(s * n_prim + p);
-                const std::size_t src =
-                    static_cast<std::size_t>(ish * n_prim + p);
-                alpha_mol_[dst] = alpha_atom[src];
-                coeff_mol_[dst] = coeff_atom[src];
-            }
-        }
-    }
-    (void)nflat_atom;
-}
-
-RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
-                             const double* alpha_atom, const double* coeff_atom,
-                             int n_occ, double level_shift)
-    : n_prim_(n_prim), n_occ_(n_occ), level_shift_(level_shift),
-      pure_s_broadcast_(true), n_shells_per_atom_(n_shells_per_atom) {
-    // Defer molecular expand until build() knows natm.
-    const std::size_t nflat = static_cast<std::size_t>(n_shells_per_atom)
-                              * static_cast<std::size_t>(n_prim);
-    alpha_mol_.assign(alpha_atom, alpha_atom + nflat);
-    coeff_mol_.assign(coeff_atom, coeff_atom + nflat);
-}
-
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          EriPairOrder& order, const double* positions_bohr,
                           PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
-
-    // Pure-s broadcast ctor: expand atom block → molecular shells now.
-    if (pure_s_broadcast_) {
-        const int nsh_atom = n_shells_per_atom_;
-        const std::vector<double> atom_alpha = alpha_mol_;
-        const std::vector<double> atom_coeff = coeff_mol_;
-        n_shells_ = natm * nsh_atom;
-        n_ao_ = n_shells_;
-        alpha_mol_.resize(static_cast<std::size_t>(n_shells_)
-                          * static_cast<std::size_t>(n_prim_));
-        coeff_mol_.resize(alpha_mol_.size());
-        L_mol_.assign(static_cast<std::size_t>(n_shells_), 0);
-        atom_of_mol_.resize(static_cast<std::size_t>(n_shells_));
-        for (int a = 0; a < natm; ++a) {
-            for (int ish = 0; ish < nsh_atom; ++ish) {
-                const int s = a * nsh_atom + ish;
-                atom_of_mol_[static_cast<std::size_t>(s)] = a;
-                for (int p = 0; p < n_prim_; ++p) {
-                    const std::size_t dst =
-                        static_cast<std::size_t>(s * n_prim_ + p);
-                    const std::size_t src =
-                        static_cast<std::size_t>(ish * n_prim_ + p);
-                    alpha_mol_[dst] = atom_alpha[src];
-                    coeff_mol_[dst] = atom_coeff[src];
-                }
-            }
-        }
-        pure_s_broadcast_ = false; // expanded once per build cycle
-    }
 
     const int n_shells = n_shells_;
     int n_cart = 0;
@@ -597,7 +360,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
 
     scf.n = n;
     scf.n_occ = n_occ_;
-    scf.converged = false;
     scf.n_shells = n_shells;
     scf.n_cart = n_cart;
     scf.n_prim = n_prim_;
@@ -651,9 +413,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&scf.d_atom_Z, natm * sizeof(int));
     ATV::cuda::device_malloc(&scf.d_atom_pos, natm * 3 * sizeof(prec_t));
 
-    int* d_ao_start = nullptr;
     ATV::cuda::device_malloc(&scf.d_shell_L, n_shells * sizeof(int));
-    ATV::cuda::device_malloc(&d_ao_start, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&d_ao_start_, n_shells * sizeof(int));
     ATV::cuda::device_malloc(&scf.d_shell_atom, n_shells * sizeof(int));
     ATV::cuda::device_malloc(&scf.d_ao_shell, n_cart * sizeof(int));
     ATV::cuda::device_malloc(&scf.d_ao_cart, n_cart * sizeof(int));
@@ -664,7 +425,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_shell_L, L_mol_.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(d_ao_start, h_ao_start.data(), n_shells * sizeof(int),
+    cudaMemcpyAsync(d_ao_start_, h_ao_start.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_shell_atom, atom_of_mol_.data(),
                     n_shells * sizeof(int), cudaMemcpyHostToDevice, stream);
@@ -677,42 +438,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
-#ifndef ATV_GPU_HIP
-    if (response)
-        positions_bohr = response->positions_bohr.data();
-#endif
-    if (positions_bohr) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
-                                       3 * natm * sizeof(double),
-                                       cudaMemcpyHostToDevice, stream));
-    } else {
-        const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
-        const int block = cuda::kDefaultBlock;
-        const int grid = cuda::grid_size(natm, block);
-        pack_atom_pos_bohr_kernel<<<grid, block, 0, stream>>>(
-            scf.d_atom_pos, ctx.frame.atoms.x, ctx.frame.atoms.y,
-            ctx.frame.atoms.z, ctx.frame.atoms.x_corr, ctx.frame.atoms.y_corr,
-            ctx.frame.atoms.z_corr, natm, a2b);
-    }
-    {
-        const int block = cuda::kDefaultBlock;
-        const int grid = cuda::grid_size(n_shells, block);
-        expand_shell_centers_kernel<<<grid, block, 0, stream>>>(
-            scf.d_shell_center, scf.d_shell_atom, scf.d_atom_pos, n_shells);
-    }
-
-    // V_nuc: device-only reduction (Wave 7 — no mid-build D2H/H2D rewrite).
-    // Energy reads d_V_nuc on device (RHFDensity); no unused host mirror.
     ATV::cuda::device_malloc(&scf.d_V_nuc, sizeof(double));
-    cudaMemsetAsync(scf.d_V_nuc, 0, sizeof(double), stream);
-    if (natm >= 2) {
-        const int npairs = natm * (natm - 1) / 2;
-        const int block = cuda::kDefaultBlock;
-        const int grid = cuda::grid_size(npairs, block);
-        nuclear_repulsion_pairs_kernel<<<grid, block, 0, stream>>>(
-            scf.d_V_nuc, scf.d_atom_pos, scf.d_atom_Z, natm);
-    }
-    scf.V_nuc = 0.0;
 
     // ── 2. Allocate SCF workspace matrices ────────────────────────────
     ATV::cuda::device_malloc(&scf.H, nn * sizeof(prec_t));
@@ -720,7 +446,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&scf.P_old, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.C, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.C_prime, nn * sizeof(prec_t));
-    cudaMemsetAsync(scf.C_prime, 0, nn * sizeof(prec_t), stream);
     ATV::cuda::device_malloc(&scf.eig, n * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.Hcore, nn * sizeof(prec_t));
@@ -744,24 +469,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&d_V_, workspace * sizeof(prec_t));
     // Device control scalars + force W (no mid-SCF scientific D2H).
     ATV::cuda::device_malloc(&scf.d_residual, sizeof(prec_t));
-    ATV::cuda::device_malloc(&scf.d_scalar_scratch, sizeof(prec_t));
-    // Mapped convergence flag: device writes, host polls without cudaMemcpy.
-    {
-        int* h_map = nullptr;
-        cudaHostAlloc(reinterpret_cast<void**>(&h_map), sizeof(int),
-                      cudaHostAllocMapped);
-        scf.h_converged_mapped = h_map;
-        *scf.h_converged_mapped = 0;
-        void* d_ptr = nullptr;
-        cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
-        scf.d_converged = static_cast<int*>(d_ptr);
-    }
+    // Two scalars: UHF shares this workspace and has one trace per spin.
+    ATV::cuda::device_malloc(&scf.d_scalar_scratch, 2 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_converged, sizeof(int));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
-
-    cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
-    cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
 
     cublasHandle_t handle;
     if (cublasCreate(&handle) != CUBLAS_STATUS_SUCCESS)
@@ -770,106 +483,113 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     if (cublasSetStream(handle, stream) != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("RHF: failed to set cuBLAS stream");
 
-    if (!ragged_) {
-        ATV::cuda::scf::launch_1e_integrals_sp(
-            scf.S, d_T_, d_V_, scf.d_shell_alpha, scf.d_shell_coeff,
-            scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
-            scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells, n, n_prim_,
-            natm, stream);
-        if (scf.response_reference)
-            internal::launch_response_eri_sp(scf, stream);
-        else
-            ATV::cuda::scf::launch_eri_sp(
-                order, scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
-                scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
-                scf.d_ao_cart, n_shells, n, n_prim_, stream);
-    } else {
+    if (ragged_)
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
-                           spherical_, handle, d_T_, d_V_, stream);
-    }
+                           spherical_, handle, stream);
+
+    ATV::cuda::device_malloc(&d_overlap_values_, n * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_overlap_info_, 2 * sizeof(int));
+    overlap_solver_.build(n, scf.X, d_overlap_values_, stream);
 
 #ifndef ATV_GPU_HIP
+    response_ = response;
     if (response) {
         auto& offsets = response->offsets;
         offsets.resize(n_shells + 1);
         for (int s = 0; s < n_shells; ++s)
             offsets[s] = ragged_ ? prim_off_[s] : s * n_prim_;
         offsets.back() = static_cast<int>(nflat);
-        response->prepare_moments(scf, stream);
     }
+#endif
+    // The uploads above read host vectors of this scope.
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
+void RHFFockDevice::refresh(const SolverContext& ctx, SCFWorkspace& ws,
+                            EriPairOrder& order, const double* positions_bohr,
+                            int* first_error) {
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto& scf = ws;
+    const int n = scf.n, nn = n * n, natm = scf.natm;
+    const int block = cuda::kDefaultBlock;
+
+#ifndef ATV_GPU_HIP
+    if (response_)
+        positions_bohr = response_->positions_bohr.data();
+#endif
+    if (positions_bohr) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
+                                       3 * natm * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    } else {
+        const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
+        pack_atom_pos_bohr_kernel<<<cuda::grid_size(natm, block), block, 0,
+                                    stream>>>(
+            scf.d_atom_pos, ctx.frame.atoms.x, ctx.frame.atoms.y,
+            ctx.frame.atoms.z, ctx.frame.atoms.x_corr, ctx.frame.atoms.y_corr,
+            ctx.frame.atoms.z_corr, natm, a2b);
+    }
+    expand_shell_centers_kernel<<<cuda::grid_size(n_shells_, block), block, 0,
+                                  stream>>>(
+        scf.d_shell_center, scf.d_shell_atom, scf.d_atom_pos, n_shells_);
+
+    cudaMemsetAsync(scf.d_V_nuc, 0, sizeof(double), stream);
+    if (natm >= 2)
+        nuclear_repulsion_pairs_kernel<<<
+            cuda::grid_size(natm * (natm - 1) / 2, block), block, 0, stream>>>(
+            scf.d_V_nuc, scf.d_atom_pos, scf.d_atom_Z, natm);
+
+    if (ragged_)
+        scf.hermite->evaluate(scf, d_T_, d_V_, stream);
+    else {
+        ATV::cuda::scf::launch_1e_integrals_sp(
+            scf.S, d_T_, d_V_, scf.d_shell_alpha, scf.d_shell_coeff,
+            scf.d_shell_center, scf.d_shell_L, d_ao_start_, scf.d_ao_shell,
+            scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells_, n, n_prim_,
+            natm, stream);
+        if (scf.response_reference)
+            internal::launch_response_eri_sp(scf, stream);
+        else
+            ATV::cuda::scf::launch_eri_sp(
+                order, scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                scf.d_shell_center, scf.d_shell_L, d_ao_start_, scf.d_ao_shell,
+                scf.d_ao_cart, n_shells_, n, n_prim_, stream);
+    }
+#ifndef ATV_GPU_HIP
+    if (response_)
+        response_->prepare_moments(scf, stream);
 #endif
 
     // Hcore = T + V
     cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
-    work_t one = work_t(1);
+    const work_t one = 1, zero = 0;
     detail::axpy(handle, nn, &one, d_V_, 1, scf.Hcore, 1);
 
-    // ── 5. Orthogonalization on device ──────────────────────────────
-    cusolverDnHandle_t solver;
-    cusolverDnCreate(&solver);
-    cusolverDnSetStream(solver, stream);
-    cusolver_handle_ = solver;
-
-    // Keep scf.S intact for CDIIS; syevd overwrites a copy in scf.X.
-    cudaMemcpyAsync(scf.X, scf.S, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice,
-                    stream);
-
-    int lwork = 0;
-    prec_t* d_eigenvalues;
-    ATV::cuda::device_malloc(&d_eigenvalues, n * sizeof(prec_t));
-    int* d_info;
-    ATV::cuda::device_malloc(&d_info, sizeof(int));
-
-    detail::syevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR,
-                             CUBLAS_FILL_MODE_LOWER, n, scf.X, n, d_eigenvalues,
-                             &lwork);
-    prec_t* d_work_solver;
-    ATV::cuda::device_malloc(&d_work_solver, lwork * sizeof(prec_t));
-
-    detail::syevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
-                  scf.X, n, d_eigenvalues, d_work_solver, lwork, d_info);
-
-    cudaMemcpyAsync(d_temp_, scf.X, nn * sizeof(prec_t),
+    // d_T_ takes the eigenvectors U of S. T is dead once Hcore is formed.
+    overlap_solver_.launch(n, scf.S, d_T_, d_overlap_values_, stream,
+                           d_overlap_info_, first_error);
+    cudaMemcpyAsync(d_temp_, d_T_, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
-    constexpr int kBx = 32;
-    constexpr int kBy = 8;
-    dim3 block(kBx, kBy);
-    dim3 grid((n + kBx - 1) / kBx, (n + kBy - 1) / kBy);
-    const prec_t lindep_thresh = static_cast<prec_t>(1.0e-8);
-    scale_columns_by_rsqrt_kernel<<<grid, block, 0, stream>>>(
-        d_temp_, d_eigenvalues, n, lindep_thresh);
-
+    const dim3 tile(32, 8), tiles((n + 31) / 32, (n + 7) / 8);
+    constexpr prec_t lindep_thresh = 1.0e-8;
+    scale_columns_by_rsqrt_kernel<<<tiles, tile, 0, stream>>>(
+        d_temp_, d_overlap_values_, n, lindep_thresh);
     // With diffuse shells keep the canonical orthogonalizer U s^-1/2.
     // Multiplying by U^T spreads the least conditioned direction over
     // every orbital and magnifies rounding in the AO density update.
-    if (ragged_) {
+    if (ragged_)
         cudaMemcpyAsync(scf.X, d_temp_, nn * sizeof(prec_t),
                         cudaMemcpyDeviceToDevice, stream);
-    } else {
-        work_t zero = work_t(0);
+    else
         detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_,
-                     n, scf.X, n, &zero, d_V_, n);
-        cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t),
-                        cudaMemcpyDeviceToDevice, stream);
-    }
-
-    // Free Löwdin / AO-start scratch after stream work (no scientific D2H).
-    // cudaFree is device-wide; one stream fence first keeps free after last use.
-    // AO maps (L, ao_shell, ao_cart) stay live for device s/p forces after SCF.
-    cudaStreamSynchronize(stream);
-    cudaFree(d_eigenvalues);
-    cudaFree(d_work_solver);
-    cudaFree(d_info);
-    cudaFree(d_ao_start);
-    // Wave 7: d_V_nuc stays as the sole nuclear-repulsion source for SCF energy;
-    // host scf.V_nuc is unused on the device-integral path.
+                     n, d_T_, n, &zero, scf.X, n);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     auto& scf = ws;
-    if (scf.converged)
-        return;
 
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
@@ -911,12 +631,9 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
                     cudaMemcpyDeviceToDevice, stream);
     cudaMemcpyAsync(scf.H, scf.F_prime, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
-    // Level shift + CDIIS live in DIISMixer (after this step).
-    (void)level_shift_;
-    (void)ctx;
 }
 
-void RHFFockDevice::destroy(const SolverContext& /*ctx*/, SCFWorkspace& ws) {
+void RHFFockDevice::destroy(SCFWorkspace& ws) {
     // Hermite storage owns the ragged shell data and spherical transform.
     ws.d_nprim = ws.d_prim_off = nullptr;
     ws.d_c2s = nullptr;
@@ -924,10 +641,14 @@ void RHFFockDevice::destroy(const SolverContext& /*ctx*/, SCFWorkspace& ws) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;
     }
-    if (cusolver_handle_) {
-        cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_handle_));
-        cusolver_handle_ = nullptr;
-    }
+    overlap_solver_.destroy();
+    response_ = nullptr;
+    cudaFree(d_ao_start_);
+    d_ao_start_ = nullptr;
+    cudaFree(d_overlap_values_);
+    d_overlap_values_ = nullptr;
+    cudaFree(d_overlap_info_);
+    d_overlap_info_ = nullptr;
     cudaFree(d_temp_);
     d_temp_ = nullptr;
     cudaFree(d_T_);

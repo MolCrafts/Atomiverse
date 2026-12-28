@@ -61,7 +61,8 @@ class HermiteIntegrals : public ::testing::Test {
         ws.d_gradient = ws.d_W + nn;
         ws.ERI = thrust::raw_pointer_cast(eri.data());
         engine.build(ws, {4, 4}, {0, 1}, {1, 1}, {0, 1}, false, nullptr,
-                     ws.S + nn, ws.S + 2 * nn, nullptr);
+                     nullptr);
+        engine.evaluate(ws, ws.S + nn, ws.S + 2 * nn, nullptr);
     }
 };
 
@@ -104,7 +105,8 @@ TEST_F(HermiteIntegrals, BuildRestartsBraExpansionInsideKetContraction) {
     ws.n = 4;
     ATV::cuda::scf::internal::HermiteIntegrals contracted;
     contracted.build(ws, {0, 1}, {0, 1}, {3, 1}, {0, 3}, false, nullptr,
-                     ws.S + nn, ws.S + 2 * nn, nullptr);
+                     nullptr);
+    contracted.evaluate(ws, ws.S + nn, ws.S + 2 * nn, nullptr);
     const cpu::scf::native::ShellBlock s{3, input + 6, input + 10, {0, 0, 0},
                                          0, 1,         0};
     const cpu::scf::native::ShellBlock p{
@@ -148,8 +150,10 @@ TEST_F(HermiteIntegrals, BuildTransformsContractedGPair) {
     cublasHandle_t handle;
     ASSERT_EQ(cublasCreate(&handle), CUBLAS_STATUS_SUCCESS);
     ATV::cuda::scf::internal::HermiteIntegrals spherical;
-    spherical.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, true, handle, ws.S + nn,
-                    ws.S + 2 * nn, nullptr);
+    spherical.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, true, handle, nullptr);
+    spherical.evaluate(ws, ws.S + nn, ws.S + 2 * nn, nullptr);
+    // A second geometry must not normalize the normalized shells again.
+    spherical.evaluate(ws, ws.S + nn, ws.S + 2 * nn, nullptr);
     thrust::host_vector<double> got = matrices;
     thrust::host_vector<double> integrals = eri;
     ASSERT_NE(ws.d_c2s, nullptr);
@@ -168,8 +172,8 @@ TEST_F(HermiteIntegrals, BuildTransformsContractedGPair) {
 TEST_F(HermiteIntegrals, ForcesDifferentiatesContractedGKinetic) {
     contracted_pair();
     ATV::cuda::scf::internal::HermiteIntegrals cart;
-    cart.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, false, nullptr, ws.S + nn,
-               ws.S + 2 * nn, nullptr);
+    cart.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, false, nullptr, nullptr);
+    cart.evaluate(ws, ws.S + nn, ws.S + 2 * nn, nullptr);
     // Antisymmetrize in P to cancel the quadratic Coulomb/exchange term.
     // Two equal off-diagonal entries give twice ipkin on the first atom.
     constexpr double ipkin[] = {-.6991875367524412, .7755692113420829,

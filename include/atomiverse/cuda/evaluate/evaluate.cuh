@@ -7,8 +7,7 @@
 /// geometry": single-point energy, force, density, dipole, charge.
 ///
 /// Single-point CUDA SCF energy / density workflows go here:
-/// `cuda::Evaluate + cuda::scf::RHF` (preferred) or the synthetic
-/// `cuda::scf::SCF` test path.
+/// `cuda::Evaluate + cuda::scf::RHF`.
 ///
 /// Validation rule (build-time): at least one plugin that
 /// `provides_energy()`, `provides_force()` or `updates_owned_charges()`.

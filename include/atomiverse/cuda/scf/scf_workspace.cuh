@@ -7,8 +7,7 @@
 /// purity rule ("hot-path data structures carry only fundamental physical
 /// quantities -- never precomputed indices, caches, or derived maps") this
 /// is **not** part of `cuda::Frame`: it is owned by the concrete method's
-/// private workspace (`internal::RhfScfCycle` for RHF, owned by the driver; synthetic tests use
-/// `internal::SyntheticScfCycle`). Method-private (Frame purity).
+/// private workspace (`internal::RhfScfCycle` or `internal::UhfScfCycle`).
 ///
 /// Allocated by the SCF `internal::*` step helpers in their `build()` and
 /// freed in their `destroy()`; the owning cycle holds the single instance and
@@ -32,8 +31,6 @@ class HermiteIntegrals;
 /// Column-major dense matrices (cuBLAS convention), dimension n x n.
 /// Owned by the method private cycle, not by `cuda::Frame`.
 struct SCFWorkspace {
-    // -- Shared (toy-scf + RHF) --
-    prec_t* H0 = nullptr; ///< Base Hamiltonian (toy) [device, n*n].
     prec_t* H = nullptr; ///< Effective Hamiltonian / Fock matrix [device, n*n].
     prec_t* P = nullptr; ///< Density matrix [device, n*n].
     prec_t* P_old = nullptr; ///< Previous density matrix [device, n*n].
@@ -48,11 +45,7 @@ struct SCFWorkspace {
     prec_t* work = nullptr; ///< Scratch buffer [device, n*n].
     int n = 0;              ///< Matrix dimension (host-cached).
     int n_occ = 0;          ///< Occupation count (host-cached).
-    bool converged = false; ///< Convergence flag (host-cached).
-    int iteration = 0;      ///< Iteration that converged (host-cached).
-    double residual = 0;    ///< Last convergence residual (host-cached).
 
-    // -- RHF-specific --
     prec_t* Hcore = nullptr; ///< Core Hamiltonian T+V [device, n*n].
     prec_t* S =
         nullptr; ///< Overlap matrix [device, n*n] (DIIS error e=Xᵀ[F,P]_S X).
@@ -60,20 +53,12 @@ struct SCFWorkspace {
         nullptr; ///< Orthogonalizer X, X^T S X = I on retained modes [device, n*n].
     prec_t* F_prime = nullptr; ///< Transformed Fock X^T*F*X [device, n*n].
     prec_t* ERI = nullptr;     ///< Two-electron integrals [device, n^4].
-    /// Nuclear repulsion [Hartree] — host mirror of `d_V_nuc` (filled only
-    /// after the calculation, never mid-SCF). Prefer `d_V_nuc` on the
-    /// device energy path.
-    double V_nuc = 0;
     double* d_V_nuc = nullptr; ///< Nuclear repulsion [Hartree], device scalar.
 
     // -- Device SCF control (no scientific D2H during the SCF loop) --
     prec_t* d_residual = nullptr; ///< ||P−P_old||_F, device scalar.
-    int* d_converged = nullptr;   ///< Device view of mapped convergence flag.
-    /// Host-mapped write target for `d_converged` (cudaHostAllocMapped).
-    /// Device kernels write; host reads after stream order — no
-    /// cudaMemcpy DeviceToHost of residual matrices or energy mid-loop.
-    int* h_converged_mapped = nullptr;
-    prec_t* d_scalar_scratch = nullptr; ///< cuBLAS device-pointer results.
+    int* d_converged = nullptr;   ///< This iteration met the criteria, device.
+    prec_t* d_scalar_scratch = nullptr; ///< cuBLAS results, one per spin [2].
     prec_t* d_W = nullptr; ///< Energy-weighted density for device forces [n×n].
     double* d_gradient = nullptr; ///< Analytic force scratch [3*natm, Ha/Bohr].
 

@@ -12,12 +12,12 @@
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 #include "atomiverse/cuda/scf/internal/kpoint_jacobi.cuh"
 #include "atomiverse/cuda/scf/internal/krhf_fermi.cuh"
+#include "atomiverse/cuda/scf/internal/status_window.cuh"
 #include "atomiverse/cuda/scf/krhf.cuh"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cuda/frame/precision.cuh"
 
@@ -33,10 +33,8 @@
 #endif
 #include <cmath>
 #include <complex>
-#include <condition_variable>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thrust/device_vector.h>
@@ -607,9 +605,6 @@ struct Engine {
     double enuc = 0.0;
     double jw = 0.0;
     double kw = 0.0;
-    double e_ha = 0.0;
-    double previous = 0.0;
-    bool have_previous = false;
     std::vector<int> nmo;
 
     Z* d_ao = nullptr;
@@ -656,15 +651,8 @@ struct Engine {
     thrust::complex<double>* d_jacobi = nullptr;
 #endif
 
-    // Stream order protects the pinned copy through the completion callback.
-    internal::KrhfState* pinned = nullptr;
-    std::mutex mutex;
-    std::condition_variable space;
-    int outstanding = 0;
-    bool stopped = false;
     internal::KrhfBands bands{};
     int* valid = nullptr;
-    bool resident = false;
     double tolerance = 0;
     cudaGraph_t graph = nullptr;
     cudaGraphExec_t exec = nullptr;
@@ -674,11 +662,6 @@ struct Engine {
     void release() {
         if (stream)
             cudaStreamSynchronize(stream);
-        if (pinned)
-            cudaFreeHost(pinned);
-        pinned = nullptr;
-        outstanding = 0;
-        stopped = false;
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -750,8 +733,7 @@ struct Engine {
 
     void open(const cpu::Frame& frame, cpu::scf::BasisSet basis,
               const std::array<int, 3>& k_mesh, int charge, double sigma,
-              double tol, cudaStream_t s, bool capture) {
-        resident = capture;
+              double tol, cudaStream_t s) {
         if (!s)
             throw std::runtime_error("cuda::scf::KRHF: no CUDA stream");
         release();
@@ -891,10 +873,9 @@ struct Engine {
                 ATV::cuda::device_malloc(&d_eig, static_cast<std::size_t>(nao)
                                                      * sizeof(double)),
                 "eig");
-            if (sigma > 0)
-                check_cuda(device_malloc(&d_jacobi,
-                                         2ULL * nao * nao * sizeof(*d_jacobi)),
-                           "Jacobi workspace");
+            check_cuda(
+                device_malloc(&d_jacobi, 2ULL * nao * nao * sizeof(*d_jacobi)),
+                "Jacobi workspace");
             check_sol(cusolverDnZheevd_bufferSize(sol, CUSOLVER_EIG_MODE_VECTOR,
                                                   CUBLAS_FILL_MODE_LOWER, nao,
                                                   d_col, nao, d_eig, &lwork),
@@ -1028,9 +1009,6 @@ struct Engine {
                     "KRHF: invalid pair count for retained bands");
             check_cuda(device_malloc(&valid, count * sizeof(int)), "valid");
             bands = {nk, count, nocc, sigma, valid, d_eps, d_occ};
-            if (resident)
-                check_cuda(cudaMallocHost(&pinned, sizeof(*pinned)),
-                           "pinned verdict");
             check_cuda(device_malloc(&bands.state, sizeof(internal::KrhfState)),
                        "state");
             check_cuda(device_malloc(&bands.snapshot, count * sizeof(double)),
@@ -1117,7 +1095,7 @@ struct Engine {
         for (int k = 0; k < nk; ++k) {
             const int m = nmo[static_cast<std::size_t>(k)];
             k_xform<<<1, 64, 0, stream>>>(d_X, fock, d_Hp, nao, m, k);
-            if (bands.sigma > 0 && fock == d_F) {
+            if (fock == d_F) {
                 k_eigen<<<1, 1, 0, stream>>>(
                     d_Hp, d_jacobi, d_col,
                     d_eps + static_cast<std::size_t>(k) * nao, m, d_infos + k);
@@ -1137,19 +1115,6 @@ struct Engine {
             k_apply_x<<<m, 32, 0, stream>>>(d_X, d_col, d_C, nao, m, k);
         }
 #endif
-        if (resident)
-            return;
-        std::vector<int> info(static_cast<std::size_t>(nk));
-        check_cuda(cudaMemcpyAsync(info.data(), d_infos,
-                                   sizeof(int) * static_cast<std::size_t>(nk),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "D2H info");
-        check_cuda(cudaStreamSynchronize(stream), "sync zheevd");
-        for (int k = 0; k < nk; ++k)
-            if (info[static_cast<std::size_t>(k)] != 0)
-                throw std::runtime_error(
-                    "cuda::scf::KRHF: zheevd info="
-                    + std::to_string(info[static_cast<std::size_t>(k)]));
     }
 
     void density() {
@@ -1226,26 +1191,10 @@ struct Engine {
                    "reset trace");
         k_trace_energy<<<div_up(nmat, blk), blk, 0, stream>>>(d_dm, d_H, d_vhf,
                                                               nk, nao, d_e);
-        if (!resident) {
-            check_cuda(cudaMemcpyAsync(&e_ha, d_e, sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream),
-                       "D2H e");
-            check_cuda(cudaStreamSynchronize(stream), "sync e");
-            e_ha += enuc;
-        }
         // KSCF.get_fock, diis=None: F = H + vhf. Built after the energy so
         // the trace still sees the density that entered this iteration.
         k_fock<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(
             d_H, d_vhf, d_F, static_cast<int>(nmat));
-    }
-
-    double delta() {
-        const double d = have_previous
-                             ? std::abs(e_ha - previous)
-                             : std::numeric_limits<double>::infinity();
-        previous = e_ha;
-        have_previous = true;
-        return d;
     }
 };
 
@@ -1294,17 +1243,7 @@ class Stage : public cuda::Component {
             eng.density();
             return;
         }
-        if (eng.resident) {
-            eng.bands.check(eng.d_e, eng.enuc, eng.tolerance, eng.stream);
-            return;
-        }
-        if (!ctx.runtime.loop.metrics)
-            throw std::runtime_error(
-                "cuda::scf::KRHF: check stage has no ConvergenceMetrics");
-        const double ha = eng.e_ha;
-        const double dha = eng.delta();
-        ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
-        ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
+        eng.bands.check(eng.d_e, eng.enuc, eng.tolerance, eng.stream);
     }
 
   private:
@@ -1326,22 +1265,6 @@ class Stage : public cuda::Component {
 
     Engine** slot_ = nullptr;
     Kind kind_ = Kind::Fock;
-};
-
-class EnergyDelta : public cuda::Criterion {
-  public:
-    explicit EnergyDelta(double tol_ha)
-        : tol_ev_(tol_ha * units::kHartreeInEv) {}
-    std::string name() const override { return "krhf_energy_delta"; }
-    bool contributes_to_convergence() const override { return true; }
-    ATV::Verdict verdict(const cuda::LoopState& s) override {
-        if (s.metrics.energy_change < tol_ev_)
-            return ATV::Verdict::Converged;
-        return ATV::Verdict::Continue;
-    }
-
-  private:
-    double tol_ev_ = 0.0;
 };
 
 template <typename Span>
@@ -1408,20 +1331,9 @@ cpu::Frame host_geometry(const cuda::Frame& dev, cudaStream_t stream) {
     return host;
 }
 
-void accumulate_energy(cuda::Frame& frame, double e_ev, cudaStream_t stream) {
-    if (!frame.scalars)
-        throw std::runtime_error(
-            "cuda::scf::KRHF: device frame has no energy scalar");
-    double e = 0.0;
-    check_cuda(cudaMemcpyAsync(&e, &frame.scalars->energy, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream),
-               "D2H energy");
-    check_cuda(cudaStreamSynchronize(stream), "sync energy");
-    e += e_ev;
-    check_cuda(cudaMemcpyAsync(&frame.scalars->energy, &e, sizeof(double),
-                               cudaMemcpyHostToDevice, stream),
-               "H2D energy");
-    check_cuda(cudaStreamSynchronize(stream), "sync energy write");
+__global__ void accumulate_energy(SystemScalars* out,
+                                  const internal::KrhfState* state) {
+    out->energy += state->energy * units::kHartreeInEv;
 }
 
 } // namespace
@@ -1435,12 +1347,11 @@ struct KrhfLoop {
     Stage diag;
     Stage density;
     Stage check;
-    EnergyDelta criterion;
 
-    explicit KrhfLoop(double tol_ha)
+    KrhfLoop()
         : fock(&eng, Stage::Kind::Fock), mix(&eng, Stage::Kind::Mix),
           diag(&eng, Stage::Kind::Diag), density(&eng, Stage::Kind::Density),
-          check(&eng, Stage::Kind::Check), criterion(tol_ha) {}
+          check(&eng, Stage::Kind::Check) {}
 
     void release_engine() {
         owned.reset();
@@ -1452,14 +1363,13 @@ KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in,
            int charge_in, double tol_in, int max_iter_in, double sigma_ha_in)
     : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in),
       max_iter(max_iter_in), sigma_ha(sigma_ha_in),
-      loop_(std::make_unique<KrhfLoop>(tol)) {
+      loop_(std::make_unique<KrhfLoop>()) {
     cpu::scf::internal::require_krhf_width(sigma_ha);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
     this->on(ATV::scf::Phase::density).add_ref(loop_->density);
     this->on(ATV::scf::Phase::check).add_ref(loop_->check);
-    this->add_criterion_ref(loop_->criterion);
     this->build();
 }
 
@@ -1541,18 +1451,23 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
                 loop->release_engine();
         }
     } release{loop_.get()};
-    bool capture = !device && criteria_.size() == 1
-                   && criteria_.front() == &loop_->criterion;
-    for (const auto& slot : plan().slots)
-        capture &= slot.ops.size() == 1;
-#ifdef ATV_GPU_HIP
-    capture &= sigma_ha > 0;
-#endif
-    if (sigma_ha > 0 && !capture)
+    if (!criteria_.empty())
         throw std::invalid_argument(
-            "KRHF: unsupported finite-temperature criterion or plan");
-    loop_->owned->open(host, basis, k_mesh, charge, sigma_ha, tol, stream,
-                       capture);
+            "cuda::scf::KRHF: the device decides when the SCF ends; set tol "
+            "and max_iter instead of adding a criterion");
+    for (const auto& slot : plan().slots) {
+        if (slot.ops.size() != 1)
+            throw std::invalid_argument(
+                "KRHF: expected one device stage per phase");
+        const auto& op = slot.ops.front();
+        if ((op.component != &loop_->fock && op.component != &loop_->mix
+             && op.component != &loop_->diag && op.component != &loop_->density
+             && op.component != &loop_->check)
+            || op.scheduling != Scheduling::blocking || op.frequency != 0
+            || op.frequency_phase != 0)
+            throw std::invalid_argument("KRHF: unsupported device stage");
+    }
+    loop_->owned->open(host, basis, k_mesh, charge, sigma_ha, tol, stream);
 
     const cuda::LoopServices saved = ctx.loop;
     ctx.loop.status = &this->status_;
@@ -1566,111 +1481,50 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
-    int executed = 0;
-    bool ok = false;
     auto& e = *loop_->eng;
     std::vector<double> snapshot(e.bands.count);
-    internal::KrhfState result{};
-    if (capture) {
-        for (const auto& slot : plan().slots) {
-            if (slot.ops.size() != 1)
-                throw std::invalid_argument(
-                    "KRHF: expected one device stage per phase");
-            const auto& op = slot.ops.front();
-            if ((op.component != &loop_->fock && op.component != &loop_->mix
-                 && op.component != &loop_->diag
-                 && op.component != &loop_->density
-                 && op.component != &loop_->check)
-                || op.scheduling != Scheduling::blocking || op.frequency != 0
-                || op.frequency_phase != 0)
-                throw std::invalid_argument(
-                    "KRHF: unsupported finite-temperature device stage");
-        }
-        check_cuda(
-            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
-            "begin capture");
-        try {
-            step_stages_(ctx, backend_->frame(), 0);
-            check_cuda(cudaGetLastError(), "capture stages");
-        } catch (...) {
-            cudaStreamEndCapture(stream, &e.graph);
-            throw;
-        }
-        check_cuda(cudaStreamEndCapture(stream, &e.graph), "end capture");
-        check_cuda(cudaGraphInstantiate(&e.exec, e.graph, 0), "instantiate");
-#ifndef ATV_GPU_HIP
-        check_cuda(cudaGraphUpload(e.exec, stream), "upload");
-#endif
-        auto publish = [](void* data) noexcept {
-            auto& engine = *static_cast<Engine*>(data);
-            {
-                std::lock_guard lock(engine.mutex);
-                engine.stopped |=
-                    engine.pinned->accepted || engine.pinned->failed;
-                --engine.outstanding;
-            }
-            engine.space.notify_one();
-        };
-        for (int it = 0; it < cap; ++it) {
-            {
-                std::unique_lock lock(e.mutex);
-                e.space.wait(lock,
-                             [&] { return e.stopped || e.outstanding < 2; });
-                if (e.stopped)
-                    break;
-                ++e.outstanding;
-            }
-            check_cuda(cudaGraphLaunch(e.exec, stream), "replay");
-            check_cuda(cudaMemcpyAsync(e.pinned, e.bands.state, sizeof(result),
-                                       cudaMemcpyDeviceToHost, stream),
-                       "publish verdict");
-#ifdef ATV_GPU_HIP
-            check_cuda(hipLaunchHostFunc(stream, publish, &e), "completion");
-#else
-            check_cuda(cudaLaunchHostFunc(stream, publish, &e), "completion");
-#endif
-        }
-        check_cuda(cudaMemcpyAsync(&result, e.bands.state, sizeof(result),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "retrieve status");
-    } else {
-        for (int it = 0; it < cap; ++it) {
-            this->mutable_outer_status().reset();
-            // Standalone walks the plan the backend loaded in setup_pass.
-            // Nested has no backend, so the plan is walked here.
-            if (device)
-                step_stages_(ctx, *device, it);
-            else
-                this->step_once(it);
-            ++executed;
-            const ATV::Verdict verdict =
-                device ? this->poll_criteria_(it, *device, ctx)
-                       : this->poll_criteria_(it);
-            if (verdict != ATV::Verdict::Continue) {
-                ok = this->converged();
-                break;
-            }
-        }
+    internal::StatusWindow<internal::KrhfState> window(stream);
+    check_cuda(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+               "begin capture");
+    try {
+        step_stages_(ctx, device ? *device : backend_->frame(), 0);
+        check_cuda(cudaGetLastError(), "capture stages");
+    } catch (...) {
+        cudaStreamEndCapture(stream, &e.graph);
+        throw;
     }
+    check_cuda(cudaStreamEndCapture(stream, &e.graph), "end capture");
+    check_cuda(cudaGraphInstantiate(&e.exec, e.graph, 0), "instantiate");
+#ifndef ATV_GPU_HIP
+    check_cuda(cudaGraphUpload(e.exec, stream), "upload");
+#endif
+    for (int it = 0; it < cap && window.next(); ++it) {
+        check_cuda(cudaGraphLaunch(e.exec, stream), "replay");
+        window.publish(e.bands.state);
+    }
+    const internal::KrhfState result = window.finish();
+    if (result.failed)
+        throw std::runtime_error(
+            "KRHF: eigensolver, energy or Fermi filling failure");
+    if (!result.accepted)
+        throw std::runtime_error("cuda::scf::KRHF: SCF did not converge in "
+                                 + std::to_string(cap) + " iterations");
     check_cuda(cudaMemcpyAsync(snapshot.data(), e.bands.snapshot,
                                snapshot.size() * sizeof(double),
                                cudaMemcpyDeviceToHost, stream),
                "retrieve occupations");
-    check_cuda(cudaStreamSynchronize(stream), "retrieve");
-    if (capture) {
-        if (result.failed)
+    if (write == Write::Accumulate) {
+        if (!device || !device->scalars)
             throw std::runtime_error(
-                "KRHF: eigensolver, energy or Fermi filling failure");
-        metrics_.energy = result.energy * units::kHartreeInEv;
-        metrics_.energy_change = result.delta * units::kHartreeInEv;
-        metrics_.residual = result.residual;
-        executed = result.iteration;
-        ok = result.accepted
-             && poll_criteria_(executed - 1) == ATV::Verdict::Converged;
+                "cuda::scf::KRHF: device frame has no energy scalar");
+        accumulate_energy<<<1, 1, 0, stream>>>(device->scalars, e.bands.state);
+        check_cuda(cudaGetLastError(), "publish energy");
     }
-    if (!ok)
-        throw std::runtime_error("cuda::scf::KRHF: SCF did not converge in "
-                                 + std::to_string(cap) + " iterations");
+    check_cuda(cudaStreamSynchronize(stream), "retrieve");
+    metrics_.energy = result.energy * units::kHartreeInEv;
+    metrics_.energy_change = result.delta * units::kHartreeInEv;
+    metrics_.residual = result.residual;
+    status_.converged = true;
     auto& filling = loop_->filling;
     filling.occupations.resize(e.nk);
     auto band = snapshot.begin();
@@ -1685,19 +1539,14 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
     filling.entropy = result.evaluated.entropy;
     filling.electrons =
         sigma_ha > 0 ? result.evaluated.electrons : 2. * e.nocc / e.nk;
-    energy_ha_ = capture ? result.energy : e.e_ha;
-    iterations_ = executed;
-    if (write == Write::Accumulate) {
-        if (!device)
-            throw std::runtime_error(
-                "cuda::scf::KRHF: nested run has no device frame");
-        accumulate_energy(*device, energy_ha_ * units::kHartreeInEv, stream);
-    } else if (write == Write::Overwrite) {
+    energy_ha_ = result.energy;
+    iterations_ = result.iteration;
+    if (write == Write::Overwrite) {
         const double e_ev = energy_ha_ * units::kHartreeInEv;
         host.meta.get(kEnergy) = e_ev;
         host.meta.get(kEnergyElectronic) = e_ev;
     }
-    return executed;
+    return iterations_;
 }
 
 void KRHF::run(const cpu::Frame& frame) {

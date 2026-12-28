@@ -203,7 +203,10 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
                     const cpu::scf::SCFInitialGuess* guess = nullptr,
                     Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
+    /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame);
+    /// @brief Setup of a nested method: read Z, then `assemble_`.
+    void mount_(cuda::Context& ctx, cuda::Frame& frame);
     void release_engine_();
     void release_reference_();
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);

@@ -16,10 +16,9 @@ TEST(UHFFockDevice, BuildRejectsDenseEriIndexOverflow) {
     for (int n : {0, 216, 46341}) {
         ATV::cuda::scf::internal::UHFFockDevice fock{
             1, n, 1, &alpha, &coeff, &angular_momentum, &atom, 0, 0};
-        ATV::cuda::scf::internal::EriPairOrder order;
         ATV::cuda::scf::SCFWorkspace workspace;
         ATV::cuda::scf::internal::UhfBeta beta;
-        EXPECT_THROW(fock.build({nullptr, frame, 0}, workspace, beta, order),
+        EXPECT_THROW(fock.build({nullptr, frame, 0}, workspace, beta),
                      std::invalid_argument)
             << "AO count=" << n;
         EXPECT_EQ(workspace.ERI, nullptr);
@@ -44,10 +43,9 @@ TEST(UHFFockDevice, BuildRejectsInvalidSpinOccupation) {
                                                      &atom,
                                                      occupation[0],
                                                      occupation[1]};
-        ATV::cuda::scf::internal::EriPairOrder order;
         ATV::cuda::scf::SCFWorkspace workspace;
         ATV::cuda::scf::internal::UhfBeta beta;
-        EXPECT_THROW(fock.build({nullptr, frame, 0}, workspace, beta, order),
+        EXPECT_THROW(fock.build({nullptr, frame, 0}, workspace, beta),
                      std::invalid_argument)
             << "alpha=" << occupation[0] << " beta=" << occupation[1];
         EXPECT_EQ(workspace.ERI, nullptr);

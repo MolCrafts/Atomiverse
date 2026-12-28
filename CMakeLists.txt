@@ -679,14 +679,8 @@ if(ATV_BUILD_GPU)
         src/cuda/observe/classical_polarization.cu
     )
     list(APPEND ATOMIVERSE_SRCS
-        src/cuda/scf/hamiltonian.cu
         src/cuda/linalg/eigen_solver.cu
-        src/cuda/linalg/eigen_solver_jacobi.cu
-        src/cuda/scf/eigen_solver.cu
-        src/cuda/scf/density_builder.cu
-        src/cuda/scf/convergence_check.cu
-        src/cuda/scf/synthetic_scf_cycle.cu
-        src/cuda/scf/scf_evaluator.cu)
+        src/cuda/linalg/eigen_solver_jacobi.cu)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
@@ -1010,6 +1004,9 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
+            src/cuda/scf/eigen_solver.cu
+            src/cuda/scf/convergence_check.cu
+            src/cuda/scf/hf_control.cu
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu

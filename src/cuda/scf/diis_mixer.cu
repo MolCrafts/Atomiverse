@@ -68,6 +68,14 @@ __global__ void condition_joint_gram(double* gram, int m) {
             gram[i] = gram[i] / scale + (i % (m + 1) == 0 ? 1e-12 : 0.0);
 }
 
+/// A polishing iteration diagonalizes the bare Fock matrix.
+__global__ void copy_if_polishing(const int* polishing, const prec_t* from,
+                                  prec_t* to, int count) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (*polishing && i < count)
+        to[i] = from[i];
+}
+
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("CUDA DIIS cuBLAS status "
@@ -156,7 +164,7 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws) {
         hist_start_ = 0;
         built_ = true;
     } catch (...) {
-        destroy(ctx, ws);
+        destroy();
         throw;
     }
 }
@@ -168,7 +176,7 @@ void DIISMixer::reset() {
 
 void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws) {
     auto& scf = ws;
-    if (scf.converged || scf.n <= 0 || !built_)
+    if (scf.n <= 0 || !built_)
         return;
     if (scf.n != n_)
         throw std::invalid_argument(
@@ -247,7 +255,7 @@ void DIISMixer::transform_fock_(const SolverContext& ctx, SCFWorkspace& ws) {
 }
 
 void DIISMixer::canonicalize(const SolverContext& ctx, SCFWorkspace& ws) {
-    if (ws.converged || ws.n <= 0 || !built_)
+    if (ws.n <= 0 || !built_)
         return;
     measure_error_(ctx, ws);
     transform_fock_(ctx, ws);
@@ -268,7 +276,8 @@ void DIISMixer::push_(const SolverContext& ctx, SCFWorkspace& scf, int slot) {
 }
 
 void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
-                     DIISMixer* partner, SCFWorkspace* other) {
+                     DIISMixer* partner, SCFWorkspace* other,
+                     const int* polishing) {
     if ((partner == nullptr) != (other == nullptr)
         || (partner
             && (partner->max_vectors_ != max_vectors_ || partner->n_ != n_
@@ -278,7 +287,7 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
     if (partner)
         partner->measure_error_(ctx, *other);
     auto& scf = ws;
-    if (scf.converged || scf.n <= 0 || !built_)
+    if (scf.n <= 0 || !built_)
         return;
     measure_error_(ctx, ws);
     auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -331,13 +340,28 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
                                        partner->d_F_hist_, nn, d_c_, 1, &zero,
                                        other->work, 1));
         }
+        if (polishing) {
+            // The history slot still holds the Fock matrix before mixing.
+            const auto restore = [&](const DIISMixer& mixer,
+                                     SCFWorkspace& spin) {
+                copy_if_polishing<<<cuda::grid_size(nn, cuda::kDefaultBlock),
+                                    cuda::kDefaultBlock, 0, stream>>>(
+                    polishing, mixer.d_F_hist_ + static_cast<size_t>(slot) * nn,
+                    spin.orthonormal_diis() ? spin.F_prime : spin.work, nn);
+            };
+            restore(*this, scf);
+            if (partner)
+                restore(*partner, *other);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
     }
-    finish_(ctx, ws);
+    finish_(ctx, ws, polishing);
     if (partner)
-        partner->finish_(ctx, *other);
+        partner->finish_(ctx, *other, polishing);
 }
 
-void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf) {
+void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf,
+                        const int* polishing) {
     const int n = scf.n;
     const int iter = ctx.step;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -359,10 +383,14 @@ void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf) {
         check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n,
                                 scf.n_occ, &neg_lambda, scf.C_prime, n,
                                 scf.C_prime, n, &one_b, scf.H, n));
+        if (polishing)
+            copy_if_polishing<<<cuda::grid_size(n * n, cuda::kDefaultBlock),
+                                cuda::kDefaultBlock, 0, stream>>>(
+                polishing, scf.F_prime, scf.H, n * n);
     }
 }
 
-void DIISMixer::destroy(const SolverContext& /*ctx*/, SCFWorkspace& /*ws*/) {
+void DIISMixer::destroy() {
     if (cublas_handle_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;

@@ -56,7 +56,7 @@ class CCSD<RHF> {
 CCSD(RHF&, bool = true, int = 0, double = 1e-10, int = 100) -> CCSD<RHF>;
 
 namespace internal {
-class DeltaScf;
+class UhfScfCycle;
 }
 /// @brief All-electron UCCSD ground-state energies on a borrowed CUDA UHF reference.
 template <>
@@ -98,8 +98,7 @@ class CCSD<UHF> {
 
   private:
     friend class UHF;
-    void solve(cuda::Context&, cuda::Frame&, const SCFWorkspace&,
-               const internal::DeltaScf&);
+    void solve(cuda::Context&, cuda::Frame&, internal::UhfScfCycle& reference);
     UHF& mf_;
     cpu::scf::CCSDResult result_{};
     double norm_ = 0, maximum_ = 0;

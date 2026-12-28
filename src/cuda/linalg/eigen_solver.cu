@@ -253,7 +253,7 @@ __global__ void retain_error(const int* info, int* first_error) {
 } // namespace
 
 void EigenSolver::build(int n, double* vectors, double* values,
-                        cudaStream_t stream, bool allow_readback) {
+                        cudaStream_t stream) {
     if (n_)
         throw std::logic_error("CUDA eigensolver: build called twice");
     if (n <= 0 || n > std::numeric_limits<int>::max() / n)
@@ -263,38 +263,27 @@ void EigenSolver::build(int n, double* vectors, double* values,
             "CUDA eigensolver: missing C/eig workspace");
     n_ = n;
     try {
-        if (n_ <= kLibraryLimit || (allow_readback && n_ > kDenseLimit)) {
+        if (n_ <= kLibraryLimit) {
             cusolverDnHandle_t handle = nullptr;
             check_solver(cusolverDnCreate(&handle), "cusolverDnCreate");
             cusolver_handle_ = handle;
             check_solver(cusolverDnSetStream(handle, stream),
                          "cusolverDnSetStream");
-            if (n_ <= kLibraryLimit) {
-                syevjInfo_t params = nullptr;
-                check_solver(cusolverDnCreateSyevjInfo(&params),
-                             "cusolverDnCreateSyevjInfo");
-                jacobi_params_ = params;
-                check_solver(cusolverDnXsyevjSetTolerance(params, 1e-14),
-                             "cusolverDnXsyevjSetTolerance");
-                check_solver(cusolverDnXsyevjSetMaxSweeps(params, kMaxSweeps),
-                             "cusolverDnXsyevjSetMaxSweeps");
-                check_solver(cusolverDnXsyevjSetSortEig(params, 1),
-                             "cusolverDnXsyevjSetSortEig");
-                check_solver(cusolverDnDsyevjBatched_bufferSize(
-                                 handle, CUSOLVER_EIG_MODE_VECTOR,
-                                 CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
-                                 values, &library_work_elements_, params, 1),
-                             "cusolverDnDsyevjBatched_bufferSize");
-            } else {
-                // Preserve the generic synthetic helper's original dimension
-                // contract. Molecular HF rejects n^4 overflow upstream and
-                // cannot enter this legacy library norm-readback path.
-                check_solver(cusolverDnDsyevd_bufferSize(
-                                 handle, CUSOLVER_EIG_MODE_VECTOR,
-                                 CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
-                                 values, &library_work_elements_),
-                             "cusolverDnDsyevd_bufferSize");
-            }
+            syevjInfo_t params = nullptr;
+            check_solver(cusolverDnCreateSyevjInfo(&params),
+                         "cusolverDnCreateSyevjInfo");
+            jacobi_params_ = params;
+            check_solver(cusolverDnXsyevjSetTolerance(params, 1e-14),
+                         "cusolverDnXsyevjSetTolerance");
+            check_solver(cusolverDnXsyevjSetMaxSweeps(params, kMaxSweeps),
+                         "cusolverDnXsyevjSetMaxSweeps");
+            check_solver(cusolverDnXsyevjSetSortEig(params, 1),
+                         "cusolverDnXsyevjSetSortEig");
+            check_solver(cusolverDnDsyevjBatched_bufferSize(
+                             handle, CUSOLVER_EIG_MODE_VECTOR,
+                             CUBLAS_FILL_MODE_LOWER, n_, vectors, n_, values,
+                             &library_work_elements_, params, 1),
+                         "cusolverDnDsyevjBatched_bufferSize");
             device_work_bytes_ =
                 static_cast<std::size_t>(library_work_elements_)
                 * sizeof(double);
@@ -337,22 +326,13 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors,
         pack_lower_kernel<<<(n_ * n_ - 1) / kThreads + 1, kThreads, 0,
                             stream>>>(matrix, vectors, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
-        if (n_ <= kLibraryLimit) {
-            auto params = static_cast<syevjInfo_t>(jacobi_params_);
-            check_solver(cusolverDnDsyevjBatched(
-                             handle, CUSOLVER_EIG_MODE_VECTOR,
-                             CUBLAS_FILL_MODE_LOWER, n_, vectors, n_, values,
-                             static_cast<double*>(d_work_),
-                             library_work_elements_, status, params, 1),
-                         "cusolverDnDsyevjBatched");
-        } else {
-            check_solver(cusolverDnDsyevd(handle, CUSOLVER_EIG_MODE_VECTOR,
-                                          CUBLAS_FILL_MODE_LOWER, n_, vectors,
-                                          n_, values,
-                                          static_cast<double*>(d_work_),
-                                          library_work_elements_, status),
-                         "cusolverDnDsyevd");
-        }
+        auto params = static_cast<syevjInfo_t>(jacobi_params_);
+        check_solver(
+            cusolverDnDsyevjBatched(handle, CUSOLVER_EIG_MODE_VECTOR,
+                                    CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
+                                    values, static_cast<double*>(d_work_),
+                                    library_work_elements_, status, params, 1),
+            "cusolverDnDsyevjBatched");
     } else if (n_ <= kDenseLimit) {
         launch_jacobi(n, matrix, vectors, values, stream, blocks_,
                       static_cast<double*>(d_work_), status, true);

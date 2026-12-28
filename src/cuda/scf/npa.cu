@@ -134,7 +134,7 @@ __global__ void populations(const int* offsets, const int* columns,
 
 NpaDevice::~NpaDevice() {
     for (int i = 0; i < 3; ++i)
-        gram_[i].destroy(ctx_, spaces_[i]);
+        gram_[i].destroy();
     if (params_)
         cusolverDnDestroySyevjInfo(params_);
     if (solver_)

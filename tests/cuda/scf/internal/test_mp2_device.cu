@@ -107,8 +107,9 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum) {
     constexpr int frozen = 1;
     constexpr double os_scale = 1.2, ss_scale = 1.0 / 3.0;
     ATV::cuda::scf::internal::MP2Device mp2;
-    mp2.build(input.ws, frozen, os_scale, ss_scale, 1u << 20, input.frame, true,
+    mp2.build(input.ws, frozen, os_scale, ss_scale, 1u << 20, input.frame,
               input.stream);
+    mp2.begin(input.frame, true, input.stream);
     constexpr double hf = -3.0;
     input.set_energy(hf * ATV::units::kHartreeInEv);
     mp2.evaluate(input.ws, input.frame, input.stream);
@@ -175,8 +176,8 @@ TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks) {
         beta.C = b.ws.C;
         beta.eig = b.ws.eig;
         beta.n_occ = occupied;
-        mp2.build(a.ws, 0, 1.2, 0.5, 1300u << 10, a.frame, false, a.stream,
-                  &beta);
+        mp2.build(a.ws, 0, 1.2, 0.5, 1300u << 10, a.frame, a.stream, &beta);
+        mp2.begin(a.frame, false, a.stream);
         a.set_energy(-10 * ATV::units::kHartreeInEv);
         mp2.evaluate(a.ws, a.frame, a.stream);
         double reference = 0;
@@ -198,8 +199,9 @@ TEST(MP2Device, EvaluateReturnsZeroForEmptyCorrelationSpace) {
         Input input(3, occupied);
         ATV::cuda::scf::internal::MP2Device mp2;
         const int frozen = occupied == 2 ? occupied : 0;
-        mp2.build(input.ws, frozen, 1.0, 1.0, 1u << 20, input.frame, false,
+        mp2.build(input.ws, frozen, 1.0, 1.0, 1u << 20, input.frame,
                   input.stream);
+        mp2.begin(input.frame, false, input.stream);
         input.set_energy(-2.0 * ATV::units::kHartreeInEv);
         mp2.evaluate(input.ws, input.frame, input.stream);
         double reference = 0;
@@ -217,8 +219,8 @@ TEST(MP2Device, ResultRejectsInvalidDenominator) {
         energy = 0.0;
     input.upload_energies();
     ATV::cuda::scf::internal::MP2Device mp2;
-    mp2.build(input.ws, 0, 1.0, 1.0, 1u << 20, input.frame, false,
-              input.stream);
+    mp2.build(input.ws, 0, 1.0, 1.0, 1u << 20, input.frame, input.stream);
+    mp2.begin(input.frame, false, input.stream);
     mp2.evaluate(input.ws, input.frame, input.stream);
     double reference = 0.0;
     EXPECT_THROW(mp2.result(input.stream, reference), std::invalid_argument);
@@ -227,9 +229,9 @@ TEST(MP2Device, ResultRejectsInvalidDenominator) {
 TEST(MP2Device, BuildRejectsInvalidFrozenCount) {
     Input input(4, 2);
     ATV::cuda::scf::internal::MP2Device mp2;
-    EXPECT_THROW(mp2.build(input.ws, 3, 1.0, 1.0, 1u << 20, input.frame, false,
-                           input.stream),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        mp2.build(input.ws, 3, 1.0, 1.0, 1u << 20, input.frame, input.stream),
+        std::invalid_argument);
 }
 
 TEST(MP2Device, BuildRejectsFrozenUnrestrictedOrbitals) {
@@ -239,7 +241,7 @@ TEST(MP2Device, BuildRejectsFrozenUnrestrictedOrbitals) {
     beta.eig = input.ws.eig;
     beta.n_occ = 1;
     ATV::cuda::scf::internal::MP2Device mp2;
-    EXPECT_THROW(mp2.build(input.ws, 1, 1.0, 1.0, 1u << 20, input.frame, false,
+    EXPECT_THROW(mp2.build(input.ws, 1, 1.0, 1.0, 1u << 20, input.frame,
                            input.stream, &beta),
                  std::invalid_argument);
 }
@@ -248,20 +250,19 @@ TEST(MP2Device, BuildRejectsNonfiniteSpinScales) {
     Input input(4, 2);
     ATV::cuda::scf::internal::MP2Device mp2;
     EXPECT_THROW(mp2.build(input.ws, 0, std::numeric_limits<double>::infinity(),
-                           1.0, 1u << 20, input.frame, false, input.stream),
+                           1.0, 1u << 20, input.frame, input.stream),
                  std::invalid_argument);
     EXPECT_THROW(mp2.build(input.ws, 0, 1.0,
                            std::numeric_limits<double>::quiet_NaN(), 1u << 20,
-                           input.frame, false, input.stream),
+                           input.frame, input.stream),
                  std::invalid_argument);
 }
 
 TEST(MP2Device, BuildRejectsInsufficientBudget) {
     Input input(4, 2);
     ATV::cuda::scf::internal::MP2Device mp2;
-    EXPECT_THROW(
-        mp2.build(input.ws, 0, 1.0, 1.0, 1, input.frame, false, input.stream),
-        std::length_error);
+    EXPECT_THROW(mp2.build(input.ws, 0, 1.0, 1.0, 1, input.frame, input.stream),
+                 std::length_error);
 }
 
 } // namespace

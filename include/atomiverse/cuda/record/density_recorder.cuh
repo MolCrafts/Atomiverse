@@ -22,20 +22,19 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/record/cube.h"
 #include "atomiverse/cpu/units/frame.h"
-#include "atomiverse/cuda/scf/scf_evaluator.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
 
 namespace ATV {
 namespace cuda {
 
 /// @brief Evaluate and store electron density rho(r) on a uniform grid.
 ///
-/// Registers on a `cuda::Evaluate` driver alongside a
-/// `cuda::scf::SCF`; it runs in the `evaluate::Phase::finalize`
-/// pass, after the inner `the concrete method (cuda::scf::RHF) private cycle` has converged the density.
+/// Registers on a `cuda::Evaluate` driver alongside a `cuda::scf::RHF`; it
+/// runs in the `evaluate::Phase::finalize` pass, after the density has
+/// converged.
 ///
-/// The converged density matrix is no longer carried on `cuda::Frame`; the
-/// recorder holds a reference to the `cuda::scf::SCF` and reads the
-/// density from its SCF workspace. Register the evaluator borrowed (lvalue
+/// The density matrix is not a `cuda::Frame` column: the recorder holds a
+/// reference to the `cuda::scf::RHF` and reads its workspace. Register the evaluator borrowed (lvalue
 /// `add`) so the reference stays valid for the whole run.
 ///
 /// Each captured step freezes positions [Angstrom] and P; the host consumer
@@ -45,7 +44,7 @@ namespace cuda {
 /// the device frame's atomic_number column.
 ///
 /// @code{.cpp}
-/// cuda::scf::SCF scf{n_occ, alpha, tol, max_iter};
+/// cuda::scf::RHF scf{cpu::scf::BasisSet::STO3G};
 /// cuda::Evaluate eval;
 /// eval.set_evaluator_ref(scf);                     // borrowed
 /// eval.on(evaluate::Phase::finalize).add(
@@ -60,7 +59,7 @@ class DensityRecorder : public AsyncRecorder {
     /// @param nx,ny,nz   Grid dimensions.
     /// @param padding    Bounding-box padding [Angstrom].
     /// @param every      Sampling stride in steps.
-    DensityRecorder(std::string store_path, const scf::SCF& evaluator, int nx,
+    DensityRecorder(std::string store_path, const scf::RHF& evaluator, int nx,
                     int ny, int nz, double padding = double(2.0), int every = 1)
         : store_path_(std::move(store_path)), evaluator_(&evaluator), nx_(nx),
           ny_(ny), nz_(nz), every_(every), padding_(padding) {}
@@ -143,7 +142,7 @@ class DensityRecorder : public AsyncRecorder {
   private:
     std::string store_path_;
     std::string prefix_; ///< store_path_ without `.cube` (set at build).
-    const scf::SCF* evaluator_ =
+    const scf::RHF* evaluator_ =
         nullptr; ///< Borrowed SCF evaluator (density source).
     int nx_, ny_, nz_, every_;
     double padding_;

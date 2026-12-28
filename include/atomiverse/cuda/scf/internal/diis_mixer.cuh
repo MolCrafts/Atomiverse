@@ -42,21 +42,24 @@ class DIISMixer {
     /// @brief CDIIS extrapolate `ws.work` (AO F) + form level-shifted F′ in `ws.H`.
     ///
     /// Requires `ws.S`, `ws.X`, `ws.P`, and unshifted F in `ws.work` (as left by
-    /// RHFFock / RHFFockDevice). Writes extrapolated F back to `ws.work` and
+    /// RHFFockDevice). Writes extrapolated F back to `ws.work` and
     /// the EigenSolver input into `ws.H` / `ws.F_prime`. Hermite RHF instead
     /// extrapolates `ws.F_prime` in place and preserves `ws.work`.
     /// @param partner Optional second spin sharing one set of Pulay weights.
     /// @param other Matching beta workspace for the joint solve.
+    /// @param polishing Optional device flag. While it is nonzero, the outputs
+    ///        hold the bare Fock matrix: no extrapolation and no level shift.
     void step(const SolverContext& ctx, SCFWorkspace& ws,
-              DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr);
+              DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr,
+              const int* polishing = nullptr);
 
-    /// @brief Prepare the raw physical Fock for a final canonical iteration.
+    /// @brief Measure the error of the bare Fock matrix before `step`.
     /// Measures the physical error and forms X^T F X, preserving DIIS history
     /// and applying neither extrapolation nor virtual-orbital level shift.
     void canonicalize(const SolverContext& ctx, SCFWorkspace& ws);
 
     /// @brief Free device buffers and the cuBLAS handle.
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy();
 
     /// @brief Clear DIIS history (call once at the start of each SCF `run()`).
     void reset();
@@ -67,7 +70,8 @@ class DIISMixer {
 
   private:
     void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
-    void finish_(const SolverContext& ctx, SCFWorkspace& scf);
+    void finish_(const SolverContext& ctx, SCFWorkspace& scf,
+                 const int* polishing);
     void measure_error_(const SolverContext& ctx, SCFWorkspace& ws);
     void transform_fock_(const SolverContext& ctx, SCFWorkspace& ws);
     int max_vectors_ = 8;

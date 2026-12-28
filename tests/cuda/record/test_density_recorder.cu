@@ -16,14 +16,13 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/record/density_recorder.cuh"
-#include "atomiverse/cuda/scf/scf_evaluator.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
 
 using namespace ATV;
 
 namespace {
 
-/// @brief H2 at 0.74 Angstrom; the synthetic SCF's n = n_atoms = 2 matches
-///        the STO-3G AO count of H2.
+/// @brief H2 at 0.74 Angstrom; one STO-3G function per atom.
 cpu::Frame make_h2() {
     cpu::Frame frame(2);
     for (int i = 0; i < 2; ++i) {
@@ -49,8 +48,7 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers) {
     const auto cube = dir / "rho.step-1.cube";
     {
         cpu::Frame frame = make_h2();
-        cuda::scf::SCF scf{/*n_occ=*/1, /*alpha=*/0.1, /*tol=*/1e-8,
-                           /*max_iter=*/100};
+        cuda::scf::RHF scf{cpu::scf::BasisSet::STO3G};
         cuda::Evaluate eval;
         eval.set_evaluator_ref(scf);
         eval.on(evaluate::Phase::finalize)

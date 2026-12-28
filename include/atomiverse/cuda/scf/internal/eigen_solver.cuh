@@ -8,13 +8,9 @@
 /// Diagonalizes the effective Hamiltonian H each SCF iteration:
 ///   H * C = C * diag(eig)
 ///
-/// Uses sorted FP64 cuSOLVER batched Jacobi through order 32, and an
-/// explicitly device-controlled cyclic Jacobi kernel for orders 33..215.
-/// A cooperative grid rotates disjoint tiles of both device matrices.
-/// Only mapped integer success/failure state is inspected by the host on
-/// these paths. Larger generic/synthetic matrices retain legacy syevd and
-/// its internal norm readback; molecular HF rejects those dimensions before
-/// this helper, so that branch is outside the CUDA-only HF product envelope.
+/// Uses sorted FP64 cuSOLVER batched Jacobi through order 32 and a
+/// device-controlled cyclic Jacobi kernel above it. The host waits for neither:
+/// each solve leaves its status in device memory.
 ///
 /// @see the concrete method (cuda::scf::RHF) private cycle for the inner solver that owns this helper
 /// @see internal::Hamiltonian for the helper that builds H
@@ -31,11 +27,11 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
-/// @brief Symmetric eigendecomposition; CUDA-only molecular envelope 1..215.
+/// @brief Symmetric eigendecomposition of `ws.H`.
 ///
-/// In `build()`, reserves resources for the selected device solver.
-/// In `step()`, diagonalizes H's lower triangle with device-owned scratch.
-/// Eigenvalues written to the SCF workspace `ws.eig`, eigenvectors to `ws.C`.
+/// `build()` reserves the scratch of the selected solver. `enqueue()`
+/// diagonalizes the lower triangle of H, with eigenvalues in `ws.eig` and
+/// eigenvectors in `ws.C`.
 class EigenSolver {
   public:
     /// @brief Reserve library/global scratch.
@@ -43,36 +39,32 @@ class EigenSolver {
     /// @param ws SCF electronic-structure workspace.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
 
-    /// @brief Diagonalize H, writing sorted eigenvectors to C and values to eig.
-    /// @param ctx Launch context (CUDA stream + device frame + step index).
-    /// @param ws SCF electronic-structure workspace.
-    void step(const SolverContext& ctx, SCFWorkspace& ws);
+    /// @brief Enqueue one solve.
+    /// @param first_error Optional device word, zeroed once per run, that keeps
+    ///        the first nonzero status.
+    /// @return Two device status words, valid until the next solve.
+    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws,
+                       int* first_error = nullptr);
 
-    /// @brief Enqueue one solve. Consume both device status words before reuse.
-    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws);
-
-    /// Enqueue on the build stream. The caller owns two device status words.
-    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
+    /// @brief Enqueue with two device status words owned by the caller.
+    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status,
+                int* first_error = nullptr);
     static constexpr int jacobi_limit = linalg::EigenSolver::jacobi_limit;
 
     /// @brief Free cuSOLVER handle and workspace.
     /// @param ctx Destroy context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy();
 
     /// @brief Global device workspace reserved in setup [bytes].
     /// @return Library or Jacobi scratch, excluding SCF matrices.
     std::size_t device_workspace_bytes() const {
         return solver_.device_workspace_bytes();
     }
-    /// @brief Host workspace requested by the selected library algorithm [bytes].
-    /// @return Zero when the library requires no host workspace.
-    std::size_t host_workspace_bytes() const { return 0; }
 
   private:
     linalg::EigenSolver solver_;
-    int* d_info_ = nullptr; ///< Device alias of the mapped control status.
-    int* h_info_ = nullptr; ///< Host-mapped integer eigensolver status.
+    int* d_info_ = nullptr; ///< Status of the last enqueued solve.
 };
 
 } // namespace internal

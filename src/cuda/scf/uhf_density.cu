@@ -77,8 +77,6 @@ void UHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws) {
 
 void UHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
                       DeltaScf* delta) {
-    if (ws.converged)
-        return;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
     cublasSetStream(handle, stream);
@@ -96,7 +94,7 @@ void UHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
     }
 }
 
-void UHFDensity::destroy(const SolverContext&, SCFWorkspace&) {
+void UHFDensity::destroy() {
     if (cublas_handle_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;

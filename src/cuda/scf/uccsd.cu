@@ -4,9 +4,11 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
-#include "atomiverse/cuda/scf/internal/delta_scf.cuh"
+#include "atomiverse/cuda/scf/internal/status_window.cuh"
 #include "atomiverse/cuda/scf/internal/uccsd.cuh"
+#include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <climits>
 #include <cmath>
 #include <functional>
@@ -26,6 +28,7 @@ constexpr int depth = 8;
 struct Result {
     int scf_steps, iterations, failed;
     double reference, corr, total, norm, maximum;
+    bool ended() const { return iterations || failed; }
 };
 struct History {
     ConvergenceMetrics metrics;
@@ -78,10 +81,10 @@ struct Cycle {
     }
 };
 __device__ int lane() { return blockDim.x * blockIdx.x + threadIdx.x; }
-__global__ void start(Result* r, const internal::DeltaStatus* s) {
-
+__global__ void start(Result* r, const internal::HfStatus* s) {
     r->reference = s->energy / units::kHartreeInEv;
-    r->failed = s->failed || !s->iterations || !isfinite(r->reference);
+    // `UhfScfCycle::iterate` has already reported a failed reference.
+    r->failed = !isfinite(r->reference);
     r->scf_steps = r->failed ? 0 : s->iterations;
 }
 __global__ void fock(Cycle c, Orbitals u, const double* core) {
@@ -437,7 +440,7 @@ class AmplitudeDriver final : public cuda::Driver<ATV::cc::Phase> {
         add_criterion(AmplitudeConverged{tol});
     }
     void run(cuda::Context& ctx, cuda::Frame& frame, Cycle c, int cap,
-             internal::UccsdWindow<Result>& window, int chunk) {
+             internal::StatusWindow<Result>& window, int chunk) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
         auto policy = criteria_.front()->device_policy();
         build_borrowed_(ctx, frame);
@@ -501,8 +504,8 @@ cpu::scf::CCSDResult CCSD<UHF>::run(cpu::Frame& frame) {
 }
 
 void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
-                      const SCFWorkspace& ws,
-                      const internal::DeltaScf& snapshot) {
+                      internal::UhfScfCycle& reference) {
+    const auto& ws = reference.workspace();
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     int n = ws.n, na = mf_.n_alpha, nb = mf_.n_beta, o = na + nb, v = 2 * n - o;
     // Check flattened indices before evaluating products in cuBLAS integer widths.
@@ -537,12 +540,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     auto tensor = [&](int x, int y, int z = 1, int w = 1) {
         return Tensor{take(x * y * z * w), y, z, w};
     };
-    Orbitals u{n,
-               o,
-               na,
-               snapshot.spins_[0].coefficients.data().get(),
-               snapshot.spins_[1].coefficients.data().get(),
-               {take(n4), take(n4), take(n4)}};
+    Orbitals u{
+        n, o, na, ws.C, reference.beta().C, {take(n4), take(n4), take(n4)}};
     auto tmp1 = take(n4), tmp2 = take(n4);
     Cycle c{o,
             v,
@@ -599,17 +598,11 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                           ldb ? ldb : (tb ? k : p), a, lda ? lda : (ta ? m : k),
                           &beta, out, ldc ? ldc : p));
     };
-    internal::UccsdWindow<internal::DeltaStatus> scf(stream);
-    internal::UccsdWindow<Result> cc(stream);
+    internal::StatusWindow<Result> cc(stream);
     constexpr int chunk = 4;
-    for (int i = 0; i < mf_.max_iter; ++i) {
-        if (i % chunk == 0 && !scf.next())
-            break;
-        mf_.step_stages_(ctx, frame, i);
-        if (i % chunk == chunk - 1)
-            scf.publish(snapshot.status_.data().get());
-    }
-    start<<<1, 1, 0, stream>>>(c.result, snapshot.status_.data().get());
+    reference.iterate(frame, mf_.max_iter,
+                      [&](int i) { mf_.step_stages_(ctx, frame, i); });
+    start<<<1, 1, 0, stream>>>(c.result, reference.status());
     if (length) {
         // A transpose on each GEMM rotates the leading AO index to the
         // trailing MO index. Four rotations restore chemist order.
@@ -719,9 +712,6 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     auto& r = *res.host;
-    if (r.failed == 1)
-        throw std::runtime_error(
-            "CUDA UCCSD: UHF did not converge or eigensolver failed");
     if (r.failed == 3)
         throw std::invalid_argument(
             "CUDA UCCSD: invalid spin-conserving denominator");
