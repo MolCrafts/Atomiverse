@@ -87,5 +87,5 @@ def test_residual_includes_shell_changes_at_zero_charge_transfer(triplet):
     d.scc_tol = 0.01
     d.run(molecule(8, 1.21))
     assert d.last_scc_iterations() == 1
-    assert max(abs(q) for q in d.last_mulliken_dq()) < 1e-12
+    assert np.abs(d.last_charges()).max() < 1e-12
     assert 1e-5 < d.last_scc_residual() <= d.scc_tol

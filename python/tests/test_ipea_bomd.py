@@ -24,7 +24,6 @@ def water():
     atoms.insert("z", np.full(3, 5.0))
     frame["atoms"] = atoms
     method = av.IPEA()
-    method.with_forces = True
     driver = av.MD(units="metal")
     driver.set_integrator(av.VelocityVerlet(1e-4))
     driver.set_evaluator(method)

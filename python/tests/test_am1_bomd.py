@@ -39,12 +39,11 @@ def translating_h2(request):
 
 def test_run_zero_publishes_initial_force_and_energy(translating_h2):
     _, method, frame = translating_h2
-    result = method.last_result()
-    assert result.converged
-    assert frame.meta["energy"] == pytest.approx(result.total_energy_ev, abs=1e-12)
-    fz = np.asarray(frame["atoms"]["fz"])
+    assert frame.meta["energy"] == pytest.approx(method.last_energy(), abs=1e-12)
+    fz = np.array(frame["atoms"]["fz"])
     assert fz[0] != 0
-    np.testing.assert_allclose(fz, np.asarray(result.forces_ev_a).reshape(2, 3)[:, 2])
+    reference = av.AM1(sto6g=method.sto6g).forces(frame)
+    np.testing.assert_allclose(fz, reference[:, 2], rtol=1e-9)
 
 
 def test_run_continues_transverse_motion_in_picoseconds(translating_h2):
