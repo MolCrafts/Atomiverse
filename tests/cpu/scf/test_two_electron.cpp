@@ -107,21 +107,16 @@ double max_abs_diff(const xt::xtensor<double, 4>& a,
 // Equivalence judge (block vs scalar reference): FP reassociation only.
 constexpr double kEriEquivTol = 1e-12;
 
-// Anchor guard (same-direction drift of both implementations). Comfortably
-// tighter than the block-vs-scalar 1e-12 reassociation bound would allow to
-// slip; energy-exact FP tier.
-constexpr double kEriAnchorTol = 1e-10;
-
-// Hard-coded ERI anchors captured from the CURRENT scalar internal::IntegralWorkspace::eri_dense
-// (H2/STO-3G @ 0.74 Å), 2026-07-24, GCC 14.3, double precision.
-constexpr double kH2_ERI_0000 = 7.7460592980626808e-01;
-constexpr double kH2_ERI_0011 = 5.6999487185769371e-01;
-constexpr double kH2_ERI_0101 = 2.9759054552702741e-01;
-constexpr double kH2_ERI_1111 = 7.7460592980626808e-01;
-
-// H2O/STO-3G (pp|pp) anchors (O 2px index 2, 2py index 3), same capture.
-constexpr double kH2O_ERI_2222 = 8.8015912773873739e-01;
-constexpr double kH2O_ERI_2323 = 4.7444446970738241e-02;
+// PySCF 2.15.1 int2e (libcint) with gto.mole.NORMALIZE_GTO = False (published
+// STO-3G contraction, not rescaled), 1 Angstrom = 1.8897261245650618 Bohr:
+// H2 and water of make_h2(0.74) and make_h2o(). Hartree.
+constexpr double kEriAnchorTol = 1e-12;
+constexpr double kH2_ERI_0000 = 0.7746059298062673;
+constexpr double kH2_ERI_0011 = 0.56999487185769826;
+constexpr double kH2_ERI_0101 = 0.29759054552702718;
+// O 2px is index 2, O 2py index 3.
+constexpr double kH2O_ERI_2222 = 0.88015912773873672;
+constexpr double kH2O_ERI_2323 = 0.047444446970738227;
 
 } // namespace
 
@@ -195,17 +190,14 @@ TEST(TwoElectron, EriDenseHasEightFoldSymmetry) {
     }
 }
 
-// (d) Hard-coded ERI anchors (H2/STO-3G + one H2O (pp|pp)) — guard both
-//     implementations against same-direction drift the equivalence judge
-//     would miss.
-TEST(TwoElectron, EriDenseMatchesAnchorValues) {
+TEST(TwoElectron, EriDenseMatchesLibcintValues) {
     const cpu::scf::internal::IntegralWorkspace h2{make_h2(0.74),
                                                    cpu::scf::BasisSet::STO3G, 0,
                                                    /*compute_eri=*/true};
     EXPECT_NEAR(h2.ERI(0, 0, 0, 0), kH2_ERI_0000, kEriAnchorTol);
     EXPECT_NEAR(h2.ERI(0, 0, 1, 1), kH2_ERI_0011, kEriAnchorTol);
     EXPECT_NEAR(h2.ERI(0, 1, 0, 1), kH2_ERI_0101, kEriAnchorTol);
-    EXPECT_NEAR(h2.ERI(1, 1, 1, 1), kH2_ERI_1111, kEriAnchorTol);
+    EXPECT_NEAR(h2.ERI(1, 1, 1, 1), kH2_ERI_0000, kEriAnchorTol);
 
     const cpu::scf::internal::IntegralWorkspace h2o{
         make_h2o(), cpu::scf::BasisSet::STO3G, 0,

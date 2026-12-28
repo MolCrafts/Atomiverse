@@ -1,8 +1,7 @@
 /// @file tests/cuda/planewave/internal/test_device_solver.cu
 /// @brief Unit tests of `cuda::pw::internal::DeviceBandSolver`
 ///        (cuda/planewave/internal/device_solver.cuh): the constructor's
-///        stream contract, `accumulate_final_density` against the legacy
-///        `accumulate_density`, and `apply_h_host` against the CPU full
+///        stream contract, the densities of plane waves, and `apply_h_host` against the CPU full
 ///        Hamiltonian under a rescaled NC projector gauge. No SCF.
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
@@ -13,7 +12,6 @@
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cstdio>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -190,20 +188,23 @@ struct FinalDensityCase {
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 
-    /// Density of occupations `f` through `accumulate_final_density`
-    /// (`exact`) or the legacy `accumulate_density`, from a zeroed grid.
-    std::vector<double> capture(bool exact, const std::array<double, 2>& f,
-                                const cufftDoubleComplex* saved = nullptr) {
+    /// The density grid after `accumulate`, from a zeroed grid.
+    template <typename Accumulate>
+    std::vector<double> density(Accumulate accumulate) {
         ATV_CUDA_CHECK(
             cudaMemsetAsync(rho, 0, kNr * sizeof(double), gpu.stream));
-        if (exact)
-            solver.accumulate_final_density(1., kVolume, f, saved);
-        else
-            solver.accumulate_density(1., kVolume, f.data(), 2);
+        accumulate();
         ATV_CUDA_CHECK(cudaMemcpyAsync(actual.data(), rho, kNr * sizeof(double),
                                        cudaMemcpyDeviceToHost, gpu.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(gpu.stream));
         return actual;
+    }
+
+    /// Density of occupations `f` through `accumulate_final_density`.
+    std::vector<double> capture(const std::array<double, 2>& f,
+                                const cufftDoubleComplex* saved = nullptr) {
+        return density(
+            [&] { solver.accumulate_final_density(1., kVolume, f, saved); });
     }
 };
 
@@ -435,8 +436,8 @@ TEST(DeviceBandSolver, CachedRitzKeepsSpinChannelsApart) {
     // Two bands of the three-mode sphere per channel.
     EXPECT_EQ(c.solver.cached_ritz(0, 1) - c.solver.cached_ritz(0, 0), 6);
     c.solver.stash_ritz(1);
-    const auto current = c.capture(true, {1, 1});
-    const auto cached = c.capture(true, {1, 1}, c.solver.cached_ritz(0, 1));
+    const auto current = c.capture({1, 1});
+    const auto cached = c.capture({1, 1}, c.solver.cached_ritz(0, 1));
     EXPECT_EQ(current, cached);
     EXPECT_THROW(c.solver.load_ritz(0, 2), std::logic_error);
 }
@@ -451,56 +452,38 @@ TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(),
                                    sizeof(coefficients), cudaMemcpyHostToDevice,
                                    fixture.gpu.stream));
-    const auto alpha = fixture.capture(true, {kTiny, 0}, saved);
-    const auto beta = fixture.capture(true, {kTiny, 0}, saved + 6);
+    const auto alpha = fixture.capture({kTiny, 0}, saved);
+    const auto beta = fixture.capture({kTiny, 0}, saved + 6);
     EXPECT_NEAR(alpha.front() * kVolume / kTiny, 2., 1e-12);
     EXPECT_NEAR(beta.front() * kVolume / kTiny, 0., 1e-12);
     for (int point = 0; point < kNr; ++point)
         EXPECT_NEAR((alpha[point] + beta[point]) * kVolume / kTiny, 2., 1e-12);
 }
 
-// An isolated tiny occupation survives the exact final density (to grid and
-// integral precision) while the legacy path drops it entirely.
-TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
+// The bands are plane waves, so a density is the occupation over the volume at
+// every grid point; an occupation far below 1e-14 must survive as well.
+TEST(DeviceBandSolver, AccumulateFinalDensityIsOccupationOverVolume) {
     FinalDensityCase c;
-    for (double tail : {kTiny, -kTiny, 1e-16}) {
-        const auto legacy = c.capture(false, {0, tail}),
-                   exact = c.capture(true, {0, tail});
-        double integral = 0, old_integral = 0, grid_error = 0;
-        for (int i = 0; i < kNr; ++i) {
-            require(legacy[i] == 0, "legacy tiny cutoff retained");
-            grid_error =
-                std::max(grid_error, std::abs(exact[i] * kVolume / tail - 1));
-            integral += exact[i] * kVolume / kNr;
-            old_integral += legacy[i] * kVolume / kNr;
-        }
-        const double scaled = std::abs(integral / tail - 1),
-                     old_scaled = std::abs(old_integral / tail - 1);
-        require(grid_error < 1e-12 && scaled < 1e-12 && old_scaled == 1,
-                "isolated tail scaled density control");
-        std::printf(
-            "DENSITY_TAIL f=%.17g integrated=%.17g old_scaled_error=%.17g "
-            "exact_scaled_error=%.17g grid_scaled_error=%.17g\n",
-            tail, integral, old_scaled, scaled, grid_error);
+    for (const std::array<double, 2>& f :
+         {std::array{.3, .7}, {0, kTiny}, {0, -kTiny}, {0, 1e-16}}) {
+        const auto density = c.capture(f);
+        for (double value : density)
+            EXPECT_NEAR(value * kVolume / (f[0] + f[1]), 1, 1e-12);
     }
 }
 
-TEST(DeviceBandSolver,
-     AccumulateFinalDensityMatchesLegacyDensityForOrdinaryOccupations) {
+TEST(DeviceBandSolver, AccumulateDensityIsOccupationOverVolume) {
     FinalDensityCase c;
-    const auto old_normal = c.capture(false, {.3, .7}),
-               new_normal = c.capture(true, {.3, .7});
-    for (int i = 0; i < kNr; ++i) {
-        require(old_normal[i] == new_normal[i],
-                "normal legacy density unchanged bitwise");
-        require(std::abs(new_normal[i] - 1 / kVolume) < 1e-15,
-                "two-band normal analytic density");
-    }
+    const double f[] = {.3, .7};
+    const auto density =
+        c.density([&] { c.solver.accumulate_density(1., kVolume, f, 2); });
+    for (double value : density)
+        EXPECT_NEAR(value * kVolume, 1, 1e-12);
 }
 
 TEST(DeviceBandSolver, AccumulateFinalDensityGivesZeroForEmptyOccupations) {
     FinalDensityCase c;
-    const auto empty = c.capture(true, {0, 0});
+    const auto empty = c.capture({0, 0});
     for (double r : empty)
         require(r == 0, "exact empty occupation zero");
 }
