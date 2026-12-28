@@ -1,12 +1,11 @@
 /// @file cpu/gpw/internal/mt_poisson.h
 /// @brief Non-periodic (isolated / cluster) Poisson solver on the GPW grid.
 ///
-/// Needed for isolated molecules — CP2K's `&POISSON PERIODIC NONE / PSOLVER MT`,
-/// e.g. the getting-started `h2o.inp` tutorial (spec D4). Unlike the bare
-/// periodic solver (`poisson_fft.h`), this returns the OPEN-boundary Hartree
-/// potential, free of periodic-image interactions, so the energy of a charged or
-/// dipolar isolated distribution is box-size independent once the cell padding
-/// exceeds the charge extent.
+/// Needed for isolated molecules. Unlike the bare periodic solver
+/// (`poisson_fft.h`), this returns the OPEN-boundary Hartree potential, free of
+/// periodic-image interactions, so the energy of a charged or dipolar isolated
+/// distribution is box-size independent once the cell padding exceeds the
+/// charge extent.
 ///
 /// Martyna–Tuckerman (J. Chem. Phys. 110, 2810, 1999): transform the smooth
 /// erf-screened Coulomb potential on an auxiliary grid and add its analytic

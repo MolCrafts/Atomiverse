@@ -10,10 +10,9 @@
 ///
 /// Product default (`mp2_ri = true`) is the RI-GPW plane-wave
 /// resolution-of-identity assembly of \((ia|jb)\) (Del Ben, Hutter,
-/// VandeVondele, J. Chem. Theory Comput. 8, 4177 (2012); CP2K
-/// `&WF_CORRELATION` `METHOD MP2_GPW`). Γ foothold Poisson path remains with
-/// `mp2_ri = false`. Pair densities are neutral (\(S_{ia}=0\)), so the
-/// G=0-dropped periodic Coulomb is divergence-free.
+/// VandeVondele, J. Chem. Theory Comput. 8, 4177 (2012)). Γ foothold Poisson
+/// path remains with `mp2_ri = false`. Pair densities are neutral
+/// (\(S_{ia}=0\)), so the G=0-dropped periodic Coulomb is divergence-free.
 ///
 /// This header exposes only the `Mp2Result` value type; kernels live in
 /// `internal/mp2_kernels.h`.
@@ -27,9 +26,9 @@ namespace gpw {
 ///
 /// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum (same convention as
-/// molecular `cpu::scf::MP2Result` / PySCF). The reported `e_corr` applies the
-/// optional Grimme scales from the method members `mp2_os_scale` /
-/// `mp2_ss_scale` (defaults 1.0 recover plain MP2).
+/// molecular `cpu::scf::MP2Result`). The reported `e_corr` applies the optional
+/// Grimme scales from the method members `mp2_os_scale` / `mp2_ss_scale`
+/// (defaults 1.0 recover plain MP2).
 struct Mp2Result {
     double e_corr = 0.0; ///< Scaled MP2 correlation energy [Hartree] (< 0).
     /// @brief Unscaled opposite-spin correlation [Hartree].

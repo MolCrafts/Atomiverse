@@ -6,13 +6,12 @@
 ///   E_c^{nl} = ½ ∬ ρ(r) φ(r,r') ρ(r') dr dr'
 ///
 /// with q₀(ρ,|∇ρ|²) and the community RPS kernel tables. Functional variants
-/// differ only in the gradient-correction prefactor Z_ab (libvdwxc / QE):
+/// differ only in the gradient-correction prefactor Z_ab:
 ///
-/// - DF1 / DRSLL: Z_ab = −0.8491  (CP2K `NON_LOCAL TYPE DRSLL`)
-/// - DF2 / LMKLL: Z_ab = −1.887   (CP2K `NON_LOCAL TYPE LMKLL`)
+/// - DF1 / DRSLL: Z_ab = −0.8491 (DRSLL kernel)
+/// - DF2 / LMKLL: Z_ab = −1.887 (LMKLL kernel)
 ///
-/// Same kernel tables for both (libvdwxc `vdwxc_default_kernel`). Matches
-/// libvdwxc `VDWXC_DF1` / `VDWXC_DF2` energy on the same density/gradient.
+/// Same kernel tables for both.
 ///
 /// Product path is **self-consistent**: each SCF iteration adds
 /// V_nl = δE_c^{nl}/δρ (Soler eq. 10 + spectral divergence of the gradient
@@ -39,7 +38,7 @@ struct VdwDfResult {
 constexpr double kVdwDf1Zab = -0.8491;
 /// @brief DF2 / LMKLL Z_ab (Lee–Murray–Kong–Lundqvist–Langreth, PRB 82 081101).
 constexpr double kVdwDf2Zab = -1.887;
-/// @brief Soft q-cutoff [1/Bohr] matching libvdwxc / QE.
+/// @brief Soft q-cutoff [1/Bohr].
 constexpr double kVdwDfQCut = 5.0;
 
 /// @brief Compute q₀(ρ, σ=|∇ρ|²) for DF1 (DRSLL) at every grid point.

@@ -19,8 +19,7 @@ namespace ATV::cpu::pw::internal {
 /// @brief Core charge ρ_c(G) of the cell and its per-species form factors.
 ///
 /// With f_s(q) = 4π/Ω ∫₀^{r_msh} r² ρ_c,s(r) j₀(qr) dr tabulated on the shared
-/// RadialTable q grid (QE 7.6 `upflib/rhoc_mod.f90` `init_tab_rhc`,
-/// `interp_rhc`, `interp_drhc`, and `PW/src/set_rhoc.f90`):
+/// RadialTable q grid:
 ///
 ///     ρ_c(G)     = Σ_a e^{−iG·R_a} f_{s(a)}(|G|)
 ///     slope(G)   = Σ_a e^{−iG·R_a} f′_{s(a)}(|G|) / |G|   (0 at G = 0)
@@ -29,10 +28,9 @@ namespace ATV::cpu::pw::internal {
 /// (RadialTable::slope), so the core energy and its strain derivative see
 /// the same tabulated function. XC sees ρ_v + ρ_c (half the core per spin
 /// channel); the double-counting and Hartree terms see ρ_v only. The force
-/// on atom a is Ω Σ_G Re[i G V_xc*(G) e^{−iG·R_a}] f_s(|G|) and the core
-/// strain term adds Ω Σ_G Re[V_xc*(G) slope(G)] G_i G_j (QE 7.6
-/// `PW/src/force_cc.f90`, `PW/src/stres_cc.f90`); the volume part already
-/// sits in the XC point virial of the augmented density.
+/// on atom a is Ω Σ_G Re[i G V_xc*(G) e^{−iG·R_a}] f_s(|G|) and the core strain
+/// term adds Ω Σ_G Re[V_xc*(G) slope(G)] G_i G_j; the volume part already sits
+/// in the XC point virial of the augmented density.
 class CoreCorrection {
   public:
     /// @brief Tabulate the form factors of every core-corrected species on

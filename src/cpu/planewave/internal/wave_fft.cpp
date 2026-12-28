@@ -13,8 +13,8 @@ namespace internal {
 namespace {
 
 // A wavefunction sphere spans half the density bandwidth, so its shifted
-// support fits in the first half of each axis of the density grid. Round
-// that width up to an even count (FFTW batches vectors in pairs).
+// support fits in the first half of each axis of the density grid. Round that
+// width up to an even count (the transform batches vectors in pairs).
 int wave_width(int n) { return std::min(n, 2 * ((n + 3) / 4)); }
 
 } // namespace

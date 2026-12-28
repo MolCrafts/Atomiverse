@@ -4,11 +4,10 @@
 /// **Bands** — after multi-k closed-shell SCF on `cpu::gpw::GpwDft`, non-
 /// self-consistent diagonalization of
 /// \(H_k = T_k + V_\mathrm{nl}^k + V^k[V_\mathrm{eff}]\) on a high-symmetry
-/// fractional path yields \(\varepsilon_n(\mathbf{k})\) (Hartree). Twin:
-/// CP2K Quickstep `&PRINT &BAND_STRUCTURE` on GTH-GPW.
+/// fractional path yields \(\varepsilon_n(\mathbf{k})\) (Hartree).
 ///
-/// **Dos** — Gaussian-broadened \(D(E)\) from multi-k Bloch eigenvalues on
-/// the SCF mesh. Twin: CP2K Quickstep `&PRINT &DOS` / PDOS class on GTH-GPW.
+/// **Dos** — Gaussian-broadened \(D(E)\) from multi-k Bloch eigenvalues on the
+/// SCF mesh.
 ///
 /// Parameters are members of `Bands` / `Dos` — no public `*Config`, no
 /// factories.
@@ -76,7 +75,7 @@ class Bands {
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K (fractional of the
     ///        simulation cell reciprocal lattice — same SPECIAL_POINT list as
-    ///        `cpu::pw::Bands` and CP2K `&BAND_STRUCTURE` twins).
+    ///        `cpu::pw::Bands`).
     /// @param n_seg Number of samples per segment (including endpoints once).
     void set_diamond_path(int n_seg = 4);
 
@@ -129,8 +128,8 @@ struct DosResult {
 ///
 /// SCF uses `method` members (`cutoff_ry`, `xc`, `n_occ` / UKS, …). This
 /// object sets `method.k_mesh = {k_mesh,k_mesh,k_mesh}` for the SCF that
-/// supplies \(\varepsilon_{nk}\) (same mesh used for the DOS histogram —
-/// CP2K `&PRINT &DOS` class on the SCF k set; no denser NSCF mesh).
+/// supplies \(\varepsilon_{nk}\) (same mesh used for the DOS histogram; no
+/// denser NSCF mesh).
 ///
 /// Fixed occupations (`method.smearing == none`): integer-fill SCF;
 /// occupied integral is to VBM. Metallic smearing: free-energy SCF;

@@ -371,7 +371,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     ws.bind({grid.modes});
     if (!ws.core_G.empty()) {
         // The core force contracts V_xc[n + ρ_c] of the final orbital density
-        // n (QE force_cc); the Hamiltonian above used the reference density.
+        // n; the Hamiltonian above used the reference density.
         if (spin) {
             for (int s = 0; s < ns; ++s)
                 std::copy(result.orbital_spin_density_G[s].begin(),

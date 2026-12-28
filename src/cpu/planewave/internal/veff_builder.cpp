@@ -49,7 +49,7 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
         if (grid.V_eff_r.size() != static_cast<std::size_t>(nr))
             grid.V_eff_r.resize({static_cast<std::size_t>(nr)});
 
-        // c2r: V_eff(G) → V_eff(r). FFTW does NOT normalize.
+        // c2r: V_eff(G) → V_eff(r). The transform does NOT normalize.
         // V_eff(r) = Σ_G V_eff(G) exp(iGr)
         grid.fft->c2r(vg, grid.V_eff_r.data());
     }

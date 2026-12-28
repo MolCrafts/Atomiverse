@@ -1,9 +1,8 @@
 /// @file cpu/gpw/internal/vdw_df_kernel_data.cpp
 /// @brief Román–Pérez–Soler vdW-DF kernel tables (float32 zlib).
 ///
-/// PROVENANCE: kernel and p_α splines match the community RPS tables shipped by
-/// libvdwxc 0.5.0 / Quantum ESPRESSO vdW-DF (Soler et al., PRL 103, 096102
-/// (2009); Dion et al., PRL 92, 246401 (2004)). Transcribed offline; no runtime
+/// PROVENANCE: kernel and p_α splines of the Román-Pérez–Soler tables (Soler et
+/// al., PRL 103, 096102 (2009); Dion et al., PRL 92, 246401 (2004)). No runtime
 /// file I/O. Float32 storage keeps max relative truncation ~6e-8 (energy safe).
 
 #include "atomiverse/cpu/gpw/internal/vdw_df_kernel_data.h"

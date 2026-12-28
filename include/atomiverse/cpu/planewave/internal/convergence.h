@@ -21,9 +21,7 @@ namespace internal {
 /// The common upper bound for CPU and CUDA band solves is
 /// ‖Hψ − εψ‖₂ < 0.1·tol [Ha], where tol is
 /// the SCF tolerance on the unmixed density L2 residual. The factor keeps the
-/// band error an order of magnitude under the density error it feeds, the
-/// same ratio QE applies between `ethr` and the density error
-/// (`PW/src/electrons.f90`, `electrons_scf`: `ethr = MIN(ethr, 0.1*dr2/...)`).
+/// band error an order of magnitude under the density error it feeds.
 inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
 
 /// @brief Final band-residual threshold paired with an SCF tolerance.
@@ -88,10 +86,8 @@ inline AccReal final_band_solve_target(AccReal certified,
 
 /// @brief Adaptive Davidson residual schedule for SCF iterations.
 ///
-/// Early SCF iterations do not need converged bands. Following QE's ethr
-/// schedule (`PW/src/electrons.f90` `electrons_scf`, `PW/src/c_bands.f90`),
-/// the threshold starts loose and tightens with the measured density
-/// residual r_i:
+/// Early SCF iterations do not need converged bands. The threshold starts loose
+/// and tightens with the measured density residual r_i:
 ///
 ///     τ_0     = max(τ_final, kInitialHa)
 ///     τ_{i+1} = max(τ_final, min(τ_i, kTightening · r_i))
@@ -102,11 +98,9 @@ inline AccReal final_band_solve_target(AccReal certified,
 /// restricted smeared SCF loops.
 class BandTolerance {
   public:
-    /// @brief Loose starting threshold [Ha]: the ethr QE 7.6 prints on the
-    ///        second SCF step of the archived displaced-Si₂ deck (1.03e-3).
+    /// @brief Loose starting threshold [Ha].
     static constexpr AccReal kInitialHa = AccReal(1e-3);
-    /// @brief Residual-to-threshold ratio, QE's 0.1 factor in
-    ///        `ethr = MIN(ethr, 0.1*dr2/MAX(1,nelec))` (dimensionless).
+    /// @brief Residual-to-threshold ratio (dimensionless).
     static constexpr AccReal kTightening = AccReal(0.1);
 
     /// @brief Start the schedule for one SCF run.

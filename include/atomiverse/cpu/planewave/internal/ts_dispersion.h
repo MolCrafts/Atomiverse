@@ -1,4 +1,4 @@
-/// @brief Geometry and density updates for QE-style self-consistent TS.
+/// @brief Geometry and density updates for self-consistent TS.
 #pragma once
 
 #include "atomiverse/core/planewave/internal/ts.h"

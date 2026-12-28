@@ -1,5 +1,5 @@
 /// @file cpu/gpw/internal/periodic_d2.h
-/// @brief Geometry-only Quickstep D2 correction.
+/// @brief Geometry-only D2 correction.
 #pragma once
 
 #include "atomiverse/cpu/neighbor/pair_list.h"
@@ -30,9 +30,9 @@ struct D2Images {
 /// @brief Reject nonfinite GPW corrections before either backend publishes them.
 void validate_d2(const pw::internal::DispersionTerm& term);
 
-/// @brief Sum explicit periodic images, ignoring r <= 0.001 Bohr as in CP2K.
+/// @brief Sum explicit periodic images, ignoring r <= 0.001 Bohr.
 /// @param frame Orthorhombic periodic geometry [Å].
-/// @param model D2 with effective pair cutoff [Bohr], twice CP2K R_CUTOFF.
+/// @param model D2 with effective pair cutoff [Bohr].
 /// @return Energy, forces and virial in atomic units.
 pw::internal::DispersionTerm periodic_d2(const Frame& frame,
                                          const ATV::pw::D2& model);

@@ -1,10 +1,10 @@
 /// @file cpu/gpw/internal/rvv10_kernel_data.cpp
-/// @brief rVV10 RPS kernel tables from CP2K rVV10_kernel_table.dat (float32 zlib).
+/// @brief rVV10 RPS kernel tables (float32 zlib).
 ///
-/// PROVENANCE: Sabatini, Gorni, de Gironcoli, Phys. Rev. B 87, 041108(R) (2013);
-/// CP2K data file `rVV10_kernel_table.dat` (nqs=20, nr=1024, r_max=100 Bohr).
-/// Transcribed offline; no runtime file I/O. Float32 keeps energy-safe truncation.
-/// d²φ/dk² omitted — evaluation uses linear k-interpolation (DRSLL path).
+/// PROVENANCE: Sabatini, Gorni, de Gironcoli, Phys. Rev. B 87, 041108(R) (2013)
+/// (nqs=20, nr=1024, r_max=100 Bohr). No runtime file I/O. Float32 keeps
+/// energy-safe truncation. d²φ/dk² omitted — evaluation uses linear
+/// k-interpolation (DRSLL path).
 
 #include "atomiverse/cpu/gpw/internal/rvv10_kernel_data.h"
 

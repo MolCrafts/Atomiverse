@@ -215,8 +215,8 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
 namespace {
 
 /// Build atomic wavefunctions in G-space for the initial guess on one
-/// k-sphere; the radial transform is evaluated at q = |k+G|
-/// (QE atwfc_mod.f90: chi_G = (4π/√Ω) ∫ χ(r)·j_l(qr)·r dr).
+/// k-sphere; the radial transform is evaluated at q = |k+G| (chi_G = (4π/√Ω) ∫
+/// χ(r)·j_l(qr)·r dr).
 void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
                       const internal::NcPotentialData& upf, int n_atoms,
                       AccReal omega) {
@@ -260,17 +260,16 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
 
 } // namespace
 
-/// Radial → G-space transform of the local pseudopotential, QE-style
-/// (vloc_mod.f90): V_loc(r) → −Z/r at large r, so the bare integrand
-/// r²·V·j0(Gr) does not decay and the quadrature diverges. Add and
-/// subtract an erf-screened Coulomb: the difference V + Z·erf(r)/r
-/// decays like erfc, and the screened Coulomb has the analytic
+/// Radial → G-space transform of the local pseudopotential: V_loc (r) → −Z/r at
+/// large r, so the bare integrand r²·V·j0(Gr) does not decay and the quadrature
+/// diverges. Add and subtract an erf-screened Coulomb: the difference V +
+/// Z·erf(r)/r decays like erfc, and the screened Coulomb has the analytic
 /// transform −(4πZ/ΩG²)·exp(−G²/4).
 ///
-/// The G=0 element gets the finite part only (QE's "αZ" term):
-/// V(0) = (4π/Ω)∫ r²(V(r) + Z/r) dr — the divergent jellium piece is
-/// cancelled against the Ewald/Hartree G=0 conventions exactly as for
-/// the local potential. All outputs in Hartree.
+/// The G=0 element gets the finite part only (the "αZ" term): V(0) = (4π/Ω)∫
+/// r²(V(r) + Z/r) dr — the divergent jellium piece is cancelled against the
+/// Ewald/Hartree G=0 conventions exactly as for the local potential. All
+/// outputs in Hartree.
 std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
@@ -443,7 +442,7 @@ static void setup_pw_problem_impl(
 
     // === G-vectors ===
     // gv0 is the DENSITY sphere: ρ = |ψ|² has spectral content out to
-    // 2·G_max(wfc), i.e. ecutrho = 4·ecut (QE default). All density-side
+    // 2·G_max(wfc), i.e. ecutrho = 4·ecut (default). All density-side
     // quantities (ρ, V_H, V_xc, V_loc, V_eff, mixing, energy sums) live
     // on this sphere; the per-k wavefunction spheres stay at ecut.
     // Reserve index space for the largest automatic XC quadrature (3x per axis)
@@ -500,7 +499,7 @@ static void setup_pw_problem_impl(
     out.V_loc_G.assign(ng, {});
     ws.V_loc_G = out.V_loc_G;
     out.ions.core.prepare(gv0, out.ions.species, vol_bohr);
-    ws.mix_beta = AccReal(0.7); // QE default: mixing_beta = 0.7
+    ws.mix_beta = AccReal(0.7); // default mixing factor
     ws.omega = vol_bohr;        // cell volume for real-space integration
     ws.atom_pos_bohr =
         pos_bohr; // atom positions for local/nonlocal structure factors
@@ -656,9 +655,8 @@ void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
     }
 }
 
-// QE 7.6 upflib/gth.f90 gth_grid_for_rho, atmlength (ABINIT group,
-// DCA, XG, MT, copyright 2000-2010). Last entry of each row gives
-// the prescribed width for larger valences. Widths are in Bohr.
+// Widths of the initial atomic densities by period and valence. Last entry of
+// each row gives the prescribed width for larger valences. Widths are in Bohr.
 void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
                            PWWorkspace& ws) {
     const auto width = [](int z, int valence) {

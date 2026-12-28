@@ -455,8 +455,8 @@ OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis,
                                double eps_default) {
     if (eps_default == 0)
         return;
-    // CP2K qs_interactions.F init_interaction_radii_orb_basis takes
-    // the outermost shell radius per primitive, EPS_PGF_ORB = sqrt(EPS_DEFAULT).
+    // Take the outermost shell radius per primitive at the square root of the
+    // default threshold.
     for (const auto& bf : basis)
         for (const auto& p : bf) {
             auto& r = radii[{p.center[0], p.center[1], p.center[2], p.alpha}];
@@ -519,7 +519,7 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
             }
 
     // Upper-triangle pair list for load-balanced OMP (row-parallel left the
-    // last rows starved; dynamic pair chunks match CP2K pair tasks better).
+    // last rows starved; dynamic pair chunks balance better).
     const long npairs = static_cast<long>(nb) * (static_cast<long>(nb) + 1) / 2;
 #pragma omp parallel for schedule(dynamic, 8)
     for (long p = 0; p < npairs; ++p) {

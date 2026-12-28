@@ -7,10 +7,11 @@
 /// (α, center) — common for solid-harmonic cart terms and shell-mate AOs.
 ///
 /// Pure s–s contracted work (dominant on H / s shells, and on slab image
-/// sweeps) is vectorized with portable xsimd over the monom-pair / image axis
-/// (raw spans + scalar tail). Mixed-angular (p/d) multi-image ST uses the same
-/// image-axis xsimd over McMurchie–Davidson Hermite tables (L≤d, shell-centered).
-/// Image screening packs live T first so the ST kernel sees a short list.
+/// sweeps) is vectorized with SIMD over the monom-pair / image axis (raw
+/// spans + scalar tail). Mixed-angular (p/d) multi-image ST uses the same
+/// image-axis SIMD over McMurchie–Davidson Hermite tables (L≤d,
+/// shell-centered). Image screening packs live T first so the ST kernel sees a
+/// short list.
 
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 
@@ -273,10 +274,10 @@ struct SsPairPack {
     }
 };
 
-/// Portable xsimd s–s contracted ST for fixed centers (shared r²).
-/// Vectorizes the **flattened monom-pair** axis (na·nb), not the ket axis alone
-/// — MOLOPT 4×4 = 16 pairs fills two AVX-512 lanes of 8. Falls back to scalar
-/// `st_ss` when np < native width. Not bit-identical (xsimd::exp + reduce).
+/// SIMD s–s contracted ST for fixed centers (shared r²). Vectorizes the
+/// **flattened monom-pair** axis (na·nb), not the ket axis alone — MOLOPT 4×4 =
+/// 16 pairs fills two AVX-512 lanes of 8. Falls back to scalar `st_ss` when np
+/// < native width. Not bit-identical (vector exp + reduce).
 inline void contracted_ST_ss_simd(const GridBasisFunction& a,
                                   const GridBasisFunction& b,
                                   const double bc[3], double& s_out,
@@ -418,10 +419,10 @@ inline bool basis_same_center(const GridBasisFunction& f) {
 }
 
 // GPW MOLOPT ≤ d (l=2); kinetic needs j+2 ⇒ fill ≤ 4. Stack-sized Hermite
-// batches for portable image-axis xsimd; higher L → scalar fallback.
+// batches for image-axis SIMD; higher L → scalar fallback.
 constexpr int kHermSimdAng = 4;
 
-/// One-axis McMurchie–Davidson E_t^{i,j} as an xsimd batch over lattice images.
+/// One-axis McMurchie–Davidson E_t^{i,j} as a SIMD batch over lattice images.
 struct HermiteAxisBatch {
     using batch_t = xsimd::batch<double>;
     batch_t memo[kHermSimdAng + 1][kHermSimdAng + 1][2 * kHermSimdAng + 1];
@@ -482,9 +483,9 @@ struct HermiteAxisBatch {
     }
 };
 
-/// Mixed-angular multi-image ST: image-axis portable xsimd Hermite.
-/// Monoms that share (α_a, α_b) share one Hermite fill per image batch.
-/// Not bit-identical (xsimd::exp + reduce).
+/// Mixed-angular multi-image ST: image-axis SIMD Hermite. Monoms that share
+/// (α_a, α_b) share one Hermite fill per image batch. Not bit-identical (vector
+/// exp + reduce).
 inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
                                               const GridBasisFunction& b,
                                               const double* dx,
@@ -757,7 +758,7 @@ inline void contracted_ST_ss_images_scalar(const GridBasisFunction& a,
     t_out = t;
 }
 
-/// Pure s–s multi-image ST with precomputed live r². Image-axis xsimd; monom
+/// Pure s–s multi-image ST with precomputed live r². Image-axis SIMD; monom
 /// pairs reuse each r² batch. Call only when nimg ≥ 2·W (slab-class).
 inline void contracted_ST_ss_images_simd(const GridBasisFunction& a,
                                          const GridBasisFunction& b,
@@ -829,8 +830,8 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a,
     t_out = t;
 }
 
-/// Fused S+T over all live lattice images. Pure s–s and mixed-angular (L≤d)
-/// use image-axis xsimd on slab-class image counts; otherwise scalar Hermite.
+/// Fused S+T over all live lattice images. Pure s–s and mixed-angular (L≤d) use
+/// image-axis SIMD on slab-class image counts; otherwise scalar Hermite.
 inline void contracted_ST_periodic_impl(const GridBasisFunction& a,
                                         const GridBasisFunction& b,
                                         const double L[3], const int m[3],
@@ -892,8 +893,8 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a,
         return;
     }
 
-    // Mixed angular: slab-class image-axis Hermite xsimd when L ≤ d and
-    // monoms share shell centers; otherwise per-image contracted_ST_shift.
+    // Mixed angular: slab-class image-axis Hermite SIMD when L ≤ d and monoms
+    // share shell centers; otherwise per-image contracted_ST_shift.
     const int nimg_est = (2 * m[0] + 1) * (2 * m[1] + 1) * (2 * m[2] + 1);
     const int max_la = basis_max_cart_l(a);
     const int max_lb = basis_max_cart_l(b);
@@ -1047,11 +1048,11 @@ void prim_ST(const GridPrimitive& a, const GridPrimitive& b, double& s_out,
 
 void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
                          const double T[3], double& s_out, double& t_out) {
-    // Pure s–s: portable xsimd over flattened monom pairs (shared r²).
-    // Dominant on H shells and multi-k STVnl image sweeps that land on s.
+    // Pure s–s: SIMD over flattened monom pairs (shared r²). Dominant on H
+    // shells and multi-k STVnl image sweeps that land on s.
     if (basis_is_pure_s(a) && basis_is_pure_s(b)) {
-        // All monoms of a contracted s shell share the same center — shift
-        // once from b[0] (MOLOPT / CP2K convention).
+        // All monoms of a contracted s shell share the same center — shift once
+        // from b[0] (MOLOPT convention).
         const double bc[3] = {b[0].center[0] + T[0], b[0].center[1] + T[1],
                               b[0].center[2] + T[2]};
         contracted_ST_ss_simd(a, b, bc, s_out, t_out);

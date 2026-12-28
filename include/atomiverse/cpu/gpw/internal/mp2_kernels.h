@@ -5,9 +5,8 @@
 ///        sums, cross-spin (ia|jb), and multi-k (complex Bloch)
 ///        momentum-conserving RI-GPW MP2 (closed-shell and unrestricted).
 ///
-/// Private workspace behind `GpwDft::mp2` — never on the public include
-/// path (unit tests may include it). The `(ia|jb)` route is CP2K's
-/// Quickstep wavefunction-correlation integral scheme: collocate
+/// Private workspace behind `GpwDft::mp2` — never on the public include path
+/// (unit tests may include it). The `(ia|jb)` route uses the grid: collocate
 /// \(\rho_{ia}=\psi_i\psi_a\), solve Poisson, contract with
 /// \(\rho_{jb}\) by grid quadrature. The same tensor + denominators feed
 /// the periodic RPA follow-on (`direct_rpa_rhf_energy`).
@@ -62,10 +61,10 @@ std::vector<double> mo_eri_ovov(const UniformGrid& grid,
 
 /// @brief Periodic RI-GPW (ia|jb) via plane-wave Coulomb intermediates.
 ///
-/// Del Ben / Quickstep product path: for each pair density ρ_ia form the
-/// G-space Coulomb potential (4π/|G|², G=0 dropped) via the shared FFT
-/// Poisson kernel, store the three-index real-space intermediate V_ia
-/// (memory \(\mathcal O(n_{\mathrm{ov}} N_g)\)), then contract
+/// Product path of Del Ben et al.: for each pair density ρ_ia form the G-space
+/// Coulomb potential (4π/|G|², G=0 dropped) via the shared FFT Poisson kernel,
+/// store the three-index real-space intermediate V_ia (memory
+/// \(\mathcal O(n_{\mathrm{ov}} N_g)\)), then contract
 /// \((ia|jb)=\sum_g w\, V_{ia}(g)\,\rho_{jb}(g)\). Numerically identical to
 /// `mo_eri_ovov(..., nonperiodic=false)` on the same grid — the PW
 /// resolution of the identity for the pair density. Periodic only (isolated
@@ -126,7 +125,7 @@ mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
 /// Same-spin αα / ββ:
 /// \(E_{\mathrm{SS}}^\sigma = \tfrac14\sum_{ijab}
 ///   [(ia|jb)-(ib|ja)]^2 / \Delta_{ij}^{ab}\)
-/// (molecular `ump2_energy` / PySCF UMP2 convention). Opposite-spin αβ:
+/// (molecular `ump2_energy` convention). Opposite-spin αβ:
 /// \(E_{\mathrm{OS}} = \sum_{ijab} (i_\alpha a_\alpha|j_\beta b_\beta)^2
 ///   / \Delta\) (no exchange). Empty spin channels (n_occ or n_virt = 0)
 /// contribute zero; same-spin needs ≥2 occupied and ≥2 virtual.

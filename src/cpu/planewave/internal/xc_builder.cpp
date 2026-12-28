@@ -77,7 +77,7 @@ void interpolate_density(const PrunedFFT3D& fft, const GVectorList& modes,
                 return std::complex<AccReal>(0, modes.g[mode][field - 1])
                        * value;
             });
-        // FFTW does NOT normalize: c2r output = Σ_G input[G] exp(iGr)
+        // The transform does NOT normalize: c2r output = Σ_G input[G] exp(iGr)
         fft.c2r_consume(half, field ? gradients[field - 1] : values);
     }
 }
@@ -164,9 +164,9 @@ XcPointOutput evaluate_point(
     return result;
 }
 
-// QE 7.6 xc_lsda clips (a-b)/|a+b|. Opposite signs saturate the
-// polarization. Two negative channels exchange roles at positive |a+b|.
-// Only the energy per particle is integrated against the signed total.
+// (a-b)/|a+b| is clipped. Opposite signs saturate the polarization. Two
+// negative channels exchange roles at positive |a+b|. Only the energy per
+// particle is integrated against the signed total.
 XcPointOutput qe_lsda_point(double a, double b) {
     const double n = a + b;
     constexpr double vacuum = 1e-10; // XClib rho_threshold_lda [Bohr^-3]
@@ -455,7 +455,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     auto* point_energy = point_energy_.data();
     const auto virial = for_xc_blocks(
         nr, [&](int begin, int end, std::array<AccReal, 6>& block_virial) {
-            // Restricted PBE runs whole xsimd batches of the block (the native
+            // Restricted PBE runs whole SIMD batches of the block (the native
             // kernel matches evaluate_point); the tail and other functionals
             // take the scalar point path.
             int index = begin;

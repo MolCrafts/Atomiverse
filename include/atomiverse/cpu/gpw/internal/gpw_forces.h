@@ -36,7 +36,7 @@
 /// multi-k alike (`internal/dft_plus_u.h`, `subtract_dftu_pulay[_k]`).
 ///
 /// Reference: VandeVondele, Krack, Mohamed, Parrinello, Chassaing, Hutter,
-/// Comput. Phys. Commun. 167, 103 (2005) (Quickstep GPW forces).
+/// Comput. Phys. Commun. 167, 103 (2005).
 #pragma once
 
 #include <array>

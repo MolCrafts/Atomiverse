@@ -371,7 +371,7 @@ void right_mul(std::vector<Cdouble>& U, const std::vector<Cdouble>& expG,
     U.swap(out);
 }
 
-/// MV gradient G(k) (antihermitian) — Mostofi CPC / Wannier90 form on R̃.
+/// MV gradient G(k) (antihermitian) in the form of Mostofi et al. (CPC) on R̃.
 ///
 /// With R̃_mn = M_mn exp(-i arg M_nn):
 ///   G += 4 w_b [ (R̃ − R̃†)/(2i)  +  i (R̃ + R̃†)/2  ⊙ q  ]  then antihermitize.

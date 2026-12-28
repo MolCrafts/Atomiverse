@@ -4,16 +4,14 @@
 ///        atomic orbitals and their strain/position derivatives on CPU and
 ///        CUDA (host setup and device kernels).
 ///
-/// Convention: h_lm(q) = |q|^l Y_lm(q̂), a homogeneous Cartesian polynomial
-/// of degree l, with the L²(S²)-normalized real harmonics Y_lm of QE 7.6
-/// Modules/ylmr2.f90 (∫ Y_lm Y_l'm' dΩ = δ_ll' δ_mm'). The component index
-/// is m + l for m = −l..l (sin-type m < 0, cos-type m > 0, no Condon–Shortley
-/// sign); QE orders a shell (0, +1, −1, +2, −2, …) and carries the
-/// Condon–Shortley sign. The two sets differ by a signed permutation inside
-/// each l shell, and every KB quantity sums Σ_m |β_lm⟩⟨β_lm| over a whole
-/// shell, so energies, forces and stress are independent of the choice (the
-/// addition theorem). The projector phase is (−i)^l, QE 7.6
-/// upflib/init_us_2_acc.f90 `pref = (0.d0, -1.d0)**nhtol`.
+/// Convention: h_lm(q) = |q|^l Y_lm(q̂), a homogeneous Cartesian polynomial of
+/// degree l, with the L²(S²)-normalized real harmonics Y_lm (∫ Y_lm Y_l'm' dΩ =
+/// δ_ll' δ_mm'). The component index is m + l for m = −l..l (sin-type m < 0,
+/// cos-type m > 0, no Condon–Shortley sign). Other conventions differ by a
+/// signed permutation inside each l shell. Every KB quantity sums Σ_m
+/// |β_lm⟩⟨β_lm| over a whole shell, so energies, forces and stress are
+/// independent of the choice (the addition theorem). The projector phase is
+/// (−i)^l.
 #pragma once
 
 #include <stdexcept>

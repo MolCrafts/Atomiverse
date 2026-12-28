@@ -231,8 +231,7 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
                             bands.orbital_density_G, ions.atom_species, vloc,
                             forces);
-    // NLCC: the same local contraction with V_xc and the core form factors
-    // (QE force_cc).
+    // NLCC: the same local contraction with V_xc and the core form factors.
     if (!ions.core.empty()) {
         if (bands.core_potential_G.size() != density_modes.g.size())
             throw std::invalid_argument(

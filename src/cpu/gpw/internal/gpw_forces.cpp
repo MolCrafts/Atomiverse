@@ -319,10 +319,10 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // ── Dudarev DFT+U geometric term ───────────────────────────────────────
     // n = ½(PS+SP)|shell depends on geometry through S, so at fixed P the +U
-    // energy adds dE_U/dR = Tr[M dS] with M = ½(V̂P+PV̂) per spin. Folding
-    // W ← W − M lets the existing W·dS Pulay term carry it (CP2K
-    // dft_plus_u.F matrix_w correction shape). Uses the same image-summed
-    // overlaps as the Pulay loop, so the derivative matches the SCF's S.
+    // energy adds dE_U/dR = Tr[M dS] with M = ½(V̂P+PV̂) per spin. Folding W ←
+    // W − M lets the existing W·dS Pulay term carry it. Uses the same
+    // image-summed overlaps as the Pulay loop, so the derivative matches the
+    // SCF's S.
     RealMatrix W_fold;
     const RealMatrix* W_use = &W;
     {

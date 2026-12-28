@@ -1,5 +1,5 @@
 /// @file cpu/planewave/internal/fft.h
-/// @brief RAII wrappers around FFTW3 3D transforms (full and pruned).
+/// @brief RAII wrappers around 3D transforms (full and pruned).
 #pragma once
 
 #include "atomiverse/core/precision.h"
@@ -16,22 +16,22 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
-/// @brief Deleter that destroys an FFTW plan under the shared planner mutex.
+/// @brief Deleter that destroys a plan under the shared planner mutex.
 struct DestroyFFTWPlan {
-    /// @brief Destroy @p plan (FFTW's planner is not thread-safe).
+    /// @brief Destroy @p plan (the planner is not thread-safe).
     /// @param plan Plan to destroy; null is ignored.
     void operator()(fftw_plan plan) const;
 };
-/// @brief Owning FFTW plan handle.
+/// @brief Owning plan handle.
 using FFTWPlan =
     std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFFTWPlan>;
 
-/// @brief One 3D FFTW plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
+/// @brief One 3D plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
 ///
 /// Plans are created and destroyed under `device::fftw_planner_mutex()`.
-/// Executions use FFTW's new-array interface on caller arrays: an array that
-/// is not `fftw_malloc`-aligned is staged through the plan's own buffers for
-/// r2c/c2r, and rejected for c2c (which has no staging buffer).
+/// Executions use the new-array interface on caller arrays: an array without
+/// SIMD alignment is staged through the plan's own buffers for r2c/c2r, and
+/// rejected for c2c (which has no staging buffer).
 class FFTPlan3D {
     fftw_plan fwd_ = nullptr;    // r2c: real → complex (Hermitian)
     fftw_plan bwd_ = nullptr;    // c2r: complex (Hermitian) → real
@@ -61,9 +61,9 @@ class FFTPlan3D {
     /// @param out Real grid of nr() samples.
     void c2r(const fftw_complex* in, AccReal* out);
     /// @brief c2r() without the defensive input copy.
-    /// @param scratch Half-complex spectrum of nc() entries; overwritten
-    ///        (FFTW c2r destroys its input). A misaligned array is first
-    ///        staged into the plan's own buffer and is then left intact.
+    /// @param scratch Half-complex spectrum of nc() entries; overwritten (c2r
+    ///        destroys its input). A misaligned array is first staged into the
+    ///        plan's own buffer and is then left intact.
     /// @param out Real grid of nr() samples.
     void c2r_consume(fftw_complex* scratch, AccReal* out);
     /// @brief Unnormalized in-place forward complex transform.

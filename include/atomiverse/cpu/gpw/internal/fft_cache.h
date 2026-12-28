@@ -1,14 +1,14 @@
 /// @file cpu/gpw/internal/fft_cache.h
-/// @brief Thread-local FFTW plan + r/c buffer cache keyed by grid shape.
+/// @brief Thread-local FFT plan + r/c buffer cache keyed by grid shape.
 ///
-/// GPW Poisson / GGA / multigrid previously called `fftw_plan_*` + `fftw_malloc`
-/// on every transform. Geometry is fixed for a `run()`, and SCF reuses the same
-/// few grid shapes (primary + multigrid levels). This cache mirrors the
-/// plane-wave `FFTPlan3D` / `FFTWBuffer` pattern without a public API: one
-/// r2c/c2r (or c2c) plan pair per thread per `(n0,n1,n2)`, with reusable
-/// aligned scratch. Plan creation is mutex-guarded (FFTW planner is not
-/// thread-safe); execute uses new-array FFTW APIs so multi-alpha callers can
-/// point at their own buffers.
+/// GPW Poisson / GGA / multigrid would otherwise plan and allocate on every
+/// transform. Geometry is fixed for a `run()`, and SCF reuses the same few grid
+/// shapes (primary + multigrid levels). This cache mirrors the plane-wave
+/// `FFTPlan3D` / `FFTWBuffer` pattern without a public API: one r2c/c2r (or
+/// c2c) plan pair per thread per `(n0,n1,n2)`, with reusable aligned scratch.
+/// Plan creation is mutex-guarded (the planner is not thread-safe); execute
+/// uses the new-array calls so multi-alpha callers can point at their own
+/// buffers.
 ///
 /// Single plans use FFTW_MEASURE. Forward r2c is created at first shape touch;
 /// backward c2r is created on first use, so forward-only MT auxiliary grids

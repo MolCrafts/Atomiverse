@@ -29,7 +29,7 @@ struct PWIons {
     std::vector<std::shared_ptr<const NcPotentialData>> species;
     std::vector<std::size_t> atom_species;
     std::vector<AccReal> ionic_charges;
-    AccReal ew_total = 0; ///< Includes the QE G=0 term [Ha].
+    AccReal ew_total = 0; ///< Includes the G=0 term [Ha].
     AccReal vol_bohr = 0;
     int n_elec = 0;
     CoreCorrection core; ///< NLCC terms; empty without core densities.
@@ -101,9 +101,9 @@ struct PWSetup {
 void require_closed_shell(int n_elec, const char* where);
 
 /// @brief Radial → G-space form factor v(G) of the NC local potential
-///        [Hartree], one value per G of `gv` (QE `vloc_mod.f90` route:
-///        erf-screened quadrature + analytic screened-Coulomb transform;
-///        the G = 0 entry carries the finite "αZ" part only).
+///        [Hartree], one value per G of `gv` (erf-screened quadrature +
+///        analytic screened-Coulomb transform; the G = 0 entry carries the
+///        finite "αZ" part only).
 ///
 /// Per-atom quantity (no structure factor). Shared by problem assembly
 /// (`setup_pw_problem`) and the DFPT perturbation builder — dividing the
@@ -268,7 +268,7 @@ struct PWEnergyTerms {
 /// @param e_xc_int  Integral ∫ρ V_xc = Ω Σ_G Re[ρ*V_xc] [Hartree].
 /// @param e_loc     Integral ∫ρ V_loc [Hartree] (diagnostic only).
 /// @param e_xc      XC energy ∫f_xc[ρ] d³r [Hartree] (`ws.E_xc`).
-/// @param ew_total  Ewald energy incl. the QE G=0 term [Hartree].
+/// @param ew_total Ewald energy incl. the G=0 term [Hartree].
 /// @return Filled decomposition [Hartree].
 PWEnergyTerms combine_energy_terms(AccReal e_band, AccReal e_h,
                                    AccReal e_xc_int, AccReal e_loc,
@@ -283,11 +283,11 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band,
 ///        (`PW::run`) and CUDA (`cuda::pw::PW::run`) SCF loops.
 ///
 /// Host-compiled on purpose: `core/log.h` is CUDA-free, so `.cu` callers
-/// delegate their logging here instead of including spdlog directly.
+/// delegate their logging here instead of including the logging library.
 ///
 /// @param terms    Energy decomposition from `iteration_energy()` [Hartree].
 /// @param ws       Workspace supplying the XC energy `E_xc` [Hartree].
-/// @param ew_total Ewald energy incl. the QE G=0 term [Hartree].
+/// @param ew_total Ewald energy incl. the G=0 term [Hartree].
 /// @param iter     Zero-based SCF iteration index (logged as `iter + 1`).
 void log_iteration_energy(const PWEnergyTerms& terms, const PWWorkspace& ws,
                           AccReal ew_total, int iter);

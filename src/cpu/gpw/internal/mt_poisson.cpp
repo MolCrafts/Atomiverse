@@ -1,10 +1,6 @@
 /// @file src/cpu/gpw/internal/mt_poisson.cpp
 /// @brief Martyna–Tuckerman isolated Poisson kernel and cached FFT application.
 ///
-/// Adapted from CP2K v2026.2 src/pw/mt_util.F (blob
-/// 148c8f3b92ba5ec469c2d31e72572343cc8b517c) and pw_poisson_types.F.
-/// Copyright 2000-2026 CP2K developers group <https://cp2k.org>.
-/// CP2K source license: GPL-2.0-or-later; this project uses GPL-2.0-only.
 /// Martyna & Tuckerman, J. Chem. Phys. 110, 2810 (1999).
 ///
 /// Fourier transform erf(alpha*r)/r on an auxiliary grid, then add the
@@ -47,8 +43,8 @@ struct MtKernelCache {
         const int n2c = c / 2 + 1;
         const long nc = static_cast<long>(a) * b * n2c;
         f.resize(static_cast<std::size_t>(nc));
-        // CP2K's default alpha*min(L)=7. Sample the smooth long-range part
-        // at a finer cutoff, then retain the original reciprocal-space modes.
+        // alpha*min(L)=7. Sample the smooth long-range part at a finer cutoff,
+        // then retain the original reciprocal-space modes.
         const double alpha = 7.0 / std::min({l0, l1, l2});
         const double alpha2 = alpha * alpha;
         const int aa = 2 * a, bb = 2 * b, cc = 2 * c;

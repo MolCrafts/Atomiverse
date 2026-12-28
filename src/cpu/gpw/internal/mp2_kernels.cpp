@@ -104,13 +104,13 @@ std::vector<double> mo_eri_ovov(const UniformGrid& grid,
 std::vector<double>
 mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ,
                int n_occ, const std::vector<double>& psi_virt, int n_virt) {
-    // Product RI-GPW path (Del Ben 2012 / CP2K MP2_GPW): form the Coulomb
-    // potential of every pair density once (G-space 4π/G² intermediate via
-    // the shared FFT Poisson), store the real-space V_ia intermediates
-    // (three-index product structure, memory O(n_ov · N_g)), then contract
-    // (ia|jb) = Σ_g w V_ia(g) ρ_jb(g). Numerically identical to
-    // mo_eri_ovov(..., nonperiodic=false) — the Poisson kernel is the PW
-    // resolution of the identity for the pair density on this grid.
+    // Product RI-GPW path (Del Ben 2012): form the Coulomb potential of every
+    // pair density once (G-space 4π/G² intermediate via the shared FFT
+    // Poisson), store the real-space V_ia intermediates (three-index product
+    // structure, memory O(n_ov · N_g)), then contract (ia|jb) = Σ_g w V_ia(g)
+    // ρ_jb(g). Numerically identical to mo_eri_ovov(..., nonperiodic=false) —
+    // the Poisson kernel is the PW resolution of the identity for the pair
+    // density on this grid.
     const long npts = grid.npts();
     const double w = grid.weight();
     if (psi_occ.size()
@@ -343,7 +343,7 @@ mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
 
 namespace {
 
-// Same-spin UMP2 channel: (1/4) Σ [(ia|jb)−(ib|ja)]² / Δ  (PySCF convention).
+// Same-spin UMP2 channel: (1/4) Σ [(ia|jb)−(ib|ja)]² / Δ.
 double same_spin_ump2_(const std::vector<double>& v_ovov,
                        const std::vector<double>& eps_occ,
                        const std::vector<double>& eps_virt) {

@@ -369,7 +369,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 prob, ws);
         } else {
             // A uniform empty-spin guess can converge to a different magnetic
-            // state across infinitesimal strains. Use QE's GTH atomic seed.
+            // state across infinitesimal strains. Use the GTH atomic seed.
             if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
                 && smearing == electronic::Smearing::methfessel_paxton
                 && mp_order == 1)
@@ -1203,7 +1203,7 @@ void PW::evaluate_(const Frame& frame,
             frame.box.volume(), dispersion_term_->forces_ha_bohr.front().data(),
             dispersion_term_->virial_ha.data(), forces_out, stress_out);
     if (forces_out && std::holds_alternative<ATV::pw::TS>(dispersion)) {
-        // QE PW/src/forces.f90 removes drift from the combined force.
+        // Remove the drift from the combined force.
         for (int axis = 0; axis < 3; ++axis) {
             double sum = 0;
             for (const auto& f : *forces_out)
@@ -1221,10 +1221,10 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Qualified semilocal ensembles share all-k tensor assembly, for
     // populated and empty spin channels alike: an exactly empty channel has
     // zero orbital density and a constant zero-density XC tangent.
-    // MP1 keeps its signed occupations; qualifies_mp_tensor names the
-    // functionals with QE evidence. Multiplicity seeds the common-mu solve
-    // and cannot predict whether all minority weights vanish.
-    // Independent external evidence covers Gamma and full2x2x2 meshes.
+    // MP1 keeps its signed occupations; qualifies_mp_tensor names the qualified
+    // functionals. Multiplicity seeds the common-mu solve and cannot predict
+    // whether all minority weights vanish. Independent external evidence covers
+    // Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
         || (xc == cpu::xc::XCType::BLYP

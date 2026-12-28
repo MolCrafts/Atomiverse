@@ -92,15 +92,12 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang,
     AccReal two_alpha_over_sqrt_pi =
         AccReal(2) * alpha / std::sqrt(AccReal(units::pi));
 
-    // QE 7.5 PW/src/ewald.f90:94-103, revision
-    // 770a0b2d12928a67048e2f3da8d10d057e52179e.
-    // Copyright (C) 2001 PWSCF group, GPL; see QE License.
-    // In Hartree, its reciprocal-tail bound is
-    // Q_abs^2*alpha/sqrt(pi)*erfc(G_cut/(2*alpha)). Use sum |q| so the
-    // bound also applies to neutral mixed-sign systems. The real-space
-    // continuum tail has scale pi*Q_abs^2/(volume*alpha^2). A conservative
-    // lattice envelope and Gaussian polynomial provide derivative headroom;
-    // the same dimensionless Gaussian domain controls both sums and Hessians.
+    // In Hartree, the reciprocal-tail bound is
+    // Q_abs^2*alpha/sqrt(pi)*erfc(G_cut/(2*alpha)). Use sum |q| so the bound
+    // also applies to neutral mixed-sign systems. The real-space continuum tail
+    // has scale pi*Q_abs^2/(volume*alpha^2). A conservative lattice envelope
+    // and Gaussian polynomial provide derivative headroom; the same
+    // dimensionless Gaussian domain controls both sums and Hessians.
     constexpr AccReal tail_accuracy_ha = AccReal(1e-14);
     const AccReal q2 = q_abs * q_abs;
     const AccReal recip_scale = q2 * alpha / std::sqrt(AccReal(units::pi));

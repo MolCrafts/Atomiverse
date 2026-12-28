@@ -1,5 +1,5 @@
-/// @brief Periodic PBE TS following Quantum ESPRESSO 7.6 Modules/tsvdw.f90.
-/// See regressions/pw/ts-dispersion for the sparse chain rule and units.
+/// @brief Periodic Tkatchenko–Scheffler dispersion for PBE. See
+/// regressions/pw/ts-dispersion for the sparse chain rule and units.
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include <algorithm>
@@ -46,8 +46,8 @@ TsRadial::TsRadial(const NcPotentialData& nc) : table(5001) {
     if (uniform)
         f[0] = 3 * (f[1] - f[2]) + f[3];
 
-    // Clamped cubic spline. Only the two endpoint slopes from QE Num1stDer
-    // enter CubSplCoeff. Differentiate on the native mesh before resampling.
+    // Clamped cubic spline. Only the two endpoint slopes enter. Differentiate
+    // on the native mesh before resampling.
     auto endpoint = [&](int i, int sign) {
         constexpr int coeff[] = {-147, 360, -450, 400, -225, 72, -10};
         double sum = 0;
@@ -334,8 +334,8 @@ void TsDispersion::sum_images(const PWResult& result) {
                         term.forces_ha_bohr[a][k] += f[k];
                         term.forces_ha_bohr[b][k] -= f[k];
                     }
-                // QE tsvdw_energy applies the direct cell derivative only to
-                // unlike sites. Self images still contribute to dE/dV.
+                // The direct cell derivative applies only to unlike sites. Self
+                // images still contribute to dE/dV.
                 if (a != b)
                     add_virial(term.virial_ha, d, f);
             };
@@ -380,8 +380,8 @@ void TsDispersion::evaluate(std::span<const AccReal> density,
     for (int a = 0; a < count; ++a)
         for (const auto& p : points_[a])
             u[p.grid] += adjoint_[a] * p.q;
-    // Differentiate both numerator and shared denominator at fixed
-    // fractional grid coordinates. QE uses the full grid here.
+    // Differentiate both numerator and shared denominator at fixed fractional
+    // grid coordinates. The full grid is used here.
     for (int a = 0; a < count; ++a) {
         for (const auto& p : points_[a]) {
             const double r = p.delta.norm();

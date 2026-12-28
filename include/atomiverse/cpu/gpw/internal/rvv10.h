@@ -2,9 +2,8 @@
 /// @brief Nonlocal rVV10 correlation for GPW grids.
 ///
 /// Revised VV10 (Sabatini, Gorni, de Gironcoli, Phys. Rev. B **87**, 041108(R)
-/// (2013)) evaluated with the Román–Pérez–Soler FFT method, matching CP2K
-/// `VDW_POTENTIAL NON_LOCAL TYPE RVV10` (kernel table `rVV10_kernel_table.dat`,
-/// default b = 6.3, C = 0.0093).
+/// (2013)) evaluated with the Román–Pérez–Soler FFT method (default b = 6.3,
+/// C = 0.0093).
 ///
 /// Energy (atomic units):
 ///

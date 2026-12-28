@@ -1,12 +1,12 @@
 /// @file cpu/gpw/internal/multigrid.h
-/// @brief CP2K-style CUTOFF/REL_CUTOFF multigrid for GPW collocation.
+/// @brief Multigrid with an absolute and a relative cutoff for GPW collocation.
 ///
 /// A single uniform grid forces every Gaussian onto the finest spacing: diffuse
 /// Gaussians then span huge bounding boxes (many points) — slow — and a single
-/// grid leaves an O(mHa) discretization residual vs CP2K's multigrid. CP2K maps
-/// each Gaussian (by its exponent) to the COARSEST grid level that still
-/// resolves it (REL_CUTOFF), collocates there (compact support, far fewer points
-/// for diffuse functions), interpolates the per-level densities to a common fine
+/// grid leaves an O(mHa) discretization residual. The multigrid maps each
+/// Gaussian (by its exponent) to the COARSEST grid level that still resolves it
+/// (relative cutoff), collocates there (compact support, far fewer points for
+/// diffuse functions), interpolates the per-level densities to a common fine
 /// grid for the (nonlinear) Hartree + XC, then restricts the fine potential back
 /// to each level to integrate the KS matrix.
 ///
@@ -169,8 +169,8 @@ struct PrimContrib {
 ///        every spherical basis function whose expansion contains it. Collocating
 ///        the product between two of these once — then scattering to all (μ,ν)
 ///        contributor pairs — removes the spherical→cartesian redundancy (the same
-///        monomial recurs across d_z²/d_x²-y², etc.) and the per-monomial window
-///        recompute. Mirrors CP2K's primitive-cartesian collocation.
+///        monomial recurs across d_z²/d_x²-y², etc.) and the per-monomial
+///        window recompute.
 struct PrimRef {
     double alpha = 0.0;           ///< Gaussian exponent.
     double center[3] = {0, 0, 0}; ///< home-cell center [Bohr].
@@ -182,11 +182,11 @@ struct PrimRef {
 };
 
 /// @brief Geometry-fixed collint shell task — contiguous monoms in
-///        `ProductSet::by_level[l]` that share one collint pol table
-///        (p, ra, rb, pc). Built once in `build_products` (CP2K-style task
-///        list beyond a flat cartesian-prim monom array). Per-SCF collocate
-///        / integrate iterates tasks; monoms stay the expansion of one
-///        geometry batch (shell-prim pair × angular products × image).
+///        `ProductSet::by_level[l]` that share one collint pol table (p, ra,
+///        rb, pc). Built once in `build_products` (a task list beyond a flat
+///        cartesian-prim monom array). Per-SCF collocate / integrate iterates
+///        tasks; monoms stay the expansion of one geometry batch (shell-prim
+///        pair × angular products × image).
 struct CollintTask {
     int transpose_cell = -1; ///< Reverse image sharing this periodic integral.
     bool transposed =
@@ -228,7 +228,7 @@ struct ProductSet {
 /// @param mg The multigrid (levels finest-first).
 /// @param basis Global contracted-Gaussian basis.
 /// @param L Box lengths [Bohr].
-/// @param rel_cutoff CP2K REL_CUTOFF [Ry] — exponent→level calibration.
+/// @param rel_cutoff Relative cutoff [Ry] — exponent→level calibration.
 /// @param eps Gaussian-tail screening tolerance (drops negligible product
 ///        prefactors and bounds the per-product collocation window).
 /// @param periodic When true, expand lattice images of both factors; false

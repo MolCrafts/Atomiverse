@@ -1,15 +1,14 @@
 /// @file cpu/gpw/internal/product_collint.h
-/// @brief CP2K collint-style product collocate / integrate on UniformGrid.
+/// @brief Product collocate / integrate on UniformGrid.
 ///
-/// Algorithm after CP2K `src/grid/cpu/grid_cpu_collint.h` (BSD-3-Clause,
-/// Ole Schuett et al.): expand (r−ra)^{la}(r−rb)^{lb} into powers of (r−rp),
-/// form cxyz, precompute pol[dir][l][i] = (r−rp)^l exp(−p(r−rp)²) with exp
-/// recurrence, contract cxyz→grid (collocate) or the transpose (integrate).
+/// Algorithm: expand (r−ra)^{la}(r−rb)^{lb} into powers of (r−rp), form cxyz,
+/// precompute pol[dir][l][i] = (r−rp)^l exp(−p(r−rp)²) with exp recurrence,
+/// contract cxyz→grid (collocate) or the transpose (integrate).
 ///
 /// Geometry batching (same p, ra, rb, pc): many cartesian products from one
 /// shell pair share pol; collocate sums their weighted cxyz then contracts
 /// once; integrate builds a monom table once and contracts each product's
-/// alphas. Portable xsimd on the z-fast axis — no AVX2 intrinsics.
+/// alphas. SIMD on the z-fast axis — no AVX2 intrinsics.
 ///
 /// Callers own product-list / P-scatter in multigrid.cpp.
 #pragma once

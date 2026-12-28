@@ -183,7 +183,7 @@ double string_phase_for_channel(const internal::PWKMesh& mesh,
                       n_occ, s, phis.back());
     }
 
-    // Equal transverse weights. Align to the circular mean as in QE c_phase.
+    // Equal transverse weights. Align to the circular mean.
     const double phi0 = std::arg(mean);
     double acc = 0.0;
     for (const double phi : phis)

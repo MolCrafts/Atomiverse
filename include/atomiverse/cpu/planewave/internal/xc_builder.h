@@ -6,9 +6,9 @@
 ///
 /// Supports LDA (`XCType::LSDA`) and true GGA (`XCType::PBE` and other
 /// `is_gga` functionals): spectral \(\nabla\rho\) from \(\rho(G)\), pointwise
-/// libxc-parity `evaluate_xc`, and the closed-shell divergence term in
-/// \(v_{\mathrm{xc}}\). Calling PBE with \(\sigma=0\) (LDA-limit) is **not**
-/// the production GGA path.
+/// `evaluate_xc`, and the closed-shell divergence term in \(v_{\mathrm{xc}}\).
+/// Calling PBE with \(\sigma=0\) (LDA-limit) is **not** the production GGA
+/// path.
 ///
 /// Collinear spin (`step_spin`) uses the same true spin-GGA form as GPW
 /// `xc_grid_gga_spin`: \(\sigma_{\sigma\sigma'}=(\nabla\rho_\sigma)\cdot(\nabla\rho_{\sigma'})\)

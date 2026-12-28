@@ -1,5 +1,5 @@
 /// @file cpu/planewave/internal/fft.cpp
-/// @brief FFTW3 wrapper implementation.
+/// @brief FFT wrapper implementation.
 
 #include "atomiverse/cpu/planewave/internal/fft.h"
 #include "atomiverse/cpu/device/fftw_threads.h"

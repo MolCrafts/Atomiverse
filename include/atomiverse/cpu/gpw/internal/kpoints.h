@@ -22,10 +22,10 @@
 ///     ρ_k(g) = Σ_μν P^k_μν χ_μ^k(g) conj(χ_ν^k(g));
 ///     V^k(μν) = Σ_g w V(g) conj(χ_μ^k(g)) χ_ν^k(g).
 ///
-/// Monkhorst-Pack follows CP2K `&KPOINTS SCHEME MONKHORST-PACK`:
-/// κ_d = (2r − N_d − 1)/(2N_d), r = 1..N_d (even N ⇒ Γ-avoiding mesh, e.g.
-/// N=2 → ±1/4). Optional time-reversal folding keeps one of each ±κ pair with
-/// doubled weight (exact for RKS: the density uses only Re P_k).
+/// Monkhorst-Pack mesh: κ_d = (2r − N_d − 1)/(2N_d), r = 1..N_d (even N ⇒
+/// Γ-avoiding mesh, e.g. N=2 → ±1/4). Optional time-reversal folding keeps one
+/// of each ±κ pair with doubled weight (exact for RKS: the density uses only Re
+/// P_k).
 #pragma once
 
 #include <array>
@@ -76,8 +76,8 @@ struct KPoint {
     double weight = 1.0;        ///< Σ w = 1 over the sampled set.
 };
 
-/// @brief Monkhorst-Pack mesh (CP2K convention), optionally time-reversal
-///        folded. κ canonicalized to (−1/2, 1/2]. Weights sum to 1.
+/// @brief Monkhorst-Pack mesh, optionally time-reversal folded. κ canonicalized
+///        to (−1/2, 1/2]. Weights sum to 1.
 /// @param mesh Per-axis subdivisions N_d ≥ 1.
 /// @param time_reversal Fold ±κ pairs (keep one, double its weight).
 /// @param gamma_centered Shift even subdivisions so the mesh contains Γ.

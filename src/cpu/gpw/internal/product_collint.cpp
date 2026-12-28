@@ -1,17 +1,16 @@
 /// @file src/cpu/gpw/internal/product_collint.cpp
-/// @brief CP2K ortho collint product collocate/integrate (see product_collint.h).
+/// @brief Orthorhombic product collocate/integrate (see product_collint.h).
 ///
-/// Near-literal port of CP2K `src/grid/cpu/grid_cpu_collint.h` ortho path
-/// (BSD-3-Clause, Ole Schuett et al.) plus:
+/// Features:
 ///   - process-wide sphere-bounds cache (keyed by dh + discretized radius)
-///   - lp_z-specialized inner contract (CP2K GRID_MAX_LP_OPTIMIZED=9)
-///   - portable xsimd on contiguous z-runs with 4-wide residual (AVX-512 hosts)
+///   - lp_z-specialized inner contract
+///   - SIMD on contiguous z-runs with 4-wide residual (AVX-512 hosts)
 ///   - integrate residual: short-segment scalar (skip batch zero+reduce),
 ///     zero-pol skip on reverse, Ltot triangular skip on rectangular monom walks,
 ///     cab shared-alpha from n≥4
 ///
 /// Axis map onto ATV z-fast layout `g[(ix*ny+iy)*nz+iz]`:
-///   CP2K i (fast) ↔ ATV z,  j ↔ y,  k ↔ x.
+///   Axis order: z is the fast axis, then y, then x.
 
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
 
@@ -33,7 +32,7 @@ namespace internal {
 namespace {
 
 constexpr int kMaxL = 12;
-constexpr int kMaxLpOpt = 9; // match CP2K GRID_MAX_LP_OPTIMIZED
+constexpr int kMaxLpOpt = 9; // largest specialized order
 
 // Grow-only thread_local scratch.
 thread_local std::vector<double> g_buf;
@@ -130,9 +129,9 @@ inline double shape_radius(double mag, double p, int Ltot, double eps) {
     return std::sqrt(std::max(r2, 0.0));
 }
 
-/// Shrink a mag-based radius using the assembled cartesian product coefficients
-/// (CP2K-style). After the cab expand, max|cxyz| is the true prefactor for
-/// r^L exp(-p r²), while the density/geometry `mag` alone often oversizes the
+/// Shrink a mag-based radius using the assembled cartesian product
+/// coefficients. After the cab expand, max|cxyz| is the true prefactor for r^L
+/// exp(-p r²), while the density/geometry `mag` alone often oversizes the
 /// sphere. Returns min(r_mag, r_cmax) — only ever shrinks, never enlarges.
 inline double refine_radius(double r_mag, const double* cxyz, int n, double p,
                             int Ltot, double eps) {
@@ -143,8 +142,8 @@ inline double refine_radius(double r_mag, const double* cxyz, int n, double p,
     return (r_c > 0.0) ? std::min(r_mag, r_c) : r_mag;
 }
 
-// ─── Sphere-bounds cache (CP2K grid_sphere_cache) ───────────────────────────
-// One entry per grid spacing (di,dj,dk). Storage holds bounds for imr=1..max.
+// ─── Sphere-bounds cache ─────────────────────────── One entry per grid
+// spacing (di,dj,dk). Storage holds bounds for imr=1..max.
 struct SphereEntry {
     double di = 0, dj = 0, dk = 0, drmin = 0;
     int max_imr = 0;
@@ -334,8 +333,8 @@ void add_product_to_cxyz(const GridProduct& prod, double weight, int lpx,
 /// entry point below branches on this one value.
 constexpr int kCabGroupMin = 4;
 
-/// CP2K cab_to_cxyz-style: build alpha[dir][lb][la][ls] once for the group
-/// geometry, then scatter each monom weight. Wins when avg_g ≫ 1 (MAIN ~85).
+/// Build alpha[dir][lb][la][ls] once for the group geometry, then scatter each
+/// monom weight. Wins when avg_g ≫ 1 (MAIN ~85).
 void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n,
                        int lpx, int lpy, int lpz, double* cxyz) {
     if (n <= 0)
@@ -454,9 +453,9 @@ double contract_product_from_I(const GridProduct& prod, int lpx, int lpy,
     return s;
 }
 
-/// CP2K cab_to_cxyz transpose for integrate: shared alpha table once per
-/// geometry, then contract each monom from the monom integral table I.
-/// Wins when avg_g ≫ 1 (MAIN shell tasks ~ tens–hundreds of monoms).
+/// Transpose for integrate: shared alpha table once per geometry, then contract
+/// each monom from the monom integral table I. Wins when avg_g ≫ 1 (MAIN shell
+/// tasks ~ tens–hundreds of monoms).
 void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy,
                            int lpz, const double* I, double* out_acc) {
     if (n <= 0)
@@ -551,8 +550,8 @@ void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy,
 
 // ─── lp_z-specialized cx → grid (collocate) ─────────────────────────────────
 // Native batch (AVX-512 = 8 on this host) plus a 4-wide residual pass so short
-// sphere segments (common when the cube wraps) still vectorize — matches CP2K's
-// AVX2 width-4 path without arch intrinsics.
+// sphere segments (common when the cube wraps) still vectorize, without arch
+// intrinsics.
 template <typename Batch, int LpZ>
 inline void collocate_cx_vec_pass(int& i, int istop, int cmax, int pol_len,
                                   const double* pol_i, const double* cx,
@@ -894,9 +893,9 @@ inline void integrate_cx_scalar_run(int& i, int istop, int cmax, int pol_len,
     }
 }
 
-// Integrate prefers width-4 accumulate (CP2K AVX2 idiom). On AVX-512 the
-// native width-8 path needs 4*(LpZ+1) ZMMs — spills for LpZ≳3 and loses to
-// 4-wide with half the live vectors + shorter segments still vectorized.
+// Integrate prefers width-4 accumulate. On AVX-512 the native width-8 path
+// needs 4*(LpZ+1) ZMMs — spills for LpZ≳3 and loses to 4-wide with half the
+// live vectors + shorter segments still vectorized.
 template <int LpZ>
 inline void integrate_cx_from_grid_lp(int lb, int ub, int cmax, int pol_len,
                                       const double* pol_i, double* cx,
@@ -1317,8 +1316,7 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic,
     const int kstart = *sb++;
 
     // Angular monoms with lx+ly+lz > Ltot are structurally zero (each product
-    // monom has total L ≤ Ltot). Skip them in rectangular walks — CP2K uses
-    // triangular packing for the same reason.
+    // monom has total L ≤ Ltot). Skip them in rectangular walks.
     const int Lcap = (Ltot >= 0) ? Ltot : (lp_x + lp_y + lp_z);
 
     for (int k1 = kstart; k1 <= 0; ++k1) {
@@ -1467,9 +1465,8 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic,
 
 } // namespace
 
-// CP2K 2026.2 aobasis/ao_util.F, exp_radius and exp_radius_very_extended.
-// Search only the decreasing side. Starting at zero loses diffuse
-// angular terms whose prefactor is small but whose maximum exceeds eps.
+// Search only the decreasing side. Starting at zero loses diffuse angular terms
+// whose prefactor is small but whose maximum exceeds eps.
 double gaussian_tail_radius(double c, double alpha, int l, double eps) {
     if (c == 0)
         return 0;

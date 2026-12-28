@@ -1,5 +1,6 @@
 /// @file src/cpu/gpw/internal/ot.cpp
-/// @brief OT parameterization, CP2K FULL_SINGLE_INVERSE, OT-DIIS, fixed-H.
+/// @brief OT parameterization, full-single-inverse preconditioner, OT-DIIS,
+/// fixed-H.
 
 #include "atomiverse/cpu/gpw/internal/ot.h"
 
@@ -61,14 +62,13 @@ RealMatrix OtPrecond::apply(const RealMatrix& g) const {
     return dot(m_inv_, g);
 }
 
-// CP2K make_full_single_inverse (preconditioner_makes.F):
+// Full-single-inverse preconditioner:
 //   M = H
-//   cThc ← Cᵀ H C;  ε_HOMO = max eig(cThc)
+//   cThc ← Cᵀ H C; ε_HOMO = max eig(cThc)
 //   cThc ← cThc − ½ I
-//   M  ← M − 2 (S C) cThc (S C)ᵀ
-//   ε_min ← min generalized eig of (M, S)   (dense dsygvd; CP2K uses Arnoldi)
-//   σ  ← max(1.5 (ε_min − ε_HOMO), energy_gap)
-//   if ε_min < σ: M ← M + (σ − ε_min) S
+//   M ← M − 2 (S C) cThc (S C)ᵀ ε_min ← min generalized eig of (M, S) (dense
+//   dsygvd) σ ← max(1.5 (ε_min − ε_HOMO), energy_gap) if ε_min < σ: M ← M + (σ
+//   − ε_min) S
 // Dense inverse via symmetric eigendecomposition (PSD guard).
 OtPrecondSingleInverse::OtPrecondSingleInverse(const RealMatrix& H,
                                                const RealMatrix& S,
@@ -76,10 +76,8 @@ OtPrecondSingleInverse::OtPrecondSingleInverse(const RealMatrix& H,
                                                double energy_gap) {
     const int nb = static_cast<int>(H.shape(0));
     const int no = static_cast<int>(C.shape(1));
-    // CP2K FULL_SINGLE_INVERSE default ENERGY_GAP is 0.08 Ha. No artificial
-    // floor: the occupied projector + min-ev shift keep M PD on water RKS
-    // and O₂ UKS (the old floor-1.0 FULL_SINGLE form was a dense substitute
-    // for missing min-ev estimation).
+    // The default energy gap is 0.08 Ha. No artificial floor: the occupied
+    // projector + min-ev shift keep M PD on water RKS and O₂ UKS.
     const double gap = std::max(energy_gap, 0.0);
 
     if (no <= 0 || nb <= 0) {
@@ -125,7 +123,7 @@ OtPrecondSingleInverse::OtPrecondSingleInverse(const RealMatrix& H,
         }
     }
 
-    // Shift virtual floor: CP2K pre_shift logic.
+    // Shift the virtual floor.
     double pre_shift = std::max(1.5 * (min_ev - max_ev), gap);
     if (min_ev < pre_shift)
         pre_shift = pre_shift - min_ev;
@@ -171,12 +169,11 @@ OtFixedResult ot_minimize_fixed(const RealMatrix& H, const RealMatrix& S,
     return res;
 }
 
-// ── OT orbital DIIS (CP2K ot_diis_step, SAFE_DIIS) ─────────────────────────
+// ── OT orbital DIIS ─────────────────────────
 //
-// DIIS B matrix uses CP2K's default g·e metric (qs_ot_minimizer.F):
-//   when adding history index j, B_ij = −s ⟨g_j, e_i⟩ for i ≤ j, then
-//   B_ji = B_ij. The e·e Pulay form is available in CP2K but is the slower
-//   of the two options there; product path matches the default.
+// DIIS B matrix uses the g·e metric:
+//   when adding history index j, B_ij = −s ⟨g_j, e_i⟩ for i ≤ j, then B_ji =
+//   B_ij. The e·e Pulay form converges more slowly.
 
 OtOrbitalDiis::OtOrbitalDiis(int depth, double stepsize)
     : depth_(std::max(1, depth)), stepsize_(stepsize) {}
@@ -189,12 +186,12 @@ void OtOrbitalDiis::reset() {
 
 namespace {
 
-/// Rebuild B from a sliding window with CP2K column-j g·e fills.
+/// Rebuild B from a sliding window with column-j g·e fills.
 void fill_diis_B_ge(RealMatrix& B, const std::vector<RealMatrix>& hist_g,
                     const std::vector<RealMatrix>& hist_e, double s, int m) {
     for (int j = 0; j < m; ++j) {
         for (int i = 0; i <= j; ++i) {
-            // B_ij = −s ⟨g_j, e_i⟩  (CP2K ot_diis_step default branch)
+            // B_ij = −s ⟨g_j, e_i⟩
             const double bij = -s
                                * frob(hist_g[static_cast<std::size_t>(j)],
                                       hist_e[static_cast<std::size_t>(i)]);
@@ -208,7 +205,7 @@ void fill_diis_B_ge(RealMatrix& B, const std::vector<RealMatrix>& hist_g,
 
 RealMatrix OtOrbitalDiis::step(const RealMatrix& x, const RealMatrix& g,
                                const RealMatrix& precond_g) {
-    // Error vector e = −stepsize · P⁻¹ g  (CP2K matrix_h_e)
+    // Error vector e = −stepsize · P⁻¹ g
     RealMatrix e = -stepsize_ * precond_g;
 
     hist_x_.push_back(x);
@@ -227,7 +224,7 @@ RealMatrix OtOrbitalDiis::step(const RealMatrix& x, const RealMatrix& g,
     if (m == 1)
         return sd();
 
-    // Solve  [B  1] [c] = [0]  with CP2K g·e B
+    // Solve [B 1] [c] = [0] with the g·e B
     //        [1ᵀ 0] [λ]   [1]
     const int nsys = m + 1;
     RealMatrix B = xt::zeros<double>({nsys, nsys});

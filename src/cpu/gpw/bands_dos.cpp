@@ -163,7 +163,7 @@ double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
 void Bands::set_diamond_path(int n_seg) {
     if (n_seg < 2)
         n_seg = 2;
-    // Same FCC/diamond SPECIAL_POINT list as cpu::pw::Bands / CP2K twins.
+    // Same FCC/diamond SPECIAL_POINT list as cpu::pw::Bands.
     const std::array<double, 3> G{0.0, 0.0, 0.0};
     const std::array<double, 3> X{0.5, 0.0, 0.5};
     const std::array<double, 3> W{0.5, 0.25, 0.75};

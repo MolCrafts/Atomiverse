@@ -17,16 +17,15 @@
 ///      nonlocal vdW-DF/DF2/rVV10 \(E_{\mathrm{c}}^{\mathrm{nl}}\) at fixed
 ///      \(\rho_P\)) are rebuilt; the SCF is *not* re-converged. This is the
 ///      GPW form of the Hellmann–Feynman cell theorem used for plane-wave
-///      Nielsen–Martin in this tree (Nielsen & Martin, PRB 32, 3780 (1985);
-///      Quickstep energy surface). Multi-k sums the fixed-P Lagrangian over
-///      sampled k.
+///      Nielsen–Martin in this tree (Nielsen & Martin, PRB 32, 3780 (1985)).
+///      Multi-k sums the fixed-P Lagrangian over sampled k.
 ///
 /// Check path (gpw_stress_fd / gpw_stress_fd_impl): one unstrained reference
 /// supplies a common density guess, then full multi-SCF strain-FD of E_tot
 /// (2 independent SCFs per diagonal axis).
 ///
-/// Off-diagonal shear remains 0 (orthorhombic GPW cell only). Sign matches
-/// CP2K STRESS_TENSOR: σ_aa = −(1/Ω) ∂E/∂ε_aa.
+/// Off-diagonal shear remains 0 (orthorhombic GPW cell only). Sign: σ_aa =
+/// −(1/Ω) ∂E/∂ε_aa.
 
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_stress.h"
@@ -1136,7 +1135,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
             ep = sample(std::move(plus), cell_plus);
             em = sample(std::move(minus), cell_minus);
         }
-        // σ_aa = −(1/Ω) ∂E/∂ε_aa  (CP2K STRESS_TENSOR convention).
+        // σ_aa = −(1/Ω) ∂E/∂ε_aa.
         stress[static_cast<std::size_t>(a)] = -(ep - em) / (2.0 * h) / vol;
     }
     workspace.add_d2_stress(stress, cell, axes);

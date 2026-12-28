@@ -4,7 +4,7 @@
 ///
 /// V_loc^SR(r) = Σ_A exp(-t_A/2) Σ_k C_k^A t_A^k,  t_A = |r-R_A|²/rloc_A².
 ///
-/// CP2K collocates this on the grid and folds it into V_eff, so the integral
+/// This is collocated on the grid and folded into V_eff, so the integral
 /// against the density is shared with the Hartree/XC potential — O(grid) instead
 /// of the O(nb²·natoms) per-basis-pair analytic route.
 ///

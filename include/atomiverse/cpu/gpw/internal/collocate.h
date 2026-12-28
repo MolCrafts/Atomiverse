@@ -51,7 +51,7 @@ struct UniformGrid {
 };
 
 /// @brief Build a uniform grid for an orthorhombic cell from a plane-wave-style
-///        density cutoff using the CP2K default FFTSG lengths.
+///        density cutoff using FFT-friendly lengths.
 /// @param cell_abc Box lengths a,b,c [Bohr].
 /// @param cutoff_ry Density grid cutoff [Ry].
 /// @param commensurate_levels Number of grids that must fit by successive halving.

@@ -61,10 +61,9 @@ struct GaussianBasis {
 
     /// @brief Look up a published basis set from the in-tree table.
     ///
-    /// Provenance: MOLOPT — VandeVondele & Hutter, JCP 127, 114105 (2007);
-    /// GTH-PADE bases — the CP2K BASIS_SET distribution. Throws
-    /// std::runtime_error naming the supported entries when (element, name) is
-    /// not in the table — no fallback.
+    /// Provenance: MOLOPT — VandeVondele & Hutter, JCP 127, 114105 (2007); the
+    /// GTH-PADE bases. Throws std::runtime_error naming the supported entries
+    /// when (element, name) is not in the table — no fallback.
     /// @param element Chemical element (e.g. `molrs::Element::O`).
     /// @param name    Basis name (e.g. "DZVP-MOLOPT-SR-GTH").
     GaussianBasis(molrs::Element element, std::string_view name);

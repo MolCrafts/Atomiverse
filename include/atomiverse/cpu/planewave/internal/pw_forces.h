@@ -25,11 +25,11 @@ class EwaldSummation;
 /// @brief Add the Kleinman–Bylander nonlocal force of one k-point block.
 ///
 /// With overlaps c_{bi} = Σ_G β_i(G)* ψ_b(G) and the derivative panels
-/// ∂β_i/∂R_α = −i q_α β_i (q = G + k), F_α += −2 Σ_b w_k f_b Re[(D c)* ∂c/∂R_α],
-/// QE `PW/src/force_us.f90:force_us`. All bands of one projector channel are
-/// contracted with one complex GEMM per panel. The force+stress path forms
-/// the same moments inside `nonlocal_frozen_virial` (frozen_operator_virial.h)
-/// to share its overlaps; a change to either must keep the two in step.
+/// ∂β_i/∂R_α = −i q_α β_i (q = G + k), F_α += −2 Σ_b w_k f_b Re[(D c)*
+/// ∂c/∂R_α]. All bands of one projector channel are contracted with one complex
+/// GEMM per panel. The force+stress path forms the same moments inside
+/// `nonlocal_frozen_virial` (frozen_operator_virial.h) to share its overlaps; a
+/// change to either must keep the two in step.
 /// @param modes Wavefunction G-sphere of the block's k-point (q in 1/Bohr).
 /// @param projectors Per-atom KB projector panels (β_G, D [Ha]) on @p modes.
 /// @param bands Final band coefficients, occupations and k weight.

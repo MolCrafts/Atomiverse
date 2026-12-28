@@ -7,9 +7,9 @@ namespace ATV::cpu::pw::internal {
 ///        and CUDA SCF, virial and stress paths.
 ///
 /// An explicit `fft_grid` (`density_modes.explicit_fft_grid`) evaluates XC on
-/// the density mesh itself, as QE's `v_xc` does on its dense grid. Automatic
-/// grids oversample the non-polynomial functional: even extents of at least
-/// 1.5x the base for LSDA and 3x for GGA. The density/band FFT is unchanged.
+/// the density mesh itself. Automatic grids oversample the non-polynomial
+/// functional: even extents of at least 1.5x the base for LSDA and 3x for GGA.
+/// The density/band FFT is unchanged.
 /// @param n Base density FFT extent along the axis (points).
 /// @param gga Whether the functional depends on the density gradient.
 /// @param density_modes The density G-sphere whose mesh @p n belongs to.

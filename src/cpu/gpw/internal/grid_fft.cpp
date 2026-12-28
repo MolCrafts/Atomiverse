@@ -1,10 +1,10 @@
 /// @file src/cpu/gpw/internal/grid_fft.cpp
 /// @brief Implementation of spectral gradient / divergence (see header).
 ///
-/// Convention mirrors poisson_fft: FFTW r2c forward (unnormalized), apply i*G_d,
-/// c2r backward returns N*result, divide by N = nx*ny*nz. G_d = 2 pi m_d / L_d
-/// with signed FFT frequencies. The Nyquist mode (2|m_d| == n_d) of an
-/// odd-order derivative is zeroed so the inverse transform is real.
+/// Convention mirrors poisson_fft: r2c forward (unnormalized), apply i*G_d, c2r
+/// backward returns N*result, divide by N = nx*ny*nz. G_d = 2 pi m_d / L_d with
+/// signed FFT frequencies. The Nyquist mode (2|m_d| == n_d) of an odd-order
+/// derivative is zeroed so the inverse transform is real.
 ///
 /// GGA residual: one forward + fused howmany=3 multi-out inverse for gradient;
 /// howmany=3 multi-out forward + one inverse for divergence.

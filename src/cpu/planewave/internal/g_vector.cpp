@@ -103,7 +103,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
 
     if (2 * (hmax + 1) > max_points / (2 * (kmax + 1)) / (2 * (lmax + 1)))
         throw std::invalid_argument("PW FFT mesh exceeds integer range");
-    // FFT grid dimensions: must be even (FFTW requirement)
+    // FFT grid dimensions: must be even (a requirement of the r2c transform)
     result.nx = 2 * (hmax + 1);
     result.ny = 2 * (kmax + 1);
     result.nz = 2 * (lmax + 1);

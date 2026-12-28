@@ -1,5 +1,5 @@
 /// @file src/cpu/gpw/internal/fft_cache.cpp
-/// @brief Thread-local FFTW plan/buffer cache implementation.
+/// @brief Thread-local FFT plan/buffer cache implementation.
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
@@ -19,9 +19,9 @@ namespace cpu {
 namespace gpw {
 namespace {
 
-// FFTW planner is process-global and not thread-safe. Guard create/destroy
-// only, with the planner lock shared by every CPU FFT (fftw_threads.h);
-// execute of MEASURE plans is fine concurrently (and under OpenMP FFTW threads).
+// The planner is process-global and not thread-safe. Guard create/destroy only,
+// with the planner lock shared by every CPU FFT (fftw_threads.h); execute of
+// MEASURE plans is fine concurrently (and under threaded transforms).
 
 using ShapeKey = std::tuple<int, int, int>;
 
@@ -62,7 +62,7 @@ void R2cFft::ensure_backward_plan() {
         return;
     // MEASURE may destroy both arrays. A caller can already have populated
     // primary, alternate or external buffers, so none may be planning scratch.
-    // Execution always uses FFTW's new-array API after these buffers are freed.
+    // Execution always uses the new-array call after these buffers are freed.
     FftwBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
     FftwBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
     std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());

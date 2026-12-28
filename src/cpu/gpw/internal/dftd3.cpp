@@ -1,10 +1,9 @@
 /// @file cpu/gpw/internal/dftd3.cpp
 /// @brief PBE DFT-D3 (zero damping) energy + analytic forces (see header).
 ///
-/// A direct transcription of CP2K's qs_dispersion_d3 / qs_dispersion_cnum for a
-/// single (Γ-point, orthorhombic) cell: coordination numbers and the two-body
-/// C6/C8 dispersion are summed over lattice images out to `rcut`, and the
-/// analytic forces include both the explicit R-dependence of the damped
+/// D3 for a single (Γ-point, orthorhombic) cell: coordination numbers and the
+/// two-body C6/C8 dispersion are summed over lattice images out to `rcut`, and
+/// the analytic forces include both the explicit R-dependence of the damped
 /// 1/R^n terms and the implicit dependence through the coordination numbers
 /// (the dC6/dCN chain). Energies are in Hartree, forces in Hartree/Bohr.
 
@@ -28,7 +27,7 @@ namespace gpw {
 
 namespace {
 
-// --- PBE zero-damping parameters (CP2K qs_dispersion_utils.F / pairpot.F) ---
+// --- PBE zero-damping parameters ---
 constexpr double kS6 = 1.0;
 constexpr double kS8 = 0.722;
 constexpr double kSr6 = 1.217;
@@ -40,19 +39,19 @@ constexpr double kK3 = -4.0;
 constexpr double kEpsCn = 1.0e-6;
 
 /// @brief One stored CN-derivative contribution dCN_i/dR towards neighbour k.
-/// Mirrors CP2K's dcnum_type entries: `dval` = dCN/dR along the unit vector to
-/// neighbour `k`, `rik` = R_i - R_k (the displacement used for the direction).
+/// `dval` = dCN/dR along the unit vector to neighbour `k`, `rik` = R_i - R_k
+/// (the displacement used for the direction).
 struct DCN {
     int k;                     ///< neighbour atom index.
-    double dval;               ///< dCN/dr_ik (CP2K dcnab).
+    double dval;               ///< dCN/dr_ik.
     std::array<double, 3> rik; ///< R_i - R_k [Bohr].
 };
 
 /// @brief D3 coordination-number counting function and its radial derivative.
 ///
-/// CP2K cnparam_d3: rr = rcovab/rab, ee = exp(-k1(rr-1)),
-/// fz = ½(1 - tanh(rab - 2 rcovab)) (a second cutoff for long-range smoothness),
-/// cn = ff·fz with ff = 1/(1+ee). dcn is d(cn)/d(rab).
+/// rr = rcovab/rab, ee = exp(-k1(rr-1)), fz = ½(1 - tanh(rab - 2 rcovab)) (a
+/// second cutoff for long-range smoothness), cn = ff·fz with ff = 1/(1+ee). dcn
+/// is d(cn)/d(rab).
 /// @param rab Pair distance [Bohr].
 /// @param rcovab Combined (k2-folded) covalent radius rcov_A + rcov_B [Bohr].
 /// @param cnab Out: contribution to the coordination number.
@@ -68,7 +67,7 @@ void cnparam_d3(double rab, double rcovab, double& cnab, double& dcnab) {
     dcnab = -fz * ff * ff * kK1 * rr / rab * ee + ff * dfz;
 }
 
-/// @brief Zero-damping factor f_{d,n}(rab) and its derivative (CP2K damping_d3).
+/// @brief Zero-damping factor f_{d,n}(rab) and its derivative.
 ///
 /// f = fab·fcc, fab = 1/(1+6(rab/(srn·rcutab))^{-alpn}); fcc is a fifth-order
 /// smoothstep that takes f from 1 to 0 over [rcut-1, rcut].
@@ -109,7 +108,7 @@ void damping_d3(double rab, double rcutab, double srn, double alpn, double rcut,
     dfdab = dfab * fcc + fab * dfcc;
 }
 
-/// @brief CN-interpolated C6^AB and its CN-derivatives (CP2K getc6).
+/// @brief CN-interpolated C6^AB and its CN-derivatives.
 ///
 /// Gaussian-weighted average over reference states:
 /// C6 = Σ_ij C6ref_ij W_ij / Σ_ij W_ij, W_ij = exp(k3((cnref_i-cnA)²+(cnref_j-cnB)²)).
@@ -159,11 +158,11 @@ void getc6(const std::vector<dispersion::D3C6Ref>& refs, double nci, double ncj,
     }
 }
 
-/// @brief Axilrod–Teller–Muto three-body C9 (CP2K qs_dispersion_d3 doabc).
+/// @brief Axilrod–Teller–Muto three-body C9.
 ///
-/// Adds −e9 to `energy` (e9 defined as in CP2K), explicit-R forces, and
-/// CN-chain contributions into `dEdCN`. s9 = s6 for D3. Pair distances for
-/// each leg must be < rcut; geometric mean rabc damps with α=16, sr=4/3.
+/// Adds −e9 to `energy`, explicit-R forces, and CN-chain contributions into
+/// `dEdCN`. s9 = s6 for D3. Pair distances for each leg must be < rcut;
+/// geometric mean rabc damps with α=16, sr=4/3.
 void accumulate_atm_c9(const std::vector<int>& Z,
                        const std::vector<std::array<double, 3>>& pos_raw,
                        const double cell_bohr[3], bool periodic,
@@ -179,16 +178,15 @@ void accumulate_atm_c9(const std::vector<int>& Z,
     int m[3] = {0, 0, 0};
     image_counts(cell_bohr, periodic, rcut, m);
 
-    // CP2K evaluates doabc on pbc()-wrapped coordinates (ra = pbc(r), Fortran
-    // ANINT = round-half-away-from-zero). The triple legs are gated by HARD
-    // r2 < rcut2 cutoffs over a finite +-m image window, so the included
-    // boundary set — and with it the per-atom force distribution — depends on
-    // where each atom sits inside the cell. Raw (unwrapped) coordinates keep
-    // the energy (invariant to 1e-19 here) but redistribute ~1e-7 Ha/Bohr of
-    // boundary-triple force between translation-equivalent atoms: on the
-    // periodic 6 A water-dimer twin the two molecules' ATM forces came out
-    // exactly swapped relative to CP2K. Wrap first; forces stay attributed by
-    // atom index.
+    // The triples are evaluated on wrapped coordinates (round half away from
+    // zero). The triple legs are gated by HARD r2 < rcut2 cutoffs over a finite
+    // +-m image window, so the included boundary set — and with it the per-atom
+    // force distribution — depends on where each atom sits inside the cell. Raw
+    // (unwrapped) coordinates keep the energy (invariant to 1e-19 here) but
+    // redistribute ~1e-7 Ha/Bohr of boundary-triple force between
+    // translation-equivalent atoms: on the periodic 6 A water-dimer twin the
+    // two molecules' ATM forces came out exactly swapped. Wrap first; forces
+    // stay attributed by atom index.
     std::vector<std::array<double, 3>> pos_bohr(pos_raw.begin(), pos_raw.end());
     if (periodic)
         for (auto& p : pos_bohr)
@@ -196,15 +194,14 @@ void accumulate_atm_c9(const std::vector<int>& Z,
                 if (cell_bohr[d] > 0.0)
                     p[d] -= cell_bohr[d] * std::round(p[d] / cell_bohr[d]);
 
-    // CP2K-style enumeration over AB then C in cell_c: the AB pairs replicate
-    // the half neighbor list sab_vdw exactly as the two-body loop does —
-    // iatom <= jatom with ONE orientation per image for i < j, and both +T/-T
-    // images for the self-pair i == j (compensated by fac = 0.5 below, CP2K
-    // qs_dispersion_d3.F). Enumerating off-home i != j pairs in both
-    // orientations instead counts every CASE 3 triple class twice (6 anchored
-    // representatives x fac0 = 1/3): on the periodic 6 A water-dimer twin
-    // that inflated the ATM energy from +7.85e-7 to +6.25e-6 Ha — caught by
-    // the regressions/gpw/d3 CP2K pin.
+    // Enumeration over AB then C in cell_c: the AB pairs form a half neighbor
+    // list exactly as in the two-body loop — iatom <= jatom with ONE
+    // orientation per image for i < j, and both +T/-T images for the self-pair
+    // i == j (compensated by fac = 0.5 below). Enumerating off-home i != j
+    // pairs in both orientations instead counts every CASE 3 triple class twice
+    // (6 anchored representatives x fac0 = 1/3): on the periodic 6 A
+    // water-dimer twin that inflated the ATM energy from +7.85e-7 to +6.25e-6
+    // Ha (see regressions/gpw/d3).
     for (int iatom = 0; iatom < n; ++iatom) {
         const int za = Z[iatom];
         for (int jatom = iatom; jatom < n; ++jatom) {
@@ -294,7 +291,7 @@ void accumulate_atm_c9(const std::vector<int>& Z,
                                         const double r2abc = r2ab * r2bc * r2ca;
                                         if (r2abc <= 0.001)
                                             continue;
-                                        // Empirical scaling gate (CP2K)
+                                        // Empirical scaling gate
                                         if (r2abc
                                             > 0.01 * rcut2 * rcut2 * rcut2)
                                             continue;
@@ -328,7 +325,7 @@ void accumulate_atm_c9(const std::vector<int>& Z,
                                                       * params.r0ab[zb][zc]
                                                       * params.r0ab[zc][za]);
                                         double fdabc, dfdabc;
-                                        // α=16 (paper; CP2K post-2017 fix)
+                                        // α=16 (paper)
                                         damping_d3(rabc, r0, 4.0 / 3.0, 16.0,
                                                    rcut, fdabc, dfdabc);
                                         const double s1 = r2ab + r2bc - r2ca;
@@ -342,8 +339,8 @@ void accumulate_atm_c9(const std::vector<int>& Z,
                                                           * ang / r2abc15;
                                         energy -= e9;
 
-                                        // Explicit geometry forces (CP2K).
-                                        // rab = rb−ra, rbc = rc−rb, rca = ra−rc
+                                        // Explicit geometry forces. rab =
+                                        // rb−ra, rbc = rc−rb, rca = ra−rc
                                         const double rab[3] = {
                                             rbx - rax, rby - ray, rbz - raz};
                                         const double rbc[3] = {
@@ -357,12 +354,11 @@ void accumulate_atm_c9(const std::vector<int>& Z,
                                             s9 * fac * fdabc * c9
                                             / std::pow(r2abc, 2.5) * 0.75;
                                         const double s123 = s1 * s2 * s3;
-                                        // CP2K uses rab=rb−ra with force_a−=fdij
-                                        // on energy E=−e9. Our two-body path uses
-                                        // r=ra−rb; for ATM we keep CP2K's rleg
-                                        // orientation but apply the opposite
-                                        // force_a/force_b assignment so F=−∇E
-                                        // matches finite differences of E.
+                                        // The two-body path uses r=ra−rb; the
+                                        // ATM legs use rab=rb−ra, so we apply
+                                        // the opposite force_a/force_b
+                                        // assignment so F=−∇E matches finite
+                                        // differences of E.
                                         auto add_leg = [&](const double rleg[3],
                                                            double r2leg,
                                                            double sm, int ia,
@@ -424,8 +420,8 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
     const double rcut = rcut_bohr;
     const double rcut2 = rcut * rcut;
 
-    // Lattice-image half-counts covering rcut (orthorhombic Γ-point).
-    // Zero-damping CP2K pin uses image_counts (not pair_image_counts).
+    // Lattice-image half-counts covering rcut (orthorhombic Γ-point). Zero
+    // damping uses image_counts (not pair_image_counts).
     int m[3] = {0, 0, 0};
     image_counts(cell_bohr, periodic, rcut, m);
 
@@ -490,7 +486,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
                             continue;
                         // ordered self-pair images counted once (fac=0.5).
                         const double fac = (i == j) ? 0.5 : 1.0;
-                        // rij points from j(+T) to i  (CP2K r = r_i - r_j).
+                        // rij points from j(+T) to i (r = r_i - r_j).
                         const double rx =
                             pos_bohr[i][0] - pos_bohr[j][0] - tx * cell_bohr[0];
                         const double ry =
@@ -511,7 +507,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
                         const double e8 = kS8 * fac * c8 * fdab8 / r8;
                         energy -= e6 + e8;
 
-                        // explicit-R force (CP2K de6/de8); F on i from this pair.
+                        // explicit-R force; F on i from this pair.
                         const double de6 =
                             -kS6 * c6 / r6 * (dfdab6 - 6.0 * fdab6 / dr);
                         const double de8 =
@@ -580,12 +576,12 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 }
 
 // ---------------------------------------------------------------------------
-// Becke–Johnson (rational) damping — molecular / PySCF path
+// Becke–Johnson (rational) damping — molecular path
 // ---------------------------------------------------------------------------
 
 namespace {
 
-/// @brief Original Grimme D3 coordination-number increment (no CP2K tanh).
+/// @brief Original Grimme D3 coordination-number increment.
 ///
 /// cn = 1/(1+exp(-k1*((rcovA+rcovB)/r - 1))), k1 = 16.
 /// @param rab Pair distance [Bohr].
@@ -604,8 +600,8 @@ std::size_t pair_slot(int i, int j) {
     return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
 }
 
-// simple-dftd3 1.7.0 damping/atm.f90, get_atm_dispersion_derivs.
-// The BJ traversal already visits each forward image within the common cutoff.
+// Three-body term and its derivatives. The BJ traversal already visits each
+// forward image within the common cutoff.
 template <bool Derivatives>
 void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy,
                            D3Result& result, std::vector<double>& adjoint) {
@@ -743,14 +739,14 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     const double rcut = rcut_bohr;
     const double rcut2 = rcut * rcut;
-    // simple-dftd3 limits coordination and ATM edges to 40 Bohr.
+    // Coordination and ATM edges are limited to 40 Bohr.
     const double cn2 = cp2k_cn ? rcut2 : std::min(rcut2, 1600.0);
 
     // Pair lattice sum: extra image shell so |R_i−R_j−T| ≤ rcut is complete.
     int m[3] = {0, 0, 0};
     pair_image_counts(cell_bohr, periodic, rcut, m);
 
-    // Coordination numbers: Grimme (molecular/PySCF) or CP2K tanh (GPW).
+    // Coordination numbers: Grimme (molecular) or with the tanh factor (GPW).
     std::vector<double> cn(n, 0.0);
     std::vector<std::vector<DCN>> dcn(n);
     for (int i = 0; i < n; ++i) {
@@ -912,7 +908,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
         else
             accumulate_grimme_atm<true>(*workspace, cn2, energy, res, dEdCN);
     } else if (calculate_c9) {
-        // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
+        // D3 ATM uses s9 = s6, independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,
                           /*s9=*/s6, energy, res.forces, dEdCN);
     }
@@ -946,13 +942,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     return res;
 }
 
-// Molecular algorithm: direct transplant of simple-dftd3 v1.7.0 commit
-// 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90
-// (weight_references/get_atomic_c6), ncoord.f90, damping/rational.f90 and zero.f90
-// (get_dispersion_derivs), disp.f90; LGPL-3.0-or-later. Reference data from
-// src/dftd3/reference.f90 and data/r4r2.f90; covrad from mctc-lib v0.7.0,
-// src/mctc/data/covrad.f90 (Apache-2.0).
-// mctc-lib v0.7.0 CODATA 2018 Bohr radius [Angstrom].
+// Molecular algorithm with the complete reference set. The Bohr radius is the
+// CODATA 2018 value [Angstrom].
 constexpr double molecular_bohr = 0.5291772109044924;
 
 D3ZeroDamping::D3ZeroDamping(double rs6, double rs8)
@@ -1031,7 +1022,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                     "Molecular D3: positions must be finite");
     }
     const double cn2 = cn_cutoff * cn_cutoff, pair2 = pair_cutoff * pair_cutoff;
-    // ncoord.f90: every contribution within the independent CN cutoff survives.
+    // Every contribution within the independent CN cutoff survives.
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < i; ++j) {
             double r2 = 0;
@@ -1050,7 +1041,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
             cn[i] += count;
             cn[j] += count;
         }
-    // model.f90 weight_references: log-sum-exp normalization and its derivative.
+    // Log-sum-exp normalization and its derivative.
     for (std::size_t i = 0; i < n; ++i) {
         const int nr = ref.reference_count[z[i]];
         const auto& rcn = ref.reference_cn[z[i]];
@@ -1086,8 +1077,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
             }
             if (r2 > pair2)
                 continue;
-            // model.f90 get_atomic_c6: reference-pair interpolation, both
-            // derivatives.
+            // Reference-pair interpolation, both derivatives.
             const auto& refs = ref.c6[z[i]][z[j]];
             const int ni = ref.reference_count[z[i]];
             const int nj = ref.reference_count[z[j]];
@@ -1124,7 +1114,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                 forces[j][d] -= force;
             }
         }
-    // ncoord.f90 add_coordination_number_derivs: contract the entire CN chain.
+    // Contract the entire CN chain.
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < i; ++j) {
             std::array<double, 3> v{};

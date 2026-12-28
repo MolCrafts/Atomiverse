@@ -6,8 +6,8 @@
 /// time. Provenance: GTH-PBE — Krack, TCA 114, 145 (2005); GTH-PADE —
 /// Goedecker-Teter-Hutter, PRB 54, 1703 (1996) / Hartwigsen et al., PRB 58,
 /// 3641 (1998); MOLOPT bases — VandeVondele & Hutter, JCP 127, 114105 (2007);
-/// GTH-PADE bases — the CP2K BASIS_SET distribution of the same papers.
-/// Consumed by the GthPotential / GaussianBasis lookup constructors only.
+/// GTH-PADE bases — of the same papers. Consumed by the GthPotential /
+/// GaussianBasis lookup constructors only.
 #pragma once
 
 namespace ATV {
@@ -386,7 +386,7 @@ inline constexpr GaussianBasisRow kBas_Ar_DZVP_GTH_PADE = {
     18, "Ar", "DZVP-GTH-PADE", kBas_Ar_DZVP_GTH_PADE_sets, 2};
 
 // ── Ni / O PADE (DFT+U NiO foothold: SZV-GTH-PADE + GTH-PADE) ─────────────
-// Provenance: CP2K GTH_POTENTIALS / BASIS_SET (Krack 2005; GTH-PADE).
+// Provenance: Krack 2005; GTH-PADE.
 
 inline constexpr double kPot_Ni_GTH_PADE_q18_cloc[] = {3.61031072, 0.44963832};
 inline constexpr double kPot_Ni_GTH_PADE_q18_h0[] = {12.16113071, 3.51625420,
@@ -460,13 +460,11 @@ inline constexpr GaussianBasisSetRow kBas_O_SZV_GTH_PADE_sets[] = {
 inline constexpr GaussianBasisRow kBas_O_SZV_GTH_PADE = {
     8, "O", "SZV-GTH-PADE", kBas_O_SZV_GTH_PADE_sets, 1};
 
-// C GTH-PBE-q4 — Krack, TCA 114, 145 (2005); CP2K v2025.1
-// data/GTH_POTENTIALS (same record as regressions/pw/d2-dispersion/
-// C_GTH_PBE_q4.gth, the QE input of the SiC D2 decks).
-//   2 2  (s p valence) → zion 4
+// C GTH-PBE-q4 — Krack, TCA 114, 145 (2005) (same record as
+// regressions/pw/d2-dispersion/ C_GTH_PBE_q4.gth).
+//   2 2 (s p valence) → zion 4
 //   rloc=0.33847124, nexp_ppl=2, C1=-8.80367398, C2=1.33921085
-//   s: r=0.30257575 nproj=1  h00=9.62248665
-//   p: none (CP2K lists zero p projectors)
+//   s: r=0.30257575 nproj=1 h00=9.62248665 p: none
 inline constexpr double kPot_C_GTH_PBE_q4_cloc[] = {-8.80367398, 1.33921085};
 inline constexpr double kPot_C_GTH_PBE_q4_h0[] = {9.62248665};
 inline constexpr GthChannelRow kPot_C_GTH_PBE_q4_ch[] = {
@@ -482,7 +480,7 @@ inline constexpr GthPotentialRow kPot_C_GTH_PBE_q4 = {6,
                                                       kPot_C_GTH_PBE_q4_ch,
                                                       1};
 
-// Si GTH-PBE-q4 — Krack, TCA 114, 145 (2005); CP2K GTH_POTENTIALS.
+// Si GTH-PBE-q4 — Krack, TCA 114, 145 (2005).
 //   2 2  (s p valence) → zion 4
 //   rloc=0.44, nexp_ppl=1, C1=-6.26928833
 //   s: r=0.43563383 nproj=2  h upper-tri → full symmetric row-major
@@ -505,8 +503,8 @@ inline constexpr GthPotentialRow kPot_Si_GTH_PBE_q4 = {14,
                                                        kPot_Si_GTH_PBE_q4_ch,
                                                        2};
 
-// Si DZVP-MOLOPT-GTH — VandeVondele & Hutter, JCP 127, 114105 (2007);
-// CP2K BASIS_MOLOPT. n=2 lmin=0 lmax=2 nexp=6 nshell={2,2,1} ncoef=5.
+// Si DZVP-MOLOPT-GTH — VandeVondele & Hutter, JCP 127, 114105 (2007). n=2
+// lmin=0 lmax=2 nexp=6 nshell={2,2,1} ncoef=5.
 inline constexpr double kBas_Si_DZVP_MOLOPT_GTH_s0_exps[] = {
     2.693604434572, 1.359613855428, 0.513245176029,
     0.326563011394, 0.139986977410, 0.068212286977};
@@ -527,7 +525,7 @@ inline constexpr GaussianBasisSetRow kBas_Si_DZVP_MOLOPT_GTH_sets[] = {
 inline constexpr GaussianBasisRow kBas_Si_DZVP_MOLOPT_GTH = {
     14, "Si", "DZVP-MOLOPT-GTH", kBas_Si_DZVP_MOLOPT_GTH_sets, 1};
 
-// CP2K BASIS_MOLOPT and GTH_POTENTIALS (GPL-2.0-or-later), Al q3.
+// MOLOPT basis and GTH potential, Al q3.
 inline constexpr double kAlLocal[] = {-7.55476126};
 inline constexpr double kAlS[] = {6.95993832, -1.88883584, -1.88883584,
                                   2.43847659};

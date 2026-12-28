@@ -1,8 +1,7 @@
 /// @file cpu/gpw/internal/rvv10.cpp
-/// @brief RPS evaluation of rVV10 nonlocal correlation (CP2K TYPE RVV10).
+/// @brief RPS evaluation of rVV10 nonlocal correlation.
 ///
-/// Energy + self-consistent potential follow CP2K `qs_dispersion_nonloc.F`
-/// (`get_q0_on_grid_rvv10`, `vdW_energy`, `get_potential`).
+/// Energy + self-consistent potential of the nonlocal correlation on the grid.
 
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 
@@ -30,8 +29,8 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRhoCut = 1e-10;
 
-/// @brief Natural cubic spline second derivatives of Kronecker-δ basis on q-mesh
-///        (CP2K initialize_spline_interpolation).
+/// @brief Natural cubic spline second derivatives of Kronecker-δ basis on
+///        q-mesh.
 void init_p_spline_d2(const double* x, int n, std::vector<double>& d2) {
     d2.assign(static_cast<std::size_t>(n * n), 0.0);
     std::vector<double> y(static_cast<std::size_t>(n));
@@ -108,7 +107,7 @@ void palpha_and_deriv_at_q(const double* x, const std::vector<double>& d2,
     const double d = (b * b * b - b) * const_;
     // da/dq = -1/dx, db/dq = 1/dx
     // dc/dq = (3a²-1) * da/dq * const_ ; same for d with b
-    const double e = (3.0 * a * a - 1.0) * (dx / 6.0); // used like CP2K
+    const double e = (3.0 * a * a - 1.0) * (dx / 6.0);
     const double f = (3.0 * b * b - 1.0) * (dx / 6.0);
     for (int P_i = 0; P_i < n; ++P_i) {
         const double yl = (P_i == lower) ? 1.0 : 0.0;
@@ -117,7 +116,7 @@ void palpha_and_deriv_at_q(const double* x, const std::vector<double>& d2,
         const double d2u = d2[static_cast<std::size_t>(P_i * n + upper)];
         p_out[P_i] = a * yl + b * yu + c * d2l + d * d2u;
         if (dp_out) {
-            // CP2K: dP_dq0 = (y_hi - y_low)/dq - e*d2_low + f*d2_hi
+            // dP_dq0 = (y_hi - y_low)/dq - e*d2_low + f*d2_hi
             dp_out[P_i] = (yu - yl) / dx - e * d2l + f * d2u;
         }
     }
@@ -214,7 +213,7 @@ Rvv10Result rvv10_energy(const UniformGrid& grid,
     const double qmin = kRvv10QMin;
     const double dV = grid.weight();
 
-    // q0 + derivatives (CP2K get_q0_on_grid_rvv10)
+    // q0 + derivatives
     std::vector<double> q0(static_cast<std::size_t>(ntot));
     std::vector<double> dq0_drho(
         want_potential ? static_cast<std::size_t>(ntot) : 0, 0.0);
@@ -369,7 +368,7 @@ Rvv10Result rvv10_energy(const UniformGrid& grid,
     for (const double e : partial_energy)
         energy += e;
 
-    // Same FFT convention as DRSLL; rVV10 applies an extra ½ (CP2K).
+    // Same FFT convention as DRSLL; rVV10 applies an extra ½.
     const auto convolution_end = std::chrono::steady_clock::now();
     auto profile = [&]() {
         if (!prof)
@@ -435,7 +434,7 @@ Rvv10Result rvv10_energy(const UniformGrid& grid,
                 const double tmp_3_4 = tmp_1_4 * tmp_1_4 * tmp_1_4; // ρ^{3/4}
                 for (int a = 0; a < nalpha; ++a) {
                     const double u = rbuf[a * ntot + g];
-                    // CP2K get_potential RVV10 (before ½ scaling):
+                    // rVV10 potential (before ½ scaling):
                     pot += u
                            * (const_theta * 0.75 / tmp_1_4
                                   * p_a[static_cast<std::size_t>(a)]
@@ -448,7 +447,7 @@ Rvv10Result rvv10_energy(const UniformGrid& grid,
                                  * dq0_dgradrho[static_cast<std::size_t>(g)];
                 }
             }
-            // CP2K: potential = 0.5 * pot + beta; hpot = 0.5 * hpref
+            // potential = 0.5 * pot + beta; hpot = 0.5 * hpref
             res.v_r[static_cast<std::size_t>(g)] = 0.5 * pot + beta;
             hpref *= 0.5;
             flux[0][static_cast<std::size_t>(g)] =

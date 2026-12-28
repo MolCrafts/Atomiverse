@@ -17,9 +17,9 @@ struct XcPointOutput {
     AccReal flux[2][3]{};
 };
 
-// QE 7.6 XClib/qe_funct_corr_lda_lsda.f90, pw_spin. These rounded
-// PW92 coefficients and the exact endpoint differ from libxc's PW_MOD.
-// Compute all radial terms once, even when gcc_spin caps the polarization.
+// These rounded PW92 coefficients and the exact endpoint differ from the
+// modified PW92 parameters. Compute all radial terms once, even when the
+// gradient correction caps the polarization.
 inline XcPointOutput qe_spin_gga(const XcPointInput& input,
                                  electronic::PbeParameters params) {
     using namespace electronic::internal;
@@ -104,8 +104,8 @@ inline XcPointOutput qe_spin_gga(const XcPointInput& input,
             out.flux[s][d] = 2 * g * input.gradient[s][d];
     }
 
-    // gcc_spin rejects exterior points before pbec_spin regularizes
-    // physical endpoints (QE 7.6 XClib/qe_funct_corr_gga.f90).
+    // gcc_spin rejects exterior points before pbec_spin regularizes physical
+    // endpoints.
     if (n <= threshold || std::sqrt(norm) <= threshold || std::abs(raw) > 1)
         return out;
     const double capped = std::clamp(z, threshold - 1, 1 - threshold);

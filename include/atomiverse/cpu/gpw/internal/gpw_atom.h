@@ -52,10 +52,10 @@ struct GpwAtom {
     /// Converts each contracted shell of `basis` into Cartesian
     /// GridBasisFunctions centered at `pos`, folding the per-primitive Gaussian
     /// normalization N(alpha,L) = (2 alpha/pi)^{3/4} (4 alpha)^{L/2} into the
-    /// coefficient (the L alpha-power is what fixes the spanned space to match
-    /// CP2K; the constant factor is irrelevant to the energy). Angular
-    /// functions are the (2L+1) pure-spherical real solid harmonics from
-    /// real_solid_harmonics(L), for any L.
+    /// coefficient (the L alpha-power fixes the spanned space; the constant
+    /// factor is irrelevant to the energy). Angular functions are the (2L+1)
+    /// pure-spherical real solid harmonics from real_solid_harmonics(L), for
+    /// any L.
     /// @param pos   Atom position [Bohr]; z_val is taken from `pot.zion`.
     /// @param basis Contracted Gaussian basis to center at `pos`.
     /// @param pot   GTH pseudopotential (local + nonlocal channels).

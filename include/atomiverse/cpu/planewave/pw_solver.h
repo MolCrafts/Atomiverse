@@ -68,7 +68,7 @@ class ConvergenceCheck;
 /// @brief Result of a plane-wave DFT total energy calculation.
 struct PWResult {
     double energy =
-        0; ///< Total energy [Ry] (QE-comparable), dispersion included.
+        0; ///< Total energy [Ry], dispersion included.
     double energy_ha = 0;   ///< Total energy [Hartree].
     bool converged = false; ///< Whether SCF converged within max_iter.
     int iterations = 0;     ///< Actual SCF iterations taken.
@@ -134,8 +134,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief Optional dispersion. D2 and D3 depend on geometry alone.
     /// TS contributes to the SCF potential. D3 and TS require PBE.
     const ATV::pw::Dispersion dispersion;
-    /// @brief Use Quantum ESPRESSO 7.6 PW92 coefficients in PBE correlation.
-    /// Gaussian spin smearing then uses the QE signed spin endpoint.
+    /// @brief Use the rounded PW92 coefficients in PBE correlation. Gaussian
+    /// spin smearing then uses the signed spin endpoint.
     const bool qe_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief Metallic smearing kind (default: fixed occupations).
     ///        May be combined with `spin_polarized` (collinear metals).
     ATV::electronic::Smearing smearing = ATV::electronic::Smearing::none;
-    /// @brief Smearing width [Ry] (QE `degauss`). Required > 0 when smearing is on.
+    /// @brief Smearing width [Ry]. Required > 0 when smearing is on.
     double degauss = 0.02;
     /// @brief Methfessel–Paxton order \(N\) (used when `smearing == methfessel_paxton`).
     int mp_order = 1;
@@ -181,7 +181,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
-    /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
+    /// @param qe_pw92 Select the rounded PW92 coefficients for PBE-family
+    /// functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
     PW(std::vector<
@@ -270,7 +271,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// or of the smearing free energy (Mermin for FD) under restricted or collinear metallic
     /// `smearing`. Collinear smeared samples use one chemical potential
     /// shared by both spin channels, fractional occupations and entropy.
-    /// Mechanical / CP2K sign: \(\sigma=-(1/\Omega)\partial E/\partial
+    /// Mechanical sign: \(\sigma=-(1/\Omega)\partial E/\partial
     /// \varepsilon\). Writes the extensive virial \(W=\sigma\Omega\) [eV]
     /// to `frame.meta[kStress]` (overwritten) and the energy [eV] to
     /// `kEnergy`. `last_result()` retains the complete reference SCF result.

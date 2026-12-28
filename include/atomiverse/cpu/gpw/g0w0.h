@@ -24,9 +24,9 @@
 ///            + \Sigma_{x,p} - v_{\mathrm{xc},p}.
 /// \f]
 ///
-/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986);
-/// Furche, J. Chem. Phys. **114**, 5982 (2001); molecular twin
-/// `G0W0<RHF>::run` / PySCF `gw.gw_exact.GWExact` form.
+/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J.
+/// Chem. Phys. **114**, 5982 (2001); the molecular counterpart is
+/// `G0W0<RHF>::run`.
 #pragma once
 
 #include <vector>

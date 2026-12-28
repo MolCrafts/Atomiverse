@@ -1,8 +1,7 @@
 /// @file cpu/gpw/internal/vdw_df.cpp
 /// @brief RPS evaluation of vdW-DF (DRSLL / DF1) and vdW-DF2 (LMKLL / DF2).
 ///
-/// Energy + self-consistent potential follow Soler et al. and CP2K
-/// `qs_dispersion_nonloc.F` (`get_q0_on_grid_vdw`, `vdW_energy`, `get_potential`).
+/// Energy + self-consistent potential follow Soler et al.
 
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 
@@ -28,7 +27,7 @@ namespace cpu {
 namespace gpw {
 namespace {
 
-// Perdew–Wang LDA constants used inside q₀ (libvdwxc / Dion).
+// Perdew–Wang LDA constants used inside q₀.
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kKfPref = 3.0936677262801355; // (3 π²)^{1/3}
 constexpr double kRsPref = 0.6203504908994001; // (3/(4π))^{1/3}
@@ -39,7 +38,7 @@ constexpr double kLdaB2 = 3.5876;
 constexpr double kLdaB3 = 1.6382;
 constexpr double kLdaB4 = 0.49294;
 constexpr double kRhoCut = 1e-12;
-constexpr double kQMin = 1.0e-4; // soft floor like CP2K q_min
+constexpr double kQMin = 1.0e-4; // soft floor
 
 void interpolate_kernel(double k, double* kernel_aa) {
     using namespace vdw_df_data;
@@ -174,7 +173,7 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
         q0[static_cast<std::size_t>(g)] = q0g;
         if (!want_potential)
             continue;
-        // CP2K: dq0_drho stores (ρ ∂q0/∂ρ) factors used as
+        // dq0_drho stores (ρ ∂q0/∂ρ) factors used as
         //   ∂θ/∂ρ = P + dP/dq * dq0_drho  with θ = ρ P.
         dq0_drho[static_cast<std::size_t>(g)] =
             dq0_dq
@@ -310,7 +309,7 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
         return res;
     }
 
-    // IFFT u_α(k) → u_α(r); FFTW c2r multiplies by N → divide by N.
+    // IFFT u_α(k) → u_α(r); c2r multiplies by N → divide by N.
     for (int a = 0; a < nalpha; ++a) {
         fftw_complex* cin = cbuf + a * ncplx;
         double* rout = rbuf + a * ntot;
@@ -337,7 +336,7 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
             double hpref = 0.0;
             for (int a = 0; a < nalpha; ++a) {
                 const double u = rbuf[a * ntot + g];
-                // Soler eq. 10 / CP2K get_potential (DRSLL/LMKLL):
+                // Soler eq. 10:
                 //   v += u * (P + dP/dq * dq0_drho)
                 //   h += u * dP/dq * dq0_dgradrho
                 pot += u

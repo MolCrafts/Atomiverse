@@ -102,9 +102,9 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws) {
     return partner;
 }
 
-/// FFT workers for the local part of H·V: one nr-point scratch grid each.
-/// Small grids, grids whose per-worker slices would lose FFTW's SIMD
-/// alignment, and calls from inside a parallel region stay serial.
+/// FFT workers for the local part of H·V: one nr-point scratch grid each. Small
+/// grids, grids whose per-worker slices would lose the SIMD alignment, and
+/// calls from inside a parallel region stay serial.
 int fft_workers(int bands, int nr) {
 #ifdef _OPENMP
     if (nr >= 2048 && nr % 4 == 0 && !omp_in_parallel())
@@ -568,9 +568,9 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     auto* delta =
                         sub_vectors.data() + static_cast<std::size_t>(j) * ng;
                     if (precondition) {
-                        // QE PW/src/g_psi.f90 with the kinetic diagonal.
-                        // The smooth positive denominator stays finite at
-                        // T = ε and approaches T - ε for high-energy modes.
+                        // Preconditioner on the kinetic diagonal. The smooth
+                        // positive denominator stays finite at T = ε and
+                        // approaches T - ε for high-energy modes.
                         constexpr AccReal ry = qe_units::rydberg_to_hartree;
                         for (int ig = 0; ig < ng; ++ig) {
                             const AccReal x = ws.gvec->ekin[ig] - sub_eig[b];

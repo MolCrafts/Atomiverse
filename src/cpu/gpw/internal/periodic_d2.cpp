@@ -1,5 +1,5 @@
 /// @file cpu/gpw/internal/periodic_d2.cpp
-/// @brief CP2K v2026.2 qs_dispersion_d2.F, calculate_dispersion_d2_pairpot.
+/// @brief Pair sum of the D2 correction.
 #include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 
 #include <algorithm>

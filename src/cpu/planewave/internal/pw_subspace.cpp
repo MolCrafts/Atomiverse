@@ -298,7 +298,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
     int n_sub;
     std::vector<bool> selected;
     if (n_atom_states >= nb) {
-        n_sub = n_atom_states; // QE: start from atomic wavefunctions
+        n_sub = n_atom_states; // start from atomic wavefunctions
     } else {
         // Pad the occupied kinetic sphere by a surface-sized shell.
         // A fixed multiple of its volume makes the cubic Ritz solve
@@ -323,8 +323,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                        std::complex<AccReal>(0, 0));
 
     if (n_atom_states >= nb) {
-        // Initialize subspace with atomic wavefunctions (QE atomic_wfc_mod.f90)
-        // ψ_{nlm}(G) = i^l · Y_lm(Ĝ) · chi_G(G) · exp(-iG·R)
+        // Initialize subspace with atomic wavefunctions ψ_{nlm}(G) = i^l ·
+        // Y_lm(Ĝ) · chi_G(G) · exp(-iG·R)
         int j = 0;
         const auto& gv = modes;
         for (size_t ia = 0; ia < orbitals.size() && j < n_sub; ++ia) {
@@ -346,7 +346,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                                 std::complex<AccReal>(0, 0);
                             continue;
                         }
-                        // i^l = conj((−i)^l) (QE: lphase = (0,1)^l)
+                        // i^l = conj((−i)^l) (lphase = (0,1)^l)
                         const auto phase_l = minus_i_power(l);
                         const std::complex<AccReal> il(phase_l.re, -phase_l.im);
                         const AccReal ylm =
@@ -357,7 +357,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                                                 -std::sin(phase));
                         sub_vectors[j * ng + ig] = il * ylm * chi * S;
                     }
-                    // QE startingwfc='atomic+random': add random perturbation
+                    // Atomic wavefunctions plus a random perturbation
                     // (deterministic per state index — see TinyRng).
                     TinyRng rng(static_cast<std::uint32_t>(j + 1));
                     for (int ig = 0; ig < ng; ++ig) {

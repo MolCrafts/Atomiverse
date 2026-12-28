@@ -1,11 +1,11 @@
 /// @file src/cpu/gpw/internal/poisson_fft.cpp
 /// @brief Implementation of the FFT periodic Poisson solver (see header).
 ///
-/// Convention: forward FFTW r2c gives the unnormalized DFT
+/// Convention: forward r2c gives the unnormalized DFT
 ///   rho_hat(G) = Σ_r ρ(r) e^{-iG·r}.
 /// We store V_hat(G) = 4π/|G|² · rho_hat(G) (V_hat(0)=0) and inverse-transform;
-/// FFTW c2r returns N·V(r), so the result is divided by N = nx*ny*nz. The
-/// physical |G|² uses G_d = 2π m_d / L_d, so no grid-spacing factor is needed.
+/// c2r returns N·V(r), so the result is divided by N = nx*ny*nz. The physical
+/// |G|² uses G_d = 2π m_d / L_d, so no grid-spacing factor is needed.
 
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 

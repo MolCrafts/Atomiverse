@@ -52,21 +52,19 @@ AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
 /// @brief Smooth short-range part of the local transform.
 ///
 /// S(g) = ∫₀^{r_msh} r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and
-/// even in g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc`
-/// tabulates the same erf-screened integrand over the same msh prefix,
-/// NcPotentialData::cutoff_points).
+/// even in g including g = 0 (the same erf-screened integrand over the same msh
+/// prefix, NcPotentialData::cutoff_points).
 /// @param data Admitted NC species. @param g |G| [1/Bohr], ≥ 0.
 /// @param slope Whether to integrate dS/dg (else slope = 0).
 /// @return {S(g), dS/dg} in Ha·Bohr³ and Ha·Bohr⁴ before the 4π/Ω factor.
 LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g,
                                         bool slope);
 
-/// @brief Local pseudopotential transform by interpolation (QE scheme).
+/// @brief Local pseudopotential transform by interpolation.
 ///
-/// Tabulates nc_vloc_short_range_jet on kRadialTableStep and adds the
-/// analytic erf-Coulomb part −Z e^{−g²/4}/g² per g, as QE 7.6
-/// upflib/vloc_mod.f90 `interp_vloc` / `interp_dvloc` do. The g = 0 finite
-/// part is evaluated once exactly. Not thread-safe.
+/// Tabulates nc_vloc_short_range_jet on kRadialTableStep and adds the analytic
+/// erf-Coulomb part −Z e^{−g²/4}/g² per g. The g = 0 finite part is evaluated
+/// once exactly. Not thread-safe.
 class LocalFourierTable {
   public:
     /// @brief Prepare the table for one species and volume.

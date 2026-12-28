@@ -1,7 +1,7 @@
 /// @file src/cpu/gpw/internal/multigrid.cpp
-/// @brief Implementation of the CP2K-style CUTOFF/REL_CUTOFF multigrid helpers
-///        (see multigrid.h). Level construction, exponent->level assignment, and
-///        the adjoint trilinear prolong/restrict transfer operators.
+/// @brief Implementation of the multigrid helpers (see multigrid.h). Level
+///        construction, exponent->level assignment, and the adjoint trilinear
+///        prolong/restrict transfer operators.
 
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 
@@ -79,7 +79,7 @@ MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
 namespace {
 int level_for_exponent(const MultiGrid& mg, double rel_cutoff,
                        double exponent) {
-    // CP2K gaussian_gridlevel adds 1e-6 Hartree to each candidate cutoff.
+    // 1e-6 Hartree is added to each candidate cutoff.
     constexpr double cutoff_tolerance_ry = 2e-6;
     const double need_ry = rel_cutoff * std::abs(exponent);
     for (int level = static_cast<int>(mg.levels.size()) - 1; level > 0;
@@ -203,9 +203,9 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
 
 namespace {
 
-// Forward complex DFT (FFTW c2c, FFTW_FORWARD: F(m) = Σ_r f(r) e^{-iG·r}) of a
-// real field laid out as nx*ny*nz row-major (z fastest). Plans + scratch are
-// cached by grid shape (see fft_cache.h).
+// Forward complex DFT (F(m) = Σ_r f(r) e^{-iG·r}) of a real field laid out as
+// nx*ny*nz row-major (z fastest). Plans + scratch are cached by grid shape (see
+// fft_cache.h).
 std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f,
                                           const int n[3]) {
     C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
@@ -223,8 +223,8 @@ std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f,
     return F;
 }
 
-// Inverse complex DFT (FFTW c2c, FFTW_BACKWARD: g(r) = Σ_m F(m) e^{+iG·r}); FFTW
-// does NOT normalize, so this returns the UNnormalized sum (caller divides by N).
+// Inverse complex DFT (g(r) = Σ_m F(m) e^{+iG·r}). The transform does NOT
+// normalize, so this returns the UNnormalized sum (caller divides by N).
 // Returns the real part (the spectra here are Hermitian by construction).
 std::vector<double> inv_dft_real(const std::vector<std::complex<double>>& F,
                                  const int n[3]) {
@@ -317,7 +317,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse,
         }
     }
 
-    // Inverse DFT on the fine grid (FFTW unnormalized -> divide by Nf).
+    // Inverse DFT on the fine grid (unnormalized -> divide by Nf).
     std::vector<double> g = inv_dft_real(Ff, nf);
     const double inv_nf = 1.0 / Nf;
     for (auto& x : g)
@@ -758,8 +758,8 @@ ProductSet build_products(const MultiGrid& mg,
         for (const auto& b : batches) {
             const int tcell =
                 cell_of.at(std::array<int, 3>{b.t[0], b.t[1], b.t[2]});
-            // One CollintTask per geometry batch: contiguous monoms share
-            // pol / monom table (CP2K shell-prim task grain).
+            // One CollintTask per geometry batch: contiguous monoms share pol /
+            // monom table.
             CollintTask task;
             int la = 0, lb = 0;
             task.beg = static_cast<int>(w);
@@ -838,13 +838,13 @@ inline void ensure_colloc_axis(int total) {
     }
 }
 
-// xsimd kernels for the contiguous z-axis runs collocate_one emits (portable
-// batch<double>, unaligned loads, scalar tail — same idiom as the ss|ss ket
-// loop in scf/native_integrals.cpp). z is the stride-1 grid axis, so both the
-// density scatter (axpy) and the KS gather (dot) run vector-wide along it.
-// Vector accumulation reorders the FP sums vs. the scalar loop; results stay
-// within the regression tolerances and remain run-to-run deterministic (the
-// order is fixed by the batch width, not the schedule).
+// SIMD kernels for the contiguous z-axis runs collocate_one emits (unaligned
+// loads, scalar tail — same idiom as the ss|ss ket loop in
+// scf/native_integrals.cpp). z is the stride-1 grid axis, so both the density
+// scatter (axpy) and the KS gather (dot) run vector-wide along it. Vector
+// accumulation reorders the FP sums vs. the scalar loop; results stay within
+// the regression tolerances and remain run-to-run deterministic (the order is
+// fixed by the batch width, not the schedule).
 inline double axis_dot(const double* v, const double* f, long cnt) {
     using batch_t = xsimd::batch<double>;
     constexpr long W = static_cast<long>(batch_t::size);
@@ -853,7 +853,7 @@ inline double axis_dot(const double* v, const double* f, long cnt) {
     for (; t + W <= cnt; t += W)
         acc_v +=
             batch_t::load_unaligned(v + t) * batch_t::load_unaligned(f + t);
-    // Horizontal reduce (portable xsimd); scalar tail for remainder.
+    // Horizontal reduce; scalar tail for remainder.
     double s = xsimd::reduce_add(acc_v);
     for (; t < cnt; ++t)
         s += v[t] * f[t];
@@ -875,8 +875,8 @@ inline void axis_axpy(double a, const double* f, double* out, long cnt) {
 }
 
 /// @brief Fill F[t] *= (r−ra)^la (r−rb)^lb, E2[t]=(r−Pc)², W[t]=wrap(lo+t)
-///        over a 1D product window. Gaussian part of F is already written.
-///        Portable xsimd on the poly/E2 path; wrap stays scalar (integer mod).
+///        over a 1D product window. Gaussian part of F is already written. SIMD
+///        on the poly/E2 path; wrap stays scalar (integer mod).
 inline void fill_axis_poly_e2_w(double* F, double* E2, long* W, int len,
                                 long lo, long n_d, double origin, double L_d,
                                 double pc, double ra, double rb, int la,
@@ -935,7 +935,7 @@ inline void fill_axis_poly_e2_w(double* F, double* E2, long* W, int len,
 // receives one CONTIGUOUS stride-1 z-run: wrapped linear start index g0, the
 // per-point z factors fz[0..cnt), and the column prefactor fxy — the point
 // value at g0+t is fxy·fz[t]. Runs split only at the periodic z wrap, so the
-// sink can process them vector-wide (xsimd axpy / dot along the fast axis).
+// sink can process them vector-wide (SIMD axpy / dot along the fast axis).
 // SEPARABLE collocation: the product Gaussian factorizes as
 //   exp(-p|r-P|²)·(r-ra)^la·(r-rb)^lb = Fx(x)·Fy(y)·Fz(z),
 // so the per-axis factor (Gaussian × 1D polynomial) is precomputed ONCE over the
@@ -945,7 +945,7 @@ inline void fill_axis_poly_e2_w(double* F, double* E2, long* W, int len,
 // gweight for the potential integral, but the per-iter weight |P_μν·gweight| for
 // the density collocation — the latter is often ≪ gweight (small density-matrix
 // element), so sizing by it shrinks the window to where the actual contribution
-// exceeds eps (CP2K's density screening), instead of the build-time worst case.
+// exceeds eps (density screening), instead of the build-time worst case.
 template <typename Add>
 inline void collocate_one(const UniformGrid& grid, const GridProduct& prod,
                           double mag, double eps, Add add) {
@@ -982,8 +982,8 @@ inline void collocate_one(const UniformGrid& grid, const GridProduct& prod,
         E2[d] = g_colloc_ebuf.data() + off;
         W[d] = g_colloc_wbuf.data() + off;
         off += len[d];
-        // Gaussian via exp recurrence (CP2K), propagated OUTWARD from the centre so
-        // it stays bounded (starting at an edge would overflow B=exp(-2p e dx) for
+        // Gaussian via exp recurrence, propagated OUTWARD from the centre so it
+        // stays bounded (starting at an edge would overflow B=exp(-2p e dx) for
         // sharp functions): exp(-p(e±dx)²)=exp(-p e²)·B^{±}·A, A=exp(-p dx²),
         // B^{±}=exp(∓2p e dx), advanced by ·A². 3 exps/axis instead of len[d].
         const double dxd = grid.L[d] / n[d];
@@ -1012,15 +1012,15 @@ inline void collocate_one(const UniformGrid& grid, const GridProduct& prod,
                 C *= A2;
             }
         }
-        // Poly · Gaussian, |r−Pc|², wrap — xsimd on the float path.
+        // Poly · Gaussian, |r−Pc|², wrap — SIMD on the float path.
         fill_axis_poly_e2_w(F[d], E2[d], W[d], len[d], lo[d], n[d],
                             grid.origin[d], grid.L[d], prod.pc[d], prod.ra[d],
                             prod.rb[d], la[d], lb[d]);
     }
-    // SPHERE-screened outer-product fill (CP2K-style): the product Gaussian is
-    // negligible outside radius rc, so skip the cube corners — for each (i,j)
-    // column only the z-range with (x−Px)²+(y−Py)²+(z−Pz)² ≤ rc² is collocated
-    // (~2× fewer points than the cube). Dropped points have value < eps already.
+    // SPHERE-screened outer-product fill: the product Gaussian is negligible
+    // outside radius rc, so skip the cube corners — for each (i,j) column only
+    // the z-range with (x−Px)²+(y−Py)²+(z−Pz)² ≤ rc² is collocated (~2× fewer
+    // points than the cube). Dropped points have value < eps already.
     const double rc2 = rc * rc;
     const double invdz =
         static_cast<double>(n[2]) / grid.L[2]; // grid-index per Bohr, z
@@ -1206,9 +1206,9 @@ std::vector<double> collocate_products(const UniformGrid& grid,
                                        const std::vector<PrimContrib>& contribs,
                                        int nb, const std::vector<double>& P,
                                        double eps) {
-    // Drop monoms below eps*margin; size windows at eps*kProductWindowEps (CP2K
-    // EPS_DEFAULT class). Applying the mass margin to the radius too inflated
-    // spheres by ~√log(1/margin).
+    // Drop monoms below eps*margin; size windows at eps*kProductWindowEps.
+    // Applying the mass margin to the radius too inflated spheres by
+    // ~√log(1/margin).
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const std::size_t npts = static_cast<std::size_t>(grid.npts());

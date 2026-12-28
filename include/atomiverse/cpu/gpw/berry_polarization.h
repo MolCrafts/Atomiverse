@@ -24,8 +24,8 @@
 /// required). Parameters are members of `BerryPolarization` — no public
 /// `*Config` bag, no factories.
 ///
-/// Product: closed-shell or collinear UKS insulator, orthorhombic cell
-/// (GPW convention). Twin: CP2K Quickstep `&MOMENTS PERIODIC`.
+/// Product: closed-shell or collinear UKS insulator, orthorhombic cell (GPW
+/// convention).
 ///
 /// @code
 ///   // frame: Si positions [Å], Z in kAtom_atomic_number,

@@ -3,11 +3,11 @@
 ///        and potential on the GPW grid.
 ///
 /// The GGA counterpart of `xc_grid_pade` (LDA). Density gradients are computed
-/// spectrally (`grid_fft`), the pointwise functional is reused from the
-/// project's libxc-parity `cpu::xc::evaluate_xc`, and the gradient-dependent
-/// part of the potential is assembled via the divergence term. Closed-shell
-/// (spin-unpolarized): rho split evenly between spins. Spin-resolved
-/// (`xc_grid_gga_spin`) is the UKS path (paired with `xc_grid_pade_lsd`).
+/// spectrally (`grid_fft`), the pointwise functional is `cpu::xc::evaluate_xc`,
+/// and the gradient-dependent part of the potential is assembled via the
+/// divergence term. Closed-shell (spin-unpolarized): rho split evenly between
+/// spins. Spin-resolved (`xc_grid_gga_spin`) is the UKS path (paired with
+/// `xc_grid_pade_lsd`).
 #pragma once
 
 #include <vector>

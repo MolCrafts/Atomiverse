@@ -6,9 +6,9 @@
 
 namespace ATV::cpu::pw::internal {
 
-// QE 7.6 Modules/{wgauss,w1gauss}.f90 clip the exponential argument,
-// but keep the Hermite polynomials at the actual energy difference.
-// Apply this convention only to collinear PW MP1, after the shared μ search.
+// The exponential argument is clipped, while the Hermite polynomials are taken
+// at the actual energy difference. Apply this convention only to collinear PW
+// MP1, after the shared μ search.
 inline electronic::SmearFill
 fill_pw_spectrum(const std::vector<AccReal>& energies,
                  const std::vector<AccReal>& weights, AccReal mu, AccReal width,

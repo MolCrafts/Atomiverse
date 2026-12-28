@@ -10,17 +10,16 @@
 /// the **variational** derivative for this occupation,
 ///   \( \partial E_U/\partial P = \tfrac12(\hat V S + S\hat V) \)
 /// — adding bare \(\hat V\) instead leaves the SCF fixed point non-stationary
-/// for the reported \(E_U[n(P,S)]\), which broke the analytic-vs-FD force
-/// dual gate by O(1) Ha/Bohr on the H₂ DZV +U toy (2026-07-31). CP2K applies
-/// the same S-weighted form for its geometry-dependent Mulliken-charges
-/// method (`dft_plus_u.F`: `h_block += ½(dEdq_i+dEdq_j)·S_ij`).
+/// for the reported \(E_U[n(P,S)]\), which broke the analytic-vs-FD force dual
+/// gate by O(1) Ha/Bohr on the H₂ DZV +U toy (2026-07-31). The S-weighted form
+/// follows from the geometry-dependent Mulliken charges.
 ///
 /// Multi-k (collinear): Brillouin-zone average
 ///   \( n=\sum_k w_k\,\tfrac12\mathrm{Herm}\big[(P_k S_k)+(S_k P_k)\big] \)
 /// (real symmetric after Hermitian projection), one \(V\) for every \(H_k\).
 ///
-/// Matches CP2K Dudarev / `U_MINUS_J` for collinear UKS (one channel at a time).
-/// Not a public header — included only from the GPW solver.
+/// Dudarev form with U − J, for collinear UKS (one channel at a time). Not a
+/// public header — included only from the GPW solver.
 #pragma once
 
 #include <cmath>
@@ -57,8 +56,8 @@ ao_indices_for_shell(const std::vector<AoShellTag>& tags, int iat, int L) {
     return idx;
 }
 
-/// CP2K dft_plus_u.F::mulliken, Γ UKS (spin factor one).
-/// Cache only selected same-atom overlap blocks for this geometry.
+/// Mulliken occupations, Γ UKS (spin factor one). Cache only selected same-atom
+/// overlap blocks for this geometry.
 struct NetMullikenBlock {
     std::vector<int> idx;
     double u;
@@ -303,9 +302,7 @@ inline double dft_plus_u_energy(const linalg::RealMatrix& P,
 /// \(dE_U/dR=\mathrm{Tr}[M\,dS]\) with \(M=\tfrac12(\hat V P+P\hat V)\) and
 /// \(\hat V\) the Dudarev potential scattered on the full AO matrix. The
 /// standard \(W\!\cdot\!dS\) Pulay contraction then picks it up as
-/// \(W\leftarrow W-M\) — the same device CP2K uses for its
-/// geometry-dependent Mulliken-charges +U (`dft_plus_u.F`, `matrix_w`
-/// correction).
+/// \(W\leftarrow W-M\).
 ///
 /// @param W Total energy-weighted density; M is subtracted in place.
 /// @param P_spin One spin channel's density [e] (RKS: pass P_tot/2).
@@ -413,7 +410,8 @@ inline double build_dftu_potential_k(
 #ifdef ATV_HAS_MPI
             if (allreduce_occ) {
                 // E_U is nonlinear in n — reduce occupations, not energies.
-                // Flatten through a contiguous buffer (xtensor layout-safe).
+                // Flatten through a contiguous buffer (independent of the array
+                // layout).
                 std::vector<double> buf(static_cast<std::size_t>(n * n));
                 for (int a = 0; a < n; ++a)
                     for (int b = 0; b < n; ++b)

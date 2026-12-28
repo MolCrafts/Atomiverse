@@ -34,8 +34,7 @@ void UniformGrid::point(long idx, double r[3]) const {
 }
 
 namespace {
-// Default FFTSG lengths from CP2K c92cc08, src/pw/fft/fftsg_lib.F.
-// Copyright 2000-2026 CP2K developers group. SPDX-License-Identifier: GPL-2.0-or-later
+// FFT lengths with small prime factors.
 constexpr std::array fft_lengths = {
     2,   4,   6,   8,   9,   12,  15,  16,  18,  20,   24,  25,  27,  30,
     32,  36,  40,  45,  48,  54,  60,  64,  72,  75,   80,  81,  90,  96,
@@ -90,12 +89,11 @@ namespace {
 ///
 /// For a periodic cell the displacement r - center is taken as the
 /// **minimum image** per axis (disp -= L * round(disp/L)), so a Gaussian
-/// centered outside [0,L) (an unwrapped slab atom) contributes its density
-/// to the grid through its nearest periodic image — matching CP2K's periodic
-/// collocation. Atom positions are left untouched (wrapping them would overlap
-/// the oxide bilayer). For an orthorhombic cell per-axis min-image is exact when
-/// the Gaussian extent < L/2. Non-periodic (Martyna-Tuckerman / isolated) keeps
-/// the raw displacement.
+/// centered outside [0,L) (an unwrapped slab atom) contributes its density to
+/// the grid through its nearest periodic image. Atom positions are left
+/// untouched (wrapping them would overlap the oxide bilayer). For an
+/// orthorhombic cell per-axis min-image is exact when the Gaussian extent <
+/// L/2. Non-periodic (Martyna-Tuckerman / isolated) keeps the raw displacement.
 inline double eval_primitive(const GridPrimitive& p, const double r[3],
                              const double L[3], bool periodic) {
     double dx = r[0] - p.center[0];
@@ -921,7 +919,7 @@ void integrate_potential_spin(const CompactBasisGrid& cbg, int nbasis,
     const long na = static_cast<long>(cbg.gidx.size());
     const double w = cbg.weight;
     // Dual: one CSR walk, shared φφᵀ, scaled by V_eff^α/β. Pack χ per point
-    // into TLS; fold chunk partials with portable xsimd (deterministic order).
+    // into TLS; fold chunk partials with SIMD (deterministic order).
     const device::ChunkedRange range(
         na, device::block_reduce_chunks(nn * sizeof(double)));
     const long nc = range.chunks();

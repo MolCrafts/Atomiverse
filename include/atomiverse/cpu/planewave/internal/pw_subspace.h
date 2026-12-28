@@ -60,11 +60,11 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
 
 /// @brief Build the initial Davidson subspace for the current k-point.
 ///
-/// Uses atomic wavefunctions (QE startingwfc='atomic+random') when the
-/// workspace provides enough of them, otherwise the lowest-T(G) plane
-/// waves. Shape-matched incoming orbitals supplement this seed pool; the
-/// joint pool is orthogonalized so a warm occupied subspace cannot hide
-/// lower roots. `sub_vectors` is resized to n_sub × ws.n_g (row-major).
+/// Uses atomic wavefunctions (atomic orbitals plus noise) when the workspace
+/// provides enough of them, otherwise the lowest-T(G) plane waves.
+/// Shape-matched incoming orbitals supplement this seed pool; the joint pool is
+/// orthogonalized so a warm occupied subspace cannot hide lower roots.
+/// `sub_vectors` is resized to n_sub × ws.n_g (row-major).
 ///
 /// @param scratch Reusable projection storage for iterative solves.
 /// @param partner Optional conjugate indices for real Bloch seed noise.

@@ -15,7 +15,7 @@
 ///
 /// Oracle path (`pw_stress_fd`): full multi-SCF strain-FD of E_tot (12 SCFs).
 ///
-/// Sign convention (productization 2026-07-25): **mechanical / CP2K**
+/// Sign convention (productization 2026-07-25): **mechanical**
 /// \(\sigma = -(1/\Omega)\,\partial E/\partial\varepsilon\), matching
 /// GPW `gpw_stress` and `AnisotropicCellRelax` / `IsotropicCellRelax`
 /// (positive diagonal stress when the cell is compressed → expand).
@@ -502,9 +502,9 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         const double ep_ry = scf_energy_ry(fp, v, h);
         const double em_ry = scf_energy_ry(fm, v, -h);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
-        // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
-        // Symmetric shear varies ε_ab and ε_ba together: its energy
-        // derivative is 2*∂E/∂ε_ab. Return the physical tensor component.
+        // Mechanical sign: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax). Symmetric
+        // shear varies ε_ab and ε_ba together: its energy derivative is
+        // 2*∂E/∂ε_ab. Return the physical tensor component.
         stress[static_cast<std::size_t>(v)] =
             -dE_dev / (vol * (a == b ? 1.0 : 2.0));
     }
@@ -608,8 +608,8 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
                                    xc, veff, davidson, n_bands);
         }
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
-        // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
-        // Under smear E is the Mermin free energy F.
+        // Mechanical sign: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax). Under
+        // smear E is the Mermin free energy F.
         stress[static_cast<std::size_t>(v)] =
             -dE_dev / (vol * (a == b ? 1.0 : 2.0));
     }

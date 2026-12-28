@@ -43,7 +43,7 @@ class RestrictedBands {
         return energies_.at(point);
     }
 
-    /// @brief Refine the restricted FD population after the QE bisection.
+    /// @brief Refine the restricted FD population after the bisection.
     /// @param spectrum Band energies [Ha].
     /// @param weights One k-point weight per band.
     /// @param electrons Target electron count.

@@ -1,9 +1,8 @@
 /// @file cpu/gpw/internal/xdm_dispersion.h
 /// @brief Free-atom exchange-hole dipole moment (XDM) pairwise dispersion.
 ///
-/// Geometry-only free-atom XDM energy + analytic forces matching the
-/// Becke–Johnson combination rules and BJ damping used by postg / QE
-/// (`PW/src/xdm_dispersion.f90`, Otero-de-la-Roza & Johnson):
+/// Geometry-only free-atom XDM energy + analytic forces with the Becke–Johnson
+/// combination rules and BJ damping (Otero-de-la-Roza & Johnson):
 ///
 ///   fac = α_i α_j / (M1_i α_j + M1_j α_i)
 ///   C6  = fac M1_i M1_j
@@ -14,9 +13,10 @@
 ///   E = −Σ_{i≤j} Σ_T' [ C6/(R⁶+R_vdW⁶) + C8/(R⁸+R_vdW⁸) + C10/(R¹⁰+R_vdW¹⁰) ]
 ///
 /// Free-atom α, M1–M3 from in-tree `basis_data/xdm_tables.h`. Default damping
-/// is QE NC-PBE (a1=0.4283, a2=2.4690 Å). Periodic lattice sums are pure
-/// real-space (orthorhombic) out to `rcut_bohr` via `pair_image_counts`.
-/// Density-dependent Hirshfeld / BR hole moments are out of scope (foothold).
+/// is that of norm-conserving PBE (a1=0.4283, a2=2.4690 Å). Periodic lattice
+/// sums are pure real-space (orthorhombic) out to `rcut_bohr` via
+/// `pair_image_counts`. Density-dependent Hirshfeld / BR hole moments are out
+/// of scope (foothold).
 #pragma once
 
 #include <array>
@@ -42,7 +42,7 @@ struct XdmResult {
 /// @param cell_bohr Orthorhombic a,b,c [Bohr] (used iff periodic).
 /// @param periodic  Lattice images within `rcut_bohr` when true.
 /// @param rcut_bohr Pair cutoff [Bohr] (default 94.2 ≈ 50 Å).
-/// @param a1        BJ a1 (default QE NC-PBE 0.4283).
+/// @param a1 BJ a1 (default 0.4283).
 /// @param a2_bohr   BJ a2 [Bohr] (default 2.4690 Å).
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
 XdmResult xdm_pbe(const std::vector<int>& Z,

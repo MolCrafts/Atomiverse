@@ -1,6 +1,5 @@
 /// @file cpu/planewave/internal/radial_table.h
-/// @brief Uniform-q interpolation tables for radial reciprocal transforms,
-///        the Quantum ESPRESSO scheme.
+/// @brief Uniform-q interpolation tables for radial reciprocal transforms.
 #pragma once
 
 #include "atomiverse/core/precision.h"
@@ -16,19 +15,15 @@ namespace ATV::cpu::pw::internal {
 
 /// @brief Node spacing of every radial interpolation table [1/Bohr].
 ///
-/// QE 7.6 `dq = 0.01` (upflib/uspp_data.f90, "space between points in the
-/// pseudopotential tab"), shared by its β, atomic-wavefunction, ρ_atom and
+/// Spacing of the table, shared by the β, atomic-wavefunction, ρ_atom and
 /// local-potential tables.
 inline constexpr AccReal kRadialTableStep = AccReal(0.01);
 
-/// @brief A radial transform tabulated on q = i·dq and interpolated with
-///        QE's four-point forward Lagrange formula.
+/// @brief A radial transform tabulated on q = i·dq and interpolated with the
+///        four-point forward Lagrange formula.
 ///
-/// QE 7.6 tabulates every radial integral once on a uniform q grid
-/// (upflib/beta_mod.f90 `init_tab_beta`, upflib/vloc_mod.f90
-/// `init_tab_vloc`) and evaluates per vector by interpolation
-/// (`interp_beta`, `interp_vloc`, `interp_dvloc`): with x = q/dq,
-/// i = ⌊x⌋, p = x − i,
+/// Every radial integral is tabulated once on a uniform q grid and evaluated
+/// per vector by interpolation: with x = q/dq, i = ⌊x⌋, p = x − i,
 ///
 ///     f(q) ≈ f_i (1−p)(2−p)(3−p)/6 + f_{i+1} p(2−p)(3−p)/2
 ///          − f_{i+2} p(1−p)(3−p)/2 + f_{i+3} p(1−p)(2−p)/6.
@@ -70,11 +65,10 @@ class RadialTable {
                + (p * u * v / 6) * *nodes_[i + 3];
     }
 
-    /// @brief q derivative of the same interpolant (QE 7.6 upflib
-    ///        `interp_dtab`, used by `interp_drhc` for the core-charge
-    ///        stress): the exact slope of what `operator()` returns, so an
-    ///        energy built from interpolated values and its strain
-    ///        derivative built from these slopes agree to round-off.
+    /// @brief q derivative of the same interpolant: the exact slope of what
+    ///        `operator()` returns, so an energy built from interpolated values
+    ///        and its strain derivative built from these slopes agree to
+    ///        round-off.
     /// @param q Reciprocal radius [1/Bohr], finite and ≥ 0.
     /// @return d/dq of the four-point Lagrange interpolant [Value·Bohr].
     /// @throws std::invalid_argument for a negative, nonfinite or huge q.
