@@ -145,6 +145,28 @@ TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
     EXPECT_NEAR(bond_rv(0, 1), 0.0, 1e-6);
 }
 
+TEST(FixSettle, LaunchFinalIntegrateKeepsSlowAxialSitesCoincident) {
+    for (int h : {1, 2}) {
+        auto f = tip3p_ideal();
+        for (int i = 0; i < 3; ++i) {
+            f.span(kAtom_vx)[i] = 0.002;
+            f.span(kAtom_vy)[i] = -0.001;
+            f.span(kAtom_vz)[i] = 0.0015;
+        }
+        f.span(kAtom_vz)[3 - h] += 1e-11;
+        f.span(kAtom_vx)[h] += 1e-16;
+        cpu::md::FixSettle settle(1.0, kDOH, kDHH);
+        settle.add_water(1, 2, 3);
+        cpu::Context ctx;
+        settle.build({ctx, f});
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+        for (auto col : {kAtom_vx, kAtom_vy, kAtom_vz})
+            EXPECT_EQ(f.span(col)[0], f.span(col)[h]);
+        EXPECT_NEAR(f.span(kAtom_vz)[3 - h] - f.span(kAtom_vz)[0], 1e-11,
+                    3e-19);
+    }
+}
+
 TEST(FixSettle, LaunchFinalIntegrateRejectsRotationLostInStorage) {
     auto f = tip3p_ideal();
     // The x translation swallows the x component of the rotation.

@@ -130,6 +130,41 @@ def replay():
 
     # Resolve rotation far below the drift speed. Check the vector so
     # that erasing the rotation cannot satisfy the tangency check.
+    for h in (1, 2):
+        unit = (triangle[h] - triangle[0]) / OH
+        rotation = np.cross(1e-11 * unit, triangle - triangle[0])
+        for origin in (5, 70):
+            for drift in (np.zeros(3), boost):
+                for steps in range(1, 11):
+                    sim, frame = prepare(origin + triangle, rotation + drift, length=90)
+                    sim.run(frame, steps)
+                    pos, vel = columns(frame, ""), columns(frame, "v")
+                    check_constraints(pos, vel, HH)
+                    np.testing.assert_array_equal(vel[0], vel[h])
+                    np.testing.assert_allclose(
+                        vel[3 - h] - vel[0],
+                        rotation[3 - h],
+                        rtol=1e-8,
+                        atol=np.spacing(np.max(abs(drift))),
+                    )
+                    for i, j, target in ((0, 1, OH), (0, 2, OH), (1, 2, HH)):
+                        r, dv = pos[i] - pos[j], vel[i] - vel[j]
+                        length = np.linalg.norm(r)
+                        assert abs(length - target) <= 1e-10
+                        if np.any(dv):
+                            assert abs(r @ dv) / (length * np.linalg.norm(dv)) < 1e-8
+                print(
+                    json.dumps(
+                        dict(
+                            case="slow_oh",
+                            h=h,
+                            origin=origin,
+                            drift=drift.tolist(),
+                            steps=steps,
+                        )
+                    )
+                )
+
     slow = np.cross(1e-11 * axis, triangle)
     for drift in (np.zeros(3), boost):
         sim, frame = prepare(x, slow + drift, length=90)
