@@ -714,23 +714,18 @@ class TestPwSpinPolarized:
         assert result.n_dn == 0
         assert not result.scf_occupations
         assert np.isfinite(forces).all()
-        pin = json.loads(
-            (Path(__file__).resolve().parents[2]
-             / "regressions/pw/empty-spin/pins/pbe-mesh-polarized/pin.json").read_text()
-        )
-        assert pin["converged"] and pin["populations"] == [2, 0]
-        assert len(pin["states"]) == result.n_kpts
-        assert all(state["occupations"] == [1, 1, 0, 0] for state in pin["states"])
-        assert result.energy_ha == pytest.approx(pin["energy_ha"], abs=1e-5)
-        np.testing.assert_allclose(forces, pin["forces_ha_bohr"], atol=1e-4, rtol=0)
+        # Quantum ESPRESSO 7.6, the same cell, cutoff and mesh.
+        assert result.energy_ha == pytest.approx(-0.879446705, abs=1e-5)
+        force = np.array([-0.01494621, -0.01012782, -0.008171825])  # [Ha/bohr]
+        np.testing.assert_allclose(forces, [force, -force], atol=1e-4, rtol=0)
 
-    @pytest.mark.parametrize("model,width", [
-        ("LSDA", .04), ("PBE", .04), ("PBE", .002), ("PBEsol", .002),
+    @pytest.mark.parametrize("model,width,energy_ha", [  # Quantum ESPRESSO 7.6
+        ("LSDA", .04, -0.431838525), ("PBE", .04, -0.46200181),
+        ("PBE", .002, -0.44892785), ("PBEsol", .002, -0.440175395),
     ])
-    def test_mp1_signed_minority_free_energy(self, model: str, width: float) -> None:
-        case = (Path(__file__).resolve().parents[2] / "regressions/pw/empty-spin"
-                / f"pins/{model.lower()}-mp-atom-mesh-{width}")
-        pin = json.loads((case / "pin.json").read_text())
+    def test_mp1_signed_minority_free_energy(
+        self, model: str, width: float, energy_ha: float
+    ) -> None:
         frame = _h_atom_frame()
         for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
             frame["atoms"][axis][0] = value
@@ -750,7 +745,7 @@ class TestPwSpinPolarized:
         pw.max_iter = 250
         result = pw.run(frame)
         assert result.converged
-        assert result.energy_ha == pytest.approx(pin["energy_ha"], abs=1e-5)
+        assert result.energy_ha == pytest.approx(energy_ha, abs=1e-5)
         beta = result.n_dn
         minority = np.asarray(result.scf_occupations).reshape(2, 8, 4)[1]
         assert beta == pytest.approx(minority.sum() / 8, rel=2e-13, abs=0)
