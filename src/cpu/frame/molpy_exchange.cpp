@@ -501,13 +501,32 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     }
     if (nd > 0) {
         auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-        auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
+        const auto owners = topology_column(src, "dihedrals", "atomj", nd);
+        check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj",
+                        count);
         auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
         auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
         auto kind = topology_column(src, "dihedrals", "type_id", nd);
-        for (int k = 0; k < nd; ++k)
-            frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(kind[k], "topology type_id"));
+        // As for bonds, molpy supplies owner rows directly. Count first so
+        // every quartet can be scattered in input order with one restride.
+        auto degrees = frame.span(kAtom_num_dihedral);
+        int width = 0;
+        for (auto row : owners)
+            width = std::max(width, ++degrees[row]);
+        checked_int(3ULL * width, "dihedral partner stride");
+        frame.grow_dihedral_per_atom(width);
+        auto counts = frame.span(kAtom_num_dihedral);
+        std::fill_n(counts.data(), n, 0);
+        auto atoms = frame.span(kAtom_dihedral_atom);
+        auto types = frame.span(kAtom_dihedral_type);
+        for (int k = 0; k < nd; ++k) {
+            const int row = static_cast<int>(owners[k]);
+            const int slot = counts[row]++;
+            atoms(row, 3 * slot) = atomi[k];
+            atoms(row, 3 * slot + 1) = atomk[k];
+            atoms(row, 3 * slot + 2) = atoml[k];
+            types(row, slot) = checked_int(kind[k], "topology type_id");
+        }
     }
     if (ni > 0) {
         auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
