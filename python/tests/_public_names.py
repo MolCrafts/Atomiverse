@@ -46,6 +46,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CCSDResult": ("atomiverse.scf", "CCSDResult"),
     "Counterpoise": ("atomiverse.scf", "Counterpoise"),
     "CounterpoiseResult": ("atomiverse.scf", "CounterpoiseResult"),
+    "CCSDTResult": ("atomiverse.scf", "CCSDTResult"),
     "CG": ("atomiverse.minimizer", "CG"),
     "CapacitanceChargeFluctuation": ("atomiverse.md", "CapacitanceChargeFluctuation"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),

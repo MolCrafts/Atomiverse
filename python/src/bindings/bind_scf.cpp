@@ -1674,6 +1674,15 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::CCSDTResult;
+    nb::class_<CCSDTResult>(m, "CCSDTResult",
+                            "Restricted CCSD(T) energies in Hartree.")
+        .def_ro("e_t", &CCSDTResult::e_t)
+        .def_ro("e_corr_ccsd", &CCSDTResult::e_corr_ccsd)
+        .def_ro("e_corr", &CCSDTResult::e_corr)
+        .def_ro("e_tot", &CCSDTResult::e_tot)
+        .def_ro("iterations", &CCSDTResult::iterations)
+        .def_ro("converged", &CCSDTResult::converged);
     using ATV::cpu::scf::EOMIPCCSDResult;
     nb::class_<EOMIPCCSDResult>(m, "EOMIPCCSDResult")
         .def_ro("energy_ev", &EOMIPCCSDResult::energy_ev)
@@ -1686,15 +1695,30 @@ void bind_scf(nb::module_& m) {
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
         m, "CCSD",
-        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
+        "Closed-shell CCSD. Freeze the lowest occupied orbitals in correlation "
+        "only. Disable DIIS for Jacobi updates.")
         .def(
             "__init__",
             [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
-               double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf, diis, 0, tol, max_iter);
+               double tol, int max_iter, int frozen) {
+                new (self) RestrictedCCSD(rhf, diis, frozen, tol, max_iter);
             },
             nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+            nb::arg("max_iter") = 100, nb::arg("frozen") = 0,
+            nb::keep_alive<1, 2>())
+        .def_prop_ro(
+            "frozen",
+            [](const RestrictedCCSD& self) { return self.solver.frozen; })
+        .def(
+            "ccsd_t",
+            [](RestrictedCCSD& self, nb::object frame) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.ccsd_t(work);
+                });
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
+            "return energies in Hartree.")
         .def_prop_ro(
             "diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
         .def_prop_ro("tol",
