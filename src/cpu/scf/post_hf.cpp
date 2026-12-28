@@ -688,6 +688,7 @@ double CASSCF<Method>::tol() const
 }
 
 template <typename Method>
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a method while its loop dispatches has to end the program
 CASSCF<Method>::~CASSCF()
 {
     if (loop_)
@@ -1005,6 +1006,7 @@ CCSD<Method>::CCSD(Method& mf) : AmplitudeIteration("CCSD"), mf_(&mf), loop_(std
 }
 
 template <typename Method>
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a method while its loop dispatches has to end the program
 CCSD<Method>::~CCSD()
 {
     if (loop_)
@@ -1447,6 +1449,7 @@ CC2<Method>::CC2(Method& mf) : AmplitudeIteration("CC2"), mf_(&mf), loop_(std::m
 }
 
 template <typename Method>
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a method while its loop dispatches has to end the program
 CC2<Method>::~CC2()
 {
     if (loop_)
