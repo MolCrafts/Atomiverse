@@ -23,7 +23,6 @@ RpmdContraction::RpmdContraction(ReplicaSet& ring, int contracted)
     physical_f_.resize(p_);
     contracted_q_.resize(m_);
     contracted_f_.resize(m_);
-    slow_.resize(3ULL * p_ * n_);
     if (m_ == p_ || m_ == 1)
         return;
     projection_.resize(size_t(m_) * p_);
@@ -83,7 +82,10 @@ void RpmdContraction::expand(bool add_fast) {
     for (int b = 0; b < p_; ++b)
         for (int d = 0; d < 3; ++d)
             for (int start = 0; start < n_; start += tile) {
-                auto dst = slow_.data() + (3ULL * b + d) * n_ + start;
+                auto combined = physical_f_[b][d] + start;
+                // Finish the slow sum before adding it to the fast force.
+                double scratch[tile];
+                auto dst = add_fast ? scratch : combined;
                 const int count = std::min(n_ - start, tile);
                 if (m_ == p_ || m_ == 1) {
                     const auto src = contracted_f_[m_ == 1 ? 0 : b][d];
@@ -97,19 +99,11 @@ void RpmdContraction::expand(bool add_fast) {
                             dst[i] += weight * src[i];
                     }
                 }
-                auto combined = physical_f_[b][d] + start;
                 if (add_fast) {
                     for (int i = 0; i < count; ++i)
                         combined[i] += dst[i];
-                } else
-                    std::copy_n(dst, count, combined);
+                }
             }
-}
-
-std::span<const double> RpmdContraction::slow_force(int bead, int axis) const {
-    if (bead < 0 || bead >= p_ || axis < 0 || axis >= 3)
-        throw std::out_of_range("Rpmd: invalid bead or force axis");
-    return {slow_.data() + (3ULL * bead + axis) * n_, size_t(n_)};
 }
 
 } // namespace ATV::cpu::path::internal

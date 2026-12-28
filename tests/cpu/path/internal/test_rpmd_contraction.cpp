@@ -52,13 +52,17 @@ TEST(RpmdContraction, ExpandAppliesScaledAdjointAndCombinesForcesOnce) {
             map.copy(a).span(kAtom_fz)[512] = a + 1;
             work += map.copy(a).span(kAtom_z)[512] * (a + 1);
         }
+        double combined[8];
         for (bool add : {true, false}) {
             map.expand(add);
             double expanded = 0;
             for (int b = 0; b < 8; ++b) {
-                const double slow = map.slow_force(b, 2)[512];
-                EXPECT_NEAR(ring.frame(b).span(kAtom_fz)[512],
-                            slow + (add ? 2. : 0.), 1e-12);
+                const double force = ring.frame(b).span(kAtom_fz)[512];
+                const double slow = force - (add ? 2. : 0.);
+                if (add)
+                    combined[b] = force;
+                else
+                    EXPECT_NEAR(combined[b], slow + 2., 1e-12);
                 expanded += slow * b * b;
             }
             EXPECT_NEAR(expanded, 8. * work / m, 1e-12);
