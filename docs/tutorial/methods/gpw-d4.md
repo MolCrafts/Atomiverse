@@ -171,7 +171,7 @@ Mounted on a driver (same members):
 
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
 dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.d4 = true;
@@ -279,7 +279,7 @@ water-dimer cell against dftd4 3.7.0 (`-f pbe --mbdscale 0.0`).
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0); // Å
-GpwDft gpw{{O, H}, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
 gpw.n_occ = 8;
 gpw.max_iter = 8;
 gpw.tol = 1e-6;
@@ -317,7 +317,7 @@ gated against the dftd4 3.7.0 printed gradient (`--grad`) and by product
 wiring.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;
 dft.tol = 1e-6;
 dft.mix = 0.4;
@@ -386,7 +386,7 @@ sibling [gpw-d3bj-stress](gpw-d3.md#gpw-d3bj-stress) carries the CP2K stress
 pin for the shared dispersion fold).
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;
 dft.tol = 1e-6;
 dft.mix = 0.4;
@@ -455,7 +455,7 @@ pin −9.9458842745846774×10⁻⁴ Ha.
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
-GpwDft gpw{kinds, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
 gpw.n_occ = 8;
 gpw.max_iter = 8;
 gpw.tol = 1e-6;
@@ -497,7 +497,7 @@ with \(s_9 = 1\), gated end-to-end on the periodic water dimer against dftd4
 3.7.0 `--grad`.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;
 dft.tol = 1e-6;
 dft.mix = 0.4;
@@ -579,7 +579,7 @@ exact strain samples**, never the oracle's (non-conservative, see
 [gpw-d4-atm-forces](#gpw-d4-atm-forces)) gradient.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;
 dft.tol = 1e-6;
 dft.mix = 0.4;

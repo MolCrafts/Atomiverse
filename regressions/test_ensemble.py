@@ -1,7 +1,7 @@
 """A sampler draws the distribution of its ensemble, which is known exactly.
 
-Every row compares the mean and the variance of one observable. All in reduced
-units with k_B = 1 and T = 1 unless the row says otherwise.
+Every row compares the mean and, where it is known, the variance of one
+observable. All in reduced units with k_B = 1 and T = 1 unless the row says otherwise.
 """
 
 from collections.abc import Callable, Iterator
@@ -11,14 +11,27 @@ import atomiverse as av
 import numpy as np
 import pytest
 from catalog import needs
-from systems import System
+from systems import System, argon
 
 BLOCKS = 40
+KB = 8.617333262e-5  # [eV/K]
 
 
 def _gas(n, length):
     rng = np.random.default_rng(17)
     return System(np.full(n, 18), rng.uniform(0, length, (n, 3)), np.eye(3) * length, "lj", types=np.ones(n)).frame()
+
+
+def _kinetic_energy(frame, group=None):
+    """Of all motion, or of the motion in a group of tags about its centre of mass."""
+    atoms = frame["atoms"]
+    mass = np.asarray(atoms["mass"])[:, None]
+    v = np.column_stack([atoms["v" + k] for k in "xyz"])
+    if group is not None:
+        rows = np.isin(atoms["tag"], group)
+        mass, v = mass[rows], v[rows]
+        v = v - (mass * v).sum(axis=0) / mass.sum()
+    return 0.5 * np.sum(mass * v**2)
 
 
 def _kinetic(thermostat):
@@ -36,16 +49,61 @@ def _kinetic(thermostat):
         driver.run(frame, 500)
         while True:
             driver.run(frame, 25)
-            atoms = frame["atoms"]
-            v = np.column_stack([atoms["v" + k] for k in "xyz"])
-            yield 0.5 * np.sum(np.asarray(atoms["mass"])[:, None] * v**2)
+            yield _kinetic_energy(frame)
 
     return samples
 
 
+def _dense_argon():
+    """Kinetic energy in units of k_B T. A Nose-Hoover chain needs collisions to forget its start."""
+    frame, temperature, dt = argon(3).frame(), 300.0, 0.004
+    driver = av.MD(units="metal")
+    driver.set_integrator(av.VelocityVerlet(dt))
+    driver.set_neighbor(av.NeighborList(3.8, 0.5))
+    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 3.8))
+    driver.set_observer(av.InitVelocity(temperature, 5))
+    driver.set_thermostat(av.NoseHoover(temperature, 0.1, dt))
+    driver.enable_profiling("off")
+    driver.run(frame, 2000)
+    while True:
+        driver.run(frame, 25)
+        yield 1.0364269e-4 * _kinetic_energy(frame) / (KB * temperature)
+
+
+def _rigid_group():
+    """Kinetic energy of 8 rigid pairs next to 16 atoms with a thermostat of their own."""
+    rng = np.random.default_rng(17)
+    turns = rng.normal(size=(8, 3))
+    first = rng.uniform(0, 8, (8, 3))
+    pairs = np.stack([first, first + turns / np.linalg.norm(turns, axis=1)[:, None]], axis=1).reshape(-1, 3)
+    bonds = np.arange(16).reshape(8, 2)
+    xyz = np.vstack([pairs, rng.uniform(0, 8, (16, 3))])
+    frame = System(np.full(32, 18), xyz, np.eye(3) * 8.0, "lj", types=np.repeat([1, 2], 16), topology={"bonds": bonds}).frame()
+    driver = av.MD(units="lj")
+    driver.set_integrator(av.VelocityVerlet(0.002))
+    driver.set_neighbor(av.NeighborList(2.5, 0.3))
+    driver.set_evaluator(av.PairLJCut(0.0, 1.0, 2.5))
+    rigid = av.md.FixShake(0.002, tolerance=1e-10)
+    rigid.constrain_bond(1, 1.0)
+    driver.set_observer(rigid)
+    driver.set_observer(av.InitVelocity(1.0, 5))
+    driver.set_thermostat(av.CSVR(1.0, 0.02, 0.002, 7, types=[1], bias="com"))
+    driver.set_thermostat(av.CSVR(3.0, 0.02, 0.002, 8, types=[2], bias="com"))
+    driver.enable_profiling("off")
+    driver.run(frame, 500)
+    while True:
+        driver.run(frame, 25)
+        yield _kinetic_energy(frame, np.arange(1, 17))
+
+
+def _pair_on_a_spring():
+    """U = r^2 between two atoms."""
+    return System(np.array([18, 18]), np.array([[9.0, 9, 9], [9.5, 9, 9]]), np.eye(3) * 20, "lj", topology={"bonds": np.array([[0, 1]])}).frame()
+
+
 def _spring():
     """Potential energy of two atoms on a spring, U = r^2."""
-    frame = System(np.array([18, 18]), np.array([[9.0, 9, 9], [9.5, 9, 9]]), np.eye(3) * 20, "lj", topology={"bonds": np.array([[0, 1]])}).frame()
+    frame = _pair_on_a_spring()
     chain = av.MC(1.0, 23, units="lj")
     chain.set_mover(av.TranslateMove(1.0))
     chain.set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
@@ -54,17 +112,108 @@ def _spring():
         yield frame.meta["energy"]
 
 
+def _diffusion():
+    """The same spring under Brownian motion. The step lowers the stiffness by 2 D dt = 0.5 %."""
+    frame = _pair_on_a_spring()
+    driver = av.MD(units="lj")
+    driver.set_integrator(av.Brownian(0.0025, 1.0, temperature=1.0, seed=37))
+    driver.set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    driver.enable_profiling("off")
+    while True:
+        driver.run(frame, 100)
+        yield frame.meta["energy"]
+
+
 def _open_gas():
-    """Number of atoms of an ideal gas at a given chemical potential."""
-    frame, volume = _gas(20, 5.0), 125.0
-    wavelength = 1 / np.sqrt(2 * np.pi * 39.948)  # h = 1 in reduced units
-    chain = av.GCMC(1.0, np.log(20 / volume * wavelength**3), 39.948, 29, units="lj")
-    chain.set_mover(av.InsertDeleteMove(1, 18, 39.948))
-    chain.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))
-    chain.set_neighbor(av.NeighborList(2.0, 0.2))
+    """Number of argon atoms of an ideal gas at a given chemical potential."""
+    temperature, volume, mass = 120.0, 8000.0, 39.948
+    frame = _gas(20, volume ** (1 / 3))
+    frame.meta["units_style"] = "metal"
+    wavelength = 4.135667696e-3 / np.sqrt(2 * np.pi * mass * 1.0364269e-4 * KB * temperature)  # h [eV ps]
+    chain = av.GCMC(temperature, KB * temperature * np.log(20 / volume * wavelength**3), mass, 29, units="metal")
+    chain.set_mover(av.InsertDeleteMove(1, 18, mass))
+    chain.set_evaluator(av.PairLJCut(0.0, 1.0, 5.0))
+    chain.set_neighbor(av.NeighborList(5.0, 0.5))
     while True:
         chain.run(frame, 40)
         yield len(frame["atoms"]["x"])
+
+
+def _barostat():
+    """Volume of an ideal gas in units of k_B T / P, at a pressure in atm.
+
+    The extended system conserves the total momentum. Its mean volume is N - 1/N, not N: 0.1 % here.
+    """
+    count, temperature, pressure, dt = 32, 300.0, 200.0, 5.0
+    unit = 1.987204259e-3 * 68568.415 * temperature / pressure  # k_B in kcal/mol/K, one kcal/mol/Å³ in atm
+    frame = _gas(count, (count * unit) ** (1 / 3))
+    frame.meta["units_style"] = "real"
+    driver = av.MD(units="real")
+    driver.set_integrator(av.NoseHooverNH(temperature, 50.0, pressure, 100.0, dt))
+    driver.set_neighbor(av.NeighborList(1.0, 0.5))
+    driver.set_evaluator(av.PairLJCut(0.0, 1.0, 1.0))
+    driver.set_observer(av.InitVelocity(temperature, 7))
+    driver.enable_profiling("off")
+    driver.run(frame, 2000)
+    while True:
+        driver.run(frame, 25)
+        yield frame.box.volume() / unit
+
+
+def _configurational():
+    """|dU/dR|^2 and k_B T times the Laplacian of U have equal means: 1 plus their difference, scaled."""
+    frame, temperature = argon(3).frame(), 300.0
+    observer = av.ConfigurationalTemperature()
+    driver = av.MD(units="metal")
+    driver.set_integrator(av.GearPC(0.002, av.ConfigurationalThermostat(temperature, 1e-3)))
+    driver.set_neighbor(av.NeighborList(4.8, 0.4))
+    driver.set_evaluator(av.PairBorn([0], [0], [0.02], [0.35], [3.4], [0.0], [0.0], 4.8))
+    driver.set_observer(av.InitVelocity(temperature, 5))
+    driver.set_observer(observer)
+    driver.enable_profiling("off")
+    driver.run(frame, 4000)
+    scale = KB * temperature * observer.laplacian
+    while True:
+        driver.run(frame, 25)
+        yield 1 + (observer.force_sq - KB * temperature * observer.laplacian) / scale
+
+
+RING = 8  # beads
+_MODES = 1 / np.sin(np.pi * np.arange(1, RING) / RING) ** 2
+
+
+def _ring_polymer():
+    """Mean square radius of 16 free rings, in units of its exact mean."""
+    frame, hbar, mass = _gas(16, 8.0), 1 / (2 * np.pi), 39.948  # h = 1 in reduced units
+    polymer = av.path.Pimd(RING, 1.0, 0.02, 40, seed=41, units="lj")
+    polymer.set_local_pile(0.1)
+    exact = 3 * hbar**2 / (4 * mass * RING**2) * _MODES.sum()
+    while True:
+        polymer.run(frame, 1)
+        yield polymer.radius_of_gyration_sq() / exact
+
+
+STIFFNESS = 5.0
+_STRETCH = np.linspace(-1, 5, 60001)
+_WEIGHT = (1 + _STRETCH) ** 2 * np.exp(-STIFFNESS * _STRETCH**2)
+_BOND = [np.average((STIFFNESS * _STRETCH**2) ** power, weights=_WEIGHT) for power in (1, 2)]
+
+
+def _exchange():
+    """Bond energies of a chain in the coldest of two exchanging replicas. The bonds of a chain are independent."""
+    count, seed = 16, 0
+    rng = np.random.default_rng(1)
+    steps = rng.normal(size=(count, 3))
+    xyz = 20 + np.cumsum(np.vstack([np.zeros(3), steps / np.linalg.norm(steps, axis=1)[:, None]]), axis=0)
+    bonds = np.column_stack([np.arange(count), np.arange(1, count + 1)])
+    frame = System(np.full(count + 1, 18), xyz, np.eye(3) * 60, "lj", topology={"bonds": bonds}).frame()
+    while True:
+        seed += 1
+        ladder = av.Remd([1.0, 1.5], 0.1, 20, seed, 0.5, units="lj")  # every run starts both replicas from the frame
+        ladder.set_evaluator(av.BondHarmonic([0.0, STIFFNESS], [0.0, 1.0]))
+        ladder.run(frame, 50)
+        arms = np.diff(np.column_stack([frame["atoms"][k] for k in "xyz"]), axis=0)
+        yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
 def _soft_box():
@@ -84,29 +233,41 @@ class Sampler:
     name: str
     samples: Callable[[], Iterator[float]]
     mean: float
-    variance: float
-    needs: str = "ATV_BUILD_MC"
+    variance: float | None  # None: not known
+    needs: tuple[str, ...]
+    length: int = 250  # samples in a block
 
 
+_MC, _MD, _PATH = "ATV_BUILD_MC", "ATV_BUILD_MD", "ATV_BUILD_PATH"
 FREE = 3 * 16 / 2  # half the degrees of freedom
 ROWS = [
-    Sampler("langevin", _kinetic(lambda: av.Langevin(1.0, 1.0, 0.02, 0.002, 7)), FREE, FREE, "ATV_BUILD_MD"),
+    Sampler("langevin", _kinetic(lambda: av.Langevin(1.0, 1.0, 0.02, 0.002, 7)), FREE, FREE, (_MD,)),
     # CSVR keeps the net momentum at zero: three degrees of freedom less.
-    Sampler("csvr", _kinetic(lambda: av.CSVR(1.0, 0.02, 0.002, 7)), FREE - 1.5, FREE - 1.5, "ATV_BUILD_MD"),
-    Sampler("metropolis", _spring, 1.5, 1.5),
-    Sampler("grand-canonical", _open_gas, 20.0, 20.0),
-    Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2),
+    Sampler("csvr", _kinetic(lambda: av.CSVR(1.0, 0.02, 0.002, 7)), FREE - 1.5, FREE - 1.5, (_MD,)),
+    # Eight constraints and the momentum of the group take 11 of its 48 degrees of freedom.
+    Sampler("csvr-group-constraints", _rigid_group, 37 / 2, 37 / 2, (_MD,)),
+    Sampler("nose-hoover", _dense_argon, (3 * 27 - 3) / 2, (3 * 27 - 3) / 2, (_MD,)),
+    Sampler("configurational", _configurational, 1.0, None, (_MD,), 100),
+    Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
+    Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
+    Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
+    Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
+    Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
+    Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 
 
-@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs(r.needs)) for r in ROWS])
+@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs(*r.needs)) for r in ROWS])
 def test_sampler_draws_its_ensemble(row):
     source = row.samples()
-    blocks = np.array([[next(source) for _ in range(250)] for _ in range(BLOCKS)], dtype=float)
+    blocks = np.array([[next(source) for _ in range(row.length)] for _ in range(BLOCKS)], dtype=float)
     for what, values, exact in (
         ("mean", blocks.mean(axis=1), row.mean),
         ("variance", ((blocks - row.mean) ** 2).mean(axis=1), row.variance),
     ):
+        if exact is None:
+            continue
         error = values.std(ddof=1) / np.sqrt(BLOCKS)
         print(row.name, what, values.mean(), "+-", error, "exact", exact)
         assert error < 0.05 * exact, "too few samples to tell"

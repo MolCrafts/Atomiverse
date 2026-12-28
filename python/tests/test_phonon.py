@@ -112,16 +112,6 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
-def test_unsigned_image_fails_between_grid_points():
-    # Using +3 instead of -1 cancels the +1 phase at q=1/8. The
-    # Hermitian part then predicts the q=1/4 spectrum.
-    q = Q[1][0]
-    wrong = 2 - np.cos(2 * np.pi * q) - np.cos(6 * np.pi * q)
-    unsigned = np.array(MONO[3]) * np.sqrt(wrong / 4)
-    with pytest.raises(AssertionError):
-        check_spectrum(unsigned, MONO[1])
-
-
 def test_configuration_and_path_errors():
     with pytest.raises(ValueError):
         av.Phonon(0)

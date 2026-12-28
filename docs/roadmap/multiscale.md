@@ -28,7 +28,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | C-PCM free-energy forces | ✓ | ○ | |
 | OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/gb_obc2) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
 | OBC-I generalized Born with ACE | ✓ | ✓ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/gb_obc1) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
-| Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. |
+| Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../tests/cpu/potentials/test_pb_sphere.cpp) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM

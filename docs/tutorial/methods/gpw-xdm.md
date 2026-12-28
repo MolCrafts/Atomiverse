@@ -116,7 +116,7 @@ The short Γ-RKS SCF only materializes `e_disp` on a real `GpwResult` (and in
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // e_disp is geometry-only
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // e_disp is geometry-only
 gpw.n_occ = 8;
 gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -128,7 +128,7 @@ const auto& res = gpw.run(frame);   // res.e_disp within 1e-8 of the periodic pi
 Driver path (forces land on Frame `kAtom_f*` [eV/Å], electronic + XDM):
 
 ```cpp
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
 dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.xdm = true;

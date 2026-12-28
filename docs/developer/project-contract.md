@@ -298,8 +298,9 @@ feature lives in the same directory on every backend.
   asynchronous/                             CaptureBuffer (shared, lossless), AsyncConsumer
   dynamics/ minimize/ scf/ planewave/ gpw/  method domains on both backends
   longrange/ potentials/ observe/ record/   (CUDA gpw = method over internal stages)
-  io/ linalg/ electronic/ montecarlo/ replica/ path/ semiempirical/ xc/
-  vibration/ finite_element/ bias/ multiscale/ electrodes/ task/  CPU only
+  montecarlo/ path/ semiempirical/ xc/ vibration/ bias/ electrodes/
+  linalg/ units/
+  io/ electronic/ replica/ finite_element/ multiscale/ task/      CPU only
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.

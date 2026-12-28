@@ -427,14 +427,16 @@ central atom so that neighbor pairs can be enumerated. This is a requirement
 on the available information, not a universal requirement that every
 many-body implementation use the same list representation.
 
-The inherited implementation sketch requests a full list in `build()`:
+`StillingerWeber` asks for the full list through its neighbor-consumer role:
 
 ```cpp
-ctx.runtime.md.full_list_requested = true;   // -> CellList::refresh_full
+NeighborListMode neighbor_list_mode() const override {
+    return NeighborListMode::Full;
+}
 ```
 
 When extending an implementation, check its neighbor and communication
-contracts rather than copying this internal field assignment in isolation.
+contracts rather than copying this override in isolation.
 A stable-looking trajectory does not rule out a missing environment
 contribution. Compare both energies and forces at explicit test geometries.
 

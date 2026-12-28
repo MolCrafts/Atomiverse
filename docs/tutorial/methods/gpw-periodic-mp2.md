@@ -112,7 +112,7 @@ for (int i = 0; i < 2; ++i) {
         frame.span(kAtom_z)[i] = i * a / 4.0;
 }
 frame.box = cpu::Box::cubic(a);
-GpwDft m{{si}, /*cutoff_ry=*/30.0, XcKind::PBE};
+GpwDft m{{si}, /*cutoff_ry=*/30.0, cpu::xc::XCType::PBE};
 
 // Multi-k deck: bct diamond Si₄ (a_t = a/√2, c = a)
 const double at = a / std::sqrt(2.0);
@@ -125,7 +125,7 @@ for (int i = 0; i < 4; ++i) {
     frame4.span(kAtom_z)[i] = frac[i][2] * a;
 }
 frame4.box = cpu::Box::orthorhombic(at, at, a);
-GpwDft mk{{si}, /*cutoff_ry=*/80.0, XcKind::PBE};
+GpwDft mk{{si}, /*cutoff_ry=*/80.0, cpu::xc::XCType::PBE};
 
 // ... set members (per section), then
 m.build(frame);
@@ -175,7 +175,7 @@ Two decks serve every section.
 | Cell | cubic \(a = 5.43\) Å, periodic XYZ, Γ only |
 | Positions [Å] | Si \((0,0,0)\); Si \((a/4,a/4,a/4)=(1.3575,1.3575,1.3575)\) |
 | Basis / PP | DZVP-MOLOPT-GTH / GTH-PBE-q4 (zion 4) → 8 valence e⁻ → \(n_{\mathrm{occ}}=4\) (UKS \(n_\alpha=n_\beta=4\)); \(n_{\mathrm{virt}} = 22\) on this basis |
-| XC | PBE (`XcKind::PBE`; RPBE in [ugw-uks-rpbe](#ugw-uks-rpbe)) |
+| XC | PBE (`XCType::PBE`; RPBE in [ugw-uks-rpbe](#ugw-uks-rpbe)) |
 | Cutoff | **30 Ry**, single grid (SCF + `WFC_GPW`) |
 | SCF | tol \(10^{-6}\) Ha, mix 0.3, DIIS, **level_shift 0.3 Ha**; `max_iter` 200 in the case sections, 80 in the recorded variants |
 
@@ -1048,7 +1048,7 @@ blocks; `XC_FUNCTIONAL RPBE` is not a valid enumeration (as in
 [gpw-uks-rpbe](gpw-uks.md#gpw-uks-rpbe)).
 
 ```cpp
-GpwDft m{{si}, 30.0, XcKind::RPBE};   // Hammer RPBE + PBE c (not revPBE)
+GpwDft m{{si}, 30.0, cpu::xc::XCType::RPBE};   // Hammer RPBE + PBE c (not revPBE)
 m.n_alpha = 4;
 m.n_beta = 4;
 m.max_iter = 80;

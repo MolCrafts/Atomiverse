@@ -1151,7 +1151,7 @@ import atomiverse as av
 
 # `frame` is a molpy.Frame with x/y/z + atomic_number columns.
 am1 = av.AM1(charge=0)
-av.single_point(frame, am1)                    # overwrite energy + charges; preserve forces
+av.single_point(frame, am1)                    # energy and charges, no forces
 q = np.asarray(frame["atoms"]["charge"])       # Mulliken charges [e]
 print(am1.last_heat_of_formation(), am1.last_scc_iterations())  # frame energy unit
 ```

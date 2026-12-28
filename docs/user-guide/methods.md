@@ -72,7 +72,7 @@ orthorhombic box from the Frame; `run(frame)` writes the energy [eV] and
 mount the method directly on the outer Driver:
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::gpw::XcKind::PBE};          // cpu::gpw::Kind per element
+cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};          // cpu::gpw::Kind per element
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(dft);
 driver.run(frame);

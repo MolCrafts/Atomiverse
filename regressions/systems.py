@@ -49,6 +49,10 @@ class System:
         frame.box = molpy.Box(molpy.core.Cell.matrix(np.asarray(cell).tolist()))
         return frame
 
+    @property
+    def volume(self) -> float:
+        return abs(np.linalg.det(self.cell))
+
     def moved(self, shift) -> System:
         return replace(self, xyz=self.xyz + shift)
 
@@ -109,6 +113,10 @@ def argon(side: int = 6) -> System:
     return System(np.full(len(xyz), 18), _jiggled(xyz, 0.2), np.eye(3) * side * spacing, "metal")
 
 
+def three_atoms() -> System:
+    return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
+
+
 def argon_crystal() -> System:
     xyz = _lattice(4, _FCC) * 5.3
     return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
@@ -125,6 +133,12 @@ def salt() -> System:
     return System(numbers, _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.64, "metal", columns={"charge": np.where(numbers == 11, 1.0, -1.0)})
 
 
+def salt_film() -> System:
+    """Periodic in x and y, open in z."""
+    film = salt()
+    return replace(film.moved([0, 0, 9.0]), cell=np.diag([2 * 5.64, 2 * 5.64, 30.0]))
+
+
 def chain() -> System:
     """Five beads with every bonded term away from its minimum."""
     xyz = np.array([[0, 0, 0], [1.5, 0.2, 0], [2.1, 1.6, 0.1], [3.6, 1.7, 0.6], [4.0, 3.0, 1.3]])
@@ -136,9 +150,32 @@ def chain() -> System:
     return System(np.full(5, 6), xyz, units="metal", topology=topology)
 
 
+def charged_chain() -> System:
+    return replace(chain(), columns={"charge": np.array([0.3, -0.2, 0.1, -0.4, 0.2])})
+
+
+def branched_chain() -> System:
+    impropers = np.array([[0, 1, 2, 3], [4, 3, 2, 1]])
+    return replace(chain(), topology={**chain().topology, "impropers": impropers})
+
+
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
+
+
+def polar_water() -> System:
+    return replace(water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])})
+
+
+def water_pair() -> System:
+    return replace(water().doubled([2.6, 1.4, 1.9]), units="metal")
+
+
+def tip4p_pair() -> System:
+    """The tags name the molecules: the hydrogens follow their oxygen."""
+    waters = polar_water().doubled([2.6, 1.4, 1.9])
+    return replace(waters, columns={**waters.columns, "tag": np.arange(1, 7, dtype=np.int32)})
 
 
 def water_box() -> System:

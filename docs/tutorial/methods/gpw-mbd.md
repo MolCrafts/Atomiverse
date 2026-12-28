@@ -128,7 +128,7 @@ materializes `e_disp` on a real `GpwResult`:
 
 ```cpp
 frame.box = cpu::Box::cubic(12.0);   // Å; kinds = {O, H}
-GpwDft gpw{kinds, 200.0, XcKind::PBE};
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
 gpw.n_occ = 8;
 gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -140,7 +140,7 @@ const auto& res = gpw.run(frame);   // res.e_disp within 1e-8 of the pin
 Driver path (the same configured method bound as a component):
 
 ```cpp
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
 dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.mbd = true;
@@ -273,7 +273,7 @@ are
 | O | 6 | 2.2 |
 
 ```cpp
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // pin is this fixed product setting
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // pin is this fixed product setting
 gpw.n_occ = 8;
 gpw.max_iter = 16;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -348,7 +348,7 @@ Periodic MBD (`mbd_k_mesh = {2,2,2}`) folded into the Γ analytic fixed-\(P\)
 stress through `GPWEvaluator` on `cpu::Evaluate`:
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;  dft.tol = 1e-6;  dft.mix = 0.4;
 dft.nonperiodic = false;
 dft.mbd = true;
@@ -422,7 +422,7 @@ Compressed H₂ of [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces): H (5.5,
 ```cpp
 GpwDft cfg{{Kind{molrs::Element::H,
                  GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-                 GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, XcKind::PADE};
+                 GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
 cfg.n_occ = 1;
 cfg.tol = 1e-8;  cfg.max_iter = 60;  cfg.eps_default = 1e-8;
 cfg.nonperiodic = false;
@@ -459,7 +459,7 @@ its own 2×2×2 Ewald mesh.
 | SCF | max_iter 120, tol 1e-6, mix 0.4 | — |
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 120.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 120.0, cpu::xc::XCType::PBE};
 dft.max_iter = 120;  dft.tol = 1e-6;  dft.mix = 0.4;
 dft.nonperiodic = false;
 dft.k_mesh[0] = 1;  dft.k_mesh[1] = 1;  dft.k_mesh[2] = 2;   // MP 1×1×2, TR-folded

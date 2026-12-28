@@ -30,6 +30,8 @@ Add one row; write no new file and no new check.
 - **Energy, force, stress, symmetry, size:** a `Method` row in `catalog.py` names the
   system, the call and the principles that the method claims. All files that state
   these principles pick it up. Systems are in `systems.py`; use one that is there.
+  `strain` names the strains a stress is tested with, `grid` what a real-space grid
+  adds to the errors.
 - **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
   Conservation has one row for each *kind* of dynamics, not one for each method:
   `test_force.py` already shows that the forces of a method fit its energy.
