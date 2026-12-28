@@ -334,6 +334,9 @@ struct MdHandle {
                 throw std::invalid_argument(
                     "electrode solver already attached to another MD driver");
             electrode_solver_ = &observer;
+            if constexpr (std::is_same_v<Observer,
+                                         cpu::md::DipoleElectrodeJoint>)
+                charge_reader_ = "DipoleElectrodeJoint";
             unmirrored_coulomb_ = true;
         } else if constexpr (std::is_same_v<Observer,
                                             cpu::ElectrodeChargeObserver>) {

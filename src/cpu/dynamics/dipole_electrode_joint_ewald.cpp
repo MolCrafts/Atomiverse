@@ -3,13 +3,15 @@
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
+#include "atomiverse/cpu/electrodes/internal/joint_radial.h"
+#include <complex>
+#include <limits>
+#include <numbers>
+
 extern "C" void dpotrf_(const char*, const int*, double*, const int*, int*);
 extern "C" void dpotrs_(const char*, const int*, const int*, const double*,
                         const int*, double*, const int*, int*);
 
-#include "atomiverse/cpu/electrodes/internal/joint_radial.h"
-#include <complex>
-#include <numbers>
 extern "C" void dsyrk_(const char*, const char*, const int*, const int*,
                        const double*, const double*, const int*, const double*,
                        double*, const int*);
@@ -35,9 +37,13 @@ DipoleElectrodeJoint::DipoleElectrodeJoint(double eta,
 void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx) {
     auto& frame = ctx.frame;
     if (ctx.runtime.mpi_size != 1 || !electroneutrality || xy_image_range
-        || !std::isfinite(eta) || !(thole_a >= 0 && std::isfinite(thole_a)))
+        || !(eta > 0 && std::isfinite(eta))
+        || !(thole_a >= 0 && std::isfinite(thole_a)))
         throw std::invalid_argument("joint Ewald requires local neutral mode, "
                                     "finite widths and damping, no xy images");
+    for (double alpha : alpha_by_type)
+        if (!(alpha >= 0 && std::isfinite(alpha)))
+            throw std::invalid_argument("invalid joint Ewald polarizability");
     for (size_t i = 0; i < groups_.size(); ++i) {
         if (!std::isfinite(groups_[i].psi) || alpha_of_(groups_[i].type) != 0)
             throw std::invalid_argument("joint Ewald requires nonpolarizable "
@@ -49,7 +55,8 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx) {
     for (int a = 0; a < 3; ++a) {
         cell_[a] = frame.box.length(a);
         if (!frame.box.is_orthorhombic() || !frame.box.periodic()[a]
-            || !(cell_[a] > 0) || cutoff_ / cell_[a] > 1e5)
+            || !(cell_[a] > 0)
+            || cutoff_ / cell_[a] >= std::numeric_limits<int>::max() - 1)
             throw std::invalid_argument(
                 "joint Ewald requires a fully periodic orthorhombic cell with "
                 "representable image ranges");
@@ -58,9 +65,10 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx) {
     int n = frame.nlocal();
     qi_.resize(n);
     mi_.resize(n);
+    const auto type = frame.span(kAtom_type);
     dimension_ = n_electrode() + 1;
     for (int i = 0; i < n; ++i)
-        if (alpha_of_(frame.span(kAtom_type)[i]) > 0)
+        if (alpha_of_(type[i]) > 0)
             dimension_ += 3;
     size_t d = dimension_;
     A_.resize(d * d);
