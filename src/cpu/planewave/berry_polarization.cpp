@@ -12,10 +12,9 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/electronic/berry_phase.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/internal/restricted_scf.h"
-#include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -157,97 +156,48 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
     const auto residual = internal::band_residual_target(method.tol);
     BandEdges edges;
 
-    if (!method.spin_polarized) {
-        // ── Closed-shell restricted path (spin factor f = 2) ───────────
-        internal::PWSetup prob;
-        internal::PWWorkspace ws;
-        const PWResult scf =
-            internal::run_restricted_scf(frame, method, prob, ws);
-        const int n_occ = prob.n_bands;
-        out.scf_converged = scf.converged;
-        out.energy_ry = scf.energy;
-        fill_ionic(out, frame, prob.ions.ionic_charges);
+    const auto ground = internal::solve_ground_state(frame, method);
+    const auto& ions = ground.setup->ions;
+    auto& ws = *ground.workspace;
+    out.scf_converged = ground.scf.converged;
+    out.energy_ry = ground.scf.energy;
+    fill_ionic(out, frame, ions.ionic_charges);
 
-        for (int dir = 0; dir < 3; ++dir) {
-            if (!directions[static_cast<std::size_t>(dir)])
-                continue;
-            const auto kf = string_kpoints(dir);
-            std::vector<Vec3> kvec;
-            kvec.reserve(kf.size());
-            for (const auto& f : kf)
-                kvec.push_back({static_cast<AccReal>(f[0]),
-                                static_cast<AccReal>(f[1]),
-                                static_cast<AccReal>(f[2])});
-            const auto mesh = internal::make_pw_k_mesh(prob.ions, frame.box,
-                                                       method.ecut_ry, kvec);
-            const double phase = string_phase_for_channel(
-                mesh, ws, dir, k_string, n_occ, residual, edges);
-            out.phase_el[static_cast<std::size_t>(dir)] = phase;
-            out.p_el_frac[static_cast<std::size_t>(dir)] = 2.0 * phase / two_pi;
-            out.computed[static_cast<std::size_t>(dir)] = true;
-        }
-        assemble_totals(out, frame,
-                        cpu::electronic::polarization_quantum(
-                            prob.ions.ionic_charges, /*closed_shell=*/true));
-        return out;
-    }
-
-    // ── Collinear spin path (spin factor f = 1 per channel) ────────────
-    internal::PWSetup prob;
-    internal::PWWorkspace ws;
-    int n_alpha = 0;
-    int n_beta = 0;
-    const PWResult scf =
-        internal::run_collinear_scf(frame, method, prob, ws, n_alpha, n_beta);
-    out.scf_converged = scf.converged;
-    out.energy_ry = scf.energy;
-    fill_ionic(out, frame, prob.ions.ionic_charges);
-
-    const int ng0 = prob.gv0.count();
-    // Freeze V_eff(r) per spin for NSCF strings.
-    internal::VeffBuilder veff;
-    veff.prepare(ws);
-    std::vector<AccReal> veff_r[2];
-    for (int s = 0; s < 2; ++s) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.V_xc_G[ig] = ws.V_xc_spin_G[static_cast<std::size_t>(s)][ig];
-        veff.step(ws);
-        veff_r[s].assign(ws.V_eff_r.begin(), ws.V_eff_r.begin() + ws.nr);
-    }
-    const int n_occ[2] = {n_alpha, n_beta};
+    // Occupied bands per channel; a closed shell counts its one channel twice.
+    const bool closed_shell = !method.spin_polarized;
+    const auto n_occ =
+        closed_shell
+            ? std::array<int, 2>{ground.setup->n_bands, 0}
+            : internal::collinear_occupations(ions.n_elec, method.multiplicity,
+                                              "BerryPolarization::compute");
 
     for (int dir = 0; dir < 3; ++dir) {
         if (!directions[static_cast<std::size_t>(dir)])
             continue;
-        const auto kf = string_kpoints(dir);
         std::vector<Vec3> kvec;
-        kvec.reserve(kf.size());
-        for (const auto& f : kf)
+        for (const auto& f : string_kpoints(dir))
             kvec.push_back({static_cast<AccReal>(f[0]),
                             static_cast<AccReal>(f[1]),
                             static_cast<AccReal>(f[2])});
-        const auto mesh = internal::make_pw_k_mesh(prob.ions, frame.box,
-                                                   method.ecut_ry, kvec);
+        const auto mesh =
+            internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry, kvec);
 
         double phase_sum = 0.0;
-        for (int s = 0; s < 2; ++s) {
-            // Bind frozen H_σ.
-            for (int i = 0; i < ws.nr; ++i)
-                ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
-            const double phi_s = string_phase_for_channel(
-                mesh, ws, dir, k_string, n_occ[s], residual, edges);
-            phase_sum += phi_s;
-            ATV_DEBUG_CAT("pw", "berry-spin dir={} spin={} phi={:+.6f}", dir, s,
-                          phi_s);
+        for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s) {
+            ws.V_eff_r = ground.v_eff_r[s];
+            phase_sum += string_phase_for_channel(mesh, ws, dir, k_string,
+                                                  n_occ[s], residual, edges);
         }
-        // Mean phase so closed-shell identity p_el = 2*phase/2π holds when
-        // N↑=N↓; total electronic polarization is always (φ↑+φ↓)/2π.
+        if (closed_shell)
+            phase_sum *= 2;
+        // The mean over the two spins, so that p_el = 2 phase / 2π always.
         out.phase_el[static_cast<std::size_t>(dir)] = 0.5 * phase_sum;
         out.p_el_frac[static_cast<std::size_t>(dir)] = phase_sum / two_pi;
         out.computed[static_cast<std::size_t>(dir)] = true;
     }
-    // nspin=2 quantum is e (not 2e).
-    assemble_totals(out, frame, /*quantum=*/1.0);
+    assemble_totals(out, frame,
+                    cpu::electronic::polarization_quantum(ions.ionic_charges,
+                                                          closed_shell));
     return out;
 }
 

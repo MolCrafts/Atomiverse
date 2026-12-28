@@ -289,6 +289,22 @@ void require_closed_shell(int n_elec, const char* where) {
           "for open shell, or set smearing for metallic occupations");
 }
 
+std::array<int, 2> collinear_occupations(int n_elec, int multiplicity,
+                                         const char* where) {
+    if (multiplicity < 1)
+        throw std::invalid_argument(
+            std::string(where)
+            + ": multiplicity must be >= 1 when spin_polarized");
+    const int unpaired = multiplicity - 1;
+    if (unpaired > n_elec || (n_elec + unpaired) % 2 != 0)
+        throw std::invalid_argument(
+            std::string(where)
+            + ": n_elec and multiplicity have incompatible parity ("
+            + std::to_string(n_elec) + " valence electrons, multiplicity "
+            + std::to_string(multiplicity) + ")");
+    return {(n_elec + unpaired) / 2, (n_elec - unpaired) / 2};
+}
+
 std::vector<std::vector<AccReal>> nc_vloc_to_gspace(
     std::span<const std::shared_ptr<const NcPotentialData>> species,
     const GVectorList& gv, AccReal omega) {

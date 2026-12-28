@@ -66,7 +66,8 @@ struct BerryPolarizationResult {
     /// `BerryPolarization::directions`).
     std::array<bool, 3> computed{};
     bool scf_converged = false; ///< Whether the preceding SCF converged.
-    double energy_ry = 0;       ///< SCF total energy [Ry].
+    /// SCF total energy including D2 or D3 [Ry].
+    double energy_ry = 0;
 };
 
 /// @brief Discretized Berry-phase polarization on the PW method

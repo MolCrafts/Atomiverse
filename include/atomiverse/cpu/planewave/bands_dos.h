@@ -75,7 +75,8 @@ struct BandsResult {
     int vbm_spin = 0;
     int cbm_spin = 0;
     bool scf_converged = false; ///< Whether the preceding SCF converged.
-    double energy_ry = 0;       ///< SCF total / free energy \(F\) [Ry].
+    /// SCF total / free energy \(F\) including D2 or D3 [Ry].
+    double energy_ry = 0;
     /// @brief Fermi level [Ry] from metallic SCF (0 if fixed occupations).
     ///        Path is not a BZ mesh — \(\mu\) is the SCF value, not re-binned
     ///        from path k-weights.

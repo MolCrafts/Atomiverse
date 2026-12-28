@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
@@ -41,7 +42,6 @@
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
-#include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
@@ -288,12 +288,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     if (!built_)
         build(frame);
 
-    if (spin_polarized) {
-        if (multiplicity < 1)
-            throw std::invalid_argument(
-                "PW::run: multiplicity must be >= 1 when spin_polarized");
-    }
-
     const auto layout = mpi_layout();
     const bool log_rank0 = (layout.rank == 0);
 
@@ -304,6 +298,11 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh, *candidate,
                                *scratch, fft_grid, ecutrho_ry);
+    // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
+    std::array<int, 2> occupied{};
+    if (spin_polarized)
+        occupied = internal::collinear_occupations(candidate->ions.n_elec,
+                                                   multiplicity, "PW::run");
     workspace_ = std::move(scratch);
     setup_ = std::move(candidate);
     result_ = PWResult{};
@@ -341,19 +340,13 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     }
     double ts_correction = 0;
 
-    // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     int n_alpha = n_elec / 2;
     int n_beta = n_elec - n_alpha;
     if (spin_polarized) {
-        const int mag = multiplicity - 1; // 2S
-        if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-            throw std::invalid_argument(
-                "PW::run: n_elec and multiplicity have incompatible parity "
-                "(need N↑,N↓ non-negative integers)");
-        n_alpha = (n_elec + mag) / 2;
-        n_beta = (n_elec - mag) / 2;
+        n_alpha = occupied[0];
+        n_beta = occupied[1];
         ws.nspin = 2;
-        result_.magnetization = static_cast<double>(mag);
+        result_.magnetization = n_alpha - n_beta;
         const std::size_t ng = static_cast<std::size_t>(ws.n_g);
         ws.rho_spin_G.resize(2);
         ws.rho_spin_G_old.resize(2);

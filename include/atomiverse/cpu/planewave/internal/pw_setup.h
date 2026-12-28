@@ -100,6 +100,17 @@ struct PWSetup {
 /// @throws std::invalid_argument when @p n_elec is odd.
 void require_closed_shell(int n_elec, const char* where);
 
+/// @brief Integer occupations of a collinear state.
+/// @param n_elec Valence-electron count of the cell (dimensionless).
+/// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
+/// @param where Entry-point name used as the message prefix.
+/// @return Occupied bands {N↑, N↓} with N↑ − N↓ = @p multiplicity − 1.
+/// @throws std::invalid_argument when @p multiplicity is below 1, needs more
+///         than @p n_elec unpaired electrons, or contradicts the parity of
+///         @p n_elec.
+std::array<int, 2> collinear_occupations(int n_elec, int multiplicity,
+                                         const char* where);
+
 /// @brief Radial → G-space form factor v(G) of the NC local potential
 ///        [Hartree], one value per G of `gv` (erf-screened quadrature +
 ///        analytic screened-Coulomb transform; the G = 0 entry carries the

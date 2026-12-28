@@ -57,6 +57,8 @@ struct PWSetup;
 struct PWWorkspace;
 struct FinalStateCache;
 struct DispersionTerm;
+struct GroundState;
+GroundState solve_ground_state(const Frame&, const PW&);
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -324,6 +326,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
   private:
     friend class internal::Derivatives;
     friend struct internal::StressProbe;
+    friend internal::GroundState internal::solve_ground_state(const Frame&,
+                                                              const PW&);
     friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame&,
                                                              const PW&, double);
     PWResult& run_native_(const Frame& frame, const PW* spin_reference);

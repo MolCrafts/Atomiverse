@@ -10,16 +10,11 @@
 #include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
-#include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
-#include "atomiverse/cpu/planewave/internal/periodic_d2.h"
-#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
-#include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/internal/restricted_scf.h"
-#include "atomiverse/cpu/planewave/internal/veff_builder.h"
-#include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -158,8 +153,10 @@ std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang) {
 
 PeriodicWannierResult PeriodicWannier::compute(const PW& method,
                                                const cpu::Frame& frame) const {
-    using internal::DavidsonSolver;
-
+    if (units::needs_conversion(frame, "electronic")) {
+        const auto native = units::convert(frame, "electronic");
+        return compute(method, native);
+    }
     if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
         throw std::invalid_argument("PeriodicWannier::compute: self-consistent "
                                     "TS dispersion is unsupported");
@@ -183,289 +180,83 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         throw std::invalid_argument(
             "PeriodicWannier::compute: proj_alpha_ang must be > 0");
 
-    const int N = k_mesh;
-    const int nk = N * N * N;
+    const auto kpoints =
+        internal::generate_mp_mesh(k_mesh, k_mesh, k_mesh).kpoints;
     std::vector<std::array<double, 3>> k_frac;
-    for (const auto& k : internal::generate_mp_mesh(N, N, N).kpoints)
+    for (const auto& k : kpoints)
         k_frac.push_back({double(k[0]), double(k[1]), double(k[2])});
-    const electronic::WannierMesh links(k_frac, N, frame.box.cell());
+    const electronic::WannierMesh links(k_frac, k_mesh, frame.box.cell());
 
-    // ── Collinear spin-polarized path ───────────────────────────────────
-    if (method.spin_polarized) {
-        if (method.multiplicity < 1)
-            throw std::invalid_argument(
-                "PeriodicWannier::compute: multiplicity must be >= 1 when "
-                "spin_polarized");
-
-        internal::PWSetup prob;
-        internal::PWWorkspace ws;
-        internal::setup_pw_problem(frame, method.potentials, method.ecut_ry,
-                                   method.k_mesh, prob, ws, method.fft_grid,
-                                   method.ecutrho_ry);
-        auto& gv0 = prob.gv0;
-        const int n_kpts_scf = static_cast<int>(prob.mesh.kg.kpoints.size());
-        const int ng0 = gv0.count();
-        const int n_elec = prob.ions.n_elec;
-        const int mag = method.multiplicity - 1;
-        if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-            throw std::invalid_argument(
-                "PeriodicWannier::compute: n_elec and multiplicity have "
-                "incompatible parity");
-        const int n_alpha = (n_elec + mag) / 2;
-        const int n_beta = (n_elec - mag) / 2;
-        const int n_occ[2] = {n_alpha, n_beta};
-        const int n_bands = std::max(std::max(n_alpha, n_beta), 1);
-        if (n_alpha + n_beta < 1)
-            throw std::invalid_argument(
-                "PeriodicWannier::compute: empty occupied manifold");
-
-        ws.mix_beta = AccReal(method.mix_beta);
-        ws.pulay_depth = method.pulay_depth;
-        ws.nspin = 2;
-        const std::size_t ngs = static_cast<std::size_t>(ng0);
-        ws.rho_spin_G.resize(2);
-        ws.rho_spin_G_old.resize(2);
-        ws.V_xc_spin_G.resize(2);
-        for (int s = 0; s < 2; ++s) {
-            ws.rho_spin_G[s].resize({ngs});
-            ws.rho_spin_G_old[s].resize({ngs});
-            ws.V_xc_spin_G[s].resize({ngs});
-        }
-        const AccReal fa =
-            (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-        const AccReal fb =
-            (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
-        for (int ig = 0; ig < ng0; ++ig) {
-            ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-            ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
-            ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
-            ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
-        }
-
-        internal::PoissonSolver poisson;
-        internal::XCBuilder xc(method.rounded_pw92);
-        internal::VeffBuilder veff;
-        internal::DensityBuilder density;
-        DavidsonSolver davidson(n_bands,
-                                internal::band_residual_target(method.tol), 40);
-        xc.prepare(ws);
-        veff.prepare(ws);
-        density.prepare(ws);
-        density.reset(ws);
-        davidson.prepare(ws);
-
-        int scf_iterations = 0;
-        bool scf_ok = false;
-        AccReal e_band_last = AccReal(0);
-        for (int iter = 0; iter < method.max_iter; ++iter) {
-            ++scf_iterations;
-            for (int ig = 0; ig < ng0; ++ig)
-                ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-            poisson.step(ws);
-            xc.step_spin(ws, method.xc);
-
-            xt::xarray<std::complex<AccReal>> rho_out[2];
-            e_band_last = AccReal(0);
-            const auto saved_point = ws.point();
-            for (int s = 0; s < 2; ++s) {
-                for (int ig = 0; ig < ng0; ++ig)
-                    ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-                veff.step(ws);
-                density.begin(ws);
-                for (int ik = 0; ik < n_kpts_scf; ++ik) {
-                    ws.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
-                    davidson.step(ws);
-                    const AccReal weight =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    for (int b = 0; b < n_occ[s]; ++b)
-                        e_band_last += weight * ws.eigenvalues[b];
-                    density.accumulate_kpoint(ws, weight, n_occ[s], AccReal(1));
-                    ws.bind(saved_point);
-                }
-                density.extract(ws, rho_out[s]);
-            }
-            for (int s = 0; s < 2; ++s) {
-                for (int ig = 0; ig < ng0; ++ig) {
-                    ws.rho_spin_G_old[s][ig] = ws.rho_spin_G[s][ig];
-                    ws.rho_spin_G[s][ig] =
-                        ws.rho_spin_G_old[s][ig]
-                        + AccReal(method.mix_beta)
-                              * (rho_out[s][ig] - ws.rho_spin_G_old[s][ig]);
-                }
-            }
-            AccReal dr = 0;
-            for (int ig = 0; ig < ng0; ++ig) {
-                const auto old = ws.rho_G[ig];
-                ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-                const auto d = ws.rho_G[ig] - old;
-                dr += d.real() * d.real() + d.imag() * d.imag();
-            }
-            if (std::sqrt(static_cast<double>(dr)) < method.tol) {
-                scf_ok = true;
-                break;
-            }
-        }
-
-        // Freeze V_eff,σ from the mixed density.
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-        poisson.step(ws);
-        xc.step_spin(ws, method.xc);
-        std::vector<std::vector<AccReal>> veff_r(2);
-        for (int s = 0; s < 2; ++s) {
-            for (int ig = 0; ig < ng0; ++ig)
-                ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-            veff.step(ws);
-            veff_r[static_cast<std::size_t>(s)].assign(
-                ws.V_eff_r.begin(), ws.V_eff_r.begin() + ws.nr);
-        }
-
-        PeriodicWannierResult out;
-        out.scf_iterations = scf_iterations;
-        out.scf_converged = scf_ok;
-        // Density residual is the SCF gate; full E_tot assembly is not required
-        // for MLWF centers (kept 0 rather than a partial band sum).
-        (void)e_band_last;
-        out.energy_ry = 0.0;
-        out.n_wann_up = n_alpha;
-        out.n_wann_dn = n_beta;
-        out.n_wann = n_alpha + n_beta;
-        out.converged = true;
-
-        // MLWF k-mesh tables (shared geometry; V_eff swapped per spin).
-        auto kg = internal::generate_mp_mesh(N, N, N);
-        std::vector<Vec3> kvec;
-        kvec.reserve(static_cast<std::size_t>(nk));
-        for (const auto& kf : kg.kpoints)
-            kvec.push_back(kf);
-        const auto mesh = internal::make_pw_k_mesh(prob.ions, frame.box,
-                                                   method.ecut_ry, kvec);
-
-        for (int s = 0; s < 2; ++s) {
-            if (n_occ[s] < 1)
-                continue;
-            // Bind frozen V_eff for this spin on the density grid.
-            for (int i = 0; i < ws.nr; ++i)
-                ws.V_eff_r[i] = veff_r[static_cast<std::size_t>(s)]
-                                      [static_cast<std::size_t>(i)];
-
-            DavidsonSolver dav_s(
-                n_occ[s], internal::band_residual_target(method.tol), 50);
-            dav_s.prepare(ws);
-            std::vector<std::vector<std::complex<AccReal>>> coef(
-                static_cast<std::size_t>(nk));
-            const auto saved_point = ws.point();
-            for (int ik = 0; ik < nk; ++ik) {
-                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
-                dav_s.step(ws);
-                auto& c = coef[static_cast<std::size_t>(ik)];
-                c.resize(static_cast<std::size_t>(n_occ[s] * ws.n_g));
-                for (int b = 0; b < n_occ[s]; ++b)
-                    for (int ig = 0; ig < ws.n_g; ++ig)
-                        c[static_cast<std::size_t>(b * ws.n_g + ig)] =
-                            ws.wfc(b, ig);
-            }
-            ws.bind(saved_point);
-
-            const auto trials =
-                resolve_trials(trial_centers, n_occ[s], frame, use_projection);
-            const auto ch = localize_channel(
-                coef, mesh.gv_k, links, n_occ[s],
-                static_cast<double>(prob.ions.vol_bohr), trials, use_projection,
-                proj_alpha_ang, max_iter, tol, step);
-
-            for (int i = 0; i < n_occ[s]; ++i) {
-                out.centers.push_back(ch.spread.centers[i]);
-                out.spreads.push_back(ch.spread.spreads[i]);
-                out.spin.push_back(s);
-            }
-            out.invariant_spread += ch.invariant;
-            out.total_spread += ch.spread.total;
-            out.total_spread_initial += ch.identity;
-            out.iterations = std::max(out.iterations, ch.iterations);
-            out.converged = out.converged && ch.converged;
-            ATV_DEBUG_CAT("pw",
-                          "mlwf spin={} n_occ={} Omega={:.6f} (init {:.6f}) "
-                          "conv={} iters={}",
-                          s, n_occ[s], ch.spread.total, ch.identity,
-                          ch.converged, ch.iterations);
-        }
-        return out;
-    }
-
-    // ── Restricted closed-shell path ────────────────────────────────────
-    internal::PWSetup prob;
-    internal::PWWorkspace ws;
-    PWResult scf = internal::run_restricted_scf(frame, method, prob, ws);
-    // Geometry-only corrections leave the occupied manifold unchanged.
-    if (const auto* d2 = std::get_if<ATV::pw::D2>(&method.dispersion))
-        internal::add_dispersion_energy(
-            internal::periodic_d2(frame, *d2).energy_ha, scf);
-    else if (const auto* d3 = std::get_if<ATV::pw::D3>(&method.dispersion))
-        internal::add_dispersion_energy(
-            internal::periodic_d3(frame, *d3).energy_ha, scf);
-    const int n_wann = prob.n_bands;
-    if (2 * n_wann != prob.ions.n_elec)
-        throw std::invalid_argument(
-            "PeriodicWannier requires fully occupied bands");
-    if (n_wann < 1)
+    const int n_elec =
+        internal::assign_nc_species(frame, method.potentials).n_elec;
+    if (n_elec < 1)
         throw std::invalid_argument(
             "PeriodicWannier::compute: empty occupied manifold");
+    std::array<int, 2> n_occ{n_elec / 2, 0};
+    if (method.spin_polarized)
+        n_occ = internal::collinear_occupations(n_elec, method.multiplicity,
+                                                "PeriodicWannier::compute");
+    else
+        internal::require_closed_shell(n_elec, "PeriodicWannier::compute");
+    std::vector<std::array<double, 3>> trials[2];
+    for (int s = 0; s < 2; ++s)
+        if (n_occ[s] > 0)
+            trials[s] =
+                resolve_trials(trial_centers, n_occ[s], frame, use_projection);
+
+    const auto ground = internal::solve_ground_state(frame, method);
+    const auto& ions = ground.setup->ions;
+    auto& ws = *ground.workspace;
 
     PeriodicWannierResult out;
-    out.scf_iterations = scf.iterations;
-    out.scf_converged = scf.converged;
-    out.energy_ry = scf.energy;
-    out.n_wann = n_wann;
-    out.n_wann_up = 0;
-    out.n_wann_dn = 0;
-
-    const auto trials =
-        resolve_trials(trial_centers, n_wann, frame, use_projection);
-
-    auto kg = internal::generate_mp_mesh(N, N, N);
-    std::vector<Vec3> kvec;
-    kvec.reserve(static_cast<std::size_t>(nk));
-    for (const auto& kf : kg.kpoints)
-        kvec.push_back(kf);
+    out.scf_iterations = ground.scf.iterations;
+    out.scf_converged = ground.scf.converged;
+    out.energy_ry = ground.scf.energy;
+    out.n_wann = n_occ[0] + n_occ[1];
+    if (method.spin_polarized) {
+        out.n_wann_up = n_occ[0];
+        out.n_wann_dn = n_occ[1];
+    }
+    out.converged = true;
 
     const auto mesh =
-        internal::make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kvec);
+        internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry, kpoints);
+    for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s) {
+        if (n_occ[s] < 1)
+            continue;
+        ws.V_eff_r = ground.v_eff_r[s];
+        internal::DavidsonSolver davidson(
+            n_occ[s], internal::band_residual_target(method.tol), 50);
+        davidson.prepare(ws);
+        std::vector<std::vector<std::complex<AccReal>>> coef;
+        for (std::size_t ik = 0; ik < mesh.gv_k.size(); ++ik) {
+            ws.bind(mesh.point(ik));
+            davidson.step(ws);
+            coef.emplace_back(ws.wfc.begin(), ws.wfc.end());
+        }
 
-    std::vector<std::vector<std::complex<AccReal>>> coef(
-        static_cast<std::size_t>(nk));
-    DavidsonSolver davidson(n_wann, internal::band_residual_target(method.tol),
-                            50);
-    davidson.prepare(ws);
-    const auto saved_point = ws.point();
-    for (int ik = 0; ik < nk; ++ik) {
-        ws.bind(mesh.point(static_cast<std::size_t>(ik)));
-
-        davidson.step(ws);
-
-        auto& c = coef[static_cast<std::size_t>(ik)];
-        c.resize(static_cast<std::size_t>(n_wann * ws.n_g));
-        for (int b = 0; b < n_wann; ++b)
-            for (int ig = 0; ig < ws.n_g; ++ig)
-                c[static_cast<std::size_t>(b * ws.n_g + ig)] = ws.wfc(b, ig);
+        const auto channel = localize_channel(
+            coef, mesh.gv_k, links, n_occ[s],
+            static_cast<double>(ions.vol_bohr), trials[s], use_projection,
+            proj_alpha_ang, max_iter, tol, step);
+        const auto& spread = channel.spread;
+        out.centers.insert(out.centers.end(), spread.centers.begin(),
+                           spread.centers.end());
+        out.spreads.insert(out.spreads.end(), spread.spreads.begin(),
+                           spread.spreads.end());
+        if (method.spin_polarized)
+            out.spin.insert(out.spin.end(), n_occ[s], static_cast<int>(s));
+        out.invariant_spread += channel.invariant;
+        out.total_spread += spread.total;
+        out.total_spread_initial += channel.identity;
+        out.iterations = std::max(out.iterations, channel.iterations);
+        out.converged = out.converged && channel.converged;
+        ATV_DEBUG_CAT("pw",
+                      "mlwf spin={} n_occ={} Omega={:.6f} (init {:.6f}) "
+                      "conv={} iters={}",
+                      s, n_occ[s], spread.total, channel.identity,
+                      channel.converged, channel.iterations);
     }
-    ws.bind(saved_point);
-
-    const auto ch = localize_channel(
-        coef, mesh.gv_k, links, n_wann, static_cast<double>(prob.ions.vol_bohr),
-        trials, use_projection, proj_alpha_ang, max_iter, tol, step);
-    out.centers = ch.spread.centers;
-    out.spreads = ch.spread.spreads;
-    out.invariant_spread = ch.invariant;
-    out.total_spread = ch.spread.total;
-    out.total_spread_initial = ch.identity;
-    out.iterations = ch.iterations;
-    out.converged = ch.converged;
-
-    ATV_DEBUG_CAT("pw",
-                  "mlwf done: Omega={:.6f} (init {:.6f}) conv={} iters={}",
-                  out.total_spread, out.total_spread_initial, out.converged,
-                  out.iterations);
     return out;
 }
 

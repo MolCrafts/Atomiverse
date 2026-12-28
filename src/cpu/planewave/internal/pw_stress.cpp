@@ -30,12 +30,11 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/fft.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/internal/restricted_scf.h"
-#include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
@@ -532,15 +531,10 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     int n_beta = 0;
     int n_bands = std::max(n_elec / 2, 1);
     if (method.spin_polarized) {
-        if (method.multiplicity < 1)
-            throw std::invalid_argument(
-                "pw_stress: multiplicity must be >= 1 when spin_polarized");
-        const int mag = method.multiplicity - 1;
-        if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-            throw std::invalid_argument(
-                "pw_stress: n_elec and multiplicity have incompatible parity");
-        n_alpha = (n_elec + mag) / 2;
-        n_beta = (n_elec - mag) / 2;
+        const auto occupied =
+            collinear_occupations(n_elec, method.multiplicity, "pw_stress");
+        n_alpha = occupied[0];
+        n_beta = occupied[1];
         n_bands = std::max(std::max(n_alpha, n_beta), 1);
         if (use_smear)
             n_bands = std::max(n_bands, std::max((n_elec + 1) / 2, 1)

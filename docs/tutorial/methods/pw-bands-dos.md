@@ -182,7 +182,7 @@ E_\mathrm{vbm}-4\sigma \le E_F \le E_\mathrm{cbm}+4\sigma,
 \]
 
 **DOS.** Uniform MP mesh of size `Dos::k_mesh`³, Gaussian broadening of the NSCF
-spectrum (`gaussian_dos` in `bands_dos.h`). Restricted, with the closed-shell
+spectrum (`gaussian_dos` in `cpu/electronic/spectrum.h`). Restricted, with the closed-shell
 weight 2 absorbed into the kernel:
 
 \[
@@ -240,9 +240,10 @@ Gaussian DOS). The occupation functions are declared in
 `include/atomiverse/electronic/smearing.h` and implemented in
 `src/cpu/electronic/smearing.cpp`.
 
-`tests/cpu/planewave/test_bands_dos.cpp` checks shared path endpoints,
-Gaussian DOS weights per spin state, partial-interval integration in
-`integrate_dos_to`, indirect gap extrema and invalid band counts.
+`tests/cpu/electronic/test_spectrum.cpp` checks shared path endpoints,
+Gaussian DOS weights, partial-interval integration in `integrate_dos_to` and
+indirect gap extrema. `tests/cpu/planewave/test_bands_dos.cpp` checks invalid
+band counts.
 
 ## Common setup
 

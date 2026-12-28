@@ -563,7 +563,7 @@ void bind_pw(nb::module_& m) {
         .def_ro("scf_converged", &PeriodicWannierResult::scf_converged,
                 "Density SCF convergence.")
         .def_ro("energy_ry", &PeriodicWannierResult::energy_ry,
-                "SCF total energy [Ry], including D2 when configured.")
+                "SCF total energy [Ry], including D2 or D3 when configured.")
         .def_ro("n_wann", &PeriodicWannierResult::n_wann,
                 "Occupied band count.");
     nb::class_<PeriodicWannier>(
@@ -578,9 +578,11 @@ void bind_pw(nb::module_& m) {
         .def_rw("k_mesh", &PeriodicWannier::k_mesh,
                 "Localization mesh per axis (2), independent of SCF.")
         .def_rw("max_iter", &PeriodicWannier::max_iter,
-                "Maximum localization steps (200).")
-        .def_rw("tol", &PeriodicWannier::tol, "Gradient tolerance (1e-8).")
-        .def_rw("step", &PeriodicWannier::step, "Initial descent step (0.5).")
+                "Maximum line searches (200).")
+        .def_rw("tol", &PeriodicWannier::tol,
+                "Limit of the largest gradient element [Å²] (1e-8).")
+        .def_rw("step", &PeriodicWannier::step,
+                "First trial step in units of 1/(4 Σ w_b) (0.5).")
         .def_rw("proj_alpha_ang", &PeriodicWannier::proj_alpha_ang,
                 "Positive exponent α [Å⁻²] in exp(−α|r−τ|²) (default 1.0).")
         .def_rw("use_projection", &PeriodicWannier::use_projection,
@@ -622,7 +624,7 @@ void bind_pw(nb::module_& m) {
         .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
                 "Whether the density converged.")
         .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
-                "SCF energy [Ry].");
+                "SCF energy [Ry], including D2 or D3 when configured.");
     nb::class_<BerryPolarization>(m, "BerryPolarization",
                                   "Formal polarization for fixed-occupation "
                                   "insulators. Requires a resolved gap across "

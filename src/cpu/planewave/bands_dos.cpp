@@ -12,14 +12,9 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
-#include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
-#include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/internal/restricted_scf.h"
-#include "atomiverse/cpu/planewave/internal/scf_loop.h"
-#include "atomiverse/cpu/planewave/internal/veff_builder.h"
-#include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
@@ -47,14 +42,15 @@ std::array<double, 3> vec_to_arr(const Vec3& v) {
 
 /// Diagonalize `n_bands` states at every k on the requested mesh (NSCF).
 void nscf_evals_ry(const internal::PWKMesh& mesh,
-                   const internal::PWWorkspace& frozen, int n_bands,
-                   double dav_tol, BandsResult& out,
-                   const xt::xarray<AccReal>* alpha) {
+                   const internal::GroundState& ground, int n_bands,
+                   double dav_tol, BandsResult& out) {
     using namespace internal;
+    const auto& frozen = *ground.workspace;
     const int n_kpts = static_cast<int>(mesh.kg.kpoints.size());
-    out.eigenvalues_ry.resize(n_kpts);
-    if (alpha)
-        out.eigenvalues_beta_ry.resize(n_kpts);
+    std::vector<std::vector<double>>* const rows[] = {&out.eigenvalues_ry,
+                                                      &out.eigenvalues_beta_ry};
+    for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s)
+        rows[s]->resize(n_kpts);
     // Limit replicated scratch to about 1 GiB, always allowing one solve.
     // Two 8-band-block Davidson bases, Ritz and residual vectors, projected
     // matrices and FFT grids dominate the worker's peak storage.
@@ -84,10 +80,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh,
             ws.nr = frozen.nr;
             ws.omega = frozen.omega;
             ws.atom_pos_bohr = frozen.atom_pos_bohr;
-            ws.V_eff_r = frozen.V_eff_r;
-            xt::xarray<AccReal> other;
-            if (alpha)
-                other = *alpha;
+            auto v_eff_r = ground.v_eff_r;
             ws.fft =
                 std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
             // Empty states of a split spin manifold can require more expansions
@@ -163,12 +156,10 @@ void nscf_evals_ry(const internal::PWKMesh& mesh,
                 ws.wfc.resize({std::size_t(0)});
                 // Both spins share this k basis. Keep the alpha Ritz vectors
                 // alongside Davidson's independent seeds for the beta solve.
-                if (alpha)
-                    std::swap(ws.V_eff_r, other);
-                solve(out.eigenvalues_ry[ik]);
-                if (alpha) {
-                    std::swap(ws.V_eff_r, other);
-                    solve(out.eigenvalues_beta_ry[ik]);
+                for (std::size_t s = 0; s < v_eff_r.size(); ++s) {
+                    std::swap(ws.V_eff_r, v_eff_r[s]);
+                    solve((*rows[s])[ik]);
+                    std::swap(ws.V_eff_r, v_eff_r[s]);
                 }
             }
 
@@ -215,89 +206,37 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     for (const auto& k : out.kfrac)
         kvec.push_back(arr_to_vec(k));
 
-    internal::PWSetup prob;
-    internal::PWWorkspace ws;
-    PWResult scf{};
-    xt::xarray<AccReal> alpha;
-    const auto residual = internal::band_residual_target(method.tol);
-    if (method.spin_polarized && method.multiplicity < 1)
-        throw std::invalid_argument(
-            "Bands::compute: multiplicity must be >= 1 when spin_polarized");
     const int n_elec =
         internal::assign_nc_species(frame, method.potentials).n_elec;
-    int n_alpha, n_beta;
-    if (!method.spin_polarized) {
-        if (!use_smear)
-            internal::require_closed_shell(n_elec, "Bands::compute");
-
-        const int n_valence_est = std::max((n_elec + 1) / 2, 1);
-        if (n_bands < n_valence_est)
-            throw std::invalid_argument(
-                "Bands::compute: n_bands must be >= ceil(n_e/2)");
-
-        n_alpha = n_beta = n_valence_est;
-        if (use_smear) {
-            // Metallic SCF: fractional occupations; empty states for μ.
-            // NSCF output size must never change the SCF occupations.
-            const int n_scf_bands =
-                n_valence_est + std::max(method.extra_bands, 0);
-            internal::PoissonSolver poisson;
-            internal::XCBuilder xc(method.rounded_pw92);
-            internal::VeffBuilder veff;
-            internal::DensityBuilder density;
-            internal::DavidsonSolver davidson(n_scf_bands, residual, 40);
-            scf = internal::run_scf_smear_restricted(
-                frame, method, prob, ws, poisson, xc, veff, density, davidson,
-                n_scf_bands, "bands");
-            // The last density mix follows the last SCF Hamiltonian build.
-            poisson.step(ws);
-            xc.step(ws, method.xc);
-            veff.step(ws);
-        } else {
-            scf = internal::run_restricted_scf(frame, method, prob, ws);
-        }
-    } else {
-        const int mag = method.multiplicity - 1;
-        if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-            throw std::invalid_argument(
-                "Bands::compute: n_elec and multiplicity have incompatible "
-                "parity");
-        // Integer-fill seed occupations (gap reporting; under smear M is free).
-        n_alpha = (n_elec + mag) / 2;
-        n_beta = (n_elec - mag) / 2;
-        const int n_bands_dav = std::max(std::max(n_alpha, n_beta), 1);
-        if (n_bands < n_bands_dav)
-            throw std::invalid_argument(
-                "Bands::compute: n_bands must be >= max(N_alpha, N_beta)");
-
-        if (use_smear)
-            scf = internal::run_collinear_smear_scf(frame, method, prob, ws);
-        else
-            scf = internal::run_collinear_scf(frame, method, prob, ws, n_alpha,
-                                              n_beta);
-        ATV_INFO("[pw] collinear bands SCF iterations={} converged={}",
-                 scf.iterations, scf.converged);
-        out.nspin = 2;
-        out.magnetization = scf.magnetization;
-
-        internal::VeffBuilder veff;
-        veff.prepare(ws);
-        for (int s = 0; s < 2; ++s) {
-            std::copy_n(ws.V_xc_spin_G[s].begin(), prob.gv0.count(),
-                        ws.V_xc_G.begin());
-            veff.step(ws);
-            if (s == 0)
-                std::swap(alpha, ws.V_eff_r);
-        }
+    int n_alpha = std::max((n_elec + 1) / 2, 1), n_beta = n_alpha;
+    if (method.spin_polarized) {
+        // Under smearing these counts only seed the SCF and define the gap.
+        const auto occupied = internal::collinear_occupations(
+            n_elec, method.multiplicity, "Bands::compute");
+        n_alpha = occupied[0];
+        n_beta = occupied[1];
+    } else if (!use_smear) {
+        internal::require_closed_shell(n_elec, "Bands::compute");
     }
-    out.scf_converged = scf.converged;
-    out.energy_ry = scf.energy;
+    if (n_bands < std::max(n_alpha, n_beta))
+        throw std::invalid_argument(
+            "Bands::compute: n_bands must be >= "
+            + std::to_string(std::max(n_alpha, n_beta))
+            + ", the occupied bands of one spin channel");
+
+    const auto ground = internal::solve_ground_state(frame, method);
+    if (method.spin_polarized) {
+        out.nspin = 2;
+        out.magnetization = ground.scf.magnetization;
+    }
+    out.scf_converged = ground.scf.converged;
+    out.energy_ry = ground.scf.energy;
     if (use_smear)
-        out.e_fermi_ry = scf.e_fermi;
-    const auto mesh =
-        internal::make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kvec);
-    nscf_evals_ry(mesh, ws, n_bands, residual, out,
-                  method.spin_polarized ? &alpha : nullptr);
+        out.e_fermi_ry = ground.scf.e_fermi;
+    const auto mesh = internal::make_pw_k_mesh(ground.setup->ions, frame.box,
+                                               method.ecut_ry, kvec);
+    nscf_evals_ry(mesh, ground, n_bands,
+                  internal::band_residual_target(method.tol), out);
 
     // Integer-fill gap from the seed occupations, even under smearing.
     if (n_bands <= std::min(n_alpha, n_beta))

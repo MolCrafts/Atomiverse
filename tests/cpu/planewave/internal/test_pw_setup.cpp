@@ -1,6 +1,6 @@
 /// @file tests/cpu/planewave/internal/test_pw_setup.cpp
 /// @brief Unit tests of the free functions of cpu/planewave/internal/
-///        pw_setup.h: `iteration_energy`, `nc_vloc_to_gspace`,
+///        pw_setup.h: `iteration_energy`, `collinear_occupations`, `nc_vloc_to_gspace`,
 ///        `setup_kb_projectors`, `setup_pw_problem_fixed_basis`,
 ///        `compact_band_grid` and `is_gamma_only`.
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
@@ -539,4 +539,15 @@ TEST(PwSetup, IsGammaOnlyAcceptsOnlyTheSingleZeroPoint) {
     mesh.gv_k[0].kvec = Vec3{};
     mesh.gv_k.resize(2);
     EXPECT_FALSE(is_gamma_only(mesh));
+}
+
+TEST(PwSetup, CollinearOccupationsSplitsByMultiplicity) {
+    using Pair = std::array<int, 2>;
+    EXPECT_EQ(collinear_occupations(8, 1, "x"), (Pair{4, 4}));
+    EXPECT_EQ(collinear_occupations(12, 3, "x"), (Pair{7, 5}));
+    EXPECT_EQ(collinear_occupations(1, 2, "x"), (Pair{1, 0}));
+    for (const auto& [electrons, multiplicity] :
+         {Pair{8, 0}, Pair{8, 2}, Pair{1, 1}, Pair{1, 4}})
+        EXPECT_THROW(collinear_occupations(electrons, multiplicity, "x"),
+                     std::invalid_argument);
 }

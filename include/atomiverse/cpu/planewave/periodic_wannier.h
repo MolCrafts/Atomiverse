@@ -67,7 +67,7 @@ struct PeriodicWannierResult {
     bool converged = false;
     /// Whether the preceding SCF converged.
     bool scf_converged = false;
-    /// SCF total energy including D2 or D3 [Ry] (0 on the spin path).
+    /// SCF total energy including D2 or D3 [Ry].
     double energy_ry = 0.0;
     /// Number of Wannier functions (restricted: occupied bands;
     /// spin: \(n_\uparrow+n_\downarrow\)).
