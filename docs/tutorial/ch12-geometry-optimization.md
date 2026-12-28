@@ -122,7 +122,7 @@ def double_well(image):
 
 
 search = EigenvectorFollowing(initial_mode=2)
-search.set_force_fn(double_well)
+search.set_evaluator(double_well)
 steps = search.run(frame, 80)
 assert search.converged
 print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
@@ -144,15 +144,15 @@ print(result.iterations, frame.meta["energy"], search.spectrum)
 
 Use the same search instance for both registrations. The criterion checks
 its gradient and curvature tolerances even at zero moves. Match the Frame
-units and run locally with the search's force callback alone. Additional
+units and run locally with the evaluators of the search alone. Additional
 Minimize evaluators, phase registrations and criteria are unsupported.
 
-The callback receives one private Frame reused throughout the run. Copy it
-inside the callback if you need a snapshot. Leave input fields unchanged.
-Write fresh energy and all three physical force columns in its units,
-preserving positions and atom order. The search resets the forces to NaN
-before each call. Write into the existing arrays as above to reuse their
-storage. For a snapshot of a single column, use `a["fx"].copy()`.
+The function receives a new private copy of the Frame on every call. Write
+the energy and all three physical force columns in its units. The forces are
+NaN before each call, and an energy or force that stays unset raises an error,
+as do moved or reordered atoms. `meta["stress"]` is optional. In place of a
+function, `set_evaluator` takes a force-field term or a method such as `AM1`,
+with `set_neighbor` for the pair terms.
 The last accepted point retains the physical forces, including reactions.
 Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
 `fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
@@ -823,7 +823,7 @@ midpoint energy and forces, including after a final translation. Calling
 
 ## Finding a minimum-energy crossing
 
-Use `atomiverse.path.MECP` (also `atomiverse.path.MECP`) to minimize the mean
+Use `atomiverse.path.MECP` to minimize the mean
 energy of two smooth surfaces where their energies agree. The example
 uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
 quadratic confinement in y and z. Coordinates are in Å and energies in eV.
@@ -855,17 +855,17 @@ def surface(sign):
 
 
 search = MECP(gap_tol=1e-10, force_tol=1e-10, max_step=0.2, memory=8)
-search.set_surface_a(surface(1))
-search.set_surface_b(surface(-1))
+search.surface_a.set_evaluator(surface(1))
+search.surface_b.set_evaluator(surface(-1))
 updates = search.run(frame, max_iter=20)
 assert search.converged
 print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
 ```
 
-Each surface receives its own isolated Frame at the same trial geometry.
-The search reuses that Frame during the run. Call `point.copy()` inside
-the callback to keep a particular trial.
-Write a fresh finite energy and all three physical force columns in the
+A surface takes a function, a force-field term, or a method such as `AM1`.
+Give a pair term its neighbor list with `search.surface_a.set_neighbor(...)`.
+Every call of a function receives a new copy of the input Frame at the trial
+geometry. Write a finite energy and all three physical force columns in the
 Frame units on every call. Keep the geometry, cell, tags, species, types
 and units unchanged. To freeze whole atoms insert an int32 `fixed` column
 in the atoms block before running. A one freezes all three coordinates,
@@ -891,7 +891,7 @@ physical mean force is −2 eV/Å along x.
 Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
 `singular`. The last means that the mobile force difference cannot define
 a normal relative to the mobile mean force, so the projected norm is undefined.
-A trial callback error sets `trial_error` and propagates the exception after
+An evaluator error at a trial point sets `trial_error` and propagates the exception after
 publishing the last accepted point. An error at the initial geometry leaves
 the input untouched and no result available.
 The Frame retains the last accepted geometry with mean energy

@@ -118,7 +118,7 @@ def test_string_run_keeps_callable_and_isolates_frames():
             frame.meta["energy"] = 3.0
             for key in ("fx", "fy", "fz"):
                 frame["atoms"][key] = np.zeros(2)
-            frame["atoms"]["x"] = np.ones(2)
+            frame.meta["note"] = "private"
 
     string.set_evaluator(Flat())
     start, end = endpoint(1.0), endpoint(3.0)
@@ -132,12 +132,27 @@ def test_string_run_keeps_callable_and_isolates_frames():
     np.testing.assert_array_equal(string.image(1)["atoms"]["x"], [0, 2])
     np.testing.assert_array_equal(start["atoms"]["x"], [0, 1])
     np.testing.assert_array_equal(end["atoms"]["x"], [0, 3])
+    assert "note" not in start.meta and "note" not in middle.meta
     with pytest.raises(IndexError):
         string.image(-1)
     with pytest.raises(IndexError):
         string.energy(3)
     string.run(start, endpoint(5.0))
     np.testing.assert_array_equal(string.image(1)["atoms"]["x"], [0, 3])
+
+
+def test_string_rejects_a_function_that_moves_atoms():
+    from atomiverse.path import StringMethod
+
+    def moved(frame):
+        frame.meta["energy"] = 3.0
+        for key in ("x", "fx", "fy", "fz"):
+            frame["atoms"][key] = np.ones(2)
+
+    string = StringMethod(3, max_iter=2)
+    string.set_evaluator(moved)
+    with pytest.raises(ValueError, match="moved atoms"):
+        string.run(endpoint(1.0), endpoint(3.0))
 
 
 def test_string_callback_requires_fresh_output_and_propagates_errors():

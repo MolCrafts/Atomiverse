@@ -1,7 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include <functional>
+#include "atomiverse/cpu/path/internal/static_forces.h"
 #include <vector>
 
 namespace ATV::cpu::path
@@ -10,7 +10,9 @@ class SaddleConverged;
 /// @brief Trust-region search for a first-order saddle on free Cartesian axes.
 /// Use atoms.fixed for whole atoms or fixed_axes (integer tag, fixed_x, fixed_y, fixed_z)
 /// with one for each frozen axis. Coordinates are packed in atom then xyz order.
-class EigenvectorFollowing
+/// Mount the forces with `set_evaluator` and any neighbor list with
+/// `set_neighbor`.
+class EigenvectorFollowing : private internal::StaticForces
 {
   public:
     /// @brief Configure the finite differences, step bounds and saddle test.
@@ -22,9 +24,13 @@ class EigenvectorFollowing
     /// @param initial_mode Zero-based ascending eigenvalue ordinal at the start.
     explicit EigenvectorFollowing(double displacement = 1e-3, double radius = .1, double max_radius = .5,
                                   double gradient_tol = 1e-8, double curvature_tol = 1e-8, int initial_mode = 0);
-    /// @brief Install the physical evaluator.
-    /// @param fn Writes energy and all force components in run units without moving atoms.
-    void set_force_fn(std::function<void(Frame&)> fn);
+
+    using StaticForces::set_evaluator;
+    using StaticForces::set_evaluator_ref;
+    using StaticForces::set_neighbor;
+    using StaticForces::set_neighbor_ref;
+    using StaticForces::set_units;
+
     /// @brief Search and certify the last accepted point, including on budget exit.
     /// @param frame Physical geometry, energy and forces including reactions.
     /// @param max_iter Maximum accepted moves (zero evaluates only).
@@ -56,7 +62,6 @@ class EigenvectorFollowing
     class Step;
     double h_, radius_, max_radius_, gradient_tol_, curvature_tol_;
     int initial_mode_;
-    std::function<void(Frame&)> evaluate_;
     bool converged_ = false;
     BigInt iterations_ = 0, rejections_ = 0;
     double gradient_norm_ = 0, curvature_ = 0;

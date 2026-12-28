@@ -243,7 +243,7 @@ class Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
         For a saddle, install an EigenvectorFollowing search with its
-        set_force_fn callback and add SaddleConverged(search). Match the
+        set_evaluator forces and add SaddleConverged(search). Match the
         Frame units and use no additional components.
 
         Choose one optimizer. The alternatives are ``InternalCoordinates``,

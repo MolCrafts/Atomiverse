@@ -111,11 +111,6 @@ struct SerializableMetaRef
     const MetaValue* value;
 };
 
-namespace frame::internal
-{
-struct FrameRestore;
-}
-
 class MetaMap
 {
   public:
@@ -218,7 +213,6 @@ class MetaMap
     void upsert_serializable(std::string key, MetaValue value);
 
   private:
-    friend struct frame::internal::FrameRestore;
     void insert_impl_(std::string key, MetaValue value, bool serializable)
     {
         if (serializable && meta_dtype(value) == MetaDType::TagIndexLocal)
