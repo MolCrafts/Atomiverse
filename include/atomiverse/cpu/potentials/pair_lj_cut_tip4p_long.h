@@ -1,7 +1,8 @@
 #pragma once
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/component/long_range_protocol.h"
-#include "atomiverse/cpu/component/pair_evaluator.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 #include <array>
@@ -9,7 +10,8 @@
 
 namespace ATV::cpu {
 /// @brief Shiftable O-O LJ and screened M-site Coulomb for local periodic water.
-class PairLJCutTip4pLong final : public PairPotential,
+class PairLJCutTip4pLong final : public Potential,
+                                 public NeighborConsumer,
                                  public LongRangeParticipant {
   public:
     /// @brief Construct the real part of lj/cut/tip4p/long.
@@ -33,6 +35,15 @@ class PairLJCutTip4pLong final : public PairPotential,
                        std::array<double, 3> lj_weights = {1, 1, 1},
                        std::array<double, 3> coul_weights = {1, 1, 1},
                        bool isolated = false);
+    const NeighborConsumer* as_neighbor_consumer() const override {
+        return this;
+    }
+    /// @brief Required neighbor radius before adding skin.
+    /// @return Maximum of LJ and extended Coulomb reach in run lengths.
+    AccReal neighbor_cutoff() const override { return reach_; }
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
     const LongRangeParticipant* as_long_range_participant() const override {
         return this;
     }
@@ -55,10 +66,11 @@ class PairLJCutTip4pLong final : public PairPotential,
     /// @return Energy in run units.
     double coul_energy() const { return coul_energy_; }
     void build(const BuildContext&) override;
+    void launch(const LaunchContext&) override;
 
   private:
     friend class KSpacePPPM;
-    void compute(const LaunchContext&) override;
+    AccReal reach_;
     double lj_energy_ = 0, coul_energy_ = 0;
     bool isolated_;
     int oxygen_, hydrogen_;

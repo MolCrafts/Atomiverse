@@ -11,9 +11,9 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d,
                                        double g, bool shift,
                                        std::array<double, 3> lw,
                                        std::array<double, 3> cw, bool isolated)
-    : PairPotential(std::max(lj, coul + 2 * d)), isolated_(isolated),
-      oxygen_(oxygen), hydrogen_(hydrogen), epsilon_(epsilon),
-      sigma6_(std::pow(sigma, 6)), lj2_(lj * lj), coul2_(coul * coul), g_(g) {
+    : reach_(std::max(lj, coul + 2 * d)), isolated_(isolated), oxygen_(oxygen),
+      hydrogen_(hydrogen), epsilon_(epsilon), sigma6_(std::pow(sigma, 6)),
+      lj2_(lj * lj), coul2_(coul * coul), g_(g) {
     if (!(oxygen != hydrogen && d >= 0 && oh > 0 && angle > 0
           && angle < units::pi && epsilon >= 0 && sigma > 0 && lj > 0
           && coul > 0 && g > 0 && std::isfinite(g)))
@@ -43,7 +43,7 @@ void PairLJCutTip4pLong::build(const BuildContext& ctx) {
     lj_scale_.rebuild(ctx.frame, ctx.frame.nlocal());
     coul_scale_.rebuild(ctx.frame, ctx.frame.nlocal());
 }
-void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
+void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     if (!ctx.runtime.md.pair_list)
         throw std::runtime_error("TIP4P requires a neighbor list");

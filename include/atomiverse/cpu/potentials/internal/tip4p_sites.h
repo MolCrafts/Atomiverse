@@ -59,6 +59,12 @@ struct Tip4pSites {
             mz_.assign(n, 0.0);
 
             for (int i = 0; i < n; ++i) {
+                if (i < f.nlocal()) {
+                    auto owner = index.find(tag[i]);
+                    if (owner == index.end() || owner->second != i)
+                        throw std::runtime_error(
+                            "TIP4P requires unique owned atom tags");
+                }
                 if (type[i] != type_O_)
                     continue;
                 is_O_[i] = 1;
