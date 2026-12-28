@@ -14,52 +14,29 @@ cpu::Frame frame_for(const wb97m_d3bj_pins::Case& c) {
     cpu::Frame f(c.z.size());
     for (std::size_t i = 0; i < c.z.size(); ++i) {
         f.span(kAtom_atomic_number)[i] = c.z[i];
-        f.span(kAtom_x)[i] = c.pos[i][0] * units::kBohrInAngstrom;
-        f.span(kAtom_y)[i] = c.pos[i][1] * units::kBohrInAngstrom;
-        f.span(kAtom_z)[i] = c.pos[i][2] * units::kBohrInAngstrom;
+        f.span(kAtom_x)[i] = c.position[i][0] * units::kBohrInAngstrom;
+        f.span(kAtom_y)[i] = c.position[i][1] * units::kBohrInAngstrom;
+        f.span(kAtom_z)[i] = c.position[i][2] * units::kBohrInAngstrom;
     }
     return f;
 }
-void compare(int group) {
-    D3BJ d3{1, .3908, .5660, 3.1280};
-    int count = 0;
-    double ep = 0, eo = 0, gp = 0, go = 0;
-    for (const auto& c : wb97m_d3bj_pins::cases) {
-        const bool pair = c.name.starts_with("pair_");
-        const bool molecule = c.name.starts_with("water_")
-                              || c.name.starts_with("bromomethane_")
-                              || c.name.starts_with("iodomethane_");
-        if ((group == 0 && !molecule) || (group == 1 && !pair)
-            || (group == 2 && (pair || molecule)))
-            continue;
-        ++count;
-        auto f = frame_for(c);
-        const auto& r = d3.run(static_cast<const cpu::Frame&>(f));
-        ASSERT_EQ(r.forces.size(), c.z.size());
-        ep = std::max(ep, std::abs(r.energy - c.ep));
-        eo = std::max(eo, std::abs(r.energy - c.eo));
-        EXPECT_NEAR(r.energy, c.ep, 1e-8) << c.name << " PySCF";
-        EXPECT_NEAR(r.energy, c.eo, 1e-8) << c.name << " original";
-        for (std::size_t i = 0; i < c.z.size(); ++i)
-            for (int d = 0; d < 3; ++d) {
-                gp = std::max(gp, std::abs(-r.forces[i][d] - c.gp[i][d]));
-                go = std::max(go, std::abs(-r.forces[i][d] - c.go[i][d]));
-                EXPECT_NEAR(-r.forces[i][d], c.gp[i][d], 1e-7)
-                    << c.name << ' ' << i << ',' << d << " PySCF";
-                EXPECT_NEAR(-r.forces[i][d], c.go[i][d], 1e-7)
-                    << c.name << ' ' << i << ',' << d << " original";
-            }
-    }
-    EXPECT_EQ(count, group == 0 ? 9 : (group == 1 ? 360 : 35));
-    testing::Test::RecordProperty("pyscf_max_energy_Ha", ep);
-    testing::Test::RecordProperty("original_max_energy_Ha", eo);
-    testing::Test::RecordProperty("pyscf_max_gradient_Ha_Bohr", gp);
-    testing::Test::RecordProperty("original_max_gradient_Ha_Bohr", go);
-}
 } // namespace
-TEST(D3BJ, DualOracleConformers) { compare(0); }
-TEST(D3BJ, DualOracleAllSpicePairs) { compare(1); }
-TEST(D3BJ, DualOracleEnvironmentsAndCutoffs) { compare(2); }
+
+TEST(D3BJ, RunMatchesReferenceEnergiesAndForces) {
+    D3BJ d3{1, .3908, .5660, 3.1280};
+    ASSERT_EQ(wb97m_d3bj_pins::cases().size(), 404u);
+    for (const auto& c : wb97m_d3bj_pins::cases()) {
+        SCOPED_TRACE(c.name);
+        const auto f = frame_for(c);
+        const auto& r = d3.run(f);
+        ASSERT_EQ(r.forces.size(), c.z.size());
+        EXPECT_NEAR(r.energy, c.energy, 1e-8);
+        for (std::size_t i = 0; i < c.z.size(); ++i)
+            for (int d = 0; d < 3; ++d)
+                EXPECT_NEAR(-r.forces[i][d], c.gradient[i][d], 1e-7)
+                    << i << ',' << d;
+    }
+}
 
 TEST(D3BJ, CompleteReferenceTablesAndConventions) {
     const auto& p = cpu::gpw::d3_molecular_reference();
@@ -118,7 +95,7 @@ TEST(D3BJ, SmallCoordinationTailsAndNormalizedDerivatives) {
 }
 
 TEST(D3BJ, FrameOverwriteAndConstPurity) {
-    const auto& c = wb97m_d3bj_pins::cases[0];
+    const auto& c = wb97m_d3bj_pins::cases()[0];
     auto f = frame_for(c);
     D3BJ d3{1, .3908, .5660, 3.1280};
     f.meta.set(kEnergy, 123.0);
@@ -127,7 +104,7 @@ TEST(D3BJ, FrameOverwriteAndConstPurity) {
     d3.run(static_cast<const cpu::Frame&>(f));
     EXPECT_EQ(f.meta.get(kEnergy), 123);
     d3.run(f);
-    EXPECT_NEAR(f.meta.get(kEnergy), c.ep * units::kHartreeInEv, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 17);
@@ -137,7 +114,7 @@ TEST(D3BJ, FrameOverwriteAndConstPurity) {
             for (int d = 0; d < 3; ++d) {
                 auto k = d == 0 ? kAtom_fx : (d == 1 ? kAtom_fy : kAtom_fz);
                 EXPECT_NEAR(f.span(k)[i],
-                            -c.gp[i][d] * units::kHartreeInEv
+                            -c.gradient[i][d] * units::kHartreeInEv
                                 / units::kBohrInAngstrom,
                             1e-9);
             }
@@ -145,7 +122,7 @@ TEST(D3BJ, FrameOverwriteAndConstPurity) {
 }
 
 TEST(D3BJ, LaunchAccumulatesOnceAndHonorsForceRequest) {
-    const auto& c = wb97m_d3bj_pins::cases[0];
+    const auto& c = wb97m_d3bj_pins::cases()[0];
     auto f = frame_for(c);
     D3BJ d3{1, .3908, .5660, 3.1280};
     cpu::Context runtime;
@@ -155,19 +132,21 @@ TEST(D3BJ, LaunchAccumulatesOnceAndHonorsForceRequest) {
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         std::fill(f.span(k).data(), f.span(k).data() + f.nlocal(), 4);
     d3.launch({runtime, f, 0, 0, false, false});
-    EXPECT_NEAR(f.meta.get(kEnergy), 3 + c.ep * units::kHartreeInEv, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), 3 + c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 4);
     d3.launch({runtime, f, 0, 0, true, false});
-    EXPECT_NEAR(f.meta.get(kEnergy), 3 + 2 * c.ep * units::kHartreeInEv, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), 3 + 2 * c.energy * units::kHartreeInEv,
+                1e-12);
     for (std::size_t i = 0; i < c.z.size(); ++i)
         for (int d = 0; d < 3; ++d) {
             auto k = d == 0 ? kAtom_fx : (d == 1 ? kAtom_fy : kAtom_fz);
-            EXPECT_NEAR(
-                f.span(k)[i],
-                4 - c.gp[i][d] * units::kHartreeInEv / units::kBohrInAngstrom,
-                1e-9);
+            EXPECT_NEAR(f.span(k)[i],
+                        4
+                            - c.gradient[i][d] * units::kHartreeInEv
+                                  / units::kBohrInAngstrom,
+                        1e-9);
         }
     runtime.exec.forces_requested = false;
     const double fx = f.span(kAtom_fx)[0];
@@ -180,7 +159,7 @@ TEST(D3BJ, ValidationAndPopulationReuse) {
     EXPECT_THROW(
         (D3BJ{1, .3908, .566, std::numeric_limits<double>::quiet_NaN()}),
         std::invalid_argument);
-    auto f = frame_for(wb97m_d3bj_pins::cases[0]);
+    auto f = frame_for(wb97m_d3bj_pins::cases()[0]);
     D3BJ d3{1, .3908, .566, 3.128};
     f.span(kAtom_atomic_number)[0] = 0;
     EXPECT_THROW(d3.run(f), std::invalid_argument);
@@ -196,7 +175,7 @@ TEST(D3BJ, ValidationAndPopulationReuse) {
 }
 
 TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces) {
-    const auto& c = wb97m_d3bj_pins::cases[0];
+    const auto& c = wb97m_d3bj_pins::cases()[0];
     auto f = frame_for(c);
     for (auto k : {kAtom_x, kAtom_y, kAtom_z})
         for (std::size_t i = 0; i < f.nlocal(); ++i)
@@ -209,11 +188,11 @@ TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces) {
     D3BJ d3{1, .3908, .5660, 3.1280};
     d3.build({runtime, f});
     d3.launch({runtime, f, 0, 0, true, false});
-    EXPECT_NEAR(f.meta.get(kEnergy), c.ep, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), c.energy, 1e-12);
     for (std::size_t i = 0; i < f.nlocal(); ++i) {
         int d = 0;
         for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz}) {
-            EXPECT_NEAR(f.span(k)[i], -c.gp[i][d], 1e-9);
+            EXPECT_NEAR(f.span(k)[i], -c.gradient[i][d], 1e-9);
             ++d;
         }
     }

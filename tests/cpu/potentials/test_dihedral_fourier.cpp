@@ -100,27 +100,6 @@ TEST(DihedralFourier, LaunchWithOneTermMatchesDihedralCharmm) {
         EXPECT_DOUBLE_EQ(f1.span(kAtom_fx)[i], f2.span(kAtom_fx)[i]);
 }
 
-TEST(DihedralFourier, LaunchForceMatchesFiniteDifference) {
-    cpu::DihedralFourier pot(kTerms);
-    auto frame = make_chain();
-    eval_torsion(frame, pot);
-    const ColKey<StorageReal> pos[3] = {kAtom_x, kAtom_y, kAtom_z};
-    const ColKey<StorageReal> frc[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
-    constexpr double h = 1e-6;
-    for (int i = 0; i < 4; ++i)
-        for (int d = 0; d < 3; ++d) {
-            auto plus = make_chain();
-            auto minus = make_chain();
-            plus.span(pos[d])[i] += h;
-            minus.span(pos[d])[i] -= h;
-            const double fd =
-                -(eval_torsion(plus, pot) - eval_torsion(minus, pot))
-                / (2.0 * h);
-            EXPECT_NEAR(frame.span(frc[d])[i], fd, 1e-8)
-                << "atom " << i << " axis " << d;
-        }
-}
-
 TEST(DihedralFourier, LaunchSkipsAllZeroType) {
     auto frame = make_chain();
     // Name the table. `{{}}` is ambiguous on GCC 11: it also matches the

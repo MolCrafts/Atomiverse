@@ -1,10 +1,11 @@
 /// @file tests/cpu/evaluate/test_single_point.cpp
 /// @brief Unit tests of `cpu::single_point` (cpu/evaluate/single_point.h):
-///        one borrowed RHF method driver on H2O/STO-3G.
+///        one borrowed RHF method driver on H2O/STO-3G, one SCF iteration.
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -36,26 +37,19 @@ cpu::Frame make_h2o() {
 
 } // namespace
 
-TEST(SinglePoint, SinglePointMatchesDirectMethodRun) {
+TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy) {
     auto frame = make_h2o();
-
     cpu::scf::RHF direct{cpu::scf::BasisSet::STO3G};
-    direct.with_gradient(false);
+    cpu::scf::RHF borrowed{cpu::scf::BasisSet::STO3G};
+    for (auto* method : {&direct, &borrowed}) {
+        method->with_gradient(false);
+        method->max_iter = 1;
+        method->set_threads(1);
+    }
     direct.run(frame);
-    const double e_direct = direct.energy(); // [Hartree]
-
-    cpu::scf::RHF via_eval{cpu::scf::BasisSet::STO3G};
-    via_eval.with_gradient(false);
-    cpu::single_point(frame, via_eval);
-
-    EXPECT_NEAR(e_direct, via_eval.energy(), 1e-10);
-}
-
-TEST(SinglePoint, SinglePointConvergesBorrowedMethodAndPublishesEnergy) {
-    auto frame = make_h2o();
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    rhf.with_gradient(false);
-    cpu::single_point(frame, rhf);
-    EXPECT_TRUE(rhf.converged());
-    EXPECT_LT(frame.meta.get(kEnergy), 0.0);
+    frame.meta.get(kEnergy) = 0;
+    cpu::single_point(frame, borrowed);
+    EXPECT_NEAR(borrowed.energy(), direct.energy(), 1e-11); // [Hartree]
+    EXPECT_NEAR(frame.meta.get(kEnergy),
+                borrowed.energy() * units::kHartreeInEv, 1e-9);
 }

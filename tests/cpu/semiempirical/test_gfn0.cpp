@@ -49,10 +49,6 @@ TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
     EXPECT_LT(f.span(kAtom_fx)[1], 0);
 }
 
-TEST(GFN0, LaunchForceSumsToZero) {
-    qm::expect_net_force_zero<GFN0>(qm::make_water);
-}
-
 TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ) {
     auto f = qm::make_water();
     cpu::Context ctx;

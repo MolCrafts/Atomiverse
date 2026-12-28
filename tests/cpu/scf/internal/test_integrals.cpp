@@ -148,10 +148,6 @@ cpu::Frame make_i2() {
     return f;
 }
 
-// Nuclear repulsion of H2/STO-3G at 0.74 Å, captured from the native
-// implementation.
-constexpr double kRefVnuc = 0.7151044;
-
 } // anonymous namespace
 
 // ── Basis and electron bookkeeping ──────────────────────────────────
@@ -238,13 +234,8 @@ TEST(IntegralWorkspace, ConstructorBuildsSymmetricCoreHamiltonian) {
 
 // ── Nuclear repulsion ───────────────────────────────────────────────
 
-/// V_nuc = Z1 Z2 / R (Hartree, Bohr distance) for H2 at five bond lengths,
-/// and the captured value at 0.74 Å.
+/// V_nuc = Z1 Z2 / R (Hartree, Bohr distance) for H2 at five bond lengths.
 TEST(IntegralWorkspace, ConstructorComputesNuclearRepulsion) {
-    const auto pack =
-        internal::IntegralWorkspace{make_h2(0.74), BasisSet::STO3G};
-    EXPECT_NEAR(static_cast<double>(pack.V_nuc), kRefVnuc, 0.01);
-
     double bond_lengths[] = {0.5, 0.74, 1.0, 1.5, 2.0};
     for (double bl : bond_lengths) {
         auto frame = make_h2(double(bl));

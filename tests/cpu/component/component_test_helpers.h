@@ -1,7 +1,6 @@
 /// @file tests/cpu/component/component_test_helpers.h
 /// @brief Shared stub for the tests of the component base classes in
-///        cpu/component/ (Component, Potential, Bias, PathCoupling,
-///        Semiempirical, PlaneWave, GPW).
+///        cpu/component/.
 #pragma once
 
 #include <string>

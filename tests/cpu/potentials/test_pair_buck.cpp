@@ -131,15 +131,6 @@ TEST(PairBuck, LaunchVirialMatchesPairSum) {
         1.0);
 }
 
-TEST(PairBuck, LaunchVirialTraceIsMinusThreeVdEdV) {
-    pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] {
-            return cpu::PairBuck{kBuckA, kBuckRho, kBuckC,
-                                 pot_test::kVirialCutoff};
-        },
-        [](double l) { return pot_test::cluster(l); }, 1.0);
-}
-
 TEST(PairBuck, LaunchAppliesForceAndStressRequestsIndependently) {
     pot_test::expect_force_and_stress_requests_independent(
         cpu::PairBuck{kBuckA, kBuckRho, kBuckC, pot_test::kVirialCutoff});

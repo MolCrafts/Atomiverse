@@ -3,7 +3,7 @@
 ///
 /// Covers the Boys functions boys_f0 and boys_fn, the contracted s-shell kernels
 /// overlap_ss, kinetic_ss, nuclear_ss, eri_ssss (H2/STO-3G, symmetry, sign
-/// and regression pins) and the primitive-level overlap_prim_3d,
+/// and libcint values) and the primitive-level overlap_prim_3d,
 /// kinetic_prim_3d, nuclear_prim, nuclear_block, eri_prim that are otherwise
 /// only tested transitively through gradient code. Uses analytical
 /// identities (symmetry, self-overlap, positivity) and finite-difference
@@ -75,22 +75,19 @@ struct H2Setup {
     }
 };
 
-// Hardcoded reference values for H2/STO-3G at 0.74 Angstrom.
-// Captured from native C++ implementation (physical normalization, double precision).
-// These use raw Shell/Atom structs with phys_norm coefficients.
-constexpr double kRefS00 = 0.9999999909;
-constexpr double kRefS01 = 0.6598731506;
-constexpr double kRefT00 = 0.7600318766;
-constexpr double kRefT01 = 0.2369602946;
-constexpr double kRefV00 = -1.8809913573;
-constexpr double kRefV01 = -1.1963361202;
-// ERI: (00|00), (00|11), (01|01)
-constexpr double kRefERI_0000 = 0.7746059298;
-constexpr double kRefERI_0011 = 0.5699948919;
-constexpr double kRefERI_0101 = 0.2975905808;
-
-// Float-safe tolerance of the H2 regression pins.
-constexpr double kRefTol = 1e-5;
+// PySCF 2.15.1 (libcint), H2/STO-3G at 0.74 * 1.8897261245650618 Bohr, with
+// gto.mole.NORMALIZE_GTO = False: the primitives are normalised, the published
+// contraction is not rescaled, as in the shells above. Hartree.
+constexpr double kRefS00 = 0.99999999088979985;
+constexpr double kRefS01 = 0.65987311576109353;
+constexpr double kRefT00 = 0.76003187664256633;
+constexpr double kRefT01 = 0.23696026287323674;
+constexpr double kRefV00 = -1.8809913227225166;
+constexpr double kRefV01 = -1.1963360259493139;
+constexpr double kRefERI_0000 = 0.7746059298062673;
+constexpr double kRefERI_0011 = 0.56999487185769826;
+constexpr double kRefERI_0101 = 0.29759054552702718;
+constexpr double kRefTol = 1e-12;
 
 } // namespace
 
@@ -163,7 +160,7 @@ TEST(NativeIntegrals, OverlapSsDecaysWithBondLength) {
     }
 }
 
-TEST(NativeIntegrals, OverlapSsMatchesH2RegressionPins) {
+TEST(NativeIntegrals, OverlapSsMatchesLibcintForH2) {
     H2Setup h2;
     EXPECT_NEAR(native::overlap_ss(h2.shells[0], h2.shells[0]), kRefS00,
                 kRefTol);
@@ -184,7 +181,7 @@ TEST(NativeIntegrals, KineticSsDiagonalIsPositive) {
     EXPECT_GT(T00, 0.0) << "Diagonal kinetic energy must be positive";
 }
 
-TEST(NativeIntegrals, KineticSsMatchesH2RegressionPins) {
+TEST(NativeIntegrals, KineticSsMatchesLibcintForH2) {
     H2Setup h2;
     EXPECT_NEAR(native::kinetic_ss(h2.shells[0], h2.shells[0]), kRefT00,
                 kRefTol);
@@ -205,7 +202,7 @@ TEST(NativeIntegrals, NuclearSsDiagonalIsNegative) {
     EXPECT_LT(V00, 0.0) << "Nuclear attraction must be negative";
 }
 
-TEST(NativeIntegrals, NuclearSsMatchesH2RegressionPins) {
+TEST(NativeIntegrals, NuclearSsMatchesLibcintForH2) {
     H2Setup h2;
     EXPECT_NEAR(native::nuclear_ss(h2.shells[0], h2.shells[0], h2.atoms, 2),
                 kRefV00, kRefTol);
@@ -239,7 +236,7 @@ TEST(NativeIntegrals, EriSsssSelfRepulsionIsPositive) {
     EXPECT_GT(eri_0000, 0.0) << "Self-repulsion ERI must be positive";
 }
 
-TEST(NativeIntegrals, EriSsssMatchesH2RegressionPins) {
+TEST(NativeIntegrals, EriSsssMatchesLibcintForH2) {
     H2Setup h2;
     EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[0],
                                  h2.shells[0]),

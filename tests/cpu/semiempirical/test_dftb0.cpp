@@ -1,6 +1,6 @@
 /// @file tests/cpu/semiempirical/test_dftb0.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB0` (cpu/semiempirical/dftb0.h):
-///        input rejection, force capability and the layout the Python binding
+///        input rejection and the layout the Python binding
 ///        relies on.
 
 #include <cmath>
@@ -14,11 +14,6 @@
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
-
-TEST(DFTB0, ProvidesForceIsTrue) {
-    DFTB0 zero;
-    EXPECT_TRUE(zero.provides_force());
-}
 
 TEST(DFTB0, ComponentBaseSharesObjectAddress) {
     // nanobind upcasts DFTB0 to its bound `cpu::Component` base without

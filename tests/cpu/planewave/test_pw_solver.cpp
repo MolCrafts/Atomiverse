@@ -1,7 +1,7 @@
 /// @file tests/cpu/planewave/test_pw_solver.cpp
 /// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw_solver.h) as a
-///        Driver node: nested mounting on one Runtime and the quantities it
-///        declares to provide. No SCF is run.
+///        Driver node: nested mounting on one Runtime and constructor
+///        refusals. No SCF is run.
 
 #include <limits>
 #include <memory>
@@ -53,16 +53,6 @@ TEST(PW, BuildOnBindsNestedMethodToOneRuntimeUntilDestroyed) {
     node.destroy_on(runtime);
     EXPECT_NO_THROW(node.build_on(other));
     node.destroy_on(other);
-}
-
-TEST(PW, ProvidesEnergyIsTrue) {
-    const PW method = hydrogen_method();
-    EXPECT_TRUE(method.provides_energy());
-}
-
-TEST(PW, ProvidesForceIsTrue) {
-    const PW method = hydrogen_method();
-    EXPECT_TRUE(method.provides_force());
 }
 
 TEST(PW, ConstructorRejectsD3WithoutPbe) {

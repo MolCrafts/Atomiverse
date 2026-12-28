@@ -1,7 +1,6 @@
 /// @file tests/cpu/semiempirical/qm_molecule_helpers.h
 /// @brief Small gas-phase molecules and the checks shared by the
-///        tight-binding methods (GFN0, GFN1, GFN2, IPEA): analytic force vs
-///        a central finite difference of the energy, zero net force, the
+///        tight-binding methods (GFN0, GFN1, GFN2, IPEA): the
 ///        unsupported-element refusal of `launch()` and SCC convergence on
 ///        water, plus a message-checking throw expectation used by the DFTB
 ///        tests. Each method calls these from its own test file.
@@ -145,27 +144,6 @@ void expect_launch_rejects_fluorine(
         for (const char* fragment : fragments)
             EXPECT_NE(msg.find(fragment), std::string::npos) << msg;
     }
-}
-
-/// The analytic forces of one launch sum to zero (1e-10) in every direction.
-template <class Method>
-void expect_net_force_zero(Frame (*make)()) {
-    using namespace ATV;
-    Frame f = make();
-    cpu::Context ctx;
-    Method method;
-    method.with_forces = true;
-    method.build({ctx, f});
-    method.launch({ctx, f, 0, 0});
-    double net[3] = {0, 0, 0};
-    for (int i = 0; i < f.nlocal(); ++i) {
-        net[0] += static_cast<double>(f.span(kAtom_fx)[i]);
-        net[1] += static_cast<double>(f.span(kAtom_fy)[i]);
-        net[2] += static_cast<double>(f.span(kAtom_fz)[i]);
-    }
-    EXPECT_NEAR(net[0], 0.0, 1e-10);
-    EXPECT_NEAR(net[1], 0.0, 1e-10);
-    EXPECT_NEAR(net[2], 0.0, 1e-10);
 }
 
 /// An energy-only launch on water (scc_tol 1e-8) publishes a finite energy

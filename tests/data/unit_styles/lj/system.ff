@@ -1,4 +1,4 @@
-# units lj: LAMMPS style/coefficient commands (included by every in.*.lmp)
+# units lj: LAMMPS style/coefficient commands (included by in.single.lmp)
 pair_style lj/cut/coul/long 2.5 2.5
 pair_coeff 1 1 1.0 1.0
 pair_coeff 1 2 0.75 0.95

@@ -278,18 +278,6 @@ TEST(GpwDft, BuildOnRejectsRuntimeWithoutBoundFrame) {
     EXPECT_THROW(node.build_on(runtime), std::logic_error);
 }
 
-TEST(GpwDft, ProvidesEnergyIsTrue) {
-    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    EXPECT_TRUE(method.provides_energy());
-}
-
-TEST(GpwDft, ProvidesForceIsTrue) {
-    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    EXPECT_TRUE(method.provides_force());
-}
-
 TEST(GpwDft, NameIsGpw) {
     GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0,
                   ATV::cpu::xc::XCType::PADE};

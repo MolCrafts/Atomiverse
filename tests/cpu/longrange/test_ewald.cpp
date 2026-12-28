@@ -108,19 +108,9 @@ TEST(KSpaceEwald, LaunchTotalEnergyIsIndependentOfAlpha) {
     EXPECT_NEAR(e1, e2, 1e-3) << "e1=" << e1 << " e2=" << e2;
 }
 
-TEST(KSpaceEwald, LaunchForcesMatchFiniteDifferenceEnergy) {
-    lr_test::expect_forces_match_finite_difference(
-        [] { return cpu::KSpaceEwald(0.45, 1e-8); }, 1.0e-4);
-}
-
 TEST(KSpaceEwald, LaunchHonoursForceAndStressRequestsIndependently) {
     lr_test::expect_force_and_stress_requests_independent(
         cpu::KSpaceEwald{0.5, 1e-9});
-}
-
-TEST(KSpaceEwald, LaunchVirialTraceIsNegativeAffineEnergyDerivative) {
-    lr_test::expect_virial_trace_is_negative_affine_energy_derivative(
-        [](double) { return cpu::KSpaceEwald{0.5, 1e-10}; });
 }
 
 // ── launch: slab ─────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-# units metal: LAMMPS style/coefficient commands (included by every in.*.lmp)
+# units metal: LAMMPS style/coefficient commands (included by in.single.lmp)
 pair_style lj/cut/coul/long 5.5 5.5
 pair_coeff 1 1 0.01529018315565901 2.159
 pair_coeff 1 2 0.0029132417050168175 3.4945

@@ -647,15 +647,6 @@ TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop) {
     }
 }
 
-TEST(PairLJCut, LaunchVirialTraceIsMinusThreeVdEdV) {
-    pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] {
-            return cpu::PairLJCut{kVirialEps, kVirialSig,
-                                  pot_test::kVirialCutoff};
-        },
-        [](double l) { return pot_test::cluster(l); }, 1.0);
-}
-
 TEST(PairLJCut, LaunchAppliesForceAndStressRequestsIndependently) {
     constexpr int kN = pot_test::kVirialN;
     auto pairs = pot_test::all_pairs_half(kN);

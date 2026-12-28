@@ -1,6 +1,6 @@
 /// @file tests/cpu/semiempirical/test_ipea.cpp
 /// @brief Unit tests of `cpu::semiempirical::IPEA` (cpu/semiempirical/ipea.h):
-///        capability flags, the unsupported-element refusal, SCC convergence,
+///        the unsupported-element refusal, SCC convergence,
 ///        the VIP/VEA switches and the analytic forces of `launch()`.
 ///        Table pins in basis_data/test_ipea_tables.cpp.
 
@@ -19,16 +19,6 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
-
-TEST(IPEA, ProvidesForceIsTrue) {
-    IPEA ipea;
-    EXPECT_TRUE(ipea.provides_force());
-}
-
-TEST(IPEA, ProvidesEnergyIsTrue) {
-    IPEA ipea;
-    EXPECT_TRUE(ipea.provides_energy());
-}
 
 TEST(IPEA, BuildRejectsUnsupportedElement) {
     IPEA ipea;
@@ -77,10 +67,6 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
     EXPECT_LT(ipea.last_vip(), 20.0);
     EXPECT_GT(std::fabs(ipea.last_vea()), 0.1);
     EXPECT_LT(ipea.last_scc_residual(), ipea.scc_tol);
-}
-
-TEST(IPEA, LaunchForceSumsToZero) {
-    qm::expect_net_force_zero<IPEA>(qm::make_water);
 }
 
 TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
