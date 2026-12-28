@@ -67,6 +67,29 @@ TEST_F(MECP, RunExcludesFixedReaction) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], 1);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], -1.25);
 }
+TEST_F(MECP, RunReusesIsolatedSurfaceStorage) {
+    frame.span(kAtom_vx)[0] = 7;
+    const void* buffer = nullptr;
+    int calls = 0;
+    method.set_surface_a([&](cpu::Frame& f) {
+        auto vx = f.span(kAtom_vx);
+        if (calls++)
+            EXPECT_EQ(buffer, vx.data());
+        buffer = vx.data();
+        EXPECT_EQ(vx[0], 7);
+        EXPECT_EQ(f.meta.get(kEnergyPair), 0);
+        vx[0] = 42;
+        f.meta.get(kEnergyPair) = 42;
+        f.meta.get(kEnergy) = 2.5 * f.span(kAtom_x)[0] - .5;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::fill_n(f.span(key).data(), 2, 0.);
+        f.span(kAtom_fx)[0] = -2.5;
+    });
+    ASSERT_EQ(method.run(frame, 1), 1);
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(frame.span(kAtom_vx)[0], 7);
+    EXPECT_EQ(frame.meta.get(kEnergyPair), 0);
+}
 TEST_F(MECP, RunReportsSingularNormal) {
     normal = 0;
     EXPECT_EQ(method.run(frame, 1), 0);

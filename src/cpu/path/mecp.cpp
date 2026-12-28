@@ -8,10 +8,70 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_set>
+
+namespace ATV::cpu::frame::internal {
+// Restore values in the original buffers, including non-migrating columns.
+// A surface may publish additional properties. Discard those before reuse.
+struct FrameRestore {
+    static void apply(Frame& out, const Frame& point) {
+        out.box = point.box;
+        auto& entries = out.meta.entries_;
+        std::erase_if(entries, [&](const auto& item) {
+            return !point.meta.contains(item.first);
+        });
+        ++out.meta.generation_;
+        for (const auto& [key, entry] : point.meta.entries()) {
+            auto& dst = entries.at(key);
+            if (const auto* index = std::get_if<TagIndex>(&entry.value)) {
+                auto& cached = std::get<TagIndex>(dst.value);
+                if (index->empty())
+                    cached.clear();
+                else if (cached != *index)
+                    throw std::invalid_argument(
+                        "MECP: surface changed input tag index");
+                continue;
+            }
+            if (const auto* text = std::get_if<std::string>(&entry.value);
+                text
+                && text->size() > std::get<std::string>(dst.value).capacity())
+                throw std::invalid_argument(
+                    "MECP: surface discarded input string storage");
+            dst = entry;
+        }
+        std::erase_if(out.blocks, [&](const auto& item) {
+            return !point.blocks.contains(item.first);
+        });
+        for (const auto& [name, source] : point.blocks) {
+            auto& target = out.blocks.at(name);
+            const auto& columns = target.columns();
+            for (auto it = columns.begin(); it != columns.end();) {
+                auto here = it++;
+                if (!source.columns().contains(here->first))
+                    target.erase(here->first);
+            }
+            if (source.rows() != target.rows())
+                throw std::invalid_argument("MECP: surface changed block size");
+            for (const auto& [key, col] : source.columns()) {
+                const auto field = GhostField::read_stable(key, col.dtype(),
+                                                           col.cols(), "MECP");
+                const auto dst = target.resolve_column(field);
+                if (dst.cols != col.cols() || dst.dtype != col.dtype())
+                    throw std::invalid_argument(
+                        "MECP: surface changed column layout");
+                const auto bytes = dst.row_bytes() * source.rows();
+                if (bytes)
+                    std::memcpy(dst.mutable_bytes(),
+                                source.resolve_column(field).bytes(), bytes);
+            }
+        }
+    }
+};
+} // namespace ATV::cpu::frame::internal
 
 namespace ATV::cpu::path {
 namespace {
@@ -22,7 +82,7 @@ constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
 
 void evaluate(Frame& surface, const Frame& point,
               const std::function<void(Frame&)>& fn) {
-    surface = point;
+    cpu::frame::internal::FrameRestore::apply(surface, point);
     constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
     surface.meta.get(kEnergy) = nan;
     for (auto key : forces)
@@ -145,14 +205,15 @@ class CrossingStep final : public Optimizer {
     const double max_step_;
     const int dim, trials;
     const std::vector<size_t>& axes;
-    Point trial;
+    Point points[2];
+    int accepted = 0;
     Frame a, b;
     minimizer::LbfgsHistory history;
     std::vector<double> projected, step, next;
     double nn, lambda;
 
   public:
-    Point current;
+    Point& result() { return points[accepted]; }
     CrossingResiduals residuals{};
     std::exception_ptr trial_error;
     BigInt updates = 0, rejected = 0;
@@ -163,9 +224,9 @@ class CrossingStep final : public Optimizer {
                  const std::function<void(Frame&)>& second)
         : a_(first), b_(second), max_step_(cap),
           dim(static_cast<int>(free.size())), trials(retries + 1), axes(free),
-          trial(frame, dim), a(frame), b(frame),
+          points{{frame, dim}, {frame, dim}}, a(frame), b(frame),
           history(memory, dim, [](double v) { return v; }), projected(dim),
-          step(dim), next(dim), current(frame, dim) {
+          step(dim), next(dim) {
 
         for (int i = 0; i < frame.nlocal(); ++i) {
             for (auto key : positions)
@@ -182,7 +243,7 @@ class CrossingStep final : public Optimizer {
     // one step using the projection from the preceding accepted point.
     void launch(const LaunchContext& ctx) override {
         if (ctx.runtime.exec.initializing_forces) {
-            sample(current);
+            sample(points[accepted]);
             project();
         } else if (ctx.step > 0) {
             try {
@@ -195,6 +256,7 @@ class CrossingStep final : public Optimizer {
                 residuals.failure = "trial_error";
             }
         }
+        const auto& current = points[accepted];
         ctx.frame.meta.get(kEnergy) = current.frame.meta.get(kEnergy);
         for (auto key : positions)
             std::copy_n(current.frame.span(key).data(), ctx.frame.nlocal(),
@@ -233,6 +295,7 @@ class CrossingStep final : public Optimizer {
         }
     }
     void project() {
+        const auto& current = points[accepted];
         residuals.gap = current.gap();
         const auto& n = current.n;
         nn = dot(n, n);
@@ -251,6 +314,8 @@ class CrossingStep final : public Optimizer {
         residuals.norm = std::sqrt(dot(projected, projected));
     }
     bool advance() {
+        const auto& current = points[accepted];
+        auto& trial = points[1 - accepted];
         const auto& n = current.n;
         const double rho =
             std::abs(lambda) + std::max(1., .1 * std::abs(lambda));
@@ -317,7 +382,7 @@ class CrossingStep final : public Optimizer {
         for (int j = 0; j < dim; ++j)
             next[j] = trial.g[j] + lambda * trial.n[j];
         history.push(trial.x.data(), next.data(), dim);
-        std::swap(current, trial);
+        accepted = 1 - accepted;
         ++updates;
         return true;
     }
@@ -371,10 +436,10 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
               : step.residuals.failure.empty() ? "max_iter"
                                                : step.residuals.failure;
     rejected_ = step.rejected;
-    ea_ = step.current.ea;
-    eb_ = step.current.eb;
+    ea_ = step.result().ea;
+    eb_ = step.result().eb;
     norm_ = step.residuals.norm;
-    frame = std::move(step.current.frame);
+    frame = std::move(step.result().frame);
     if (step.trial_error)
         std::rethrow_exception(step.trial_error);
     return step.updates;
