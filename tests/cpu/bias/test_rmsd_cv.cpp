@@ -26,8 +26,14 @@ TEST(RmsdCV, BuildRequiresUniqueLocalMatches) {
     f.span(kAtom_tag)[0] = 2;
     f.span(kAtom_tag)[1] = 3;
     EXPECT_THROW(cv.build(f), std::invalid_argument);
+    f.span(kAtom_tag)[0] = 7;
+    cv.build(f);
+    cv.build(f);
     f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 7;
     EXPECT_THROW(cv.build(f), std::invalid_argument);
+    f.span(kAtom_tag)[1] = 3;
+    EXPECT_NO_THROW(cv.build(f));
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, nullptr), 0.);
 }
 
 TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold) {

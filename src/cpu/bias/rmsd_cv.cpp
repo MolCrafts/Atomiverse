@@ -43,6 +43,7 @@ RmsdCV::RmsdCV(const Frame& reference) {
 
 void RmsdCV::build(const Frame& frame) {
     rows_.resize(reference_.size());
+    resolved_tags_.reserve(frame.nlocal());
     resolve(frame);
 }
 
@@ -54,6 +55,13 @@ void RmsdCV::resolve(const Frame& frame) const {
 }
 
 void RmsdCV::resolve_tags(std::span<const TagInt> tags) const {
+    // A fresh Frame can have the same row order. Compare every owned tag
+    // so a new duplicate outside the selection cannot go unnoticed.
+    if (std::equal(tags.begin(), tags.end(), resolved_tags_.begin(),
+                   resolved_tags_.end())
+        && !tags.empty())
+        return;
+    resolved_tags_.clear();
     std::fill(rows_.begin(), rows_.end(), -1);
     const int n = static_cast<int>(tags.size());
     for (int i = 0; i < n; ++i) {
@@ -69,6 +77,9 @@ void RmsdCV::resolve_tags(std::span<const TagInt> tags) const {
     if (std::find(rows_.begin(), rows_.end(), -1) != rows_.end())
         throw std::invalid_argument(
             "RmsdCV: all reference tags must be locally owned");
+    // Only build may grow storage.
+    if (tags.size() <= resolved_tags_.capacity())
+        resolved_tags_.assign(tags.begin(), tags.end());
 }
 
 double RmsdCV::evaluate(const Frame& frame, double* grad) const {

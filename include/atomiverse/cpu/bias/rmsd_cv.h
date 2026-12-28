@@ -47,6 +47,7 @@ class RmsdCV final : public CollectiveVariable {
     std::vector<std::array<double, 3>> reference_;
     double reference_norm2_ = 0;
     mutable std::vector<int> rows_;
+    mutable std::vector<TagInt> resolved_tags_;
     mutable std::uint64_t revision_ = 0;
 };
 
