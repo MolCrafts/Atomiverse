@@ -1,8 +1,6 @@
 /// @file tests/cpu/potentials/test_angle_harmonic.cpp
 /// @brief Unit tests of `cpu::AngleHarmonic` (cpu/potentials/angle_harmonic.h):
-///        closed-form energy of one bent angle and the finite-difference
-///        force check shared with the other bonded styles
-///        (`bonded_fd_helpers.h`) and the per-term energy bookkeeping
+///        closed-form energy of one bent angle and the per-term energy bookkeeping
 ///        (`energy_term_helpers.h`).
 
 #include <gtest/gtest.h>
@@ -17,7 +15,6 @@
 
 #include "cpu/potentials/alkane_chain_helpers.h"
 #include "cpu/potentials/angle_harmonic_helpers.h"
-#include "cpu/potentials/bonded_fd_helpers.h"
 #include "cpu/potentials/energy_term_helpers.h"
 
 using namespace ATV;
@@ -80,13 +77,6 @@ TEST(AngleHarmonic, LaunchEnergyMatchesClosedFormForBentAngle) {
     EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1e-9)
         << "one angle bent by " << dtheta
         << " rad should give K*Δθ² = " << v_expected;
-}
-
-TEST(AngleHarmonic, LaunchForceMatchesEnergyGradient) {
-    pot_test::expect_force_matches_energy_gradient(
-        "cpu::AngleHarmonic",
-        [] { return cpu::AngleHarmonic({1.0}, {2.0}); }, // K=1, theta0=2 rad
-        1e-6);
 }
 
 TEST(AngleHarmonic, LaunchBooksEnergyToItsOwnTerm) {

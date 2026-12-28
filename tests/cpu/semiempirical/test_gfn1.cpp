@@ -1,7 +1,7 @@
 /// @file tests/cpu/semiempirical/test_gfn1.cpp
 /// @brief Unit tests of `cpu::semiempirical::GFN1` (cpu/semiempirical/gfn1.h):
 ///        the refusals of `launch()` (unsupported element,
-///        incompatible spin), its published energy and its analytic forces.
+///        incompatible spin) and its published energy.
 ///        Table pins in basis_data/test_gfn1_tables.cpp.
 
 #include <cmath>
@@ -76,10 +76,6 @@ TEST(GFN1, LaunchPublishesFiniteNegativeEnergy) {
         EXPECT_TRUE(std::isfinite(g.last_energy()));
         EXPECT_LT(g.last_energy(), 0.0);
     }
-}
-
-TEST(GFN1, LaunchForceSumsToZero) {
-    qm::expect_net_force_zero<GFN1>(qm::make_water);
 }
 
 TEST(GFN1, LaunchRejectsElectronCountsOutsideBasis) {

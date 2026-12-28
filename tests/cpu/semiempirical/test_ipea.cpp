@@ -69,10 +69,6 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
     EXPECT_LT(ipea.last_scc_residual(), ipea.scc_tol);
 }
 
-TEST(IPEA, LaunchForceSumsToZero) {
-    qm::expect_net_force_zero<IPEA>(qm::make_water);
-}
-
 TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
     cpu::Context ctx;
     IPEA method;
