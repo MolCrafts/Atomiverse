@@ -103,11 +103,6 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
     if constexpr (std::is_same_v<Method, ATV::cuda::scf::RKS>) {
         cls.def_prop_ro("xc",
                         [](const Handle& h) { return xc_name(h.method.xc); })
-            .def_prop_ro("grid", [](const Handle&) { return "Fine"; })
-            .def_prop_ro("init_guess", [](const Handle&) { return "minao"; })
-            .def_prop_ro("diis_space", [](const Handle&) { return 8; })
-            .def_prop_ro("diis_start_cycle", [](const Handle&) { return 1; })
-            .def_prop_ro("damping", [](const Handle&) { return 0.; })
             .def_prop_rw(
                 "conv_tol_grad",
                 [](const Handle& h) { return h.method.conv_tol_grad; },
@@ -226,7 +221,10 @@ void bind_cuda_scf(nb::module_& m) {
 
     using ATV::cuda::scf::RKS;
     nb::class_<CudaHfHandle<RKS>> rks(
-        m, "CudaRKS", "Restricted LSDA energy and grid diagnostics on CUDA.");
+        m, "CudaRKS",
+        "Restricted LSDA energy and grid diagnostics on CUDA. "
+        "Fixed algorithm: Fine grid, minao guess, CDIIS over eight "
+        "iterations, no damping.");
     rks.def(
         "__init__",
         [](CudaHfHandle<RKS>* self, const std::string& basis,
