@@ -138,7 +138,7 @@ The \(-\mathrm{Tr}(W\,S)\) term is the Pulay contribution; D4 (with
 Voigt order \((\sigma_{xx},\sigma_{yy},\sigma_{zz},\sigma_{xy},\sigma_{xz},\sigma_{yz})\);
 off-diagonals ~0 on the orthorhombic cell; default \(h = 2\times 10^{-3}\)
 (`stress_strain_h`). `gpw_stress_fd` fully re-SCFs at \(\pm h\) per axis (D4
-folded via the same `fold_dispersion` path as the energy) — dual-gate only,
+added in the same way as in the energy) — dual-gate only,
 never the product default.
 
 ### Electronic host and molecular D4

@@ -1148,17 +1148,10 @@ linear history \(Q_m = m\) predicts \(Q_{n+1} = n+1\) exactly, while a quadratic
 history \(Q_m = m^2\) is deliberately damped (\(K=2\) gives 8, not the Lagrange
 9). That damping makes the predictor-corrector pair unconditionally stable.
 
-`ChargeASPC::correct` implements Kolafa's time-reversibility blend
-
-\[
-Q_{\mathrm{corr}} =
-  \frac{K+2}{2K+3}\,Q_{\mathrm{scf}}
-  + \frac{K+1}{2K+3}\,Q_{\mathrm{pred}}
-\]
-
-for callers that want the full corrector; the `ConstPotBO` CG path uses
-`predict` and records the unconstrained SCF solution, and the section gates
-prediction + CG iteration reduction, not the blend.
+The `ConstPotBO` CG path starts from `ChargeASPC::predict`, solves to
+convergence and records that solution with `ChargeASPC::record`. Kolafa's
+corrector, which blends the converged and the predicted charges, is not
+applied.
 
 ### System
 

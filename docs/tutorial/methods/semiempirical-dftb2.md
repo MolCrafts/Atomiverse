@@ -437,7 +437,7 @@ Ionic forces, pairwise accumulation of antisymmetrized bond contributions:
 
 SK block derivatives \(\partial H_0/\partial R\), \(\partial S/\partial R\)
 combine the radial derivative of the SK grids with directional factors for
-\(s\)/\(p\) blocks (`fill_sk_block_deriv`).
+\(s\)/\(p\) blocks (`MioSketchPair::set_block_derivative`).
 
 | Knob | Value |
 | ---- | ----- |
@@ -821,8 +821,7 @@ S_{\mu\nu} = \sum_{\mathbf{T}} S^{\mathrm{SK}}_{\mu\nu}\big(|\mathbf{R}_\nu+\mat
 
 The force terms are those of [`dftb2-analytic-forces`](#dftb2-analytic-forces),
 accumulated over every lattice image of \(B\) within \(r_\mathrm{cut}\) (with
-the symmetric \(A\leftarrow B+\mathbf{T}\) bookkeeping, matching `build_h0_s` /
-`gamma_pair` / `repulsive_energy`). Self-images (\(A=A+\mathbf{T}\),
+the symmetric \(A\leftarrow B+\mathbf{T}\) bookkeeping, matching the energy). Self-images (\(A=A+\mathbf{T}\),
 \(\mathbf{T}\ne\mathbf{0}\)) carry **zero** nuclear force (\(|\mathbf{T}|\) is
 geometry-independent) but enter the virial.
 

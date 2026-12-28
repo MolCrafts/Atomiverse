@@ -154,8 +154,7 @@ that difference equals the standalone D3 kernel.
 One SCF at the unstrained cell → \(P\), \(W\). Central FD of the
 non-self-consistent Lagrangian under orthorhombic diagonal strain at fixed
 fractional coordinates, with the geometry-only dispersion rebuilt at each
-strained cell (Γ + multi-k, `src/cpu/gpw/internal/gpw_stress.cpp`,
-`energy_fixed_P` / `energy_fixed_P_k`):
+strained cell (Γ + multi-k, `src/cpu/gpw/internal/gpw_stress.cpp`):
 
 \[
 E_L[P,W;\varepsilon]

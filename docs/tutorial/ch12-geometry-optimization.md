@@ -285,9 +285,9 @@ succeeded: `opt.converged()` and `opt.stop_reason()`.
 
 Build-time validation at `Minimize::build()` checks that:
 
-1. At least one component has `role() == ComponentRole::Optimizer`.
-2. At least one component has `role() == ComponentRole::Evaluator` and
-   advertises `Capability::Energy` *or* `Capability::Force`.
+1. At least one component is an `Optimizer`.
+2. At least one component returns true from `provides_energy()` *or*
+   `provides_force()`.
 
 If either is missing, `build()` throws with an explanatory message.
 Unlike MD, the optimizer side has only one composition rule — pick
@@ -383,7 +383,7 @@ line search, not into it. The three modes:
 | `Fixed` | Legacy step `x -= min(alpha0, cap)·(-p)`. No trial evaluation at all. |
 
 In `StrongWolfe` and `Armijo`, trial geometries $x_k + \alpha p$ are evaluated
-by replaying the force phase through `Context::reeval_forces`, and $\alpha$ is
+by replaying the force phase through `Context::opt.reeval_forces`, and $\alpha$ is
 a dimensionless multiplier on the quasi-Newton direction $p = -Hg$ (initial
 trial 1.0). `alpha0` is only consulted in `Fixed` mode.
 

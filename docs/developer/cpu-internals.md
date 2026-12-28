@@ -393,8 +393,8 @@ void   scale_axis(int d, double mu);
 void   set_cell(const Mat3& M);
 ```
 
-The Box also caches `inv_cell`, per-axis `inv_L`, `half_L`, and an
-`ortho` flag. The cache is rebuilt only on `set_cell()` — never inside
+The Box also caches `inv_cell`, the inverse length and face height of
+each axis, and an `ortho` flag. The cache is rebuilt only on `set_cell()` — never inside
 `launch()` — so a force kernel reads the cached inverses without paying
 for a recomputation each time. Nine call sites that used to inline
 their own `static inline minimum_image()` helper have been folded into

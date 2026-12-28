@@ -323,7 +323,7 @@ context).
 
 ### Method
 
-Nonlocal vdW is a functional of the finest-grid density. `build_H_and_energy`
+Nonlocal vdW is a functional of the finest-grid density. The SCF
 prolongs every level's collocated density spectrally to the finest grid before
 Poisson/XC and restricts the finest `veff` back per level (exact adjoint of the
 prolongation). \(V_{\mathrm{nl}}\) is evaluated on that fine \(\rho\) and added
@@ -398,8 +398,8 @@ offline CP2K, and closed-shell multi-k UKS ≡ RKS identity. Fair wall
 | ----- | ---- |
 | Exchange | optB88 (`XCType::OptB88VdW` → `xc_grid_optb88_vdw_spin`) |
 | Local correlation | PW92 LDA only |
-| Nonlocal | DRSLL SC \(V_{\mathrm{nl}}\) on \(\rho_\alpha+\rho_\beta\) (`build_uks_k_energy`) |
-| Final \(E_c^{\mathrm{nl}}\) | `fold_dispersion_k_uks` → `e_disp` [Ha] |
+| Nonlocal | DRSLL SC \(V_{\mathrm{nl}}\) on \(\rho_\alpha+\rho_\beta\) |
+| Final \(E_c^{\mathrm{nl}}\) | `GpwResult::e_disp` [Ha] |
 
 ```cpp
 ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::xc::XCType::OptB88VdW};

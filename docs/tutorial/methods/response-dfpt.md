@@ -159,14 +159,14 @@ The direct path solves finite-\(q\) Sternheimer on the primitive cell with
 Bloch phases in the Ewald second derivatives (+ ASR) and returns a complex
 Hermitian \(C(\mathbf{q})\); the response density uses the single-\(q\)
 convention (the conjugate sector lives at \(-\mathbf{q}\); no extra TR factor
-of 2). With `PW::set_spin(true)` it runs `dfpt_q_spin_impl`.
+of 2). `PW::set_spin(true)` gives the spin-resolved response.
 
 **XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. Pure GGA
 (`XCType::PBE` and siblings with `hybrid_exchange_fraction == 0`) applies
 \(K_{\mathrm{xc}}\) by central finite difference of the ground-state
 \(V_{\mathrm{xc}}[n]\) from the same spectral-gradient `XCBuilder` path used in
 SCF (spectral \(\nabla\rho\) + GGA flux; true GGA, not \(\sigma=0\)) along the
-induced density direction (`add_xc_kernel_gamma`,
+induced density direction (`XcKernel` in
 `src/cpu/planewave/internal/dfpt.cpp`). Hybrids are rejected (no
 exact-exchange response).
 
@@ -183,9 +183,8 @@ are screened jointly,
 \]
 
 with the local collinear \(f_{\mathrm{xc}}^{\sigma\sigma'}\) table for LSDA or
-central FD of `XCBuilder::step_spin` for pure GGA (`apply_xc_kernel_spin_fd`,
-`dfpt_gamma_spin_impl` on Γ/supercell, `dfpt_q_spin_impl` on the direct
-path). All spin sections use `multiplicity = 1`, so
+central FD of `XCBuilder::step_spin` for pure GGA, on Γ/supercell and on the direct
+path alike. All spin sections use `multiplicity = 1`, so
 \(N_\uparrow = N_\downarrow = 4\) for diamond Si (8 valence electrons): the
 collinear framework (two spin channels, spin XC kernel, spin density mixing)
 is fully exercised on a non-magnetic insulator, and at \(M=0\) the spin result
@@ -735,7 +734,7 @@ windows.
 ## dfpt-spin-incommensurate — Incommensurate q, collinear spin, LSDA {#dfpt-spin-incommensurate}
 
 Collinear-spin response on the direct finite-\(q\) path
-(`dfpt_q_spin_impl`) at \(\mathbf{q}=(0.3,0,0)\), closed-shell \(M=0\). The
+at \(\mathbf{q}=(0.3,0,0)\), closed-shell \(M=0\). The
 collinear twin of [dfpt-incommensurate-si](#dfpt-incommensurate-si); the
 acceptance is identity with that restricted spectrum plus the same windows.
 

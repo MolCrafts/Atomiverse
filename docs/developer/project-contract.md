@@ -571,7 +571,7 @@ reached via `LaunchContext::runtime` (`ctx.runtime.md.pair_list`).
 | `path` | `PathServices` | replica coupling state |
 | `loop` | `LoopServices` | borrowed `status` + `metrics` of the active loop |
 | `exec` | `ExecServices` | `runtime`; vetoes `forces_requested` / `stress_requested`; history flags `initializing_forces` / `trial_evaluation`; `serial_on_replica` |
-| `analysis` | `AnalysisServices` | `executor` (snapshot-ring analysis) |
+| `capture` | `CaptureServices` | `buffer` (the driver's shared `CaptureBuffer`, read by every asynchronous consumer) |
 
 Slices are plain aggregates; Context stays non-polymorphic (static-asserted).
 `cuda::Context` carries streams, `host_box`, `loop`, `md` and execution requests.
@@ -685,7 +685,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - **SIMD = portable xsimd only** (11.2.0): single source, raw pointers/spans,
   scalar tail. Banned: arch intrinsics, per-arch kernels + dispatch, global
   `XTENSOR_USE_XSIMD` (breaks `reshape_view` in `xc_grid_engine.h`). Idioms:
-  `native_integrals.cpp` ERI ket-loop, `multigrid.cpp` `axis_dot`/`axis_axpy`.
+  `native_integrals.cpp` ERI ket-loop, `collocate.cpp` and `one_electron.cpp` of GPW.
   A vectorized reduction lands only with a stated tolerance vs the pins; any
   energy-path change needs fresh force validation; archived cases are reference material. Never put a SIMD reduction
   behind a loop-invariant branch; validate virials at the shipped flags.

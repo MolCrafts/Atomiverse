@@ -479,7 +479,7 @@ accumulation and checked independently against coordinate finite differences.
 
 ## Component responsibilities
 
-`cpu::Pair` — and the backend-agnostic `PairKernel` behind it — models exactly one
+`cpu::Pair` — and the backend-agnostic kernels of `core/pair_kernel.h` behind it — models exactly one
 thing: `fpair(r²)`, a scalar force magnitude as a function of a squared separation. It
 holds **no per-atom state** and knows nothing of triplets.
 

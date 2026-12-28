@@ -295,8 +295,7 @@ Each concrete method owns its electronic loop and writes Frame energy through
 `run(frame)`. Mount it on the parent's force phase for Born–Oppenheimer MD or
 geometry optimization; the parent requests forces/stress and the nested method
 accumulates those quantities. `GPWEvaluator` is retained for electronic
-propagators and unmigrated callers. No public `role()` / `capabilities()`
-inspection is required.
+propagators and unmigrated callers.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
