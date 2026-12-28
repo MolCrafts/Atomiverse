@@ -32,7 +32,7 @@ class PeriodicFMM final : public Potential {
     int p_, shells_, capacity_, count_ = 0, grid_ = 1;
     std::vector<int> bin_, start_, rows_;
     std::vector<std::array<double, 3>> offsets_;
-    std::vector<double> charges_;
+    std::vector<double> charges_, x_, y_, z_;
     std::vector<Complex> roots_;
     void transform(Complex* data, int width, bool inverse) const;
     std::array<double, 3> box_{};
@@ -40,6 +40,6 @@ class PeriodicFMM final : public Potential {
     std::vector<TagInt> tags_;
     std::vector<Complex> lattice_;
     std::vector<Complex> moments_, local_, basis_;
-    std::vector<std::array<double, 3>> positions_, forces_;
+    std::vector<std::array<double, 3>> forces_;
 };
 } // namespace ATV::cpu

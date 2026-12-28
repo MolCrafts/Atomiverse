@@ -19,3 +19,28 @@ TEST(PeriodicFMM, LaunchMatchesCesiumChlorideMadelungEnergy) {
     solver.launch({runtime, f, 0, 0});
     EXPECT_NEAR(f.meta.get(kEnergy), -1.76267477307099 / std::sqrt(3.), 1e-10);
 }
+
+TEST(PeriodicFMM, BuildRejectsUnsupportedBoundaries) {
+    cpu::Context runtime;
+    cpu::Frame f(2);
+    cpu::PeriodicFMM solver;
+    f.box = cpu::Box::orthorhombic(1, 1, 2);
+    EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
+    f.box = cpu::Box(cpu::Box::cubic(1).cell(), {true, false, true});
+    EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
+    f.box = cpu::Box::cubic(1);
+    runtime.mpi_size = 2;
+    EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
+}
+TEST(PeriodicFMM, LaunchRejectsNetChargeOrCellChange) {
+    cpu::Context runtime;
+    cpu::Frame f(2);
+    cpu::PeriodicFMM solver(8);
+    f.box = cpu::Box::cubic(2);
+    f.span(kAtom_charge)[0] = 1;
+    f.span(kAtom_charge)[1] = 0;
+    solver.build({runtime, f});
+    EXPECT_THROW(solver.launch({runtime, f, 0, 0}), std::invalid_argument);
+    f.box = cpu::Box::cubic(3);
+    EXPECT_THROW(solver.launch({runtime, f, 0, 0}), std::runtime_error);
+}

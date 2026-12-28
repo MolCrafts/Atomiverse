@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include <numbers>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu {
 namespace {
@@ -131,6 +132,15 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     if (*std::max_element(box_.begin(), box_.end()) > 1.5 * length)
         throw std::invalid_argument(
             "PeriodicFMM: aspect ratio must be at most 1.5");
+    if (special_.active() && f.has_bonded()) {
+        const auto bonds = f.span(kAtom_num_bond);
+        const auto counts = f.span(kAtom_nspecial);
+        for (int i = 0; i < count_; ++i)
+            if (bonds[i] && !counts(i, 0))
+                throw std::invalid_argument(
+                    "PeriodicFMM: call Frame::build_special_list() after "
+                    "adding bonds");
+    }
     special_.rebuild(f, count_);
     if (special_.active() && special_.tag_to_owner.size() != size_t(count_))
         throw std::invalid_argument("PeriodicFMM: provide unique tags");
@@ -138,12 +148,18 @@ void PeriodicFMM::build(const BuildContext& ctx) {
         const TagInt* tags = f.span(kAtom_tag);
         tags_.assign(tags, tags + count_);
     }
-    positions_.resize(count_);
+    x_.resize(count_);
+    y_.resize(count_);
+    z_.resize(count_);
     forces_.resize(count_);
     const int size = solid_ncoef(p_);
     grid_ = 1;
     while (1LL * capacity_ * grid_ * grid_ * grid_ < count_)
         grid_ *= 2;
+    if (1LL * grid_ * grid_ * grid_ * solid_ncoef(p_)
+        > std::numeric_limits<int>::max())
+        throw std::length_error(
+            "PeriodicFMM: increase leaf_capacity to reduce grid storage");
     const int g = grid_, cells = g * g * g;
     roots_.resize(g);
     for (int j = 0; j < g; ++j)
@@ -279,7 +295,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     for (int i = 0; i < count_; ++i) {
         charge += q[i];
         norm += std::abs(q[i]);
-        auto& r = positions_[i];
+        Point r{};
         int bin = 0, stride = 1;
         for (int d = 0; d < 3; ++d) {
             double s = xyz[d][i] / box_[d];
@@ -302,7 +318,9 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         int row = --start_[bin_[i]];
         rows_[row] = i;
         charges_[row] = q[i];
-        positions_[row] = offsets_[i];
+        x_[row] = offsets_[i][0];
+        y_[row] = offsets_[i][1];
+        z_[row] = offsets_[i][2];
     }
     if (!std::isfinite(norm) || std::abs(charge) > 1e-13 * norm)
         throw std::invalid_argument(
@@ -315,7 +333,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         C* basis = basis_.data() + size * cell;
         C* moment = moments_.data() + size * cell;
         for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
-            regular(p_, positions_[row], basis);
+            regular(p_, offsets_[rows_[row]], basis);
             for (int n = 0; n <= p_; ++n)
                 for (int m = -n; m <= n; ++m)
                     moment[solid_index(n, m)] +=
@@ -367,7 +385,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
             int i = rows_[row];
             auto& force = forces_[i];
-            auto r = positions_[row];
+            auto r = offsets_[i];
             regular(p_, r, basis);
             for (int d = 0; d < 3; ++d)
                 force[d] = 2 * c * q[i] * dipole[d];
@@ -397,21 +415,53 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                     int other = ((cell + u) & (g - 1))
                                 + g * ((cell / g + v) & (g - 1))
                                 + g * g * ((cell / (g * g) + t) & (g - 1));
-                    double x = positions_[row][0] - u * side[0] / g,
-                           y = positions_[row][1] - v * side[1] / g,
-                           z = positions_[row][2] - t * side[2] / g;
+                    double x = x_[row] - u * side[0] / g,
+                           y = y_[row] - v * side[1] / g,
+                           z = z_[row] - t * side[2] / g;
                     double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0,
                            zz = 0, xy = 0, xz = 0, yz = 0;
                     const bool central = !u && !v && !t;
-#ifdef _OPENMP
-#pragma omp simd reduction(+ : fx, fy, fz, e, xx, yy, zz, xy, xz, yz)
-#endif
-                    for (int j = start_[other]; j < start_[other + 1]; ++j) {
+                    // Keep the self lane out of vector division. The scalar tail
+                    // handles the rest of the central box and incomplete batches.
+                    using B = xsimd::batch<double>;
+                    B ax(0.), ay(0.), az(0.), ae(0.), axx(0.), ayy(0.), azz(0.),
+                        axy(0.), axz(0.), ayz(0.);
+                    int j = start_[other];
+                    int stop = central ? row : start_[other + 1];
+                    for (; j + int(B::size) <= stop; j += B::size) {
+                        B dx = B(x) - B::load_unaligned(x_.data() + j),
+                          dy = B(y) - B::load_unaligned(y_.data() + j),
+                          dz = B(z) - B::load_unaligned(z_.data() + j);
+                        B inv =
+                            B(1.) / xsimd::sqrt(dx * dx + dy * dy + dz * dz);
+                        B pair = B(ke * q[i])
+                                 * B::load_unaligned(charges_.data() + j) * inv,
+                          h = pair * inv * inv;
+                        ae += pair;
+                        ax += h * dx;
+                        ay += h * dy;
+                        az += h * dz;
+                        axx += h * dx * dx;
+                        ayy += h * dy * dy;
+                        azz += h * dz * dz;
+                        axy += h * dx * dy;
+                        axz += h * dx * dz;
+                        ayz += h * dy * dz;
+                    }
+                    fx = xsimd::reduce_add(ax);
+                    fy = xsimd::reduce_add(ay);
+                    fz = xsimd::reduce_add(az);
+                    e = xsimd::reduce_add(ae);
+                    xx = xsimd::reduce_add(axx);
+                    yy = xsimd::reduce_add(ayy);
+                    zz = xsimd::reduce_add(azz);
+                    xy = xsimd::reduce_add(axy);
+                    xz = xsimd::reduce_add(axz);
+                    yz = xsimd::reduce_add(ayz);
+                    for (; j < start_[other + 1]; ++j) {
                         if (central && row == j)
                             continue;
-                        double dx = x - positions_[j][0],
-                               dy = y - positions_[j][1],
-                               dz = z - positions_[j][2];
+                        double dx = x - x_[j], dy = y - y_[j], dz = z - z_[j];
                         double rr = dx * dx + dy * dy + dz * dz,
                                inv = 1 / std::sqrt(rr);
                         double pair = ke * q[i] * charges_[j] * inv,
@@ -446,8 +496,15 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         totals.virial.v[h] += w[h];
     if (special_.active()) {
         const TagInt* tags = f.span(kAtom_tag);
-        for (int i = 0; i < count_; ++i)
-            special_.tag_to_owner.at(tags[i]) = i;
+        for (auto& entry : special_.tag_to_owner)
+            entry.second = -1;
+        for (int i = 0; i < count_; ++i) {
+            auto it = special_.tag_to_owner.find(tags[i]);
+            if (it == special_.tag_to_owner.end() || it->second != -1)
+                throw std::invalid_argument(
+                    "PeriodicFMM: rebuild after changing tags");
+            it->second = i;
+        }
         for (int i = 0; i < count_; ++i)
             for (auto [tag, s] : special_.by_owner[i]) {
                 if (tags_[i] >= tag)
