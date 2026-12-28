@@ -47,3 +47,31 @@ stores NG potential values, contracts density panels in O(N²G), and
 solves one symmetric eigenvalue problem in O(N³). The energy sum must
 close within 1e-12 Ha. Replacing 4 by 2 only in M leaves the SCF gate
 intact and fails both correlation gates.
+
+## Water Γ diagnostic (unresolved)
+
+Run the following from the repository root with CP2K 2026.2 on PATH,
+CP2K_DATA_DIR set to its data directory and the GPW Python extension installed.
+
+```sh
+export OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1
+PYTHONPATH=tools/cp2k_oracle python3 - <<'PY'
+from pathlib import Path
+from pin_gpw_rpa import run
+print(run(Path("regressions/gpw/periodic-rpa/water-gamma.inp").read_text(), "cp2k.psmp"))
+PY
+python3 regressions/gpw/periodic-rpa/water.py
+```
+
+CP2K 2026.2 revision 9e9476c converged in 24 steps with four occupied
+and 19 virtual spatial orbitals and 280 auxiliary functions. The parser
+extracted these values in Ha from the single successful calculation.
+
+```text
+Total energy: -17.21922621274631
+RI-RPA energy = -0.29833154506935
+```
+
+The 600 Ry calculation misses the 1e-6 Ha absolute correlation limit.
+The independent grid, auxiliary, SCF and quadrature refinements to below
+1e-7 Ha remain open. Do not use this case to claim validated water accuracy.
