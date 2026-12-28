@@ -17,7 +17,7 @@ namespace scfi = ATV::cuda::scf::internal;
 // The fixture carries the class name; the class under test is scfi::DIISMixer.
 class DIISMixer : public ::testing::Test
 {
-  protected:
+  public:
     ATV::cuda::Frame frame;
     ATV::cuda::scf::SCFWorkspace ws;
     cudaStream_t stream = nullptr;

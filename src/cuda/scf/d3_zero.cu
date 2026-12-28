@@ -256,6 +256,9 @@ struct Workspace
     Data<Pair> data{};
     void build(const BuildContext& ctx, double cutoff, double a, double b);
     void launch(const LaunchContext& ctx, double cn_cutoff_, double pair_cutoff_, double s6_, double s8_) const;
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         cudaFree(data.element);

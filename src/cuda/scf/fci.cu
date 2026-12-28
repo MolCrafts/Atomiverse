@@ -181,11 +181,11 @@ void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context& /*unused*
 {
     orbitals_ = ws.n;
     occupied_ = ws.n_occ;
-    const int d = cpu::scf::ci_dimension(ws.n, occupied_, occupied_);
+    const int d = static_cast<int>(cpu::scf::ci_dimension(ws.n, occupied_, occupied_));
     if (!ws.C || !ws.Hcore || !ws.ERI || !ws.d_V_nuc || !frame.scalars)
         throw std::invalid_argument("CUDA FCI: missing RHF integrals or orbitals");
     auto masks = cpu::scf::enumerate_strings(ws.n, occupied_);
-    strings_ = masks.size();
+    strings_ = static_cast<int>(masks.size());
     auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     ATV_CUDA_CHECK(device_malloc(&masks_, strings_ * sizeof(*masks_)));
     ATV_CUDA_CHECK(cudaMemcpyAsync(masks_, masks.data(), strings_ * sizeof(*masks_), cudaMemcpyHostToDevice, stream));
@@ -277,7 +277,7 @@ double FCIDevice::retrieve_result_(cuda::Context& /*unused*/)
     if (!(std::abs(p.norm2 - 1) <= 1e-10))
         throw std::runtime_error("CUDA FCI: ground state is not normalized");
     const cpu::scf::CiDiagnostics state{p.residual / std::sqrt(p.norm2), p.alpha / p.norm2, p.beta / p.norm2};
-    result = state.checked_fci_result("CUDA FCI", orbitals_, ci_.n, occupied_, p.energy, p.reference);
+    result_ = state.checked_fci_result("CUDA FCI", orbitals_, ci_.n, occupied_, p.energy, p.reference);
     return p.reference;
 }
 } // namespace ATV::cuda::scf::internal
@@ -297,11 +297,11 @@ cpu::scf::FCIResult FCI<RHF>::calc_energy(cpu::Frame& frame)
         auto& device_frame = mf_.backend_->frame();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        cpu::scf::FCIResult result;
+        cpu::scf::FCIResult result{};
         {
             internal::FCIDevice device({ctx.stream, device_frame, 0});
             mf_.drive_loop_(ctx, device_frame, mf_.max_iter(), false, true, &device);
-            result = device.result;
+            result = device.result();
         }
         // Match CPU FCI: the Frame retains the RHF reference energy.
         // The final packet already contains it. Avoid downloading coordinates.
@@ -318,8 +318,8 @@ cpu::scf::FCIResult FCI<RHF>::calc_energy(cpu::Frame& frame)
         {
             mf_.release_backend_();
         }
-        catch (...)
-        { // Preserve the original failure.
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
+        {
         }
         std::rethrow_exception(failure);
     }

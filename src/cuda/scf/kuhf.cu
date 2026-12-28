@@ -205,7 +205,7 @@ __global__ void check_energy(Arrays a, double tol)
     ++r.iteration;
     if (!isfinite(e))
         r.failed = 1;
-    r.accepted = static_cast<int>(!r.failed && r.delta < tol);
+    r.accepted = static_cast<int>(r.failed == 0 && r.delta < tol);
 }
 
 void require_fft(cufftResult status)
@@ -234,6 +234,9 @@ struct Engine
     cudaGraphExec_t exec{};
     void* scratch{};
     size_t bytes{};
+    Engine() = default;
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
     ~Engine()
     {
         if (exec)
@@ -370,7 +373,7 @@ struct Engine
 
     // Square AO output. Repeated inputs use a zero batch stride.
     void gemm(cublasOperation_t left, cublasOperation_t right, int inner, Z* lhs, int ld, int ls, Z* rhs, int rd,
-              int rs, Z* out, int count, double scale = 1, bool add = false)
+              int rs, Z* out, int count, double scale = 1, bool add = false) const
     {
         cuDoubleComplex alpha{scale, 0};
         cuDoubleComplex beta{add ? 1. : 0., 0};
@@ -380,7 +383,7 @@ struct Engine
                                                reinterpret_cast<cuDoubleComplex*>(rhs), rd, rs, &beta,
                                                reinterpret_cast<cuDoubleComplex*>(out), n, n * n, count));
     }
-    void convolve(cufftHandle plan, const double* coul, int count)
+    void convolve(cufftHandle plan, const double* coul, int count) const
     {
         auto* w = reinterpret_cast<cufftDoubleComplex*>(a.work);
         require_fft(cufftExecZ2Z(plan, w, w, CUFFT_FORWARD));
@@ -388,7 +391,7 @@ struct Engine
         require_fft(cufftExecZ2Z(plan, w, w, CUFFT_INVERSE));
     }
 
-    void fock()
+    void fock() const
     {
         int n = a.n;
         int k = a.nk;
@@ -423,7 +426,7 @@ struct Engine
         save_population<<<blocks(2 * a.modes), threads, 0, stream>>>(a);
     }
 
-    void diagonalize(Z* f)
+    void diagonalize(Z* f) const
     {
         int n = a.n;
         int k = a.nk;
@@ -461,16 +464,18 @@ struct Engine
 class EnergyDelta final : public cuda::Criterion
 {
     double tol_;
+    bool accepted_ = false;
 
   public:
     explicit EnergyDelta(double tol) : tol_(tol) {}
     [[nodiscard]] std::string name() const override { return "kuhf_energy_delta"; }
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }
-    bool accepted = false;
-    void enqueue(Engine& e) { check_energy<<<1, 1, 0, e.stream>>>(e.a, tol_); }
+    /// @brief The decision that the device took for the last iteration.
+    void set_accepted(bool accepted) { accepted_ = accepted; }
+    void enqueue(Engine& e) const { check_energy<<<1, 1, 0, e.stream>>>(e.a, tol_); }
     Verdict verdict(const cuda::LoopState& /*state*/) override
     {
-        return accepted ? Verdict::Converged : Verdict::Continue;
+        return accepted_ ? Verdict::Converged : Verdict::Continue;
     }
 };
 
@@ -529,10 +534,10 @@ struct KuhfLoop
     explicit KuhfLoop(double tol) : criterion(tol) {}
 };
 
-KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha, int beta, int charge_in, double tol_in,
-           int cap)
-    : basis_(basis_in), k_mesh_(mesh), n_alpha_(alpha), n_beta_(beta), charge_(charge_in), tol_(tol_in), max_iter_(cap),
-      loop_(std::make_unique<KuhfLoop>(tol_))
+KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha, int beta, int charge_in, double tol_in,
+           int max_iter_in)
+    : basis_(basis_in), k_mesh_(k_mesh_in), n_alpha_(alpha), n_beta_(beta), charge_(charge_in), tol_(tol_in),
+      max_iter_(max_iter_in), loop_(std::make_unique<KuhfLoop>(tol_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("cuda::scf::KUHF: tol must be finite and > 0, max_iter at least 1");
@@ -541,6 +546,7 @@ KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha, int 
     add_criterion_ref(loop_->criterion);
     build();
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 KUHF::KUHF(KUHF&&) noexcept = default;
 KUHF::~KUHF() { release_backend_(); }
 
@@ -614,7 +620,7 @@ void KUHF::solve(cpu::Frame& frame)
             throw std::runtime_error("KUHF: nonfinite energy or Hermitian eigensolver failure");
         metrics_.energy = result.energy * units::kHartreeInEv;
         metrics_.energy_change = result.delta * units::kHartreeInEv;
-        loop_->criterion.accepted = (result.accepted != 0);
+        loop_->criterion.set_accepted(result.accepted != 0);
         if (poll_criteria_(result.iteration - 1) != Verdict::Converged)
             throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(max_iter_) + " iterations");
         energy_ha_ = result.energy;

@@ -232,9 +232,9 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale, doubl
     {
         // Bounding B*N^3 also bounds all BLAS strides and CUB term counts.
         const auto per_column = multiply(first_count + second_count, sizeof(double));
-        tile_width_ =
+        tile_width_ = static_cast<int>(
             std::min<std::size_t>({static_cast<std::size_t>(tile_width_), std::numeric_limits<int>::max() / first_count,
-                                   (limit - fixed) / per_column});
+                                   (limit - fixed) / per_column}));
         Terms terms(thrust::counting_iterator<int>(0), EnergyTerm{});
         while (tile_width_)
         {
@@ -384,9 +384,9 @@ cpu::scf::MP2Result MP2Device::result(cudaStream_t stream, double& reference_ene
 namespace ATV::cuda::scf
 {
 
-MP2::MP2(RHF& mf, std::size_t budget) : workspace_budget_bytes_(budget), mf_(&mf) {}
+MP2::MP2(RHF& mf, std::size_t workspace_budget_bytes) : workspace_budget_bytes_(workspace_budget_bytes), mf_(&mf) {}
 
-MP2::MP2(UHF& mf, std::size_t budget) : workspace_budget_bytes_(budget), uhf_(&mf) {}
+MP2::MP2(UHF& mf, std::size_t workspace_budget_bytes) : workspace_budget_bytes_(workspace_budget_bytes), uhf_(&mf) {}
 
 MP2::~MP2() = default;
 
@@ -534,9 +534,8 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
         {
             mf_->release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
-            // Preserve the numerical/setup failure if cleanup also fails.
         }
         std::rethrow_exception(failure);
     }

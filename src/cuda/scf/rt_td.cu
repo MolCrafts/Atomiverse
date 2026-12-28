@@ -39,8 +39,8 @@ __global__ void phase(int size, int n, const double* eps, double dt, Z* q)
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < size)
     {
-        double sine;
-        double cosine;
+        double sine = 0.0;
+        double cosine = 0.0;
         sincos(-eps[i % n] * dt, &sine, &cosine);
         Z v = q[i];
         q[i] = {cosine * v.x - sine * v.y, sine * v.x + cosine * v.y};
@@ -199,7 +199,7 @@ struct Propagator final : cuda::Component
     const ATV::scf::internal::RTSnapshots& layout = pulse.snapshots;
     const BigInt count = layout.count(), saved = layout.size();
     size_t bytes{};
-    cudaStream_t stream;
+    cudaStream_t stream{};
     const int n = ws.n, nn = n * n, no = ws.n_occ, blocks = (nn + threads - 1) / threads;
     cublasHandle_t handle{};
     void* workspace{};
@@ -212,6 +212,8 @@ struct Propagator final : cuda::Component
     Control* host{};
     GraphRing graph;
 
+    Propagator(const Propagator&) = delete;
+    Propagator& operator=(const Propagator&) = delete;
     ~Propagator() override
     {
         graph.reset();
@@ -234,7 +236,7 @@ struct Propagator final : cuda::Component
     }
 
     void product(Z* out, const Z* a, const Z* b, int cols, int inner, cublasOperation_t left = CUBLAS_OP_N,
-                 cublasOperation_t right = CUBLAS_OP_N, double factor = 1)
+                 cublasOperation_t right = CUBLAS_OP_N, double factor = 1) const
     {
         const Z alpha{factor, 0};
         const Z beta{};
@@ -297,7 +299,7 @@ struct Propagator final : cuda::Component
             scale<<<1, 1, 0, stream>>>(rows + n, time, control);
             // End the parent segment and record the WHILE body on the same
             // stream so cuBLAS keeps its original stream and workspace.
-            cudaStreamCaptureStatus status;
+            cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
             cudaGraph_t parent{};
             const cudaGraphNode_t* tails = nullptr;
             size_t ntails = 0;

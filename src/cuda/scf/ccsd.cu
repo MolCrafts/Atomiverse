@@ -49,6 +49,9 @@ struct CCSD<RHF>::Storage
     Packet* state{};
     void* scratch{};
     size_t max_bytes{}, sum_bytes{};
+    Storage() = default;
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
     ~Storage()
     {
         if (exec)
@@ -122,7 +125,7 @@ struct Contractions
         Layout view;
         if (physical.size() != packed.size() || packed.size() > 4)
             throw std::logic_error("CCSD: inconsistent tensor rank");
-        view.rank = packed.size();
+        view.rank = static_cast<int>(packed.size());
         int pitch = 1;
         for (int j = view.rank - 1; j >= 0; --j)
         {
@@ -272,7 +275,7 @@ __global__ void criterion(Packet* state, SystemScalars* scalars, double tol, int
     if (state->converged)
         scalars->energy = total * units::kHartreeInEv;
     cudaGraphSetConditional(handle,
-                            static_cast<unsigned int>(!state->failure && !state->converged && state->count < cap));
+                            static_cast<unsigned int>(state->failure == 0 && !state->converged && state->count < cap));
 }
 
 // All index strings follow CcsdSpatialCycle::update. i..l are occupied,
@@ -284,9 +287,9 @@ struct Amplitudes
     void update(const Contractions& c) const
     {
         int s = c.o * c.v;
-        auto t2 = t + s;
-        auto r2 = trial + s;
-        auto eri = c.mo;
+        auto* t2 = t + s;
+        auto* r2 = trial + s;
+        auto* eri = c.mo;
         c.contract(tau, "ijab", 1, t, "ia", t, "jb", false);
         c.permute(tau, "ijab", 1, t2, "ijab", true);
 
@@ -403,8 +406,8 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda
     ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty, &state->residual, len, stream));
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, empty, &state->energy, d, stream));
     size_t scratch_bytes = std::max(max_bytes, sum_bytes);
-    size_t free_bytes;
-    size_t total;
+    size_t free_bytes = 0;
+    size_t total = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
     if (plan.bytes + scratch_bytes > free_bytes - free_bytes / 5)
         throw std::length_error("CCSD: insufficient device memory for amplitudes and integrals");
@@ -562,9 +565,8 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
         {
             mf_.release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
-            // Preserve the original setup or numerical error.
         }
         throw;
     }

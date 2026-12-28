@@ -186,7 +186,7 @@ void PolarResponse::prepare_moments(const SCFWorkspace& ws, cudaStream_t stream)
     // The n^3 transform buffer can hold n_shells + 1 offsets (n >= 2).
     auto* starts = reinterpret_cast<int*>(first_);
     ATV_CUDA_CHECK(
-        cudaMemcpyAsync(starts, offsets.data(), offsets.size() * sizeof(int), cudaMemcpyHostToDevice, stream));
+        cudaMemcpyAsync(starts, offsets_.data(), offsets_.size() * sizeof(int), cudaMemcpyHostToDevice, stream));
     auto cart = ws;
     cart.n = ws.n_cart;
     launch_position_integrals(dipoles, cart, starts, stream);

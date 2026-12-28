@@ -70,7 +70,7 @@ __global__ void publish(Root* out, const double* omega, const double* mu, const 
 }
 } // namespace
 
-cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const
+cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int n_states, cpu::scf::ExcitationChannel channel) const
 {
     const auto& ws = mf_.reference_();
     const int n = ws.n;
@@ -78,7 +78,7 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     const int v = n - o;
     // n^3 must fit the int GEMV interface. With this bound all scratch
     // products below fit size_t and the dense index fits int for m <= 512.
-    if (n > 1290 || o <= 0 || v <= 0 || k < 1 || k > o * v)
+    if (n > 1290 || o <= 0 || v <= 0 || n_states < 1 || n_states > o * v)
         throw std::invalid_argument("CUDA TDA: invalid orbital or root count");
     const int m = o * v;
     const int n2 = n * n;
@@ -99,10 +99,10 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     // After the first contraction the next two slabs have x*n² and
     // x*y*n elements. Direct and exchange swap x and y, with x*y = m.
     const size_t second_size = static_cast<size_t>(singlet ? std::max(o, v) : o) * n2;
-    const size_t count =
-        static_cast<size_t>(m) * m + m + n3 + second_size + m * n + m * v + (singlet ? 3 * (n2 + n * o + m + k) : 0);
+    const size_t count = static_cast<size_t>(m) * m + m + n3 + second_size + m * n + m * v +
+                         (singlet ? 3 * (n2 + n * o + m + n_states) : 0);
     const size_t ints = 1 + (singlet ? pack.prim_off.size() : 0);
-    s.initialize(count, ints, k);
+    s.initialize(count, ints, n_states);
     double* A = s.data;
     double* omega = A + m * m;
     double* first = omega + m;
@@ -148,16 +148,16 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     check_library(cusolverDnDsyevd(s.solver, vectors, lower, m, A, m, omega, s.work, lwork, s.status), "Dsyevd");
     double* mu = nullptr;
     if (singlet)
-        mu = internal::singlet_dipoles(ws, s.status + 1, s.blas, s.stream, A, k, slab + m * v);
-    publish<<<(k + 127) / 128, 128, 0, s.stream>>>(s.device, omega, mu, s.status, k);
-    s.retrieve(k);
+        mu = internal::singlet_dipoles(ws, s.status + 1, s.blas, s.stream, A, n_states, slab + m * v);
+    publish<<<(n_states + 127) / 128, 128, 0, s.stream>>>(s.device, omega, mu, s.status, n_states);
+    s.retrieve(n_states);
     cpu::scf::ExcitedStatesResult result;
     result.tda = true;
     result.channel = channel;
-    result.energy_ev.reserve(k);
-    result.oscillator_strength.reserve(k);
-    result.transition_dipole_au.resize({static_cast<size_t>(k), static_cast<size_t>(3)});
-    for (int t = 0; t < k; ++t)
+    result.energy_ev.reserve(n_states);
+    result.oscillator_strength.reserve(n_states);
+    result.transition_dipole_au.resize({static_cast<size_t>(n_states), static_cast<size_t>(3)});
+    for (int t = 0; t < n_states; ++t)
     {
         const Root& r = s.host[t];
         if (r.info)

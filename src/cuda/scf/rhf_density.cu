@@ -14,19 +14,13 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
+namespace ATV::cuda::scf::internal
 {
-
-using cuda::prec_t;
-using cuda::real_t;
-using cuda::work_t;
-
-namespace cuda::scf::internal
+namespace
 {
-
 // First-order eigenspace correction in the orthonormal basis. A tiny
 // occupied-virtual residual can be amplified twice by X in the AO density.
-static __global__ void orbital_rotation(double* rotation, const double* eig, int occupied, int virtuals)
+__global__ void orbital_rotation(double* rotation, const double* eig, int occupied, int virtuals)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= occupied * virtuals)
@@ -40,7 +34,7 @@ static __global__ void orbital_rotation(double* rotation, const double* eig, int
 // diagonalizing nearly degenerate occupied spaces. Only the AO density
 // feeding the next Fock is damped. The orbital check and response still
 // use the full, orthogonalized eigensolution.
-static __global__ void damp_response_density(double* density, const double* old, const double* residual, int nn)
+__global__ void damp_response_density(double* density, const double* old, const double* residual, int nn)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < nn && *residual < 1e-12)
@@ -54,6 +48,7 @@ __global__ void write_rhf_energy_ev_kernel(prec_t* __restrict__ energy_ev, const
     const prec_t e_ha = static_cast<prec_t>(0.5) * (*dot_HFP) + static_cast<prec_t>(*d_V_nuc);
     *energy_ev = e_ha * ha2ev;
 }
+} // namespace
 
 void RHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
@@ -155,8 +150,6 @@ void RHFDensity::destroy()
     d_HplusF_ = nullptr;
 }
 
-} // namespace cuda::scf::internal
-
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal
 
 #endif // ATV_HAS_HF

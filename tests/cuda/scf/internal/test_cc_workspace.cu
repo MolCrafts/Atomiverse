@@ -18,7 +18,7 @@ TEST(CcWorkspace, ConstructorSizesOverlappingArena)
         const auto d = s * s;
         for (bool diis : {false, true})
         {
-            const ATV::cuda::scf::internal::CcWorkspace layout(10, o, diis);
+            const ATV::cuda::scf::internal::CcWorkspace layout(10, static_cast<int>(o), diis);
             EXPECT_EQ(layout.mo * sizeof(double), layout.blas_bytes);
             EXPECT_EQ(layout.rotation, layout.mo + 10000);
             EXPECT_EQ(layout.left, layout.rotation);

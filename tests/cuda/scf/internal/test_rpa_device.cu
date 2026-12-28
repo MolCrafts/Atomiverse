@@ -11,7 +11,7 @@ namespace
 using namespace ATV::cuda::scf;
 class RpaDevice : public testing::Test
 {
-  protected:
+  public:
     thrust::device_vector<double> c, eri, eps;
     RpaDevice() : c(9, 0.), eri(81, 0.), eps(3, 0.) {}
     SCFWorkspace ws{};

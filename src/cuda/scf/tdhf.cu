@@ -118,6 +118,9 @@ struct Response
     cusolverDnHandle_t solver{};
     double *arena{}, *work{}, *host{};
     int *info{}, *status{};
+    Response() = default;
+    Response(const Response&) = delete;
+    Response& operator=(const Response&) = delete;
     ~Response()
     {
         if (blas)
@@ -136,7 +139,7 @@ struct Response
 
 } // namespace
 
-cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
+cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int n_states)
 {
     void* raw = nullptr;
     const auto& cycle = mf_.reference_(raw);
@@ -149,7 +152,7 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     const int d = alpha.size() + b.size();
     if (!d || d > 512)
         throw std::runtime_error("UHF-TDA requires 1 to 512 singles");
-    if (count < 1 || count > d)
+    if (n_states < 1 || n_states > d)
         throw std::invalid_argument("UHF-TDA: n_states outside singles space");
 
     Response r;
@@ -159,7 +162,7 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     check_library(cusolverDnSetStream(r.solver, stream), "cusolverDnSetStream");
     const std::size_t nn = static_cast<std::size_t>(n) * n;
     const std::size_t slab = std::max(nn * nn, 3 * nn);
-    const std::size_t output = (d + 5) * count;
+    const std::size_t output = (d + 5) * n_states;
     const auto elements = 2 * slab + d * d + 4 * d + output;
     if (elements > std::numeric_limits<std::size_t>::max() / sizeof(double))
         throw std::length_error("UHF-TDA: workspace overflow");
@@ -173,9 +176,9 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     double* w = a + d * d;
     double* position = w + d;
     double* x = position + 3 * d;
-    double* energy = x + d * count;
-    double* strength = energy + count;
-    double* mu = strength + count;
+    double* energy = x + d * n_states;
+    double* strength = energy + n_states;
+    double* mu = strength + n_states;
     int lwork = 0;
     constexpr auto mode = CUSOLVER_EIG_MODE_VECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
@@ -227,7 +230,7 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
         scatter_block(row, true);
     }
     check_library(detail::syevd(r.solver, mode, lower, d, a, d, w, r.work, lwork, r.info), "syevd");
-    select_roots<<<count, 128, 0, stream>>>(a, w, d, r.info, x, energy);
+    select_roots<<<n_states, 128, 0, stream>>>(a, w, d, r.info, x, energy);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     launch_position_integrals(first, ws, nullptr, stream);
@@ -244,9 +247,9 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
                                                 n, 0, second, n, n * s.no, &zero, position + s.offset, s.nv, d, 3),
                       "position virtual-occupied");
     }
-    check_library(detail::gemm(r.blas, CUBLAS_OP_T, CUBLAS_OP_N, 3, count, d, &one, position, d, x, d, &zero, mu, 3),
+    check_library(detail::gemm(r.blas, CUBLAS_OP_T, CUBLAS_OP_N, 3, n_states, d, &one, position, d, x, d, &zero, mu, 3),
                   "transition dipoles");
-    properties<<<(count + 127) / 128, 128, 0, stream>>>(energy, strength, mu, r.info, count);
+    properties<<<(n_states + 127) / 128, 128, 0, stream>>>(energy, strength, mu, r.info, n_states);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(r.host, x, output * sizeof(double), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(r.status, r.info, 2 * sizeof(int), cudaMemcpyDeviceToHost, stream));
@@ -261,16 +264,17 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     cpu::scf::ExcitedStatesResult result;
     result.tda = true;
     result.alda = false;
-    const double* e = r.host + d * count;
-    result.energy_ev.assign(e, e + count);
-    result.oscillator_strength.assign(e + count, e + 2 * count);
-    result.transition_dipole_au.resize({static_cast<std::size_t>(count), 3});
-    std::copy_n(e + 2 * count, 3 * count, result.transition_dipole_au.begin());
+    const double* e = r.host + d * n_states;
+    result.energy_ev.assign(e, e + n_states);
+    result.oscillator_strength.assign(e + n_states, e + 2 * n_states);
+    result.transition_dipole_au.resize({static_cast<std::size_t>(n_states), 3});
+    std::copy_n(e + 2 * n_states, 3 * n_states, result.transition_dipole_au.begin());
     for (Spin s : {alpha, b})
     {
         auto& block = x_[s.c == alpha.c ? 0 : 1];
-        block.resize({static_cast<std::size_t>(count), static_cast<std::size_t>(s.no), static_cast<std::size_t>(s.nv)});
-        for (int j = 0; j < count && s.size(); ++j)
+        block.resize(
+            {static_cast<std::size_t>(n_states), static_cast<std::size_t>(s.no), static_cast<std::size_t>(s.nv)});
+        for (int j = 0; j < n_states && s.size(); ++j)
             std::copy_n(r.host + j * d + s.offset, s.size(), block.data() + j * s.size());
     }
     return result;
@@ -373,13 +377,13 @@ __global__ void diagnostics(Root* out, const double* P, const double* Q, const d
 }
 } // namespace
 
-cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const
+cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int n_states, cpu::scf::ExcitationChannel channel) const
 {
     const auto& ws = mf_.reference_();
     int n = ws.n;
     int o = ws.n_occ;
     int v = n - o;
-    if (n > 215 || o <= 0 || v <= 0 || k < 1 || k > o * v)
+    if (n > 215 || o <= 0 || v <= 0 || n_states < 1 || n_states > o * v)
         throw std::invalid_argument("CUDA TDHF: invalid orbital or root count");
     bool singlet = channel == cpu::scf::ExcitationChannel::singlet;
     if (!singlet && channel != cpu::scf::ExcitationChannel::triplet)
@@ -393,15 +397,15 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     const int m = o * v;
     const int n2 = n * n;
     const int mm = m * m;
-    const int mk = m * k;
+    const int mk = m * n_states;
     internal::ResponseScratch<Root> s;
     // Reuse transformation storage for spectral factors, reduced matrix,
     // amplitudes and independent Hessian actions.
     const internal::TdhfIntegrals integrals(ws);
     const size_t transform = integrals.scratch_size() + 2 * mm;
     const size_t solve = 4 * mm + 4 * mk;
-    const size_t count = 2 * mm + 2 * m + std::max(transform, solve) + (singlet ? 3 * (n2 + n * o + m + k) : 0);
-    s.initialize(count, 2 + (singlet ? pack.prim_off.size() : 0), k);
+    const size_t count = 2 * mm + 2 * m + std::max(transform, solve) + (singlet ? 3 * (n2 + n * o + m + n_states) : 0);
+    s.initialize(count, 2 + (singlet ? pack.prim_off.size() : 0), n_states);
     auto* stream = s.stream;
     double* plus = s.data;
     double* minus = plus + mm;
@@ -424,7 +428,7 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     internal::check_library(cusolverDnDsyevd_bufferSize(s.solver, vec, lower, m, L, m, lambda, &work),
                             "metric workspace");
     ATV_CUDA_CHECK(device_malloc(&s.work, sizeof(double) * work));
-    ATV_CUDA_CHECK(cudaMemsetAsync(s.device, 0, k * sizeof(Root), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.device, 0, n_states * sizeof(Root), stream));
     const double one = 1;
     const double zero = 0;
     constexpr auto N = CUBLAS_OP_N;
@@ -442,24 +446,24 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     multiply(L, tmp, Z, m, T);
     internal::check_library(cusolverDnDsyevd(s.solver, vec, lower, m, Z, m, w2, s.work, work, s.status + 1),
                             "reduced RPA spectrum");
-    multiply(L, Z, P, k);
-    multiply(invT, Z, Q, k);
-    normalize<<<(mk + 255) / 256, 256, 0, stream>>>(P, Q, w2, m, k);
-    multiply(plus, P, MP, k);
-    multiply(minus, Q, MQ, k);
+    multiply(L, Z, P, n_states);
+    multiply(invT, Z, Q, n_states);
+    normalize<<<(mk + 255) / 256, 256, 0, stream>>>(P, Q, w2, m, n_states);
+    multiply(plus, P, MP, n_states);
+    multiply(minus, Q, MQ, n_states);
     double* mu = nullptr;
     if (singlet)
     {
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.status + 2, pack.prim_off.data(), pack.prim_off.size() * sizeof(int),
                                        cudaMemcpyHostToDevice, stream));
-        mu = internal::singlet_dipoles(ws, s.status + 2, s.blas, stream, P, k, MQ + mk);
+        mu = internal::singlet_dipoles(ws, s.status + 2, s.blas, stream, P, n_states, MQ + mk);
     }
-    diagnostics<<<(mk + 255) / 256, 256, 0, stream>>>(s.device, P, Q, MP, MQ, w2, lambda, mu, s.status, m, k);
-    s.retrieve(k);
+    diagnostics<<<(mk + 255) / 256, 256, 0, stream>>>(s.device, P, Q, MP, MQ, w2, lambda, mu, s.status, m, n_states);
+    s.retrieve(n_states);
     cpu::scf::ExcitedStatesResult result;
     result.channel = channel;
-    result.transition_dipole_au.resize({static_cast<size_t>(k), static_cast<size_t>(3)});
-    for (int i = 0; i < k; ++i)
+    result.transition_dipole_au.resize({static_cast<size_t>(n_states), static_cast<size_t>(3)});
+    for (int i = 0; i < n_states; ++i)
     {
         const auto& r = s.host[i];
         if (r.info)
@@ -470,7 +474,7 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
             throw std::runtime_error("CUDA TDHF: unstable A+B block");
         if (!(r.omega > 1e-10))
             throw std::runtime_error("CUDA TDHF: numerically zero or invalid curvature");
-        if (!r.residual.converged(singlet, i + 1, k))
+        if (!r.residual.converged(singlet, i + 1, n_states))
             throw std::runtime_error("CUDA TDHF: metric or residual did not converge");
         result.energy_ev.push_back(r.omega * units::kHartreeInEv);
         double strength = 0;

@@ -24,6 +24,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -113,7 +114,7 @@ std::unique_ptr<internal::UhfScfCycle> make_device_solver(const int* h_Z, int na
             atom_of[static_cast<std::size_t>(s)] = a;
             for (int p = 0; p < n_prim; ++p)
             {
-                const auto k = static_cast<std::size_t>(s * n_prim + p);
+                const auto k = static_cast<std::size_t>(s) * n_prim + p;
                 alpha_mol[k] = sh.alpha[static_cast<std::size_t>(p)];
                 coeff_mol[k] = sh.coeff[static_cast<std::size_t>(p)];
             }
@@ -132,8 +133,6 @@ __global__ void uhf_add_mat_kernel(prec_t* __restrict__ out, const prec_t* __res
     if (i < nn)
         out[i] = static_cast<prec_t>(static_cast<work_t>(a[i]) + static_cast<work_t>(b[i]));
 }
-
-} // namespace
 
 struct UhfEngineSlot
 {
@@ -155,7 +154,7 @@ class UhfStage : public cuda::Component
     {
         if (!ctx.at(phase_) || !slot_ || !slot_->cycle)
             return;
-        (slot_->cycle.get()->*step_)(ctx.runtime.stream, ctx.frame, ctx.step);
+        (slot_->cycle.get()->*step_)(ctx.runtime.stream, ctx.frame, static_cast<int>(ctx.step));
     }
 
   private:
@@ -164,6 +163,8 @@ class UhfStage : public cuda::Component
     const char* name_ = "";
     Step step_ = nullptr;
 };
+
+} // namespace
 
 struct UhfLoopState
 {
@@ -217,6 +218,7 @@ std::shared_ptr<const LowdinOutputs> UHF::result_handle() const
 
 UHF::~UHF() { release_engine_(); }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 UHF::UHF(UHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis_(other.basis_), n_alpha_(other.n_alpha_),
       n_beta_(other.n_beta_), charge_(other.charge_), tol_(other.tol_), max_iter_(other.max_iter_),
@@ -384,25 +386,17 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
 int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current, MP2* mp2,
                      const cpu::scf::SCFInitialGuess* guess, Populations* populations)
 {
-    struct Guard
-    {
-        UHF* self;
-        cuda::Context& context;
-        cuda::LoopServices parent_loop;
-        bool complete = false;
-        ~Guard()
+    bool complete = false;
+    const ATV::detail::ScopeExit guard([this, &ctx, &complete, parent_loop = ctx.loop] {
+        ctx.loop = parent_loop;
+        // A nested solve keeps its workspace for the next geometry.
+        if (!complete)
         {
-            context.loop = parent_loop;
-            // A nested solve keeps its workspace for the next geometry.
-            if (!complete)
-                self->release_engine_();
-            if (!complete)
-            {
-                self->last_device_sp_ = false;
-                self->last_force_device_ = false;
-            }
+            release_engine_();
+            last_device_sp_ = false;
+            last_force_device_ = false;
         }
-    } guard{this, ctx, ctx.loop};
+    });
 
     last_device_sp_ = false;
     last_force_device_ = false;
@@ -474,7 +468,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         if (!loop_->correlation && loop_->to >= ws.n)
             throw std::invalid_argument("CUDA delta-SCF: virtual index outside basis");
         internal::DeltaScf delta(ws.n, n_alpha_, n_beta_, loop_->promotion, static_cast<cudaStream_t>(ctx.stream));
-        cycle.delta = &delta;
+        cycle.set_delta(&delta);
         if (loop_->correlation)
         {
             loop_->correlation->solve(ctx, frame, cycle);
@@ -495,8 +489,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
             energy_ha_ = loop_->result.e_excited;
             iterations_ = excited.iterations;
         }
-        cycle.delta = nullptr;
-        this->status_.converged = energy_available_ = last_device_sp_ = guard.complete = true;
+        cycle.set_delta(nullptr);
+        this->status_.converged = energy_available_ = last_device_sp_ = complete = true;
         return iterations_;
     }
     this->iterations_ = loop_->slot.cycle->iterate(frame, cap, [&](int i) { step_stages_(ctx, frame, i); }).iterations;
@@ -507,7 +501,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         npa->evaluate(loop_->slot.cycle->workspace(), &loop_->slot.cycle->beta());
     if (retrieve && loop_->analyze)
         analysis.enqueue();
-    if (mp2)
+    if (mp2 && correlation)
     {
         correlation->begin(frame, false, stream);
         correlation->evaluate(ws, frame, stream);
@@ -523,7 +517,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         *populations = npa->result();
     energy_available_ = retrieve;
     last_device_sp_ = true;
-    guard.complete = true;
+    complete = true;
     return iterations_;
 }
 
@@ -564,15 +558,10 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to, cpu
         throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
                                     "an occupied to virtual alpha promotion");
     }
-    struct Reset
-    {
-        UhfLoopState& state;
-        ~Reset()
-        {
-            state.promotion = MomStyle::Off;
-            state.positions_bohr.clear();
-        }
-    } reset{*loop_};
+    const ATV::detail::ScopeExit reset([&state = *loop_] {
+        state.promotion = MomStyle::Off;
+        state.positions_bohr.clear();
+    });
     loop_->promotion = style;
     loop_->from = from;
     loop_->to = to;
@@ -587,15 +576,10 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to, cpu
 
 void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation)
 {
-    struct Reset
-    {
-        UhfLoopState& state;
-        ~Reset()
-        {
-            state.correlation = nullptr;
-            state.positions_bohr.clear();
-        }
-    } reset{*loop_};
+    const ATV::detail::ScopeExit reset([&state = *loop_] {
+        state.correlation = nullptr;
+        state.positions_bohr.clear();
+    });
     loop_->correlation = &correlation;
     calc_energy(frame);
 }
@@ -685,14 +669,14 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
                 this->backend_->sync();
                 this->backend_->destroy_components();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
             try
             {
                 this->backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
             this->backend_.reset();

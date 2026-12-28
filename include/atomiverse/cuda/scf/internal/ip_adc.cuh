@@ -11,7 +11,7 @@ namespace ATV::cuda::scf::internal
 
 struct IpRequest
 {
-    int core, roots;
+    int core = 0, roots = 0;
     cpu::scf::IPADC2Result result;
 };
 
@@ -21,6 +21,7 @@ class IpAdcDevice
     IpAdcDevice(const SCFWorkspace& ws, IpRequest& request, SolverContext ctx);
     ~IpAdcDevice();
     IpAdcDevice(const IpAdcDevice&) = delete;
+    IpAdcDevice& operator=(const IpAdcDevice&) = delete;
     void evaluate(const SCFWorkspace& ws);
 
   private:

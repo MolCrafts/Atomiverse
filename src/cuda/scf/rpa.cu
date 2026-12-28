@@ -52,6 +52,9 @@ struct Scratch
     cusolverDnHandle_t solver{};
     double *data{}, *work{};
     int* status{};
+    Scratch() = default;
+    Scratch(const Scratch&) = delete;
+    Scratch& operator=(const Scratch&) = delete;
     ~Scratch()
     {
         cudaFree(data);
@@ -158,16 +161,16 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy)
     check(cusolverDnSetStream(s.solver, s.stream), "cusolverDnSetStream");
     // Bound the AO intermediates by tiling sigma. Reuse the first buffer
     // for K once all [m,x,sigma] columns have been contracted.
-    const size_t square = size_t(m) * m;
-    const size_t slab = size_t(x) * n2;
+    const size_t square = static_cast<size_t>(m) * m;
+    const size_t slab = static_cast<size_t>(x) * n2;
     const size_t capacity = std::max(square, static_cast<size_t>(256) * 1024 * 1024 / sizeof(double));
-    const int tile = std::min<size_t>(n, std::max<size_t>(2, capacity / slab));
+    const int tile = static_cast<int>(std::min<size_t>(n, std::max<size_t>(2, capacity / slab)));
     const size_t first = std::max(square, slab * tile);
     const size_t second = static_cast<size_t>(m) * n * tile;
     const size_t third = static_cast<size_t>(m) * x * n;
     const size_t count = first + second + third + 4 * m + 7;
-    size_t free;
-    size_t total;
+    size_t free = 0;
+    size_t total = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     if (count * sizeof(double) > free)
         throw std::length_error("Direct RPA exceeds available device memory");

@@ -19,7 +19,7 @@ using namespace ATV::cuda::scf;
 /// Two one-electron atoms with one s and one p shell each.
 class RhfScfCycle : public ::testing::Test
 {
-  protected:
+  public:
     ATV::cuda::Frame frame;
     internal::EriPairOrder order;
     const std::vector<double> alpha{1.3, 0.4, 0.9, 0.3, 1.1, 0.5, 0.8, 0.2};

@@ -26,6 +26,7 @@ __global__ void singlet(int n, const double* eri, double* k)
 
 // PCG scalars stay on device. A positive verdict records the first
 // converged residual, -1 denotes breakdown, zero means still active.
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): the names are indices into the array of scalars
 enum Scalar
 {
     zero,
@@ -133,8 +134,8 @@ TsResponse::~TsResponse()
     {
         cudaFreeHost(published);
     }
-    if (blas)
-        cublasDestroy(blas);
+    if (blas_)
+        cublasDestroy(blas_);
 }
 void TsResponse::prepare(const SCFWorkspace& w, cudaStream_t s)
 {
@@ -145,16 +146,16 @@ void TsResponse::prepare(const SCFWorkspace& w, cudaStream_t s)
     const int m = o * v;
     if (v <= 0 || o <= 0)
         throw std::invalid_argument("TS requires occupied and virtual orbitals");
-    require_success(cublasCreate(&blas));
-    require_success(cublasSetStream(blas, s));
+    require_success(cublasCreate(&blas_));
+    require_success(cublasSetStream(blas_, s));
 
     ATV_CUDA_CHECK(cudaMallocHost(&published, sizeof(int)));
     kernel.resize(static_cast<size_t>(n) * n * n * n);
     rhs.resize(m);
     work.resize(4 * m);
     temp.resize(3 * n * n);
-    density.resize(n * n);
-    overlap.resize(n * n);
+    density_.resize(n * n);
+    overlap_.resize(n * n);
     info.resize(1);
     scalars.resize(count);
     scalars[one] = 1.;
@@ -172,8 +173,8 @@ void TsResponse::solve(const SCFWorkspace& w, const double* potential)
     const int nn = n * n;
     auto* K = kernel.data().get();
     auto* z = rhs.data().get();
-    auto* D = density.data().get();
-    auto* W = overlap.data().get();
+    auto* D = density_.data().get();
+    auto* W = overlap_.data().get();
     auto* t = temp.data().get();
     auto* u = t + nn;
     auto* r = u + nn;
@@ -188,10 +189,10 @@ void TsResponse::solve(const SCFWorkspace& w, const double* potential)
     auto* y = res + m;
     auto* p = y + m;
     auto* ap = p + m;
-    require_success(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_DEVICE));
+    require_success(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE));
     auto gemm = [&](auto left, auto right, int rows, int cols, int k, const double* x, const double* b, double* out,
                     Scalar scale = one, Scalar accumulate = zero) {
-        require_success(cublasDgemm(blas, left, right, rows, cols, k, s + scale, x, left == N ? rows : k, b,
+        require_success(cublasDgemm(blas_, left, right, rows, cols, k, s + scale, x, left == N ? rows : k, b,
                                     right == N ? k : cols, s + accumulate, out, rows));
     };
     singlet<<<(static_cast<size_t>(nn) * nn + 255) / 256, 256, 0, stream>>>(n, w.ERI, K);
@@ -200,8 +201,8 @@ void TsResponse::solve(const SCFWorkspace& w, const double* potential)
     const int blocks = (m + 255) / 256;
     auto residual = [&](int i) {
         precondition<<<blocks, 256, 0, stream>>>(m, v, w.eig, res, y, status);
-        require_success(cublasDdot(blas, m, res, 1, res, 1, s + rr));
-        require_success(cublasDdot(blas, m, res, 1, y, 1, s + rz));
+        require_success(cublasDdot(blas_, m, res, 1, res, 1, s + rr));
+        require_success(cublasDdot(blas_, m, res, 1, y, 1, s + rz));
         direction_step<<<1, 1, 0, stream>>>(s, status, i);
     };
     residual(0);
@@ -225,21 +226,21 @@ void TsResponse::solve(const SCFWorkspace& w, const double* potential)
             gemm(N, N, n, o, n, r, co, t);
             gemm(T, N, v, o, n, cv, t, ap);
             add_gap<<<blocks, 256, 0, stream>>>(m, v, w.eig, p, ap, status);
-            require_success(cublasDdot(blas, m, p, 1, ap, 1, s + curvature));
+            require_success(cublasDdot(blas_, m, p, 1, ap, 1, s + curvature));
             step_length<<<1, 1, 0, stream>>>(s, status);
             advance<<<blocks, 256, 0, stream>>>(m, z, res, p, ap, s, status);
             residual(i + 1);
         }
         ATV_CUDA_CHECK(cudaMemcpyAsync(published, status, sizeof(int), cudaMemcpyDeviceToHost, stream));
         {
-            std::lock_guard lock(mutex);
+            std::scoped_lock lock(mutex);
             ++outstanding;
         }
         ATV_CUDA_CHECK(cudaLaunchHostFunc(
             stream,
             [](void* data) {
                 auto& self = *static_cast<TsResponse*>(data);
-                std::lock_guard lock(self.mutex);
+                std::scoped_lock lock(self.mutex);
                 self.terminal = *self.published != 0;
                 --self.outstanding;
                 self.space.notify_one();

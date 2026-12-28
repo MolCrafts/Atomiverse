@@ -28,6 +28,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/rhf_reflection.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
@@ -125,7 +126,7 @@ std::unique_ptr<internal::RhfScfCycle> make_device_sp_sto3g_solver(const int* h_
             atom_of[static_cast<std::size_t>(s)] = a;
             for (int p = 0; p < n_prim; ++p)
             {
-                const auto k = static_cast<std::size_t>(s * n_prim + p);
+                const auto k = static_cast<std::size_t>(s) * n_prim + p;
                 alpha_mol[k] = sh.alpha[static_cast<std::size_t>(p)];
                 coeff_mol[k] = sh.coeff[static_cast<std::size_t>(p)];
             }
@@ -154,8 +155,6 @@ std::unique_ptr<internal::RhfScfCycle> make_device_lgt1_solver(cpu::scf::BasisSe
         n_occ, tol, level_shift);
 }
 
-} // namespace
-
 struct EngineSlot
 {
     std::unique_ptr<internal::RhfScfCycle> cycle;
@@ -179,7 +178,7 @@ class RhfStage : public cuda::Component
     {
         if (!ctx.at(phase_) || !slot_ || !slot_->cycle)
             return;
-        (slot_->cycle.get()->*step_)(ctx.runtime.stream, ctx.frame, ctx.step);
+        (slot_->cycle.get()->*step_)(ctx.runtime.stream, ctx.frame, static_cast<int>(ctx.step));
     }
 
   private:
@@ -188,6 +187,8 @@ class RhfStage : public cuda::Component
     const char* name_ = "";
     Step step_ = nullptr;
 };
+
+} // namespace
 
 struct RhfLoopState
 {
@@ -202,6 +203,8 @@ struct RhfLoopState
         if (reference.C)
             internal::free_workspace_device(reference);
     }
+    RhfLoopState(const RhfLoopState&) = delete;
+    RhfLoopState& operator=(const RhfLoopState&) = delete;
     internal::EriPairOrder order;
     std::vector<double> positions_bohr;
     bool analyze = false;
@@ -257,6 +260,7 @@ std::shared_ptr<const LowdinOutputs> RHF::result_handle() const
 
 RHF::~RHF() { release_engine_(); }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 RHF::RHF(RHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis_(other.basis_), charge_(other.charge_), tol_(other.tol_),
       max_iter_(other.max_iter_), level_shift_(other.level_shift_), compute_force_(other.compute_force_),
@@ -442,41 +446,30 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
         this->step_borrowed_(ctx, frame, step);
         return;
     }
-    struct Guard
-    {
-        bool& flag;
-        explicit Guard(bool& f) : flag(f) { flag = true; }
-        ~Guard() { flag = false; }
-    } guard(this->launching_);
+    this->launching_ = true;
+    const ATV::detail::ScopeExit finish([this] { this->launching_ = false; });
     this->backend_->execute_phases(this->plan(), step, 0, static_cast<int>(this->plan().slots.size()));
 }
 
 template <class Correlation>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nuclear_forces, bool host_current,
                      Correlation* correlation, bool accumulate, SelectedCI* selected, internal::IpRequest* ip,
                      internal::EspFit* esp, const AfterSCF& after, internal::PolarResponse* response,
                      Populations* populations)
 {
-    struct Guard
-    {
-        RHF* self;
-        cuda::Context& context;
-        cuda::LoopServices parent_loop;
-        bool nested;
-        bool complete = false;
-        ~Guard()
+    bool complete = false;
+    const ATV::detail::ScopeExit guard([this, &ctx, &complete, parent_loop = ctx.loop, nested = !host_current] {
+        ctx.loop = parent_loop;
+        // A nested solve keeps its workspace for the next geometry.
+        if (!nested || !complete)
+            release_engine_();
+        if (!complete)
         {
-            context.loop = parent_loop;
-            // A nested solve keeps its workspace for the next geometry.
-            if (!nested || !complete)
-                self->release_engine_();
-            if (!complete)
-            {
-                self->last_device_sp_ = false;
-                self->last_force_device_ = false;
-            }
+            last_device_sp_ = false;
+            last_force_device_ = false;
         }
-    } guard{this, ctx, ctx.loop, !host_current};
+    });
 
     last_device_sp_ = false;
     last_force_device_ = false;
@@ -613,7 +606,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
         *populations = npa->result();
     energy_available_ = retrieve;
     last_device_sp_ = true;
-    guard.complete = true;
+    complete = true;
     return iterations_;
 }
 
@@ -692,7 +685,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
     cache_host_types(frame);
     internal::PolarResponse response;
     // Keep the electronic geometry in FP64 even with single-mode Frame storage.
-    response.positions_bohr.resize(3 * frame.nlocal());
+    std::vector<double> positions(3 * frame.nlocal());
     // The integrals see the molecule whole; the Frame keeps its coordinates.
     cpu::Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
@@ -710,9 +703,10 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
             origin += host_Z_[i] * column[i];
         origin /= total;
         for (std::size_t i = 0; i < frame.nlocal(); ++i)
-            response.positions_bohr[3 * i + axis] = (column[i] - origin) * units::kAngstromInBohr;
+            positions[3 * i + axis] = (column[i] - origin) * units::kAngstromInBohr;
         ++axis;
     }
+    response.set_positions(std::move(positions));
     xt::xtensor<double, 2> result = xt::empty<double>({3, 3});
     try
     {
@@ -735,7 +729,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
         {
             release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;
@@ -769,7 +763,7 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
         {
             release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;
@@ -805,7 +799,7 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, intern
         {
             release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;
@@ -816,7 +810,8 @@ cpu::scf::GradientResult RHF::ts_reference_(cpu::Frame& frame)
 {
     // Recomputing the large bare gradient introduces independent atomic
     // reduction error into the small total-minus-bare dispersion force.
-    if (energy_available_ && loop_->bare && loop_->analyze == bool(loop_->populations) &&
+    const auto* bare = loop_->bare ? &*loop_->bare : nullptr;
+    if (energy_available_ && bare && loop_->analyze == static_cast<bool>(loop_->populations) &&
         frame.nlocal() == host_Z_.size() &&
         std::equal(host_Z_.begin(), host_Z_.end(), frame.span(kAtom_atomic_number).data()))
     {
@@ -829,7 +824,7 @@ cpu::scf::GradientResult RHF::ts_reference_(cpu::Frame& frame)
             pos += frame.nlocal();
         }
         if (same)
-            return *loop_->bare;
+            return *bare;
     }
     return calc_forces(frame);
 }

@@ -58,8 +58,8 @@ struct ResponseScratch
         check_library(cublasSetStream(blas, stream), "cublasSetStream");
         check_library(cusolverDnCreate(&solver), "cusolverDnCreate");
         check_library(cusolverDnSetStream(solver, stream), "cusolverDnSetStream");
-        size_t free;
-        size_t total;
+        size_t free = 0;
+        size_t total = 0;
         ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
         if (count * sizeof(double) + ints * sizeof(int) + k * sizeof(Root) > free)
             throw std::length_error("CUDA response: insufficient device memory");

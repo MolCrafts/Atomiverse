@@ -66,7 +66,7 @@ class DIISMixer
     [[nodiscard]] const prec_t* error() const noexcept { return d_err_; }
 
   private:
-    void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
+    void push_(const SolverContext& ctx, SCFWorkspace& scf, int slot);
     void finish_(const SolverContext& ctx, SCFWorkspace& scf, const int* polishing);
     void measure_error_(const SolverContext& ctx, SCFWorkspace& ws);
     void transform_fock_(const SolverContext& ctx, SCFWorkspace& ws);

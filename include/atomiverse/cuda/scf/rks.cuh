@@ -19,7 +19,9 @@ class RKS : public cuda::Driver<ATV::scf::Phase>
     /// @param charge Net molecular charge [e].
     RKS(cpu::scf::BasisSet basis, cpu::xc::XCType xc, int charge = 0);
     // Registered stages borrow this driver.
-    RKS(RKS&&) = delete;
+    RKS(const RKS&) = delete;
+    RKS& operator=(const RKS&) = delete;
+    ~RKS() override = default;
     /// @brief Selected orbital basis.
     [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Exchange and correlation functional.

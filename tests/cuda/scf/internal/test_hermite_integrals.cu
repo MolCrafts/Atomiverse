@@ -14,7 +14,7 @@ namespace
 {
 class HermiteIntegrals : public ::testing::Test
 {
-  protected:
+  public:
     static constexpr int nc = 15, n = 2 * nc, nn = n * n, block = nc * nc * nc * nc;
     const double alpha = 0.9, coeff = phys_norm_g(alpha);
     const cpu::scf::native::ShellBlock a{1, &alpha, &coeff, {0, 0, 0}, 4, nc, 0};

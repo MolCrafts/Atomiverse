@@ -496,7 +496,7 @@ class AmplitudeStage final : public cuda::Component
   public:
     AmplitudeStage(const char* name, std::function<void(int)> submit) : name_(name), submit_(std::move(submit)) {}
     [[nodiscard]] std::string name() const override { return name_; }
-    void launch(const cuda::LaunchContext& ctx) override { submit_(ctx.step); }
+    void launch(const cuda::LaunchContext& ctx) override { submit_(static_cast<int>(ctx.step)); }
 };
 
 class AmplitudeDriver final : public cuda::Driver<ATV::cc::Phase>
@@ -520,7 +520,7 @@ class AmplitudeDriver final : public cuda::Driver<ATV::cc::Phase>
                     break;
                 step_borrowed_(ctx, frame, step);
                 policy(&c.history->metrics, step, &c.history->active, &c.history->vote, stream);
-                accept<<<1, 1, 0, stream>>>(c, step + 1);
+                accept<<<1, 1, 0, stream>>>(c, static_cast<int>(step + 1));
                 if (step % chunk == chunk - 1)
                     window.publish(c.result);
             }
@@ -543,6 +543,9 @@ struct Resources
 {
     cublasHandle_t handle = nullptr;
     Result* host = nullptr;
+    Resources() = default;
+    Resources(const Resources&) = delete;
+    Resources& operator=(const Resources&) = delete;
     ~Resources()
     {
         if (handle)
@@ -593,8 +596,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
                  na * nb * (n - na) * (n - nb);
     size_t count = 5ULL * n4 + 4 * n * n + ov * 2 + 10ULL * ov * ov + ov * (oo + vv) + oo + vv + oo * oo +
                    (2 * depth + 3ULL) * length + 2;
-    size_t free_bytes;
-    size_t total_bytes;
+    size_t free_bytes = 0;
+    size_t total_bytes = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     constexpr size_t workspace = 8 << 20;
     if (count * sizeof(double) + length * sizeof(Excitation) + workspace > free_bytes)
@@ -613,8 +616,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
     };
     auto tensor = [&](int x, int y, int z = 1, int w = 1) { return Tensor{take(x * y * z * w), y, z, w}; };
     Orbitals u{n, o, na, ws.C, reference.beta().C, {take(n4), take(n4), take(n4)}};
-    auto tmp1 = take(n4);
-    auto tmp2 = take(n4);
+    auto* tmp1 = take(n4);
+    auto* tmp2 = take(n4);
     Cycle c{o,
             v,
             length,
@@ -644,8 +647,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
             take(length),
             history.data().get(),
             result.data().get()};
-    auto sum = take(1);
-    auto maximum = take(1);
+    auto* sum = take(1);
+    auto* maximum = take(1);
     if (cursor != buffer.data().get() + count)
         throw std::logic_error("UCCSD scratch size mismatch");
     size_t bs = 0;

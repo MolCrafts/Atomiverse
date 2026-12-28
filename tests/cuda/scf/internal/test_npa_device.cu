@@ -103,7 +103,7 @@ TEST(NpaDevice, EvaluateRejectsNonorthogonalityBeyondFirstTile)
     evaluate();
     try
     {
-        property.result();
+        static_cast<void>(property.result());
         FAIL() << "accepted a nonorthogonal basis";
     }
     catch (const std::runtime_error& e)

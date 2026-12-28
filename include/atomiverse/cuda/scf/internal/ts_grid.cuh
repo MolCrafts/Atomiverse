@@ -12,6 +12,8 @@ class TsGrid
 {
   public:
     TsGrid(const cpu::Frame& frame, double sr, double damping);
+    TsGrid(const TsGrid&) = delete;
+    TsGrid& operator=(const TsGrid&) = delete;
     ~TsGrid();
     void prepare(const SCFWorkspace& /*w*/, cudaStream_t /*s*/);
     void evaluate(const SCFWorkspace& /*w*/);

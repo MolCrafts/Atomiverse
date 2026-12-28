@@ -31,16 +31,10 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
+namespace ATV::cuda::scf
 {
-
-using cuda::prec_t;
-using cuda::real_t;
-using cuda::work_t;
-
-namespace cuda::scf
+namespace
 {
-
 // Scalar and batched Boys share the stable law in core/gto.h.
 
 __device__ __forceinline__ work_t dist2_device(work_t ax, work_t ay, work_t az, work_t bx, work_t by, work_t bz)
@@ -240,6 +234,7 @@ __global__ void position_integrals(double* out, SCFWorkspace ws, const int* offs
         axis[i + ws.n * j] = axis[j + ws.n * i] = sum[d];
     }
 }
+} // namespace
 
 void launch_position_integrals(double* moments, const SCFWorkspace& ws, const int* offsets, void* stream)
 {
@@ -248,6 +243,8 @@ void launch_position_integrals(double* moments, const SCFWorkspace& ws, const in
                                                                                                      offsets);
 }
 
+namespace
+{
 __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3], work_t alpha_a, const work_t A[3],
                                          work_t alpha_b, const work_t B[3])
 {
@@ -267,6 +264,7 @@ __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3],
         const int jmax = b_ang[d];
         // Force raise: imax,jmax ≤2 → (3)*(3)=9 cells
         work_t S[16];
+        // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
         for (int k = 0; k < 16; ++k)
             S[k] = static_cast<work_t>(0);
         os_overlap_1d_device(PA, PB, inv2g, S00, imax, jmax, S);
@@ -334,11 +332,11 @@ __device__ work_t kinetic_prim_3d_device(const int a_ang[3], const int b_ang[3],
 }
 
 // Force raise of p (L=1) needs ai/bj ≤ 2. Sized like CPU kDerivL for Lorb=1.
-static constexpr int kDeviceDerivL = 2;                     // max L after +1 raise
-static constexpr int kDeviceMDEDim = 2 * kDeviceDerivL + 1; // 5
-static constexpr int kDeviceMDEIDim = kDeviceDerivL + 2;    // 4
-static constexpr int kDeviceRNuc = 2 * kDeviceDerivL + 1;   // 5 (nuclear Ltot≤3)
-static constexpr int kDeviceREri = 2 * kDeviceDerivL + 2;   // 6 (ERI Ltot≤5)
+constexpr int kDeviceDerivL = 2;                     // max L after +1 raise
+constexpr int kDeviceMDEDim = 2 * kDeviceDerivL + 1; // 5
+constexpr int kDeviceMDEIDim = kDeviceDerivL + 2;    // 4
+constexpr int kDeviceRNuc = 2 * kDeviceDerivL + 1;   // 5 (nuclear Ltot≤3)
+constexpr int kDeviceREri = 2 * kDeviceDerivL + 2;   // 6 (ERI Ltot≤5)
 
 /// MD E coeffs — CPU twin md_e_coeffs; ai,bj ≤ kDeviceDerivL.
 __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB, work_t inv2g, work_t E[kDeviceMDEDim])
@@ -346,6 +344,7 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB, work_t 
     for (int t = 0; t < kDeviceMDEDim; ++t)
         E[t] = static_cast<work_t>(0);
     work_t E_buf[kDeviceMDEIDim][kDeviceMDEDim];
+    // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
     for (int i = 0; i < kDeviceMDEIDim; ++i)
     {
         for (int t = 0; t < kDeviceMDEDim; ++t)
@@ -396,6 +395,7 @@ __device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB, wo
     E[2] = bj ? inv2g * a1 : 0;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel step, its loops are the recurrence
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3], work_t gamma, const work_t PA[3],
                                       const work_t PB[3], const work_t PC[3], work_t K_AB)
 {
@@ -417,6 +417,7 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3], wo
 
     // R_tab sized for force raise (Ltot≤3 → indices 0..3)
     work_t R_tab[kDeviceRNuc][kDeviceRNuc][kDeviceRNuc][kDeviceRNuc];
+    // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
     for (int m = 0; m < kDeviceRNuc; ++m)
     {
         for (int t = 0; t < kDeviceRNuc; ++t)
@@ -489,6 +490,7 @@ struct SpProduct
 
 __device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3], work_t b, const work_t B[3])
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): every field is set below
     SpProduct pair;
     pair.gamma = a + b;
     pair.inv2g = static_cast<work_t>(0.5) / pair.gamma;
@@ -506,6 +508,7 @@ __device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3], wor
 }
 
 template <bool raised>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel step, its loops are the recurrence
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3],
                                      const SpProduct& ab, const SpProduct& cd)
 {
@@ -645,6 +648,7 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3], con
         {
             for (int v = 0; v <= Lz1; ++v)
             {
+                // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): each axis is filled up to its order
                 const work_t e1 = E1[0][t] * E1[1][u] * E1[2][v];
                 if (e1 == static_cast<work_t>(0))
                     continue;
@@ -654,10 +658,12 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3], con
                     {
                         for (int phi = 0; phi <= Lz2; ++phi)
                         {
+                            // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): see e1
                             const work_t e2 = E2[0][tau] * E2[1][nu] * E2[2][phi];
                             if (e2 == static_cast<work_t>(0))
                                 continue;
                             work_t sign = ((tau + nu + phi) & 1) ? static_cast<work_t>(-1) : static_cast<work_t>(1);
+                            // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the recurrence fills these cells
                             eri_val += e1 * e2 * sign * R_tab[0][(t + tau) * t_stride + (u + nu) * u_stride + v + phi];
                         }
                     }
@@ -685,6 +691,7 @@ __global__ void boys_f0_test_kernel(const prec_t* x, prec_t* out, int n)
     for (int i = idx; i < n; i += blockDim.x * gridDim.x)
         out[i] = ATV::boys_f0(x[i]);
 }
+} // namespace
 
 void launch_boys_f0_test(const prec_t* d_x, prec_t* d_out, int n, void* stream)
 {
@@ -694,6 +701,8 @@ void launch_boys_f0_test(const prec_t* d_x, prec_t* d_out, int n, void* stream)
     boys_f0_test_kernel<<<blocks, threads, 0, s>>>(d_x, d_out, n);
 }
 
+namespace
+{
 // ── Pure-s kernels (Wave 0–3, kept for unit tests) ────────────────────
 
 __global__ void compute_1e_kernel(prec_t* S, prec_t* T, prec_t* V, const prec_t* shell_alpha, const prec_t* shell_coeff,
@@ -769,6 +778,7 @@ __global__ void compute_1e_kernel(prec_t* S, prec_t* T, prec_t* V, const prec_t*
         }
     }
 }
+} // namespace
 
 void launch_1e_integrals(prec_t* S, prec_t* T, prec_t* V, const prec_t* shell_alpha, const prec_t* shell_coeff,
                          const prec_t* shell_centers, const int* atom_Z, const prec_t* atom_pos, int n_shells,
@@ -782,6 +792,8 @@ void launch_1e_integrals(prec_t* S, prec_t* T, prec_t* V, const prec_t* shell_al
                                                  n_shells, n_prim, natm);
 }
 
+namespace
+{
 // Wave 7: register-heavy MD/Boys ERI — launch_bounds asks for ≥2 resident
 // blocks/SM (choose-launch-configuration). Grid-stride loop below keeps
 // work covered when occupancy caps the active grid.
@@ -800,18 +812,18 @@ __global__ void __launch_bounds__(256, 2)
         int sj = rem / n;
         int si = rem % n;
 
-        work_t Ax = static_cast<work_t>(shell_centers[si * 3]);
-        work_t Ay = static_cast<work_t>(shell_centers[si * 3 + 1]);
-        work_t Az = static_cast<work_t>(shell_centers[si * 3 + 2]);
-        work_t Bx = static_cast<work_t>(shell_centers[sj * 3]);
-        work_t By = static_cast<work_t>(shell_centers[sj * 3 + 1]);
-        work_t Bz = static_cast<work_t>(shell_centers[sj * 3 + 2]);
-        work_t Cx = static_cast<work_t>(shell_centers[sk * 3]);
-        work_t Cy = static_cast<work_t>(shell_centers[sk * 3 + 1]);
-        work_t Cz = static_cast<work_t>(shell_centers[sk * 3 + 2]);
-        work_t Dx = static_cast<work_t>(shell_centers[sl * 3]);
-        work_t Dy = static_cast<work_t>(shell_centers[sl * 3 + 1]);
-        work_t Dz = static_cast<work_t>(shell_centers[sl * 3 + 2]);
+        auto Ax = static_cast<work_t>(shell_centers[si * 3]);
+        auto Ay = static_cast<work_t>(shell_centers[si * 3 + 1]);
+        auto Az = static_cast<work_t>(shell_centers[si * 3 + 2]);
+        auto Bx = static_cast<work_t>(shell_centers[sj * 3]);
+        auto By = static_cast<work_t>(shell_centers[sj * 3 + 1]);
+        auto Bz = static_cast<work_t>(shell_centers[sj * 3 + 2]);
+        auto Cx = static_cast<work_t>(shell_centers[sk * 3]);
+        auto Cy = static_cast<work_t>(shell_centers[sk * 3 + 1]);
+        auto Cz = static_cast<work_t>(shell_centers[sk * 3 + 2]);
+        auto Dx = static_cast<work_t>(shell_centers[sl * 3]);
+        auto Dy = static_cast<work_t>(shell_centers[sl * 3 + 1]);
+        auto Dz = static_cast<work_t>(shell_centers[sl * 3 + 2]);
         work_t R2_AB = dist2_device(Ax, Ay, Az, Bx, By, Bz);
         work_t R2_CD = dist2_device(Cx, Cy, Cz, Dx, Dy, Dz);
         work_t result = 0;
@@ -857,6 +869,7 @@ __global__ void __launch_bounds__(256, 2)
         ERI[q_idx] = result;
     }
 }
+} // namespace
 
 void launch_eri(prec_t* ERI, const prec_t* shell_alpha, const prec_t* shell_coeff, const prec_t* shell_centers,
                 int n_shells, int n_prim, void* stream)
@@ -877,6 +890,8 @@ void launch_eri(prec_t* ERI, const prec_t* shell_alpha, const prec_t* shell_coef
     compute_eri_kernel<<<blocks, threads, 0, s>>>(ERI, shell_alpha, shell_coeff, shell_centers, n_shells, n_prim);
 }
 
+namespace
+{
 // ── Wave 4: s+p AO-indexed kernels ────────────────────────────────────
 
 __global__ void compute_1e_sp_kernel_full(prec_t* S, prec_t* T, prec_t* V, const prec_t* shell_alpha,
@@ -963,6 +978,7 @@ __global__ void compute_1e_sp_kernel_full(prec_t* S, prec_t* T, prec_t* V, const
         }
     }
 }
+} // namespace
 
 void launch_1e_integrals_sp(double* S, double* T, double* V, const double* shell_alpha, const double* shell_coeff,
                             const double* shell_centers, const int* shell_L, const int* /*shell_ao_start*/,
@@ -977,6 +993,8 @@ void launch_1e_integrals_sp(double* S, double* T, double* V, const double* shell
                                                          ao_shell, ao_cart, atom_Z, atom_pos, n_ao, n_prim, natm);
 }
 
+namespace
+{
 // MINAO setup: one warp owns a variable-length radial contraction. Its
 // primitive-pair self-overlap reduction shares the existing OS primitive.
 // Tables contain s/p only; cart=0 matches the CPU normalization convention.
@@ -1020,6 +1038,7 @@ __global__ void normalize_minao_sp_kernel(const double* alpha, double* coefficie
     for (int p = lane; p < np; p += warp::kSubgroupSize)
         coefficient[begin + p] *= inverse_norm;
 }
+} // namespace
 
 void launch_normalize_minao_sp(const double* alpha, double* coefficient, const int* offset, const int* angular,
                                int n_contractions, int* bad, void* stream)
@@ -1030,6 +1049,8 @@ void launch_normalize_minao_sp(const double* alpha, double* coefficient, const i
                                                                                          angular, n_contractions, bad);
 }
 
+namespace
+{
 // Each thread contracts one target--MINAO AO pair (at most 3*14 primitives
 // for current tables). Consecutive threads publish consecutive target rows.
 __global__ void overlap_minao_sp_kernel(double* B, const double* target_alpha, const double* target_coefficient,
@@ -1066,6 +1087,7 @@ __global__ void overlap_minao_sp_kernel(double* B, const double* target_alpha, c
     }
     B[idx] = value;
 }
+} // namespace
 
 void launch_overlap_minao_sp(double* B, const double* target_alpha, const double* target_coefficient,
                              const double* target_centers, const int* target_angular, const int* target_ao_shell,
@@ -1082,6 +1104,8 @@ void launch_overlap_minao_sp(double* B, const double* target_alpha, const double
         minao_ao_cart, n_minao, atom_pos);
 }
 
+namespace
+{
 constexpr work_t kEriUnderflow = 840;
 // For the bounded s/p domain below, the coefficient-weighted primitive
 // is below 1e-32 Ha past this decay (see the NPA reference derivation).
@@ -1090,7 +1114,7 @@ constexpr work_t kSpDecay = 180;
 // Group pairs with the same Cartesian recurrence and similar Gaussian
 // attenuation. The key affects scheduling only, never integral screening.
 __global__ void eri_pair_keys(double* keys, int* pairs, double* bounds, const double* alpha, const double* coeff,
-                              const double* centers, const int* angular, const int* shell, const int* cart, int n,
+                              const double* centers, const int* shell_L, const int* ao_shell, const int* ao_cart, int n,
                               int np)
 {
     const int pair = blockIdx.x * blockDim.x + threadIdx.x;
@@ -1100,9 +1124,9 @@ __global__ void eri_pair_keys(double* keys, int* pairs, double* bounds, const do
     const int j = pair / n;
     if (i > j)
         return;
-    const int a = shell[i];
-    const int b = shell[j];
-    const int kind = 4 * (angular[a] + cart[i]) + angular[b] + cart[j];
+    const int a = ao_shell[i];
+    const int b = ao_shell[j];
+    const int kind = 4 * (shell_L[a] + ao_cart[i]) + shell_L[b] + ao_cart[j];
     const double* A = centers + 3 * a;
     const double* B = centers + 3 * b;
     const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
@@ -1147,7 +1171,7 @@ __global__ void eri_pair_keys(double* keys, int* pairs, double* bounds, const do
                 const double g = ap + aq;
                 const double radius = sqrt(distance2) + rsqrt(g);
                 double factor = 16 * fabs(coeff[a * np + p] * coeff[b * np + q]) / (g * sqrt(sqrt(g)));
-                for (int l = 0; l < angular[a] + angular[b]; ++l)
+                for (int l = 0; l < shell_L[a] + shell_L[b]; ++l)
                     factor *= radius;
                 scale = fmax(scale, factor);
             }
@@ -1204,6 +1228,7 @@ struct SpProducts
 };
 
 __global__ void __launch_bounds__(256, 2)
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a quartet of orbitals
     compute_eri_sp_kernel(prec_t* ERI, const prec_t* shell_alpha, const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L, const int* ao_shell, const int* ao_cart,
                           int n_ao, int n_prim, const int* sorted, const double* pair_bounds)
@@ -1335,6 +1360,7 @@ __global__ void __launch_bounds__(256, 2)
     ERI[lam + sig * n_ao + nu * n2 + mu * n3] = result;
     ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
 }
+} // namespace
 
 void internal::EriPairOrder::reserve(void* stream)
 {
@@ -1377,6 +1403,8 @@ void launch_eri_sp(internal::EriPairOrder& order, double* ERI, const double* she
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace
+{
 enum class EriPass
 {
     Diagonal,
@@ -1386,6 +1414,7 @@ enum class EriPass
 // Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
 // __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
 __global__ void __launch_bounds__(256, 2)
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a quartet of orbitals
     response_eri_sp_kernel(prec_t* ERI, const prec_t* shell_alpha, const prec_t* shell_coeff,
                            const prec_t* shell_centers, const int* shell_L, const int* ao_shell, const int* ao_cart,
                            int n_ao, int n_prim, EriPass pass)
@@ -1517,6 +1546,7 @@ __global__ void __launch_bounds__(256, 2)
         ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
     }
 }
+} // namespace
 
 void internal::launch_response_eri_sp(const SCFWorkspace& ws, void* stream)
 {
@@ -1533,6 +1563,8 @@ void internal::launch_response_eri_sp(const SCFWorkspace& ws, void* stream)
     }
 }
 
+namespace
+{
 // ── Wave 5: pure-s RHF forces + W build ───────────────────────────────
 
 /// W_μν = 2 Σ_{i<n_occ} ε_i C_μi C_νi  (col-major C, W).
@@ -1554,6 +1586,7 @@ __global__ void build_W_rhf_kernel(prec_t* __restrict__ W, const prec_t* __restr
     }
     W[idx] = static_cast<prec_t>(static_cast<work_t>(2) * acc);
 }
+} // namespace
 
 void launch_build_W_rhf(double* W, const double* C, const double* eig, int n_ao, int n_occ, void* stream)
 {
@@ -1564,6 +1597,8 @@ void launch_build_W_rhf(double* W, const double* C, const double* eig, int n_ao,
     build_W_rhf_kernel<<<blocks, threads, 0, s>>>(W, C, eig, n_ao, n_occ);
 }
 
+namespace
+{
 // Contracted pure-s 1e derivatives w.r.t. Gaussian center of shell `which`
 // (0 = bra center A, 1 = ket center B), all 3 axes. Uses raising on s → p.
 __device__ void pure_s_1e_deriv_center(int which, // 0 = d/dA, 1 = d/dB
@@ -1576,7 +1611,6 @@ __device__ void pure_s_1e_deriv_center(int which, // 0 = d/dA, 1 = d/dB
     {
         dS[d] = dT[d] = dV[d] = static_cast<work_t>(0);
     }
-    int zero[3] = {0, 0, 0};
     for (int p = 0; p < n_prim; ++p)
     {
         auto ap = static_cast<work_t>(alpha_i[p]);
@@ -1654,7 +1688,6 @@ __device__ void pure_s_nuclear_operator_deriv(const prec_t* alpha_i, const prec_
         return;
     work_t Cpos[3] = {static_cast<work_t>(atom_pos[C_atom * 3 + 0]), static_cast<work_t>(atom_pos[C_atom * 3 + 1]),
                       static_cast<work_t>(atom_pos[C_atom * 3 + 2])};
-    int zero[3] = {0, 0, 0};
     for (int p = 0; p < n_prim; ++p)
     {
         auto ap = static_cast<work_t>(alpha_i[p]);
@@ -1669,21 +1702,13 @@ __device__ void pure_s_nuclear_operator_deriv(const prec_t* alpha_i, const prec_
             work_t R2 = dist2_device(Ai[0], Ai[1], Ai[2], Bj[0], Bj[1], Bj[2]);
             work_t K_AB = exp(-mu_ab * R2);
             work_t inv_g = static_cast<work_t>(1) / gamma;
-            work_t PA[3];
-            work_t PB[3];
             work_t P[3];
             for (int e = 0; e < 3; ++e)
-            {
                 P[e] = (ap * Ai[e] + aq * Bj[e]) * inv_g;
-                PA[e] = P[e] - Ai[e];
-                PB[e] = P[e] - Bj[e];
-            }
             work_t PC[3] = {P[0] - Cpos[0], P[1] - Cpos[1], P[2] - Cpos[2]};
             // V = −Z * nuclear_prim(ss); d/dC of nuclear_prim via MD R-table.
             // For ss: nuclear_prim = (2π/γ) K F0(γ|PC|²)
             // d/dC_d of F0(T), T=γ|PC|²: F0' = −F1, dT/dC_d = −2γ PC_d
-            // ⇒ dV/dC_d = −Z * (2π/γ) K * (−F1) * (−2γ PC_d) wait:
-            // dF0/dC_d = F0'(T) * dT/dC_d = (−F1) * (−2 γ PC_d) = 2γ PC_d F1
             // V_ss = −Z * (2π/γ) K * F0  ⇒ dV/dC_d = −Z*(2π/γ)*K*2γ PC_d F1
             //       = −Z * 4π K * PC_d * F1
             work_t PC2 = PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
@@ -1693,9 +1718,6 @@ __device__ void pure_s_nuclear_operator_deriv(const prec_t* alpha_i, const prec_
                           static_cast<work_t>(ATV::units::pi) * K_AB * F1;
             for (int d = 0; d < 3; ++d)
                 dV_dC[d] += pref * PC[d];
-            (void)zero;
-            (void)PA;
-            (void)PB;
         }
     }
 }
@@ -1964,6 +1986,7 @@ __global__ void rhf_forces_scale_kernel(real_t* __restrict__ fx, real_t* __restr
     fy[A] = static_cast<real_t>(-ha_bohr_to_ev_ang(static_cast<work_t>(fy[A])));
     fz[A] = static_cast<real_t>(-ha_bohr_to_ev_ang(static_cast<work_t>(fz[A])));
 }
+} // namespace
 
 void launch_rhf_forces_pure_s(double* fx, double* fy, double* fz, const double* P, const double* W,
                               const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
@@ -2000,6 +2023,8 @@ void launch_rhf_forces_pure_s(double* fx, double* fy, double* fz, const double* 
     rhf_forces_scale_kernel<<<cuda::grid_size(natm, threads), threads, 0, s>>>(fx, fy, fz, natm);
 }
 
+namespace
+{
 // ── Wave 6: s+p (l≤1) analytic RHF forces ─────────────────────────────
 // Angular-momentum raise/lower (Obara–Saika / Helgaker):
 //   d/dA_d I(a,b) = 2 α_a I(a+e_d,b) − a_d I(a−e_d,b)
@@ -2149,48 +2174,51 @@ __device__ double sp_attraction(const int a_ang[3], const int b_ang[3], const pr
             if constexpr (mode == Attraction::Value)
             {
                 value -= charge * cpq * nuclear_prim_device(a_ang, b_ang, gamma, PA, PB, PC, K_AB);
-                continue;
             }
-            // d(np)/dA and d(np)/dB (np = nuclear_prim, no −Z)
-            work_t dA[3];
-            work_t dB[3];
-            for (int d = 0; d < 3; ++d)
+            else
             {
-                int aa[3] = {a_ang[0], a_ang[1], a_ang[2]};
-                aa[d] += 1;
-                work_t va = static_cast<work_t>(2) * ap * nuclear_prim_device(aa, b_ang, gamma, PA, PB, PC, K_AB);
-                if (a_ang[d] > 0)
+                // d(np)/dA and d(np)/dB (np = nuclear_prim, no −Z)
+                work_t dA[3];
+                work_t dB[3];
+                for (int d = 0; d < 3; ++d)
                 {
-                    int aa_m[3] = {a_ang[0], a_ang[1], a_ang[2]};
-                    aa_m[d] -= 1;
-                    va -= static_cast<work_t>(a_ang[d]) * nuclear_prim_device(aa_m, b_ang, gamma, PA, PB, PC, K_AB);
-                }
-                dA[d] = va;
+                    int aa[3] = {a_ang[0], a_ang[1], a_ang[2]};
+                    aa[d] += 1;
+                    work_t va = static_cast<work_t>(2) * ap * nuclear_prim_device(aa, b_ang, gamma, PA, PB, PC, K_AB);
+                    if (a_ang[d] > 0)
+                    {
+                        int aa_m[3] = {a_ang[0], a_ang[1], a_ang[2]};
+                        aa_m[d] -= 1;
+                        va -= static_cast<work_t>(a_ang[d]) * nuclear_prim_device(aa_m, b_ang, gamma, PA, PB, PC, K_AB);
+                    }
+                    dA[d] = va;
 
-                int bb[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                bb[d] += 1;
-                work_t vb = static_cast<work_t>(2) * aq * nuclear_prim_device(a_ang, bb, gamma, PA, PB, PC, K_AB);
-                if (b_ang[d] > 0)
-                {
-                    int bb_m[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                    bb_m[d] -= 1;
-                    vb -= static_cast<work_t>(b_ang[d]) * nuclear_prim_device(a_ang, bb_m, gamma, PA, PB, PC, K_AB);
+                    int bb[3] = {b_ang[0], b_ang[1], b_ang[2]};
+                    bb[d] += 1;
+                    work_t vb = static_cast<work_t>(2) * aq * nuclear_prim_device(a_ang, bb, gamma, PA, PB, PC, K_AB);
+                    if (b_ang[d] > 0)
+                    {
+                        int bb_m[3] = {b_ang[0], b_ang[1], b_ang[2]};
+                        bb_m[d] -= 1;
+                        vb -= static_cast<work_t>(b_ang[d]) * nuclear_prim_device(a_ang, bb_m, gamma, PA, PB, PC, K_AB);
+                    }
+                    dB[d] = vb;
                 }
-                dB[d] = vb;
-            }
-            for (int d = 0; d < 3; ++d)
-            {
-                dC[d] += cpq * charge * (dA[d] + dB[d]);
-                if constexpr (mode == Attraction::AllCenters)
+                for (int d = 0; d < 3; ++d)
                 {
-                    centerA[d] -= cpq * charge * dA[d];
-                    centerB[d] -= cpq * charge * dB[d];
+                    dC[d] += cpq * charge * (dA[d] + dB[d]);
+                    if constexpr (mode == Attraction::AllCenters)
+                    {
+                        centerA[d] -= cpq * charge * dA[d];
+                        centerB[d] -= cpq * charge * dB[d];
+                    }
                 }
             }
         }
     }
     return value;
 }
+} // namespace
 
 namespace internal
 {
@@ -2377,6 +2405,8 @@ void PointCharges::retrieve(std::vector<cpu::EmbeddingForce>& forces, void* stre
 }
 } // namespace internal
 
+namespace
+{
 __device__ void sp_eri_deriv_center(int which, // 0..3 = A,B,C,D
                                     const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3],
                                     const prec_t* aA, const prec_t* cA, const work_t A[3], const prec_t* aB,
@@ -2611,6 +2641,7 @@ __global__ void rhf_forces_2e_sp_kernel(real_t* __restrict__ fx, real_t* __restr
         }
     }
 }
+} // namespace
 
 // D : F^x(P) - W : S^x, with no nuclear repulsion or force conversion.
 void internal::ts_skeleton(const SCFWorkspace& w, const double* D, const double* W, double* grad, cudaStream_t s)
@@ -2655,6 +2686,8 @@ void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P, c
     rhf_forces_scale_kernel<<<cuda::grid_size(natm, threads), threads, 0, s>>>(fx, fy, fz, natm);
 }
 
+namespace
+{
 /// W_μν = Σ_{i<n_occ} ε_i C_μi C_νi (occupation 1).
 __global__ void build_W_uhf_kernel(prec_t* __restrict__ W, const prec_t* __restrict__ C, const prec_t* __restrict__ eig,
                                    int n, int n_occ)
@@ -2672,6 +2705,7 @@ __global__ void build_W_uhf_kernel(prec_t* __restrict__ W, const prec_t* __restr
     }
     W[idx] = static_cast<prec_t>(acc);
 }
+} // namespace
 
 void launch_build_W_uhf(double* W, const double* C, const double* eig, int n_ao, int n_occ, void* stream)
 {
@@ -2681,6 +2715,8 @@ void launch_build_W_uhf(double* W, const double* C, const double* eig, int n_ao,
     build_W_uhf_kernel<<<cuda::grid_size(nn, threads), threads, 0, s>>>(W, C, eig, n_ao, n_occ);
 }
 
+namespace
+{
 /// Two-electron UHF gradient. Closed shell (Pα=Pβ=P/2) recovers the RHF factor.
 __global__ void uhf_forces_2e_sp_kernel(real_t* __restrict__ fx, real_t* __restrict__ fy, real_t* __restrict__ fz,
                                         const prec_t* __restrict__ Pa, const prec_t* __restrict__ Pb,
@@ -2761,6 +2797,7 @@ __global__ void uhf_forces_2e_sp_kernel(real_t* __restrict__ fx, real_t* __restr
         }
     }
 }
+} // namespace
 
 void launch_uhf_forces_sp(double* fx, double* fy, double* fz, const double* Ptot, const double* Wtot, const double* Pa,
                           const double* Pb, const double* shell_alpha, const double* shell_coeff,
@@ -2792,6 +2829,8 @@ void launch_uhf_forces_sp(double* fx, double* fy, double* fz, const double* Ptot
     rhf_forces_scale_kernel<<<cuda::grid_size(natm, threads), threads, 0, s>>>(fx, fy, fz, natm);
 }
 
+namespace
+{
 // ── Cartesian l ≤ 3, ragged n_prim (hf-cuda-lgt1) ────────────────────
 //
 // J − ½K over Cartesian integrals. One McMurchie–Davidson quartet
@@ -2799,11 +2838,11 @@ void launch_uhf_forces_sp(double* fx, double* fy, double* fz, const double* Ptot
 // sequence: upward recurrence alone is unstable at small arguments even for s/p
 // quartets. No second primitive loop and no host ERI fill.
 
-static constexpr int kL3E = 7;        // E coeff, ai+bj ≤ 6
-static constexpr int kL3I = 5;        // E recurrence rows, ai ≤ 4
-static constexpr int kNuclearDim = 9; // g-g probes need orders 0..8
-static constexpr int kFDim = 13;      // ERI Hermite index, Ltot ≤ 12
-static constexpr int kFOut = 10000;   // (ff|ff) = 10^4
+constexpr int kL3E = 7;        // E coeff, ai+bj ≤ 6
+constexpr int kL3I = 5;        // E recurrence rows, ai ≤ 4
+constexpr int kNuclearDim = 9; // g-g probes need orders 0..8
+constexpr int kFDim = 13;      // ERI Hermite index, Ltot ≤ 12
+constexpr int kFOut = 10000;   // (ff|ff) = 10^4
 
 template <int Dim>
 __device__ void md_e_l3(int ai, int bj, work_t PA, work_t PB, work_t inv2g, work_t (&E)[Dim])
@@ -2811,6 +2850,7 @@ __device__ void md_e_l3(int ai, int bj, work_t PA, work_t PB, work_t inv2g, work
     for (int t = 0; t < Dim; ++t)
         E[t] = static_cast<work_t>(0);
     work_t E_buf[kL3I][Dim];
+    // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
     for (int i = 0; i < kL3I; ++i)
     {
         for (int t = 0; t < Dim; ++t)
@@ -2925,7 +2965,10 @@ __device__ work_t nuclear_prim_l3_device(const int a_ang[3], const int b_ang[3],
         for (int u = 0; u <= Ly; ++u)
         {
             for (int v = 0; v <= Lz; ++v)
+            {
+                // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the recurrence fills these cells
                 Vn += E[0][t] * E[1][u] * E[2][v] * layers[0][t][u][v];
+            }
         }
     }
     return prefactor * Vn;
@@ -3024,8 +3067,8 @@ __global__ void compute_1e_lgt1_kernel(prec_t* S, prec_t* T, prec_t* V, const pr
     }
 }
 
-static constexpr int kL2Dim = 9;    // Hermite index 0..8 (shell Ltot ≤ 8)
-static constexpr int kL2Out = 1296; // (dd|dd) = 6^4
+constexpr int kL2Dim = 9;    // Hermite index 0..8 (shell Ltot ≤ 8)
+constexpr int kL2Out = 1296; // (dd|dd) = 6^4
 
 __device__ __forceinline__ int hermite_at(int dim, int m, int t, int u, int v)
 {
@@ -3149,6 +3192,7 @@ __device__ int ncart_of_device(int L) { return (L + 1) * (L + 2) / 2; }
 // holds (dd|dd). FShell=true: caller R/acc are the f-shell scratch
 // (kFDim^4 + kFOut). Contraction coefficients are already in `prim_coeff`.
 template <bool FShell>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a quartet of shells
 __device__ void eri_quartet_md(prec_t* ERI, const prec_t* prim_alpha, const prec_t* prim_coeff, const int* shell_nprim,
                                const int* shell_prim_off, const prec_t* shell_centers, int sa, int sb, int sc, int sd,
                                int La, int Lb, int Lc, int Ld, int ao_a, int ao_b, int ao_c, int ao_d, int n_ao,
@@ -3261,6 +3305,7 @@ __device__ void eri_quartet_md(prec_t* ERI, const prec_t* prim_alpha, const prec
                                     }
                                     else
                                     {
+                                        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the first n_out entries start at zero
                                         acc[cout] += contract_md<false, kL2Dim>(R, a_ang, b_ang, c_ang, d_ang, PA, PB,
                                                                                 QC, QD, inv2g1, inv2g2, prefactor);
                                     }
@@ -3288,6 +3333,7 @@ __device__ void eri_quartet_md(prec_t* ERI, const prec_t* prim_alpha, const prec
                     const int nu = ao_b + ib;
                     const int lam = ao_c + ic;
                     const int sig = ao_d + id;
+                    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): see above
                     ERI[mu + nu * n_ao + lam * n2 + sig * n3] = static_cast<prec_t>(acc[cout]);
                     ++cout;
                 }
@@ -3317,10 +3363,10 @@ __global__ void compute_eri_lgt1_kernel(prec_t* ERI, const prec_t* prim_alpha, c
     const long long stride = static_cast<long long>(blockDim.x) * gridDim.x;
     for (long long q = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; q < n4; q += stride)
     {
-        int sa;
-        int sb;
-        int sc;
-        int sd;
+        int sa = 0;
+        int sb = 0;
+        int sc = 0;
+        int sd = 0;
         decode_shell_quartet(q, nsh, sa, sb, sc, sd);
         const int La = shell_L[sa];
         const int Lb = shell_L[sb];
@@ -3349,10 +3395,10 @@ __global__ void compute_eri_f_kernel(prec_t* ERI, const prec_t* prim_alpha, cons
     const long long n4 = nsh * nsh * nsh * nsh;
     for (long long q = worker; q < n4; q += n_workers)
     {
-        int sa;
-        int sb;
-        int sc;
-        int sd;
+        int sa = 0;
+        int sb = 0;
+        int sc = 0;
+        int sd = 0;
         decode_shell_quartet(q, nsh, sa, sb, sc, sd);
         const int La = shell_L[sa];
         const int Lb = shell_L[sb];
@@ -3367,6 +3413,7 @@ __global__ void compute_eri_f_kernel(prec_t* ERI, const prec_t* prim_alpha, cons
                              shell_ao_start[sd], n_ao, R, acc);
     }
 }
+} // namespace
 
 void launch_1e_integrals_lgt1(double* S, double* T, double* V, const double* prim_alpha, const double* prim_coeff,
                               const int* shell_nprim, const int* shell_prim_off, const double* shell_centers,
@@ -3422,6 +3469,4 @@ void launch_eri_lgt1(double* ERI, const double* prim_alpha, const double* prim_c
     }
 }
 
-} // namespace cuda::scf
-
-} // namespace ATV
+} // namespace ATV::cuda::scf

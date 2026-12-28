@@ -56,8 +56,8 @@ __device__ void triangular(int index, int& row, int& col)
 
 __device__ Tile quartet(int index)
 {
-    int ab;
-    int cd;
+    int ab = 0;
+    int cd = 0;
     triangular(index, ab, cd);
     Tile t{};
     auto* h = t.shell;
@@ -299,6 +299,7 @@ __device__ double eri(const Recurrence<small>& rec, const Power* a)
 // Fold the ket sign into the ordinary coefficients. A center derivative
 // changes just one axis, so its other two contractions serve every center.
 template <bool small>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel step, its loops are the contractions
 __device__ void eri_gradient(const Recurrence<small>& rec, const Power* a, const Shell* sh, const double* alpha,
                              double weight, double g[3][3])
 {
@@ -358,6 +359,7 @@ __device__ void eri_gradient(const Recurrence<small>& rec, const Power* a, const
                 double line = 0;
                 for (int j = 0; j <= opposite.end[d]; ++j)
                 {
+                    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): i + j ends where projected does
                     double term = opposite.e[d][j] * projected[i + j];
                     line += ((h == 2 ? i : j) & 1) ? -term : term;
                 }
@@ -434,6 +436,7 @@ __device__ void publish(const Tile& tile, double (&g)[N][3], double* partial, in
 }
 
 template <bool derivative>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair of shells
 __global__ void pairs(Basis b, const Tile* tiles, double* s, double* t, double* v, double* partial, int stride)
 {
     __shared__ Recurrence<> rec;
@@ -584,6 +587,7 @@ __device__ void scatter(Basis b, const Tile& tile, const Shell* sh, int size, do
 }
 
 template <bool derivative, bool small>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a batch of primitive quartets
 __global__ void quartets(Basis b, const Tile* tiles, int count, const SortKey* ends, const SortKey* packed,
                          const int* split, double* partial, int stride)
 {
@@ -634,7 +638,7 @@ __global__ void quartets(Basis b, const Tile* tiles, int count, const SortKey* e
         double value = 0;
         double g[3][3] = {};
         const int chunks = (size + width - 1) / width;
-        const int start = int(local % chunks) * width;
+        const int start = static_cast<int>(local % chunks) * width;
         const int stop = min(size, start + width);
         const SortKey first = (local / chunks) * primitive_batch;
         const SortKey primitives = static_cast<SortKey>(sh[0].count) * sh[1].count * sh[2].count * sh[3].count;
@@ -642,14 +646,15 @@ __global__ void quartets(Basis b, const Tile* tiles, int count, const SortKey* e
         // Decode the start once, then advance the four primitive indices
         // together instead of dividing for every primitive.
         SortKey q = first;
-        int n = sh[3].offset + q % sh[3].count;
+        int n = static_cast<int>(sh[3].offset + q % sh[3].count);
         q /= sh[3].count;
-        int m = sh[2].offset + q % sh[2].count;
+        int m = static_cast<int>(sh[2].offset + q % sh[2].count);
         q /= sh[2].count;
-        int j = sh[1].offset + q % sh[1].count;
-        int i = sh[0].offset + q / sh[1].count;
+        int j = static_cast<int>(sh[1].offset + q % sh[1].count);
+        int i = static_cast<int>(sh[0].offset + q / sh[1].count);
         // The ket varies fastest. Keep the bra expansion in shared memory
         // until the ket wraps, including batches starting inside a ket.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): the first primitive sets it
         Product ab;
         for (SortKey p = first; p < limit; ++p)
         {
@@ -782,6 +787,9 @@ namespace
 struct TileStorage
 {
     std::vector<void*> allocations;
+    TileStorage() = default;
+    TileStorage(const TileStorage&) = delete;
+    TileStorage& operator=(const TileStorage&) = delete;
     ~TileStorage()
     {
         for (auto* ptr : allocations)
@@ -808,12 +816,12 @@ struct HermiteIntegrals::Storage : TileStorage
 {
     Basis b{};
     cublasHandle_t handle{};
-    Tile *pair, *quartet;
-    SortKey *ends, *packed;
-    int* split;
-    int np, nq, capacity, blocks, stride, *offsets;
-    double *scratch, *temp, *partial, *matrices, *transform_source;
-    size_t pair_count, packed_entries;
+    Tile *pair = nullptr, *quartet = nullptr;
+    SortKey *ends = nullptr, *packed = nullptr;
+    int *split = nullptr, *offsets = nullptr;
+    int np = 0, nq = 0, capacity = 0, blocks = 0, stride = 0;
+    double *scratch = nullptr, *temp = nullptr, *partial = nullptr, *matrices = nullptr, *transform_source = nullptr;
+    size_t pair_count = 0, packed_entries = 0;
     void* reduction = nullptr;
     size_t bytes = 0;
     template <bool derivative>
@@ -884,17 +892,17 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular, 
     size_t slots = 3 * pairs_count * b.atoms + 4 * total;
     if (slots > std::numeric_limits<int>::max())
         throw std::overflow_error("RHF derivative offsets for one axis exceed signed int");
-    s.stride = slots;
-    s.np = pairs_count * b.atoms;
-    s.nq = total;
+    s.stride = static_cast<int>(slots);
+    s.np = static_cast<int>(pairs_count * b.atoms);
+    s.nq = static_cast<int>(total);
     s.allocate(s.pair, s.np);
     s.allocate(s.quartet, s.nq);
     s.allocate(s.offsets, b.atoms + 1);
     s.allocate(s.ends, s.nq);
     int* next = nullptr;
     s.allocate(next, b.atoms + 1);
-    SortKey* keys;
-    SortKey* sorted;
+    SortKey* keys = nullptr;
+    SortKey* sorted = nullptr;
     s.allocate(keys, total);
     s.packed = keys;
     s.allocate(s.split, 1);

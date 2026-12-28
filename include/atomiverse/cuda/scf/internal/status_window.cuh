@@ -55,7 +55,7 @@ class StatusWindow
     void publish(const Status* status)
     {
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             ++pending_;
         }
         // The stream orders this copy before its callback and the next copy,

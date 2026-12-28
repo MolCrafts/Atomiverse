@@ -23,7 +23,7 @@ using namespace ATV;
 
 cpu::Frame geometry(const std::vector<int>& z, const std::vector<double>& bohr)
 {
-    cpu::Frame frame(z.size());
+    cpu::Frame frame(static_cast<int>(z.size()));
     for (std::size_t a = 0; a < z.size(); ++a)
     {
         frame.span(kAtom_atomic_number)[a] = z[a];
@@ -83,6 +83,8 @@ struct DeviceInput
         refresh(cpu);
     }
 
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
     ~DeviceInput()
     {
         cudaStreamSynchronize(stream);
@@ -137,7 +139,7 @@ struct DeviceInput
     }
 
     /// Seed and return the first device error.
-    int seed(cuda::scf::internal::UhfMinaoGuess& guess, double* second)
+    int seed(cuda::scf::internal::UhfMinaoGuess& guess, double* second) const
     {
         ATV_CUDA_CHECK(cudaMemsetAsync(error, 0, sizeof(int), stream));
         guess.seed(ws, second, stream, error);
@@ -184,7 +186,7 @@ TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements)
         const auto frame = geometry(z, xyz);
         const cpu::scf::internal::IntegralWorkspace cpu{frame, cpu::scf::BasisSet::STO3G};
         DeviceInput input(cpu);
-        cuda::scf::internal::UhfMinaoGuess guess(z.data(), z.size());
+        cuda::scf::internal::UhfMinaoGuess guess(z.data(), static_cast<int>(z.size()));
         guess.build(input.ws, input.stream);
         expect_projection(input, guess, cpu);
     };
@@ -203,7 +205,7 @@ TEST(UhfMinaoGuess, SeedReusesSetupForChangedGeometryAndNeutralAtomicOccupations
         auto frame = geometry(z, {0.13, -0.21, 0.37, 1.62, 0.49, -1.13});
         cpu::scf::internal::IntegralWorkspace cpu{frame, cpu::scf::BasisSet::STO3G, /*charge=*/1};
         DeviceInput input(cpu);
-        cuda::scf::internal::UhfMinaoGuess guess(z.data(), z.size());
+        cuda::scf::internal::UhfMinaoGuess guess(z.data(), static_cast<int>(z.size()));
         guess.build(input.ws, input.stream);
         expect_projection(input, guess, cpu);
         const auto first = input.read(input.ws.P);

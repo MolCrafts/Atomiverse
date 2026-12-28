@@ -4,7 +4,7 @@ namespace
 {
 class TsResponse : public testing::Test
 {
-  protected:
+  public:
     thrust::device_vector<double> coefficients{std::vector<double>{1, 0, 0, 1}};
     thrust::device_vector<double> eigenvalues{std::vector<double>{-1, .5}};
     thrust::device_vector<double> integrals = thrust::device_vector<double>(16, .25);
@@ -27,11 +27,11 @@ TEST_F(TsResponse, SolveIncludesInducedFockAndOverlap)
     // overlap weight is 2*(V00+G(D)00)=2*(.25-.125).
     response.solve(w, potential.data().get());
     response.check();
-    EXPECT_DOUBLE_EQ(response.density[1], -.5);
-    EXPECT_DOUBLE_EQ(response.density[2], -.5);
-    EXPECT_DOUBLE_EQ(response.overlap[0], .25);
-    EXPECT_DOUBLE_EQ(response.overlap[1], .5);
-    EXPECT_DOUBLE_EQ(response.overlap[2], .5);
+    EXPECT_DOUBLE_EQ(response.density()[1], -.5);
+    EXPECT_DOUBLE_EQ(response.density()[2], -.5);
+    EXPECT_DOUBLE_EQ(response.overlap()[0], .25);
+    EXPECT_DOUBLE_EQ(response.overlap()[1], .5);
+    EXPECT_DOUBLE_EQ(response.overlap()[2], .5);
 }
 TEST_F(TsResponse, SolveRetainsMetricTermForZeroOrbitalRhs)
 {
@@ -39,8 +39,8 @@ TEST_F(TsResponse, SolveRetainsMetricTermForZeroOrbitalRhs)
     potential[2] = 0;
     response.solve(w, potential.data().get());
     response.check();
-    EXPECT_DOUBLE_EQ(response.density[1], 0.);
-    EXPECT_DOUBLE_EQ(response.overlap[0], .5);
+    EXPECT_DOUBLE_EQ(response.density()[1], 0.);
+    EXPECT_DOUBLE_EQ(response.overlap()[0], .5);
 }
 TEST_F(TsResponse, CheckRejectsSingularHessian)
 {

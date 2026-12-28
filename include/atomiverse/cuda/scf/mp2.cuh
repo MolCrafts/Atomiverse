@@ -43,11 +43,11 @@ class MP2 : public cuda::DriverNode
     /// @brief Bind an RHF reference and bound additional correlation scratch.
     /// @param mf Borrowed CUDA RHF; must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
-    explicit MP2(RHF& mf, std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
+    explicit MP2(RHF& mf, std::size_t workspace_budget_bytes = std::size_t{512} << 20);
     /// @brief Bind a UHF reference for standalone all-electron UMP2.
     /// @param mf Borrowed CUDA UHF that must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
-    explicit MP2(UHF& mf, std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
+    explicit MP2(UHF& mf, std::size_t workspace_budget_bytes = std::size_t{512} << 20);
     /// @brief Release private device correlation storage.
     ~MP2() override;
     /// @brief Move the borrowed reference and private workspace.

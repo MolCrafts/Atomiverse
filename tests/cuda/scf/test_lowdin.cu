@@ -11,7 +11,7 @@ namespace
 namespace gpu = ATV::cuda;
 class Lowdin : public ::testing::Test
 {
-  protected:
+  public:
     gpu::scf::SCFWorkspace ws;
     gpu::scf::internal::UhfBeta beta;
     void SetUp() override
@@ -69,7 +69,7 @@ TEST_F(Lowdin, ResultRejectsZeroSelfOverlap)
     analysis.build(nullptr, ws, nullptr);
     analysis.enqueue();
     ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
-    EXPECT_THROW(analysis.result(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(analysis.result()), std::runtime_error);
 }
 
 TEST_F(Lowdin, ResultRejectsIndefiniteOverlap)
@@ -80,6 +80,6 @@ TEST_F(Lowdin, ResultRejectsIndefiniteOverlap)
     analysis.build(nullptr, ws, nullptr);
     analysis.enqueue();
     ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
-    EXPECT_THROW(analysis.result(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(analysis.result()), std::runtime_error);
 }
 } // namespace

@@ -43,6 +43,8 @@ struct BetaGuard
     SCFWorkspace& ws;
     UhfBeta& b;
     explicit BetaGuard(SCFWorkspace& ws_in, UhfBeta& b_in) : ws(ws_in), b(b_in) { swap_beta(ws, b); }
+    BetaGuard(const BetaGuard&) = delete;
+    BetaGuard& operator=(const BetaGuard&) = delete;
     ~BetaGuard() { swap_beta(ws, b); }
 };
 
@@ -133,7 +135,7 @@ void UhfScfCycle::promote(void* stream, int from, int to)
     diis_alpha_->reset();
     diis_beta_->reset();
     convergence_->reset(stream);
-    delta->promote(static_cast<cublasHandle_t>(density_->handle()), workspace_, beta_, from, to);
+    delta_->promote(static_cast<cublasHandle_t>(density_->handle()), workspace_, beta_, from, to);
 }
 
 void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step)
@@ -165,7 +167,7 @@ void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step)
 void UhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step)
 {
     SolverContext ctx{stream, frame, step};
-    density_->step(ctx, workspace_, beta_, delta);
+    density_->step(ctx, workspace_, beta_, delta_);
 }
 
 void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step)
@@ -173,8 +175,8 @@ void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step)
     SolverContext ctx{stream, frame, step};
     convergence_->step(ctx, workspace_, diis_alpha_->error(), diis_beta_->error(), beta_.P, beta_.P_old);
     control_->accept(workspace_, &beta_, &frame.scalars->energy, step);
-    if (delta)
-        delta->keep_occupations(control_->status(), step);
+    if (delta_)
+        delta_->keep_occupations(control_->status(), step);
 }
 
 void UhfScfCycle::destroy()

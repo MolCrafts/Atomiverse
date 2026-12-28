@@ -55,8 +55,8 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
         device.prepare_device_(ws, ctx, frame, false);
         device.evaluate_device_(ws, ctx, frame, true);
         EXPECT_NEAR(device.retrieve_result_(ctx), -9, 1e-13);
-        EXPECT_NEAR(device.result.e_fci, expected, 1e-10);
-        EXPECT_NEAR(device.result.e_corr, expected + 9, 1e-10);
+        EXPECT_NEAR(device.result().e_fci, expected, 1e-10);
+        EXPECT_NEAR(device.result().e_corr, expected + 9, 1e-10);
         cudaFree(ws.C);
         cudaFree(ws.Hcore);
         cudaFree(ws.ERI);

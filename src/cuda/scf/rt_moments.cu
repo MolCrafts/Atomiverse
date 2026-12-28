@@ -14,7 +14,10 @@ __global__ void prepare(int* offsets, int ns, int stride, const int* starts, con
     if (i <= ns)
         offsets[i] = starts ? (i < ns ? starts[i] : starts[ns - 1] + counts[ns - 1]) : i * stride;
     if (i < 3 * atoms)
-        atomicAdd(nuclear + i % 3, charges[i / 3] * xyz[i]);
+    {
+        const int charge = charges[i / 3];
+        atomicAdd(nuclear + i % 3, charge * xyz[i]);
+    }
 }
 } // namespace
 

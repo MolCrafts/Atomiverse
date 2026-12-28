@@ -58,7 +58,7 @@ __global__ void radial(const Center* centers, Node* nodes)
     auto a = centers[i];
     if (j >= a.nr)
         return;
-    double q = double(j + 1) / (a.nr + 1);
+    double q = static_cast<double>(j + 1) / (a.nr + 1);
     double r = a.scale * q / (1 - q);
     nodes[a.start + j] = {i, r, 4 * std::numbers::pi * r * r * a.scale / ((a.nr + 1) * (1 - q) * (1 - q))};
 }
@@ -242,7 +242,7 @@ __global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch, 
             v[0] += poly * f;
         for (int k = 0; k < 3; ++k)
         {
-            const double dp = k == cart;
+            const double dp = k == cart ? 1 : 0;
             const double b = u * d[k];
             const double grad = (dp - b * poly) * f;
             const double lap = ((b * b - u) * poly - 2 * b * dp) * f;
@@ -403,6 +403,9 @@ struct Workspace
     cublasHandle_t blas{};
     void* output{};
     std::vector<std::unique_ptr<void, decltype(&cudaFree)>> buffers;
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (blas)
@@ -431,8 +434,8 @@ struct Workspace
 };
 } // namespace
 
-XDM::XDM(cpu::scf::BasisSet basis, double a1, double a2, std::vector<Reference> refs)
-    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(refs))
+XDM::XDM(cpu::scf::BasisSet basis, double a1, double a2, std::vector<Reference> references)
+    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
 {
     cpu::scf::internal::validate_xdm(basis_, a1_, a2_, references_);
 }
@@ -508,8 +511,8 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     check_blas(cublasSetWorkspace(w.blas, w.alloc<char>(bytes), bytes));
     Grid g{w.alloc<double>(batch), w.alloc<double>(batch),     w.alloc<double>(batch),     w.alloc<double>(batch),
            w.alloc<double>(batch), w.alloc<double>(batch * n), w.alloc<double>(batch * n), w.alloc<double>(batch * n)};
-    auto ao = w.alloc<double>(size_t(batch) * 5 * nao);
-    auto mo = w.alloc<double>(size_t(batch) * 5 * no);
+    auto* ao = w.alloc<double>(static_cast<size_t>(batch) * 5 * nao);
+    auto* mo = w.alloc<double>(static_cast<size_t>(batch) * 5 * no);
     const int tiles = (n + width - 1) / width;
     auto* partial = w.alloc<Atom>(lanes * n);
     const size_t result_size = sizeof(Status) + n * (sizeof(Atom) + sizeof(double3));
@@ -522,9 +525,9 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     Basis s{w.upload<double>(alpha), w.upload<double>(contraction), w.upload<int>(in.shells.atom_of),
             w.upload<int>(cart), w.alloc<double>(nao)};
     auto* xyz = w.upload<double>(pos);
-    auto angular_momentum = w.upload<int>(l);
-    auto identity = w.upload<int>(index);
-    auto starts = w.upload<int>(offset);
+    auto* angular_momentum = w.upload<int>(l);
+    auto* identity = w.upload<int>(index);
+    auto* starts = w.upload<int>(offset);
     auto* cubics = w.upload<Cubic>(spline);
     auto* nodes = w.alloc<Node>(radial_count);
     auto* dirs = w.upload<leb::Point>(leb::grid_194);
@@ -539,9 +542,9 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     auto* raw = w.upload<double>({c.data(), c.size()});
     auto* columns = w.upload<int>(in.columns);
     const size_t square = static_cast<size_t>(nao) * nao;
-    auto metric = w.alloc<double>(square);
-    auto p = w.alloc<double>(square);
-    auto ps = w.alloc<double>(square);
+    auto* metric = w.alloc<double>(square);
+    auto* p = w.alloc<double>(square);
+    auto* ps = w.alloc<double>(square);
     const dim3 matrix((nao + lanes - 1) / lanes, nao);
     radial<<<n, 64, 0, stream>>>(a, nodes);
     separations<<<dim3((n + lanes - 1) / lanes, n), lanes, 0, stream>>>(n, a, sep, status);

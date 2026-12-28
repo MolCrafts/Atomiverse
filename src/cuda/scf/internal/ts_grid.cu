@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/scf/internal/ts_grid.cuh"
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
 
+#include <algorithm>
 #include <cub/block/block_reduce.cuh>
 namespace ATV::cuda::scf::internal
 {
@@ -110,6 +111,7 @@ __device__ double block_sum(double x)
 // Differentiate the normalized Becke product in reverse. Accumulate one
 // gradient per centre, then give its opposite to the moving grid parent.
 template <bool reverse>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a batch of grid points
 __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count, const NeutralAtom::View* neutral,
                           const BeckeGrid::Pair* pairs, int np, const double* phi, double* product, double* volumes,
                           const TsContribution* terms, double* grad, int* invalid)
@@ -166,7 +168,7 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count, co
             int hi = max(a, b);
             int lo = min(a, b);
             const auto& pair = pairs[hi * (hi - 1) / 2 + lo];
-            if (!pair.inverse)
+            if (pair.inverse == 0)
                 continue;
             double ds = 0.0;
             double sa = switch_value((dist[hi] - dist[lo]) * pair.inverse, pair.adjustment, ds);
@@ -231,10 +233,10 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count, co
             int b = pair.b;
             int i = a;
             int j = b;
-            if (!pair.inverse)
+            if (pair.inverse == 0)
                 continue;
             double dr = dist[i] - dist[j];
-            double ds;
+            double ds = 0.0;
             double sa = switch_value(dr * pair.inverse, pair.adjustment, ds);
             double scale = rho * L * weight * ds *
                            ((static_cast<double>(b == parent) - raw[j] / norm) * inverse(1 - sa) -
@@ -296,7 +298,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping) : sr_(sr), da
         slopes.insert(slopes.end(), ref.tangents.begin(), ref.tangents.end());
         const auto& row = ATV::dispersion::internal::kTsFreeAtom[z[i] - 1];
         free[i] = {row[0], row[1], row[2]};
-        if (std::none_of(atoms.begin(), atoms.end(), [&](auto& a) { return a.Z == z[i]; }))
+        if (std::ranges::none_of(atoms, [&](auto& a) { return a.Z == z[i]; }))
         {
             auto& atom = atoms.emplace_back();
             atom.Z = z[i];
@@ -316,7 +318,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping) : sr_(sr), da
     }
     neutral = views;
     free_atoms = free;
-    BeckeGrid grid(atoms.data(), atoms.size(), cpu::scf::GridLevel::Fine);
+    BeckeGrid grid(atoms.data(), static_cast<int>(atoms.size()), cpu::scf::GridLevel::Fine);
     // Only H, C and O have neutral tables. Cache the species adjustments.
     std::vector<double> adjust(9 * 9);
     for (const auto& pair : grid.pairs())
@@ -333,7 +335,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping) : sr_(sr), da
     std::vector<GridPoint> flat;
     for (size_t i = 0; i < atomic.size(); ++i)
     {
-        base[i] = flat.size();
+        base[i] = static_cast<int>(flat.size());
         flat.insert(flat.end(), atomic[i].begin(), atomic[i].end());
     }
     templates = flat;
@@ -341,7 +343,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping) : sr_(sr), da
     std::vector<int> offsets_by_atom(n);
     for (int i = 0; i < n; i++)
     {
-        start[i + 1] = start[i] + atomic[z[i]].size();
+        start[i + 1] = start[i] + static_cast<int>(atomic[z[i]].size());
         offsets_by_atom[i] = base[z[i]];
     }
     starts = start;
@@ -393,19 +395,19 @@ void TsGrid::evaluate(const SCFWorkspace& w)
     auto sweep = [&]<bool reverse> {
         for (size_t start = 0; start < points.size(); start += batch)
         {
-            int count = std::min<size_t>(batch, points.size() - start);
+            int count = static_cast<int>(std::min<size_t>(batch, points.size() - start));
             auto* p = ptr(points) + start;
             basis<<<(count * n + 255) / 256, 256, 0, stream>>>(w, p, count, ptr(phi),
                                                                reverse ? ptr(phi) + n * count : nullptr);
-            if (cublasDgemm(response.blas, CUBLAS_OP_N, CUBLAS_OP_N, count, n, n, &one, ptr(phi), count, w.P, n, &zero,
-                            ptr(product), count))
+            if (cublasDgemm(response.blas(), CUBLAS_OP_N, CUBLAS_OP_N, count, n, n, &one, ptr(phi), count, w.P, n,
+                            &zero, ptr(product), count))
                 throw std::runtime_error("TS density GEMM failed");
             integrate<reverse><<<count, lanes, 7 * w.natm * sizeof(double), stream>>>(
                 w, p, count, ptr(neutral), ptr(pairs), pairs.size(), ptr(phi), ptr(product), ptr(volumes), ptr(terms),
                 ptr(gradient), ptr(invalid));
             if constexpr (reverse)
             {
-                if (cublasDgemm(response.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, count, &one, ptr(phi), count,
+                if (cublasDgemm(response.blas(), CUBLAS_OP_T, CUBLAS_OP_N, n, n, count, &one, ptr(phi), count,
                                 ptr(product), count, &one, ptr(potential), n))
                     throw std::runtime_error("TS potential GEMM failed");
             }
@@ -417,7 +419,7 @@ void TsGrid::evaluate(const SCFWorkspace& w)
              stream);
     sweep.template operator()<true>();
     response.solve(w, ptr(potential));
-    ts_skeleton(w, ptr(response.density), ptr(response.overlap), ptr(gradient), stream);
+    ts_skeleton(w, ptr(response.density()), ptr(response.overlap()), ptr(gradient), stream);
     auto download = [&](auto* destination, auto& source) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(destination, ptr(source), source.size() * sizeof(*destination),
                                        cudaMemcpyDeviceToHost, stream));
@@ -434,7 +436,7 @@ cpu::scf::TkatchenkoScheffler::Correction TsGrid::retrieve() const
     response.check();
     if (invalid[0])
         throw std::runtime_error("Invalid TS volume or density");
-    int n = volumes.size();
+    int n = static_cast<int>(volumes.size());
     const auto* v = output;
     const auto* g = output + n;
     const auto* t = contributions;

@@ -100,11 +100,15 @@ struct Harness
         std::vector<double> v(n);
         double ss = 0;
         double weighted_ss = 0;
+        const int low = n / 5;
+        const int middle = n / 2;
         for (int i = 0; i < n; ++i)
         {
-            expected[i] = i < n / 5   ? -30.0 + 0.5 * (i / 2)
-                          : i < n / 2 ? -1.0 + (n > 64 ? 0.01 : 0.05) * ((i - n / 5) / 2)
-                                      : 0.2 + 0.01 * ((i - n / 2) / 3);
+            // Levels in groups of two, two and three.
+            const int group = i < low ? i / 2 : i < middle ? (i - low) / 2 : (i - middle) / 3;
+            expected[i] = i < low      ? -30.0 + 0.5 * group
+                          : i < middle ? -1.0 + (n > 64 ? 0.01 : 0.05) * group
+                                       : 0.2 + 0.01 * group;
             v[i] = std::sin(static_cast<double>(i + 1));
             ss += v[i] * v[i];
             weighted_ss += expected[i] * v[i] * v[i];
@@ -215,7 +219,8 @@ TEST(EigenSolver, EnqueueKeepsRepeatedEigenvaluesOrthonormal)
     std::vector<double> expected(n);
     for (int i = 0; i < n; ++i)
     {
-        expected[i] = i / 3;
+        const int group = i / 3;
+        expected[i] = group;
         matrix[i + i * n] = expected[i];
     }
     h.check(matrix, expected);

@@ -16,6 +16,7 @@
 #include "atomiverse/cuda/scf/krhf.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
@@ -747,6 +748,9 @@ struct Engine
     cudaGraph_t graph = nullptr;
     cudaGraphExec_t exec = nullptr;
 
+    Engine() = default;
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
     ~Engine() { release(); }
 
     void release()
@@ -870,13 +874,13 @@ struct Engine
             if (static_cast<long long>(nk) * ng * nao > std::numeric_limits<int>::max())
                 throw std::overflow_error("KRHF: AO grid exceeds index range");
             // Leave space for cuFFT scratch, other matrices and setup buffers.
-            size_t available;
-            size_t total;
+            size_t available = 0;
+            size_t total = 0;
             check_cuda(cudaMemGetInfo(&available, &total), "FFT capacity");
             size_t bytes = sizeof(Z) * ng * (nao * nao + nao + 1);
-            batch = std::min<size_t>({static_cast<size_t>(nk) * nk,
-                                      static_cast<size_t>(std::numeric_limits<int>::max()) / (nao * nao * ng),
-                                      std::max<size_t>(1, available / 4 / bytes)});
+            batch = static_cast<int>(std::min<size_t>(
+                {static_cast<size_t>(nk) * nk, static_cast<size_t>(std::numeric_limits<int>::max()) / (nao * nao * ng),
+                 std::max<size_t>(1, available / 4 / bytes)}));
             check_cuda(device_malloc(&d_phase, sizeof(Z) * batch * ng), "phase");
             check_cuda(device_malloc(&d_points, sizeof(double) * 3 * nk), "k points");
             check_cuda(
@@ -974,21 +978,23 @@ struct Engine
                     throw std::overflow_error("KRHF: Coulomb grid exceeds index range");
                 k_grid<<<div_up(nk * nk * ng, 128), 128, 0, stream>>>(
                     d_coords, d_coul_j, d_coul_k, d_rho, d_points, raw_pointer_cast(positions.data()),
-                    raw_pointer_cast(charges.data()), grid.charges.size(), nk, ng, make_int3(nx, ny, nz),
-                    make_double3(grid.lengths[0], grid.lengths[1], grid.lengths[2]), nk * sys.vol * grid.madelung);
-                int blocks = div_up(nmat, 128);
-                k_zero<<<blocks, 128, 0, stream>>>(d_H, nmat);
-                k_zero<<<blocks, 128, 0, stream>>>(d_X, nmat);
-                k_bloch<<<nmat * div_up(grid.images.size(), 128), 128, 0, stream>>>(
+                    raw_pointer_cast(charges.data()), static_cast<int>(grid.charges.size()), nk, ng,
+                    make_int3(nx, ny, nz), make_double3(grid.lengths[0], grid.lengths[1], grid.lengths[2]),
+                    nk * sys.vol * grid.madelung);
+                int blocks = div_up(static_cast<int>(nmat), 128);
+                k_zero<<<blocks, 128, 0, stream>>>(d_H, static_cast<int>(nmat));
+                k_zero<<<blocks, 128, 0, stream>>>(d_X, static_cast<int>(nmat));
+                k_bloch<<<nmat * div_up(static_cast<int>(grid.images.size()), 128), 128, 0, stream>>>(
                     d_X, d_H, d_points, raw_pointer_cast(images.data()), raw_pointer_cast(centers.data()),
                     raw_pointer_cast(offsets.data()), raw_pointer_cast(alpha.data()), raw_pointer_cast(coeff.data()),
-                    grid.images.size(), nao, nmat);
+                    static_cast<int>(grid.images.size()), nao, static_cast<int>(nmat));
                 k_hermitize<<<blocks, 128, 0, stream>>>(d_X, nk, nao);
-                k_overlap<<<blocks, 128, 0, stream>>>(d_X, d_col, nmat);
+                k_overlap<<<blocks, 128, 0, stream>>>(d_X, d_col, static_cast<int>(nmat));
                 eigen();
                 check_cuda(cudaMemsetAsync(ranks, 0, nk * sizeof(int), stream), "clear ranks");
-                k_rank<<<div_up(norb, 128), 128, 0, stream>>>(d_eps, ranks, nao, norb);
-                k_canonical<<<blocks, 128, 0, stream>>>(d_col, d_eps, ranks, d_X, nao, nmat);
+                k_rank<<<div_up(static_cast<int>(norb), 128), 128, 0, stream>>>(d_eps, ranks, nao,
+                                                                                static_cast<int>(norb));
+                k_canonical<<<blocks, 128, 0, stream>>>(d_col, d_eps, ranks, d_X, nao, static_cast<int>(nmat));
                 nmo.resize(nk);
                 std::vector<int> status(nk);
                 check_cuda(cudaMemcpyAsync(nmo.data(), ranks, nk * sizeof(int), cudaMemcpyDeviceToHost, stream),
@@ -999,11 +1005,11 @@ struct Engine
                 k_collocate<<<div_up(size, 128), 128, 0, stream>>>(
                     d_ao, d_coords, d_points, raw_pointer_cast(images.data()), raw_pointer_cast(centers.data()),
                     raw_pointer_cast(offsets.data()), raw_pointer_cast(alpha.data()), raw_pointer_cast(coeff.data()),
-                    grid.images.size(), ng, nao, size);
+                    static_cast<int>(grid.images.size()), ng, nao, size);
                 auto* nuclear = reinterpret_cast<cufftDoubleComplex*>(d_rho);
                 check_fft(cufftExecZ2Z(jplan, nuclear, nuclear, CUFFT_INVERSE));
                 k_j_contract<<<nmat * div_up(ng, 128), 128, 0, stream>>>(d_ao, d_rho, d_H, nk, nao, ng, 1. / ng);
-                k_hermitize<<<div_up(nmat, 128), 128, 0, stream>>>(d_H, nk, nao);
+                k_hermitize<<<div_up(static_cast<int>(nmat), 128), 128, 0, stream>>>(d_H, nk, nao);
                 check_cuda(cudaStreamSynchronize(stream), "collocation");
                 for (int k = 0; k < nk; ++k)
                 {
@@ -1059,7 +1065,7 @@ struct Engine
     }
 
 #ifndef ATV_GPU_HIP
-    void eigen()
+    void eigen() const
     {
         check_sol(cusolverDnXsyevBatched(sol, params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, nao, CUDA_C_64F,
                                          d_col, nao, CUDA_R_64F, d_eps, CUDA_C_64F, d_work, work_bytes, nullptr, 0,
@@ -1069,7 +1075,7 @@ struct Engine
 
     // Row-major AB is (B^T A^T)^T in column-major cuBLAS storage.
     void product(const Z* a, const Z* b, Z* out, cublasOperation_t op_a = CUBLAS_OP_N,
-                 cublasOperation_t op_b = CUBLAS_OP_N)
+                 cublasOperation_t op_b = CUBLAS_OP_N) const
     {
         cuDoubleComplex one{1., 0.};
         cuDoubleComplex zero{};
@@ -1082,7 +1088,7 @@ struct Engine
     }
 #endif
 
-    void diagonalize_fock(const Z* fock)
+    void diagonalize_fock(const Z* fock) const
     {
 #ifndef ATV_GPU_HIP
         const int count = nk * nao * nao;
@@ -1143,7 +1149,7 @@ struct Engine
         k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_dm, nk, nao);
     }
 
-    void fock()
+    void fock() const
     {
         bands.save(stream);
         const int blk = 128;
@@ -1156,7 +1162,7 @@ struct Engine
             check_fft(cufftExecZ2Z(plan, grid, grid, CUFFT_INVERSE));
         };
         convolve(jplan, d_rho, d_coul_j, ng, 1);
-        k_zero<<<div_up(nmat, blk), blk, 0, stream>>>(d_vj, nmat);
+        k_zero<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(d_vj, static_cast<int>(nmat));
         k_j_contract<<<nmat * div_up(ng, blk), blk, 0, stream>>>(d_ao, d_rho, d_vj, nk, nao, ng, jw);
         k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_vj, nk, nao);
 
@@ -1177,7 +1183,7 @@ struct Engine
         k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_vk, nk, nao);
         k_vhf<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(d_vj, d_vk, d_vhf, static_cast<int>(nmat));
         check_cuda(cudaMemsetAsync(d_e, 0, sizeof(double), stream), "reset trace");
-        k_trace_energy<<<div_up(nmat, blk), blk, 0, stream>>>(d_dm, d_H, d_vhf, nk, nao, d_e);
+        k_trace_energy<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(d_dm, d_H, d_vhf, nk, nao, d_e);
         // KSCF.get_fock, diis=None: F = H + vhf. Built after the energy so
         // the trace still sees the density that entered this iteration.
         k_fock<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(d_H, d_vhf, d_F, static_cast<int>(nmat));
@@ -1382,11 +1388,12 @@ KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge
 
 KRHF::~KRHF() { release_backend_(); }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 KRHF::KRHF(KRHF&& other) noexcept
-    : cuda::Driver<ATV::scf::Phase>(std::move(other)), cuda::DriverNode(other), cuda::HF(other), basis_(other.basis_),
-      k_mesh_(other.k_mesh_), charge_(other.charge_), tol_(other.tol_), max_iter_(other.max_iter_),
-      sigma_ha_(other.sigma_ha_), loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_),
-      iterations_(other.iterations_)
+    : cuda::Driver<ATV::scf::Phase>(static_cast<cuda::Driver<ATV::scf::Phase>&&>(other)), cuda::DriverNode(other),
+      cuda::HF(other), basis_(other.basis_), k_mesh_(other.k_mesh_), charge_(other.charge_), tol_(other.tol_),
+      max_iter_(other.max_iter_), sigma_ha_(other.sigma_ha_), loop_(std::move(other.loop_)),
+      energy_ha_(other.energy_ha_), iterations_(other.iterations_)
 {
 }
 
@@ -1424,12 +1431,8 @@ void KRHF::release_backend_()
 
 void KRHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
 {
-    struct Guard
-    {
-        bool& flag;
-        explicit Guard(bool& f) : flag(f) { flag = true; }
-        ~Guard() { flag = false; }
-    } guard(this->launching_);
+    this->launching_ = true;
+    const ATV::detail::ScopeExit guard([this] { this->launching_ = false; });
     for (const auto& plan_slot : this->plan().slots)
     {
         if (plan_slot.ops.empty())
@@ -1451,15 +1454,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
         throw std::runtime_error("cuda::scf::KRHF: no CUDA stream");
     loop_->owned = std::make_unique<Engine>();
     loop_->eng = loop_->owned.get();
-    struct Release
-    {
-        KrhfLoop* loop = nullptr;
-        ~Release()
-        {
-            if (loop)
-                loop->release_engine();
-        }
-    } release{loop_.get()};
+    const ATV::detail::ScopeExit release([loop = loop_.get()] { loop->release_engine(); });
     if (!criteria_.empty())
     {
         throw std::invalid_argument("cuda::scf::KRHF: the device decides when the SCF ends; set tol "
@@ -1477,15 +1472,10 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
     }
     loop_->owned->open(host, basis_, k_mesh_, charge_, sigma_ha_, tol_, stream);
 
-    const cuda::LoopServices saved = ctx.loop;
+    const ATV::detail::ScopeExit restore([&ctx, saved = ctx.loop] { ctx.loop = saved; });
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
-    struct Restore
-    {
-        cuda::Context& ctx;
-        cuda::LoopServices saved;
-        ~Restore() { ctx.loop = saved; }
-    } restore{ctx, saved};
+
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 

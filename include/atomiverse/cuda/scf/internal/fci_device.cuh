@@ -30,9 +30,10 @@ class FCIDevice
     void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
                           bool /*unused*/);
     double retrieve_result_(cuda::Context& /*unused*/);
-    cpu::scf::FCIResult result{};
+    [[nodiscard]] const cpu::scf::FCIResult& result() const { return result_; }
 
   private:
+    cpu::scf::FCIResult result_{};
     SolverContext ctx_;
     SCFWorkspace ci_;
     EigenSolver solver_;

@@ -76,7 +76,8 @@ class UhfScfCycle
     {
         return control_->iterate(workspace_, &beta_, &frame.scalars->energy, cap, std::forward<Step>(step));
     }
-    DeltaScf* delta = nullptr;
+    /// @brief Occupation rule of an excited solve, nullptr for the ground state. The caller owns it.
+    void set_delta(DeltaScf* delta) { delta_ = delta; }
     /// @brief Start the excited solve of `delta` from the accepted orbitals.
     void promote(void* stream, int from, int to);
     void step_fock(void* stream, cuda::Frame& frame, int step);
@@ -90,6 +91,7 @@ class UhfScfCycle
     [[nodiscard]] const UhfBeta& beta() const { return beta_; }
 
   private:
+    DeltaScf* delta_ = nullptr;
     double tol_;
     double level_shift_ = 0.0;
     bool built_ = false;

@@ -25,19 +25,23 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2, double
     // Five copies span a full energy block and a partial block. The
     // minimum gap (7.5 Å) exceeds both cutoffs, so each copy retains
     // the original 37-atom forces and contributes the same energy.
-    constexpr int group = 37, n = 5 * group;
-    cpu::Frame a(n), b(n);
+    constexpr int group = 37;
+    constexpr int n = 5 * group;
+    cpu::Frame a(n);
+    cpu::Frame b(n);
     for (auto* f : {&a, &b})
     {
         f->box = cpu::Box::cubic(100);
         for (int i = 0; i < n; ++i)
         {
             const int j = i % group;
+            const int row = j / 7;
+            const int copy = i / group;
             f->span(kAtom_tag)[i] = i + 1;
             f->span(kAtom_atomic_number)[i] = j % 3 == 0 ? 8 : 1;
             f->span(kAtom_x)[i] = 1.125 * (j % 7);
-            f->span(kAtom_y)[i] = 1.25 * (j / 7);
-            f->span(kAtom_z)[i] = 10.0 * (i / group) + 0.25 * ((j * j) % 11);
+            f->span(kAtom_y)[i] = 1.25 * row;
+            f->span(kAtom_z)[i] = 10.0 * copy + 0.25 * ((j * j) % 11);
         }
     }
     host.run(a);
@@ -49,8 +53,10 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2, double
     ASSERT_LT(a.meta.get(kEnergy), 0);
     check(a.meta.get(kEnergy), b.meta.get(kEnergy));
     for (int i = 0; i < n; ++i)
+    {
         for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
             check(a.span(k)[i], b.span(k)[i]);
+    }
 }
 
 template <class Method>

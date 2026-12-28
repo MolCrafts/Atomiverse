@@ -16,7 +16,8 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital)
         for (int i = 0; i < n; ++i)
         {
             frame.span(kAtom_atomic_number)[i] = 1;
-            frame.span(kAtom_x)[i] = 12 * (i / 2) + i % 2;
+            const int pair = i / 2;
+            frame.span(kAtom_x)[i] = 12 * pair + i % 2;
             frame.span(kAtom_y)[i] = 0.3 * i;
             frame.span(kAtom_z)[i] = -0.2 * i;
         }

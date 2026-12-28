@@ -25,7 +25,10 @@ __device__ Key ordered(double x)
     Key bits = __double_as_longlong(x);
     return bits & sign_bit ? ~bits : bits ^ sign_bit;
 }
-__device__ double value(Key key) { return __longlong_as_double(key & sign_bit ? key ^ sign_bit : ~key); }
+__device__ double value(Key key)
+{
+    return __longlong_as_double(static_cast<long long>(key & sign_bit ? key ^ sign_bit : ~key));
+}
 
 __global__ void reset_bounds(KrhfBands a)
 {
@@ -208,7 +211,7 @@ __global__ void criterion(KrhfBands a, const double* electronic, double enuc, do
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
-    double change = __longlong_as_double(r.change);
+    double change = __longlong_as_double(static_cast<long long>(r.change));
     r.energy = *electronic + enuc;
     double free_energy = r.energy - a.sigma * r.evaluated.entropy;
     r.delta = r.iteration ? fabs(free_energy - r.free_energy) : inf;
@@ -216,7 +219,7 @@ __global__ void criterion(KrhfBands a, const double* electronic, double enuc, do
     r.residual = change;
     ++r.iteration;
     r.failed = static_cast<int>(!isfinite(free_energy));
-    r.accepted = static_cast<int>(!r.failed && r.delta < tol && ((a.sigma == 0.0) || change < 1e-10));
+    r.accepted = static_cast<int>(r.failed == 0 && r.delta < tol && ((a.sigma == 0.0) || change < 1e-10));
 }
 } // namespace
 void KrhfBands::fill(const int* infos, cudaStream_t stream) const

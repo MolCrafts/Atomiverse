@@ -12,18 +12,18 @@
 
 namespace ATV::cuda::scf
 {
-cpu::scf::IPADC2Result ADC::ip_adc2(const cpu::Frame& frame, int roots) const
+cpu::scf::IPADC2Result ADC::ip_adc2(const cpu::Frame& frame, int n_states) const
 {
-    internal::IpRequest request{0, roots, {}};
+    internal::IpRequest request{0, n_states, {}};
     hf_.run_readonly_(frame, &request);
     return std::move(request.result);
 }
 
-cpu::scf::IPADC2Result ADC::cvs_ip_adc2(const cpu::Frame& frame, int core, int roots) const
+cpu::scf::IPADC2Result ADC::cvs_ip_adc2(const cpu::Frame& frame, int n_core, int n_states) const
 {
-    if (core < 1)
+    if (n_core < 1)
         throw std::invalid_argument("ADC requires positive n_core");
-    internal::IpRequest request{core, roots, {}};
+    internal::IpRequest request{n_core, n_states, {}};
     hf_.run_readonly_(frame, &request);
     return std::move(request.result);
 }

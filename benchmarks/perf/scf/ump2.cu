@@ -81,6 +81,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
     s.metric("beta", beta, "count");
     constexpr auto why = "CPU UMP2 on the same UHF seed, SCF tolerance 1e-12, "
                          "CPU gradient 1e-10";
+    if (!host || !device)
+        throw std::logic_error("the UMP2 pair did not run");
     s.metric("cpu_iterations", host->iterations(), "count");
     s.metric("cuda_iterations", device->iterations(), "count");
     s.metric("cpu_converged", static_cast<double>(host->converged()), "bool");

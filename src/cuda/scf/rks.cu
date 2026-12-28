@@ -125,6 +125,8 @@ struct RKS::Cycle
           tol(tolerance), grad(gradient)
     {
     }
+    Cycle(const Cycle&) = delete;
+    Cycle& operator=(const Cycle&) = delete;
     ~Cycle()
     {
         solver.destroy();
@@ -213,7 +215,7 @@ struct RKS::Stage : cuda::Component
     void launch(const cuda::LaunchContext& ctx) override
     {
         if (ctx.at(phase))
-            owner.cycle_->launch(phase, ctx.step);
+            owner.cycle_->launch(phase, static_cast<int>(ctx.step));
     }
 };
 
@@ -275,8 +277,8 @@ void RKS::calc_energy(cpu::Frame& frame)
     const size_t n = shells.n_ao;
     if (n > INT_MAX / n / n / n)
         throw std::overflow_error("CUDA RKS dense ERI index range");
-    size_t free_bytes;
-    size_t total_bytes;
+    size_t free_bytes = 0;
+    size_t total_bytes = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     if (n * n * n * n > free_bytes / sizeof(double))
         throw std::runtime_error("CUDA RKS dense ERIs exceed available memory");
@@ -290,11 +292,11 @@ void RKS::calc_energy(cpu::Frame& frame)
     {
         setup_pass(frame);
         auto* stream = static_cast<cudaStream_t>(backend_->context().stream);
-        Cycle cycle({stream, backend_->frame(), 0}, shells, electrons / 2, tol_, residual_tol());
+        Cycle cycle({stream, backend_->frame(), 0}, shells, static_cast<int>(electrons / 2), tol_, residual_tol());
         cycle.setup(backend_->context().host_box, z.data(), atoms.data());
         cycle_ = &cycle;
         for (int i = 0; i <= max_iter_; ++i)
-            backend_->execute_phases(plan(), i, 0, plan().slots.size());
+            backend_->execute_phases(plan(), i, 0, static_cast<int>(plan().slots.size()));
         cycle_ = nullptr;
         ATV_CUDA_CHECK(cudaMemcpyAsync(cycle.host, cycle.device, sizeof(Result), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));

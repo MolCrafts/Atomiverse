@@ -36,6 +36,7 @@ static __global__ void gram_row(CcDiis* state, int size, const double* errors)
 
 // Retry singular systems locally. Overflow during parallel application
 // invalidates the entire candidate, including otherwise finite blocks.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over the retries of a small dense system
 static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaGraphConditionalHandle retry)
 {
     cudaGraphSetConditional(retry, 0);
@@ -73,7 +74,7 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
             {
                 a[i][j] = gram[((start + i) % 8) * 8 + (start + j) % 8];
                 if (!isfinite(a[i][j]))
-                    failed = 1;
+                    failed = true;
             }
             a[i][m] = a[m][i] = -1;
         }
@@ -81,7 +82,7 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
         if (m == 1)
         {
             weights[0] = 1;
-            failed = 0;
+            failed = false;
         }
         else
         {
@@ -95,7 +96,7 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
                 }
                 if (!isfinite(a[pivot][k]) || a[pivot][k] == 0)
                 {
-                    failed = 1;
+                    failed = true;
                     break;
                 }
                 for (int j = k; j <= m + 1; ++j)
@@ -118,7 +119,7 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
                     b -= a[i][j] * weights[j];
                 weights[i] = b / a[i][i];
                 if (!isfinite(weights[i]))
-                    failed = 1;
+                    failed = true;
             }
         }
 
@@ -155,7 +156,7 @@ inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* err
     gram_row<<<dim3(blocks, 8), 256, 0, stream>>>(state, size, errors);
     // As in the plane-wave Davidson sweep, insert a nested WHILE between
     // two captures of the outer iteration. Reset its handle on every entry.
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     cudaGraph_t outer = nullptr;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &outer));
     cudaGraphConditionalHandle retry = 0;

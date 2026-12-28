@@ -7,7 +7,7 @@ namespace
 using namespace ATV;
 class D4 : public ::testing::Test
 {
-  protected:
+  public:
     cpu::Frame frame{5};
     cpu::scf::D4 cpu_method;
     ATV::cuda::scf::D4 gpu;
@@ -38,7 +38,8 @@ TEST_F(D4, EnergyMatchesChargedAndNeutralCpu)
 {
     for (int j = 0; j < 4; ++j)
     {
-        set_both(j % 2, j / 2);
+        const int damping = j / 2;
+        set_both(j % 2, damping);
         frame.span(kAtom_x)[2] += 0.01;
         double ref = cpu_method.calc_energy(frame);
         EXPECT_NEAR(gpu.calc_energy(frame), ref, 1e-9 * std::abs(ref));
@@ -49,7 +50,8 @@ TEST_F(D4, ForcesMatchCpuAfterChangingSpeciesAndDamping)
 {
     for (int j = 0; j < 4; ++j)
     {
-        set_both(1, j / 2);
+        const int damping = j / 2;
+        set_both(1, damping);
         frame.span(kAtom_atomic_number)[2] = 6 + j % 2;
         for (cpu::scf::internal::D4Parameters* method : {parameters(cpu_method), parameters(gpu)})
             method->set_reference_weighting(3 + 0.1 * j, method->gc(), method->wf());

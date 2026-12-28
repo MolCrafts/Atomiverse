@@ -88,7 +88,7 @@ void RhfScfCycle::begin(void* stream, double gradient_limit)
     const size_t bytes = static_cast<size_t>(workspace_.n) * workspace_.n * sizeof(prec_t);
     for (auto* matrix : {workspace_.P, workspace_.P_old, workspace_.C_prime})
         ATV_CUDA_CHECK(cudaMemsetAsync(matrix, 0, bytes, cu_stream));
-    diis_->reset();
+    (*diis_).reset();
     convergence_->reset(stream, gradient_limit);
 }
 

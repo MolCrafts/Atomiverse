@@ -177,14 +177,15 @@ void NpaDevice::build(cpu::scf::BasisSet basis, const std::vector<int>& species,
     layout.species = species;
     layout.spherical = cpu::scf::angular_convention(basis) == cpu::scf::basis_data::AngularConvention::Spherical;
     Basis::GroupIndex index(species.size());
-    cpu::scf::internal::for_each_contracted_shell(basis, species.data(), species.size(), [&](int atom, const auto& sh) {
-        const int l = sh.l;
-        auto& g = layout.group(index, atom, l);
-        const int d = layout.spherical ? 2 * l + 1 : cpu::scf::n_cart_of(l);
-        auto& rows = g.radial.emplace_back(d);
-        std::iota(rows.begin(), rows.end(), layout.dimension);
-        layout.dimension += d;
-    });
+    cpu::scf::internal::for_each_contracted_shell(
+        basis, species.data(), static_cast<int>(species.size()), [&](int atom, const auto& sh) {
+            const int l = sh.l;
+            auto& g = layout.group(index, atom, l);
+            const int d = layout.spherical ? 2 * l + 1 : cpu::scf::n_cart_of(l);
+            auto& rows = g.radial.emplace_back(d);
+            std::iota(rows.begin(), rows.end(), layout.dimension);
+            layout.dimension += d;
+        });
     if (layout.dimension != n)
         throw std::invalid_argument("NPA: device basis dimension mismatch");
     build(layout);
@@ -194,7 +195,7 @@ void NpaDevice::build(const Basis& basis)
 {
     const int n = n_ = basis.dimension;
     const int nn = n * n;
-    atoms_ = basis.species.size();
+    atoms_ = static_cast<int>(basis.species.size());
     auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     std::vector<NpaBlock> blocks;
     std::vector<double> weights;
@@ -244,13 +245,13 @@ void NpaDevice::build(const Basis& basis)
     }
     std::vector<int> order(starts.size());
     std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(),
-                     [&](int a, int b) { return basis.groups[a].radial.size() < basis.groups[b].radial.size(); });
+    std::ranges::stable_sort(
+        order, [&](int a, int b) { return basis.groups[a].radial.size() < basis.groups[b].radial.size(); });
     for (int i : order)
     {
         const auto& g = basis.groups[i];
-        const int r = g.radial.size();
-        const int d = g.radial.front().size();
+        const int r = static_cast<int>(g.radial.size());
+        const int d = static_cast<int>(g.radial.front().size());
         if (batches_.empty() || batches_.back().order != r)
             batches_.push_back({static_cast<int>(blocks.size()), 0, r});
         ++batches_.back().count;
@@ -425,7 +426,7 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta)
 
 std::vector<std::array<double, 2>> NpaDevice::result() const
 {
-    const int flags = host_[spins_ * atoms_];
+    const int flags = static_cast<int>(host_[spins_ * atoms_]);
     if (flags & 1)
         throw std::runtime_error("NPA: eigensolve failed");
     if (flags & 2)

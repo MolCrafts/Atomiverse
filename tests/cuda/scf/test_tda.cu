@@ -5,5 +5,5 @@ TEST(TDA, RunRequiresConvergedReference)
 {
     using namespace ATV::cuda::scf;
     RHF mf;
-    EXPECT_THROW(TDA<RHF>{mf}.solve(1), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(TDA<RHF>{mf}.solve(1)), std::runtime_error);
 }

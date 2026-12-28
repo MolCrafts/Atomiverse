@@ -16,14 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-
-using cuda::prec_t;
-using cuda::real_t;
-using cuda::work_t;
-
-namespace cuda::scf::internal
+namespace ATV::cuda::scf::internal
 {
 
 namespace
@@ -170,6 +163,4 @@ void ConvergenceCheck::destroy()
     n_ = 0;
 }
 
-} // namespace cuda::scf::internal
-
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

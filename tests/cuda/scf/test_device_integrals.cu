@@ -49,8 +49,8 @@ TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu)
                                static_cast<double>(100)};
     int n = static_cast<int>(h_x.size());
 
-    double* d_x;
-    double* d_out;
+    double* d_x = nullptr;
+    double* d_out = nullptr;
     cudaMalloc(&d_x, n * sizeof(double));
     cudaMalloc(&d_out, n * sizeof(double));
     cudaMemcpy(d_x, h_x.data(), n * sizeof(double), cudaMemcpyHostToDevice);
@@ -73,6 +73,8 @@ TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu)
 
 // ── Helper: upload basis data to device ───────────────────────────────
 
+namespace
+{
 struct DeviceBasis
 {
     double* d_alpha = nullptr;
@@ -80,12 +82,12 @@ struct DeviceBasis
     double* d_centers = nullptr;
     int* d_Z = nullptr;
     double* d_pos = nullptr;
-    int n_shells, n_prim, natm;
+    int n_shells = 2, n_prim = 0, natm = 2;
 
     // Host-side CPU reference
     cpu::scf::internal::IntegralWorkspace ref;
 
-    DeviceBasis() : n_shells(2), natm(2)
+    DeviceBasis()
     {
         // Contraction from basis_data::sto3g() — do not retype exponents.
         const auto& h1s = cpu::scf::basis_data::pure_s_sto3g_shell(/*Z=*/1);
@@ -119,10 +121,9 @@ struct DeviceBasis
         {
             for (int p = 0; p < n_prim; ++p)
             {
-                h_alpha[static_cast<std::size_t>(s * n_prim + p)] = h1s.alpha[static_cast<std::size_t>(p)];
-                h_coeff[static_cast<std::size_t>(s * n_prim + p)] =
-                    h1s.coeff[static_cast<std::size_t>(p)] *
-                    cpu::scf::native::phys_norm(h1s.alpha[static_cast<std::size_t>(p)]);
+                h_alpha[s * n_prim + p] = h1s.alpha[static_cast<std::size_t>(p)];
+                h_coeff[s * n_prim + p] = h1s.coeff[static_cast<std::size_t>(p)] *
+                                          cpu::scf::native::phys_norm(h1s.alpha[static_cast<std::size_t>(p)]);
             }
             h_centers[s * 3 + 0] = cx[s];
             h_centers[s * 3 + 1] = static_cast<double>(0);
@@ -146,6 +147,8 @@ struct DeviceBasis
         cudaMemcpy(d_pos, h_pos, 6 * sizeof(double), cudaMemcpyHostToDevice);
     }
 
+    DeviceBasis(const DeviceBasis&) = delete;
+    DeviceBasis& operator=(const DeviceBasis&) = delete;
     ~DeviceBasis()
     {
         cudaFree(d_alpha);
@@ -155,6 +158,7 @@ struct DeviceBasis
         cudaFree(d_pos);
     }
 };
+} // namespace
 
 // ── 1e integrals: overlap, kinetic, nuclear ───────────────────────
 
@@ -163,9 +167,9 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu)
     DeviceBasis db;
     int nn = db.n_shells * db.n_shells;
 
-    double* d_S;
-    double* d_T;
-    double* d_V;
+    double* d_S = nullptr;
+    double* d_T = nullptr;
+    double* d_V = nullptr;
     cudaMalloc(&d_S, nn * sizeof(double));
     cudaMalloc(&d_T, nn * sizeof(double));
     cudaMalloc(&d_V, nn * sizeof(double));
@@ -242,14 +246,14 @@ namespace
 // exercise the production s/p launcher, without an SCF or a new test kernel.
 struct PrimitiveQuartet
 {
-    std::array<double, 4> alpha{0.43, 1.13, 0.71, 1.67}, coefficient;
+    std::array<double, 4> alpha{0.43, 1.13, 0.71, 1.67}, coefficient{};
     std::array<double, 12> center{0.13, -0.31, 0.27, 1.22, 0.48, -0.53, -0.76, 1.37, 0.64, 0.42, -0.91, 1.51};
-    std::array<int, 4> angular, start;
+    std::array<int, 4> angular{}, start{};
     std::vector<int> ao_shell, ao_cart;
     std::vector<void*> owned;
     cudaStream_t stream = nullptr;
     int n = 0;
-    double *d_alpha, *d_coefficient, *d_center, *d_eri;
+    double *d_alpha, *d_coefficient, *d_center, *d_eri = nullptr;
     int *d_angular, *d_start, *d_ao_shell, *d_ao_cart;
 
     explicit PrimitiveQuartet(int mask)
@@ -280,6 +284,8 @@ struct PrimitiveQuartet
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
+    PrimitiveQuartet(const PrimitiveQuartet&) = delete;
+    PrimitiveQuartet& operator=(const PrimitiveQuartet&) = delete;
     ~PrimitiveQuartet()
     {
         cudaStreamSynchronize(stream);

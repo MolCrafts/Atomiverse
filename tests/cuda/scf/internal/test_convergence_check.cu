@@ -14,7 +14,7 @@ namespace
 
 class ConvergenceCheck : public ::testing::Test
 {
-  protected:
+  public:
     static constexpr double tolerance = 1e-10;
     ATV::cuda::Frame frame;
     ATV::cuda::scf::SCFWorkspace ws;
@@ -52,7 +52,7 @@ class ConvergenceCheck : public ::testing::Test
         cudaStreamDestroy(stream);
     }
 
-    void set_energy(double hartree)
+    void set_energy(double hartree) const
     {
         ATV::SystemScalars scalars{};
         scalars.energy = hartree * ATV::units::kHartreeInEv;
@@ -60,7 +60,7 @@ class ConvergenceCheck : public ::testing::Test
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
-    void set_entry(double* destination, double value)
+    void set_entry(double* destination, double value) const
     {
         std::array<double, 4> values{value, 0.0, 0.0, 0.0};
         ATV_CUDA_CHECK(cudaMemcpyAsync(destination, values.data(), sizeof(values), cudaMemcpyHostToDevice, stream));

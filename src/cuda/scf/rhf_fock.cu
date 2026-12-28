@@ -33,15 +33,13 @@
 namespace ATV::cuda
 {
 
-using cuda::prec_t;
-using cuda::real_t;
-using cuda::work_t;
-
 namespace scf::internal
 {
 
 // Level-shift diagonal kernel lives in diis_mixer.cu (CDIIS owns shift).
 
+namespace
+{
 // ── Kernel: Löwdin column scale U[:,j] *= rsqrt(λ_j) (or 0 if λ_j ≤ thr) ─
 // Skills: fuse-elementwise (scale+rsqrt), optimize-global-memory (col-major
 // coalesced on row = threadIdx.x), choose-launch-configuration (32×8 block),
@@ -71,7 +69,7 @@ __global__ void scale_columns_by_rsqrt_kernel(prec_t* __restrict__ U, const prec
 // Skills: choose-launch-configuration (1D 256), handle-boundary (a < natm),
 // optimize-global-memory (coalesced SoA loads; stores write 3 consecutive
 // prec_t per atom — small write stride).
-// Pack nuclear positions only; shell centers filled by expand_s_shells_kernel.
+// Pack nuclear positions only.
 __global__ void pack_atom_pos_bohr_kernel(prec_t* __restrict__ atom_pos, // [natm * 3] Bohr
                                           Frame::Atoms atoms, Box box, int natm, prec_t a2b)
 {
@@ -83,38 +81,6 @@ __global__ void pack_atom_pos_bohr_kernel(prec_t* __restrict__ atom_pos, // [nat
     atom_pos[o + 0] = static_cast<prec_t>(r.x) * a2b;
     atom_pos[o + 1] = static_cast<prec_t>(r.y) * a2b;
     atom_pos[o + 2] = static_cast<prec_t>(r.z) * a2b;
-}
-
-// Wave 3: expand per-atom s-shell table to the full molecule shell list.
-// One thread per molecular shell s ∈ [0, natm * nsh_atom).
-//   atom = s / nsh_atom, ish = s % nsh_atom
-//   α/c from alpha_atom[ish * n_prim + p] (table block for one atom)
-//   center = atom_pos[atom] (Bohr, already packed)
-// Skills: choose-launch-configuration, handle-boundary, optimize-global-memory
-// (coalesced along p when n_prim is small — sequential p per thread is fine).
-__global__ void expand_s_shells_kernel(prec_t* __restrict__ alpha_out, prec_t* __restrict__ coeff_out,
-                                       prec_t* __restrict__ shell_centers, const prec_t* __restrict__ alpha_atom,
-                                       const prec_t* __restrict__ coeff_atom, const prec_t* __restrict__ atom_pos,
-                                       int natm, int nsh_atom, int n_prim)
-{
-    const int s = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    const int n_shells = natm * nsh_atom;
-    if (s >= n_shells)
-        return;
-    const int atom = s / nsh_atom;
-    const int ish = s % nsh_atom;
-    const int base_out = s * n_prim;
-    const int base_in = ish * n_prim;
-    for (int p = 0; p < n_prim; ++p)
-    {
-        alpha_out[base_out + p] = alpha_atom[base_in + p];
-        coeff_out[base_out + p] = coeff_atom[base_in + p];
-    }
-    const int oa = atom * 3;
-    const int os = s * 3;
-    shell_centers[os + 0] = atom_pos[oa + 0];
-    shell_centers[os + 1] = atom_pos[oa + 1];
-    shell_centers[os + 2] = atom_pos[oa + 2];
 }
 
 // Nuclear repulsion V_nuc = Σ_{a<b} Za Zb / |Ra−Rb| [Hartree].
@@ -268,9 +234,12 @@ __global__ void transform_fock(const double* x, const double* f, const double* l
     if constexpr (!Left)
         tail[ij] = (sum - out[ij]) + error;
 }
+} // namespace
 
 } // namespace scf::internal
 
+namespace
+{
 // Expand shell centers from atom_of[s] → atom_pos (Bohr). One thread / shell.
 __global__ void expand_shell_centers_kernel(prec_t* __restrict__ shell_centers, const int* __restrict__ atom_of,
                                             const prec_t* __restrict__ atom_pos, int n_shells)
@@ -283,6 +252,7 @@ __global__ void expand_shell_centers_kernel(prec_t* __restrict__ shell_centers, 
     shell_centers[s * 3 + 1] = atom_pos[a * 3 + 1];
     shell_centers[s * 3 + 2] = atom_pos[a * 3 + 2];
 }
+} // namespace
 
 namespace scf::internal
 {
@@ -301,7 +271,7 @@ RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, int n_prim, const double* a
 RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, const double* alpha, const double* coeff, int n_prim_total,
                              const int* nprim, const int* prim_off, const int* L_mol, const int* atom_of_mol, int n_occ,
                              bool spherical)
-    : n_shells_(n_shells), n_ao_(n_ao), n_prim_(0), n_occ_(n_occ), ragged_(true), spherical_(spherical)
+    : n_shells_(n_shells), n_ao_(n_ao), n_occ_(n_occ), ragged_(true), spherical_(spherical)
 {
     if (n_prim_total < 1 || nprim == nullptr || prim_off == nullptr)
         throw std::invalid_argument("RHFFockDevice: ragged Cartesian shells need a primitive list");
@@ -399,7 +369,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
         const int np = ragged_ ? nprim_[static_cast<std::size_t>(s)] : n_prim_;
         for (int p = 0; p < np; ++p)
         {
-            const auto k = static_cast<std::size_t>(off + p);
+            const auto k = static_cast<std::size_t>(off) + p;
             const double a = alpha_mol_[k];
             const double c = coeff_mol_[k];
             h_alpha[k] = static_cast<prec_t>(a);
@@ -485,11 +455,11 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
     response_ = response;
     if (response)
     {
-        auto& offsets = response->offsets;
-        offsets.resize(n_shells + 1);
+        std::vector<int> offsets(n_shells + 1);
         for (int s = 0; s < n_shells; ++s)
             offsets[s] = ragged_ ? prim_off_[s] : s * n_prim_;
         offsets.back() = static_cast<int>(nflat);
+        response->set_offsets(std::move(offsets));
     }
 #endif
     // The uploads above read host vectors of this scope.
@@ -509,7 +479,7 @@ void RHFFockDevice::refresh(const SolverContext& ctx, const Box& box, SCFWorkspa
 
 #ifndef ATV_GPU_HIP
     if (response_)
-        positions_bohr = response_->positions_bohr.data();
+        positions_bohr = response_->positions_bohr().data();
 #endif
     if (positions_bohr)
     {

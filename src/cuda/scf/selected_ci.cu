@@ -37,6 +37,7 @@ struct Spin
     Link* links;
     double* energy;
 };
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): the codes go through an integer that the kernels write
 enum Failure
 {
     success,
@@ -66,7 +67,7 @@ struct Space
     __device__ double eri(int i, int j, int a, int b) const { return g[((i * n + j) * n + a) * n + b]; }
     __device__ int active() const { return state->count[0] * state->count[1]; }
 };
-__device__ int first(Mask s) { return __ffsll(s) - 1; }
+__device__ int first(Mask s) { return __ffsll(static_cast<long long>(s)) - 1; }
 
 __global__ void initialize(Space d, double start)
 {
@@ -317,7 +318,7 @@ __global__ void seed(Space d, cudaGraphConditionalHandle inner)
         }
     }
     if (!threadIdx.x)
-        cudaGraphSetConditional(inner, static_cast<unsigned int>(!d.state->failure));
+        cudaGraphSetConditional(inner, static_cast<unsigned int>(d.state->failure == success));
 }
 
 __global__ void normalize(Space d)
@@ -445,7 +446,7 @@ __global__ void advance(Space d, int limit, cudaGraphConditionalHandle inner)
     }
     if (!c.stop && !c.failure && c.iterations >= limit)
         c.failure = exhausted;
-    cudaGraphSetConditional(inner, static_cast<unsigned int>(!c.failure && !c.stop));
+    cudaGraphSetConditional(inner, static_cast<unsigned int>(c.failure == success && !c.stop));
 }
 __global__ void restart(Space d)
 {
@@ -465,7 +466,7 @@ __global__ void finish(Space d, double tol, cudaGraphConditionalHandle outer)
     if (!c.final)
         ++c.cycles;
     c.skip_selection = (c.count[0] == d.full && c.count[1] == d.full) || fabs(c.energy - c.last_macro) < 1000 * tol;
-    cudaGraphSetConditional(outer, static_cast<unsigned int>(!c.final && !c.failure));
+    cudaGraphSetConditional(outer, static_cast<unsigned int>(!c.final && c.failure == success));
 }
 
 void library(int status, const char* operation)
@@ -495,6 +496,9 @@ struct Workspace
         bytes += count * sizeof(T);
         return static_cast<T*>(arrays.back());
     }
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (capturing)
@@ -555,7 +559,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     d.n = n;
     d.occ = occ;
     d.full = cpu::scf::choose(n, occ);
-    int cap = d.cap = std::min<long long>(max_strings(), d.full);
+    int cap = d.cap = static_cast<int>(std::min<long long>(max_strings(), d.full));
     int size = d.size = cap * cap;
     int width = d.width = std::min(size, max_space());
     const int holes = occ * (n - occ);
@@ -634,10 +638,10 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     ATV_CUDA_CHECK(cudaGetLastError());
 
     ATV_CUDA_CHECK(cudaGraphCreate(&w.graph, 0));
-    cudaGraphConditionalHandle outer;
-    cudaGraphConditionalHandle inner;
-    cudaGraphNode_t macro;
-    cudaGraphNode_t iteration;
+    cudaGraphConditionalHandle outer = 0;
+    cudaGraphConditionalHandle inner = 0;
+    cudaGraphNode_t macro = nullptr;
+    cudaGraphNode_t iteration = nullptr;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&outer, w.graph, 1, cudaGraphCondAssignDefault));
     auto* body = while_body(w.graph, outer, macro, {});
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&inner, body, 0, cudaGraphCondAssignDefault));
@@ -661,7 +665,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     ATV_CUDA_CHECK(cudaMemsetAsync(d.basis, 0, vectors * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.images, 0, vectors * sizeof(double), stream));
     seed<<<1, threads, 0, stream>>>(d, inner);
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     const cudaGraphNode_t* tails = nullptr;
     std::size_t count = 0;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
@@ -774,7 +778,7 @@ cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame)
         {
             rhf_.release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;

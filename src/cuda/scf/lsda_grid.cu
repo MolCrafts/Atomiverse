@@ -178,7 +178,7 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms, const SCFWorkspace& ws
     std::vector<GridPoint> templates;
     for (size_t z = 0; z < atomic.size(); ++z)
     {
-        offsets[z] = templates.size();
+        offsets[z] = static_cast<int>(templates.size());
         templates.insert(templates.end(), atomic[z].begin(), atomic[z].end());
     }
     std::vector<Parent> parents;
@@ -190,7 +190,7 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms, const SCFWorkspace& ws
     }
     if (parents.empty() || parents.size() + B > INT_MAX / n_)
         throw std::overflow_error("RKS grid index range");
-    int count = parents.size();
+    int count = static_cast<int>(parents.size());
     thrust::device_vector<BeckeGrid::Pair> dp(grid.pairs());
     thrust::device_vector<GridPoint> dt(templates);
     thrust::device_vector<GridPoint> raw(count);
@@ -200,9 +200,9 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms, const SCFWorkspace& ws
     thrust::device_vector<double> prod(dist.size());
     thrust::device_vector<int> flags(count + 1);
     thrust::device_vector<int> prefix(count + 1);
-    partition<<<(count + B - 1) / B, B, 0, stream>>>(raw.data().get(), dt.data().get(), da.data().get(),
-                                                     dp.data().get(), dp.size(), ws.d_atom_pos, ws.natm, count,
-                                                     dist.data().get(), prod.data().get(), flags.data().get());
+    partition<<<(count + B - 1) / B, B, 0, stream>>>(
+        raw.data().get(), dt.data().get(), da.data().get(), dp.data().get(), static_cast<int>(dp.size()), ws.d_atom_pos,
+        ws.natm, count, dist.data().get(), prod.data().get(), flags.data().get());
     auto scan = [&](int length) {
         size_t bytes = 0;
         ATV_CUDA_CHECK(
@@ -253,12 +253,12 @@ void LsdaGrid::integrate(const double* density, double* potential, double* total
     int rows = blocks_ * B;
     double one = 1;
     double zero = 0;
-    auto phi = phi_.data().get();
-    auto product = product_.data().get();
-    auto mat = matrices_.data().get();
-    auto rho = rho_.data().get();
-    auto eps = eps_.data().get();
-    auto v = v_.data().get();
+    auto* phi = phi_.data().get();
+    auto* product = product_.data().get();
+    auto* mat = matrices_.data().get();
+    auto* rho = rho_.data().get();
+    auto* eps = eps_.data().get();
+    auto* v = v_.data().get();
     gather<<<blocks_, B, 0, stream>>>(n, index_.data().get(), density, mat);
     if (cublasDgemmStridedBatched(blas, CUBLAS_OP_N, CUBLAS_OP_N, B, n, n, &one, phi, B, B * n, mat, n, n * n, &zero,
                                   product, B, B * n, blocks_) != CUBLAS_STATUS_SUCCESS)

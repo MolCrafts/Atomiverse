@@ -60,6 +60,8 @@ struct Input
         set_energy(2.0);
     }
 
+    Input(const Input&) = delete;
+    Input& operator=(const Input&) = delete;
     ~Input()
     {
         cudaStreamSynchronize(stream);
@@ -76,7 +78,7 @@ struct Input
             cudaMemcpyAsync(ws.eig, energies.data(), energies.size() * sizeof(double), cudaMemcpyHostToDevice, stream));
     }
 
-    void set_energy(double energy_ev)
+    void set_energy(double energy_ev) const
     {
         ATV::SystemScalars scalars{};
         scalars.energy = energy_ev;

@@ -43,6 +43,7 @@ class DeltaScf
     bool excited_ = false;
     cpu::scf::MomStyle style_;
     cudaStream_t stream_;
+    // NOLINTNEXTLINE(cppcoreguidelines-use-default-member-init,modernize-use-default-member-init): the constructor knows the sizes
     Spin spins_[2];
     thrust::device_vector<double> projection_, scores_, sorted_;
     thrust::device_vector<int> indices_, order_;

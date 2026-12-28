@@ -35,7 +35,8 @@ TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles)
             v[i] = 0.5 + 0.03 * (i % 21);
             xyz[3 * i] = 2.3 * (i % 5);
             xyz[3 * i + 1] = 2.6 * ((i / 5) % 4);
-            xyz[3 * i + 2] = 3.2 * (i / 20) + 0.1 * (i % 7);
+            const int layer = i / 20;
+            xyz[3 * i + 2] = 3.2 * layer + 0.1 * (i % 7);
             for (int j = 0; j < i; ++j)
             {
                 const double x = xyz[3 * i] - xyz[3 * j];

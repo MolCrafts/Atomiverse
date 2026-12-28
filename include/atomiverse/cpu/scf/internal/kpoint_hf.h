@@ -113,10 +113,10 @@ struct KrhfGrid
     std::vector<std::array<double, 3>> images, centers;
     std::vector<int> offsets;
     std::vector<double> alpha, coeff;
-    std::array<double, 3> lengths;
+    std::array<double, 3> lengths{};
     std::vector<std::array<double, 3>> positions;
     std::vector<double> charges;
-    double madelung;
+    double madelung = 0;
 };
 
 /// @brief Build the density-independent KRHF workspace (no SCF).

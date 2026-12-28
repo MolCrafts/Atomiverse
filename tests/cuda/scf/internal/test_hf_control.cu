@@ -15,7 +15,7 @@ using namespace ATV::cuda::scf;
 /// One orbital per spin. Iteration `i` writes i + 1 into every matrix.
 class HfControl : public ::testing::Test
 {
-  protected:
+  public:
     SCFWorkspace ws;
     internal::UhfBeta beta{};
     double* data = nullptr;
@@ -41,14 +41,14 @@ class HfControl : public ::testing::Test
     internal::HfStatus solve(const std::vector<int>& converged)
     {
         control.begin();
-        return control.iterate(ws, &beta, data + 6, converged.size(), [&](int i) {
+        return control.iterate(ws, &beta, data + 6, static_cast<int>(converged.size()), [&](int i) {
             const std::vector<double> values(7, i + 1);
             ATV_CUDA_CHECK(cudaMemcpy(data, values.data(), 7 * sizeof(double), cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(cudaMemcpy(ws.d_converged, &converged[i], sizeof(int), cudaMemcpyHostToDevice));
             control.accept(ws, &beta, data + 6, i);
         });
     }
-    void expect_state(double value)
+    void expect_state(double value) const
     {
         double got[7];
         ATV_CUDA_CHECK(cudaMemcpy(got, data, sizeof(got), cudaMemcpyDeviceToHost));

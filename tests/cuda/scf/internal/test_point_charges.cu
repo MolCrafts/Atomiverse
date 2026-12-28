@@ -16,7 +16,7 @@ namespace
 // contractions from the eigensolver and SCF stopping criterion.
 class PointCharges : public ::testing::Test
 {
-  protected:
+  public:
     thrust::device_vector<double> origin = thrust::device_vector<double>(3, 0.0);
     thrust::device_vector<double> one = thrust::device_vector<double>(1, 1.0);
     thrust::device_vector<int> zero = thrust::device_vector<int>(1, 0);

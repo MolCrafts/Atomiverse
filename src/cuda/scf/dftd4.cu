@@ -240,8 +240,8 @@ __global__ void adjacency(View v)
     {
         int j = base + threadIdx.x;
         int valid = static_cast<int>(j < v.n && v.distance2[i * v.n + j] > 0);
-        int offset;
-        int total;
+        int offset = 0;
+        int total = 0;
         Scan(temp).ExclusiveSum(valid, offset, total);
         if (valid)
             v.neighbors[i * v.n + count + offset] = j;
@@ -403,6 +403,9 @@ struct D4::Workspace
     unsigned char* scratch{};
     std::vector<void*> allocations;
 
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
         if (solver)
@@ -526,8 +529,8 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
         return {};
     if (frame.nlocal() > 46339)
         throw std::length_error("D4 EEQ matrix exceeds int indexing");
-    int n = static_cast<int>(frame.nlocal());
-    int device;
+    int n = frame.nlocal();
+    int device = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     auto z = frame.span(kAtom_atomic_number);
     bool atm = fabs(s9()) >= 1e-30;

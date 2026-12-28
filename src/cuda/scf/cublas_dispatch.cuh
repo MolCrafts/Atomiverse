@@ -7,14 +7,7 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
-namespace ATV::cuda
-{
-
-using cuda::prec_t;
-using cuda::real_t;
-using cuda::work_t;
-
-namespace scf::detail
+namespace ATV::cuda::scf::detail
 {
 
 // ── cuBLAS axpy ──
@@ -91,6 +84,4 @@ inline cusolverStatus_t syevd(cusolverDnHandle_t h, cusolverEigMode_t mode, cubl
     return cusolverDnDsyevd(h, mode, fill, n, A, lda, W, work, lwork, info);
 }
 
-} // namespace scf::detail
-
-} // namespace ATV::cuda
+} // namespace ATV::cuda::scf::detail

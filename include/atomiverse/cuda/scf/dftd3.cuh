@@ -25,8 +25,10 @@ class D3BJ final : public cuda::Potential, public NeighborConsumer
     /// @param a2 BJ offset [Bohr].
     /// @param cn_cutoff Coordination cutoff [Bohr].
     /// @param pair_cutoff Two-body cutoff [Bohr].
-    D3BJ(double s6 = 1, double s8 = 0.7875, double a1 = 0.4289, double a2 = 4.4407, double cn_cutoff = 40,
-         double pair_cutoff = 60);
+    explicit D3BJ(double s6 = 1, double s8 = 0.7875, double a1 = 0.4289, double a2 = 4.4407, double cn_cutoff = 40,
+                  double pair_cutoff = 60);
+    D3BJ(const D3BJ&) = delete;
+    D3BJ& operator=(const D3BJ&) = delete;
     ~D3BJ() override;
     D3BJ(D3BJ&&) noexcept;
 
