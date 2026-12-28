@@ -10,11 +10,11 @@
 ///   triplet: \(K_{ia,jb} = (ia|f_{\alpha\alpha}-f_{\alpha\beta}|jb)\)
 ///
 /// K enters both A and B, so (A+B) gains 2K and (A−B) is unchanged. The
-/// kernel is the directional derivative of \(V^{\mathrm{xc}}_\alpha\) along
-/// the transition density (\(\delta P_\beta = \pm\delta P_\alpha\)), which
-/// is what PySCF `tdscf.rks` contracts; every built-in semi-local functional
-/// (LDA and GGA, including the semi-local part of a global hybrid) uses the
-/// same path. The AO-on-grid basis is built once per kernel.
+/// kernel is the directional derivative of \(V^{\mathrm{xc}}_\alpha\) along the
+/// transition density (\(\delta P_\beta = \pm\delta P_\alpha\)); every built-in
+/// semi-local functional (LDA and GGA, including the semi-local part of a
+/// global hybrid) uses the same path. The AO-on-grid basis is built once per
+/// kernel.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"

@@ -37,11 +37,11 @@ namespace internal {
 namespace {
 
 // Unit zero-exponent s dummy shell: exp(-0·r²)·1 is the constant
-// function 1, so a 4-center quartet with this shell on one ket slot
-// evaluates the 3-center Coulomb integral (μν|P) exactly (the trick
-// PySCF/libint use for 3c2e). Coefficient 1, deliberately UNNORMALIZED
-// (a zero-exponent Gaussian has no finite norm); centered on its
-// partner so every center difference the kernel forms is 0.
+// function 1, so a 4-center quartet with this shell on one ket slot evaluates
+// the 3-center Coulomb integral (μν|P) exactly (the usual 3c2e construction).
+// Coefficient 1, deliberately UNNORMALIZED (a zero-exponent Gaussian has no
+// finite norm); centered on its partner so every center difference the kernel
+// forms is 0.
 struct DummyS {
     double zero = 0.0;
     double one = 1.0;
@@ -101,8 +101,8 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     //    Cartesian overlap metric (mirrors internal::IntegralWorkspace::c2s: the engine
     //    primitive-normalizes but does not unit-normalize contractions).
     //    def2-universal-jkfit is a spherical basis family — fitting in
-    //    the raw Cartesian aux span would span extra lower-l functions
-    //    and NOT reproduce PySCF's numbers (see density_fitting.h).
+    //    the raw Cartesian aux span would span extra lower-l functions and give
+    //    other numbers (see density_fitting.h).
     const CartToSph c2s_tables;
     std::vector<RealMatrix> aux_c2s(aux_blocks.size());
     std::vector<int> aux_sph_start(aux_blocks.size());

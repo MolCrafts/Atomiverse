@@ -1,5 +1,4 @@
-/// Strong contraction in determinant space. See regressions/scf/multireference
-/// for the relation to PySCF mrpt.nevpt2.NEVPT.kernel and _norm_to_energy.
+/// Strong contraction in determinant space. See regressions/scf/multireference.
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"

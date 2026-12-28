@@ -1,16 +1,10 @@
 /// @file cpu/scf/post_hf.h
 /// @brief Post-HF correlation types. They are not methods of `MeanFieldMethod`.
 ///
-/// Boundary transplanted from PySCF (not re-derived):
-/// - `pyscf.mp.mp2.MP2(mf)` / `kernel` — correlation on a mean-field reference
-/// - `pyscf.cc.ccsd.CCSD` / `ccsd_t` — CCSD and the (T) correction live on the
-///   CC object, not on the SCF class. CC2 is `pyscf.cc.rccsd.RCCSD` with
-///   `cc2=True` (`update_amps` / `energy` / `kernel`). Both amplitude
-///   iterations are `Driver<cc::Phase>`. `eomee_ccsd_singlet`, `ipccsd`,
-///   `eaccsd`, and `eomsf_ccsd` are methods of the CC object — not of
-///   `RHF` / `UHF`. EOM-CC2 is `CC2::eom_cc2`.
-/// - `pyscf.mcscf.CASCI` / `CASSCF(mf, ncas, nelecas)` (`mc1step.kernel`)
-///   and `mrpt.NEVPT(mc)`. CASSCF's macro iteration is `Driver<mc::Phase>`.
+/// A correlation method is an object of its own, not a member of the SCF class:
+/// `MP2`, `CCSD` (with the (T) correction and the EOM excitations), `CC2`,
+/// `CASCI`, `CASSCF` and `NEVPT2`. The coupled-cluster iterations are
+/// `Driver<cc::Phase>`; the macro iteration of CASSCF is `Driver<mc::Phase>`.
 ///
 /// Each type holds a reference to a concrete mean-field method (`RHF`, `UHF`,
 /// `ROHF`, `RKS`, …) and drives `run` itself. `MeanFieldMethod` keeps SCF
@@ -49,10 +43,9 @@ class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
 ///
-/// Mirrors `pyscf.mp.mp2.MP2(mf)`: `frozen` and the Grimme OS/SS scales are
-/// parameters of this object (`kernel` → `run`). Closed-shell `RHF`/`RKS` →
-/// RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2. `forces` is the nuclear
-/// gradient of E_HF + E_corr (PySCF `nuc_grad_method().kernel()`).
+/// `frozen` and the Grimme OS/SS scales are parameters of this object.
+/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2.
+/// `forces` is the nuclear gradient of E_HF + E_corr.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
 class MP2 {
@@ -62,7 +55,7 @@ class MP2 {
     explicit MP2(Method& mf);
 
     /// @brief Lowest occupied spatial MOs excluded from the correlation sum.
-    ///        PySCF `MP2(mf, frozen=N)`. 0 = correlate every occupied MO.
+    ///        0 = correlate every occupied MO.
     int frozen = 0;
 
     /// @brief Opposite-spin scale (dimensionless). 1 = plain MP2; SCS = 1.2;
@@ -92,8 +85,8 @@ class MP2 {
     Method* mf_ = nullptr;
 };
 
-/// @brief Closed-shell MP3. Mirrors a post-HF object on an RHF reference
-///        (PySCF 2.x has no `mp.MP3`; the energy kernel is unchanged).
+/// @brief Closed-shell MP3. Mirrors a post-HF object on an RHF reference (the
+///        energy kernel is unchanged).
 template <typename Method>
 class MP3 {
   public:
@@ -125,7 +118,7 @@ class MP4 {
     Method* mf_ = nullptr;
 };
 
-/// @brief Tiny full CI on an RHF reference (`pyscf.fci.FCI(mf)` shape).
+/// @brief Tiny full CI on an RHF reference.
 template <typename Method>
 class FCI {
   public:
@@ -138,7 +131,7 @@ class FCI {
     Method* mf_ = nullptr;
 };
 
-/// @brief Closed-shell CASCI. Mirrors `pyscf.mcscf.CASCI(mf, ncas, nelecas)`.
+/// @brief Closed-shell CASCI.
 template <typename Method>
 class CASCI {
   public:
@@ -156,7 +149,7 @@ class CASCI {
     Method* mf_ = nullptr;
 };
 
-/// @brief Closed-shell CASSCF. Mirrors `pyscf.mcscf.CASSCF(mf, ncas, nelecas)`.
+/// @brief Closed-shell CASSCF.
 ///
 /// The orbital macro-iteration is `cpu::Driver<mc::Phase>` (`rotate →
 /// casci → gradient → check`). The constructor mounts the stages with
@@ -166,10 +159,8 @@ class CASCI {
 /// publishes the Euclidean norm of the packed antisymmetric generalized
 /// Fock matrix F - F^T, counting each nonredundant orbital pair once.
 ///
-/// PySCF 2.14.0: `pyscf/mcscf/__init__.py` `CASSCF` and
-/// `pyscf/mcscf/mc1step.py` `kernel` / `casci` / `gen_g_hop` / `rotate_mo`.
-/// Orbital rotations use inverse BFGS with a local symmetric rank-one
-/// update for resolved negative curvature.
+/// Orbital rotations use inverse BFGS with a local symmetric rank-one update
+/// for resolved negative curvature.
 ///
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy`
@@ -289,7 +280,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
         double electronic_v = 0.0;
     };
 
-    /// @brief SCF total that was on the frame before the reference `run`.
+    /// @brief SCF total that was on the frame before the reference method's
+    /// `run`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write,
@@ -342,9 +334,7 @@ class NEVPT2 {
 /// published on `ConvergenceMetrics`, and `AmplitudeConverged` decides.
 /// This type does not assign convergence.
 ///
-/// PySCF 2.14.0: `pyscf/cc/ccsd.py` `kernel` / `CCSD.run_diis` / `energy`,
-/// and `pyscf/cc/rccsd.py` `update_amps` / `energy` (the spatial residual).
-/// `ccsd_t` is `CCSD.ccsd_t`. EOM entries stay methods of this object.
+/// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
@@ -438,9 +428,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @return Forces [eV/Å] and total CCSD energy [eV].
     GradientResult forces(Frame& frame);
 
-    /// @brief Singlet EOM-EE-CCSD. Mirrors
-    ///        `pyscf.cc.ccsd.CCSD.eomee_ccsd_singlet` (which builds
-    ///        `eom_rccsd.EOMEESinglet(cc)`). Not a member of `RHF`.
+    /// @brief Singlet EOM-EE-CCSD. Not a member of `RHF`.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
     /// @param n_states Number of lowest singlet roots (≥ 1).
     /// @return Singlet ω [eV] plus CCSD energetics [Hartree].
@@ -468,8 +456,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
-    /// @brief EOM-SF-CCSD spin-flip excitations. Mirrors
-    ///        `pyscf.cc.uccsd.UCCSD.eomsf_ccsd`. Not a member of `UHF`.
+    /// @brief EOM-SF-CCSD spin-flip excitations. Not a member of `UHF`.
     /// @param frame Geometry [Å]. Drives a fresh UHF, then UCCSD, then SF-EOM.
     /// @param n_states Number of lowest SF roots (≥ 1).
     /// @param guess Optional density guess for the reference UHF.
@@ -535,7 +522,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     int executed_ = 0;
 };
 
-/// @brief Closed-shell CC2. Mirrors `pyscf.cc.rccsd.RCCSD` with `cc2=True`.
+/// @brief Closed-shell CC2.
 ///
 /// The amplitude iteration is `cpu::Driver<cc::Phase>` (`update → mix →
 /// energy → check`), the same preset shape as `cpu::md::MD` and
@@ -543,11 +530,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 /// constructor, the residual is published on `ConvergenceMetrics`, and
 /// `AmplitudeConverged` decides. This type does not assign convergence.
 ///
-/// PySCF 2.14.0: `pyscf/cc/ccsd.py` `kernel` (`update_amps`, `run_diis`,
-/// `energy`; `RCCSD.kernel` calls `CCSDBase.ccsd`) and `pyscf/cc/rccsd.py`
-/// `update_amps` when `cc.cc2`, plus `energy`. The optimized
-/// `ccsd.update_amps` raises on `cc2` and is not this residual. `eom_cc2`
-/// stays a method of this object.
+/// The optimized `ccsd.update_amps` raises on `cc2` and is not this residual.
+/// `eom_cc2` stays a method of this object.
 ///
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
@@ -609,8 +593,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     /// @return Correlation and total energy [Hartree].
     CC2Result run(const Frame& frame);
 
-    /// @brief Singlet EOM-CC2. Mirrors PySCF `cc.RCCSD` with `cc2=True`
-    ///        followed by `eomee_ccsd_singlet`. Not a member of `RHF`.
+    /// @brief Singlet EOM-CC2. Not a member of `RHF`.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then CC2, then EOM.
     /// @param n_states Number of lowest singlet roots (≥ 1).
     /// @return Singlet ω [eV] plus CC2 energetics [Hartree].

@@ -6,11 +6,10 @@
 /// of `RHF`). Spectral G0W0 quasiparticle poles replace the mean-field
 /// orbital energies in the ph/hp Casida matrices; the particle–hole
 /// attraction is the **static direct-RPA** screened Coulomb \(W\) (exact
-/// 4-centre form, no density fitting). Matches the PySCF
-/// `pyscf.gw.bse.BSE` working equations (Hillenbrand, Li & Zhu, JCP 162,
-/// 174117 (2025); J. Comput. Chem. 38, 383 (2017)) evaluated with
-/// frequency-exact G0W0 poles (`G0W0<RHF>::run` / `gw.gw_exact.GWExact`) and
-/// non-DF ERIs.
+/// 4-centre form, no density fitting). Working equations: Hillenbrand, Li &
+/// Zhu, JCP 162, 174117 (2025); J. Comput. Chem. 38, 383 (2017), evaluated with
+/// frequency-exact G0W0 poles (`G0W0<RHF>::run`) and exact four-centre
+/// integrals.
 ///
 /// Singlet channel (closed-shell spatial MOs):
 /// \f{align*}{
@@ -50,7 +49,7 @@ struct BSEResult {
 /// @brief Singlet BSE@G0W0 on a converged closed-shell mean-field reference.
 ///
 /// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
-/// Instantiated for `RHF`. Mirrors `pyscf.gw.bse.BSE`.
+/// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
 class BSE {

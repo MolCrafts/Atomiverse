@@ -1,11 +1,5 @@
 // Private complete five-leg shell response, before atom ownership/scatter.
-// Optimizer/direct batching: libcint v6.2.0 42ec76d6b57d8f0de8e515109c809f67e52040eb,
-// src/optimizer.c and src/cint2e.c, Apache-2.0, Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
-// Digest: PySCF 2.15.1 grad/rhf.py, lib/vhf/nr_direct.c, Apache-2.0,
-// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
-// Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
-// Screening: PySCF 2.15.1 lib/vhf/hessian_screen.c, Apache-2.0,
-// Copyright 2014-2019 The PySCF Developers. All Rights Reserved.
+// The density contraction and the screening act on whole shell blocks.
 #pragma once
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <cstddef>

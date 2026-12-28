@@ -1,23 +1,12 @@
 /// @file cpu/scf/rys_roots.cpp
 /// @brief Rys quadrature roots and weights for 2-electron integrals.
 ///
-/// This file is a namespaced copy of libcint's src/rys_roots.c (BSD-2,
-/// Copyright (c) 2012 Qiming Sun). The closed-form rys_root1..5
-/// branches, small-x/large-x polyfit dispatchers, and the public
-/// dispatcher are retained; the short-range / STG / long-double /
-/// quadmath variants are stripped. nroots 1..5 (d-shells, Ltot <= 8)
-/// use the closed-form fits here; nroots 6 through 9 (f/g shells, Ltot up to
-/// 17) route to the iterative modified-Gram-Schmidt root finder in
-/// rys_roots_iterative.{h,cpp} — libcint deliberately does NOT extend
-/// its Chebyshev fits past nroots 5, as high-order fits degrade in the
-/// intermediate-T regime.
+/// nroots 1..5 (d-shells, Ltot <= 8) use the closed-form fits here; nroots 6
+/// through 9 (f/g shells, Ltot up to 17) use the iterative modified-Gram-Schmidt
+/// root finder in rys_roots_iterative.{h,cpp} — there are no Chebyshev fits past
+/// nroots 5, as high-order fits degrade in the intermediate-T regime.
 ///
 /// Used by cpu::scf::native::rys_eri — see rys_eri.cpp.
-///
-/// Upstream attribution:
-///   libcint: https://github.com/sunqm/libcint (BSD 2-clause)
-///   Based on PyQuante quantum chemistry program suite
-///   Chebyshev coefficients from Toru Shiozaki's libslater project
 
 #include "atomiverse/cpu/scf/rys_roots.h"
 #include "rys_roots_iterative.h"
@@ -34,8 +23,7 @@ namespace native {
 
 namespace {
 
-// ── Small-x / large-x polynomial tables (copied verbatim from libcint
-//    src/roots_for_x0.dat, Copyright (c) 2012 Qiming Sun, BSD-2) ──────
+// ── Small-x / large-x polynomial tables ─────────────────────────────────
 #include "roots_for_x0.inl"
 
 #define PIE4 0.78539816339744827900

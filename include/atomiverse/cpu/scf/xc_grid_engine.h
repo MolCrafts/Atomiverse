@@ -1,5 +1,5 @@
 /// @file cpu/scf/xc_grid_engine.h
-/// @brief Blocked molecular XC grid integration (PySCF numint block scheme).
+/// @brief Blocked molecular XC grid integration.
 ///
 /// The grid is processed in blocks of at most `XCGridBasis::kBlockSize`
 /// points. Per block, only AOs that are numerically significant on that
@@ -17,8 +17,6 @@
 /// The compacted AO values (and gradients for sigma or tau) are geometry-fixed and
 /// cached by `XCGridBasis`; memory scales with the screened, not the full,
 /// G × N product.
-///
-/// @see PySCF numint.py for the reference algorithm.
 #pragma once
 
 #include <vector>
@@ -51,7 +49,7 @@ struct XCGridResult {
 ///        cache owned by the Fock builder and the response kernel; not a
 ///        user-facing configuration).
 struct XCGridBasis {
-    /// Grid points per block (PySCF BLKSIZE order of magnitude).
+    /// Grid points per block.
     static constexpr int kBlockSize = 128;
     /// AO significance cutoff on |φ| and |∇φ| over a block.
     static constexpr double kAoCutoff = 1e-14;

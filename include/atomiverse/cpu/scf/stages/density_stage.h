@@ -38,8 +38,8 @@ class DensityStage : public cpu::Component {
     /// @param restricted        True for closed-shell (α mirrors β).
     /// @param is_hf             True for Hartree-Fock, false for Kohn-Sham.
     ///                          Both evaluate energy at the incoming density.
-    /// @param damping           Fraction of the OLD density retained when DIIS
-    ///                          is inactive (PySCF convention), dimensionless.
+    /// @param damping Fraction of the OLD density retained when DIIS is
+    ///                          inactive, dimensionless.
     /// @param C_alpha           α MO coefficients (read).
     /// @param C_beta            β MO coefficients (read).
     /// @param F_alpha           α Fock matrix, Hartree (read; HF energy only).

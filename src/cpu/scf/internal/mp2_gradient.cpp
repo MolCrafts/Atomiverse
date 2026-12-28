@@ -1,7 +1,7 @@
 /// @file cpu/scf/internal/mp2_gradient.cpp
-/// @brief Closed-shell RMP2 analytic nuclear gradient (PySCF-compatible).
+/// @brief Closed-shell RMP2 analytic nuclear gradient.
 ///
-/// Algorithm mirrors pyscf.grad.mp2.grad_elec (no frozen orbitals):
+/// Algorithm (no frozen orbitals):
 ///   T₂ → unrelaxed 1-RDM (doo,dvv) + non-separable 2-RDM
 ///   I-matrix + L_vo Lagrangian → Z-vector on ¹(A+B)
 ///   contract relaxed densities with skeleton integral derivatives.
@@ -144,7 +144,7 @@ GradientResult mp2_analytic_forces(const Frame& frame,
                     t2(i, j, a, b) = ovov(i, a, j, b) / denom;
                 }
 
-    // Unrelaxed 1-RDM (PySCF _gamma1_intermediates; returns −dm1occ, +dm1vir)
+    // Unrelaxed 1-RDM (returns −dm1occ, +dm1vir)
     RealMatrix doo = xt::zeros<double>({nocc, nocc});
     RealMatrix dvv = xt::zeros<double>({nvir, nvir});
     for (int i = 0; i < nocc; ++i) {
@@ -184,9 +184,8 @@ GradientResult mp2_analytic_forces(const Frame& frame,
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf = det.density_total();
 
-    // First-index dERI loop (int2e_ip1 analogue): non-separable 2-RDM
-    // contribution + PySCF-style vhf1 = G-like skeleton from P_HF.
-    // vhf1[A,d] is n×n, built exactly as pyscf.grad.mp2 (both index blocks).
+    // First-index dERI loop: non-separable 2-RDM contribution + vhf1 = G-like
+    // skeleton from P_HF. vhf1[A,d] is n×n, built for both index blocks.
     xt::xtensor<double, 4> vhf1 = xt::zeros<double>({natm, 3, n, n});
     {
         const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
@@ -212,7 +211,7 @@ GradientResult mp2_analytic_forces(const Frame& frame,
             auto accumulate = [&](int p, int q, int r, int s, int ao,
                                   int stride) {
                 for (int ax = 0; ax < 3; ++ax) {
-                    // PySCF int2e_ip1 uses the opposite sign to d/dA.
+                    // The integral derivative has the opposite sign to d/dA.
                     const double der = -deriv[ax * stride + ao];
                     de(A, ax) -= 2 * der * Gamma(p, q, r, s);
                     vhf1(A, ax, r, s) += der * P_hf(p, q);
@@ -281,7 +280,7 @@ GradientResult mp2_analytic_forces(const Frame& frame,
         for (int i = 0; i < nocc; ++i)
             Xvo(a, i) += Imat_mo(i, nocc + a) - Imat_mo(nocc + a, i);
 
-    // Z-vector: ¹(A+B) Z = −Xvo  (PySCF cphf.solve sign for h1=Xvo)
+    // Z-vector: ¹(A+B) Z = −Xvo
     OrbitalHessian oh{det, eri};
     const int nov = nocc * nvir;
     const RealMatrix Aplus = oh.dense_plus(Channel::singlet);
@@ -450,10 +449,8 @@ GradientResult ump2_analytic_forces(const Frame& frame,
     const RealMatrix Cob = xt::view(Cb, xt::all(), xt::range(0, noccb));
     const RealMatrix Cvb = xt::view(Cb, xt::all(), xt::range(noccb, nmob));
 
-    // --- T2 amplitudes (PySCF ump2.kernel convention) --------------------
-    // t2aa[i,j,a,b] = [(ia|jb) − (ib|ja)] / Δ
-    // t2ab[i,j,a,b] = (ia|jb) / Δ_αβ
-    // t2bb likewise.
+    // --- T2 amplitudes -------------------- t2aa[i,j,a,b] = [(ia|jb) −
+    // (ib|ja)] / Δ t2ab[i,j,a,b] = (ia|jb) / Δ_αβ t2bb likewise.
     xt::xtensor<double, 4> t2aa =
         xt::zeros<double>({nocca, nocca, nvira, nvira});
     xt::xtensor<double, 4> t2bb =
@@ -514,8 +511,8 @@ GradientResult ump2_analytic_forces(const Frame& frame,
                     }
     }
 
-    // --- Unrelaxed 1-RDM intermediates (PySCF _gamma1_intermediates) ----
-    // dooa = −½ Σ t2aa t2aa − Σ t2ab t2ab;  dvva = +½ Σ t2aa t2aa + Σ t2ab
+    // --- Unrelaxed 1-RDM intermediates ---- dooa = −½ Σ t2aa t2aa − Σ t2ab
+    // t2ab; dvva = +½ Σ t2aa t2aa + Σ t2ab
     RealMatrix dooa = xt::zeros<double>({nocca, nocca});
     RealMatrix doob = xt::zeros<double>({noccb, noccb});
     RealMatrix dvva = xt::zeros<double>({nvira, nvira});
@@ -622,8 +619,8 @@ GradientResult ump2_analytic_forces(const Frame& frame,
                     part_dm2ab(i, p, q, j) = s;
                 }
 
-    // Full AO non-separable 2-RDM Gamma_a / Gamma_b (chemist pqrs).
-    // Alpha buffer (PySCF dm2bufa before pack_tril):
+    // Full AO non-separable 2-RDM Gamma_a / Gamma_b (chemist pqrs). Alpha
+    // buffer:
     //   Coa[p]*part_aa[i,q,r,j]*Coa[s] + Coa[q]*part_aa[i,p,r,j]*Coa[s]
     // + Coa[p]*part_ab[i,q,r,j]*Cob[s] + Coa[q]*part_ab[i,p,r,j]*Cob[s]
     // then (r,s) symmetrization × ½ (s2kl diagonal packing).
@@ -659,7 +656,7 @@ GradientResult ump2_analytic_forces(const Frame& frame,
                             0.5 * (Gs(p, q, r, s) + Gs(p, q, s, r));
     }
 
-    // Beta buffer (PySCF dm2bufb):
+    // Beta buffer:
     //   ss: Cob[p]*part_bb[i,q,r,j]*Cob[s] + Cob[q]*part_bb[i,p,r,j]*Cob[s]
     //   os: tmp_iqrs = part_ab[i,q,r,j]*Cob[s] + part_ab[i,q,s,j]*Cob[r]
     //       dm2bufb(s,r,p,q) += Coa[p,i]*tmp_iqrs
@@ -724,8 +721,8 @@ GradientResult ump2_analytic_forces(const Frame& frame,
     const RealMatrix P_hf_b = det.density(Spin::beta);
     const RealMatrix P_hf = P_hf_a + P_hf_b;
 
-    // vhf1[A,spin,d,μ,ν] from skeleton int2e_ip1 (bra nabla, sign-flipped
-    // to match PySCF) + non-separable 2-RDM · dERI.
+    // vhf1[A,spin,d,μ,ν] from skeleton int2e_ip1 (bra nabla, sign-flipped) +
+    // non-separable 2-RDM · dERI.
     xt::xtensor<double, 5> vhf1 = xt::zeros<double>({natm, 2, 3, n, n});
     {
         const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
@@ -782,8 +779,8 @@ GradientResult ump2_analytic_forces(const Frame& frame,
                                                     ax * block_n + ao)];
                                             de(A, ax) -= 2.0 * der * ga;
                                             de(A, ax) -= 2.0 * der * gb;
-                                            // UHF vhf1 (PySCF): J from P_tot,
-                                            // −K from P_σ (no ½).
+                                            // UHF vhf1: J from P_tot, −K from
+                                            // P_σ (no ½).
                                             vhf1(A, 0, ax, r, s) +=
                                                 der * P_hf(p, q);
                                             vhf1(A, 1, ax, r, s) +=
@@ -813,7 +810,7 @@ GradientResult ump2_analytic_forces(const Frame& frame,
 
     IntegralDerivPack dpack{pack};
 
-    // Unrelaxed dm1_mo (PySCF: (doo+doo.T)*0.5)
+    // Unrelaxed dm1_mo ((doo+doo.T)*0.5)
     RealMatrix dm1a = xt::zeros<double>({nmoa, nmoa});
     RealMatrix dm1b = xt::zeros<double>({nmob, nmob});
     for (int i = 0; i < nocca; ++i)
@@ -967,7 +964,7 @@ GradientResult ump2_analytic_forces(const Frame& frame,
     g_uhf(eri, dm1_sym_a, dm1_sym_b, G_s1a, G_s1b);
     const RealMatrix P_occ_a = xt::linalg::dot(Coa, xt::transpose(Coa));
     const RealMatrix P_occ_b = xt::linalg::dot(Cob, xt::transpose(Cob));
-    // PySCF: 0.5 * (Pocc_a G_a Pocc_a + Pocc_b G_b Pocc_b)
+    // 0.5 * (Pocc_a G_a Pocc_a + Pocc_b G_b Pocc_b)
     const RealMatrix vhf_s1occ =
         0.5
         * (xt::linalg::dot(P_occ_a, xt::linalg::dot(G_s1a, P_occ_a))

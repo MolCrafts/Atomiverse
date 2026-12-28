@@ -1,15 +1,9 @@
 /// @file cpu/scf/basis_data/def2_jkfit.h
 /// @brief def2-universal-jkfit basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction
-/// coefficients are the unnormalized PySCF basis rows.
+/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction coefficients
+/// are the unnormalized published values.
 ///
-/// Source: PySCF 2.15.1, gto/basis/def2-universal-jkfit.dat,
-/// Apache-2.0 (PySCF LICENSE/NOTICE). Basis Set Exchange v0.8.12,
-/// data version 1 from Turbomole 7.3.
-/// Source SHA256: 8970edf068a6010954535eb2b1ee978900dbea989b20e305c730dabb0298de5a
-/// Loaded with gto.basis.load(..., optimize=False); source shell
-/// order, exponents and signed/nonunit coefficients are unchanged.
 /// No normalization, shell merging or truncation occurs here.
 ///
 /// Density-fitting AUXILIARY basis (not an orbital basis).

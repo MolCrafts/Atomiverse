@@ -1,7 +1,7 @@
 /// @file cpu/scf/roks.h
 /// @brief Restricted open-shell Kohn–Sham (ROKS) concrete mean-field method —
 ///        Roothaan effective-Fock coupling on an unrestricted KS Fock pair
-///        (PySCF canonical / Guest–Saunders convention).
+///        (canonical, Guest–Saunders convention).
 #pragma once
 
 #include <string>
@@ -25,19 +25,19 @@ namespace scf {
 /// split-occupation density (E_one + E_J + E_x + E_xc + V_nn) [Hartree] —
 /// same functional as UKS at the constrained RO density.
 ///
-/// **Convention (binding):** F_eff uses the same PySCF
-/// `get_roothaan_fock` projector assembly as ROHF (Guest–Saunders). Total
-/// energy is portable; orbital energies are convention-bound.
+/// **Convention (binding):** F_eff uses the same projector assembly as ROHF
+/// (Guest–Saunders). Total energy is portable; orbital energies are
+/// convention-bound.
 ///
 /// Analytic nuclear forces are supported (`forces()`): ROHF-style
-/// energy-weighted density W = O_a F_a O_a + O_b F_b O_b on the KS spin
-/// Focks, plus the unrestricted KS J/K and XC grid gradient path (PySCF
-/// `dft.ROKS.nuc_grad_method`). Not yet supported (throws, no fallback):
-/// `mp2()`, `fci()`, `soscf`, `level_shift`, density fitting.
+/// energy-weighted density W = O_a F_a O_a + O_b F_b O_b on the KS spin Focks,
+/// plus the unrestricted KS J/K and XC grid gradient path. Not yet supported
+/// (throws, no fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, density
+/// fitting.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960); Guest & Saunders,
 /// Mol. Phys. 28, 819 (1974); Tsuchimochi & Scuseria, J. Chem. Phys. 133,
-/// 141102 (2010); PySCF `dft.ROKS`.
+/// 141102 (2010).
 class ROKS : public MeanFieldMethod<ROKS> {
   public:
     const int n_alpha; ///< Alpha (spin-up) electrons.

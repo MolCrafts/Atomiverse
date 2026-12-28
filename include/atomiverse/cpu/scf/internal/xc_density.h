@@ -1,7 +1,6 @@
 /// @file cpu/scf/internal/xc_density.h
-/// @brief Real symmetric-density contraction transplanted from PySCF 2.15.1
-/// pyscf/dft/numint.py: eval_rho (hermi=1, with_lapl=False),
-/// _dot_ao_dm and _contract_rho. AO and P are column-major; no density clipping.
+/// @brief Real symmetric-density contraction. AO and P are column-major; no
+///        density clipping.
 #pragma once
 
 #include "atomiverse/cpu/linalg/internal/blas.h"

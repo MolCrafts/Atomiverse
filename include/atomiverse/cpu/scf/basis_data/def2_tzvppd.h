@@ -1,12 +1,11 @@
 /// @file cpu/scf/basis_data/def2_tzvppd.h
 /// @brief def2-tzvppd basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction
-/// coefficients are the unnormalized PySCF basis rows.
+/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction coefficients
+/// are the unnormalized published values.
 ///
-/// Source: PySCF 2.15.1 gto/basis/def2-tzvppd.dat via
-/// gto.basis.load; Rappoport and Furche, JCP 133, 134105 (2010).
-/// Shell order is PySCF's; all shells have one contraction.
+/// Rappoport and Furche, JCP 133, 134105 (2010). All shells have one
+/// contraction.
 /// g shells are retained even where the orbital engine rejects them.
 /// Shared def2-ECP rows match gto.basis.load_ecp('def2-svp', Z).
 ///

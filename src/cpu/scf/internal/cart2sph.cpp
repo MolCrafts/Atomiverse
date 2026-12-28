@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/cart2sph.cpp
-/// @brief CartToSph tables — PySCF-convention constants + engine-convention
+/// @brief CartToSph tables — common-convention constants + engine-convention
 ///        double-factorial rescale. @see cart2sph.h for the conventions.
 
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
@@ -30,7 +30,7 @@ double dfact(int n) {
 } // namespace
 
 CartToSph::CartToSph() {
-    // l = 0, 1: identities (PySCF normalized='sp' convention).
+    // l = 0, 1: identities.
     matrix_[0] = xt::xtensor<double, 2>({1, 1});
     matrix_[0](0, 0) = 1.0;
     matrix_[1] = xt::zeros<double>({std::size_t(3), std::size_t(3)});
@@ -38,8 +38,8 @@ CartToSph::CartToSph() {
         matrix_[1](i, i) = 1.0;
 
     // l = 2 — rows xx,xy,xz,yy,yz,zz; cols m = -2..+2. Constants are the
-    // real-Y_2m Cartesian coefficients (pinned vs PySCF 2.14.0 at 1e-12 in
-    // test_cart2sph.cpp): a = (1/4)sqrt(5/pi) etc., written out digit-exact.
+    // real-Y_2m Cartesian coefficients (pinned at 1e-12 in test_cart2sph.cpp):
+    // a = (1/4)sqrt(5/pi) etc., written out digit-exact.
     static const double kD[6][5] = {
         {0.0, 0.0, -0.31539156525252005, 0.0, 0.5462742152960396},
         {1.0925484305920792, 0.0, 0.0, 0.0, 0.0},
@@ -73,9 +73,7 @@ CartToSph::CartToSph() {
 
     // l = 4 — rows xxxx,xxxy,xxxz,xxyy,xxyz,xxzz,xyyy,xyyz,xyzz,xzzz,
     //              yyyy,yyyz,yyzz,yzzz,zzzz; cols m = -4..+4. Digit-exact
-    // copy of `pyscf.gto.mole.cart2sph(4, normalized='sp')` (PySCF
-    // 2.14.0), exercised end-to-end against PySCF spherical 2-center
-    // integrals by tests/cpu/scf/test_density_fitting.cpp. g shells
+    // Exercised end-to-end by tests/cpu/scf/test_density_fitting.cpp. g shells
     // also occur in def2-TZVPPD orbital bases.
     static const double kG[15][9] = {
         {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0,

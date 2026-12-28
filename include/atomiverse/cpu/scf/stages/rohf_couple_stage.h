@@ -11,9 +11,8 @@
 /// references (const& reads, & writes) — no config struct, no workspace bag —
 /// exactly the `DiagonalizeStage` wiring style.
 ///
-/// **Convention (binding, user-ruled):** the PySCF canonical-ROHF projector
-/// assembly (`pyscf/scf/rohf.py get_roothaan_fock`, PySCF 2.14.0), i.e. the
-/// Guest–Saunders family of coupling coefficients:
+/// **Convention (binding, user-ruled):** the canonical ROHF projector assembly,
+/// i.e. the Guest–Saunders family of coupling coefficients:
 ///
 ///   | block      | closed | open | virtual |
 ///   |------------|--------|------|---------|
@@ -32,8 +31,8 @@
 /// McWeeny–Diercksen coupling-coefficient families all converge to the SAME
 /// total energy (the energy functional is the coefficient-free Pople–Nesbet
 /// one) but produce DIFFERENT orbital energies — ε are convention-bound
-/// quantities. This engine pins the PySCF canonical (Guest–Saunders)
-/// convention; orbital energies are only ever compared under it.
+/// quantities. This engine pins the canonical (Guest–Saunders) convention;
+/// orbital energies are only ever compared under it.
 ///
 /// Side products for the surrounding stages:
 ///   - the TRUE spin Focks are preserved into `F_alpha_uncoupled` /
@@ -41,8 +40,8 @@
 ///     energy functional E = ½Tr[P_α(H+F_α)] + ½Tr[P_β(H+F_β)] + V_nn
 ///     [Hartree] on the physical Focks, never on F_eff;
 ///   - the total density P_tot = P_α + P_β is published so the MixStage's
-///     single-channel DIIS error is the PySCF-matching commutator
-///     Xᵀ(F_eff·P_tot·S − S·P_tot·F_eff)X.
+///     single-channel DIIS error is the commutator Xᵀ(F_eff·P_tot·S −
+///     S·P_tot·F_eff)X.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960),
 /// DOI 10.1103/RevModPhys.32.179; Guest & Saunders, Mol. Phys. 28, 819
@@ -63,10 +62,10 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief ROHF coupling stage: assemble the Roothaan effective Fock (PySCF
-///        canonical / Guest–Saunders convention) into the α-Fock channel,
-///        preserving the true spin Focks and the total density for the
-///        energy and DIIS consumers downstream.
+/// @brief ROHF coupling stage: assemble the Roothaan effective Fock (canonical,
+///        Guest–Saunders convention) into the α-Fock channel, preserving the
+///        true spin Focks and the total density for the energy and DIIS
+///        consumers downstream.
 class RohfCoupleStage : public cpu::Component {
   public:
     /// @brief Wire the coupling stage to the method driver's iteration state.

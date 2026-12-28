@@ -45,7 +45,7 @@ enum class AuxBasis {
 
 /// @brief Human-readable name for an AuxBasis (logs / error messages).
 /// @param aux Auxiliary-basis identifier.
-/// @return PySCF-convention name, e.g. "def2-universal-jkfit".
+/// @return Name, e.g. "def2-universal-jkfit".
 [[nodiscard]] const char* aux_basis_name(AuxBasis aux);
 
 /// @brief Angular convention the basis set is defined with.

@@ -4,8 +4,8 @@
 /// Builds the singlet Casida A/B matrices with G0W0 quasiparticle energy
 /// differences and the static direct-RPA screened interaction W from the
 /// exact MO ERI tensor (no density fitting). Full BSE uses the Hermitian
-/// RPA reduction of tdhf.cpp / g0w0.cpp; TDA diagonalizes A alone.
-/// Working equations: PySCF `pyscf.gw.bse` (Hillenbrand, Li & Zhu 2025).
+/// RPA reduction of tdhf.cpp / g0w0.cpp; TDA diagonalizes A alone. Working
+/// equations: Hillenbrand, Li & Zhu (2025).
 
 #include "atomiverse/cpu/scf/bse.h"
 

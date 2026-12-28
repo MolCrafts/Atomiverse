@@ -1,12 +1,10 @@
 /// @file cpu/scf/krhf.h
 /// @brief k-point restricted Hartree–Fock on an orthorhombic cell.
 ///
-/// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD`. PySCF 2.14.0
-/// `pyscf/pbc/scf/khf.py` (`KRHF`, `KSCF.get_fock`, `energy_elec`, `eig`,
-/// `make_rdm1`) and `pyscf/scf/hf.py` `kernel` are that loop with DIIS left
-/// off (`get_fock` `diis=None`). It is not a `MeanFieldMethod` (that class
-/// stays molecular / Γ).
+/// The SCF loop is `cpu::Driver<scf::Phase>`
+/// (`fock → mix → diagonalize → density → check`), the same preset shape as
+/// `cpu::md::MD`. DIIS is off. It is not a `MeanFieldMethod` (that class stays
+/// molecular / Γ).
 ///
 /// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear forces are not this product — `forces` throws
@@ -31,9 +29,8 @@ namespace scf {
 
 /// @brief Restricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange (PySCF `FFTDF`, exxdiv
-/// `'ewald'`) for s-type Gaussians on an orthorhombic `Frame.box`.
-/// A shell with l > 0 throws (`krhf_ao_lgt0`).
+/// All-electron FFT Coulomb and exchange for s-type Gaussians on an
+/// orthorhombic `Frame.box`. A shell with l > 0 throws (`krhf_ao_lgt0`).
 class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF {
   public:
     bool uses_electronic_frame() const override { return true; }
@@ -42,8 +39,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @brief Monkhorst–Pack divisions along a, b, c. Each entry ≥ 1.
     ///        `{1,1,1}` is the Γ point alone.
     const std::array<int, 3> k_mesh;
-    /// @brief Mesh charge [e]. Total electrons = nk ΣZ − charge;
-    ///        the k-mesh total follows PySCF `tot_electrons(nk)`.
+    /// @brief Mesh charge [e]. Total electrons = nk ΣZ − charge.
     const int charge;
     /// @brief |ΔA| convergence threshold [Hartree].
     const double tol;

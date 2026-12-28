@@ -8,7 +8,6 @@
 /// References:
 /// - Stanton, Gauss, Watts, Bartlett, J. Chem. Phys. 94, 4334 (1991)
 /// - Gauss & Stanton, J. Chem. Phys. 103, 3561 (1995) Table III
-/// Matches PySCF `cc.GCCSD` / closed-shell `cc.CCSD` energies on RHF orbitals.
 
 #include "atomiverse/cpu/scf/ccsd.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
@@ -365,8 +364,8 @@ CCSDSolution ccsd_solve(const internal::IntegralView& ints,
             return r;
         };
 
-        // CC2: T₁-only Fock dressing (no T₂ in F; PySCF rccsd Loo2/Lvv2).
-        // For canonical HF (f_ia=0, diagonal f) these strip to zero.
+        // CC2: T₁-only Fock dressing (no T₂ in F). For canonical HF (f_ia=0,
+        // diagonal f) these strip to zero.
         xt::xtensor<double, 2> Lvv2 = xt::zeros<double>({Nv, Nv});
         xt::xtensor<double, 2> Loo2 = xt::zeros<double>({No, No});
         if (cc2) {
@@ -665,7 +664,7 @@ double triples_energy(const CCSDSolution& amps) {
     xt::xtensor<double, 3> wbac = xt::zeros<double>({No, No, No});
     xt::xtensor<double, 3> vbac = xt::zeros<double>({No, No, No});
 
-    // a > b > c restricted sum (PySCF gccsd_t)
+    // a > b > c restricted sum
     for (int a = 0; a < nv; ++a) {
         for (int b = 0; b < a; ++b) {
             for (int c = 0; c < b; ++c) {

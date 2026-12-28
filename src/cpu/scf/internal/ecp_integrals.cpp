@@ -3,8 +3,8 @@
 ///        type-1 / type-2 with scaled modified spherical Bessel radial
 ///        integrands and per-term Gauss–Legendre radial quadrature.
 ///
-/// Numerical scheme (validated to ~3e-13 absolute against PySCF 2.14.0
-/// `mol.intor('ECPscalar')`, see tests/cpu/scf/test_ecp_potential.cpp):
+/// Numerical scheme (validated to ~3e-13 absolute, see
+/// tests/cpu/scf/test_ecp_potential.cpp):
 ///   * All Bessel factors enter as M_l(x) = e^{−x} i_l(x), so every radial
 ///     integrand is r^p · M · M · exp(−α(r−|A'|)² − β(r−|B'|)² − ζr²) with a
 ///     non-positive exponent — no overflow, no cancellation at high l.
@@ -12,9 +12,8 @@
 ///     recursion (Miller) anchored at M_0(x) = −expm1(−2x)/(2x) for x ≥ 20.
 ///   * Radial quadrature: per Gaussian term, 128-point Gauss–Legendre on
 ///     [max(0, r* − 9σ), r* + 9σ], r* = (k_A + k_B)/(2γ_tot),
-///     σ = 1/√γ_tot — the integrand is an entire function times a Gaussian
-///     of width σ, for which this converges far below the 1e-10 target
-///     (PySCF uses a separate adaptive radial rule; it is not transplanted here).
+///     σ = 1/√γ_tot — the integrand is an entire function times a Gaussian of
+///     width σ, for which this converges far below the 1e-10 target.
 ///   * Angular integrals reuse ATV::real_spherical_harmonics_normalized and
 ///     the exact sphere_monomial_integral; sums run over complete m/μ sets,
 ///     so the m-ordering convention of the harmonics is immaterial.
@@ -277,8 +276,7 @@ const std::vector<double>& EcpIntegrals::omega2(int l, int lam, int i, int j,
     return omega2_.emplace(key, std::move(vals)).first->second;
 }
 
-// PySCF 2.15.1 lib/gto/nr_ecp.c, ECPtype1_cart/ECPtype2_cart:
-// assemble radial factors once per shell pair, then contract the Cartesian
+// Assemble radial factors once per shell pair, then contract the Cartesian
 // angular factors. Keep the existing per-term Gauss–Legendre rule.
 struct EcpIntegrals::BlockRadials {
     struct LocalPrimitive {
@@ -567,16 +565,9 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     return val;
 }
 
-// Transplanted from PySCF 2.15.1 lib/gto/nr_ecp_deriv.c: _uncontract_bas,
-// _deriv1_cart, _l_down, _l_up (Copyright 2014-2018 The PySCF Developers,
-// Apache-2.0). Licensed under the Apache License, Version 2.0;
-// http://www.apache.org/licenses/LICENSE-2.0 . Unless required by applicable
-// law or agreed to in writing, distributed on an "AS IS" BASIS, WITHOUT
-// WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// Oracle pins and source hashes: tools/pyscf_oracle/pin_gaussian_ecp.py.
-// Unlike PySCF's CINTcommon_fac_sp convention, pair_center consumes raw
-// Cartesian monomials with the ORIGINAL normalized primitive coefficients.
-// Keeping those coefficients on the shifted shells absorbs the oracle's
+// The derivative raises and lowers the uncontracted shells. pair_center
+// consumes raw Cartesian monomials with the ORIGINAL normalized primitive
+// coefficients. Keeping those coefficients on the shifted shells absorbs the
 // s/p normalization ratios: lower = l_d, upper = -2*alpha. The exponent
 // weighting is applied before contraction, never to a contracted exponent.
 xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id) {
@@ -659,9 +650,8 @@ EcpIntegrals::nuclear_derivative(int natm, const std::vector<int>& atom_of) {
             throw std::invalid_argument(
                 "EcpIntegrals: missing ECP atom ownership");
     xt::xtensor<double, 4> du = xt::zeros<double>({natm, 3, n, n});
-    // PySCF 2.15.1 grad/rhf.py get_hcore/hcore_generator, Apache-2.0,
-    // Copyright 2014-2020 The PySCF Developers: -ipnuc on owned bra rows,
-    // +iprinv for the ECP atom, then add the ket transpose. This includes
+    // Minus the bra derivative on owned bra rows, plus the derivative of the
+    // operator for the ECP atom, then add the ket transpose. This includes
     // center motion by translation, independently for every ECP center.
     for (std::size_t c = 0; c < centers_.size(); ++c) {
         const auto ip = bra_derivative(c);

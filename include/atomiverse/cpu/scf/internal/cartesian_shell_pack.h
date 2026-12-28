@@ -2,10 +2,8 @@
 /// @brief Host pack of Cartesian contracted shells for the CUDA l>1 RHF path.
 ///
 /// Setup only: exponents, raw contraction coefficients, and AO maps. No
-/// integrals. Device Hermite tiles evaluate shells through g.
-/// PySCF `scf.hf.get_jk` / `scf.hf.get_veff` consume
-/// Cartesian `int2e` (`pyscf.scf._vhf.direct` with `intor='int2e_cart'`).
-/// Spherical bases then apply the same CartToSph sandwich as the CPU pack.
+/// integrals. Device Hermite tiles evaluate shells through g. Spherical bases
+/// then apply the same CartToSph sandwich as the CPU pack.
 #pragma once
 
 #include <stdexcept>
@@ -63,7 +61,7 @@ struct CartesianShellPack {
     std::vector<int> ao_cart;
 };
 
-/// @brief libcint / PySCF Cartesian primitive norm for shell angular momentum.
+/// @brief Cartesian primitive norm for shell angular momentum.
 /// @param l Angular momentum (0 through 4).
 /// @param alpha Gaussian exponent [Bohr^-2].
 /// @return Physical normalization factor.

@@ -1,7 +1,4 @@
-// Private overlap response. Transplanted from libcint v6.2.0 src/g1e.c,
-// src/autocode/grad1.c, src/cint1e.c, src/optimizer.c, src/cart2sph.c
-// (Apache-2.0, Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>).
-// Frozen-W response: PySCF 2.15.1 grad/rhf.py and grad/uhf.py (Apache-2.0).
+// Private overlap response, contracted with a frozen energy-weighted density.
 #pragma once
 
 #include "atomiverse/cpu/scf/native_integrals.h"

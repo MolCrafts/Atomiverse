@@ -41,9 +41,9 @@ struct IntegralWorkspace {
         V; ///< Nuclear attraction matrix [n_basis x n_basis].
     xt::xtensor<double, 2>
         Hcore; ///< Core Hamiltonian T + V [n_basis x n_basis].
-    /// @brief Spin-free nuclear pVp matrix W_μν = ⟨∇μ|V|∇ν⟩ [Hartree/Bohr²]
-    ///        (PySCF `int1e_pnucp` convention). Empty unless the pack was
-    ///        constructed with `compute_pvp=true` (x2c path).
+    /// @brief Spin-free nuclear pVp matrix W_μν = ⟨∇μ|V|∇ν⟩ [Hartree/Bohr²].
+    ///        Empty unless the pack was constructed with `compute_pvp=true`
+    ///        (x2c path).
     xt::xtensor<double, 2> W;
     xt::xtensor<double, 4> ERI; ///< Two-electron integrals (ij|kl) [n^4].
     double V_nuc = 0;           ///< Nuclear repulsion energy [Hartree].
@@ -271,8 +271,7 @@ struct IntegralWorkspace {
     nuclear_attraction(const ShellList& shells, const AtomList& atoms);
 
     /// @brief Spin-free nuclear pVp matrix W_ij = ⟨∇φ_i|V̂|∇φ_j⟩
-    ///        = Σ_d ⟨∂φ_i/∂x_d | V̂ | ∂φ_j/∂x_d⟩ with
-    ///        V̂ = −Σ_A Z_A / |r−R_A| (PySCF `int1e_pnucp` convention).
+    ///        = Σ_d ⟨∂φ_i/∂x_d | V̂ | ∂φ_j/∂x_d⟩ with V̂ = −Σ_A Z_A / |r−R_A|.
     ///
     /// Built from nuclear-attraction OS primitives via the Gaussian derivative
     /// identity ∂_d g(a) = 2α g(a+e_d) − a_d g(a−e_d). Cartesian engine
@@ -287,9 +286,9 @@ struct IntegralWorkspace {
     /// @brief Dense two-electron repulsion tensor ERI(i,j,k,l) = (ij|kl)
     ///        [Hartree], chemist notation.
     ///
-    /// Assembled by grouping the per-AO shell list into libcint-style l-blocks
-    /// (`blocks_from_shells`) and calling the amortized Rys/xsimd shell-block
-    /// kernel `native::eri_block` once per canonical block quartet (Bohr-space
+    /// Assembled by grouping the per-AO shell list into l-blocks
+    /// (`blocks_from_shells`) and calling the amortized Rys shell-block kernel
+    /// `native::eri_block` once per canonical block quartet (Bohr-space
     /// Gaussian centers), then scattering each block with full 8-fold
     /// permutation symmetry. The block-pair loop is OpenMP-parallel over the
     /// canonical outer pair; each iteration writes a disjoint set of tensor

@@ -1,15 +1,15 @@
 /// @file cpu/scf/internal/minao.cpp
 /// @brief MINAO projector implementation.
 ///
-/// Algorithm (full-rank pyscf.scf.hf.init_guess_by_minao):
+/// Algorithm:
 ///   1. For each atom, emit the MINAO basis shells at that atom's center.
 ///      Each contraction is renormalized so <phi|phi>=1 in the target
 ///      conventions (physical-normalization primitives).
 ///   2. Compute cross-overlap S_cross[i, j] = <target_i | minao_j>.
 ///   3. Solve the square projection:
 ///        mo = solve(S_target, S_cross)
-///      (S_target is square [n_t, n_t], S_cross is [n_t, n_m]).
-///      Equivalent to PySCF's metric projection when no directions are dropped.
+///      (S_target is square [n_t, n_t], S_cross is [n_t, n_m]). Equivalent to
+///      the metric projection when no directions are dropped.
 ///   4. Assemble density:
 ///        P = mo * diag(occ) * mo^T
 ///      where occ is the per-atom fractional-occupation vector appended

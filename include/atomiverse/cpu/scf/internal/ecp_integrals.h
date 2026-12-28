@@ -15,10 +15,9 @@
 /// (small-x series, large-x normalized downward recursion) so the Gaussian
 /// prefactor combines to exp(−α(r−|A'|)² − β(r−|B'|)² − ζr²) ≤ 1 with no
 /// catastrophic cancellation at high l. Radial quadrature: per-term
-/// 128-point Gauss–Legendre on [max(0, r* − 9σ), r* + 9σ] with
-/// r* = (k_A + k_B)/(2γ_tot), σ = 1/√γ_tot — validated to ~3e-13 absolute
-/// against PySCF 2.14.0 `mol.intor('ECPscalar')`. Angular parts use the
-/// shared `ATV::real_spherical_harmonics_normalized` polynomials and the
+/// 128-point Gauss–Legendre on [max(0, r* − 9σ), r* + 9σ] with r* = (k_A +
+/// k_B)/(2γ_tot), σ = 1/√γ_tot — accurate to ~3e-13 absolute. Angular parts use
+/// the shared `ATV::real_spherical_harmonics_normalized` polynomials and the
 /// exact `sphere_monomial_integral`.
 #pragma once
 
@@ -63,8 +62,9 @@ class EcpIntegrals {
     /// @return Symmetric (n_ao_cart × n_ao_cart) matrix [Hartree].
     xt::xtensor<double, 2> matrix();
 
-    /// Spatial bra derivative <nabla mu|U_center|nu>, PySCF iprinv sign.
-    /// Evaluated once per center; the returned tensor owns its storage.
+    /// Spatial bra derivative <nabla mu|U_center|nu>, with the sign of the
+    /// electronic derivative. Evaluated once per center; the returned tensor
+    /// owns its storage.
     xt::xtensor<double, 3> bra_derivative(std::size_t center);
 
     /// Atom-resolved dU/dR, including both AO legs and moving ECP centers.

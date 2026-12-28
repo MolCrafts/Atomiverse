@@ -234,7 +234,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 
     // Exact-exchange (K-channel) fraction.
     //
-    //   dE_2e/dR = dJ/dR - alpha_hf * dK/dR  (PySCF grad/rks.py: vk *= hyb).
+    //   dE_2e/dR = dJ/dR - alpha_hf * dK/dR (vk *= hyb).
     //
     // alpha_hf is 1.0 for pure HF, 0.0 for a pure (semi-local) functional —
     // in which case the exchange-matrix derivative is skipped entirely — and
@@ -380,14 +380,12 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                                     lone >= 0 ? lone : h,
                                                     rsh.mu, lr_A + h * stride);
             }
-            // Multiplicities are BLOCK-level (matching the libcint
-            // branch above and operators.cpp's Fock build): within a
-            // canonical shell-block quartet we iterate every AO tuple
-            // and rely on `mult_left * mult_right * bra_ket_m` — all
-            // three at block-level — to account for the 8-fold ERI
-            // permutation symmetry. An additional AO-level canonical
-            // check would over-restrict and under-count off-diagonal
-            // contributions.
+            // Multiplicities are BLOCK-level: within a canonical shell-block
+            // quartet we iterate every AO tuple and rely on
+            // `mult_left * mult_right * bra_ket_m` — all three at block-level —
+            // to account for the 8-fold ERI permutation symmetry. An additional
+            // AO-level canonical check would over-restrict and under-count
+            // off-diagonal contributions.
             const int mult_left = diag_bra ? 1 : 2;
             const int mult_right = diag_ket ? 1 : 2;
             const int mult = mult_left * mult_right * bra_ket_m;

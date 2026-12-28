@@ -25,7 +25,7 @@ inline native::ShellBlock shell_block(const native::Shell& sh, int start) {
 }
 } // namespace internal
 
-// ── Shell-block pair list (libcint/PySCF approach) ────────────────────
+// ── Shell-block pair list ────────────────────
 
 /// @brief Canonical shell-block pair with block-level Cauchy-Schwarz bound.
 ///
@@ -70,8 +70,8 @@ struct ShellBlockPairList {
                                 double thr = 1e-10);
 };
 
-/// @brief Group a flat vector of AO-level `native::Shell` entries into
-///        libcint-style l-blocks without materializing Schwarz bounds.
+/// @brief Group a flat vector of AO-level `native::Shell` entries into l-blocks
+///        without materializing Schwarz bounds.
 ///
 /// Consecutive shells sharing an angular momentum (same `l`) collapse
 /// into one `native::ShellBlock` with `n_cart = n_cart_of(l)`. Callers

@@ -13,11 +13,9 @@
 /// HOMO–LUMO gap and damping occupied/virtual oscillation.
 ///
 /// Reference: V. R. Saunders & I. H. Hillier, Int. J. Quantum Chem. 7, 699
-/// (1973), DOI 10.1002/qua.560070407. As in PySCF, DIIS extrapolates
-/// the unshifted Fock before the level shift and diagonalization. Atomiverse
-/// damps the resulting density only while DIIS is inactive.
-/// PySCF 2.15.1 scf/hf.py:805-825 and scf/uhf.py:get_fock, Apache-2.0.
-/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
+/// (1973), DOI 10.1002/qua.560070407. DIIS extrapolates the unshifted Fock
+/// before the level shift and diagonalization. The resulting density is damped
+/// only while DIIS is inactive.
 #pragma once
 
 #include <cmath>
@@ -29,13 +27,13 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief PySCF get_fock threshold [Hartree].
+/// @brief Shift below which none is applied [Hartree].
 constexpr double kLevelShiftSkipThreshold = 1e-4;
 
 /// @brief Test the shift magnitude summed over the spin channels.
 /// @param lambda Shared level shift [Hartree].
 /// @param coupled_spins Count both spin channels for unrestricted methods.
-/// @return Whether the shift exceeds the PySCF threshold.
+/// @return Whether the shift exceeds the threshold.
 inline bool level_shift_active(double lambda, bool coupled_spins) {
     return std::abs(lambda) * (coupled_spins ? 2.0 : 1.0)
            > kLevelShiftSkipThreshold;
@@ -44,9 +42,8 @@ inline bool level_shift_active(double lambda, bool coupled_spins) {
 /// @brief Apply the virtual-orbital level shift F + λ(S − S·D_occ·S).
 /// @param F      Fock matrix [Hartree], n × n.
 /// @param S      Overlap matrix (dimensionless), n × n.
-/// @param D_occ  Input density (RHF: P/2 — occupancy-1
-///               convention, matching PySCF's `dm*0.5`; UHF: the per-spin
-///               P_sigma, dimensionless), n × n.
+/// @param D_occ Input density (RHF: P/2 — occupancy-1 convention; UHF: the
+///               per-spin P_sigma, dimensionless), n × n.
 /// @param lambda Level shift λ [Hartree]. |λ| <= 1e-4 is a strict no-op
 ///               in restricted mode; coupled mode uses the joint-spin threshold.
 /// @param coupled_spins Apply the UHF get_fock joint threshold (2*abs(lambda)>1e-4

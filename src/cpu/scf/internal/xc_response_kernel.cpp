@@ -22,8 +22,8 @@ namespace scf {
 namespace internal {
 
 namespace {
-/// Central-difference step on the unit transition density [a.u.]; 1e-4
-/// reproduces PySCF kernel elements to ~1e-9 Ha on H2/STO-3G.
+/// Central-difference step on the unit transition density [a.u.]; 1e-4 gives
+/// kernel elements good to ~1e-9 Ha on H2/STO-3G.
 constexpr double kStep = 1e-4;
 // Derivative of the alpha energy integrand with respect to (rho, grad rho).
 // Perturb the two spins together for singlets and oppositely for triplets.

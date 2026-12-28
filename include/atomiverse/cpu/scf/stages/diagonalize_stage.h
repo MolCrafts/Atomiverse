@@ -5,8 +5,8 @@
 /// symmetric eigenproblem F C = S C ε) as an `scf::Phase`-bound `cpu::Component`,
 /// with iteration state flowing through NAMED constructor references — no
 /// config struct, no workspace bag, no Context slice. `launch()` reproduces the
-/// shipping solver's diagonalize step byte-for-byte (`scf_solver.cpp:145-147`
-/// path selection, `:285-291` restricted β reuse):
+/// shipping solver's diagonalize step byte-for-byte (path selection, restricted
+/// β reuse):
 ///   - `n_dropped > 0` → `EigenSolver::step_orthogonal(F, X)` (canonical
 ///     orthogonalization dropped near-linear-dependent columns);
 ///   - otherwise       → `EigenSolver::step(F, S)` (healthy-basis dsygvd);
@@ -41,9 +41,9 @@ namespace scf {
 ///
 /// State is wired by reference at construction: the read inputs (F/S/X and the
 /// `n_dropped` path selector) as `const&`, the write outputs (C/eig) as `&`.
-/// xtensor object identity is stable, so per-run resize never invalidates the
-/// bound references. `role() == 0` — it writes only driver-owned matrices, no
-/// frame field.
+/// Object identity is stable, so per-run resize never invalidates the bound
+/// references. `role() == 0` — it writes only driver-owned matrices, no frame
+/// field.
 class DiagonalizeStage : public cpu::Component {
   public:
     /// @brief Wire the stage to the method driver's diagonalize state.

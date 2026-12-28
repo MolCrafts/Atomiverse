@@ -8,11 +8,8 @@
 /// Møller–Plesset corrections:
 /// \f[
 ///   E_{\mathrm{corr}}^{\mathrm{MP3}} = E^{(2)} + E^{(3)}.
-/// \f]
-/// Matches the spin-orbital / Szabo–Ostlund diagram sum used by Psi4
-/// (`energy('mp3')`) and the Psi4NumPy reference (spatial reduction of the
-/// same diagrams). PySCF 2.x does not ship `mp.MP3`; the offline pin rebuilds
-/// the same formula on PySCF RHF orbitals + MO ERIs.
+/// \f] This is the spatial reduction of the spin-orbital diagrams of Szabo and
+/// Ostlund.
 #pragma once
 
 namespace ATV {

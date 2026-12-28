@@ -1,16 +1,15 @@
 /// @file cpu/scf/adc.cpp
-/// @brief ADC(2) / ADC(2)-x excitation energies on closed-shell RHF (PySCF twin).
+/// @brief ADC(2) / ADC(2)-x excitation energies on closed-shell RHF.
 ///
-/// Formulas follow PySCF `pyscf.adc.radc_ee` (get_imds / matvec for
-/// `method='adc(2)'` and `method='adc(2)-x'`) and `radc_amplitudes`
+/// The intermediates are those of ADC(2) and ADC(2)-x; the amplitudes
 /// first-order doubles t2: t_ij^ab = (ia|bj) / (ε_i + ε_j − ε_a − ε_b).
 /// Non-symmetric Davidson on the singles+doubles ISR matrix.
 ///
 /// Strict ADC(2): zeroth-order doubles diagonal only.
 /// ADC(2)-x: adds first-order doubles–doubles (vvvv + ovvo/oovv + oooo).
 ///
-/// References: Schirmer, Phys. Rev. A 26, 2395 (1982); Trofimov & Schirmer,
-/// J. Phys. B 28, 2299 (1995); PySCF ADC module (doi:10.1063/5.0135290).
+/// References: Schirmer, Phys. Rev. A 26, 2395 (1982); Trofimov & Schirmer, J.
+/// Phys. B 28, 2299 (1995); doi:10.1063/5.0135290.
 
 #include "atomiverse/cpu/scf/adc.h"
 
@@ -184,9 +183,8 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir,
     return blk;
 }
 
-/// Second-order singles–singles intermediate M_ss [n_s × n_s], PySCF radc_ee
-/// get_imds for method == "adc(2)" (before the adc(3) branch). Layout
-/// index = i*nvir + a.
+/// Second-order singles–singles intermediate M_ss [n_s × n_s] through second
+/// order. Layout index = i*nvir + a.
 xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
                                     const xt::xtensor<double, 4>& t2,
                                     const RealVector& eps, int nocc, int nvir) {
@@ -317,8 +315,8 @@ xt::xtensor<double, 2> compute_mss_(const MoBlocks& bl,
 }
 
 /// ADC matvec: s = M r on singles+doubles.
-/// @param extended true → ADC(2)-x first-order doubles–doubles (PySCF
-///        `method='adc(2)-x'`); false → strict ADC(2) doubles diagonal only.
+/// @param extended true → ADC(2)-x first-order doubles–doubles; false → strict
+///        ADC(2) doubles diagonal only.
 void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
              const RealVector& eps, int nocc, int nvir, bool extended,
              const std::vector<double>& r, std::vector<double>& s,
@@ -744,7 +742,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
 double mp2_corr_ha_(const xt::xtensor<double, 4>& t2,
                     const xt::xtensor<double, 4>& ovvo, int nocc, int nvir) {
-    // e_mp = 2 Σ t_ijab (ia|bj) − Σ t_ijab (ib|aj)  [PySCF compute_energy]
+    // e_mp = 2 Σ t_ijab (ia|bj) − Σ t_ijab (ib|aj)
     double e = 0.0;
     for (int i = 0; i < nocc; ++i)
         for (int j = 0; j < nocc; ++j)
@@ -830,8 +828,8 @@ ADC2Result ADC<Method>::adc2x(int n_states) const {
                               mf.determinant());
 }
 
-/// Second-order occupied–occupied intermediate M_ij [core × core].
-/// Twin of PySCF `radc_ip.get_imds` for `method == "adc(2)"` (no ADC(3)).
+/// Second-order occupied–occupied intermediate M_ij [core × core]. No ADC(3)
+/// terms.
 xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
                                        const xt::xtensor<double, 4>& ovvo,
                                        const RealVector& eps, int nocc,
@@ -885,7 +883,7 @@ xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
 }
 
 // Assemble the nonzero blocks directly instead of applying sigma to d unit
-// vectors. PySCF radc_ip[_cvs].matvec uses -(M, B^T (2I-P); B, D).
+// vectors. The operator is -(M, B^T (2I-P); B, D).
 xt::xtensor<double, 2> internal::ip_adc_matrix(
     ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
     const xt::xtensor<double, 4>& ovoo, const RealVector& eps) {

@@ -255,8 +255,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
             throw std::invalid_argument("ExactJK requires shells or ERIs");
         pairs_ = ShellBlockPairList(ints, threshold);
     }
-    // PySCF RHF._is_mem_enough: nbf**4 / 1e6 + current_memory < .95 * max_memory.
-    // Use actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
+    // Admission: nbf**4 / 1e6 + current memory < 0.95 * budget, in MB. Use
+    // actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
     const double estimate =
         std::max(std::pow(static_cast<double>(n), 4),
                  static_cast<double>(count) * sizeof(double));
@@ -591,8 +591,8 @@ void ExactJK::compute(std::span<const JKRequest> requests,
                     contract_k(n, mk, pk, kt, sk, a, b, c, d, v);
             };
 
-            // As in PySCF nr_incore, schedule canonical AO-pair rows in
-            // small dynamic chunks, keeping heavy rows balanced across threads.
+            // Schedule canonical AO-pair rows in small dynamic chunks, keeping
+            // heavy rows balanced across threads.
 #pragma omp for schedule(dynamic, 4)
             for (std::int64_t ab = rank_;
                  ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2;

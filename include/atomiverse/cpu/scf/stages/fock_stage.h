@@ -81,8 +81,8 @@ class FockStage : public cpu::Component {
     /// @param e_pcm_fock_half Half-trace ½ Tr[V_pcm P_total] [Hartree] already
     ///                     folded into the HF energy ½ Tr[(H+F)P] when V_pcm
     ///                     sits on F — DensityStage subtracts it and adds
-    ///                     `e_solvent` so the free-energy convention matches
-    ///                     PySCF (write; 0 when pcm is null).
+    ///                     `e_solvent` so the total is a free energy (write; 0
+    ///                     when pcm is null).
     /// @param coulomb      J-matrix algorithm (`Coulomb::Direct` default).
     ///                     `Coulomb::CFMM` with `ri != RI::None` throws.
     /// @param cfmm_order   Multipole truncation order p for CFMM [dimensionless].

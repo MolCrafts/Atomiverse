@@ -2,10 +2,8 @@
 /// @file cpu/scf/krhf.cpp
 /// @brief cpu::scf::KRHF — Driver<scf::Phase> over the FFTDF kernel.
 ///
-/// PySCF 2.14.0 `pyscf/pbc/scf/khf.py` (`KRHF`, `KSCF.get_fock`,
-/// `energy_elec`, `eig`, `make_rdm1`) and `pyscf/scf/hf.py` `kernel`.
-/// DIIS stays off (`get_fock` diis=None), so the mix stage is the identity
-/// and finite-temperature convergence checks |ΔA| and occupation change.
+/// DIIS stays off, so the mix stage is the identity and finite-temperature
+/// convergence checks |ΔA| and occupation change.
 
 #include "atomiverse/cpu/scf/krhf.h"
 

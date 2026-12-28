@@ -2,9 +2,8 @@
 /// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
-/// `cvs_ip_adc2` / `ea_adc2` after
-/// `mf.run` (not a member of `RHF`). Mirrors `pyscf.adc.ADC(mf)`:
-/// EE is `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
+/// `cvs_ip_adc2` / `ea_adc2` after `mf.run` (not a member of `RHF`). EE is
+/// `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
 ///
 /// EE path: intermediate-state representation of the PP
@@ -14,7 +13,7 @@
 /// - Strict ADC(2): second-order singles block, first-order singles–doubles
 ///   coupling, **zeroth-order** doubles diagonal only.
 /// - ADC(2)-x: same singles + coupling, plus **first-order** doubles–doubles
-///   (vvvv / oovv / ovvo / oooo) — PySCF `method='adc(2)-x'`.
+///   (vvvv / oovv / ovvo / oooo).
 #pragma once
 
 #include <vector>
@@ -24,32 +23,29 @@ namespace cpu {
 namespace scf {
 
 /// @brief ADC(2) / ADC(2)-x electronic excitation energies on a closed-shell
-///        RHF reference (singlet EE manifold; PySCF `adc.ADC` /
-///        `method_type='ee'` convention). Same result shape for both methods;
-///        the method is chosen by the caller (`adc2` vs `adc2x`).
+///        RHF reference (singlet EE manifold). Same result shape for both
+///        methods; the method is chosen by the caller (`adc2` vs `adc2x`).
 struct ADC2Result {
     /// @brief Excitation energies ω [eV], ascending.
     std::vector<double> energy_ev;
 
     /// @brief MP2 ground-state correlation energy of the same reference
-    ///        [Hartree] (PySCF `e_corr` / doubles-only MP2).
+    ///        [Hartree] (doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
 };
 
-/// @brief Strict ADC(2) ionization potentials on a closed-shell RHF
-///        reference (PySCF `adc.ADC` / `method='adc(2)'` /
-///        `method_type='ip'` convention).
+/// @brief Strict ADC(2) ionization potentials on a closed-shell RHF reference.
 struct IPADC2Result {
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
     std::vector<double> energy_ev;
 
     /// @brief MP2 ground-state correlation energy of the same reference
-    ///        [Hartree] (PySCF `e_corr` / doubles-only MP2).
+    ///        [Hartree] (doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
 };
 
 /// @brief Strict EA-ADC(2) electron-attachment energies on a closed-shell RHF
-///        reference (PySCF `adc.ADC` / `method='adc(2)'` / `method_type='ea'`).
+///        reference.
 ///
 /// Singles space is the virtual (1p) manifold; doubles are 2p–1h. Reported
 /// energies are the EA eigenvalues ω [eV] of the EA-ADC matrix (positive for
@@ -59,7 +55,7 @@ struct EAADC2Result {
     std::vector<double> energy_ev;
 
     /// @brief MP2 ground-state correlation energy of the same N-electron
-    ///        reference [Hartree] (PySCF `e_corr` / doubles-only MP2).
+    ///        reference [Hartree] (doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
 
     /// @brief Dimensionless spin-summed pole strengths in energy_ev order.

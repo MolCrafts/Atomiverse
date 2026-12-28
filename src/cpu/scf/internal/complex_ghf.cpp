@@ -1,14 +1,8 @@
 /// @file cpu/scf/internal/complex_ghf.cpp
 /// @brief Complex spin-orbital GHF and X2C-1e core.
 ///
-/// PySCF functions transplanted (contracted basis, xuncontract=False):
-///   ghf.get_jk, ghf.get_hcore, ghf.get_ovlp, ghf.get_occ, ghf.get_veff
-///   hf.energy_elec, hf.make_rdm1
-///   x2c.SpinOrbitalX2CHelper.get_hcore
-///   x2c._block_diag, x2c._sigma_dot, x2c._x2c1e_get_hcore
-/// dhf.get_hcore supplies the same modified-Dirac block layout in the
-/// j-adapted basis; the spin-orbital form is _x2c1e_get_hcore.
-/// hessian.rhf.hess_elec and df.df_jk.density_fit are not this product.
+/// Contracted basis. The modified-Dirac block layout is the spin-orbital form
+/// of the one in `dhf.cpp`, which is j-adapted.
 
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
@@ -476,7 +470,7 @@ Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms) {
         }
     }
     Spnucsp q;
-    // PySCF int1e_spnucsp: (yz−zy, zx−xz, xy−yx, xx+yy+zz).
+    // σ·p V σ·p: (yz−zy, zx−xz, xy−yx, xx+yy+zz).
     q.x = M[1 * 3 + 2] - M[2 * 3 + 1];
     q.y = M[2 * 3 + 0] - M[0 * 3 + 2];
     q.z = M[0 * 3 + 1] - M[1 * 3 + 0];
@@ -511,7 +505,7 @@ ComplexMatrix sigma_dot(const RealMatrix& wx, const RealMatrix& wy,
             const Cplx y{wy(p, q), 0.0};
             const Cplx z{wz(p, q), 0.0};
             const Cplx s{ws(p, q), 0.0};
-            // i σx, i σy, i σz, I — pyscf.x2c.x2c._sigma_dot.
+            // i σx, i σy, i σz, I.
             W(p, q) = I * z + s;
             W(p, n + q) = I * x + y;
             W(n + p, q) = I * x - y;
@@ -548,8 +542,8 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v,
             M(nso + i, nso + j) = t(i, j) * inv_2c2;
         }
     }
-    // Full-rank metric: the PySCF success path of _x2c1e_get_hcore
-    // (eigh of the modified Dirac pair, positive-energy columns).
+    // Full-rank metric: the direct path (eigh of the modified Dirac pair,
+    // positive-energy columns).
     const GenEigen dirac = eigh_generalized(H, M, 1e-12);
     if (static_cast<int>(dirac.w.size()) != n4)
         throw std::runtime_error(

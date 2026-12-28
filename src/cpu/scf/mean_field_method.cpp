@@ -920,8 +920,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // (two-electron integrals stay non-relativistic by definition of
     // x2c-1e). W was assembled only when x2c=true.
     if (x2c) {
-        // RealMatrix is column-major; internal::IntegralWorkspace stores row-major
-        // xtensor — copy into RealMatrix so the workspace binds cleanly.
+        // RealMatrix is column-major; internal::IntegralWorkspace stores
+        // row-major — copy into RealMatrix so the workspace binds cleanly.
         const RealMatrix S = ints_S_;
         const RealMatrix T = ints_T_;
         const RealMatrix V = ints_V_;
@@ -1295,7 +1295,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_alpha = P_minao;
             P_beta = P_alpha;
         } else if (want_minao) {
-            // PySCF UHF.init_guess_by_minao(breaksym=0) for either spin.
+            // The guess does not break the spin symmetry.
             P_alpha = 0.5 * P_minao;
             P_beta = 0.5 * P_minao;
         } else if (restricted) {

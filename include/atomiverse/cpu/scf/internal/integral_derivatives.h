@@ -69,12 +69,11 @@ struct IntegralDerivPack {
 /// in memory. The contraction is performed on the fly using the same analytic
 /// primitive derivative formulas as IntegralDerivPack's constructor.
 ///
-/// Works for any basis: the libcint engine handles STO-3G (when compiled in)
-/// and the native Rys-quadrature block-derivative engine handles all l ≤ kMaxL.
-/// For a spherical-convention pack the density is back-transformed to Cartesian
-/// (`P^cart = c2s · P^sph · c2sᵀ`, reusing `integrals.c2s`) before the Cartesian
-/// on-the-fly contraction — the density dual of the operator sandwich, so no
-/// dERI tensor is ever materialized.
+/// Works for any basis: the Rys-quadrature block-derivative engine handles all
+/// l ≤ kMaxL. For a spherical-convention pack the density is back-transformed
+/// to Cartesian (`P^cart = c2s · P^sph · c2sᵀ`, reusing `integrals.c2s`) before
+/// the Cartesian on-the-fly contraction — the density dual of the operator
+/// sandwich, so no dERI tensor is ever materialized.
 ///
 /// Both engines assemble the Coulomb (J) channel always and the exchange (K)
 /// channel scaled by the exact-exchange fraction `alpha_hf`: `1.0` for pure
@@ -251,10 +250,9 @@ void accumulate_two_electron_hessian_uhf(
 ///
 /// Layout matches `IntegralDerivPack::dV`: [n_atoms, 3, n_basis, n_basis]
 /// in the working AO basis. A spherical pack is sandwiched with the stored
-/// `c2s`, the same transform the undifferentiated W received. This is the
-/// symmetrized `w1cc` block of `pyscf.x2c.sfx2c1e_grad._gen_h1_s1`
-/// (`int1e_ippnucp` bra derivative plus the per-nucleus `int1e_ipprinvp`
-/// operator derivative).
+/// `c2s`, the same transform the undifferentiated W received. The block is
+/// symmetrized: the bra derivative of p·Vp plus the derivative of the operator
+/// for each nucleus.
 ///
 /// @param pack Integral pack (atoms in Bohr + resolved shells). `W` itself
 ///             is not read — the derivative is rebuilt from the shells.

@@ -1,5 +1,4 @@
-// Nooijen and Bartlett, JCP 102, 3629 (1995). Spatial indices follow
-// PySCF cc/rintermediates.py and cc/eom_rccsd.py:eaccsd_matvec.
+// Nooijen and Bartlett, JCP 102, 3629 (1995). Indices are spatial orbitals.
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"

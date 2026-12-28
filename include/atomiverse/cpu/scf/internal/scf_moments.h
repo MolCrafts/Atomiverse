@@ -1,8 +1,6 @@
 /// @file cpu/scf/internal/scf_moments.h
-/// @brief Private zero-origin molecular moments; atomic units internally.
-/// Algorithm transplanted from libcint v6.2.0 src/g1e.c, src/g1e.h and
-/// src/autocode/intor1.c (Apache-2.0, Copyright 2013 Qiming Sun), and PySCF
-/// 2.15.1 scf/hf.py dip_moment/quad_moment (Apache-2.0). No traceless transform.
+/// @brief Private zero-origin molecular moments; atomic units internally. No
+/// traceless transform.
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"

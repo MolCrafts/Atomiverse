@@ -1,17 +1,10 @@
 /// @file cpu/scf/internal/complex_ghf.h
 /// @brief Complex two-component Hartree–Fock in the spin-orbital basis.
 ///
-/// Transplants, contracted AO basis, `xuncontract=False`, `approx='1E'`:
-///   pyscf.scf.ghf.get_hcore / get_ovlp / get_jk / get_occ / get_veff
-///   pyscf.scf.hf.energy_elec / make_rdm1
-///   pyscf.x2c.x2c.SpinOrbitalX2CHelper.get_hcore
-///   pyscf.x2c.x2c._x2c1e_get_hcore / _sigma_dot / _block_diag
-/// The modified-Dirac blocks inside `_x2c1e_get_hcore` are the
-/// spin-orbital form of pyscf.scf.dhf.get_hcore (large–small kinetic
-/// coupling, small-component `W/(4c²) − T`). Not transplanted:
-/// pyscf.hessian.rhf.hess_elec (RHF CPHF; GHF.nuc_grad_method and
-/// x2c.SCF.nuc_grad_method raise NotImplementedError) and
-/// pyscf.df.df_jk.density_fit (JK selector; this path stores the dense ERI).
+/// The basis is contracted and the X2C transformation is the one-electron one.
+///   The modified-Dirac blocks are in spin-orbital form (large–small kinetic
+///   coupling, small-component `W/(4c²) − T`). There is no Hessian, no nuclear
+///   gradient and no density fitting: this path stores the dense ERI.
 #pragma once
 
 #include <memory>
@@ -31,7 +24,7 @@ namespace internal {
 
 using ComplexMatrix = xt::xtensor<std::complex<double>, 2>;
 
-/// @brief Cartesian `int1e_spnucsp` quaternion (PySCF component order).
+/// @brief Cartesian `int1e_spnucsp` quaternion.
 ///
 /// `s` is ⟨p|V|p⟩ (`int1e_pnucp`, symmetric). `x,y,z` are the
 /// antisymmetric cross terms ⟨p|V|p⟩_vector = p × (V p).
@@ -121,11 +114,7 @@ class HermitianDiis {
 /// @brief One complex-GHF SCF state. The driver walks it; this type
 ///        does not decide convergence.
 ///
-/// Steps follow PySCF 2.14.0 `pyscf/scf/ghf.py` (`GHF.get_hcore`,
-/// `get_ovlp`, `get_jk`, `get_veff`, `get_occ`, `x2c1e`) and
-/// `pyscf/scf/hf.py` (`kernel`, `energy_elec`, `energy_tot`,
-/// `make_rdm1`). `x2c` selects `GHF.x2c1e` or non-relativistic
-/// `GHF.get_hcore`.
+/// `x2c` selects the X2C or the non-relativistic `GHF.get_hcore`.
 struct ComplexGhfCycle;
 
 /// @brief Destroy a cycle allocated by `complex_ghf_cycle_open`.

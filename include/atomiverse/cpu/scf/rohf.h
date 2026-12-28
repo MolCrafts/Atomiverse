@@ -1,7 +1,6 @@
 /// @file cpu/scf/rohf.h
-/// @brief Restricted open-shell Hartree–Fock (ROHF) concrete mean-field
-///        method — Roothaan effective Fock, PySCF canonical (Guest–Saunders)
-///        convention.
+/// @brief Restricted open-shell Hartree–Fock (ROHF) concrete mean-field method
+///        — Roothaan effective Fock, canonical (Guest–Saunders) convention.
 #pragma once
 
 #include <string>
@@ -25,19 +24,18 @@ namespace scf {
 /// Pople–Nesbet functional E = ½Tr[P_α(H+F_α)] + ½Tr[P_β(H+F_β)] + V_nn
 /// [Hartree], evaluated on the TRUE spin Focks.
 ///
-/// **Convention (binding):** F_eff uses the PySCF canonical-ROHF projector
-/// assembly (`get_roothaan_fock`, Guest–Saunders coupling: diagonal blocks
-/// cc = oo = vv = F_c ≡ (F_α+F_β)/2, off-diagonal co = F_β, ov = F_α,
-/// cv = F_c). **PITFALL:** the Roothaan / Guest–Saunders /
-/// McWeeny–Diercksen coupling-coefficient families give the SAME total
-/// energy but DIFFERENT orbital energies — ε is a convention-bound
-/// quantity. Orbital energies from this class are only comparable to
-/// references using the same PySCF canonical convention.
+/// **Convention (binding):** F_eff uses the canonical ROHF projector assembly
+/// (Guest–Saunders coupling: diagonal blocks cc = oo = vv = F_c ≡ (F_α+F_β)/2,
+/// off-diagonal co = F_β, ov = F_α, cv = F_c). **PITFALL:** the Roothaan /
+/// Guest–Saunders / McWeeny–Diercksen coupling-coefficient families give the
+/// SAME total energy but DIFFERENT orbital energies — ε is a convention-bound
+/// quantity. Orbital energies from this class are only comparable to references
+/// using the same canonical convention.
 ///
 /// Not yet supported for ROHF (throws, no fallback): `soscf` and
 /// `level_shift`. Analytic nuclear forces (`forces`) are on this method.
-/// The nuclear Hessian is `Hessian<ROHF>` (finite difference of those
-/// forces), not a member — PySCF has no `hessian.ROHF`.
+/// The nuclear Hessian is `Hessian<ROHF>` (finite difference of those forces),
+/// not a member.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960),
 /// DOI 10.1103/RevModPhys.32.179; Guest & Saunders, Mol. Phys. 28, 819

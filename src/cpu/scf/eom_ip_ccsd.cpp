@@ -1,4 +1,4 @@
-// Restricted IP and EA intermediates, PySCF cc/rintermediates.py.
+// Restricted IP and EA intermediates.
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 namespace ATV::cpu::scf::internal {

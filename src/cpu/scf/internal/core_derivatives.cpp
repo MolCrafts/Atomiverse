@@ -1,13 +1,7 @@
-// Transplanted/adapted from libcint v6.2.0 src/g1e.c (CINTg1e_ovlp,
-// CINTg1e_nuc, CINTnabla1{i,j}_1e), src/g2e.c CINTnabla1i_2e,
-// src/cint1e.c CINT1e_loop and src/autocode/{intor1,grad1}.c kinetic,
-// ipkin, ipnuc, iprinv. Copyright (C) 2013- Qiming Sun
-// <osirpt.sun@gmail.com>, Apache-2.0. Signs/assembly: PySCF 2.15.1
-// pyscf/grad/rhf.py get_hcore,hcore_generator,grad_nuc; Copyright PySCF
-// Developers, Apache-2.0. Source fingerprints in core_derivatives.json.
-// Adaptations: shared value/derivative recurrences, row-major shell blocks,
-// bounded angular-class CPU batches, explicit center identities, direct P
-// reduction. No atom scatter and no runtime dependency on either oracle.
+// Derivatives of the kinetic and nuclear-attraction integrals by recurrence.
+// Values and derivatives share the recurrences; shell blocks are row-major;
+// batches are bounded per angular class; each center is explicit and the
+// density is contracted directly. No atom scatter.
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
@@ -45,7 +39,7 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
     for (int x = 0; x < 3; ++x)
         rr += (A.center[x] - B.center[x]) * (A.center[x] - B.center[x]);
     Recurrence g;
-    // CINT1e_loop: ket primitives outside, bra primitives inside.
+    // Ket primitives outside, bra primitives inside.
     for (int jp = 0; jp < B.n_prim; ++jp)
         for (int ip = 0; ip < A.n_prim; ++ip) {
             const double a = A.alpha[ip], b = B.alpha[jp], z = a + b;
@@ -356,8 +350,8 @@ struct CoreDerivatives::Impl {
             std::copy_n(cart, components * n, out);
             return;
         }
-        // libcint c2s_sph_1e: ket then bra; the stored C is also the dual
-        // of the density transformation C P C^T used by direct integrals.
+        // Ket then bra; the stored C is also the dual of the density
+        // transformation C P C^T used by direct integrals.
         double ket[pairCells];
         const auto& ca = local[a];
         const auto& cb = local[b];
@@ -474,7 +468,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p,
             v.result.attraction_operator[i] +=
                 s.response.attraction_operator[i];
     }
-    // PySCF grad_nuc: -Za Zb (Ra-Rb)/r³; no force/gradient sign mixing.
+    // -Za Zb (Ra-Rb)/r³; no force/gradient sign mixing.
     for (std::size_t a = 0; a < v.nuclei.size(); ++a)
         for (std::size_t b = 0; b < a; ++b) {
             const auto& A = v.nuclei[a];

@@ -3,10 +3,10 @@
 ///
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
 ///
-/// Thin stateful wrapper around `diagonalize_fock_generalized` (LAPACK
-/// dsygvd via xtensor-blas). Held by the diagonalize stage inside the
-/// driver-ized RHF/UHF/RKS/UKS loop so future LAPACK workspace
-/// pre-allocation can land in `prepare()` without touching call sites.
+/// Thin stateful wrapper around `diagonalize_fock_generalized` (LAPACK dsygvd).
+/// Held by the diagonalize stage inside the driver-ized RHF/UHF/RKS/UKS loop so
+/// future LAPACK workspace pre-allocation can land in `prepare()` without
+/// touching call sites.
 #pragma once
 
 #include <utility>
@@ -23,9 +23,9 @@ class EigenSolver {
   public:
     EigenSolver() = default;
 
-    /// @brief Pre-allocate workspaces sized for `n_basis`. Currently a
-    /// no-op (xtensor-blas allocates LAPACK workspaces internally per
-    /// call); reserved for Phase 4 in-place dsygvd integration.
+    /// @brief Pre-allocate workspaces sized for `n_basis`. Currently a no-op
+    /// (LAPACK workspaces are allocated per call); reserved for Phase 4
+    /// in-place dsygvd integration.
     void prepare(int /*n_basis*/) {}
 
     /// @brief Solve F C = S C ε.

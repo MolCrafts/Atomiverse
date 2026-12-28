@@ -70,8 +70,8 @@ class ExactJK {
     void compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const;
 
     /// SCF update: cached ERIs contract full densities; the bounded-memory
-    /// route contracts per-channel delta densities and accumulates, as in
-    /// PySCF. A channel must keep the same J/K/scale shape between calls.
+    /// route contracts per-channel delta densities and accumulates. A channel
+    /// must keep the same J/K/scale shape between calls.
     void step(std::span<const JKRequest> requests) const;
     /// Single-density incremental J and K on one channel.
     void step(const RealMatrix& P, RealMatrix& J, RealMatrix& K,
@@ -144,8 +144,8 @@ class ExactJK {
         bool valid = false;
     };
 
-    // PySCF 2.15.1 lib/vhf/nr_direct.c JKArray, Apache-2.0. A worker
-    // retains at most 16 output tiles per family, independent of molecular n².
+    // A worker retains at most 16 output tiles per family, independent of
+    // molecular n².
     struct Tiles {
         std::vector<int> offsets, keys;
         std::vector<double> data;

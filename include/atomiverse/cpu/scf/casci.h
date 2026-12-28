@@ -3,8 +3,7 @@
 ///
 /// Closed-shell CASCI on a converged RHF reference: frozen core is doubly
 /// occupied; full CI is solved in the active spatial orbitals only (dense
-/// determinant basis, same Slater–Condon kernel as `FCI<RHF>`). Matches
-/// PySCF `mcscf.CASCI(mf, ncas, nelecas)` for the same RHF orbitals.
+/// determinant basis, same Slater–Condon kernel as `FCI<RHF>`).
 ///
 /// Roos, *The Complete Active Space Self-Consistent Field Method and its
 /// Applications in Electronic Structure Calculations*, Adv. Chem. Phys.

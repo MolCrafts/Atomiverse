@@ -2,10 +2,9 @@
 /// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers
 ///        (public, result-only header — mp2.h precedent).
 ///
-/// User path: `TDA<RHF>{mf}.run` and `TDHF<RHF>{mf}.run` after `mf.run`
-/// (`pyscf.tdscf.rhf.TDA` / `TDHF`). Neither is a member of `RHF`.
-/// KS linear response is `TDA<RKS>` / `TDDFT<RKS>` / `TDA<UKS>` /
-/// `TDDFT<UKS>` (`pyscf.tdscf.rks` / `uks`). Spin-flip is `SfTDA<UHF>` /
+/// User path: `TDA<RHF>{mf}.run` and `TDHF<RHF>{mf}.run` after `mf.run`.
+/// Neither is a member of `RHF`. KS linear response is `TDA<RKS>` /
+/// `TDDFT<RKS>` / `TDA<UKS>` / `TDDFT<UKS>`. Spin-flip is `SfTDA<UHF>` /
 /// `SfTDHF<UHF>`. The eigenproblem machinery is private
 /// (`internal::TDHFPack` over the link-08 `internal::OrbitalHessian` A/B
 /// kernel) and is not part of this header.
@@ -70,9 +69,8 @@ struct ExcitedStatesResult {
 /// @brief Tamm–Dancoff (CIS on HF) excitations of a converged closed-shell
 ///        reference.
 ///
-/// Mirrors `pyscf.tdscf.rhf.TDA(mf)`: `run` is `kernel`. Call `mf.run`
-/// first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS use the
-/// same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
+/// Call `mf.run` first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS
+/// use the same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class TDA {
@@ -160,9 +158,7 @@ class TDA<UHF> {
 
 /// @brief Full TDHF/RPA excitations of a converged closed-shell RHF.
 ///
-/// Mirrors `pyscf.tdscf.rhf.TDHF(mf).kernel`. Call `mf.run` first. Not a
-/// method of `RHF`. An unstable (A+B) block throws (`pyscf.scf.cphf` is
-/// not involved; the check is `pyscf.scf.stability` on that channel).
+/// Call `mf.run` first. Not a method of `RHF`. An unstable (A+B) block throws.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class TDHF {
@@ -188,8 +184,8 @@ class TDHF {
 
 /// @brief Full linear-response TDDFT (Casida A/B) on a KS reference.
 ///
-/// Mirrors `pyscf.tdscf.rks.TDDFT` / `pyscf.tdscf.uks.TDDFT`. Not a method
-/// of `RKS` or `UKS`. Call `mf.run` first. Instantiated for `RKS` and `UKS`.
+/// Not a method of `RKS` or `UKS`. Call `mf.run` first. Instantiated for `RKS`
+/// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
 class TDDFT {
@@ -238,9 +234,8 @@ class TDDFT {
 
 /// @brief Collinear spin-flip TDA (SF-CIS) on a high-spin UHF reference.
 ///
-/// Not `pyscf.tdscf.uhf.TDA` (that kernel is spin-conserving) and not a
-/// method of `UHF`. Shao, Head-Gordon & Krylov, J. Chem. Phys. 118, 4807
-/// (2003). Call `mf.run` first.
+/// Not the spin-conserving TDA, and not a method of `UHF`. Shao, Head-Gordon &
+/// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.run` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
 class SfTDA {

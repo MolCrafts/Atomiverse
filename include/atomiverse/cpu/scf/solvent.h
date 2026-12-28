@@ -1,16 +1,13 @@
 /// @file cpu/scf/solvent.h
 /// @brief Continuum solvent attached beside a mean-field method.
 ///
-/// Transplanted from `pyscf.solvent._attach_solvent`:
-/// `SCFWithSolvent(mf, solvent)` copies the SCF object and stores the solvent
-/// model on `WithSolvent`. The reaction field enters `get_veff` / `energy_elec`
-/// of the wrapper, not fields of the base `RHF` class (`scf.hf.RHF` has no
-/// `eps`). `undo_solvent` is unnecessary here: the unwrapped method is `mf`
-/// before it is moved into `WithSolvent`.
+/// `WithSolvent` owns the mean-field method and the solvent model. The reaction
+/// field enters the potential and the energy of the wrapper, not fields of the
+/// base `RHF` class. The unwrapped method is `mf` before it is moved into
+/// `WithSolvent`.
 ///
-/// `pyscf.df.df_jk.density_fit(mf)` is the same kind of wrapper for the JK
-/// build. Density fitting stays an SCF Fock selector (`MeanFieldMethod::ri`),
-/// not a post-HF type.
+/// Density fitting stays an SCF Fock selector (`MeanFieldMethod::ri`), not a
+/// post-HF type.
 #pragma once
 
 #include <utility>
@@ -47,8 +44,7 @@ class WithSolvent {
     ///        0.5 = COSMO. Ignored for IEF-PCM.
     double x = 0.0;
 
-    /// @brief Take ownership of a method and attach a continuum solvent
-    ///        (PySCF `SCFWithSolvent`).
+    /// @brief Take ownership of a method and attach a continuum solvent.
     /// @param method Mean-field method (moved).
     /// @param model Solvent model.
     /// @param eps Dielectric constant ε (dimensionless); `eps > 0` turns the

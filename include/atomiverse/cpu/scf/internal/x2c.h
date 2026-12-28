@@ -24,8 +24,7 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief Speed of light in atomic units — pinned to PySCF
-///        `lib.param.LIGHT_SPEED` (137.03599967994). At the 1e-5 Ha Ar
+/// @brief Speed of light in atomic units — 137.03599967994. At the 1e-5 Ha Ar
 ///        acceptance tolerance the sensitivity to the trailing digits is
 ///        ~1e-8 Ha and can be ignored.
 inline constexpr double kLightSpeedAU = 137.03599967994;
@@ -42,8 +41,7 @@ class X2cWorkspace {
     /// @param S Overlap matrix (dimensionless), n × n, symmetric.
     /// @param T Kinetic-energy matrix [Hartree], n × n, symmetric.
     /// @param V Nuclear-attraction matrix [Hartree], n × n, symmetric.
-    /// @param W Spin-free nuclear pVp matrix [Hartree/Bohr²], n × n,
-    ///          symmetric (PySCF `int1e_pnucp`).
+    /// @param W Spin-free nuclear pVp matrix [Hartree/Bohr²], n × n, symmetric.
     /// @param c Speed of light [a.u.]; default `kLightSpeedAU`.
     /// @throws std::invalid_argument on shape mismatch.
     /// @throws std::runtime_error when the large-component block C_L is
@@ -71,13 +69,9 @@ class X2cWorkspace {
 
 /// @brief Nuclear derivative of the spin-free x2c-1e core Hamiltonian.
 ///
-/// Transplant of `pyscf.x2c.sfx2c1e_grad.gen_sf_hfw` /
-/// `_gen_first_order_quantities` / `_get_r1` at `approx='1E'` in the
-/// contracted AO basis (`hcore_grad_generator` with `xuncontract=False`,
-/// so the contraction coefficient is absent). The two-electron integrals
-/// and the overlap Pulay term are not part of this matrix — callers
-/// replace only Tr[P · (dT+dV)] by Tr[P · dh^X2C]
-/// (`pyscf.grad.rhf.grad_elec`).
+/// One-electron approximation in the contracted AO basis. The two-electron
+/// integrals and the overlap Pulay term are not part of this matrix — callers
+/// replace only Tr[P · (dT+dV)] by Tr[P · dh^X2C].
 ///
 /// @param S Overlap [dimensionless], n × n.
 /// @param T Kinetic energy [Hartree], n × n.

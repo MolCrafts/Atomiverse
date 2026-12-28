@@ -6,11 +6,10 @@
 /// atomic number Z (position 0 is unused; empty AtomBasis marks an
 /// unsupported element).
 ///
-/// The types model the same "raw" / "unnormalized" contraction
-/// convention used by PySCF's `mol._basis`: `coeff[p]` is the Pople
-/// contraction coefficient for the primitive with exponent `alpha[p]`,
-/// and the physical GTO normalization (`phys_norm_s(alpha)` etc.) is
-/// applied by the shell-list builder.
+/// The types model the same "raw" / "unnormalized" contraction convention of
+/// published basis sets: `coeff[p]` is the Pople contraction coefficient for
+/// the primitive with exponent `alpha[p]`, and the physical GTO normalization
+/// (`phys_norm_s(alpha)` etc.) is applied by the shell-list builder.
 ///
 /// @see cpu::scf::ShellList for the constructor that consumes these
 ///      tables.
@@ -77,11 +76,10 @@ struct EcpChannel {
 /// @brief Semi-local effective core potential of one element:
 ///        U = U_L + Σ_{l<L} Σ_m |lm⟩ (U_l − U_L) ⟨lm|.
 ///
-/// `channels` is sorted by ascending l; the LAST channel is the local part
-/// U_L (relabeled from PySCF's l = -1 to l = L = 1 + max projector l) and
-/// applies to every angular momentum. The preceding projector channels
-/// store U_l − U_L directly (PySCF/def2 storage convention). An empty
-/// `AtomEcp` (no channels) marks an all-electron element.
+/// `channels` is sorted by ascending l; the LAST channel is the local part U_L
+/// (relabeled to l = L = 1 + max projector l) and applies to every angular
+/// momentum. The preceding projector channels store U_l − U_L directly. An
+/// empty `AtomEcp` (no channels) marks an all-electron element.
 struct AtomEcp {
     int n_core = 0;                   ///< Core electrons replaced by the ECP.
     std::vector<EcpChannel> channels; ///< Projector channels, then local U_L.

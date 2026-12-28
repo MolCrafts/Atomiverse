@@ -1,5 +1,5 @@
 /// @file cpu/scf/solve.h
-/// @brief CPU SCF solver using xtensor + xtensor-blas.
+/// @brief CPU SCF solver on dense matrices.
 ///
 /// Standalone reference implementation for correctness verification
 /// and CPU/CUDA parity tests. Uses xt::linalg for eigendecomposition
@@ -33,7 +33,7 @@ struct SCFResult {
     xt::xtensor<double, 2> density;     ///< Final density matrix P.
 };
 
-/// @brief Run the toy SCF loop on CPU using xtensor-blas.
+/// @brief Run the toy SCF loop on CPU with BLAS.
 ///
 /// Algorithm: H(P) = H0 + alpha * P, iteratively diagonalize H,
 /// rebuild P from occupied eigenvectors, check convergence.

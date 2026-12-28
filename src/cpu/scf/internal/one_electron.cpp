@@ -63,8 +63,8 @@ void for_each_canonical_block_pair(
     xt::xtensor<double, 2>& M, const std::vector<native::ShellBlock>& blocks,
     Kernel&& kernel) {
     const int nb = static_cast<int>(blocks.size());
-    // Each canonical pair owns both matrix blocks. As in PySCF
-    // lib/gto/fill_int2c.c GTOint2c, distribute shell rows dynamically.
+    // Each canonical pair owns both matrix blocks. Distribute shell rows
+    // dynamically.
     std::exception_ptr failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < nb; ++i) {
@@ -89,12 +89,9 @@ void for_each_canonical_block_pair(
         std::rethrow_exception(failure);
 }
 
-// Transplanted from libcint v6.2.0 src/cart2sph.c, s/p/d/f_bra_cart2spheric
-// and _ket_cart2spheric (Apache-2.0).
-// Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
-// The explicit nonzero expressions are unchanged; coefficients come from
-// ATV's normalized row-major local c2s, rather than libcint's raw g_c2s.
-// Strides adapt libcint's column-major bra/ket loops to ATV row-major output.
+// Explicit nonzero terms of the Cartesian-to-spherical transform. The
+// coefficients come from the normalized row-major c2s of this file; the output
+// is row-major.
 template <int L>
 inline void overlap_spherical_vector(const double* cart, const double* c,
                                      int in_stride, double* sph,
@@ -150,10 +147,7 @@ void overlap_bra_transform(const double* ket, const double* c, int nket,
 
 } // anonymous namespace
 
-// Shell-pair scheduling: PySCF 2.15.1 lib/gto/fill_int2c.c GTOint2c
-// (Apache-2.0). Local bra/ket transformation: libcint 6.2.0
-// src/cart2sph.c c2s_sph_1e (Apache-2.0, Copyright Qiming Sun).
-// Source hashes: tests/cpu/scf/pins/def2_tzvppd_overlap.json.
+// Shell pairs are scheduled dynamically; each block is transformed locally.
 xt::xtensor<double, 2>
 internal::IntegralWorkspace::overlap(const ShellList& shells,
                                      xt::xtensor<double, 2>* transform) {
@@ -481,16 +475,10 @@ MultipoleIntegrals::MultipoleIntegrals(const native::Shell* shells, int n_ao,
 } // namespace cpu
 } // namespace ATV
 
-// Shell-pair overlap and independent center derivatives: libcint v6.2.0
-// src/g1e.c CINTinit_int1e_EnvVars/CINTg1e_index_xyz/CINTg1e_ovlp/
-// CINTnabla1i_1e/CINTnabla1j_1e; src/autocode/grad1.c ipovlp/ovlpip;
-// src/cint1e.c CINT1e_loop; src/optimizer.c CINTset_pairdata;
-// src/cart2sph.c c2s_sph_1e. Apache-2.0.
-// Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
-// Scheduling/scratch: PySCF 2.15.1 lib/gto/fill_int2c.c GTOint2c;
-// frozen spin-summed W: grad/rhf.py grad_elec, grad/uhf.py grad_elec.
-// PySCF is Apache-2.0. ATV adaptation: source-order p/q contraction,
-// row-major outputs, stored normalized c2s, explicit shell IDs, no screening.
+// Shell-pair overlap and independent center derivatives, contracted with the
+// frozen spin-summed W. Primitives are contracted in source order, outputs are
+// row-major, the stored normalized c2s is used, shell IDs are explicit and
+// nothing is screened.
 #include "atomiverse/cpu/scf/internal/overlap_derivatives.h"
 #include <limits>
 #include <omp.h>
@@ -591,7 +579,7 @@ void response_pair(const ResponseShell& a, const ResponseShell& b,
                     for (int d = 0; d < 3; ++d) {
                         const auto& g = scratch.g[d];
                         const int la = la_xyz[d], lb = lb_xyz[d];
-                        // Minus libcint's spatial nabla = nuclear center derivative.
+                        // Minus the spatial nabla = nuclear center derivative.
                         // Evaluate each center; never obtain the second by negation.
                         double va = 2 * aa * g[la + 1][lb];
                         double vb = 2 * ab * g[la][lb + 1];

@@ -1,8 +1,7 @@
 /// @file cpu/scf/rohf.cpp
 /// @brief ROHF constructor defaults and occupation resolution. The nuclear
-///        Hessian is `Hessian<ROHF>` (FD of analytic forces; PySCF has no
-///        `hessian.ROHF`). The shared driver loop lives in
-///        mean_field_method.cpp.
+///        Hessian is `Hessian<ROHF>` (finite differences of analytic forces).
+///        The shared driver loop lives in mean_field_method.cpp.
 
 #include "atomiverse/cpu/scf/rohf.h"
 

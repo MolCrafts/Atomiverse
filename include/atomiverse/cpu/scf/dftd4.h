@@ -13,8 +13,8 @@
 ///
 ///   // Periodic (orthorhombic) from Bohr positions — GPW path:
 ///   double ed = cpu::scf::dftd4_energy(Z, pos_bohr, cell, /*periodic=*/true);
-///   // With ATM (dftd4 pbe-D4-ATM / --mbdscale 1):
-///   double ed_atm = cpu::scf::dftd4_energy(Z, pos_bohr, cell, true,
+///   // With ATM: double ed_atm = cpu::scf::dftd4_energy(Z, pos_bohr, cell,
+///   true,
 ///                                          /*s6=*/1.0, /*s8=*/..., /*a1=*/...,
 ///                                          /*a2=*/..., /*ga=*/3, /*gc=*/2,
 ///                                          /*wf=*/6, /*charge=*/0,
@@ -50,10 +50,10 @@ struct D4Result {
 /// @param s6,s8,a1,a2 BJ scales (PBE defaults).
 /// @param ga,gc,wf  Charge / CN model parameters.
 /// @param charge    Net charge for EEQ [e].
-/// @param cn_cut    CN real-space cutoff [Bohr] (dftd4 default 30).
-/// @param disp2_cut Two-body dispersion cutoff [Bohr] (dftd4 default 60).
+/// @param cn_cut CN real-space cutoff [Bohr] (default 30).
+/// @param disp2_cut Two-body dispersion cutoff [Bohr] (default 60).
 /// @param s9        ATM three-body scale (0 = off; PBE-D4-ATM = 1).
-/// @param disp3_cut Three-body cutoff [Bohr] (dftd4 default 40).
+/// @param disp3_cut Three-body cutoff [Bohr] (default 40).
 /// @return E_disp [Hartree].
 double dftd4_energy(const std::vector<int>& Z,
                     const std::vector<std::array<double, 3>>& pos_bohr,
@@ -70,10 +70,8 @@ double dftd4_energy(const std::vector<int>& Z,
 /// gradient (BJ + CN\(_\mathrm{d4}\) chain + EEQ adjoint), and when
 /// `s9 ≠ 0` the ATM three-body gradient (explicit damped Axilrod–Teller
 /// triple derivatives + the C9 → neutral-C6 → CN\(_\mathrm{d4}\) chain; the
-/// q = 0 reweight is geometry-independent, so the ATM leg has no EEQ
-/// adjoint), giving \(F = -\nabla(E_2+E_{\mathrm{ATM}})\). Dual-gates against
-/// offline dftd4 3.7.0 `--grad` (printed \(+\nabla E\); ATV stores
-/// \(-\nabla E\)).
+/// q = 0 reweight is geometry-independent, so the ATM leg has no EEQ adjoint),
+/// giving \(F = -\nabla(E_2+E_{\mathrm{ATM}})\).
 ///
 /// @param s9        ATM three-body scale (0 = off; PBE-D4-ATM = 1).
 /// @param disp3_cut Three-body cutoff [Bohr].
@@ -93,7 +91,7 @@ D4Result dftd4(const std::vector<int>& Z,
 /// given charges instead of EEQ, so E_disp(q) can enter an SCC Fock through
 /// \(\partial E/\partial q_A\). Forces are \(-\partial E/\partial R\) at
 /// fixed q (BJ pair + CN\(_\mathrm{d4}\) chain; ATM at q = 0 when `s9 ≠ 0`).
-/// Charge model parameters are the dftd4 defaults (ga = 3, gc = 2, wf = 6).
+/// Charge model parameters are the published defaults (ga = 3, gc = 2, wf = 6).
 ///
 /// @param Z        Atomic numbers (length N).
 /// @param pos_bohr Positions [Bohr].
@@ -124,7 +122,7 @@ class D4 {
     double gc = 2.0;        ///< Charge-scaling steepness.
     double wf = 6.0;        ///< CN Gaussian weight factor.
     double charge = 0.0;    ///< Molecular charge for EEQ (electrons).
-    /// @brief ATM three-body scale (0 = off; PBE-D4-ATM / dftd4 default = 1).
+    /// @brief ATM three-body scale (0 = off; PBE-D4-ATM default = 1).
     double s9 = 0.0;
 
     /// @brief Dispersion energy for the Frame geometry.

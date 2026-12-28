@@ -1,14 +1,11 @@
 /// @file cpu/scf/ccsd_spatial.cpp
 /// @brief Closed-shell spatial-orbital CCSD (Hirata / Scuseria–Janssen–Schaefer).
 ///
-/// One amplitude iteration, not the loop. PySCF 2.14.0
-/// `pyscf/cc/rccsd.py` `update_amps` (Hirata et al., J. Chem. Phys. 120,
-/// 2581 (2004) Eqs. 35–36) is `CcsdSpatialCycle::update`. `cc2` selects
-/// that function's `if cc.cc2` doubles residual; singles stay full CCSD.
-/// `energy` is `rccsd.energy`. `pyscf/cc/ccsd.py` `kernel` orders those
-/// with `CCSD.run_diis` — the mix stage — and does not decide convergence
-/// here. `RCCSD.kernel` delegates to `CCSDBase.ccsd`. The product loops
-/// are `cpu::scf::CCSD` and `cpu::scf::CC2` (`Driver<cc::Phase>`).
+/// One amplitude iteration, not the loop. `CcsdSpatialCycle::update` evaluates
+/// Hirata et al., J. Chem. Phys. 120, 2581 (2004) Eqs. 35–36. `cc2` selects the
+/// CC2 doubles residual; singles stay full CCSD. The DIIS step is the mix
+/// stage; nothing here decides convergence. The product loops are
+/// `cpu::scf::CCSD` and `cpu::scf::CC2` (`Driver<cc::Phase>`).
 
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
@@ -108,7 +105,7 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
                     eijab(i, j, a, b) = eia(i, a) + eia(j, b);
 
     // Amplitudes. Initial guess: t1 = 0, t2_ijab = (ia|jb)/D_ijab (MP2).
-    // PySCF `CCSDBase.init_amps` / `get_init_guess` (fock_ov = 0 on canonical HF).
+    // fock_ov = 0 on canonical HF.
     t1 = xt::zeros<double>({No, Nv});
     t2 = xt::zeros<double>({No, No, Nv, Nv});
     for (int i = 0; i < no; ++i)
@@ -509,8 +506,8 @@ void CcsdSpatialCycle::update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv,
 void CcsdSpatialCycle::mix() {
     if (trivial)
         return;
-    // `pyscf/cc/ccsd.py` `CCSD.run_diis`: extrapolate, or keep the Jacobi
-    // amplitudes when DIIS is off (same fixed point).
+    // Extrapolate, or keep the Jacobi amplitudes when DIIS is off (same fixed
+    // point).
     if (use_diis) {
         const std::vector<double> ext = diis.step(amp, err);
         std::copy_n(ext.data(), t1.size(), t1.data());
@@ -526,7 +523,7 @@ double CcsdSpatialCycle::energy() {
         e_corr = 0.0;
         return 0.0;
     }
-    // `pyscf/cc/rccsd.py` `energy`: Σ τ_ijab [2(ia|jb) − (ib|ja)].
+    // Σ τ_ijab [2(ia|jb) − (ib|ja)].
     double e = 0.0;
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)

@@ -1,12 +1,8 @@
 /// @file cpu/scf/nuclear_hessian.h
 /// @brief Nuclear second-derivative helpers that are not mean-field methods.
 ///
-/// `pyscf.scf.cphf.solve` is a free function: the coupled-perturbed response
-/// is not a method of `scf.hf.RHF`. `pyscf.hessian.rhf.hess_elec` is a
-/// function of a Hessian object (`hessobj.base` is the mean field), not of
-/// the SCF class. The finite-difference skeleton that RKS/UKS/ROHF share
-/// follows that split: it differentiates a caller's forces and does not live
-/// on `MeanFieldMethod`.
+/// The finite-difference skeleton that RKS/UKS/ROHF share: it differentiates a
+/// caller's forces and does not live on `MeanFieldMethod`.
 #pragma once
 
 #include <functional>
@@ -24,9 +20,9 @@ namespace scf {
 /// @brief Central finite-difference nuclear Hessian [eV/Å²] from analytic
 ///        forces.
 ///
-/// Step h = 1e-4 Bohr (the offline PySCF pin). Column index is atom-major
-/// `col = 3A+d`. The displacement loop is serial. Geometry is restored to
-/// the entry coordinates. Symmetrizes `½(H+Hᵀ)`.
+/// Step h = 1e-4 Bohr. Column index is atom-major `col = 3A+d`. The
+/// displacement loop is serial. Geometry is restored to the entry coordinates.
+/// Symmetrizes `½(H+Hᵀ)`.
 /// @param frame Geometry [Å]; displacements use a private copy.
 /// @param forces_at Analytic forces at the frame's current geometry [eV/Å].
 /// @return Symmetric nuclear Hessian [eV/Å²].

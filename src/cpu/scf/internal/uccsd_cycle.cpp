@@ -1,5 +1,5 @@
-/// @brief Canonical UHF CCSD. Gauss & Stanton, JCP 103, 3561 (1995),
-/// Table III. Packed increments follow PySCF cc/uccsd.py::amplitudes_to_vector.
+/// @brief Canonical UHF CCSD. Gauss & Stanton, JCP 103, 3561 (1995), Table III.
+/// Increments are packed without redundant amplitudes.
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
@@ -158,9 +158,9 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
                 for (int s = 0; s < nv; ++s)
                     vvvv(p, q, r, s) = g(no + p, no + q, no + r, no + s);
 
-    // PySCF _ChemistsERIs._common_init_ uses the physical Fock at the
-    // accepted density. A converged DIIS extrapolate can have different
-    // eigenvalues even for the identical occupied projector.
+    // Use the physical Fock at the accepted density. A converged DIIS
+    // extrapolate can have different eigenvalues even for the identical
+    // occupied projector.
     const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
     auto fock = [&](int p, int q) {

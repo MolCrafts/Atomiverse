@@ -1,12 +1,11 @@
 /// @file cpu/scf/internal/casscf_cycle.h
 /// @brief One closed-shell CASSCF macro iteration. Not a public type.
 ///
-/// The product loop is `cpu::scf::CASSCF` (`Driver<mc::Phase>`). This type
-/// is the engine that loop calls. The step order is PySCF
-/// `pyscf/mcscf/mc1step.py` `kernel`: `rotate_mo`, then `casci`, then the
-/// orbital gradient `gen_g_hop` packs from the generalized Fock. The
-/// rotation generator is bounded inverse BFGS/SR1 for standalone CASSCF and BFGS
-/// for the tightly stationary SC-NEVPT2 reference.
+/// The product loop is `cpu::scf::CASSCF` (`Driver<mc::Phase>`). This type is
+/// the engine that loop calls. One step rotates the orbitals, solves the
+/// active-space CI and forms the orbital gradient from the generalized Fock.
+/// The rotation generator is bounded inverse BFGS/SR1 for standalone CASSCF and
+/// BFGS for the tightly stationary SC-NEVPT2 reference.
 ///
 /// Nothing here sets a converged flag.
 #pragma once

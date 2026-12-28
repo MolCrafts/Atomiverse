@@ -17,9 +17,8 @@
 /// `ShellBlockPairList` works in): the constructor builds
 ///   * (μν|P): 3-center Coulomb integrals via `rys_eri_block` with a
 ///     unit zero-exponent s dummy shell on the 4th center (coefficient 1,
-///     unnormalized — a zero-exponent s Gaussian is the constant 1, so
-///     the 4-center kernel collapses to the 3-center integral; the same
-///     trick PySCF/libint use),
+///     unnormalized — a zero-exponent s Gaussian is the constant 1, so the
+///     4-center kernel collapses to the 3-center integral),
 ///   * V_PQ: the 2-center Coulomb metric (dummy shells on both sides),
 ///   * the Cholesky factorization V = L·Lᵀ and its whitening factor
 ///     W = L⁻¹ (W·V·Wᵀ = I, V⁻¹ = Wᵀ·W) — the "V^{-1/2}" of the RI-K
@@ -32,11 +31,10 @@
 /// aux Cartesian overlap exactly like the orbital `internal::IntegralWorkspace::c2s`).
 /// This matters beyond bookkeeping: a Cartesian d/f/g aux shell spans
 /// extra lower-l functions (e.g. the x²+y²+z² combination of a d shell),
-/// so fitting in the raw Cartesian aux span — while still variational —
-/// would NOT reproduce PySCF's def2-universal-jkfit numbers. The orbital
-/// indices μν stay Cartesian; `HamiltonianBuilder` bridges the fitted
-/// J/K back to the working (possibly spherical) AO dimension through its
-/// existing `to_ao` sandwich.
+/// so fitting in the raw Cartesian aux span — while still variational — would
+/// NOT be the def2-universal-jkfit approximation. The orbital indices μν stay
+/// Cartesian; `HamiltonianBuilder` bridges the fitted J/K back to the working
+/// (possibly spherical) AO dimension through its existing `to_ao` sandwich.
 ///
 /// All quantities in atomic units (Bohr, Hartree).
 #pragma once

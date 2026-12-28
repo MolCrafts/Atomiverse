@@ -1,6 +1,5 @@
 /// @file cpu/scf/internal/dftd4_tables.h
 /// @brief In-tree DFT-D4 reference tables (Grimme/Caldeweyher D4).
-/// Transcribed from dftd4 (LGPL-3.0-or-later) reference.inc + multicharge EEQ2019.
 /// Nothing is parsed at build/test/run time.
 #pragma once
 

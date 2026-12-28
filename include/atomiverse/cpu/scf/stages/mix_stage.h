@@ -48,7 +48,7 @@ class MixStage : public cpu::Component {
     /// @param level_shift      Virtual-orbital level shift lambda [Hartree];
     ///                         Restricted: |lambda|<=1e-4 is a no-op; unrestricted:
     ///                         2*|lambda|<=1e-4 (shared-spin source gate).
-    /// @param mixer_kind       Mixer family: CDIIS (PySCF 2.15.1 source policy) or the EDIIS/ADIIS far-field
+    /// @param mixer_kind Mixer family: CDIIS or the EDIIS/ADIIS far-field
     ///                         mixers with permanent escalation to CDIIS.
     /// @param mixer_switch_tol max|DIIS error| threshold (dimensionless) below
     ///                         which an EDIIS/ADIIS run switches to CDIIS —

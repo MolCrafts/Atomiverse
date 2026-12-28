@@ -42,7 +42,7 @@ inline constexpr int kMaxNCartOrbital = n_cart_of(kMaxLOrbital);
 /// @brief Fill the `(l_x, l_y, l_z)` tuple for each Cartesian AO of
 ///        a shell with angular momentum `l`.
 ///
-/// Enumeration order matches libcint / PySCF:
+/// Enumeration order:
 ///   `nx` decreases from `l` to 0; for each `nx`, `ny` decreases from
 ///   `l - nx` to 0; `nz = l - nx - ny`.
 ///

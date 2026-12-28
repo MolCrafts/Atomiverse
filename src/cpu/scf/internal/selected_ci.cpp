@@ -1,6 +1,5 @@
-/// Selection semantics from PySCF 2.15.1 fci/selected_ci.py (enlarge_space,
-/// kernel_float_space), direct_spin1.absorb_h1e and lib/mcscf/select_ci.c
-/// (SCIselect_strs). Physical H uses spin-factorized Slater-Condon links.
+/// Selected CI: determinants enter by the size of their coupling to the current
+/// vector. Physical H uses spin-factorized Slater-Condon links.
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"

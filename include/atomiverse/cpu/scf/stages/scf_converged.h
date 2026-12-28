@@ -34,7 +34,7 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief SCF convergence test — PySCF-aligned `|ΔE| ∧ ‖err‖`, as a Criterion.
+/// @brief SCF convergence test — `|ΔE| ∧ ‖err‖`, as a Criterion.
 ///
 /// Wires to the method driver's iteration state by reference: it READS the
 /// running total energy and the two DIIS-error channels, and owns its rolling
@@ -75,11 +75,10 @@ class ScfConverged : public cpu::Criterion {
     ///
     /// Self-guards on `scf::Phase::check`. The first launch after `reset()`
     /// reports ΔE = +∞ (no prior energy), mirroring
-    /// `DualConvergenceCheck::step` (dual_convergence_check.h:57). The DIIS
-    /// error reproduces `DualConvergenceCheck::step` exactly
-    /// (dual_convergence_check.h:60-66): restricted uses ‖err_α‖_F; unrestricted
-    /// combines √(‖err_α‖² + ‖err_β‖²). Writes only its own members — never
-    /// `ConvergenceMetrics`.
+    /// `DualConvergenceCheck::step`. The DIIS error reproduces
+    /// `DualConvergenceCheck::step` exactly: restricted uses ‖err_α‖_F;
+    /// unrestricted combines √(‖err_α‖² + ‖err_β‖²). Writes only its own
+    /// members — never `ConvergenceMetrics`.
     /// @param ctx Launch context; `ctx.at(scf::Phase::check)` is the self-guard.
     void launch(const LaunchContext& ctx) override {
         if (!ctx.at(ATV::scf::Phase::check))

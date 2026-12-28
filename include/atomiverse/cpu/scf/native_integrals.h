@@ -9,7 +9,7 @@
 ///
 /// For direct-SCF Fock building, prefer the shell-block interface:
 ///   ShellBlock + eri_block() amortize Boys/R-table computation across all
-///   angular combinations in a shell-block quartet (libcint/PySCF approach).
+///   angular combinations in a shell-block quartet.
 ///
 /// Integral matrices are private method workspace (`internal::IntegralWorkspace`);
 /// public code uses concrete methods (`RHF` / …) with Frame only.
@@ -31,7 +31,7 @@ struct Shell {
     int cart;            ///< Cartesian component: s->0, p->0=x,1=y,2=z.
 };
 
-/// @brief Shell block for shell-level ERI computation (libcint/PySCF approach).
+/// @brief Shell block for shell-level ERI computation.
 ///
 /// Represents all Cartesian AOs of a single angular-momentum shell:
 ///   l=0 (s): n_cart=1, function 0 = (0,0,0)
@@ -61,7 +61,7 @@ struct Atom {
 
 // ── Utility ───────────────────────────────────────────────────────────
 
-/// @brief GTO normalization (libcint convention). Delegates to ATV::gto_norm.
+/// @brief GTO normalization. Delegates to ATV::gto_norm.
 /// @param l     Angular momentum quantum number.
 /// @param alpha Gaussian exponent.
 /// @return Normalization factor.
@@ -72,7 +72,7 @@ double gto_norm(int l, double alpha);
 /// @return Normalization factor (2*alpha/pi)^{3/4}.
 double phys_norm(double alpha);
 
-/// @brief Physical normalization for d-type (l=2) Gaussians (libcint convention).
+/// @brief Physical normalization for d-type (l=2) Gaussians.
 /// @param alpha Exponent.
 /// @return Shared normalization factor for all six Cartesian d AOs.
 double phys_norm_d(double alpha);
@@ -82,15 +82,14 @@ double phys_norm_d(double alpha);
 /// @return Normalization factor.
 double phys_norm_p(double alpha);
 
-/// @brief Physical normalization for f-type (l=3) Gaussians (libcint
-///        convention). Delegates to ATV::phys_norm_f.
+/// @brief Physical normalization for f-type (l=3) Gaussians. Delegates to
+///        ATV::phys_norm_f.
 /// @param alpha Gaussian exponent.
 /// @return Shared normalization factor for all ten Cartesian f AOs.
 double phys_norm_f(double alpha);
 
-/// @brief Physical normalization for g-type (l=4) Gaussians (libcint
-///        convention). Delegates to ATV::phys_norm_g. Auxiliary-basis
-///        (density-fitting) shells only.
+/// @brief Physical normalization for g-type (l=4) Gaussians. Delegates to
+///        ATV::phys_norm_g. Auxiliary-basis (density-fitting) shells only.
 /// @param alpha Gaussian exponent.
 /// @return Shared normalization factor for all fifteen Cartesian g AOs.
 double phys_norm_g(double alpha);
@@ -178,7 +177,7 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm);
 /// @return ERI in chemist's notation (ab|cd).
 double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d);
 
-// ── Shell-block ERI (libcint/PySCF approach) ─────────────────────────
+// ── Shell-block ERI ─────────────────────────
 
 /// @brief Compute all ERIs for a shell-block quartet into a flat output buffer.
 ///

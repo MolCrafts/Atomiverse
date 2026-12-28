@@ -1,16 +1,14 @@
 /// @file cpu/scf/dhf.h
 /// @brief Four-component Dirac–Hartree–Fock on j-adapted spinors.
 ///
-/// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD`. PySCF 2.14.0
-/// `pyscf/scf/dhf.py` (`DHF`, `get_hcore`, `get_ovlp`, `get_jk_coulomb`,
-/// `get_occ`, `energy_elec`, `kernel`) and `pyscf/scf/hf.py` (`kernel`,
-/// `get_fock`, `eig`, `make_rdm1`, `energy_tot`) are that loop. It is not
-/// a `MeanFieldMethod` (that class stores real matrices).
+/// The SCF loop is `cpu::Driver<scf::Phase>`
+/// (`fock → mix → diagonalize → density → check`), the same preset shape as
+/// `cpu::md::MD`. It is not a `MeanFieldMethod` (that class stores real
+/// matrices).
 ///
 /// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear gradients are not this product — `forces` throws
-/// `dhf_nuclear_forces` (`pyscf.grad.dhf` is outside this product).
+/// `dhf_nuclear_forces`.
 #pragma once
 
 #include <memory>
@@ -28,12 +26,11 @@ namespace scf {
 
 /// @brief Dirac–Hartree–Fock in the kinetically balanced spinor basis.
 ///
-/// Transplants `pyscf.scf.dhf.get_hcore`, `get_ovlp`, `get_occ`,
-/// `energy_elec`, and the (LL|LL)+(SS|LL) Coulomb of `get_jk_coulomb`.
-/// `run` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
-/// Hartree. Shells with l > 1 throw `dhf_ao_lgt1`. The (SS|SS) block
-/// shifts H2 by about 1e-11 Ha and is not assembled. No Gaunt or Breit
-/// term. No device path. The method does not assign convergence.
+/// The Coulomb interaction contains the (LL|LL) and (SS|LL) blocks. `run`
+/// writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is Hartree. Shells
+/// with l > 1 throw `dhf_ao_lgt1`. The (SS|SS) block shifts H2 by about 1e-11
+/// Ha and is not assembled. No Gaunt or Breit term. No device path. The method
+/// does not assign convergence.
 class DHF : public cpu::Driver<ATV::scf::Phase>, public HF {
   public:
     bool uses_electronic_frame() const override { return true; }

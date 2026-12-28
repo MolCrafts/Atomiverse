@@ -41,8 +41,8 @@ namespace scf {
 
 /// @brief Get Cartesian angular momentum exponents for a shell.
 /// @details Decodes `sh.cart` (the per-shell-block index 0..n_cart_of(l)-1)
-///   into `(l_x, l_y, l_z)` using the canonical libcint/PySCF enumeration
-///   in `fill_cart_comps`. Supports any l ≤ kMaxL.
+///   into `(l_x, l_y, l_z)` using the canonical enumeration in
+///   `fill_cart_comps`. Supports any l ≤ kMaxL.
 static inline void cart_exponents(const native::Shell& sh, int a_out[3]) {
     int comps[kMaxNCart][3];
     fill_cart_comps(sh.l, comps);

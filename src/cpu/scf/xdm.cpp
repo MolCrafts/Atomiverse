@@ -18,7 +18,7 @@ double distance(const double* a, const double* b) {
 }
 
 // Evaluate s and Cartesian p primitives. Screen each derivative separately
-// before taking the trace (postg propts), unlike eval_basis_all's radial cut.
+// before taking the trace, unlike eval_basis_all's radial cut.
 void panels(const native::Shell& s, const Vec& point, double max_c,
             double* out) {
     Vec d{};

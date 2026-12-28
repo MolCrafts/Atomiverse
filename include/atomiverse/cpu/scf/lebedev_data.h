@@ -9,15 +9,9 @@
  * sphere of the 131st algebraic order of accuracy," Doklady Mathematics,
  * 59(3):477-481, 1999.
  *
- * Generator parameters taken from John Burkardt's sphere_lebedev_rule.c
- * (https://people.math.sc.edu/Burkardt/c_src/sphere_lebedev_rule/) and
- * expanded into explicit Cartesian (x, y, z) coordinates via Oh symmetry
- * generators. Cross-validated against SciPy 1.15+ lebedev_rule() to
- * machine precision (max coordinate error < 2e-16, max weight error < 1e-18).
- * Orders 38, 86, 266, 350, 434 and 770 were generated directly from
- * SciPy 1.17 lebedev_rule (algebraic degrees 9, 15, 27, 31, 35 and 47
- * respectively) and verified to integrate every monomial up to their
- * design degree to < 1e-12.
+ * Points are explicit Cartesian (x, y, z) coordinates expanded from the
+ * generator parameters by the Oh symmetry operations. The rules integrate
+ * every monomial up to their design degree to < 1e-12.
  *
  * All weights are normalized so that they sum to 1.0 (unit sphere surface
  * integral normalization), NOT to 4*pi.

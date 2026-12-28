@@ -2,8 +2,7 @@
 /// @brief Strongly contracted NEVPT2 — public API `NEVPT2<RHF>{rhf}.run(frame, ncas, nelecas)`.
 ///
 /// Closed-shell SC-NEVPT2 on a CASSCF reference (Angeli, Cimiraglia, Malrieu,
-/// J. Chem. Phys. **114**, 10252 (2001); **117**, 9138 (2002)). Matches PySCF
-/// `mrpt.NEVPT(mc).kernel()` for the same closed-shell foothold.
+/// J. Chem. Phys. **114**, 10252 (2001); **117**, 9138 (2002)).
 ///
 /// On H₂/STO-3G with full-valence CASSCF(2,2) there is no inactive core and no
 /// external virtual space (ncore = nvirt = 0). Every SC perturber class involves
@@ -19,9 +18,9 @@ namespace scf {
 struct NEVPT2Result {
     /// @brief Total NEVPT2 energy E_CASSCF + E_corr [Hartree].
     double e_nevpt2 = 0.0;
-    /// @brief SC-NEVPT2 correlation correction vs CASSCF [Hartree]
-    ///        (PySCF `mrpt.NEVPT.e_corr`; ≤ 0 when the external space is
-    ///        non-empty and recovers dynamic correlation).
+    /// @brief SC-NEVPT2 correlation correction vs CASSCF [Hartree] (≤ 0 when
+    ///        the external space is non-empty and recovers dynamic
+    ///        correlation).
     double e_corr = 0.0;
     /// @brief CASSCF total energy [Hartree] used as the zeroth-order reference.
     double e_casscf = 0.0;

@@ -252,7 +252,7 @@ build_shell_list_from_table(const AtomList& atoms,
 
             // Emit one native::Shell per Cartesian component. All
             // components of a given l share the same orientation-independent
-            // normalization (libcint / PySCF cart convention).
+            // normalization.
             const int n_cart = n_cart_of(sh.l);
             double (*norm_at)(double) = (sh.l == 0)   ? native::phys_norm
                                         : (sh.l == 1) ? native::phys_norm_p
@@ -271,9 +271,9 @@ build_shell_list_from_table(const AtomList& atoms,
 namespace internal {
 
 const std::vector<basis_data::AtomBasis>& normalized_sto3g() {
-    // PySCF gto.mole.make_bas_env normalizes each contraction after
-    // primitive normalization. Rounded STO-3G coefficients alone leave
-    // S_ii off by up to 3e-8, distorting MO rotations in response work.
+    // Each contraction is normalized after its primitives. Rounded STO-3G
+    // coefficients alone leave S_ii off by up to 3e-8, distorting MO rotations
+    // in response work.
     static const auto normalized = [] {
         auto table = basis_data::sto3g();
         for (auto& atom : table) {

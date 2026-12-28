@@ -21,8 +21,8 @@ namespace scf {
 namespace internal {
 namespace {
 
-/// @brief R = S^{−1/2} (S^{−1/2} S̃ S^{−1/2})^{−1/2} S^{1/2}
-///        (PySCF `x2c._get_r`, eigenvalue threshold 1e-14).
+/// @brief R = S^{−1/2} (S^{−1/2} S̃ S^{−1/2})^{−1/2} S^{1/2} (eigenvalue
+///        threshold 1e-14).
 RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde) {
     constexpr double kTau = 1e-14;
     auto [s_eig, V] = xt::linalg::eigh(S);
@@ -73,7 +73,7 @@ RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde) {
     return xt::linalg::dot(kept, xt::linalg::dot(r_small, xt::transpose(kept)));
 }
 
-/// @brief Modified Dirac matrix and metric, PySCF `_get_h0_s0` / `_gen_h1_s1`.
+/// @brief Modified Dirac matrix and metric.
 ///
 /// h = [[V, T], [T, W/(4c²)−T]], M = [[S, 0], [0, T/(2c²)]].
 /// `h` and `m` are zero on entry; blocks that stay zero are not written.
@@ -93,7 +93,7 @@ void fill_modified_dirac(RealMatrix& h, RealMatrix& m, const RealMatrix& v,
     }
 }
 
-/// @brief X = C_S C_L⁻¹, i.e. solve C_Lᵀ Xᵀ = C_Sᵀ (PySCF `solve(cl.T, cs.T).T`).
+/// @brief X = C_S C_L⁻¹, i.e. solve C_Lᵀ Xᵀ = C_Sᵀ.
 RealMatrix x_from_components(const RealMatrix& Cl, const RealMatrix& Cs) {
     return xt::transpose(
         xt::linalg::solve(xt::transpose(Cl), xt::transpose(Cs)));
@@ -124,7 +124,7 @@ RealMatrix product(const RealMatrix& a, const RealMatrix& b, char ta = 'N',
     return out;
 }
 
-/// @brief R¹ of JCP 135, 084114 (2011) Eq. (34). PySCF `_get_r1`.
+/// @brief R¹ of JCP 135, 084114 (2011) Eq. (34).
 ///
 /// `s_nesc0_vbas` is already v_sᵀ S̃ v_s (the caller’s `s_nesc0_vbas`).
 /// `s1_ao` / `s_nesc1_ao` are still in the AO basis.
@@ -218,10 +218,9 @@ X2cWorkspace::X2cWorkspace(const RealMatrix& S, const RealMatrix& T,
     RealMatrix M = xt::zeros<double>({n2, n2});
     fill_modified_dirac(h, M, V, T, W, S, inv_4c2, inv_2c2);
 
-    // Generalised eigenproblem h A = M A ε. PySCF happy path takes the
-    // upper half a[:, n:] of the ascending spectrum (positive-energy
-    // branch). Filter ε > −c² and keep the n largest if the split is not
-    // exactly half-and-half.
+    // Generalised eigenproblem h A = M A ε. Take the upper half a[:, n:] of the
+    // ascending spectrum (positive-energy branch). Filter ε > −c² and keep the
+    // n largest if the split is not exactly half-and-half.
     RealMatrix A_mat;
     RealVector eigs;
     try {
@@ -286,7 +285,7 @@ X2cWorkspace::X2cWorkspace(const RealMatrix& S, const RealMatrix& T,
     const RealMatrix S_tilde = S + XtTX * inv_2c2;
 
     // h1 = V + T X + X† T + X† (W/(4c²) − T) X
-    //    = V + TX + (TX)† − X†TX + X†WX/(4c²)   (PySCF `_get_hcore_fw`)
+    //    = V + TX + (TX)† − X†TX + X†WX/(4c²)
     const RealMatrix XtWX =
         xt::linalg::dot(xt::transpose(X), xt::linalg::dot(W, X));
     RealMatrix h1 = V + TX + xt::transpose(TX) - XtTX + XtWX * inv_4c2;
@@ -349,7 +348,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(
     const double inv_2c2 = 0.5 / c2;
     const int n2 = 2 * n;
 
-    // Modified Dirac matrix and metric. PySCF sfx2c1e_grad._get_h0_s0.
+    // Modified Dirac matrix and metric.
     RealMatrix h0 = xt::zeros<double>({n2, n2});
     RealMatrix M0 = xt::zeros<double>({n2, n2});
     fill_modified_dirac(h0, M0, V, T, Wp, S, inv_4c2, inv_2c2);
@@ -366,15 +365,15 @@ xt::xtensor<double, 4> x2c_hcore_gradient(
                         "failed: ")
             + e.what());
     }
-    // PySCF takes the upper half of the ascending spectrum as the
-    // positive-energy block (columns n:). The gap about −c² is O(c²).
+    // Take the upper half of the ascending spectrum as the positive-energy
+    // block (columns n:). The gap about −c² is O(c²).
     if (!(e0(n - 1) < -c2) || !(e0(n) > -c2))
         throw std::runtime_error(
             "x2c_hcore_gradient: Dirac spectrum does not split into n "
             "negative and n positive states (ε ≷ −c²) — refusing to build "
             "dh^X2C");
 
-    // Positive-energy block is columns [n, 2n). PySCF `c0[:nao, nao:]`.
+    // Positive-energy block is columns [n, 2n).
     const RealMatrix Cl = xt::view(c0, xt::range(0, n), xt::range(n, n2));
     const RealMatrix Cs = xt::view(c0, xt::range(n, n2), xt::range(n, n2));
     RealMatrix X;

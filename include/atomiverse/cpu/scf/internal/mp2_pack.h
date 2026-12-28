@@ -23,7 +23,6 @@ class ExactJK;
 ///                 reference part of `MP2Result::e_tot`).
 /// @param n_frozen Number of lowest occupied spatial MOs excluded from the
 ///                 correlation sum (frozen core). 0 = all occupied correlated.
-///                 Matches PySCF `mp.MP2(mf, frozen=n_frozen)`.
 /// @param os_scale Opposite-spin scale \(c_{\mathrm{OS}}\) (1 = plain MP2;
 ///                 1.2 = SCS-MP2). Dimensionless.
 /// @param ss_scale Same-spin scale \(c_{\mathrm{SS}}\) (1 = plain MP2;
@@ -54,9 +53,9 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
 ///             -\varepsilon_{a\alpha}-\varepsilon_{b\beta}}.
 /// \f]
 ///
-/// Matches raw (unprojected) PySCF `mp.UMP2`. No frozen core.
-/// Optional `os_scale` / `ss_scale` apply Grimme SCS/SOS scaling to the
-/// unscaled channels (defaults 1 / 1 = plain UMP2).
+/// No spin projection and no frozen core. Optional `os_scale` / `ss_scale`
+/// apply Grimme SCS/SOS scaling to the unscaled channels (defaults 1 / 1 =
+/// plain UMP2).
 /// @param ints     Integral pack with ERIs or shells for dense fallback.
 /// @param det      Converged unrestricted determinant (independent α/β MOs).
 /// @param e_scf_ha Converged UHF total energy [Hartree].
@@ -69,13 +68,13 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
                       double os_scale = 1.0, double ss_scale = 1.0,
                       const internal::ExactJK* cached_jk = nullptr);
 
-/// @brief ROHF-MP2 (PySCF convention): UMP2 on ROHF spatial MOs with
-///        semi-canonical spin-Fock diagonal orbital energies
+/// @brief ROHF-MP2: UMP2 on ROHF spatial MOs with semi-canonical spin-Fock
+///        diagonal orbital energies
 ///        \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\).
 ///
-/// Matches PySCF 2.15 `mp.UMP2(rohf).set(exclude_t1=True)`, which
-/// converts to UHF (shared \(C\), spin-resolved \(\varepsilon\)) then runs
-/// raw unprojected UMP2. No frozen core.
+/// Without the singles contribution: the reference is taken as UHF (shared
+/// \(C\), spin-resolved \(\varepsilon\)) then runs raw unprojected UMP2. No
+/// frozen core.
 /// @param ints     Materialized ERIs or shells for the cached path.
 /// @param det      Converged ROHF determinant (shared spatial \(C\); Roothaan
 ///                 \(\varepsilon\) on the det are ignored).

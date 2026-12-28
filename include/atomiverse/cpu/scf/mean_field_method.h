@@ -90,8 +90,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
 } // namespace internal
 
 // Post-HF, solvent, and response are friends so they can read the converged
-// reference. They are not methods of this class (PySCF: MP2(mf),
-// SCFWithSolvent, cphf.solve).
+// reference. They are not methods of this class.
 template <typename Method>
 class MP2;
 template <typename Method>
@@ -304,9 +303,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// Combining x2c with an ECP-carrying atom throws at run(): relativistic
     /// ECPs already bake scalar relativity into their parameterization, so
     /// stacking x2c on top would double-count it (per-element gate).
-    /// Analytic forces replace Tr[P·(dT+dV)] by Tr[P·dh^X2C]
-    /// (`pyscf.x2c.sfx2c1e_grad`, contracted basis). Property operators
-    /// are not picture-change transformed. Car–Parrinello with x2c throws.
+    /// Analytic forces replace Tr[P·(dT+dV)] by Tr[P·dh^X2C] (contracted
+    /// basis). Property operators are not picture-change transformed.
+    /// Car–Parrinello with x2c throws.
     ///
     /// **Picture-change warning:** expectation values of property operators
     /// (dipole, ESP, multipoles) evaluated on x2c orbitals with the
@@ -417,8 +416,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double hybrid_alpha_override = -1.0;
     const MolecularGrid* fixed_grid = nullptr;
 
-    /// @brief Process memory budget [MB], using PySCF's 95% cache admission.
-    /// The exact J/K engine streams screened quartets when s8 does not fit.
+    /// @brief Process memory budget [MB]; up to 95% of it may hold the
+    /// integrals. The exact J/K engine streams screened quartets when s8 does
+    /// not fit.
     double max_memory_mb = 4000.0;
 
     /// @brief Distribute exact HF J/K over MPI_COMM_WORLD (default false).
@@ -431,9 +431,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Maximum-overlap occupation selection for ΔSCF (default Off =
     ///        energy Aufbau; bit-identical to the pre-MOM path). Set to
-    ///        `MomStyle::IMOM` (PySCF `mom_occ_`) or `MomStyle::MOM` and
-    ///        seed the reference occupied subspace via `set_mom_reference`
-    ///        (or `UHF::delta_scf`, which does both) before `run`.
+    ///        `MomStyle::IMOM` or `MomStyle::MOM` and seed the reference
+    ///        occupied subspace via `set_mom_reference` (or `UHF::delta_scf`,
+    ///        which does both) before `run`.
     MomStyle mom = MomStyle::Off;
 
     /// @brief Install the MOM/IMOM reference occupied MO columns from a
@@ -686,7 +686,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     int iterations() const { return iterations_; }
     /// @brief Macro iterations the CIAH stepper executed in the most recent
     ///        run (0 when `soscf` is off or never activated) — the count
-    ///        comparable to a PySCF `mf.newton()` macro-cycle count, since
+    ///        comparable to a macro-cycle count of a second-order solver, since
     ///        each unit is one Fock build in Newton mode.
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const {
@@ -806,7 +806,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     //
     // Not a state bag: each field is wired into a stage component by ctor
     // reference in `ensure_driver_built_` (const& reads, & writes), per the
-    // driver-world ruling against `*Workspace` state bags. xtensor identity is
+    // driver-world ruling against `*Workspace` state bags. Object identity is
     // stable, so the per-run resize inside `drive_scf_` never invalidates a
     // bound reference; a move of the method drops the wiring
     // (`reset_built_driver_`) so the next `drive_scf_` re-binds against the

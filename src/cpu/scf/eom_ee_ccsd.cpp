@@ -1,11 +1,10 @@
 /// @file cpu/scf/eom_ee_ccsd.cpp
 /// @brief Spin-orbital EOM-EE-CCSD singlet excitation energies.
 ///
-/// Intermediates follow PySCF `cc.gintermediates` (Gauss & Stanton 1995 Table
-/// III, EOM section (b)); the right-hand σ equations are Wang, Tu & Wang,
-/// JCTC 10, 5567 (2014) Eqs. (9)–(10) as implemented in `eom_gccsd.eeccsd_matvec`.
-/// Packed s4 vector basis: r1 + tril(i>j)×tril(a>b) r2. Singlet roots are
-/// selected by α↔β symmetry of the R1 block (closed-shell reference).
+/// Intermediates: Gauss & Stanton 1995 Table III, EOM section (b); the
+/// right-hand σ equations are Wang, Tu & Wang, JCTC 10, 5567 (2014) Eqs.
+/// (9)–(10). Packed s4 vector basis: r1 + tril(i>j)×tril(a>b) r2. Singlet roots
+/// are selected by α↔β symmetry of the R1 block (closed-shell reference).
 
 #include "atomiverse/cpu/scf/eom_ee_ccsd.h"
 #include "atomiverse/cpu/scf/eom_cc2.h"
@@ -94,7 +93,7 @@ void antisym_t2(T2& t2, int no, int nv) {
     t2 = s;
 }
 
-/// Right-hand EOM-EE-CCSD σ = H̄ r (Wang/Tu/Wang + PySCF eom_gccsd).
+/// Right-hand EOM-EE-CCSD σ = H̄ r (Wang/Tu/Wang).
 std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     const int no = im.no;
     const int nv = im.nv;
@@ -348,7 +347,7 @@ double singlet_score(const std::vector<double>& vec, int no, int nv,
 
 /// Dense EOM-EE Jacobian on a converged (CCSD or CC2) amplitude set; return
 /// the lowest `n_states` singlet roots [Hartree]. Shared by EOM-EE-CCSD and
-/// EOM-CC2 (PySCF evaluates the same σ at CC2 T₁/T₂ when `cc2=True`).
+/// EOM-CC2 (the same σ at the CC2 T₁/T₂ when `cc2=True`).
 std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol,
                                             int n_states,
                                             const char* method_tag) {
@@ -591,7 +590,7 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
 
     // Majority SF subspace (ΔMs = −1 when n_α ≥ n_β): packed basis vectors
     // whose unit excitation changes 2Ms by −2. Cuts the dense Jacobian from
-    // full EE (~784 on O₂/STO-3G) to the SF block (~PySCF eomsf size class).
+    // full EE (~784 on O₂/STO-3G) to the SF block.
     const int na = sol.n_alpha;
     const int nb = sol.n_beta;
     const int nva = sol.n_vir_a;

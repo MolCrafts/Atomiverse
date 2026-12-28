@@ -2,10 +2,7 @@
 /// @file cpu/scf/dhf.cpp
 /// @brief cpu::scf::DHF — Driver<scf::Phase> over the Dirac–Coulomb kernel.
 ///
-/// PySCF 2.14.0 `pyscf/scf/dhf.py` (`DHF.get_hcore`, `get_ovlp`,
-/// `get_jk_coulomb`, `get_occ`, `energy_elec`, `kernel`) and
-/// `pyscf/scf/hf.py` (`kernel`, `get_fock`, `eig`, `make_rdm1`,
-/// `energy_elec`, `energy_tot`). CDIIS is the mix stage. The residual is
+/// CDIIS is the mix stage. The residual is
 /// |ΔE|; two successive steps inside `tol` is the convergence requirement.
 /// The method does not assign convergence.
 

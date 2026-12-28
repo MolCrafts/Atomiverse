@@ -221,8 +221,8 @@ RealVector StabilityResponse::sigma_plus(const RealVector& trial,
     if (trial.size() != gaps_.size())
         throw std::invalid_argument("Stability: wrong rotation dimension");
     using xt::linalg::dot;
-    // PySCF scf/stability.py and soscf/newton_ah.py: half-density D
-    // gives the normalized action 2J(D+D^T)-K(D+D^T) for singlets.
+    // The half-density D gives the normalized action 2J(D+D^T)-K(D+D^T) for
+    // singlets.
     const xt::xtensor<double, 2> x =
         xt::reshape_view(trial, {virtual_.shape()[1], occupied_.shape()[1]});
     const RealMatrix d =

@@ -1,9 +1,5 @@
 /// @file cpu/scf/grid.cpp
 /// @brief Molecular integration grid with radial and Lebedev quadrature and Becke cells.
-/// Batched partition/response transplanted from PySCF 2.15.1 dft/gen_grid.py,
-/// lib/dft/grid_basis.c VXCgen_grid, and grad/rks.py grids_response_becke.
-/// Copyright 2014-2022 The PySCF Developers. Licensed under Apache-2.0.
-/// http://www.apache.org/licenses/LICENSE-2.0
 
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/core/units.h"
@@ -28,18 +24,11 @@ namespace scf {
 
 /// @brief Bragg-Slater atomic radius for element Z, returned in Bohr.
 ///
-/// Radii for Z = 1..86 (H through Rn). Values for Z = 1..36 match PySCF's
-/// `pyscf.dft.radi.BRAGG_RADII` table (used by PySCF's default Mura-Knowles
-/// radial grid). For Z = 37..86 we fall back to Slater (1964) crystal radii
-/// converted from Angstrom.
-///
-/// PySCF's BRAGG_RADII is itself based on:
-///   J.C. Slater, "Atomic Radii in Crystals", JCP 41, 3199 (1964),
-///   DOI 10.1063/1.1725697.
-/// But uses 0.35 A for H (Slater's non-bonded radius, not the 0.25 A covalent)
-/// and Bondi-style radii for noble gases. Matching the PySCF table exactly
-/// avoids systematic mHa-scale offsets in UKS/RKS total energies when
-/// validating against PySCF references.
+/// Radii for Z = 1..86 (H through Rn): Slater (1964) crystal radii (J.C.
+/// Slater, JCP 41, 3199 (1964), DOI 10.1063/1.1725697) converted from Angstrom,
+/// except 0.35 A for H (not Slater's 0.25 A covalent radius) and Bondi-style
+/// radii for the noble gases up to Kr. The radii enter the partition of space,
+/// so another table shifts total energies by up to mHa.
 ///
 /// Throws std::invalid_argument for Z < 1 or Z > 86.
 ///
@@ -51,9 +40,9 @@ double bragg_slater_radius(int Z) {
     // clang-format off
     static constexpr double radii[kMaxZ + 1] = {
         0.00 * kA2B,  //  0  placeholder (unused)
-        // ── Z = 1..36: match PySCF dft.radi.BRAGG_RADII exactly ─────────
-        0.35 * kA2B,  //  1  H   [PySCF 0.35 A non-bonded; was Slater 0.25 A]
-        1.40 * kA2B,  //  2  He  [PySCF noble-gas value]
+        // ── Z = 1..36 ─────────────────────────────────────────────
+        0.35 * kA2B,  //  1  H   [non-bonded value; Slater gives 0.25 A]
+        1.40 * kA2B,  //  2  He  [noble-gas value]
         1.45 * kA2B,  //  3  Li
         1.05 * kA2B,  //  4  Be
         0.85 * kA2B,  //  5  B
@@ -61,7 +50,7 @@ double bragg_slater_radius(int Z) {
         0.65 * kA2B,  //  7  N
         0.60 * kA2B,  //  8  O
         0.50 * kA2B,  //  9  F
-        1.50 * kA2B,  // 10  Ne  [PySCF noble-gas value]
+        1.50 * kA2B,  // 10  Ne  [noble-gas value]
         1.80 * kA2B,  // 11  Na
         1.50 * kA2B,  // 12  Mg
         1.25 * kA2B,  // 13  Al
@@ -69,7 +58,7 @@ double bragg_slater_radius(int Z) {
         1.00 * kA2B,  // 15  P
         1.00 * kA2B,  // 16  S
         1.00 * kA2B,  // 17  Cl
-        1.80 * kA2B,  // 18  Ar  [PySCF noble-gas value]
+        1.80 * kA2B,  // 18  Ar  [noble-gas value]
         2.20 * kA2B,  // 19  K
         1.80 * kA2B,  // 20  Ca
         1.60 * kA2B,  // 21  Sc
@@ -87,7 +76,7 @@ double bragg_slater_radius(int Z) {
         1.15 * kA2B,  // 33  As
         1.15 * kA2B,  // 34  Se
         1.15 * kA2B,  // 35  Br
-        1.90 * kA2B,  // 36  Kr  [PySCF noble-gas value]
+        1.90 * kA2B,  // 36  Kr  [noble-gas value]
         // ── Period 5 ─────────────────────────────────────────────
         2.35 * kA2B,  // 37  Rb                [Slater 1964]
         2.00 * kA2B,  // 38  Sr                [Slater 1964]
@@ -159,7 +148,7 @@ double bragg_slater_radius(int Z) {
 // been removed -- they produced wrong weight distributions for spherical
 // harmonics. See the `MolecularGrid` constructor below for the dispatch.
 
-// PySCF 2.15.1 dft/radi.py, _treutler_ahlrichs_xi (H through Rn).
+// Treutler-Ahlrichs ξ (H through Rn).
 static double treutler_ahlrichs_xi(int Z, GridLevel level) {
     static constexpr double xi[] = {
         1.0,  0.8,  0.9,  1.8,  1.4,  1.3, 1.1,  0.9, 0.9, 0.9, 0.9, 1.4, 1.3,
@@ -174,9 +163,9 @@ static double treutler_ahlrichs_xi(int Z, GridLevel level) {
     return Z > 36 && level != GridLevel::MatchPySCF ? 1.0 : xi[Z];
 }
 
-// PySCF 2.15.1 data/radii.py, BRAGG. Entries not listed here use the same
-// Angstrom values as the legacy table. Use PySCF's Bohr conversion
-// because the absolute radius sets the pruning boundaries.
+// Entries not listed here use the same Angstrom values as the table above. The
+// Bohr conversion of this table is fixed, because the absolute radius sets the
+// pruning boundaries.
 static double pyscf_bragg_radius(int Z) {
     constexpr double angstrom_in_bohr = 1.0 / 0.52917721092;
     switch (Z) {
@@ -197,15 +186,14 @@ static double pyscf_bragg_radius(int Z) {
 // numerical integration schemes", J. Chem. Phys. 102, 346 (1995),
 // DOI 10.1063/1.469408 -- specifically the "M4" mapping in eq. (10).
 //
-// PySCF's default radial scheme. Uses Gauss-Chebyshev points on
-// (-1, 1) mapped to r ∈ (0, ∞) via:
+// Uses Gauss-Chebyshev points on (-1, 1) mapped to r ∈ (0, ∞) via:
 //   r = -xi/ln(2) * (1+x)^0.6 * ln((1-x)/2)
 // where xi is an atom-specific scaling factor (see treutler_ahlrichs_xi).
 //
 // The returned RadialPoint.w already includes the r² Jacobian, so the
-// 3D-space integral of f(r) over the radial axis is sum_i w_i * f(r_i)
-// after inserting the solid angle. MatchPySCF includes 4*pi here, in
-// the same multiplication order as PySCF's gen_atomic_grids.
+// 3D-space integral of f(r) over the radial axis is sum_i w_i * f(r_i) after
+// inserting the solid angle. MatchPySCF includes 4*pi here, and keeps the
+// multiplication order.
 static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z,
                                                               GridLevel level) {
     std::vector<RadialPoint> pts(n);
@@ -213,9 +201,8 @@ static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z,
     double ln2 = xi / std::log(2.0);
     double step = units::pi / (n + 1);
 
-    // PySCF loops i=0..n-1 with x=cos((i+1)*step), then reverses
-    // so the returned r is ascending. We do the same so r[0] is the
-    // smallest radius.
+    // Loop i=0..n-1 with x=cos((i+1)*step), then reverse, so r is ascending and
+    // r[0] is the smallest radius.
     for (int i = 0; i < n; ++i) {
         double angle = (i + 1) * step;
         double x = std::cos(angle);
@@ -243,7 +230,6 @@ static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z,
 // ── Mura-Knowles radial quadrature ─────────────────────────────────────
 // Reference: Mura & Knowles, JCP 104, 9848 (1996), equation (5).
 // Uses the log3 mapping: r = -R * ln(1 - x^3), x = (i+0.5)/n.
-// Matches PySCF's default radial grid (dft.gen_grid.RADII_ADJUST = none).
 
 std::vector<RadialPoint> radial_grid_mura_knowles(int n, double R_bragg) {
     std::vector<RadialPoint> pts(n);
@@ -300,11 +286,9 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R) {
 //     adjustment of the Domain basis: chi = R_A/R_B, u = (chi-1)/(chi+1),
 //     a = u/(u^2-1), clamped to |a| <= 1/2. (Audited against the spec
 //     formula -- no discrepancy; SG0 stays bit-for-bit identical.)
-//   - GridLevel::MatchPySCF uses PySCF's default `treutler_atomic_radii_
-//     adjust` (JCP 102, 346 (1995)): with rad = sqrt(BRAGG_RADII[Z]),
-//     a_ij = (1/4)(rad_j/rad_i - rad_i/rad_j), clamped to |a| <= 1/2.
-//     This is what PySCF's level=3 grid actually applies, so MatchPySCF
-//     reproduces it exactly.
+//   - GridLevel::MatchPySCF uses the Treutler-Ahlrichs adjustment (JCP 102, 346
+//     (1995)): with rad = sqrt(BRAGG_RADII[Z]), a_ij = (1/4)(rad_j/rad_i -
+//     rad_i/rad_j), clamped to |a| <= 1/2.
 // In all cases the adjustment is nu = mu + a (1 - mu^2).
 
 // Becke step function: f(μ) = 1.5μ - 0.5μ³ (one iteration).
@@ -317,7 +301,7 @@ V becke_step(V mu) {
 static double becke_size_adjust(int Z_a, int Z_b, GridLevel level) {
     double a;
     if (level == GridLevel::MatchPySCF) {
-        // PySCF treutler_atomic_radii_adjust.
+        // Treutler-Ahlrichs adjustment.
         const double rad_a = std::sqrt(pyscf_bragg_radius(Z_a));
         const double rad_b = std::sqrt(pyscf_bragg_radius(Z_b));
         a = 0.25 * (rad_b * (1.0 / rad_a) - rad_a * (1.0 / rad_b));
@@ -331,8 +315,8 @@ static double becke_size_adjust(int Z_a, int Z_b, GridLevel level) {
 }
 
 // Becke cell weights at r. MatchPySCF returns the raw cell products and
-// reciprocal sum separately to preserve VXCgen_grid's weight arithmetic.
-// The legacy grids normalize in place and return 1.
+// reciprocal sum separately to preserve the rounding of the weights. The legacy
+// grids normalize in place and return 1.
 static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
                                 double ry, double rz, double* weights,
                                 GridLevel level = GridLevel::SG0) {
@@ -371,7 +355,6 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
             if (R_AB < 1e-14)
                 continue;
 
-            // PySCF 2.15.1 lib/dft/grid_basis.c, VXCgen_grid.
             const double dr = dist[a] - dist[b];
             double mu = match_pyscf ? dr * (1.0 / R_AB) : dr / R_AB;
             mu += becke_size_adjust(atoms[a].Z, atoms[b].Z, level)
@@ -496,8 +479,7 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
         return 86;
     }
 
-    // MatchPySCF: faithful port of PySCF's nwchem_prune for the level=3
-    // grid (pyscf/dft/gen_grid.py).
+    // MatchPySCF: angular pruning in five radial regions.
     //
     //   leb_ngrid = LEBEDEV_NGRID[4:] = {38,50,74,86,110,146,170,194,
     //                                    230,266,302,350,434,590,770,...}
@@ -507,11 +489,11 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
     // with r_atom = BRAGG_RADII[Z] (full radius, no 1/2 factor, no
     // hydrogen exception), and the same SG-1 alpha quadruples.
     //
-    // The level-3 maximum angular order n_ang comes from PySCF's
-    // ANG_ORDER table (_default_ang): periods 1-2 (Z<=10) -> order 29 ->
-    // 302 points; period 3 (Na-Ar) -> order 35 -> 434 points.
+    // The maximum angular order n_ang depends on the period: periods 1-2
+    // (Z<=10) -> order 29 -> 302 points; period 3 (Na-Ar) -> order 35 -> 434
+    // points.
     //
-    //   Z<=10  (periods 1-2): _default_ang lvl-3 -> order 29 -> n_ang=302
+    //   Z<=10 (periods 1-2): order 29 -> n_ang=302
     //          idx=10 -> leb_l=[1,3,9,10,9]  -> {50, 86, 266, 302, 266}
     //   Z=11.. (periods 3+):  _default_ang lvl-3 -> order 35 -> n_ang=434
     //          idx=12 -> leb_l=[1,3,11,12,11] -> {50, 86, 350, 434, 350}
@@ -535,14 +517,13 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
     return (Z > 10) ? heavy_orders[region] : light_orders[region];
 }
 
-// PySCF 2.15.1 lib/dft/grid_basis.c, VXCgen_grid (Apache-2.0).
 // Keep atom-pair and atom-reduction order; SIMD lanes are independent points.
 namespace {
 constexpr std::size_t grid_tile = 512;
 using GridBuffer = std::vector<double, xsimd::aligned_allocator<double, 64>>;
 using std::sqrt;
 
-// PySCF 2.15.1 dft/gen_grid.py, RAD_GRIDS[3] / _default_rad.
+// Number of radial points by period.
 int radial_count(GridLevel level, int z, int uniform_count) {
     if (level == GridLevel::SG0)
         return uniform_count;
@@ -655,7 +636,7 @@ internal::BeckeGrid::BeckeGrid(const native::Atom* atoms, int natm,
     for (const auto& atom : atoms_)
         (void)bragg_slater_radius(atom.Z);
     // Legacy partition has a different pair orientation. Response always uses
-    // the lower triangle, as in PySCF grad/rks.py.
+    // the lower triangle.
     for (int a = 0; a < natm; ++a)
         for (int b = 0; b < a; ++b) {
             const double x = atoms[a].pos[0] - atoms[b].pos[0];
@@ -782,7 +763,6 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial,
 void internal::BeckeGrid::response(const GridPoint* points, std::size_t count,
                                    double* dw,
                                    double* normalized_weights) const {
-    // PySCF 2.15.1 grad/rks.py grids_response_becke/gen_grid_partition.
     // 512-point SoA scratch is allocated once per worker and reused. Nothing
     // scales with the full molecular grid except the requested output itself.
     const int natm = static_cast<int>(atoms_.size());
@@ -967,9 +947,7 @@ void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
 
 // ── Becke weight derivative (grid-response) ─────────────────────────────
 //
-// Verbatim port of PySCF's grids_response_becke / gen_grid_partition
-// (pyscf/grad/rks.py) and get_smooth_function_derivative, restricted to the
-// original_becke switching scheme.
+// Derivative of the partition weights with the original Becke switching scheme.
 
 double becke_weight_derivative(const native::Atom* atoms, int natm, double rx,
                                double ry, double rz, int parent,

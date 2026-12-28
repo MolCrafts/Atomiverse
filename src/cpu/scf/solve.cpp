@@ -1,5 +1,5 @@
 /// @file cpu/scf/solve.cpp
-/// @brief CPU SCF solver: xtensor-blas reference implementation.
+/// @brief CPU SCF solver: reference implementation.
 
 #include "atomiverse/cpu/scf/solve.h"
 

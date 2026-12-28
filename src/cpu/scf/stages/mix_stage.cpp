@@ -1,6 +1,6 @@
 /// @file cpu/scf/stages/mix_stage.cpp
 /// @brief MixStage::launch — DIIS error + Fock-space extrapolation + level
-///        shift, using the PySCF 2.15.1 Gaussian CDIIS source policy.
+///        shift, using the commutator DIIS.
 
 #include "atomiverse/cpu/scf/stages/mix_stage.h"
 #include "atomiverse/cpu/linalg/pulay.h"
@@ -21,7 +21,7 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     if (!ctx.at(ATV::scf::Phase::mix))
         return;
 
-    // Step 2: DIIS error from the UNSHIFTED Fock (scf_solver.cpp:246-249).
+    // Step 2: DIIS error from the UNSHIFTED Fock.
     diis_.error_into(F_alpha_, P_alpha_, S_, &X_, err_alpha_);
     if (!restricted_)
         diis_.error_into(F_beta_, P_beta_, S_, &X_, err_beta_);
@@ -102,8 +102,8 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
 
     // Step 2b: Saunders-Hillier level shift, strictly after DIIS (which built
     // its error and extrapolated the unshifted Fock) and strictly before
-    // diagonalization (scf_solver.cpp:270-282). Restricted D_occ = 0.5*P
-    // (occupancy-1 convention); unrestricted P_sigma is already S-idempotent.
+    // diagonalization. Restricted D_occ = 0.5*P (occupancy-1 convention);
+    // unrestricted P_sigma is already S-idempotent.
     if (internal::level_shift_active(level_shift_, !restricted_)) {
         auto shift = [&](RealMatrix& fock, const RealMatrix& density) {
             internal::apply_level_shift(fock, S_, density, level_shift_,

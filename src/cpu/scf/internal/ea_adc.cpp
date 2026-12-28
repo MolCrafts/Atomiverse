@@ -21,9 +21,9 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t,
       occupied_(Matrix::from_shape({o_, v_ + n_})),
       virtual_(xt::eye<double>(v_)), diagonal_(v_ + n_) {
     const int o = o_, v = v_;
-    // PySCF radc_ea.get_imds and get_trans_moments_orbital share the
-    // spin-adapted doubles A_ijac = 2 t_ijac - t_jiac. Contract one i
-    // at a time to keep the scratch proportional to o v^2.
+    // The intermediates and the transition moments share the spin-adapted
+    // doubles A_ijac = 2 t_ijac - t_jiac. Contract one i at a time to keep the
+    // scratch proportional to o v^2.
     Matrix aij = Matrix::from_shape({v, o * v}),
            tij = Matrix::from_shape({v, o * v}),
            eri = Matrix::from_shape({v, o * v});

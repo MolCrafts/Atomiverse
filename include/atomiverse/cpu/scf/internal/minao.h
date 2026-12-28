@@ -1,11 +1,10 @@
 /// @file cpu/scf/internal/minao.h
-/// @brief MINAO initial-density projector for PySCF-compatible SCF guess.
+/// @brief MINAO initial-density projector for the SCF guess.
 ///
-/// Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
-/// densities given in an ANO-derived minimal basis onto the target AO basis
-/// via cross-overlap integrals. The direct solve assumes full target rank.
-/// Real centers H through Cl have data. Ghosts contribute target AOs only.
-/// Callers select Hcore for unsupported packs.
+/// Projects atomic fragment densities given in an ANO-derived minimal basis
+/// onto the target AO basis via cross-overlap integrals. The direct solve
+/// assumes full target rank. Real centers H through Cl have data. Ghosts
+/// contribute target AOs only. Callers select Hcore for unsupported packs.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"

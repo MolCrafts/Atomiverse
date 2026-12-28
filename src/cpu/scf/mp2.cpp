@@ -453,7 +453,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
         C = xt::eval(xt::view(C, xt::all(), xt::range(n_frozen, n_mo)));
     const xt::xtensor<double, 1>& eps = det.orbital_energies(Spin::alpha);
 
-    // Spin-component split (matches PySCF mp2.kernel):
+    // Spin-component split:
     //   E_OS = Σ (ia|jb)² / Δ
     //   E_SS = Σ (ia|jb)[(ia|jb) − (ib|ja)] / Δ
     //   E_MP2 = E_OS + E_SS = Σ (ia|jb)[2(ia|jb) − (ib|ja)] / Δ
@@ -707,7 +707,7 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
             "romp2_energy: electron counts out of range for the MO space.");
     }
 
-    // Semi-canonical denominators (PySCF ROHF.canonicalize / to_uhf):
+    // Semi-canonical denominators:
     //   ε_i^σ = (C† F_σ C)_ii
     // Roothaan F_eff eigenvalues on the det are intentionally NOT used.
     const RealMatrix Fmo_a =

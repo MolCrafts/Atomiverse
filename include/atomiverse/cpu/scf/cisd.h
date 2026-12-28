@@ -4,9 +4,9 @@
 /// User path: `CISD<RHF>{mf}.run(n_states)` after `mf.run`
 /// (not a member of `RHF`). Head-Gordon, Rico, Oumi & Lee, Chem. Phys.
 /// Lett. **219**, 21 (1994), DOI 10.1016/0009-2614(94)00070-0 —
-/// spin-orbital second-order doubles correction on a CIS zeroth-order
-/// root (size-consistent, O(N⁵) per state). PySCF has no CIS(D) class;
-/// `pyscf.ci.cisd.CISD` is ground-state CI and is not this type.
+/// spin-orbital second-order doubles correction on a CIS zeroth-order root
+/// (size-consistent, O(N⁵) per state). This is an excited-state method, not
+/// ground-state CI with singles and doubles.
 #pragma once
 
 #include <vector>
@@ -33,8 +33,7 @@ struct CISDResult {
 /// @brief CIS(D) doubles correction on a converged closed-shell RHF.
 ///
 /// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first. Parent
-/// singles are the same TDA roots as `TDA<RHF>::run`. PySCF 2.14 has no
-/// CIS(D) product (`ci/cisd.py` `CISD(mf)` solves ground-state CI).
+/// singles are the same TDA roots as `TDA<RHF>::run`.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class CISD {

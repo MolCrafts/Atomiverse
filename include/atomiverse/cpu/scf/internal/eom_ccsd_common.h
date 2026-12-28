@@ -10,8 +10,8 @@
 /// EE/EA read every field, IP reads all but those three (values are bit-identical
 /// to the former IP subset build).
 ///
-/// References: Gauss & Stanton, J. Chem. Phys. 103, 3561 (1995) Table III
-/// (EOM section (b)); PySCF `cc.gintermediates`.
+/// References: Gauss & Stanton, J. Chem. Phys. 103, 3561 (1995) Table III (EOM
+/// section (b)).
 #pragma once
 
 #include <vector>
@@ -24,8 +24,8 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief τ_ij^ab = t2 + ½·fac·P(ij)P(ab) t1_ia t1_jb (PySCF
-///        gintermediates.make_tau). `fac=1` → τ, `fac=0.5` → τ̃.
+/// @brief τ_ij^ab = t2 + ½·fac·P(ij)P(ab) t1_ia t1_jb. `fac=1` → τ, `fac=0.5` →
+///        τ̃.
 /// @param t2  Spin-orbital doubles amplitude [no, no, nv, nv] (dimensionless).
 /// @param t1  Spin-orbital singles amplitude [no, nv] (dimensionless).
 /// @param fac Amplitude factor (dimensionless): 1 for τ, 0.5 for τ̃.

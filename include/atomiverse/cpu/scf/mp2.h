@@ -2,10 +2,10 @@
 /// @brief Canonical MP2 correlation energy (public API).
 ///
 /// User path: `MP2{rhf}.run(frame)` (closed-shell RMP2 / RI-MP2),
-/// `MP2{uhf}.run(frame)` (UMP2), or `MP2{rohf}.run(frame)` (ROMP2).
-/// Scales live on `MP2`, not on the mean-field method (PySCF `mp.MP2(mf)`).
-/// This header exposes only the `MP2Result` value type; the AO→MO transform
-/// kernels are private workspace declared in `internal/ao2mo.h`.
+/// `MP2{uhf}.run(frame)` (UMP2), or `MP2{rohf}.run(frame)` (ROMP2). Scales live
+/// on `MP2`, not on the mean-field method. This header exposes only the
+/// `MP2Result` value type; the AO→MO transform kernels are private workspace
+/// declared in `internal/ao2mo.h`.
 #pragma once
 
 namespace ATV {
@@ -15,9 +15,9 @@ namespace scf {
 /// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / RI-MP2 / SCS).
 ///
 /// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
-/// opposite-spin and same-spin pieces of the doubles sum (PySCF
-/// `e_corr_os` / `e_corr_ss`).  The reported `e_corr` applies optional
-/// Grimme scales from the method members `os_scale` / `ss_scale`:
+/// opposite-spin and same-spin pieces of the doubles sum. The reported `e_corr`
+/// applies optional Grimme scales from the method members `os_scale` /
+/// `ss_scale`:
 ///
 /// \f[
 ///   E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}}

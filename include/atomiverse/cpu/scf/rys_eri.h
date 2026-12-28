@@ -1,23 +1,22 @@
 /// @file cpu/scf/rys_eri.h
 /// @brief Native Rys-quadrature electron repulsion integrals.
 ///
-/// This engine replicates the algorithm used by libcint / PySCF for
-/// evaluating two-electron integrals (ab|cd) over contracted Cartesian
-/// Gaussians. It is algorithmically equivalent to libcint (same Rys
-/// roots, same 2D-VRR, same HRR) and is the production ERI path in
-/// native_integrals.cpp for all s/p/d/f/g shells (l <= 4).
+/// This engine evaluates two-electron integrals (ab|cd) over contracted
+/// Cartesian Gaussians by Rys quadrature with a two-dimensional vertical and a
+/// horizontal recurrence. It is the production ERI path in native_integrals.cpp
+/// for all s/p/d/f/g shells (l <= 4).
 ///
 /// Data flow per shell quartet (A B | C D):
 ///   1. For each primitive-pair quartet (p,q,r,s):
 ///        a. Compute bra/ket Gaussian-product centres P, Q and the Boys
 ///           parameter x = ρ·|P-Q|².
 ///        b. Call native::rys_roots(nroots, x, u, w) — closed-form
-///           piecewise polynomial approximation ported from libcint.
+///           piecewise polynomial approximation.
 ///        c. Per root, form the 9 Rys coefficients b00, b10, b01,
 ///           c00{xyz}, c0p{xyz}.
 ///        d. Build the 2D Rys intermediate gx[i][k], gy[i][k], gz[i][k]
-///           via the standard Obara–Saika-style recurrence along the
-///           bra (i) and ket (k) axes — see `CINTg0_2e_2d` in libcint.
+///           via the standard Obara–Saika-style recurrence along the bra (i)
+///           and ket (k) axes.
 ///   2. Apply the 2D→4D HRR to shift angular momentum from
 ///      (li+lj, 0 | lk+ll, 0) → (li, lj | lk, ll). HRR is a pure
 ///      geometric transform and does not depend on the primitive
@@ -32,7 +31,7 @@
 ///
 ///     out[ia*nb*nc*nd + ib*nc*nd + ic*nd + id] += (ia ib | ic id)
 ///
-/// @see rys_roots.h for the ported root/weight generator.
+/// @see rys_roots.h for the root/weight generator.
 /// @see native_integrals.h for the ShellBlock data structure.
 #pragma once
 
@@ -62,8 +61,7 @@ static_assert((4 * kMaxLOrbital + 1) / 2 + 1 <= kRysMaxRoots);
 /// kRysMaxL and any contraction length supported by `ShellBlock`
 /// (alpha/coeff inline arrays).
 ///
-/// The function is algorithmically equivalent to libcint's
-/// `cint2e_cart` for point-nucleus, non-range-separated Coulomb.
+/// The operator is the plain, not range-separated, Coulomb interaction.
 ///
 /// @param A,B Shell blocks for the bra (electron 1), in that order.
 /// @param C,D Shell blocks for the ket (electron 2), in that order.
@@ -83,9 +81,7 @@ void rys_eri_block(const ShellBlock& A, const ShellBlock& B,
 ///     d\mathbf{r}_1\,d\mathbf{r}_2
 /// \f]
 /// with \(\omega\) in Bohr\(^{-1}\). \(\omega = 0\) is defined as the bare
-/// \(1/r\) operator and is bit-identical to `rys_eri_block` (libcint
-/// convention: a zero range-separation parameter means "no attenuation",
-/// not the mathematical \(\mathrm{erf}(0\cdot r)/r = 0\) limit).
+/// \(1/r\) operator and is bit-identical to `rys_eri_block`.
 ///
 /// Output layout and accumulation semantics match `rys_eri_block`.
 ///
@@ -106,9 +102,8 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
 /// primitive quartet (bra or ket direction extended by +1 angular
 /// momentum on the deriv side) and a nabla recurrence
 ///   f[i] = i·g[i-1] - 2α·g[i+1]
-/// to read out the derivative from the already-built grid. All three
-/// Cartesian axes share the same grid; this is the same algorithmic
-/// skeleton used by libcint's `int2e_ip1`.
+/// to read out the derivative from the already-built grid. All three Cartesian
+/// axes share the same grid.
 ///
 /// @param A,B,C,D Shell blocks in the conventional ERI ordering (AB|CD).
 /// @param deriv_center 0 = ∂/∂R_A, 1 = ∂/∂R_B, 2 = ∂/∂R_C, 3 = ∂/∂R_D.

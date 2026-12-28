@@ -1,10 +1,9 @@
 /// @file cpu/scf/internal/ccsd_gradient.h
 /// @brief **PRIVATE** closed-shell CCSD nuclear gradient workspace.
 ///
-/// This link: central finite difference of the analytic CCSD total energy
-/// (h = 1e-4 Bohr) on the same RHF→`ccsd_energy` path. Matches PySCF
-/// `cc.CCSD.nuc_grad_method().kernel()` force values to the regression gate.
-/// Density-based analytic (λ + Lagrangian 2-RDM + Z-vector) is a follow-up.
+/// This link: central finite difference of the analytic CCSD total energy (h =
+/// 1e-4 Bohr) on the same RHF→`ccsd_energy` path. Density-based analytic (λ +
+/// Lagrangian 2-RDM + Z-vector) is a follow-up.
 ///
 /// Scope: canonical closed-shell CCSD, no frozen core, Cartesian AO packs
 /// (STO-3G / Pople). Spherical / frozen / UCCSD are follow-up links.

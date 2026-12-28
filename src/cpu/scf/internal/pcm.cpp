@@ -26,8 +26,8 @@ namespace internal {
 namespace {
 
 /// Klamt–Schüürmann diagonal prefactor (dimensionless) for the classical
-/// point-charge S matrix. Prefer the Gaussian-smeared form below (Lange–
-/// Herbert / PySCF) when a Lebedev order is tabulated.
+/// point-charge S matrix. Prefer the Gaussian-smeared form below
+/// (Lange–Herbert) when a Lebedev order is tabulated.
 constexpr double kKlamtDiag = 1.0694;
 
 /// Lange & Herbert XI table (JCP 133, 244111 (2010) TABLE II) for the
@@ -131,8 +131,8 @@ const lebedev::Point* resolve_lebedev(int n, int& n_pts) {
 
 double bondi_radius_ang(int Z) {
     // Classical Bondi (J. Phys. Chem. 68, 441 (1964)) with the common PCM
-    // "modified Bondi" hydrogen radius of 1.1 Å (PySCF / Q-Chem default;
-    // classic Bondi H is 1.20 Å). Unsupported Z throws — no fallback.
+    // "modified Bondi" hydrogen radius of 1.1 Å (classic Bondi H is 1.20 Å).
+    // Unsupported Z throws — no fallback.
     switch (Z) {
     case 1:
         return 1.10; // modified Bondi H (PCM convention)
@@ -177,8 +177,8 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale,
         throw std::invalid_argument(
             "Pcm: solvent_x must be finite and >= 0 (0=C-PCM, 0.5=COSMO)");
 
-    // IEF-PCM uses f = (ε−1)/(ε+1) (Cancès–Mennucci–Tomasi / PySCF);
-    // conductor models keep f = (ε−1)/(ε+x).
+    // IEF-PCM uses f = (ε−1)/(ε+1) (Cancès–Mennucci–Tomasi); conductor models
+    // keep f = (ε−1)/(ε+x).
     if (model_ == SolventModel::IEFPCM)
         f_eps_ = (eps_ - 1.0) / (eps_ + 1.0);
     else
@@ -264,8 +264,8 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale,
     }
 
     // S (and optionally D) matrices. Prefer Lange–Herbert Gaussian-smeared
-    // Coulomb (erf(ξr)/r) matching PySCF PCM when XI is tabulated; else
-    // classical point-charge S with Klamt–Schüürmann diagonal.
+    // Coulomb (erf(ξr)/r) when ξ is tabulated; else classical point-charge S
+    // with Klamt–Schüürmann diagonal.
     S_ = xt::zeros<double>(
         {static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
     xt::xtensor<double, 2> D;
@@ -318,8 +318,7 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale,
             S_(l, k) = s_kl;
 
             if (need_D) {
-                // drij[i,j] = r_i − r_j; nrij[i,j] = (r_i − r_j)·n_j
-                // (PySCF get_D_S convention).
+                // drij[i,j] = r_i − r_j; nrij[i,j] = (r_i − r_j)·n_j.
                 const double r2 = r * r;
                 const double r3 = r2 * r;
                 // (r_k − r_l) · n_l
@@ -346,10 +345,9 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale,
     }
 
     if (model_ == SolventModel::IEFPCM) {
-        // DA[i,j] = D[i,j] * A[j]  (column-scale by tessera areas).
+        // DA[i,j] = D[i,j] * A[j] (column-scale by tessera areas).
         // K = S − f/(2π) DA S
-        // R = −f (I − DA/(2π))
-        // Matches PySCF solvent.pcm.PCM.build for method='IEF-PCM'.
+        // R = −f (I − DA/(2π)) This is IEF-PCM.
         xt::xtensor<double, 2> DA = xt::zeros<double>(
             {static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
         for (int i = 0; i < nt; ++i)
@@ -438,7 +436,7 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const {
 
     xt::xtensor<double, 1> q_sym;
     if (model_ == SolventModel::IEFPCM) {
-        // K q = R V; symmetrise for real free energy (PySCF _get_vind).
+        // K q = R V; symmetrise for real free energy.
         const auto b = xt::linalg::dot(R_, v);
         auto K_work = K_; // dgesv overwrites A
         const auto q = xt::linalg::solve(K_work, b);

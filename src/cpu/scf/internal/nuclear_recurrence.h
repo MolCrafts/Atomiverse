@@ -1,10 +1,4 @@
-// Transplanted/adapted from libcint v6.2.0 src/g1e.c (CINTg1e_ovlp,
-// CINTg1e_nuc, CINTnabla1{i,j}_1e), src/g2e.c CINTnabla1i_2e,
-// src/cint1e.c CINT1e_loop and src/autocode/{intor1,grad1}.c kinetic,
-// ipkin, ipnuc, iprinv. Copyright (C) 2013- Qiming Sun
-// <osirpt.sun@gmail.com>, Apache-2.0. Signs/assembly: PySCF 2.15.1
-// pyscf/grad/rhf.py get_hcore,hcore_generator,grad_nuc; Copyright PySCF
-// Developers, Apache-2.0. Source fingerprints in core_derivatives.json.
+// Recurrences for overlap and nuclear attraction and their center derivatives.
 #pragma once
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_roots.h"
@@ -35,7 +29,7 @@ struct Recurrence {
         }
     }
 };
-// libcint nabla operators (electronic derivatives, before the nuclear sign).
+// Nabla operators (electronic derivatives, before the nuclear sign).
 inline double di(const double v[levels][levels], int i, int j, double a) {
     return (i ? i * v[i - 1][j] : 0.) - 2 * a * v[i + 1][j];
 }
@@ -59,8 +53,8 @@ inline double dj_lapi(const double v[levels][levels], int i, int j, double a,
     return (j ? j * lapi(v, i, j - 1, a) : 0.) - 2 * b * lapi(v, i, j + 1, a);
 }
 
-// One CINTg1e_nuc table per root, shared by every shifted moment.
-// order includes all derivative raises, so 2*nr-1 covers the polynomial.
+// One table per root, shared by every shifted moment. order includes all
+// derivative raises, so 2*nr-1 covers the polynomial.
 template <class Consume>
 inline void integrate(int lj, int order, double z, const double* p,
                       const double* a, const double* b, const double* c,

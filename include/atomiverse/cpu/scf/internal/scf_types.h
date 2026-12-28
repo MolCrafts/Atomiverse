@@ -23,8 +23,7 @@ namespace scf {
 ///   cpu::scf::UHF uhf{basis, occ.n_alpha, occ.n_beta};
 /// @endcode
 ///
-/// Matches PySCF's convention contrast: PySCF's `mol.spin` is 2S =
-/// n_alpha − n_beta, NOT the multiplicity M.
+/// The spin 2S = n_alpha − n_beta is NOT the multiplicity M.
 struct SpinResolution {
     int n_alpha; ///< Alpha electrons (dimensionless count).
     int n_beta;  ///< Beta electrons (dimensionless count).

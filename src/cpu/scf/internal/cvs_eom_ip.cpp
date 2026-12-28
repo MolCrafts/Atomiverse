@@ -1,6 +1,5 @@
-// Restricted IP equations of Nooijen and Snijders, JCP 102, 1681.
-// Index conventions follow PySCF 2.15.1 cc/rintermediates.py and
-// cc/eom_rccsd.py:ipccsd_matvec. ERIs are in chemists' order.
+// Restricted IP equations of Nooijen and Snijders, JCP 102, 1681. ERIs are in
+// chemists' order.
 #include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"

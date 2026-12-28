@@ -1,7 +1,7 @@
 /// @file cpu/scf/uhf.cpp
 /// @brief UHF constructor defaults and occupation resolution. The nuclear
-///        Hessian is `Hessian<UHF>` (`pyscf.hessian.uhf.Hessian`). The
-///        shared driver loop lives in mean_field_method.cpp.
+///        Hessian is `Hessian<UHF>`. The shared driver loop lives in
+///        mean_field_method.cpp.
 
 #include "atomiverse/cpu/scf/uhf.h"
 
@@ -83,9 +83,9 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
-    // ground state lands on the RHF solution (PySCF pin path). For open
-    // shells an explicit empty seed selects the configured initial guess
-    // without warm-starting from a previous excited determinant.
+    // ground state lands on the RHF solution. For open shells an explicit empty
+    // seed selects the configured initial guess without warm-starting from a
+    // previous excited determinant.
     SCFInitialGuess ground_seed;
     if (!guess && n_alpha == n_beta) {
         RHF rhf{basis, charge, tol, max_iter};

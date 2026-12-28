@@ -79,8 +79,8 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
         throw std::invalid_argument(
             "DensityStage MOM: overlap S dimension mismatch");
 
-    // s_ij = (C_ref^T S C)_{ij}; score_j = Σ_i s_ij²  (PySCF mom_occ_).
-    // S is symmetric. Cache S R for the frozen reference throughout a solve.
+    // s_ij = (C_ref^T S C)_{ij}; score_j = Σ_i s_ij². S is symmetric. Cache S R
+    // for the frozen reference throughout a solve.
     if (mom_style_ == MomStyle::MOM || selected.metric_reference.size() == 0)
         selected.metric_reference = xt::linalg::dot(S_, C_ref);
     const RealMatrix proj =
@@ -163,7 +163,7 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         P_beta_new = density_.step(C_beta_, n_beta_, n);
     }
 
-    // 5. Damping (PySCF convention: damping = fraction of OLD retained).
+    // 5. Damping (damping = fraction of OLD retained).
     if (!diis_active) {
         P_alpha_new = (1.0 - damping) * P_alpha_new + damping * P_alpha_;
         if (!restricted)

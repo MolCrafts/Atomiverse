@@ -1,7 +1,5 @@
 /// @file cpu/scf/internal/level_shift.cpp
 /// @brief Saunders–Hillier virtual-orbital level shift implementation.
-/// PySCF 2.15.1 scf/hf.py:805-825 and scf/uhf.py:get_fock, Apache-2.0.
-/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 

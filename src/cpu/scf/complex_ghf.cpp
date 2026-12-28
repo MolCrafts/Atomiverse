@@ -2,9 +2,7 @@
 /// @file cpu/scf/complex_ghf.cpp
 /// @brief cpu::scf::ComplexGHF — Driver<scf::Phase> over the spinor kernel.
 ///
-/// PySCF 2.14.0 `pyscf/scf/ghf.py` (`GHF.get_hcore`, `get_ovlp`, `get_jk`,
-/// `get_veff`, `get_occ`, `x2c1e`) and `pyscf/scf/hf.py` (`kernel`,
-/// `energy_elec`, `energy_tot`). CDIIS is the mix stage. The residual is
+/// CDIIS is the mix stage. The residual is
 /// |ΔE|; two successive steps inside `tol` is the convergence requirement.
 /// The method does not assign convergence.
 

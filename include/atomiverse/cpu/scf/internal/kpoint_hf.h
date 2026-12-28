@@ -1,18 +1,9 @@
 /// @file cpu/scf/internal/kpoint_hf.h
 /// @brief Periodic k-point restricted Hartree–Fock (FFT density fitting).
 ///
-/// Transplanted from PySCF 2.14.0 (read, not re-derived):
-///   - pyscf/pbc/scf/khf.py: `get_occ`, `make_rdm1`, `energy_elec`,
-///     `KSCF.get_veff` (vhf = J − ½K), `KRHF`
-///   - pyscf/pbc/scf/kuhf.py: `get_occ`, `make_rdm1`, `energy_elec`,
-///     `KUHF.get_veff` (J = Ja+Jb, vhf = J−K per spin), `KUHF.nelec`
-///   - pyscf/pbc/scf/hf.py: `energy_nuc` (= `cell.ewald`)
-///   - pyscf/pbc/df/fft.py: `get_nuc`
-///   - pyscf/pbc/df/fft_jk.py: `get_j_kpts`, `get_k_kpts`
-///   - pyscf/pbc/tools/pbc.py: `get_coulG` (exxdiv='ewald'), `madelung`,
-///     `fft` / `ifft` (NumPy normalization)
-///   - pyscf/pbc/gto/cell.py: `estimate_ke_cutoff`, `cutoff_to_mesh`,
-///     `ewald`, `make_kpts` (with_gamma, wrap_around off)
+/// Coulomb and exchange come from densities on an FFT mesh, with the Ewald
+///   correction of the exchange divergence. RHF uses vhf = J − ½K; UHF uses J =
+///   Ja+Jb and vhf = J−K per spin. k-points are Γ-centered and not wrapped.
 ///
 /// v1 is all-electron s functions on an orthorhombic cell. l > 0 throws
 /// naming the missing collocation kernel — no host molecular-ERI fill.
@@ -34,16 +25,15 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief One primitive as PySCF stores it after `cell.build`:
-///        libcint contraction coefficient (radial norm included) and l.
+/// @brief One primitive: contraction coefficient (radial norm included) and l.
 struct PgtoSpec {
     int l = 0;
     double alpha = 0.0;
     double c_libcint = 0.0;
 };
 
-/// @brief FFT mesh for an orthorhombic cell. PySCF `estimate_ke_cutoff` +
-///        `cutoff_to_mesh` at `precision` (default cell.precision = 1e-8).
+/// @brief FFT mesh for an orthorhombic cell. The kinetic cutoff is estimated
+///        from `precision` (default 1e-8).
 /// @param L_bohr     Orthorhombic edges [Bohr].
 /// @param prims      Primitives (steepest sets the cutoff).
 /// @param nprim      Count.
@@ -53,23 +43,22 @@ std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3],
                                          const PgtoSpec* prims, int nprim,
                                          double precision);
 
-/// @brief Real-space lattice cutoff [Bohr] from PySCF `cell._estimate_rcut`
-///        on the most diffuse primitive (overlap + kinetic penalty).
+/// @brief Real-space lattice cutoff [Bohr] from the most diffuse primitive
+///        (overlap + kinetic penalty).
 double lattice_rcut(const PgtoSpec* prims, int nprim, double precision);
 
-/// @brief Ewald nuclear repulsion [Hartree], PySCF `pbc.gto.cell.ewald`
-///        for a 3D orthorhombic cell (Martin App. F2, as corrected there).
+/// @brief Ewald nuclear repulsion [Hartree]for a 3D orthorhombic cell (Martin
+///        App. F2, as corrected there).
 /// @param Z       Nuclear charges [e], length `natm`.
 /// @param R       Positions [Bohr], `R[a][3]`.
 /// @param natm    Atom count.
 /// @param L_bohr  Orthorhombic edges [Bohr].
-/// @param precision Relative cutoff (PySCF `cell.precision`).
+/// @param precision Relative cutoff.
 double ewald_nuclear(const double* Z, const double (*R)[3], int natm,
                      const double L_bohr[3], double precision);
 
-/// @brief Γ-centered Monkhorst–Pack points [1/Bohr], PySCF `make_kpts`
-///        with `with_gamma_point` and `wrap_around=False` (the library
-///        default). Gamma is index 0. `k = s · b`, `b = 2π inv(aᵀ)`.
+/// @brief Γ-centered Monkhorst–Pack points [1/Bohr], not wrapped into the first
+///        zone (the default). Gamma is index 0. `k = s · b`, `b = 2π inv(aᵀ)`.
 void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
                     std::vector<std::array<double, 3>>& k_out);
 
@@ -153,9 +142,7 @@ KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
 ///
-/// Steps follow PySCF 2.14.0 `pyscf/pbc/scf/khf.py` (`KRHF`,
-/// `KSCF.get_fock`, `energy_elec`, `eig`, `make_rdm1`) and
-/// `pyscf/scf/hf.py` `kernel`, with DIIS left off (`get_fock` `diis=None`).
+/// DIIS is off.
 struct KrhfCycle;
 struct KrhfFilling;
 
@@ -203,12 +190,9 @@ double krhf_cycle_delta(KrhfCycle& cycle);
 /// @brief One unrestricted k-point SCF state. The driver walks it; this
 ///        type does not decide convergence.
 ///
-/// Steps follow PySCF 2.14.0 `pyscf/pbc/scf/kuhf.py` (`KUHF.nelec`,
-/// `get_veff` with `J = Ja+Jb` and `vhf = J−K`, `get_occ`, `energy_elec`,
-/// `eig`), `pyscf/pbc/scf/khf.py` `KSCF.eig`, and `pyscf/scf/hf.py`
-/// `kernel`, with DIIS left off (`get_fock` `diis=None`).
-/// `n_alpha` and `n_beta` are mesh totals: `cell.spin = n_alpha - n_beta`
-/// is not multiplied by the number of k-points.
+/// `J = Ja+Jb` and `vhf = J−K` per spin; DIIS is off. `n_alpha` and `n_beta`
+/// are mesh totals: the spin `n_alpha - n_beta` is not multiplied by the number
+/// of k-points.
 struct KuhfCycle;
 
 /// @brief Destroy a cycle allocated by `kuhf_cycle_open`.

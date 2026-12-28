@@ -1,11 +1,8 @@
 /// @file cpu/scf/internal/scf_moments.cpp
-/// Transplanted/adapted from libcint v6.2.0 src/g1e.c CINTg1e_ovlp,
-/// CINTx1j_1e; src/g1e.h G1E_RCJ; src/autocode/intor1.c int1e_r/int1e_rr.
-/// Copyright (C) 2013 Qiming Sun <osirpt.sun@gmail.com>. Apache-2.0.
-/// PySCF 2.15.1 scf/hf.py dip_moment/quad_moment (Apache-2.0): retain
-/// nuc_q-elec_q BEFORE its division by two and traceless transform.
-/// Adaptations: fixed f+2 tables, engine-normalized coefficients, fused nine
-/// operators, triangular shell-pair contraction, one Cartesian density dual.
+/// First and second moments of the electron density about the origin, with nine
+/// operators fused into one pass over shell pairs. The quadrupole is kept
+/// BEFORE the division by two and the traceless transform. Coefficients are
+/// engine-normalized and one Cartesian density dual is formed.
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -25,8 +22,7 @@ constexpr int block_size = kMaxNCartOrbital * kMaxNCartOrbital;
 constexpr int second_axes[6][2] = {{0, 0}, {0, 1}, {0, 2},
                                    {1, 1}, {1, 2}, {2, 2}};
 
-// CINTg1e_ovlp with a fixed bra base. The original chooses the larger base
-// for storage; the vertical and horizontal recurrences below are unchanged.
+// Overlap recurrences with a fixed bra base.
 void overlap_axis(double* g, int li, int lj, double pa, double ab, double inv2g,
                   double base) {
     const int nmax = li + lj;
@@ -68,7 +64,7 @@ void moment_block(const native::ShellBlock& A, const native::ShellBlock& B,
                 const double pa = -bb / gamma * ab[d];
                 overlap_axis(g[d], A.l, B.l + 2, pa, ab[d], .5 / gamma,
                              d == 2 ? fac : 1.0);
-                // CINTx1j_1e / G1E_RCJ with rj-common_origin = B.center.
+                // Multiply by the coordinate, with rj - origin = B.center.
                 for (int j = 0; j <= B.l + 1; ++j)
                     for (int i = 0; i <= A.l; ++i) {
                         const int n = i + stride * j;
@@ -118,8 +114,8 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms,
         RealMatrix tmp = RealMatrix::from_shape({P.shape()[0], n});
         cart = RealMatrix::from_shape({n, n});
         // c2s is row-major [nc,ns], i.e. C^T in column-major storage.
-        // Use the shared BLAS primitive explicitly, avoiding the generic
-        // cubic xtensor product and layout copies on this build.
+        // Use the shared BLAS primitive explicitly, avoiding the generic cubic
+        // product and layout copies on this build.
         cpu::linalg::internal::gemm('N', 'N', ns, nc, ns, 1., P.data(), ns,
                                     c2s.data(), ns, 0., tmp.data(), ns);
         cpu::linalg::internal::gemm('T', 'N', nc, nc, ns, 1., c2s.data(), ns,

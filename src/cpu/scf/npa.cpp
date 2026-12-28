@@ -22,9 +22,7 @@ namespace {
 using Spin = SlaterDeterminant::Spin;
 using xt::linalg::dot;
 
-// All-electron shell counts (s,p,d,f) by inclusive upper Z, grouped
-// from PySCF 2.15.1 data/elements.py N_CORE[_VALENCE]_SHELLS
-// (Copyright 2014-2020 The PySCF Developers, Apache-2.0).
+// All-electron shell counts (s,p,d,f) by inclusive upper Z.
 struct ShellCounts {
     int last;
     std::array<int, 4> core, minimal;
@@ -47,8 +45,8 @@ constexpr ShellCounts counts[] = {
     {116, {6, 5, 4, 2}, {7, 6, 4, 2}}, {118, {6, 3, 4, 2}, {7, 6, 4, 2}},
 };
 
-// PySCF lo.nao._cart_averge_wt. The Cartesian integral path uses
-// libcint radial normalization, including for d and f.
+// Average over the Cartesian components. The Cartesian integral path uses
+// radial normalization, including for d and f.
 } // namespace
 const RealMatrix& NpaBasis::angular_weights(int l) {
     static const auto weights = [] {
@@ -87,8 +85,8 @@ RealMatrix occupied_overlap(const RealMatrix& s, const SlaterDeterminant& det,
     return dot(s, occupied);
 }
 
-// Symmetric inverse square root with PySCF lo.orth.lowdin's cutoff.
-// Losing any direction would invalidate the per-atom trace.
+// Symmetric inverse square root with an eigenvalue cutoff. Losing any direction
+// would invalidate the per-atom trace.
 RealMatrix orthogonalize(const RealMatrix& x, const RealMatrix& s) {
     const RealMatrix gram = dot(xt::transpose(x), dot(s, x));
     auto [e, u] = xt::linalg::eigh(gram);

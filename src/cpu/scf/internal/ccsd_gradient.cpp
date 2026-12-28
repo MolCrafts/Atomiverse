@@ -3,10 +3,9 @@
 ///
 /// Implementation note (this link): density-based analytic CCSD gradients
 /// (λ + Lagrangian 2-RDM + Z-vector) are non-trivial; this file provides a
-/// faithful **central finite-difference of the analytic CCSD total energy**
-/// that matches PySCF `cc.CCSD.nuc_grad_method()` to the regression gate
-/// (1e-5 Ha/Bohr on H2O/STO-3G). The energy twin is `ccsd_solve` /
-/// `ccsd_energy` — already green vs PySCF.
+/// faithful **central finite-difference of the analytic CCSD total energy**,
+/// good to 1e-5 Ha/Bohr on H2O/STO-3G. The energy comes from `ccsd_solve` /
+/// `ccsd_energy`.
 ///
 /// For each Cartesian nuclear coordinate R_{A,d}:
 ///   g_{A,d} = [E_CCSD(R + h ê_{A,d}) − E_CCSD(R − h ê_{A,d})] / (2h)

@@ -1,13 +1,8 @@
-// Screened block scheduling, reordered shell densities and bounded JKArray
-// accumulation/write-back transplanted from PySCF 2.15.1 (Apache-2.0):
-// lib/vhf/nr_direct.c: CVHFshls_block_partition, CVHFdot_nrs8,
-// CVHFnr_direct_drv, CVHFallocate_and_reorder_dm, CVHFallocate_JKArray;
-// lib/vhf/nr_direct_dot.c: nrs8_ji_s2kl, nrs8_li_s1kj,
-// JKOperator_write_back; lib/vhf/optimizer.c: shell/block prescreening.
-// Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
-// Adaptation: ATV column-major outputs; conservative maximum bounds at both
-// block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
-// Value integrals, Rys roots and attenuation remain in the existing evaluator.
+// Screened block scheduling, reordered shell densities and bounded output
+// accumulation and write-back. Outputs are column-major; the bounds are
+// conservative maxima at both block and shell level; channels are interleaved
+// in 16 bounded 32-AO tiles. Value integrals, Rys roots and attenuation remain
+// in the existing evaluator.
 #include "ao_transform.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -53,9 +48,9 @@ void digest(const double* eri, const std::array<int, 4>& dim,
         mj = MJ;
     if constexpr (MK >= 0)
         mk = MK;
-    // PySCF nrs8_ji_s2kl's tdm/buf digestion: finish a J shell tile before
-    // touching its output. The common single-J request keeps the bra sum in
-    // a register and the ket sums in reusable, shell-sized owner scratch.
+    // Finish a J shell tile before touching its output. The common single-J
+    // request keeps the bra sum in a register and the ket sums in reusable,
+    // shell-sized owner scratch.
     if constexpr (MJ == 1 && Mirror)
         std::fill_n(coulomb, dim[2] * dim[3], 0.);
     std::size_t index = 0;
@@ -488,9 +483,9 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                                   ket_bucket.b};
             const auto tile_start =
                 stats ? LogClock::now() : LogClock::time_point{};
-            // PySCF LOCATE/DEF_DM: resolve only the operator's output
-            // orientations. Tile bases and widths do not change within a
-            // macroblock task; do not rediscover them for every quartet.
+            // Resolve only the operator's output orientations. Tile bases and
+            // widths do not change within a macroblock task; do not rediscover
+            // them for every quartet.
             TileView j_base[4][4], k_base[4][4];
             const auto bases = [&](auto& views, auto& tiles, auto& output,
                                    const auto& orientations) {

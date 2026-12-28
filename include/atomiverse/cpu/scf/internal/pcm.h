@@ -11,10 +11,9 @@
 ///
 ///   S q = −f(ε) V,   f(ε) = (ε−1)/(ε+x)
 ///
-/// with x=0 (C-PCM, Barone–Cossi / PySCF default) or x=0.5 (original COSMO,
-/// Klamt).
+/// with x=0 or x=0.5 (original COSMO, Klamt).
 ///
-/// IEF-PCM (Cancès–Mennucci–Tomasi; PySCF `method='IEF-PCM'`):
+/// IEF-PCM (Cancès–Mennucci–Tomasi):
 ///
 ///   f(ε) = (ε−1)/(ε+1)
 ///   DA = D ⊙ A  (column-scale by tessera areas)
@@ -55,8 +54,8 @@ namespace scf {
 namespace internal {
 
 /// @brief Bondi van der Waals radius [Å] (Bondi, J. Phys. Chem. 68, 441
-///        (1964)), with the common PCM **modified Bondi** hydrogen radius
-///        of 1.1 Å (PySCF / Q-Chem). Unsupported Z throws — no fallback.
+///        (1964)), with the common PCM **modified Bondi** hydrogen radius of
+///        1.1 Å. Unsupported Z throws — no fallback.
 /// @param Z Atomic number (dimensionless).
 /// @return Radius [Å].
 /// @throws std::invalid_argument when Z is outside the table.
@@ -79,8 +78,8 @@ class Pcm {
     /// @param atoms         Nuclei (Z, positions [Bohr]).
     /// @param eps           Solvent dielectric constant ε (dimensionless);
     ///                      must be > 0 when the model is active.
-    /// @param radii_scale   Multiplier on Bondi radii (dimensionless;
-    ///                      default 1.2, Q-Chem / PySCF convention).
+    /// @param radii_scale Multiplier on Bondi radii (dimensionless; default
+    ///                      1.2).
     /// @param x             Dielectric scaling in f(ε)=(ε−1)/(ε+x) for
     ///                      conductor models (0 → C-PCM, 0.5 → COSMO).
     ///                      Ignored for `SolventModel::IEFPCM`.

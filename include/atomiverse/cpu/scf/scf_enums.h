@@ -29,7 +29,7 @@ enum class SpinType { Restricted, Unrestricted, RestrictedOpen, Generalized };
 /// @brief SCF initial-guess flavor.
 ///
 /// - `Hcore`:   diagonalize the bare core Hamiltonian (worst quality).
-/// - `MINAO`:   project MINAO atomic fragment densities (PySCF default).
+/// - `MINAO`: project MINAO atomic fragment densities (default).
 /// - `Hueckel`: diagonalize the extended-Hückel Fock built from the static
 ///              VSIP table (`internal::HueckelGuess`); Lehtola,
 ///              JCTC 15, 1593 (2019), DOI 10.1021/acs.jctc.8b01089.
@@ -90,7 +90,7 @@ enum class MixerKind { CDIIS, EDIIS_CDIIS, ADIIS_CDIIS };
 /// - `COSMO`: \(x=\tfrac12\) (Klamt; use with `solvent_x = 0.5`).
 /// - `IEFPCM`: integral-equation formalism (Cancès–Mennucci–Tomasi) with
 ///   \(f=(\varepsilon-1)/(\varepsilon+1)\) and the \(K q = R V\) system
-///   involving the double-layer operator \(D\) (PySCF `method='IEF-PCM'`).
+///   involving the double-layer operator \(D\).
 ///
 /// Non-electrostatic terms (cavitation, dispersion, repulsion) are never
 /// included. Default `CPCM` keeps the historical vacuum/C-PCM path.
@@ -106,8 +106,8 @@ enum class SolventModel { CPCM, COSMO, IEFPCM };
 ///           DOI 10.1021/jp801738f).
 /// - `IMOM`: initial maximum-overlap method — same projection scores, but
 ///           the reference occupied subspace is **frozen** at the seed
-///           (Barca, Gilbert & Gill, JCTC **14**, 1501 (2018),
-///           DOI 10.1021/acs.jctc.7b00994). Matches PySCF `scf.addons.mom_occ_`.
+///           (Barca, Gilbert & Gill, JCTC **14**, 1501 (2018), DOI
+///           10.1021/acs.jctc.7b00994).
 enum class MomStyle { Off, MOM, IMOM };
 
 } // namespace scf

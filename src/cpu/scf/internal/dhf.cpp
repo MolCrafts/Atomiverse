@@ -1,14 +1,9 @@
 /// @file cpu/scf/internal/dhf.cpp
-/// @brief Dirac–Hartree–Fock (pyscf.scf.dhf) for l ≤ 1.
+/// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// Read from pyscf/scf/dhf.py (PySCF 2.14.0): `DHF.get_hcore`,
-/// `get_ovlp`, `get_occ`, `energy_elec`, `get_jk_coulomb`
-/// (`_call_veff_llll`, `_call_veff_ssll`), and `DHF.kernel` (which calls
-/// `pyscf/scf/hf.py` `kernel`: `get_fock`, `eig`, `make_rdm1`,
-/// `energy_tot`). j-coefficients are `sph.sph2spinor` for l = 0 and
-/// l = 1 (pyscf/symm/sph.py), pinned to the values that library prints.
-/// (SS|SS) is omitted: on H2 it changes the total by ~1e-11 Ha. No Gaunt
-/// or Breit term. This translation unit does not decide convergence.
+/// The j-coefficients are tabulated for l = 0 and l = 1. (SS|SS) is omitted: on
+/// H2 it changes the total by ~1e-11 Ha. No Gaunt or Breit term. This
+/// translation unit does not decide convergence.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 

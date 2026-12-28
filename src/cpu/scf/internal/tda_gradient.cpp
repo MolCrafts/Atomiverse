@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/tda_gradient.cpp
-/// @brief Total singlet CIS gradient, following PySCF grad.tdrhf.grad_elec.
+/// @brief Total singlet CIS gradient.
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
 
 #include <cmath>

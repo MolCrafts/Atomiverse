@@ -3,11 +3,9 @@
 ///        `G0W0` type; not a member of `RHF`).
 ///
 /// User path: `G0W0<RHF>{mf}.run()` after `mf.run` (not a member of
-/// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA)
-/// screening of W — `pyscf.gw.gw_exact.GWExact(mf).kernel`, which builds
-/// `tdscf.dRPA` inside the kernel when no TD object was supplied. HF
-/// reference (the `xc='hf'` density `GWExact` requires). Quasiparticle
-/// equation solved orbit-by-orbit (nonlinear secant iteration, not linearized).
+/// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA) screening of
+/// W. The reference is HF. Quasiparticle equation solved orbit-by-orbit
+/// (nonlinear secant iteration, not linearized).
 ///
 /// References: Hybertsen & Louie, Phys. Rev. B 34, 5390 (1986),
 /// DOI 10.1103/PhysRevB.34.5390; van Setten et al., JCTC 11, 5665 (2015);
@@ -48,10 +46,8 @@ struct G0W0Result {
 
 /// @brief Spectral G0W0 quasiparticle energies of a converged closed-shell RHF.
 ///
-/// Mirrors `pyscf.gw.gw_exact.GWExact`. `run` is `kernel`: dRPA screening
-/// is built inside the call (`GWExact.kernel` constructs `tdscf.dRPA` when
-/// `tdmf` is None). Not a method of `RHF` or `MeanFieldMethod`. Call
-/// `mf.run` first.
+/// dRPA screening is built inside the call to `run` ( `tdmf` is None). Not a
+/// method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
 class G0W0 {

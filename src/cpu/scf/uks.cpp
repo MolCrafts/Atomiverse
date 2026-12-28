@@ -36,8 +36,8 @@ UKS::UKS(BasisSet basis_in, int na, int nb,
     method_ = MeanFieldType::KS;
     xc_type_ = xc;
     init_guess = InitGuess::Hcore;
-    // Match PySCF starting from the first density update. Damping can
-    // stabilize a higher SCF solution for the water radical cation.
+    // Take the first density update undamped. Damping can stabilize a higher
+    // SCF solution for the water radical cation.
     damping_factor = xc == xc::XCType::WB97M ? 0.0 : 0.5;
     diis_max_vectors = 6;
     diis_start_iter = 1;

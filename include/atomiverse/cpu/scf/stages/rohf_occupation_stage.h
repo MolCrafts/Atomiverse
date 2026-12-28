@@ -57,8 +57,8 @@ class RohfOccupationStage final : public Component {
             scores_[j] = std::inner_product(c + j * n_, c + (j + 1) * n_,
                                             product_.data() + j * n_, 0.);
         }
-        // PySCF scf/rohf.py::_fill_rohf_occ. Resolve equal scores by
-        // effective energy order, then preserve that order within each space.
+        // Resolve equal scores by effective energy order, then preserve that
+        // order within each space.
         auto begin = indices_.begin(), open_end = begin + (alpha_ - beta_),
              end = begin + count;
         std::iota(begin, end, 0);

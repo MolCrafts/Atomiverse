@@ -2,10 +2,10 @@
 /// @brief Spectral (frequency-exact) closed-shell G0W0 on an RHF reference.
 ///
 /// Screening is direct RPA (dRPA): Casida A/B with α_hf = 0 (Coulomb-only
-/// coupling). Transition densities ρ_s,pq = Σ_ia √2 (X+Y)_ia^s (ia|pq) follow
-/// the PySCF `gw.gw_exact` convention (ATV RPA norms XᵀX−YᵀY = 1 ⇒ factor √2
-/// replaces PySCF's 2× on a ½-normed closed-shell amplitude). Diagonal
-/// self-energy Σ_c(ω) is the spectral sum over RPA poles; the QP equation
+/// coupling). Transition densities ρ_s,pq = Σ_ia √2 (X+Y)_ia^s (ia|pq) use the
+/// convention (RPA norms XᵀX−YᵀY = 1 ⇒ factor √2 on a ½-normed closed-shell
+/// amplitude). Diagonal self-energy Σ_c(ω) is the spectral sum over RPA poles;
+/// the QP equation
 ///   ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
 /// is solved by secant iteration (for pure HF, v_x − v_mf cancels to ~0).
 
@@ -52,8 +52,8 @@ bool solve_qp(double ep, std::size_t n_occ, const RealVector& eps,
     };
 
     // Near satellite poles finite-difference Newton can select a different
-    // root. Match GWExact's derivative-free scipy.optimize.newton seed and
-    // point ordering, checking the residual even on the last update.
+    // root. Use a derivative-free secant iteration with a fixed seed and point
+    // order, checking the residual even on the last update.
     double a = ep;
     double b = ep * (1.0 + 1e-4) + (ep >= 0 ? 1e-4 : -1e-4);
     double fa = residual(a);
@@ -121,9 +121,9 @@ G0W0Result G0W0<Method>::run() const {
             "G0W0::run: need at least one occupied and one virtual orbital "
             "(no fallback)");
 
-    // Coulomb-only singlet Casida reduction (PySCF CasidaTDDFT.gen_vind).
-    // A-B = D is diagonal. Reuse the full MO integrals needed below for
-    // sqrt(D) [D + 4(ia|jb)] sqrt(D), without forming exchange or X-Y.
+    // Coulomb-only singlet Casida reduction. A-B = D is diagonal. Reuse the
+    // full MO integrals needed below for sqrt(D) [D + 4(ia|jb)] sqrt(D),
+    // without forming exchange or X-Y.
     const auto pack = mf.integral_view_();
     auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo)
                                : ao2mo_full(pack.eri_working(), C, n_mo);

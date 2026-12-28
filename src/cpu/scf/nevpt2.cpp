@@ -3,14 +3,14 @@
 ///
 /// Angeli, Cimiraglia, Evangelisti, Leininger, Malrieu, J. Chem. Phys. **114**,
 /// 10252 (2001); Angeli, Cimiraglia, Malrieu, J. Chem. Phys. **117**, 9138
-/// (2002). Product path matches PySCF `mrpt.NEVPT(mc).kernel()`.
+/// (2002).
 ///
 /// The eight SC perturber classes are:
 ///   Sr, Si, Sij, Srs, Sir, Sijr, Srsi, Sijrs
-/// (see PySCF `pyscf.mrpt.nevpt2`). Each class contracts ERIs with active-space
-/// RDMs and Dyall denominators. When the inactive core and external virtual
-/// spaces are both empty (full-valence CAS spanning all MOs), every class has
-/// a vanishing index range and the PT2 correction is identically zero.
+/// Each class contracts ERIs with active-space RDMs and Dyall denominators.
+/// When the inactive core and external virtual spaces are both empty
+/// (full-valence CAS spanning all MOs), every class has a vanishing index range
+/// and the PT2 correction is identically zero.
 
 #include "atomiverse/cpu/scf/nevpt2.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"

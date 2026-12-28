@@ -1,7 +1,5 @@
 // Private molecular core response owner. All coordinates Bohr, energies Ha,
-// gradients Ha/Bohr. Algorithm: libcint v6.2.0 g1e.c/cint1e.c,
-// autocode/{intor1,grad1}.c; PySCF 2.15.1 grad/rhf.py (Apache-2.0).
-// Copyright (C) 2013- Qiming Sun; Copyright PySCF Developers.
+// gradients Ha/Bohr.
 #pragma once
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <cstddef>

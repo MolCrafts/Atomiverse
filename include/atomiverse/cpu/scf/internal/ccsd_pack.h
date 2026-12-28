@@ -56,8 +56,7 @@ struct CCSDSolution {
 /// @brief Closed-shell CCSD(T): CCSD amplitudes + non-iterative (T).
 ///
 /// Spin-orbital CCSD (`ccsd_solve`), then the spin-orbital (T) formula of
-/// Watts–Gauss–Bartlett (J. Chem. Phys. **98**, 8718 (1993); PySCF
-/// `gccsd_t.kernel`). Matches PySCF `cc.CCSD(...).ccsd_t()` on RHF.
+/// Watts–Gauss–Bartlett (J. Chem. Phys. **98**, 8718 (1993)).
 ///
 /// @param ints     Integral pack with the dense ERI tensor materialized.
 /// @param det      Converged closed-shell determinant (MO coeffs, ε, n_e).

@@ -1,11 +1,8 @@
 /// @file cpu/scf/rys_eri.cpp
-/// @brief Native Rys-quadrature ERI engine — algorithm identical to
-///        libcint's `CINTg0_2e` + `CINTg0_2e_2d` + HRR shift.
+/// @brief Native Rys-quadrature ERI engine.
 ///
-/// Implements `native::rys_eri_block` using the same 2D-VRR and HRR
-/// algebra as libcint (see its `src/g2e.c`). The only dependency on
-/// libcint is the closed-form Rys roots generator, which has been
-/// ported into native code under `native::rys_roots` (see
+/// Implements `native::rys_eri_block` with the vertical recurrence in two
+/// dimensions and the horizontal shift, on roots from `native::rys_roots` (see
 /// rys_roots.cpp).
 ///
 /// Design choices:
@@ -19,8 +16,8 @@
 ///  * Support range: s, p, d, f shells (l ≤ 3) on all four centers;
 ///    g shells (l = 4) on the 2-/3-center density-fitting paths, where
 ///    the root demand stays within kRysMaxRoots (see rys_eri.h).
-///  * Scalar fast path first; xsimd / xtensor-blas optimisations are
-///    layered on top without changing the public API.
+///  * Scalar fast path first; SIMD and BLAS optimisations are layered on top
+///    without changing the public API.
 
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -175,9 +172,9 @@ static constexpr RysEnv fixed_sp_layout = [] {
 
 // ── 2D Rys intermediate (VRR) ────────────────────────────────────────
 //
-// Ports libcint's `CINTg0_2e_2d` almost verbatim, adapted to our layout.
-// On entry, gx[root] = gy[root] = 1 and gz[root] = weight[root] * fac.
-// Builds g[root + i*di + k*dk] for i ∈ [0, nmax], k ∈ [0, mmax].
+// Vertical recurrence in two dimensions. On entry, gx[root] = gy[root] = 1 and
+// gz[root] = weight[root] * fac. Builds g[root + i*di + k*dk] for i ∈ [0,
+// nmax], k ∈ [0, mmax].
 
 struct Rys2eCoeff {
     double c00x[kRysMaxRoots], c00y[kRysMaxRoots], c00z[kRysMaxRoots];
@@ -337,10 +334,9 @@ static void g0_2e_2d(double* g, const Rys2eCoeff& bc,
 
 // ── Horizontal recurrence (HRR / 2D → 4D shift) ──────────────────────
 //
-// Same algebra as libcint's CINTg0_ik2d_4d: first shift in the l axis
-// (fills the ll > 0 slots), then shift in the j axis. Both shifts
-// assume the base direction (i, k) already carries li+lj, lk+ll entries
-// from the 2D-VRR.
+// First shift in the l axis (fills the ll > 0 slots), then shift in the j axis.
+// Both shifts assume the base direction (i, k) already carries li+lj, lk+ll
+// entries from the 2D-VRR.
 //   g(k,l)     = rkrl · g(k, l-1) + g(k+1, l-1)
 //   g(i,j)     = rirj · g(i, j-1) + g(i+1, j-1)
 
@@ -505,7 +501,7 @@ static constexpr auto angular_layouts = [] {
 // canonical accumulation.
 static thread_local std::vector<double> tls_swap_scratch;
 
-// Pair geometry follows libcint CINTset_pairdata (provenance below).
+// Geometry of each primitive pair.
 using PrimitivePair = ATV::cpu::scf::internal::RysPair::Primitive;
 static void prepare_pairs(const ShellBlock& a, const ShellBlock& b,
                           std::vector<PrimitivePair>& pairs) {
@@ -540,9 +536,9 @@ struct Products {
 // `rys_eri_block` wrapper swaps shells and transposes the output buffer
 // when those invariants are violated.
 //
-// omega == 0 is the bare 1/r path (bit-identical to the pre-RSH kernel).
-// omega > 0 evaluates the erf(ω r)/r operator by the standard ρ-rescale
-// (libcint / PySCF): θ = ω²/(ω²+ρ), ρ ← θ ρ. VRR/HRR are unchanged.
+// omega == 0 is the bare 1/r path (bit-identical to the pre-RSH kernel). omega
+// > 0 evaluates the erf(ω r)/r operator by the standard ρ-rescale: θ =
+// ω²/(ω²+ρ), ρ ← θ ρ. VRR/HRR are unchanged.
 enum class SingleP { none, bra, ket };
 
 template <bool Attenuated, int Roots, SingleP P = SingleP::none, int Shape = -1>
@@ -615,8 +611,7 @@ static void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B,
             // Native convention prefactor — same structure as the
             // existing McMurchie–Davidson `eri_prim`:
             //   prefactor = 2 π^{5/2} / (g1 g2 √(g1+g2)) · K_AB · K_CD · cp·cq·cr·cs
-            // Distribute into the Rys quadrature via fac1 that
-            // libcint computes internally (`sqrt(a0/(a1³))`):
+            // Distribute into the Rys quadrature via fac1:
             //   fac1  = common_factor · √(a0 / a1³)
             //   common_factor = 2 π^{5/2}
             const double fac1 = kTwoPi25 * std::sqrt(a0 / (a1 * a1 * a1));
@@ -682,9 +677,8 @@ static void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B,
 
             g0_2e_2d<Roots, Shape>(g, bc, env);
 
-            // HRR: first kl-shift (fills ll > 0 slots), then
-            // ij-shift (reads all (k,l) slots). Matches the
-            // order used by libcint's CINTg0_ik2d_4d.
+            // HRR: first kl-shift (fills ll > 0 slots), then ij-shift (reads
+            // all (k,l) slots).
             if (env.ll)
                 for (int ax = 0; ax < 3; ++ax)
                     g_shift_kl<Shape>(g + ax * env.g_size, env, env.rkrl[ax]);
@@ -713,13 +707,13 @@ static void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B,
 
 // ── Derivative kernel: ∂(AB|CD)/∂R_X for X ∈ {A, B, C, D} ────────────
 //
-// Mirrors libcint's `int2e_ip1` algorithm. The plain ERI kernel above
-// builds a 2D Rys grid for each primitive quartet; for the derivative
-// we extend that grid by one angular step on the deriv side (bra or
-// ket) and then read the derivative out via the nabla recurrence
+// First-center derivative. The plain ERI kernel above builds a 2D Rys grid for
+// each primitive quartet; for the derivative we extend that grid by one angular
+// step on the deriv side (bra or ket) and then read the derivative out via the
+// nabla recurrence
 //    ∂/∂R_{X_d} (ab|cd) = 2·α_X · (shift_+1_d | …) - n_{X,d} · (shift_-1_d | …)
 // All three Cartesian axes share the same grid (only the axis-specific
-// cartesian stride shifts) — a direct port of CINTnabla1i_2e in libcint.
+// cartesian stride shifts).
 
 namespace {
 
@@ -816,13 +810,8 @@ static void enlarge_env_for_deriv(RysEnv& env, int deriv_center) {
     env.g_size = env.nroots * env.dli * env.dlk * env.dll * env.dlj;
 }
 
-// Optimizer structure transplanted from libcint v6.2.0, commit
-// 42ec76d6b57d8f0de8e515109c809f67e52040eb, src/optimizer.c:
-// CINTOpt_setij/CINTset_pairdata and gen_idx; src/cint2e.c CINT2e_loop;
-// src/g2e.c CINTg2e_index_xyz; src/autocode/grad2.c int2e_ip1_optimizer.
-// Apache-2.0, Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
-// Pair geometry and angular offsets are independent of the density. Keep
-// all primitives: this transplant introduces no new primitive screening.
+// Pair geometry and angular offsets do not depend on the density. All
+// primitives are kept: there is no primitive screening here.
 struct AngIdxDeriv {
     int ox, oy, oz, n_deriv_x, n_deriv_y, n_deriv_z;
 };
@@ -1062,10 +1051,9 @@ static void rys_eri_block_deriv_canonical_impl(
     }
 }
 
-// libcint v6.2.0 src/autocode/grad2.c CINTgout2e_int2e_ip1
-// explicitly specializes root readout for orders 1..4. Preserve the same
-// raise/lower expressions and summation order, making their loop bounds
-// immutable for the compiler; higher orders retain the dynamic kernel.
+// Specialize the root readout for orders 1..4. Preserve the raise/lower
+// expressions and summation order, making their loop bounds immutable for the
+// compiler; higher orders retain the dynamic kernel.
 static void rys_eri_block_deriv_canonical(
     const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
     const ShellBlock& D, int deriv_center, double omega, double* out_axes,
@@ -1224,8 +1212,8 @@ static void rys_eri_block_deriv_three_center_canonical(
     struct KetPair {
         double akl, rkl[3], kcd_coeff;
     };
-    // Size primitive-pair storage from the actual contraction (libcint
-    // CINTset_pairdata); a fixed 8x8 buffer overflows longer shells.
+    // Size primitive-pair storage from the actual contraction; a fixed 8x8
+    // buffer overflows longer shells.
     static thread_local std::vector<KetPair> ket_pairs;
     ket_pairs.resize(static_cast<size_t>(C.n_prim) * D.n_prim);
     const int nket = C.n_prim * D.n_prim;
@@ -1753,15 +1741,8 @@ void RysPair::accumulate(const RysPair& ket, double* out) const {
     native::coulomb_block(a, b, ket.a, ket.b, out, {&products, &ket.products});
 }
 
-// Direct shell-response scheduling/digest transplanted from PySCF 2.15.1,
-// grad/rhf.py get_j/get_k/grad_elec and lib/vhf/nr_direct.c
-// CVHFshls_block_partition/CVHFnr_direct_drv. Apache-2.0,
-// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
-// Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
-// Screening: PySCF 2.15.1 lib/vhf/hessian_screen.c, Apache-2.0,
-// Copyright 2014-2019 The PySCF Developers. All Rights Reserved.
-// Geometry pairs/layouts follow libcint v6.2.0 optimizer.c (provenance above).
-// No molecular dERI tensor or atomic-ownership assignment is formed.
+// Direct shell-response scheduling and contraction. No molecular dERI tensor or
+// atomic-ownership assignment is formed.
 struct ERIDerivatives::Impl {
     using Shell = native::ShellBlock;
     using Primitive = native::PrimitivePair;
@@ -2046,8 +2027,8 @@ struct ERIDerivatives::Impl {
                                 }
                     // Equal-l pairs can exchange their centers without an
                     // angular canonicalization. Use the first-center nabla
-                    // layout on the reversed geometry, as libcint int2e_ip1
-                    // does: a j-side derivative would add unnecessary HRR.
+                    // layout on the reversed geometry: a j-side derivative
+                    // would add unnecessary HRR.
                     const bool reverse_bra = orientations == 2 && A.l == B.l;
                     if (reverse_bra && A.n_cart > 1) {
                         const size_t ket_size = C.n_cart * D.n_cart;

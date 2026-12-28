@@ -3,9 +3,8 @@
 ///
 /// User path: `CCSD<RHF>{rhf}.eom_ip_ccsd(frame, n_states)` — drives closed-shell RHF,
 /// restricted spatial CCSD, then EOM-IP on the similarity-transformed
-/// Hamiltonian (Stanton & Bartlett, J. Chem. Phys. **98**, 7029 (1993);
-/// Tu, Wang & Li, J. Chem. Phys. **136**, 174102 (2012)). Matches PySCF
-/// `cc.CCSD(...).ipccsd()` / `eom_rccsd.EOMIP` on the same RHF reference.
+/// Hamiltonian (Stanton & Bartlett, J. Chem. Phys. **98**, 7029 (1993); Tu,
+/// Wang & Li, J. Chem. Phys. **136**, 174102 (2012)).
 #pragma once
 
 #include <vector>

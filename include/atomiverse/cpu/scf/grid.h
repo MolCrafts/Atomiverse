@@ -49,11 +49,10 @@ struct RadialPoint {
 ///                   radial (50 points), 5-region Lebedev pruning with
 ///                   orders {6, 38, 86, 194, 86}, Becke size-adjusted
 ///                   atomic radii. Design accuracy ~0.2 kcal/mol.
-///   - `MatchPySCF`: high-accuracy grid that reproduces PySCF's default
-///                   `level=3` -- Treutler-Ahlrichs M4 radial with
-///                   per-element (n_rad) counts and nwchem-style angular
-///                   pruning bounded by the level-3 maximum order
-///                   (302 for Z <= 10, 434 for Z > 10).
+///   - `MatchPySCF`: high-accuracy grid: Treutler-Ahlrichs M4 radial with
+///                   per-element (n_rad) counts and angular pruning in five
+///                   radial regions, bounded by a per-period maximum order (302
+///                   for Z <= 10, 434 for Z > 10).
 enum class GridLevel { SG0, SG1, MatchPySCF };
 
 /// @brief Molecular integration grid: atom-centered DFT quadrature points.
@@ -86,11 +85,11 @@ struct MolecularGrid {
 
 /// @brief Lebedev angular order to use at a single radial shell.
 ///
-/// Implements the per-shell angular pruning for ::GridLevel::SG1 (the
-/// 5-region alpha-quadruple table of Gill-Johnson-Pople) and
-/// ::GridLevel::MatchPySCF (nwchem-style pruning bounded by the per-element
-/// level-3 maximum order). For ::GridLevel::SG0 it always returns the
-/// uniform order requested by the caller.
+/// Implements the per-shell angular pruning for::GridLevel::SG1 (the 5-region
+/// alpha-quadruple table of Gill-Johnson-Pople) and
+/// ::GridLevel::MatchPySCF (angular pruning bounded by the per-element maximum
+/// order). For::GridLevel::SG0 it always returns the uniform order requested by
+/// the caller.
 ///
 /// @param level        Named grid quality level.
 /// @param Z            Atomic number of the shell's parent atom.
@@ -137,13 +136,11 @@ void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
 
 /// @brief Nuclear-coordinate derivative of the Becke fuzzy-cell quadrature weight.
 ///
-/// Based on PySCF 2.15.1's `grids_response_becke` / `gen_grid_partition`
-/// (`pyscf/grad/rks.py`) and `get_smooth_function_derivative`, restricted to
-/// the `original_becke` switching scheme (iterated `f(x) = (3x - x^3)/2`
-/// applied three times). For one grid point `r_g` whose parent (owning) atom
-/// is `parent`, it computes `dw_g/dR_A` -- the derivative of the *normalized*
-/// Becke partition weight of `parent` with respect to every nuclear
-/// coordinate `R_{A,d}`.
+/// Uses the original Becke switching scheme (iterated `f(x) = (3x - x^3)/2`
+/// applied three times). For one grid point `r_g` whose parent (owning) atom is
+/// `parent`, it computes `dw_g/dR_A` -- the derivative of the *normalized*
+/// Becke partition weight of `parent` with respect to every nuclear coordinate
+/// `R_{A,d}`.
 ///
 /// Multiply the derivative by the signed unpartitioned quadrature volume
 /// to obtain dW/dR in Bohr^2. The grid point translates with its parent.
@@ -153,7 +150,7 @@ void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
 /// The size-adjustment `a_ij` uses the same atomic-radii table and clamping
 /// as the production partition, selected by `level`:
 /// `GridLevel::SG0` / `SG1` use the original Becke-1988 heteronuclear
-/// adjustment, `GridLevel::MatchPySCF` uses PySCF's treutler adjustment.
+/// adjustment, `GridLevel::MatchPySCF` uses the Treutler-Ahlrichs adjustment.
 ///
 /// @param atoms   Array of atom descriptors (Z, position in Bohr).
 /// @param natm    Number of atoms.
@@ -189,7 +186,6 @@ double bragg_slater_radius(int Z);
 ///
 /// Uses the log3 mapping r = -R * ln(1 - x^3) with x = (i + 0.5)/n
 /// (uniform open Newton-Cotes) and weights w_i = R * 3 x_i^2 / (n (1 - x_i^3)) * r_i^2.
-/// Matches PySCF's default radial grid scheme.
 ///
 /// @param n Number of radial points.
 /// @param R_bragg Element-specific Bragg-Slater radius in Bohr.

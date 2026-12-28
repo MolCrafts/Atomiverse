@@ -1,8 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 /// @file cpu/scf/response.cpp
-/// @brief CPHF nuclear Hessian and static polarizability. The kernels moved
-///        off `RHF`; the algebra is unchanged (`pyscf.hessian.rhf.Hessian`
-///        and electric-field `pyscf.scf.cphf.solve`).
+/// @brief CPHF nuclear Hessian and static polarizability. The kernels moved off
+///        `RHF`; the algebra is unchanged.
 
 #include "atomiverse/cpu/scf/response.h"
 
@@ -383,7 +382,7 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame,
             "fitting (RI) — derivative three-center integrals are a "
             "follow-up chain link; use ri = RI::None (no silent fallback)");
 
-    // pyscf.hessian.uhf.Hessian.kernel: fresh UHF, then UCPHF.
+    // Fresh UHF, then UCPHF.
     mf.run(frame, guess);
 
     const SlaterDeterminant& det = mf.determinant();
@@ -523,7 +522,7 @@ vib::HessianResult Hessian<ROHF>::run(Frame& frame,
             return run(native, guess);
         });
     ROHF& mf = *mf_;
-    // PySCF has no hessian.ROHF. Differentiate analytic forces.
+    // Differentiate analytic forces.
     return finite_difference_hessian(
         mf, frame, guess, [] {},
         [&](Frame& f) -> GradientResult {

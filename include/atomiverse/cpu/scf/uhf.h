@@ -51,10 +51,10 @@ class UHF : public MeanFieldMethod<UHF> {
     ///
     /// Runs a ground-state UHF on `frame`, promotes one α electron from MO
     /// index `from` to virtual `to` via
-    /// `SlaterDeterminant::with_occupation`, seeds the non-Aufbau density,
-    /// and re-SCFs with `mom = style` (default `IMOM` = PySCF
-    /// `scf.addons.mom_occ_`). Frame energy meta is left at the **excited**
-    /// state; ground/excited Hartree energies and ΔE [eV] are on the return.
+    /// `SlaterDeterminant::with_occupation`, seeds the non-Aufbau density, and
+    /// re-SCFs with `mom = style` (default `IMOM`). Frame energy meta is left
+    /// at the **excited** state; ground/excited Hartree energies and ΔE [eV]
+    /// are on the return.
     ///
     /// @param frame Geometry [Å]; mutated only for energy meta on the
     ///              excited-state run.

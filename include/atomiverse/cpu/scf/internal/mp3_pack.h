@@ -16,8 +16,8 @@ class ExactJK;
 
 /// @brief Closed-shell canonical MP3 energy from a converged RHF reference.
 ///
-/// Spin-orbital third-order PT (Szabo & Ostlund; Psi4NumPy MP3 diagrams):
-/// first-order doubles \(t_{ij}^{ab}=\langle ij\|ab\rangle/D_{ijab}\), then
+/// Spin-orbital third-order PT (Szabo & Ostlund): first-order doubles
+/// \(t_{ij}^{ab}=\langle ij\|ab\rangle/D_{ijab}\), then
 /// \(E^{(2)}=\tfrac14\sum t\langle ij\|ab\rangle\) and
 /// \(E^{(3)}=\tfrac14\sum t\,u\) with the standard ladder + ring residual
 /// \(u_{ijab}\). Frozen-core: lowest `n_frozen` spatial occupied MOs (both

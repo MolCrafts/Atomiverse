@@ -1,10 +1,10 @@
 /// @file cpu/scf/internal/dual_convergence_check.h
-/// @brief internal::DualConvergenceCheck — PySCF-aligned |ΔE| ∧ ‖err‖ check.
+/// @brief internal::DualConvergenceCheck — |ΔE| ∧ ‖err‖ check.
 ///
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
 ///
-/// Reports whether an SCF iteration has converged using PySCF's standard
-/// dual criterion:
+/// Reports whether an SCF iteration has converged by two criteria that must
+/// both hold:
 ///   - `|E_total - E_prev| < tol_energy`
 ///   - `‖err‖_F < tol_grad`     (Frobenius norm, combined α/β when applicable)
 ///

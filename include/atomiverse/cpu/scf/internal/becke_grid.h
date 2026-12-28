@@ -1,8 +1,5 @@
 /// @file
 /// @brief Private tiled Becke grid construction and moving-weight response.
-/// Transplanted from PySCF 2.15.1 dft/gen_grid.py (gen_atomic_grids),
-/// lib/dft/grid_basis.c (VXCgen_grid), and grad/rks.py (grids_response_becke).
-/// Copyright 2014-2022 The PySCF Developers. Apache-2.0.
 #pragma once
 
 #include "atomiverse/cpu/scf/grid.h"

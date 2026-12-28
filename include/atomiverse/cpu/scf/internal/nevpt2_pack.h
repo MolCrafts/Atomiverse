@@ -15,8 +15,7 @@ struct CasscfCycle;
 /// Evaluates the
 /// eight SC-NEVPT2 perturber classes (Sr, Si, Sij, Srs, Sir, Sijr, Srsi, Sijrs).
 /// When ncore = nvirt = 0 every class contributes identically zero (no external
-/// correlation space), matching PySCF `mrpt.NEVPT` on full-valence CAS(2,2)
-/// H₂/STO-3G.
+/// correlation space), as for full-valence CAS(2,2) H₂/STO-3G.
 ///
 /// @param cycle Accepted CASSCF state. Expands the ERIs for external orbitals.
 /// @return NEVPT2 total / PT2 correlation [Hartree] and bookkeeping.

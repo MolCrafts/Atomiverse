@@ -4,9 +4,7 @@
 /// User path: `CC2<RHF>{rhf}.eom_cc2(frame, n_states)` — drives closed-shell RHF,
 /// spin-orbital Christiansen–Koch–Jørgensen CC2 ground state, then the
 /// EOM-EE Jacobian of the similarity-transformed Hamiltonian on those
-/// amplitudes (same right-hand σ as EOM-EE-CCSD / PySCF `eom_gccsd`,
-/// evaluated at the CC2 T₁/T₂). Matches PySCF
-/// `cc.RCCSD(mf); my.cc2=True; my.kernel(); my.eomee_ccsd_singlet()`.
+/// amplitudes (same right-hand σ as EOM-EE-CCSD, evaluated at the CC2 T₁/T₂).
 #pragma once
 
 #include <vector>

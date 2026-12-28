@@ -1,9 +1,8 @@
 #include "atomiverse/cpu/units/frame.h"
 /// @file cpu/scf/tdhf.cpp
-/// @brief TDHFPack plus the response objects that are not mean-field
-///        methods: `TDA` (`pyscf.tdscf.rhf.TDA` / `rks.TDA` / `uks.TDA`),
-///        `TDHF` (`pyscf.tdscf.rhf.TDHF`), `TDDFT` (`rks.TDDFT` /
-///        `uks.TDDFT`), `SfTDA` / `SfTDHF`. @see internal/tdhf_pack.h, tdhf.h.
+/// @brief TDHFPack plus the response objects that are not mean-field methods:
+///        `TDA`, `TDHF`, `TDDFT` (`rks.TDDFT` / `uks.TDDFT`), `SfTDA` /
+///        `SfTDHF`. @see internal/tdhf_pack.h, tdhf.h.
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
@@ -332,10 +331,9 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.tda_diagonal(ch_, alpha_hf_);
-    // A single coordinate can converge in the wrong symmetry sector.
-    // As in PySCF tdscf/rhf.py:TDA.get_init_guess, include the entire
-    // near-degenerate frontier. With neither Coulomb nor exchange the
-    // triplet diagonal is exactly the independent-particle gap.
+    // A single coordinate can converge in the wrong symmetry sector. Include
+    // the entire near-degenerate frontier. With neither Coulomb nor exchange
+    // the triplet diagonal is exactly the independent-particle gap.
     const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
     for (int r = 0; r < n; ++r)
         if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
@@ -935,8 +933,8 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
     const internal::Channel ch = internal_channel(channel);
 
     // Casida TDA on the KS reference (Hirata & Head-Gordon 1999; Dreuw &
-    // Head-Gordon 2005; pyscf.tdscf.rks.TDA):
-    // Both channels additionally subtract β(ij|ab)μ for CAM-B3LYP.
+    // Head-Gordon 2005): Both channels additionally subtract β(ij|ab)μ for
+    // CAM-B3LYP.
     //   ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
     //   ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
     const auto grid_atoms = pack.elemental_atoms();
@@ -1004,7 +1002,7 @@ TDDFT<Method>::restricted(int n_states, ExcitationChannel channel,
     const internal::Channel ch = internal_channel(channel);
 
     // Full Casida A/B with exact-exchange fraction α_hf and the adiabatic
-    // kernel on both A and B (pyscf.tdscf.rks.TDDFT).
+    // kernel on both A and B.
     const auto grid_atoms = pack.elemental_atoms();
     const MolecularGrid grid =
         mf.fixed_grid ? *mf.fixed_grid
@@ -1501,8 +1499,8 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det,
         return out;
     };
 
-    // PySCF tdscf/uhf.py get_ab/add_hf_: (ia|jb) - (ij|ab)
-    // within each spin. Release the transformed blocks before the next spin.
+    // (ia|jb) - (ij|ab) within each spin. Release the transformed blocks before
+    // the next spin.
     auto spin_blocks = [&](int offset, const RealVector& eps,
                            const std::vector<int>& occ,
                            const std::vector<int>& virt, const RealMatrix& Co,

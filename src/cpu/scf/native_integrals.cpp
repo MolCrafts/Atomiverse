@@ -1,11 +1,9 @@
 /// @file cpu/scf/native_integrals.cpp
 /// @brief Native C++ molecular integral implementations for s+p type Gaussians.
 ///
-/// Drop-in replacements for libcint functions. All formulas from:
+/// All formulas from:
 ///   Szabo & Ostlund, "Modern Quantum Chemistry" (1996), Ch. 3 (Appendix A).
 ///   Obara-Saika recurrence for general case; direct formulas for s-type.
-///
-/// Validated element-by-element against libcint in test_native_integrals.cu.
 
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/core/gto.h"
@@ -1019,13 +1017,8 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
 //   out[ia * B.n_cart + ib] += <A_ia|op|B_ib>
 // Caller must pre-zero the output buffer.
 
-// Transplanted from libcint v6.2.0 (Apache-2.0), src/cint1e.c
-// CINT1e_loop/CINTgout1e, src/g1e.c CINTg1e_ovlp/CINTg1e_index_xyz,
-// and src/optimizer.c CINTset_pairdata/CINTOpt_log_max_pgto_coeff.
-// Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
-// Source SHA256 values are recorded in def2_tzvppd_overlap.json.
-// ATV coefficients already include physical primitive normalization; keep
-// that convention and the caller's additive Cartesian output unchanged.
+// Coefficients already include physical primitive normalization; keep that
+// convention and the caller's additive Cartesian output unchanged.
 void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
@@ -1076,8 +1069,8 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                                        + std::max(1.0, 1.0 / std::sqrt(gmin)));
                     have_bound = true;
                 }
-                // libcint's default EXPCUTOFF=60. Coefficients enter the
-                // bound explicitly; diffuse high-l pairs retain 1/sqrt(gmin).
+                // Exponent cutoff 60. Coefficients enter the bound explicitly;
+                // diffuse high-l pairs retain 1/sqrt(gmin).
                 if (eij - log_rr - std::log(std::abs(cpq)) > 60)
                     continue;
             }
@@ -1521,10 +1514,10 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
 
 namespace native {
 
-// ── ss|ss specialization: Ltot=0, 1 ERI, xsimd ket-loop vectorization ──
+// ── ss|ss specialization: Ltot=0, 1 ERI, SIMD ket-loop vectorization ──
 
-/// @brief (ss|ss) ERI block. Ltot=0: only F_0, no R-table recurrence.
-/// The r×s ket primitive loop is vectorized with xsimd::batch<double>.
+/// @brief (ss|ss) ERI block. Ltot=0: only F_0, no R-table recurrence. The r×s
+/// ket primitive loop is vectorized with SIMD.
 static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
                           const ShellBlock& C, const ShellBlock& D,
                           double* out) {
@@ -1593,8 +1586,8 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
                     bra_fac * kcd_coeff_k[kk] / (g2 * std::sqrt(delta));
             }
 
-            // xsimd-vectorized: acc += pref * boys_f0(T) for each ket pair
-            // boys_f0(T) = 0.5 * sqrt(units::pi/T) * erf(sqrt(T));  = 1.0 for T < 1e-12
+            // Vectorized: acc += pref * boys_f0(T) for each ket pair
+            // boys_f0(T) = 0.5 * sqrt(units::pi/T) * erf(sqrt(T)); = 1.0 for T < 1e-12
             batch_t acc_v(0.0);
             int kk = 0;
             for (; kk + W <= nket; kk += W) {
@@ -1609,7 +1602,7 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
                         * xsimd::erf(sqrtT));
                 acc_v += pref_v * F0_v;
             }
-            // Horizontal reduce: store to array and sum (portable across xsimd versions)
+            // Horizontal reduce: store to array and sum
             double acc_arr[16]; // W ≤ 16 (AVX-512 = 8 doubles)
             acc_v.store_unaligned(acc_arr);
             double acc = 0.0;
@@ -1627,14 +1620,13 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
 
 /// @brief Compute all ERIs for a shell quartet (A B | C D) into `out`.
 ///
-/// Dispatches to the Rys-quadrature engine for all non-ssss cases.
-/// The ssss case (Ltot = 0) stays on the dedicated xsimd-vectorized
-/// `eri_blk_ss_ss`: that kernel precomputes ket geometry, vectorizes
-/// the Boys sum over the ket-primitive loop, and avoids all of Rys's
-/// general infrastructure (heap buffer, 2D-VRR, HRR). In benchmarks
-/// it beats Rys by ~1.5× for pure s-shells because a 1-root Rys
-/// quadrature with allocation overhead is slower than a direct
-/// F_0(T)-sum in that corner of the parameter space.
+/// Dispatches to the Rys-quadrature engine for all non-ssss cases. The ssss
+/// case (Ltot = 0) stays on the dedicated vectorized `eri_blk_ss_ss`: that
+/// kernel precomputes ket geometry, vectorizes the Boys sum over the
+/// ket-primitive loop, and avoids all of Rys's general infrastructure (heap
+/// buffer, 2D-VRR, HRR). In benchmarks it beats Rys by ~1.5× for pure s-shells
+/// because a 1-root Rys quadrature with allocation overhead is slower than a
+/// direct F_0(T)-sum in that corner of the parameter space.
 void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
                const ShellBlock& D, double* out) {
     if (A.l == 0 && B.l == 0 && C.l == 0 && D.l == 0) {

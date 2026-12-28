@@ -9,12 +9,8 @@
 /// Generalized Fock: F_pq = Σ_r h_pr γ_rq + Σ_rst (pr|st) Γ_rqst;
 /// orbital gradient g_pq = 2 (F_pq − F_qp) for non-redundant pairs.
 ///
-/// Transplanted from PySCF 2.14.0 (not re-derived):
-/// - `pyscf/mcscf/__init__.py` `CASSCF` builds `mc1step.CASSCF(mf, ncas, nelecas)`
-/// - `pyscf/mcscf/mc1step.py` `kernel` is the macro cycle
-/// - `casci` is the active-space CI
-/// - `gen_g_hop` is the orbital gradient (antisymmetric generalized Fock)
-/// - `rotate_mo` applies the stored rotation
+/// One macro step solves the active-space CI, forms the orbital gradient
+/// (antisymmetric generalized Fock) and applies the stored rotation.
 /// The generator uses inverse BFGS and local symmetric rank-one updates. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
 
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
@@ -735,7 +731,7 @@ void CasscfCycle::gradient() {
         gmax = std::max(gmax, std::abs(grad[k]));
     }
 
-    // PySCF packs F - F^T, half of the rotation derivative used here.
+    // F - F^T is half of the rotation derivative used here.
     orbital_gradient_norm = 0.5
                             * std::sqrt(std::inner_product(
                                 grad.begin(), grad.end(), grad.begin(), 0.0));
@@ -754,7 +750,7 @@ void CasscfCycle::gradient() {
     // Retry uphill steps from the last accepted orbitals. Keep each trial
     // visible to the driver's macroiteration budget. Ignore energy changes
     // at roundoff, where only the gradient resolves progress.
-    constexpr double local_limit = 0.02; // PySCF mc1step default, radians
+    constexpr double local_limit = 0.02; // radians
     const auto m = pairs.size();
     rejected = false;
     if (have_accepted && !signed_model

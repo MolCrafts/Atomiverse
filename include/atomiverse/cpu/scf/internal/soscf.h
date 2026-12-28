@@ -132,9 +132,8 @@ class SOSCFStepper {
 
     /// @brief Macro SOSCF iterations executed since `reset()` — every
     ///        `step()` entry with a non-empty rotation space counts
-    ///        (accepted rotations, rejects, and stationary no-ops alike:
-    ///        each consumed one SCF loop iteration / Fock build, the same
-    ///        unit as a PySCF `mf.newton()` macro cycle).
+    ///        (accepted rotations, rejects, and stationary no-ops alike: each
+    ///        consumed one SCF loop iteration / Fock build).
     /// @return Macro iteration count (dimensionless).
     int macro_steps() const { return macro_steps_; }
 

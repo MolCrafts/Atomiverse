@@ -2,12 +2,10 @@
 /// @brief k-point unrestricted Hartree–Fock on an orthorhombic cell.
 ///
 /// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD` and
-/// `cpu::scf::KRHF`. PySCF 2.14.0 `pyscf/pbc/scf/kuhf.py` (`KUHF.nelec`,
-/// `get_veff` with `J = Ja+Jb` and `vhf = J−K`, `get_occ`, `energy_elec`,
-/// `eig`), `pyscf/pbc/scf/khf.py` `KSCF.eig`, and `pyscf/scf/hf.py`
-/// `kernel` are that loop with DIIS left off (`get_fock` `diis=None`).
-/// It is not a `MeanFieldMethod` (that class stays molecular / Γ).
+/// density →
+/// check`), the same preset shape as `cpu::md::MD` and `cpu::scf::KRHF`. `J =
+/// Ja+Jb` and `vhf = J−K` per spin; DIIS is off. It is not a `MeanFieldMethod`
+/// (that class stays molecular / Γ).
 ///
 /// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear forces are not this product — `forces` throws
@@ -30,12 +28,11 @@ namespace scf {
 
 /// @brief Unrestricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange (PySCF `FFTDF`, exxdiv
-/// `'ewald'`) for s-type Gaussians on an orthorhombic `Frame.box`.
-/// A shell with l > 0 throws (`krhf_ao_lgt0`). `n_alpha` and `n_beta`
-/// are the electron counts across the whole mesh (`KUHF.nelec`), not a
-/// per-k copy: PySCF sets `cell.spin = n_alpha - n_beta` and does not
-/// scale that spin by the number of k-points.
+/// All-electron FFT Coulomb and exchange for s-type Gaussians on an
+/// orthorhombic `Frame.box`. A shell with l > 0 throws (`krhf_ao_lgt0`).
+/// `n_alpha` and `n_beta` are the electron counts across the whole mesh, not a
+/// per-k copy: the spin `n_alpha - n_beta` does not scale with the number of
+/// k-points.
 class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
   public:
     bool uses_electronic_frame() const override { return true; }

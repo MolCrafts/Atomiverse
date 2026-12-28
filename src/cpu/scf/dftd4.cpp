@@ -2,17 +2,16 @@
 /// @brief DFT-D4 two-body + optional ATM three-body energy/forces
 ///        (molecular + orthorhombic periodic).
 ///
-/// Algorithm matches simple-dftd4 / multicharge (Caldeweyher et al.): EN-weighted
-/// erf CNs, EEQ2019 charges (Ewald A-matrix when periodic), BJ-damped pair sum
-/// over lattice images. ATM (`s9`) follows dftd4 `damping/atm.f90` with neutral
-/// C6 reweight (dftd4 `disp.f90`).
+/// Algorithm of Caldeweyher et al.: EN-weighted erf CNs, EEQ2019 charges (Ewald
+/// A-matrix when periodic), BJ-damped pair sum over lattice images. ATM (`s9`)
+/// uses the neutral C6 reweight.
 ///
 /// Forces are fully analytic. Two-body: explicit BJ pair derivatives, the
 /// CN_d4 chain through reference Gaussian weights, and an EEQ adjoint for
 /// charge response (A λ = ∂E/∂q). ATM (`s9 ≠ 0`): explicit triple-geometry
-/// derivatives of the damped Axilrod–Teller angle term plus the C9 → C6 →
-/// CN_d4 chain; the neutral-charge reweight (q = 0, dftd4 `disp.f90`) is
-/// geometry-independent, so the ATM leg needs no EEQ adjoint.
+/// derivatives of the damped Axilrod–Teller angle term plus the C9 → C6 → CN_d4
+/// chain; the neutral-charge reweight is geometry-independent, so the ATM leg
+/// needs no EEQ adjoint.
 
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "internal/d4_basis.h"
@@ -75,7 +74,7 @@ constexpr double kK4 = 4.10451;
 constexpr double kK5 = 19.08857;
 constexpr double kK6 = 2.0 * 11.28174 * 11.28174;
 
-// Casimir–Polder quadrature (dftd4 trapzd weights).
+// Casimir–Polder quadrature (trapezoid weights).
 constexpr std::array<double, kD4NFreq> kFreq = {
     0.000001, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
     1.2,      1.4,  1.6, 1.8, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5, 10.0};
@@ -251,8 +250,8 @@ void get_ngw(int z, Multiplicity& ngw) {
 
 using internal::D4Reference;
 
-// dftd4 v4.3.1 src/dftd4/reference.inc (LGPL-3.0-or-later), refq and refh
-// in reference-system order. xtb v6.8.0 newD4Model selects both together.
+// Charges and hydrogen counts of the reference systems, in reference order.
+// Both are selected together.
 struct ReferenceCharge {
     double atom, hydrogen;
 };
@@ -305,7 +304,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir) {
         return states[ir - 1];
     }
     case 9: {
-        // dftd4 4.3.1 src/dftd4/reference.inc, refq/refh for F and HF.
+        // Reference charges and hydrogen counts for F and HF.
         static constexpr ReferenceCharge states[] = {
             {1e-14, 0.0},
             {-0.39039862127573, 0.39039862127574},
@@ -364,7 +363,7 @@ void lattice_points(const double cell[3], double rthr, bool periodic,
                 trans.push_back({ix * cell[0], iy * cell[1], iz * cell[2]});
 }
 
-// Fixed small real/reciprocal shells for Ewald A-matrix (multicharge rep=2).
+// Fixed small real/reciprocal shells for Ewald A-matrix (rep = 2).
 void ewald_dir_trans(const double cell[3],
                      std::vector<std::array<double, 3>>& trans) {
     trans.clear();
@@ -389,7 +388,7 @@ void ewald_rec_trans(const double cell[3],
             }
 }
 
-// Multicharge ewald.f90 helpers for optimal α.
+// Helpers for the optimal Ewald α.
 double get_rec_term_3d(double gg, double alpha, double vol) {
     return 4.0 * units::pi
            * (std::exp(-0.25 * gg * gg / (alpha * alpha)) / (vol * gg * gg));
@@ -404,7 +403,7 @@ double rec_dir_diff(double alpha, double rlen, double dlen, double vol) {
               - get_dir_term(3.0 * dlen, alpha));
 }
 
-// Multicharge search_alpha (orthorhombic).
+// Search for the optimal α (orthorhombic).
 double ewald_alpha(const double cell[3]) {
     const double vol = cell[0] * cell[1] * cell[2];
     const double dlen = std::min({cell[0], cell[1], cell[2]});
@@ -602,7 +601,7 @@ void build_eeq_system(const std::vector<int>& Z,
                       std::vector<double>& cn,
                       std::vector<std::vector<DCN>>* dcn_eeq = nullptr) {
     const int n = static_cast<int>(Z.size());
-    // EEQ CN uses fixed 25 Bohr cutoff (dftd4 charge.f90).
+    // EEQ CN uses fixed 25 Bohr cutoff.
     constexpr double kEeqCnCut = 25.0;
     cn_eeq(Z, pos, cell, periodic, kEeqCnCut, cn, dcn_eeq);
 
@@ -663,7 +662,7 @@ void build_eeq_system(const std::vector<int>& Z,
 
             for (int j = 0; j < i; ++j) {
                 const int zj = Z[static_cast<std::size_t>(j)];
-                // multicharge: gam = 1/sqrt(rad_i^2 + rad_j^2)
+                // gam = 1/sqrt(rad_i^2 + rad_j^2)
                 const double gam =
                     1.0
                     / std::sqrt(
@@ -861,8 +860,8 @@ double disp2(const std::vector<int>& Z,
     lattice_points(cell, disp2_cut, periodic, trans);
     const double cut2 = disp2_cut * disp2_cut;
     double e = 0.0;
-    // Matches simple-dftd4 rational damping: loop iat, jat<=iat, all T;
-    // partition 0.5 to each endpoint so self-image pairs get half weight.
+    // Rational damping: loop iat, jat<=iat, all T; partition 0.5 to each
+    // endpoint so self-image pairs get half weight.
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j <= i; ++j) {
             const int zi = Z[static_cast<std::size_t>(i)];
@@ -888,8 +887,8 @@ double disp2(const std::vector<int>& Z,
                 const double t6 = 1.0 / (r2 * r2 * r2 + std::pow(r0ij, 6));
                 const double t8 = 1.0 / (r2 * r2 * r2 * r2 + std::pow(r0ij, 8));
                 const double edisp = s6 * t6 + s8 * rrij * t8;
-                // Total energy contribution for this (pair, T):
-                // i!=j: full -c6*edisp; i==j: half (dftd4 0.5 partition).
+                // Total energy contribution for this (pair, T): i!=j: full
+                // -c6*edisp; i==j: half (0.5 partition).
                 if (i != j)
                     e += -c6ij * edisp;
                 else
@@ -900,7 +899,7 @@ double disp2(const std::vector<int>& Z,
     return e;
 }
 
-// dftd4 damping/atm.f90 triple_scale — distribute image-self triples.
+// Distribute the triples that contain images of the same atom.
 double triple_scale(int ii, int jj, int kk) {
     if (ii == jj) {
         if (ii == kk)
@@ -912,8 +911,8 @@ double triple_scale(int ii, int jj, int kk) {
     return 0.5;     // ijj' / iji'
 }
 
-// xtb 6.8.0 smooth_cutoff, differentiated with respect to squared
-// distance for the ATM edge derivatives. Callers reject r² > cutoff².
+// Smooth cutoff, differentiated with respect to squared distance for the ATM
+// edge derivatives. Callers reject r² > cutoff².
 struct DispersionSwitch {
     double weight;
     double dr2;
@@ -929,10 +928,10 @@ DispersionSwitch dispersion_switch(double r2, double cutoff, double width) {
             -15 * x * x * (1 - x) * (1 - x) / (width * r)};
 }
 
-/// @brief Axilrod–Teller–Muto three-body (dftd4 get_atm_dispersion_energy).
+/// @brief Axilrod–Teller–Muto three-body.
 ///
-/// C6 matrix must be the **neutral-charge** reweight (q=0), matching
-/// simple-dftd4 `disp.f90`. Zero-damping alp=16 with BJ critical radii.
+/// C6 matrix must be the **neutral-charge** reweight (q=0). Zero-damping alp=16
+/// with BJ critical radii.
 ///
 /// Optional analytic gradient outputs (both accumulated, caller-zeroed):
 /// `forces` receives the explicit triple-geometry part of F = −∇E (fixed C6);
@@ -1182,7 +1181,7 @@ double dftd4_energy(const std::vector<int>& Z,
     eeq_charges(Z, pos_bohr, cell, periodic, charge, q);
 
     const ReferenceStates refs(Z, ga, gc);
-    // Two-body: EEQ-charged C6 (dftd4 default).
+    // Two-body: EEQ-charged C6 (default).
     std::vector<std::vector<double>> gw, gw0;
     const bool atm = std::abs(s9) > 1.0e-30;
     weight_refs(refs, Z, cn_d, q, ga, gc, wf, gw, atm ? &gw0 : nullptr);
@@ -1191,7 +1190,7 @@ double dftd4_energy(const std::vector<int>& Z,
     double e =
         disp2(Z, pos_bohr, cell, periodic, c6, s6, s8, a1, a2, disp2_cut);
 
-    // ATM three-body: reweight C6 at q = 0 (dftd4 disp.f90).
+    // ATM three-body: reweight C6 at q = 0.
     if (atm) {
         std::vector<std::vector<double>> c6_atm;
         atomic_c6(refs, Z, gw0, c6_atm);
@@ -1470,8 +1469,8 @@ void dftd4_grad(const std::vector<int>& Z,
 
     // ---- ATM three-body (s9 ≠ 0): explicit triples + neutral-C6 CN chain ----
     if (std::abs(s9) > 1.0e-30) {
-        // Neutral-charge reweight (dftd4 disp.f90): ζ at q = 0 is a constant
-        // per (Z, reference), so gw0 = gwk·ζ0 moves only through CN_d4.
+        // Neutral-charge reweight: ζ at q = 0 is a constant per (Z, reference),
+        // so gw0 = gwk·ζ0 moves only through CN_d4.
         std::vector<std::vector<double>> gw0(
             static_cast<std::size_t>(n),
             std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
@@ -1770,8 +1769,8 @@ namespace {
 /// @param want_forces  Also fill `forces` (analytic, ATM included).
 /// @return Energy [Hartree]; forces [Hartree/Bohr] iff `want_forces`.
 D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces) {
-    constexpr double kCnCut = 30.0;    // Bohr (dftd4 default)
-    constexpr double kDisp2Cut = 60.0; // Bohr (dftd4 default)
+    constexpr double kCnCut = 30.0;    // Bohr (default)
+    constexpr double kDisp2Cut = 60.0; // Bohr (default)
     const int n = static_cast<int>(frame.nlocal());
     D4Result res;
     if (n <= 0)

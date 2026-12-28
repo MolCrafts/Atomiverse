@@ -2,12 +2,10 @@
 /// @brief Complex two-component Hartree–Fock (spin-orbital X2C-1e or
 ///        non-relativistic GHF).
 ///
-/// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD`. PySCF 2.14.0
-/// `pyscf/scf/ghf.py` (`GHF.get_hcore`, `get_ovlp`, `get_jk`, `get_veff`,
-/// `get_occ`, `x2c1e`) and `pyscf/scf/hf.py` (`kernel`, `energy_elec`,
-/// `energy_tot`) are that loop. It is not a `MeanFieldMethod` (that class
-/// stores real matrices).
+/// The SCF loop is `cpu::Driver<scf::Phase>`
+/// (`fock → mix → diagonalize → density → check`), the same preset shape as
+/// `cpu::md::MD`. It is not a `MeanFieldMethod` (that class stores real
+/// matrices).
 ///
 /// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear gradients are not this product — `forces` throws

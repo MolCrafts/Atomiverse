@@ -24,11 +24,11 @@ internal::IntegralWorkspace::eri_dense(const ShellList& shells) {
     // The unscreened eightfold scatter assigns every entry, including zeros.
     auto ERI = xt::xtensor<double, 4>::from_shape({n, n, n, n});
 
-    // Group the per-AO shell list into libcint-style l-blocks (s → n_cart=1,
-    // p → 3, d → 6, …) so the amortized Rys/xsimd native::eri_block kernel
-    // replaces the per-AO scalar native::eri: one Boys/R-table build per
-    // shell-block primitive quartet instead of one per AO integral. This is
-    // the same ShellBlock machinery that ExactJK uses.
+    // Group the per-AO shell list into l-blocks (s → n_cart=1, p → 3, d → 6, …)
+    // so the amortized native::eri_block kernel replaces the per-AO scalar
+    // native::eri: one Boys/R-table build per shell-block primitive quartet
+    // instead of one per AO integral. This is the same ShellBlock machinery
+    // that ExactJK uses.
     const std::vector<native::ShellBlock> blocks =
         blocks_from_shells(shells.shells);
     const int n_blocks = static_cast<int>(blocks.size());

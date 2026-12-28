@@ -1,6 +1,6 @@
 /// @file cpu/scf/internal/kpoint_hf.cpp
-/// @brief Periodic k-point RHF and UHF. See kpoint_hf.h for the PySCF functions.
-///        KUHF iteration is `cpu::scf::KUHF`; this file only steps one cycle.
+/// @brief Periodic k-point RHF and UHF. KUHF iteration is `cpu::scf::KUHF`;
+///        this file only steps one cycle.
 
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
@@ -40,7 +40,7 @@ int fft_bin(int i, int n) {
 }
 
 double estimate_rcut_one(double alpha, int l, double c, double precision) {
-    // pyscf.pbc.gto.cell._estimate_rcut
+    // Real-space cutoff estimate.
     const double theta = alpha * 0.5;
     const double a1 = 1.0 / std::sqrt(alpha * 2.0);
     const double norm_ang = (2.0 * l + 1.0) / (4.0 * kPi);
@@ -56,7 +56,7 @@ double estimate_rcut_one(double alpha, int l, double c, double precision) {
 }
 
 double estimate_ke_one(double alpha, int l, double c, double precision) {
-    // pyscf.pbc.gto.cell._estimate_ke_cutoff, omega = 0.
+    // Kinetic-energy cutoff estimate for the full Coulomb interaction.
     const double norm_ang = (2.0 * l + 1.0) / (4.0 * kPi);
     const double fac = 32.0 * kPi * kPi * std::pow(2.0 * kPi, 1.5) * c * c
                        * norm_ang / std::pow(2.0 * alpha, 2.0 * l + 0.5)
@@ -116,9 +116,9 @@ image_vectors(const double L[3], double rcut,
         for (int iy = -m[1]; iy <= m[1]; ++iy)
             for (int iz = -m[2]; iz <= m[2]; ++iz) {
                 const double t[3] = {ix * L[0], iy * L[1], iz * L[2]};
-                // PySCF pbc.tools.pbc.get_lattice_Ls accounts for the
-                // extent of the cell. Bound the distance to any relevant
-                // pair by the distance to its displacement box.
+                // The lattice sum accounts for the extent of the cell. Bound
+                // the distance to any relevant pair by the distance to its
+                // displacement box.
                 double r2 = 0;
                 for (int d = 0; d < 3; ++d) {
                     const double gap = std::max(0.0, std::abs(t[d]) - reach[d]);
@@ -164,7 +164,8 @@ std::vector<double> coulomb_kernel(const double L[3], const int mesh[3],
                                    const double* gv, const double kshift[3],
                                    bool ewald_g0, int nk, double madelung,
                                    double vol) {
-    // pyscf.pbc.tools.pbc.get_coulG, dimension 3, exxdiv 'ewald' or None.
+    // Coulomb kernel in three dimensions, with or without the Ewald exchange
+    // correction.
     const int ng = mesh[0] * mesh[1] * mesh[2];
     const double b[3] = {2.0 * kPi / L[0], 2.0 * kPi / L[1], 2.0 * kPi / L[2]};
     const bool shift =
@@ -414,7 +415,7 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm,
         zsum += Z[a];
         z2 += Z[a] * Z[a];
     }
-    // pyscf get_ewald_params, dimension 3: eta = vol^{-1/6}.
+    // Ewald parameter in three dimensions: eta = vol^{-1/6}.
     const double eta = 1.0 / std::pow(vol, 1.0 / 6.0);
     const double ew_cut = estimate_rcut_one(eta * eta, 0, 1.0, precision);
     std::array<double, 3> span{};
@@ -799,7 +800,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     std::vector<PgtoSpec> prims;
     for (const auto& sh : shells.shells) {
         for (int p = 0; p < sh.n_prim; ++p) {
-            // l = 0: libcint coeff = 3D prefactor * sqrt(4π).
+            // l = 0: coefficient = 3D prefactor * sqrt(4π).
             PgtoSpec spec;
             spec.l = 0;
             spec.alpha = sh.alpha[p];
@@ -831,7 +832,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     monkhorst_kpts(k_mesh, L, kpts);
     const int nk = static_cast<int>(kpts.size());
 
-    // PySCF tot_electrons(nk) = (sum Z)*nk - charge.
+    // Electrons on the k-mesh = (sum Z)*nk - charge.
     int zsum = 0;
     for (const auto& at : atoms.atoms)
         zsum += at.Z;

@@ -4,9 +4,8 @@
 ///
 /// Closed-shell CASSCF on a converged RHF reference: frozen core is doubly
 /// occupied; full CI is solved in the active spatial orbitals; orbitals are
-/// optimized (quasi-Newton on the orbital gradient from spin-summed RDMs) until the
-/// generalized Fock is symmetric to tolerance. Matches PySCF
-/// `mcscf.CASSCF(mf, ncas, nelecas)` for the same closed-shell foothold.
+/// optimized (quasi-Newton on the orbital gradient from spin-summed RDMs) until
+/// the generalized Fock is symmetric to tolerance.
 ///
 /// On H₂/STO-3G with full-valence CAS(2,2) there are no non-redundant orbital
 /// rotations (ncore=0, nvirt=0), so CASSCF energy equals CASCI / FCI.

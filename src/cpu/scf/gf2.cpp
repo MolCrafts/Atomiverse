@@ -2,8 +2,8 @@
 /// @brief One-shot closed-shell GF2 (G0F2) quasiparticle energies on RHF.
 ///
 /// Auxiliary second-order self-energy (2h1p + 2p1h Lehmann poles) from the HF
-/// Green's function; single Dyson solve with F = diag(ε_HF). Twin of PySCF
-/// `agf2.RAGF2` one-shot path (Backhouse–Booth AGF2 SE construction).
+/// Green's function; single Dyson solve with F = diag(ε_HF). The self-energy is
+/// built as in Backhouse–Booth AGF2.
 
 #include "atomiverse/cpu/scf/gf2.h"
 
@@ -31,7 +31,7 @@ namespace scf {
 namespace {
 
 constexpr double kWeightTol =
-    1e-11; ///< Drop uncoupled SE poles (PySCF default).
+    1e-11; ///< Drop uncoupled SE poles (default).
 
 /// Occupied / virtual slice of an auxiliary space (energy + physical coupling).
 struct AuxSlice {
@@ -60,7 +60,7 @@ void sort_aux(RealVector& e, RealMatrix& c) {
     c = std::move(c2);
 }
 
-/// Drop poles whose spectral weight ‖v‖² < tol (PySCF remove_uncoupled).
+/// Drop poles whose spectral weight ‖v‖² < tol.
 void remove_uncoupled(RealVector& e, RealMatrix& c, double tol) {
     const std::size_t nphys = c.shape()[0];
     const std::size_t naux = e.size();
@@ -86,8 +86,8 @@ void remove_uncoupled(RealVector& e, RealMatrix& c, double tol) {
     c = std::move(c2);
 }
 
-/// Build 2h1p (or 2p1h if occ/vir swapped) SE auxiliaries — PySCF
-/// `ragf2_slow.build_se_part` with os_factor = ss_factor = 1.
+/// Build 2h1p (or 2p1h if occ/vir swapped) SE auxiliaries, with unit
+/// opposite-spin and same-spin factors.
 ///
 /// gf_occ: energies [n_occ_aux], coupling [n_mo × n_occ_aux]
 /// gf_vir: energies [n_vir_aux], coupling [n_mo × n_vir_aux]
@@ -374,7 +374,7 @@ GF2Result GF2<Method>::run() const {
     // HF Green's function: poles at ε_p, coupling = I
     RealVector gf_e = eps_raw;
     RealMatrix gf_c = xt::eye<double>(static_cast<std::size_t>(n_mo));
-    // HF chemical potential mid-gap (PySCF binsearch on diag Fock)
+    // HF chemical potential mid-gap (binary search on the diagonal Fock)
     const double mu_hf = 0.5
                          * (eps_raw(static_cast<std::size_t>(n_occ - 1))
                             + eps_raw(static_cast<std::size_t>(n_occ)));

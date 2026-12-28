@@ -12,9 +12,9 @@ namespace scf {
 
 /// @brief Closed-shell EOM-EE-CCSD singlet excitation energies.
 ///
-/// Solves spin-orbital CCSD, builds EOM-EE intermediates (PySCF
-/// `eom_gccsd` / gintermediates), diagonalizes the non-symmetric Jacobian in
-/// the packed singles+doubles space, and returns the lowest singlet roots.
+/// Solves spin-orbital CCSD, builds EOM-EE intermediates, diagonalizes the
+/// non-symmetric Jacobian in the packed singles+doubles space, and returns the
+/// lowest singlet roots.
 ///
 /// @param ints     Integral pack with dense ERI materialized.
 /// @param det      Converged closed-shell determinant.

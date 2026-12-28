@@ -2,16 +2,13 @@
 /// @brief Closed-shell spatial-orbital CCSD, one amplitude iteration.
 ///
 /// The product loops are `cpu::scf::CCSD` and `cpu::scf::CC2`
-/// (`Driver<cc::Phase>`). This type is the engine those loops call:
-/// `update` is PySCF 2.14.0 `pyscf/cc/rccsd.py` `update_amps` (Hirata et
-/// al., J. Chem. Phys. 120, 2581 (2004)). `cc2` selects that function's
-/// `if cc.cc2` doubles residual (Christiansen, Koch & Jørgensen, Chem.
-/// Phys. Lett. 243, 409 (1995)); the singles residual stays full CCSD.
-/// `mix` is the accept step of `pyscf/cc/ccsd.py` `kernel` /
-/// `CCSD.run_diis`, and `energy` is `rccsd.energy`. `RCCSD.kernel` calls
-/// `CCSDBase.ccsd`, which runs this order. `pyscf/cc/ccsd.py`
-/// `update_amps` raises on `cc2` and is not the residual. Nothing here
-/// sets a converged flag.
+/// (`Driver<cc::Phase>`). This type is the engine those loops call: `update` is
+/// one step of the spatial amplitude equations (Hirata et al., J. Chem. Phys.
+/// 120, 2581 (2004)). `cc2` selects the CC2 doubles residual (Christiansen,
+/// Koch & Jørgensen, Chem. Phys. Lett. 243, 409 (1995)); the singles residual
+/// stays full CCSD. `mix` accepts the amplitudes, with DIIS extrapolation when
+/// it is on, and `energy` evaluates the correlation energy. Nothing here sets a
+/// converged flag.
 ///
 /// Reference: Scuseria, Janssen, Schaefer, J. Chem. Phys. 89, 7382 (1988);
 /// Hirata et al., J. Chem. Phys. 120, 2581 (2004).

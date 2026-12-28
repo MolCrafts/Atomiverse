@@ -7,9 +7,9 @@
 
 namespace ATV::cpu::scf {
 
-// Canonical RHF form of PySCF cc/ccsd_t_slow.py get_w, get_v and r3.
-// F_vo vanishes. Pack once so each virtual triple needs only O(o^3)
-// private storage, irrespective of the number of virtuals.
+// Canonical RHF form of the (T) triples. F_vo vanishes. Pack once so each
+// virtual triple needs only O(o^3) private storage, irrespective of the number
+// of virtuals.
 double CcsdSpatialCycle::triples() const {
     if (no < 2 || nv < 2)
         return 0.;

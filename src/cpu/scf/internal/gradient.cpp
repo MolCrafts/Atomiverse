@@ -78,8 +78,8 @@ static void accumulate_common_gradient(xt::xtensor<double, 2>& grad,
                                        const xt::xtensor<double, 4>* d_hcore) {
     // grad(A,d) = Tr[P · dH] − Tr[W · dS] + dV_nuc.
     // dH is dT+dV, or dh^X2C when `d_hcore` is set (x2c-1e). One
-    // contraction — the relativistic core replaces dT+dV, it is not
-    // added on top (pyscf.grad.rhf.grad_elec + sfx2c1e_grad).
+    // contraction — the relativistic core replaces dT+dV, it is not added on
+    // top.
     for (int A = 0; A < natm; ++A) {
         for (int d = 0; d < 3; ++d) {
             double val;
@@ -188,10 +188,8 @@ static void accumulate_xc_gradient(
     const MolecularGrid grid(grid_atoms.data(), natm, grid_level, n_radial,
                              n_angular);
     const internal::BeckeGrid becke(grid_atoms.data(), natm, grid_level);
-    // PySCF grad/rks.py get_vxc_full_response (MGGA), _tau_grad_dot_,
-    // and grad/uks.py: contract AO Hessians with gradient-density products.
-    // Copyright 2014-2019 The PySCF Developers, Apache-2.0.
-    // Bound AO workspace independently of the total molecular grid size.
+    // Meta-GGA: contract AO Hessians with gradient-density products. Bound AO
+    // workspace independently of the total molecular grid size.
     constexpr int block_size = 256;
     const int total_points = static_cast<int>(grid.points.size());
     const auto accumulate_block = [&](int start,
@@ -373,8 +371,7 @@ static void accumulate_xc_gradient(
         //   (b) grid-coordinate term -- every grid point rides rigidly with its
         //       parent atom; dr_g/dR_parent = I. Reuses the AO-gradient
         //       contraction but sums over ALL basis functions and attributes
-        //       the result to each grid point's parent atom. PySCF's
-        //       `excsum[atm_id] += einsum('xij,ji->x', vtmp, dms) * 2`.
+        //       the result to each grid point's parent atom.
         //   (c) weight-derivative term -- the Becke fuzzy-cell partition weight
         //       w_n(R) depends on the nuclear positions.
         //       dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * exc(g) * rho(g).
@@ -388,7 +385,7 @@ static void accumulate_xc_gradient(
         // Each AO depends on r_g - R_center. Its derivative enters the
         // parent and center with opposite signs, cancelling for equal owners.
         // Fold the sigma chain rule into per-spin coefficients before
-        // differentiating both AO factors (PySCF _gga_grad_sum_).
+        // differentiating both AO factors.
         for (int g = 0; g < G; ++g) {
             const auto& point = grid.points[start + g];
             const int parent = point.parent_atom;
@@ -566,8 +563,7 @@ GradientResult ScfGradient::compute(const Frame& frame,
         W = xt::view(W_spinor, xt::range(0, n), xt::range(0, n))
             + xt::view(W_spinor, xt::range(n, two_n), xt::range(n, two_n));
     } else if (spin_ == SpinType::RestrictedOpen) {
-        // ROHF / ROKS energy-weighted density (PySCF grad/rohf.py
-        // `make_rdm1e`, shared by dft/rks_grad for ROKS):
+        // ROHF / ROKS energy-weighted density:
         //   W = O_a·F_a·O_a + O_b·F_b·O_b
         // where F_a/F_b are the SPIN Fock matrices at the converged density
         // (NOT the effective Roothaan Fock, NOT Σ ε_i C C^T — that is ~7×
@@ -757,8 +753,8 @@ GradientResult ScfGradient::assemble_(
             "blocks) — reachable only through compute().");
     // ROKS (RestrictedOpen + KS) is supported: same ROHF W construction with
     // KS spin Focks (F_σ = H + J + Vxc_σ ± hybrid K), plus the KS XC grid
-    // gradient below. PySCF: dft.roks.Gradients → uks_grad.grad_elec +
-    // rohf.make_rdm1e on the KS spin Fock pair.
+    // gradient below. The energy-weighted density comes from the KS spin Fock
+    // pair.
     const char* method_label = is_ks ? "KS" : "HF";
     const char* spin_label =
         generalized ? "generalized"
@@ -821,8 +817,6 @@ GradientResult ScfGradient::assemble_(
 
     // Analytic ECP term Tr[P dU/dR]. P is Pa+Pb for the UKS path;
     // Pulay/density response remains in the common gradient above.
-    // PySCF 2.15.1 grad/rhf.py hcore_generator/grad_elec and grad/uhf.py
-    // grad_elec. Copyright 2014-2020 The PySCF Developers, Apache-2.0.
     if (integrals.has_ecp) {
         internal::EcpIntegrals ecp{integrals.shells, integrals.ecp_centers};
         const auto du = ecp.nuclear_derivative(natm, integrals.shell_atom);

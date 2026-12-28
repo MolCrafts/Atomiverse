@@ -237,8 +237,8 @@ class McStage : public cpu::Component {
     Kind kind_ = Kind::Rotate;
 };
 
-/// Single-state CASSCF uses max |g|. Ensembles and PT2 also need stable
-/// energy and active density (PySCF mc1step.kernel).
+/// Single-state CASSCF uses max |g|. Ensembles and PT2 also need stable energy
+/// and active density.
 class OrbitalGradientConverged : public cpu::Criterion {
   public:
     OrbitalGradientConverged(double tol,

@@ -23,10 +23,10 @@ vib::HessianResult central_difference_nuclear_hessian(
     Frame frame(reference);
     const int natm = static_cast<int>(frame.nlocal());
     const int n3 = 3 * natm;
-    // Central FD of the caller's analytic forces. Match the offline PySCF pin
-    // step (h = 1e-4 Bohr); convert forces eV/Å → Ha/Bohr for the FD, then
-    // scale the Hessian to eV/Å². A fresh solver per ±h displacement (owned by
-    // forces_at) avoids DIIS/MO state bleed.
+    // Central FD of the caller's analytic forces. The step is h = 1e-4 Bohr;
+    // convert forces eV/Å → Ha/Bohr for the FD, then scale the Hessian to
+    // eV/Å². A fresh solver per ±h displacement (owned by forces_at) avoids
+    // DIIS/MO state bleed.
     //   g = −F;  H_ha = ∂g/∂R [Ha/Bohr²];  H_ev = H_ha * scale.
     const double h_bohr = 1e-4;
     const double h_ang = h_bohr * units::kBohrInAngstrom;

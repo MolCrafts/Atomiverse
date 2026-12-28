@@ -1,13 +1,10 @@
 /// @file cpu/scf/internal/dhf.h
 /// @brief Four-component Dirac–Hartree–Fock cycle (private).
 ///
-/// Transplants PySCF 2.14.0 `pyscf/scf/dhf.py` (`DHF.get_hcore`,
-/// `get_ovlp`, `get_occ`, `energy_elec`, `get_jk_coulomb` via
-/// `_call_veff_llll` and `_call_veff_ssll`, `DHF.kernel`) and
-/// `pyscf/scf/hf.py` (`kernel`, `get_fock`, `eig`, `make_rdm1`,
-/// `energy_tot`) on l ≤ 1 shells. The j-adapted coefficients are
-/// `pyscf.symm.sph.sph2spinor` for l = 0 and l = 1. The driver walks
-/// the cycle; this type does not decide convergence.
+/// One Dirac–Hartree–Fock cycle on l ≤ 1 shells: core Hamiltonian, metric,
+/// occupation, energy and the (LL|LL) and (SS|LL) Coulomb blocks. The j-adapted
+/// coefficients are tabulated for l = 0 and l = 1. The driver walks the cycle;
+/// this type does not decide convergence.
 #pragma once
 
 #include <complex>

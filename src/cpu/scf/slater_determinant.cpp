@@ -1,7 +1,5 @@
 /// @file cpu/scf/slater_determinant.cpp
-/// Occupied selection and one-sided weighting transplanted from PySCF
-/// 2.15.1, pyscf/scf/hf.py:879-892 and pyscf/scf/uhf.py:191-206,
-/// make_rdm1; Copyright PySCF Developers, Apache-2.0.
+/// Density matrix from the occupied orbitals, weighted on one side.
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
 #include <algorithm>
@@ -21,8 +19,8 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
         return xt::zeros<double>({n, n});
 
     // For larger AO spaces, pack the occupied panels transposed in small row
-    // blocks. This changes BLAS execution from N,T to T,N while preserving
-    // PySCF's same one-sided weighted product and column-major output.
+    // blocks. This changes BLAS execution from N,T to T,N while preserving the
+    // one-sided weighted product and column-major output.
     const bool transposed = n >= 256;
     const auto shape =
         transposed

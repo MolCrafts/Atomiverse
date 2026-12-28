@@ -2,10 +2,8 @@
 /// @file cpu/scf/kuhf.cpp
 /// @brief cpu::scf::KUHF — Driver<scf::Phase> over the FFTDF kernel.
 ///
-/// PySCF 2.14.0 `pyscf/pbc/scf/kuhf.py` (`KUHF.nelec`, `get_veff`,
-/// `get_occ`, `energy_elec`, `eig`), `pyscf/pbc/scf/khf.py` `KSCF.eig`,
-/// and `pyscf/scf/hf.py` `kernel`. DIIS stays off (`get_fock` diis=None),
-/// so the mix stage is the identity and the only residual is |ΔE|.
+/// DIIS stays off, so the mix stage is the identity and the only residual is
+/// |ΔE|.
 
 #include "atomiverse/cpu/scf/kuhf.h"
 

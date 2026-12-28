@@ -6,12 +6,11 @@
 /// Builds the second-order self-energy in the auxiliary (Lehmann) representation
 /// from the HF Green's function (2h1p + 2p1h), solves the Dyson equation once
 /// with the HF Fock matrix, and reports the physical poles as quasiparticle
-/// energies. Matches the one-shot (non-self-consistent) path of PySCF
-/// `agf2.RAGF2` — SE from `init_gf()` then `se.get_greens_function(F_HF)`.
-/// Self-consistent AGF2 is a separate roadmap item.
+/// energies. This is the one-shot (non-self-consistent) form. Self-consistent
+/// AGF2 is a separate roadmap item.
 ///
-/// References: Backhouse, Holzmann & Booth, JCTC **17**, 3414 (2021)
-/// (PySCF AGF2); Galitskii & Migdal, Sov. Phys. JETP **7**, 96 (1958).
+/// References: Backhouse, Holzmann & Booth, JCTC **17**, 3414 (2021); Galitskii
+/// & Migdal, Sov. Phys. JETP **7**, 96 (1958).
 #pragma once
 
 #include <vector>
@@ -63,7 +62,7 @@ struct GF2Result {
 ///        reference.
 ///
 /// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.run` first.
-/// Instantiated for `RHF`. Mirrors one-shot PySCF `agf2.RAGF2`.
+/// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
 class GF2 {

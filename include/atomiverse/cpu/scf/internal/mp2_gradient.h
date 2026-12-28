@@ -3,8 +3,7 @@
 ///
 /// Builds the MP2 Lagrangian densities (unrelaxed 1-RDM + non-separable 2-RDM
 /// from T₂, Z-vector orbital response) and contracts with skeleton integral
-/// derivatives. Matches PySCF `mp.MP2.nuc_grad_method().kernel()` (closed-shell)
-/// and `mp.UMP2.nuc_grad_method().kernel()` (unrestricted).
+/// derivatives. Closed-shell and unrestricted.
 ///
 /// Scope: canonical RMP2 / UMP2, no frozen core, no RI, Cartesian AO packs
 /// (STO-3G / Pople). Spherical / frozen / SCS / ROMP2 gradients are follow-ups.

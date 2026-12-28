@@ -14,7 +14,7 @@ void require_krhf_width(double sigma_ha) {
             "KRHF: sigma_ha must be finite and nonnegative");
 }
 
-// PySCF 2.15.1 pbc/scf/smearing.py _SmearingKSCF.get_occ and
+// Fermi–Dirac occupation, chemical potential and entropy over all k-points.
 // scf/smearing.py _fermi_smearing_occ, _smearing_optimize, _get_entropy.
 void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs,
                 double sigma, std::vector<double>& spectrum,
@@ -40,8 +40,8 @@ void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs,
     if (static_cast<std::size_t>(pairs) < spectrum.size()) {
         const auto [low, high] =
             std::minmax_element(spectrum.begin(), spectrum.end());
-        // At least PySCF's 10 Ha margin. For very hot spectra bound both
-        // tails by 1/(2*nbands), even when almost all bands are occupied.
+        // At least a 10 Ha margin. For very hot spectra bound both tails by
+        // 1/(2*nbands), even when almost all bands are occupied.
         const double margin =
             std::max(10.0, sigma * std::log(2.0 * spectrum.size()));
         double lo = *low - margin, hi = *high + margin;
@@ -49,7 +49,7 @@ void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs,
             throw std::overflow_error(
                 "KRHF: chemical potential bracket overflow");
         auto residual = [&](double mu) {
-            // Match the FP64 count used by PySCF even on a gapped plateau.
+            // Match the electron count in FP64 even on a gapped plateau.
             // Independently verify the final count in extended precision.
             return std::transform_reduce(
                        spectrum.begin(), spectrum.end(), 0.0, std::plus<>{},

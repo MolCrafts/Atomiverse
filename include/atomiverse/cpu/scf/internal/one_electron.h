@@ -13,8 +13,6 @@
 /// @endcode
 ///
 /// These kernels use the native integral primitives in native_integrals.h.
-/// The libcint reference path stays under test utilities and is not used
-/// in production code.
 #pragma once
 
 #include <xtensor/containers/xtensor.hpp>

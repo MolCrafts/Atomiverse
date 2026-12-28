@@ -2,10 +2,9 @@
 /// @brief Rys quadrature roots and weights — public API for the native
 ///        Rys-quadrature ERI engine.
 ///
-/// Implementation is a namespaced copy of libcint's rys_roots.c (BSD-2,
-/// Copyright (c) 2012 Qiming Sun). nroots 1..5 use the closed-form
-/// rys_root1..5 branches (d-shells, Ltot ≤ 8); nroots 6 through 9 use the
-/// iterative modified-Gram-Schmidt finder (f/g shells, Ltot up to 17).
+/// nroots 1..5 use the closed-form rys_root1..5 branches (d-shells, Ltot ≤ 8);
+/// nroots 6 through 9 use the iterative modified-Gram-Schmidt finder (f/g
+/// shells, Ltot up to 17).
 ///
 /// @see rys_roots.cpp for the closed-form 1..5 dispatcher.
 /// @see rys_roots_iterative.h for the iterative nroots-6–9 finder.
@@ -22,12 +21,10 @@ namespace native {
 ///
 /// @details The Rys roots are the zeros of orthogonal polynomials with respect
 ///   to the weight exp(-x t^2) on [0, 1]. They convert the Boys integral
-///   evaluation into a discrete sum of products over `nroots` samples,
-///   which is the algorithmic foundation of the Rys-quadrature ERI scheme
-///   used by libcint / PySCF.
+///   evaluation into a discrete sum of products over `nroots` samples, which is
+///   the algorithmic foundation of the Rys-quadrature ERI scheme.
 ///
-///   Output `u[i]` stores t_i^2 / (1 - t_i^2) (libcint convention), not the
-///   raw Rys root t_i.
+///   Output `u[i]` stores t_i^2 / (1 - t_i^2), not the raw Rys root t_i.
 ///
 /// @param nroots Number of roots (1..9 supported; sufficient for Ltot ≤ 17,
 ///        i.e. the (gg|gg) integral class and its first derivative).

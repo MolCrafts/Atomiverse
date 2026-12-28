@@ -1,46 +1,15 @@
 /// @file cpu/scf/rys_roots_iterative.cpp
 /// @brief Iterative Rys-quadrature root finder for nroots 6 through 9.
 ///
-/// This file is a namespaced port of libcint's iterative Rys root
-/// finder — libcint dispatches nroots 6/7 to
-///   segment_solve(CINTrys_jacobi, CINTrys_schmidt, breakpoint = 11):
-/// the Jacobi-polynomial / Wheeler-recursion scheme for x <= 11, and the
-/// modified-Gram-Schmidt scheme for x > 11. Both branches are ported.
-///
-/// Ported routines and their libcint origins:
-///   Jacobi branch (x <= 11):
-///     - flocke_jacobi_moments / Miller recursion ← src/rys_wheeler.c
-///     - wheeler_recursion                        ← src/rys_wheeler.c
-///     - rys_wheeler_partial                      ← src/rys_wheeler.c
-///     - tridiagonal eigensolver (replaces _CINTdiagonalize, which in
-///       libcint wraps LAPACK dstemr) — standard implicit-shift QL with
-///       eigenvectors (EISPACK tql2).
-///     - JACOBI_ALPHA / JACOBI_BETA / JACOBI_RN_PART2 / JACOBI_SN tables
-///                                                ← src/rys_wheeler.c
-///   Schmidt branch (x > 11):
-///     - gamma_inc_like / TURNOVER_POINT          ← src/fmt.c
-///     - R_dsmit (modified Gram-Schmidt)          ← src/rys_roots.c
-///     - _rdk_rys_roots                           ← src/rys_roots.c
-///     - R_dnode / _qr_step / _hessenberg_qr / _CINT_polynomial_roots
-///                                                ← src/find_roots.c
+/// Two schemes cover the range: Jacobi polynomials with the Wheeler recursion
+/// for x <= 11, and modified Gram-Schmidt orthogonalization for x > 11. The
+/// Jacobi branch ends in a symmetric tridiagonal eigenproblem, solved by
+/// implicit-shift QL with eigenvectors (the EISPACK algorithm tql2). The
+/// Schmidt branch finds the roots of the Rys polynomial.
 ///
 /// The closed-form rys_roots() dispatcher already strips off the
-/// SMALLX (x <= 3e-7) and LARGEX (x >= 35+5N) regimes analytically, so
-/// this function only ever sees the intermediate range — the
-/// naive_jacobi_moments small-x branch of libcint is therefore not
-/// needed and not ported.
-///
-/// Upstream attribution:
-///   libcint: https://github.com/sunqm/libcint (BSD 2-clause)
-///   Copyright (c) 2012 Qiming Sun.
-///   find_roots.c is itself modified from mpmath's
-///   matrices.eigen.eig (restricted to real eigenvalues).
-///
-/// BSD 2-Clause License — reproduced from the libcint distribution:
-///   Redistribution and use in source and binary forms, with or without
-///   modification, are permitted provided that the conditions of the
-///   BSD 2-Clause License are met. THE SOFTWARE IS PROVIDED "AS IS".
-///
+/// SMALLX (x <= 3e-7) and LARGEX (x >= 35+5N) regimes analytically, so this
+/// function only ever sees the intermediate range.
 /// @see rys_roots_iterative.h for the public declaration and algorithm
 ///      overview.
 /// @see rys_roots.cpp for the closed-form nroots-1..5 dispatcher that
@@ -60,16 +29,14 @@ namespace native {
 namespace {
 
 // ── Shared constants ─────────────────────────────────────────────────
-// SQRTPIE4 = sqrt(pi)/4 ... actually 0.5*sqrt(pi)/sqrt(4) — the libcint
-// F_0 erf-form prefactor (see fmt.c). Reproduced byte-for-byte.
+// SQRTPIE4 = sqrt(pi)/4 ... actually 0.5*sqrt(pi)/sqrt(4), the prefactor of the
+// erf form of F_0.
 constexpr double kSqrtPiE4 =
     .8862269254527580136490837416705725913987747280611935641069038949264;
 constexpr double kSmlFloat64 = DBL_EPSILON * .5;
-// libcint segment_solve breakpoint for nroots 6/7: Jacobi at/below,
-// Schmidt above.
+// Breakpoint between the schemes: Jacobi at/below, Schmidt above.
 constexpr double kJacobiBreakpoint = 11.0;
-// Miller-algorithm extra orders for double-precision Jacobi moments
-// (libcint FLOCKE_EXTRA_ORDER_FOR_DP).
+// Miller-algorithm extra orders for double-precision Jacobi moments.
 constexpr int kFlockeExtraOrder = 20;
 
 // nroots <= 9. The Jacobi scheme works with 2*nroots moments and a
@@ -85,9 +52,9 @@ constexpr int kMaxN1 = kNR + 1;
 //  Jacobi / Wheeler branch (x <= 11)
 // ════════════════════════════════════════════════════════════════════
 
-// Recurrence coefficients of the shifted Jacobi polynomials on [0,1]
-// (libcint src/rys_wheeler.c). 48 entries cover all orders the
-// Wheeler recursion ever indexes (max index 2*nroots-2).
+// Recurrence coefficients of the shifted Jacobi polynomials on [0,1]. 48
+// entries cover all orders the Wheeler recursion ever indexes (max index
+// 2*nroots-2).
 const double kJacobiAlpha[] = {
     0.333333333333333333333333333333333333,
     0.523809523809523809523809523809523810,
@@ -375,10 +342,9 @@ const double kJacobiSn[] = {
     0.0628561340405736106069856843147540300,
 };
 
-// Flocke's Miller-algorithm recipe (JCP 131, 064107) for the shifted
-// Jacobi moments mus[0..n-1] at parameter t (libcint
-// flocke_jacobi_moments, src/rys_wheeler.c). t must be > SMALLX_LIMIT —
-// guaranteed because rys_roots() handles the small-x regime analytically.
+// Flocke's Miller-algorithm recipe (JCP 131, 064107) for the shifted Jacobi
+// moments mus[0..n-1] at parameter t. t must be > SMALLX_LIMIT — guaranteed
+// because rys_roots() handles the small-x regime analytically.
 void flocke_jacobi_moments(int n, double t, double* mus) {
     const double t_inv = .5 / t;
     double mu1 = 1.; // arbitrary non-zero seed (Miller normalization)
@@ -412,14 +378,13 @@ void flocke_jacobi_moments(int n, double t, double* mus) {
         mus[i] *= norm;
 }
 
-// Wheeler recursion (libcint src/rys_wheeler.c) — convert the modified
-// moments into the three-term recurrence coefficients (a, b) of the
-// orthogonal polynomials associated with the discrete Rys weight.
+// Wheeler recursion — convert the modified moments into the three-term
+// recurrence coefficients (a, b) of the orthogonal polynomials associated with
+// the discrete Rys weight.
 //
-// Uses three rotating buffers (s0 / sm / sk). libcint reuses the
-// caller's `moments` array as the initial s0 and overwrites it; here we
-// keep `moments` const and stage a writable copy into one of the three
-// scratch buffers, which is then rotated identically.
+// Uses three rotating buffers (s0 / sm / sk). The caller's `moments` array is
+// not overwritten; we keep `moments` const and stage a writable copy into one
+// of the three scratch buffers, which is then rotated identically.
 void wheeler_recursion(int n, const double* alpha, const double* beta,
                        const double* moments, double* a, double* b) {
     double buf[kN2 * 2 * 3];
@@ -455,13 +420,11 @@ void wheeler_recursion(int n, const double* alpha, const double* beta,
     }
 }
 
-// Symmetric tridiagonal eigensolver (implicit-shift QL with
-// accumulation of eigenvectors — the classic EISPACK tql2). Replaces
-// libcint's _CINTdiagonalize (a LAPACK dstemr wrapper). For an
-// n x n symmetric tridiagonal matrix with diagonal d[0..n-1] and
-// sub/super-diagonal e[0..n-2], on return d holds the eigenvalues and
-// z (row-major n x n, identity on entry) holds the eigenvectors in
-// columns — z[i*n + k] is component i of eigenvector k.
+// Symmetric tridiagonal eigensolver (implicit-shift QL with accumulation of
+// eigenvectors — the classic EISPACK tql2). For an n x n symmetric tridiagonal
+// matrix with diagonal d[0..n-1] and sub/super-diagonal e[0..n-2], on return d
+// holds the eigenvalues and z (row-major n x n, identity on entry) holds the
+// eigenvectors in columns — z[i*n + k] is component i of eigenvector k.
 int tql2(int n, double* d, double* e, double* z) {
     for (int i = 0; i < n; i++)
         for (int k = 0; k < n; k++)
@@ -528,10 +491,8 @@ int tql2(int n, double* d, double* e, double* z) {
         } while (m != l);
     }
 
-    // Sort eigenvalues ascending (selection sort), carrying the
-    // eigenvector columns. libcint's _CINTdiagonalize (LAPACK dstemr,
-    // RANGE='A') returns eigenvalues in ascending order; downstream code
-    // relies on that ordering.
+    // Sort eigenvalues ascending (selection sort), carrying the eigenvector
+    // columns. Downstream code relies on that ordering.
     for (int i = 0; i < n - 1; i++) {
         int k = i;
         double p = d[i];
@@ -617,8 +578,8 @@ int rys_jacobi(int nroots, double x, double* roots, double* weights) {
 //  Schmidt branch (x > 11)
 // ════════════════════════════════════════════════════════════════════
 
-// TURNOVER_POINT[m] (libcint src/fmt.c) — T threshold below which
-// gamma_inc_like uses the power series and above which the erf-form.
+// TURNOVER_POINT[m] — T threshold below which gamma_inc_like uses the power
+// series and above which the erf-form.
 const double kTurnoverPoint[] = {
     0.,
     0.,
@@ -702,7 +663,7 @@ inline double poly_value1(const double* a, int order, double x) {
     return p;
 }
 
-// Newton/bisection root polish fallback (libcint src/find_roots.c).
+// Newton/bisection root polish fallback.
 int R_dnode(const double* a, double* roots, int order) {
     const double accrt = 1e-15;
     double x1init = 0.0;
@@ -951,7 +912,7 @@ int cint_polynomial_roots(double* roots, const double* cs, int nroots) {
     return err;
 }
 
-// Modified Gram-Schmidt orthogonalization (libcint src/rys_roots.c).
+// Modified Gram-Schmidt orthogonalization.
 int R_dsmit(double* cs, const double* fmt_ints, int n) {
     double v[kMaxN1];
 
@@ -1055,8 +1016,8 @@ int rys_schmidt(int nroots, double x, double* roots, double* weights) {
 } // anonymous namespace
 
 int rys_roots_iterative(int nroots, double x, double* u, double* w) {
-    // libcint segment_solve for nroots 6/7: Jacobi at/below x = 11,
-    // Schmidt above; on failure, fall through to the other scheme.
+    // Jacobi at/below x = 11, Schmidt above; on failure, fall through to the
+    // other scheme.
     int err;
     if (x <= kJacobiBreakpoint) {
         err = rys_jacobi(nroots, x, u, w);

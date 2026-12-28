@@ -1,6 +1,5 @@
 #pragma once
-// Numerical output of tools/pyscf_oracle/mol_ts/pin.py, neutral records.
-// HORTON 2.3.5 ProAtomDB fine quadrature on CCSDT(FULL)/ANO-RCC atoms.
+// Free-atom reference data of neutral atoms (CCSDT(FULL)/ANO-RCC densities).
 // Each row is rho and d rho/dr in atomic units. See molecular-ts/REFERENCE.md.
 #include <cmath>
 #include <span>

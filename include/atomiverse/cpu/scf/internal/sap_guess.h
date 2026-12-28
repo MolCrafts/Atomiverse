@@ -17,9 +17,9 @@
 ///
 /// with V_A in the Gaussian-fitted error-function expansion form of
 /// sap_data.h (S. Lehtola, L. Visscher, E. Engel, J. Chem. Phys. 152, 144105
-/// (2020), DOI 10.1063/5.0004046, transcribed from PySCF's
-/// sap_grasp_large.dat). One diagonalization of `F` (done by the caller)
-/// yields the initial density — no density superposition step is needed.
+/// (2020), DOI 10.1063/5.0004046). One diagonalization of `F` (done by the
+/// caller) yields the initial density — no density superposition step is
+/// needed.
 ///
 /// **Spin-averaging limitation:** V_SAP is spin-free, so open-shell runs
 /// derive both spin channels from the same orbitals (the existing split +

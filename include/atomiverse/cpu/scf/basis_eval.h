@@ -7,8 +7,8 @@
 /// General Cartesian Gaussian:
 ///   phi_{nx,ny,nz}(r) = dx^nx dy^ny dz^nz * sum_k c_k exp(-alpha_k r^2)
 ///
-/// with dx = rx - sh.center[0], etc., and (nx, ny, nz) decoded from
-/// sh.cart via `fill_cart_comps(sh.l)` (matches libcint / PySCF order):
+/// with dx = rx - sh.center[0], etc., and (nx, ny, nz) decoded from sh.cart via
+/// `fill_cart_comps(sh.l)`:
 ///
 ///   l=0: (0,0,0)                                   -- s
 ///   l=1: (1,0,0) (0,1,0) (0,0,1)                   -- px, py, pz
@@ -85,7 +85,7 @@ namespace detail {
     }
 }
 
-/// @brief Decode sh.cart -> (nx, ny, nz) via the canonical libcint order.
+/// @brief Decode sh.cart -> (nx, ny, nz) via the canonical order of `cart.h`.
 inline void cart_exponents(const native::Shell& sh, int n[3]) {
     int table[kMaxNCart][3];
     fill_cart_comps(sh.l, table);
