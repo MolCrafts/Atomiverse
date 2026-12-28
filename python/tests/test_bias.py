@@ -267,3 +267,20 @@ def test_rmsd_reused_driver_refreshes_geometry_and_recovers_after_bad_tags():
     driver.run(reference)
     assert reference.meta["energy"] == 0
     np.testing.assert_array_equal(reference["atoms"]["fx"], 0)
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_uniform_dilation_with_unselected_endpoints():
+    # Dilation preserves the optimal orientation. With k=N the force
+    # equals the negative centered displacement, including the scalar tail.
+    tags = np.arange(1, 18)
+    xyz = np.column_stack((tags, tags % 3, tags % 5)).astype(float)
+    xyz -= xyz.mean(axis=0)
+    window = av.HarmonicBias(av.RmsdCV(_rmsd_frame(tags, xyz)), len(tags), 0)
+    current = _rmsd_frame(np.arange(19), np.pad(2 * xyz, ((1, 1), (0, 0))))
+    av.Evaluate(units="metal").set_evaluator(window).run(current)
+    assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
+    for axis, expected in zip("xyz", xyz.T, strict=True):
+        np.testing.assert_allclose(
+            current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12
+        )

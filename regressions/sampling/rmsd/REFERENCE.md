@@ -46,6 +46,13 @@ to OpenMM at 1e-8 relative error (FP64 backend parity target 1e-9).
 For a zero reference use 1e-12 absolute in the indicated units. No
 denominator floor applies to nonzero values.
 
+For consecutive selected rows the CPU streams the centered reference
+and the unnormalized harmonic residuals in three separate coordinate
+arrays. SIMD lanes accumulate independent covariance, squared residual
+and virial terms before horizontal addition. The tail and nonconsecutive
+rows use scalar arithmetic. Both orders of summation use the bounds
+above. Work and storage remain linear in the selection size after mapping.
+
 ## Python replay
 
 With PATH, EVALUATE and MD enabled, run from the repository root

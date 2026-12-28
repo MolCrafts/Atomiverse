@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -121,7 +122,49 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
                        z = f.span(kAtom_z);
             const int first = rows.front();
             md::Voigt6 virial;
-            for (std::size_t a = 0; a < rows.size(); ++a) {
+            std::size_t a = 0;
+            using B = xsimd::batch<double>;
+            const auto n = rows.size();
+            if (rmsd_->contiguous_ && n >= B::size) {
+                B sums[6];
+                for (auto& v : sums)
+                    v = B(0.);
+                for (; a + B::size <= n; a += B::size) {
+                    const auto i = first + a;
+                    const auto fx =
+                        factor * B::load_unaligned(grad_.data() + a);
+                    const auto fy =
+                        factor * B::load_unaligned(grad_.data() + n + a);
+                    const auto fz =
+                        factor * B::load_unaligned(grad_.data() + 2 * n + a);
+                    if (stress) {
+                        const auto dx =
+                            B::load_unaligned(x.data() + i) - x[first];
+                        const auto dy =
+                            B::load_unaligned(y.data() + i) - y[first];
+                        const auto dz =
+                            B::load_unaligned(z.data() + i) - z[first];
+                        sums[0] += dx * fx;
+                        sums[1] += dy * fy;
+                        sums[2] += dz * fz;
+                        sums[3] += dx * fy;
+                        sums[4] += dx * fz;
+                        sums[5] += dy * fz;
+                    }
+                    if (force) {
+                        (B::load_unaligned(out.fx + i) + fx)
+                            .store_unaligned(out.fx + i);
+                        (B::load_unaligned(out.fy + i) + fy)
+                            .store_unaligned(out.fy + i);
+                        (B::load_unaligned(out.fz + i) + fz)
+                            .store_unaligned(out.fz + i);
+                    }
+                }
+                if (stress)
+                    for (int j = 0; j < 6; ++j)
+                        virial.v[j] = xsimd::reduce_add(sums[j]);
+            }
+            for (; a < rows.size(); ++a) {
                 const int i = rows[a];
                 const double fx = factor * grad_[a],
                              fy = factor * grad_[rows.size() + a],
