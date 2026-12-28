@@ -159,3 +159,23 @@ def test_run_rejects_unknown_constraint_tag(frame, search):
     frame["fixed_axes"] = block
     with pytest.raises(ValueError, match="unique fixed_axes tags"):
         search.run(frame, 0)
+
+
+def test_run_publishes_last_accepted_point_before_trial_exception(frame, search):
+    def linear(point):
+        x = point["atoms"]["x"][0]
+        if x > 0.3:
+            raise LookupError("invalid trial")
+        flat(point)
+        point.meta["energy"] = float(x - 1)
+        point["atoms"]["fx"] = np.array([-1.0])
+
+    search.set_surface_a(linear)
+    with pytest.raises(LookupError, match="invalid trial"):
+        search.run(frame, 5)
+    assert search.stop_reason == "trial_error"
+    assert search.energy_a == search.gap == -0.8
+    assert search.energy_b == search.projected_force_norm == 0
+    assert frame["atoms"]["x"][0] == 0.2
+    assert frame["atoms"]["fx"][0] == -0.5
+    assert frame.meta["energy"] == -0.4

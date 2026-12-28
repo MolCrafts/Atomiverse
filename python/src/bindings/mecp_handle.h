@@ -91,9 +91,15 @@ struct PythonMECP {
                 *source, key.block, key.key,
                 ::rust::Slice<const double>(buffer.data(), buffer.size()));
         BigInt updates;
-        {
+        try {
             nb::gil_scoped_release release;
             updates = method.run(point, budget);
+        } catch (...) {
+            if (method.stop_reason() == "trial_error") {
+                cpu::to_molpy(point, *ref);
+                ready = true;
+            }
+            throw;
         }
         cpu::to_molpy(point, *ref);
         ready = true;

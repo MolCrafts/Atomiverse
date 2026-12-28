@@ -54,3 +54,8 @@ and retain the coordinate, force and residual limits above. Rotate the
 free case about z with cosine 3/5 and sine 4/5 and exchange surfaces.
 With y mobile at (1/2,1,0), the first step takes y to 5 and raises
 both energies. With no halvings the initial state must survive exactly.
+
+```jsonl
+{"python": "3.12.3", "case": "translated", "q": ["1/2", 2, 0], "energy_a": "9/8", "energy_b": "9/8", "fa": ["-3/2", 0, 0], "fb": ["1/2", 0, 0], "gap": "0", "norm": 0}
+{"python": "3.12.3", "case": "translated", "q": ["1/2", 1, 0], "energy_a": "25/8", "energy_b": "25/8", "fa": ["-3/2", 4, 0], "fb": ["1/2", 4, 0], "gap": "0", "norm": 0}
+```

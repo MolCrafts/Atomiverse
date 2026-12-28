@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_set>
@@ -153,6 +154,7 @@ class CrossingStep final : public Optimizer {
   public:
     Point current;
     CrossingResiduals residuals{};
+    std::exception_ptr trial_error;
     BigInt updates = 0, rejected = 0;
 
     CrossingStep(const Frame& frame, const std::vector<size_t>& free,
@@ -183,10 +185,15 @@ class CrossingStep final : public Optimizer {
             sample(current);
             project();
         } else if (ctx.step > 0) {
-            if (advance())
-                project();
-            else
-                residuals.failure = "line_search_failed";
+            try {
+                if (advance())
+                    project();
+                else
+                    residuals.failure = "line_search_failed";
+            } catch (...) {
+                trial_error = std::current_exception();
+                residuals.failure = "trial_error";
+            }
         }
         ctx.frame.meta.get(kEnergy) = current.frame.meta.get(kEnergy);
         for (auto key : positions)
@@ -208,18 +215,21 @@ class CrossingStep final : public Optimizer {
         point.ea = a.meta.get(kEnergy);
         point.eb = b.meta.get(kEnergy);
         point.frame.meta.get(kEnergy) = std::midpoint(point.ea, point.eb);
+        std::array<decltype(point.frame.span(kAtom_x).data()), 3> pos;
+        std::array<decltype(point.frame.span(kAtom_fx).data()), 3> mean, fa, fb;
         for (int k = 0; k < 3; ++k) {
-            auto fa = a.span(forces[k]), fb = b.span(forces[k]),
-                 mean = point.frame.span(forces[k]);
-
+            pos[k] = point.frame.span(positions[k]).data();
+            fa[k] = a.span(forces[k]).data();
+            fb[k] = b.span(forces[k]).data();
+            mean[k] = point.frame.span(forces[k]).data();
             for (int i = 0; i < point.frame.nlocal(); ++i)
-                mean[i] = std::midpoint(fa[i], fb[i]);
+                mean[k][i] = std::midpoint(fa[k][i], fb[k][i]);
         }
         for (int j = 0; j < dim; ++j) {
             const auto i = axes[j] / 3, k = axes[j] % 3;
-            point.x[j] = point.frame.span(positions[k])[i];
-            point.g[j] = -point.frame.span(forces[k])[i];
-            point.n[j] = b.span(forces[k])[i] - a.span(forces[k])[i];
+            point.x[j] = pos[k][i];
+            point.g[j] = -mean[k][i];
+            point.n[j] = fb[k][i] - fa[k][i];
         }
     }
     void project() {
@@ -261,9 +271,11 @@ class CrossingStep final : public Optimizer {
                 8 * std::numeric_limits<double>::epsilon()
                 * std::max({std::abs(current.ea), std::abs(current.eb),
                             std::abs(origin)});
+            std::array xyz{trial.frame.span(kAtom_x), trial.frame.span(kAtom_y),
+                           trial.frame.span(kAtom_z)};
             auto phi = [&](double alpha, bool) {
                 for (int j = 0; j < dim; ++j)
-                    trial.frame.span(positions[axes[j] % 3])[axes[j] / 3] =
+                    xyz[axes[j] % 3][axes[j] / 3] =
                         current.x[j] + alpha * step[j];
                 sample(trial);
                 double change = trial.merit(rho) - origin;
@@ -363,6 +375,8 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
     eb_ = step.current.eb;
     norm_ = step.residuals.norm;
     frame = std::move(step.current.frame);
+    if (step.trial_error)
+        std::rethrow_exception(step.trial_error);
     return step.updates;
 }
 } // namespace ATV::cpu::path

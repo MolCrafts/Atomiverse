@@ -686,8 +686,11 @@ physical mean force is −2 eV/Å along x.
 
 Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
 `singular`. The last means that the mobile force difference cannot define
-a normal relative to the mobile mean force, so the projected norm is
-undefined. The Frame retains the last accepted geometry with mean energy
+a normal relative to the mobile mean force, so the projected norm is undefined.
+A trial callback error sets `trial_error` and propagates the exception after
+publishing the last accepted point. An error at the initial geometry leaves
+the input untouched and no result available.
+The Frame retains the last accepted geometry with mean energy
 and physical mean forces, including
 fixed-atom reactions. This local search checks first-order stationarity.
 It excludes conical intersections requiring derivative coupling.

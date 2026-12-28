@@ -41,7 +41,7 @@ class MECP {
     /// @return Whether the last search converged.
     bool converged() const { return reason_ == "converged"; }
     /// @brief Inspect termination.
-    /// @return converged, max_iter, singular, line_search_failed or not_run.
+    /// @return converged, max_iter, singular, line_search_failed, trial_error or not_run.
     std::string_view stop_reason() const { return reason_; }
     /// @brief Inspect backtracking.
     /// @return Count of discarded trial geometries.
