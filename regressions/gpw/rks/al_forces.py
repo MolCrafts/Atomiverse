@@ -24,9 +24,11 @@ for line in Path(__file__).with_name("al-forces.jsonl").read_text().splitlines()
     if args.atoms and args.atoms != n:
         continue
     deck = (inputs / f"al{n}_fd.inp").read_text()
+    rows = deck.splitlines()
     lengths = deck.split("ABC [bohr]")[1].splitlines()[0].split()
-    xyz = [
-        row.split()[1:] for row in deck.splitlines() if row.strip().startswith("Al ")
+    xyz = [row.split()[1:] for row in rows if row.strip().startswith("Al ")]
+    weights = [
+        float(row.split()[-1]) for row in rows if row.strip().startswith("KPOINT ")
     ]
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -41,7 +43,7 @@ for line in Path(__file__).with_name("al-forces.jsonl").read_text().splitlines()
         300,
         "PBE",
         k_points=[tuple(row[1:]) for row in pin["mesh"]],
-        k_point_weights=[1, 1, 2, 2],
+        k_point_weights=weights,
         degauss_ry=2 * 3.166811563e-6 * args.temperature,
         extra_bands=23 * n // 2,
         eps_default=1e-13,
@@ -54,8 +56,8 @@ for line in Path(__file__).with_name("al-forces.jsonl").read_text().splitlines()
     forces = method.forces(frame) * bohr / HARTREE_IN_EV
     result = method.last_result
     occupations = np.asarray(result.f_k)
-    np.testing.assert_equal(occupations.shape, (4, pin["bands"]))
-    np.testing.assert_allclose(result.k_weights, np.array([1, 1, 2, 2]) / 6)
+    np.testing.assert_equal(occupations.shape, (len(weights), pin["bands"]))
+    np.testing.assert_allclose(result.k_weights, np.asarray(weights) / sum(weights))
     electrons = np.dot(result.k_weights, occupations.sum(axis=1))
     np.testing.assert_allclose(electrons, 3 * n, rtol=0, atol=1e-8)
     de = abs(result.e_total - pin["energy_hartree"])
