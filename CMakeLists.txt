@@ -14,14 +14,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
                  Debug Release RelWithDebInfo MinSizeRel)
 endif()
 
-# C++20 is not optional: xtensor 0.27.1 uses UNGUARDED C++20 `requires`
-# clauses (e.g. xtensor/views/xview.hpp:1511) and declares
-# `target_compile_features(xtensor INTERFACE cxx_std_20)`, which CMake
-# propagates to every target linking xtensor. Before this line said 20 the
-# `atomiverse` target was ALREADY compiling at -std=gnu++20 via that
-# interface requirement while this variable claimed 17 — declaring 20 makes
-# the build honest and also lifts the non-xtensor targets (molpy_cxx) that
-# were still getting gnu++17.
+# xtensor 0.27.1 needs C++20: it uses `requires` clauses and passes
+# cxx_std_20 on to every target that links it.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -43,15 +37,11 @@ option(ATV_BUILD_KOKKOS
     "Build the Kokkos Serial CPU-execution-space LJ foothold (does not vendor Kokkos)"
     OFF)
 if(ATV_BUILD_CUDA)
-    # Prefer an explicit arch when building for GH200 (sm_90). `native`
-    # only works when configure+compile run on the target GPU node; a
-    # login-node or cross configure silently omits ISA 90 and produces
-    # runtime "No device code available for GPU ISA 90" warnings.
-    # This MUST precede enable_language(CUDA): compiler detection caches
-    # the nvcc default (sm_75) into CMAKE_CUDA_ARCHITECTURES, after which
-    # `NOT DEFINED` can never fire — sm_75 cubins on an sm_90 GH200 then
-    # pay a >10 s driver PTX JIT on the first kernel launch, which is
-    # enough to blow the 10 s ctest budget of the first test binary.
+    # `native` works only when configure and compile run on the target GPU
+    # node, so name the arch for a login node or a cross build (90 for
+    # GH200). Set it before enable_language(CUDA): compiler detection caches
+    # the nvcc default (sm_75), and code for the wrong arch is compiled by
+    # the driver at the first kernel launch, which takes over 10 s.
     if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
         if(DEFINED ENV{ATV_CUDA_ARCHITECTURES} AND NOT "$ENV{ATV_CUDA_ARCHITECTURES}" STREQUAL "")
             set(CMAKE_CUDA_ARCHITECTURES "$ENV{ATV_CUDA_ARCHITECTURES}")
@@ -60,10 +50,8 @@ if(ATV_BUILD_CUDA)
         endif()
     endif()
     enable_language(CUDA)
-    # CUDA TUs that transitively include xtensor (via cpu/frame.h) need
-    # C++20: xtensor 0.27.1 uses `<concepts>` / `std::input_iterator`
-    # on toolchains where `<concepts>` is available (GCC 13), which
-    # nvcc cannot parse at -std=c++17. The CPU side is C++20 too (above).
+    # CUDA sources that include xtensor (through cpu/frame.h) need C++20 too:
+    # nvcc cannot parse GCC 13's `<concepts>` at -std=c++17.
     set(CMAKE_CUDA_STANDARD 20)
     set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 endif()
@@ -88,20 +76,17 @@ else()
 endif()
 message(STATUS "CUDA precision mode=${_atv_cuda_prec_mode}")
 
-# CPU/shared numerical precision — tiered control (see
-# include/atomiverse/core/precision.h). Storage and kernel-work reals may be
-# lowered to float independently; accumulators stay double (never economized).
-# Replaces the former single-switch -DATV_REAL / -DATV_INT, which were never
-# wired and silently no-op'd.
+# CPU/shared numerical precision (include/atomiverse/core/precision.h).
+# Storage and kernel-work reals may be float independently; accumulators
+# are always double.
 set(ATV_REAL_STORAGE "double" CACHE STRING "Per-atom storage real precision (float or double)")
 set_property(CACHE ATV_REAL_STORAGE PROPERTY STRINGS float double)
 
 set(ATV_REAL_WORK "double" CACHE STRING "Transient kernel-work real precision (float or double)")
 set_property(CACHE ATV_REAL_WORK PROPERTY STRINGS float double)
 
-# Default bigbig (64-bit IDs) preserves the legacy always-int64 tag width, so
-# the default build is byte-identical to pre-migration. smallbig (32-bit IDs,
-# molpy's on-disk tag width) is the memory-saving opt-in.
+# bigbig: 64-bit atom IDs. smallbig: 32-bit IDs, the on-disk tag width of
+# molpy, to save memory.
 set(ATV_ID_SIZE "bigbig" CACHE STRING "Global-ID integer width: bigbig (64-bit IDs, default) or smallbig (32-bit IDs)")
 set_property(CACHE ATV_ID_SIZE PROPERTY STRINGS smallbig bigbig)
 
@@ -135,10 +120,9 @@ endif()
 set(ATV_MOLPY_PATH "${_atv_molpy_default}" CACHE PATH
     "Path to the MolCrafts/molpy repository containing molcxx/ and molpy/")
 option(ATV_BUILD_PYTHON "Build Python bindings (nanobind)" OFF)
-# The nanobind module is a shared object linking the static atomiverse
-# and fetched-dependency archives (spdlog, ...): everything must be PIC.
-# Set BEFORE FetchContent so the fetched targets inherit it. macOS
-# compiles PIC by default, which is why this was never needed there.
+# The nanobind module is a shared object that links the static atomiverse
+# and the fetched archives (spdlog, ...), so everything must be PIC. Set
+# before FetchContent so that the fetched targets inherit it.
 if(ATV_BUILD_PYTHON)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -264,16 +248,12 @@ set(ATOMIVERSE_SRCS
     src/cpu/linalg/orbital_tangent.cpp
     src/cpu/linalg/pulay.cpp
     src/cpu/linalg/internal/diis_mixer.cpp
-    # Niklasson dissipative XL recursion (cpu/electronic/xl_bomd.cpp):
-    # depends only on cpu/linalg header types. Consumed by Gaussian SCF /
-    # GPW (ATV_BUILD_HF) *and* by the classical extended-Lagrangian PIM
-    # dipoles (cpu/potentials/pim_xl_dipole.*, MD-only builds), so it is
-    # never method-gated.
+    # Niklasson dissipative XL recursion: used by Gaussian SCF and GPW and by
+    # the classical PIM dipoles (cpu/potentials/pim_xl_dipole.*) of MD-only
+    # builds, so it is not gated.
     src/cpu/electronic/xl_bomd.cpp
-    # Kolafa ASPC extrapolation (cpu/electronic/aspc_predictor.cpp): same
-    # story. Gaussian SCF and GPW extrapolate the density with it, and the
-    # DFTB2 SCC extrapolates its Mulliken charges with it in SE-only
-    # builds where ATV_BUILD_HF is OFF, so it cannot live behind HF.
+    # Kolafa ASPC extrapolation: used by Gaussian SCF and GPW for the density
+    # and by DFTB2 for the charges in builds without HF, so it is not gated.
     src/cpu/electronic/aspc_predictor.cpp
     src/cpu/io/lammps_data.cpp
     src/cpu/io/lammps_coeffs.cpp
@@ -407,9 +387,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     if(NOT ATV_BUILD_PW)
         list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/smearing.cpp)
     endif()
-    # Grimme D3 (DFTB2::d3) and D4 (GFN2) under SE-only cmake.
-    # When HF is on, the same sources are listed under ATV_BUILD_HF — do
-    # not double-compile.
+    # Grimme D3 (DFTB2::d3) and D4 (GFN2). With HF on, the HF source list
+    # below holds these files.
     if(NOT ATV_BUILD_HF)
         list(APPEND ATOMIVERSE_SRCS
             src/cpu/gpw/internal/dftd3.cpp
@@ -487,13 +466,12 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/gauss_constraint.cpp
         src/cpu/dynamics/configurational_temperature.cpp
         src/cpu/dynamics/gear_pc.cpp
-        # Electrochemical electrode bookkeeping (MetalWalls E1/E2 map)
+        # Charging work and charge extrapolation of the electrodes
         src/cpu/electrodes/charging_work.cpp
         src/cpu/electrodes/charge_aspc.cpp
     )
-    # cuda::md::Brownian host launch. The .cu owns the symbol when CUDA
-    # is on; this TU is only the CPU-only build, and it throws the
-    # kernel name rather than stepping positions on the host.
+    # Host launch of cuda::md::Brownian for CPU-only builds: it throws and
+    # names the kernel. With a GPU backend the .cu defines the symbol.
     if(NOT ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/brownian.cpp)
     endif()
@@ -557,10 +535,8 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/opt_log.cpp
     )
 endif()
-# The two geometry-writing minimizer recorders construct `cpu::XYZ`, whose
-# implementation (src/cpu/record/xyz.cpp) compiles only under
-# ATV_BUILD_IO — listing them under MINIMIZER alone left an IO-less
-# minimizer build carrying undefined references to it.
+# These two recorders write through `cpu::XYZ` (src/cpu/record/xyz.cpp),
+# which is compiled only with ATV_BUILD_IO.
 if(ATV_BUILD_MINIMIZER AND ATV_BUILD_IO)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/trajectory_writer.cpp
@@ -703,8 +679,7 @@ if(ATV_BUILD_GPU)
             list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/const_pot_bo.cu
                 src/cuda/electrodes/charging_work.cu)
         endif()
-        # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
-        # must stay under MD (MD=OFF was a silent link hole vs nve_limit).
+        # multi_gpu.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/communication/multi_gpu.cu
             src/cuda/dynamics/velocity_verlet.cu
@@ -877,7 +852,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/soscf.cpp
         src/cpu/scf/internal/orbital_canonicalization.cpp
         src/cpu/scf/internal/x2c.cpp
-        # Multiscale electrostatic QM/MM (esmm-qmmm-03) — HF engine required.
+        # Electrostatic QM/MM: needs the HF engine.
         src/cpu/multiscale/nuclear_site_evaluator.cpp
         src/cpu/multiscale/qmmm_electrostatic.cpp
         src/cpu/scf/stages/fock_stage.cpp
@@ -943,16 +918,11 @@ if(ATV_BUILD_HF)
         src/cpu/scf/nevpt2.cpp
         src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
-        # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
-        # depends only on cpu/linalg, and every consumer (Gaussian SCF here,
-        # GPW below — GPW requires HF) is behind this flag. The Niklasson XL
-        # recursion (xl_bomd.cpp) and the Kolafa ASPC predictor
-        # (aspc_predictor.cpp) both moved to the always-on set, for the
-        # classical PIM XL dipoles and the DFTB2 charge guess respectively.
+        # Car–Parrinello dynamics: used by Gaussian SCF and by GPW, which
+        # requires HF.
         src/cpu/electronic/cpmd.cpp
-        # Molecular DFT-D3 (BJ) physics (also used by GPW zero-damping when
-        # ATV_BUILD_GPW=ON — sources live once under HF because GPW requires
-        # HF). The Grimme tables are core/dispersion, always compiled.
+        # Molecular DFT-D3 (BJ); GPW zero damping uses the same sources. The
+        # Grimme tables in core/dispersion are always compiled.
         src/cpu/gpw/internal/dftd3.cpp
         src/cpu/gpw/internal/ts_dispersion.cpp
         src/cpu/gpw/internal/xdm_dispersion.cpp
@@ -962,17 +932,14 @@ if(ATV_BUILD_HF)
         src/cpu/scf/d3_zero.cpp
         src/cpu/scf/xdm.cpp
         src/cpu/scf/dftd4.cpp
-        # The one flag -> dispersion-evaluator switch every published
-        # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
+        # Selects the dispersion evaluator for forces, mp2_forces and
+        # ccsd_forces.
         src/cpu/scf/internal/dispersion.cpp
         src/cpu/record/cube.cpp
         src/cpu/record/density_cube_writer.cpp
         src/cpu/record/orbital_cube_writer.cpp
         src/cpu/observe/mulliken.cpp
-        # eval_density_grid resolves shells via scf::build_shell_list
-        # (basis_set.cpp above), so it is gated with the SCF sources —
-        # same as the cube writers and mulliken. Its only consumer,
-        # cuda::DensityRecorder, is #ifdef ATV_HAS_HF anyway.
+        # eval_density_grid calls scf::build_shell_list (basis_set.cpp above).
         src/cpu/observe/density.cpp
     )
     if(ATV_BUILD_GPU)
@@ -1063,9 +1030,6 @@ if(ATV_BUILD_GPW)
     endif()
     # GPW = Gaussian basis + density collocated on a uniform FFT grid +
     # analytic GTH pseudopotentials.
-    # Incremental build-out: the parameter-file readers come first
-    # (dependency-free, std-only); grid collocation / GTH integrals / MT
-    # Poisson / SCF land in later tasks.
     target_sources(atomiverse PRIVATE
         src/cpu/gpw/internal/local_pp.cpp
         src/cpu/gpw/gaussian_basis.cpp
@@ -1075,11 +1039,8 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/multigrid.cpp
         src/cpu/gpw/internal/xc_grid.cpp
         src/cpu/gpw/internal/one_electron.cpp
-        # The electronic-state propagators GPWEvaluator drives live in
-        # src/cpu/electronic/: CPMD + ASPC compile under ATV_BUILD_HF
-        # (which GPW requires); the XL recursion is in the always-on set.
-        # DFT-D3 engine sources are compiled under ATV_BUILD_HF (shared
-        # with molecular D3BJ); GPW zero-damping calls the same symbols.
+        # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
+        # are in the always-on and HF source lists.
     )
     # PW supplies FFTW through fftw3_stub.
     target_sources(atomiverse PRIVATE
@@ -1112,12 +1073,8 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/g0w0.cpp
         src/cpu/gpw/gpw_evaluator.cpp
     )
-    # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
-    # + product ρ collocate / V·shape integrate + composed KS chain
-    # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
-    # multi-grid product collocate/integrate (spectral prolong/restrict;
-    # not full method product).
-    # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
+    # CUDA GPW: Γ-point Poisson/FFT, LDA and closed-shell PBE grids, and
+    # multigrid collocation and integration of product densities.
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/gpw/internal/poisson_fft.cu
@@ -1173,10 +1130,8 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/upf_reader.cpp
         src/cpu/planewave/internal/nc_potential.cpp
         src/cpu/planewave/norm_conserving_potential.cpp
-        # Analytic GTH pseudopotentials. gth_potential.cpp is shared data
-        # (GPW consumes it too) and is built here because PW is the wider
-        # of the two flags; its home under cpu/gpw/ is a directory-layering
-        # debt, not a dependency — it pulls in only its own table header.
+        # Analytic GTH pseudopotentials, shared with GPW, which requires PW.
+        # The file includes only its own table header.
         src/cpu/gpw/gth_potential.cpp
         src/cpu/planewave/internal/gth_radial.cpp
         src/cpu/planewave/internal/kpoint.cpp
@@ -1222,10 +1177,6 @@ if(ATV_BUILD_PW)
         target_sources(atomiverse PRIVATE
             src/cpu/vibration/supercell.cpp
             src/cpu/vibration/phonon_dispersion.cpp
-        )
-    endif()
-    if(NOT ATV_BUILD_HF)
-        target_sources(atomiverse PRIVATE
         )
     endif()
     target_link_libraries(atomiverse PUBLIC
@@ -1308,18 +1259,11 @@ if(TARGET fftw3_stub)
     endif()
 endif()
 
-
-# Optional: libxc as test-only oracle (NOT a runtime dependency).
-# libxc is found here and consumed only by test targets under
-# tests/cpu/xc/oracle/ (see sub-spec 02). libatomiverse never
-# links against libxc and exposes no libxc-related compile macro.
-# After native XC parity is locked in (sub-spec 03 of the
-# libxc-xc-fix chain), this option and the oracle directory are
-# deletable in a single commit without touching libatomiverse.
+# Optional libxc for the test targets under tests/cpu/xc/oracle/. The
+# library itself never links libxc.
 if(ATV_BUILD_XC_ORACLE)
-    # No version pinned in find_package -- libxc's ConfigVersion uses
-    # SameMajorVersion compat, so requesting "6" rejects 7+ and vice
-    # versa. Accept any installed major; verify minimum below.
+    # No version in find_package: libxc's SameMajorVersion rule would reject
+    # every newer major. The minimum is checked below.
     find_package(Libxc CONFIG QUIET)
     if(NOT Libxc_FOUND OR Libxc_VERSION VERSION_LESS 6.0)
         message(FATAL_ERROR
@@ -1371,23 +1315,14 @@ find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
     PATH_SUFFIXES openblas REQUIRED)
 
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
-#
-# An OpenBLAS built USE_OPENMP **deadlocks** in threaded `dgemm` once it is
-# `dlopen`ed into CPython: every worker spins forever in `inner_thread`.
-# Reproduced with nothing but `ctypes.CDLL(libopenblas.so)` and one
-# `dgemm_` call at 1088x1088x256 — no numpy, no Atomiverse. The same
-# library in a statically linked executable runs that GEMM at 415 GFLOP/s,
-# which is why the C++ regressions and benchmarks never saw it.
-#
-# The failure mode is a silent hang, so warn at configure time rather than
-# letting someone discover it as "the Python bindings are slow". OpenBLAS
-# ships pthread and sequential flavours alongside the OpenMP one; both are
-# dlopen-safe. Pass e.g.
+# An OpenBLAS built with USE_OPENMP hangs in threaded `dgemm` once it is
+# loaded with dlopen into CPython; in a statically linked executable it
+# works. The hang is silent, so warn here. The pthread and sequential
+# flavours are safe, e.g.
 #   -DBLAS_LIBRARIES=<prefix>/pthread/lp64/lib/libopenblas.so
 #   -DLAPACK_LIBRARIES=<prefix>/pthread/lp64/lib/libopenblas.so
-#
-# Detection is by linkage, not by path: an OpenMP-flavour BLAS links
-# libgomp/libomp, whatever directory it happens to live in.
+# An OpenMP flavour is recognised by its link to libgomp/libomp, not by its
+# path.
 if(ATV_BUILD_PYTHON AND BLAS_LIBRARIES)
     list(GET BLAS_LIBRARIES 0 _atv_blas_first)
     if(EXISTS "${_atv_blas_first}")
@@ -1427,78 +1362,27 @@ target_compile_features(atomiverse PUBLIC cxx_std_20)
 target_link_libraries(atomiverse PUBLIC xtensor xtensor-blas xsimd spdlog::spdlog
     LAPACK::LAPACK BLAS::BLAS)
 
-# xsimd is linked for direct use in native_integrals.cpp ERI hot loops.
-# XTENSOR_USE_XSIMD is NOT set globally. Precise reason (traced 2026-07-26,
-# reported upstream as xtensor-stack/xtensor#2929): it is a hard COMPILE
-# error, not a runtime break, and it is not reshape_view in general — it is
-# `reshape_view(<lazy xfunction>, {G,1})` followed by a broadcast assign, the
-# pattern used ~12× in cpu/scf/xc_grid_engine.h. xstrided_view gates its SIMD
-# interface on the *wrapped expression* (xstrided_view.hpp:183) but then does
-# `&(storage()[i])` (:688); for a lazy operand the flat storage returns
-# prvalues, so taking `&` is ill-formed.
-# WORKAROUND if we ever want the global flag: pre-evaluate the operand
-# (`xt::xtensor<double,1> tmp = w * v;` then reshape_view(tmp, …)) — that
-# makes the view container-backed and compiles under xsimd. Note this flag is
-# NOT needed to vectorize a hot loop: use xsimd directly on raw spans the way
-# native_integrals.cpp does.
-# Native CPU tuning: unlock NEON on ARM64, AVX2/AVX-512 on x86-64.
-# Language-guarded to prevent NVCC from seeing -march=native on CUDA files.
+# xsimd is linked for direct use in the ERI loops (native_integrals.cpp).
+# Do not define XTENSOR_USE_XSIMD: `reshape_view(<lazy expression>, {G,1})`,
+# used in cpu/scf/xc_grid_engine.h, does not compile with it
+# (xtensor-stack/xtensor#2929).
+#
+# -march=native enables NEON on ARM64 and AVX2/AVX-512 on x86-64; NVCC must
+# not see it.
 target_compile_options(atomiverse PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-march=native>)
 
-# ── Unused-symbol warnings (comm-maint-01-deadcode) ──────────────
-#
-# The build carried NO -W flag at all, which is how two dead helpers
-# (`pack_atom` / `unpack_atom` in comm_brick.cpp) and a 306-line
-# zero-caller source file survived review: -Wunused-function never
-# fired because it was never on. These two are the narrow flags that
-# catch that class directly.
-#
-# Deliberately NOT -Werror: a compiler upgrade must not become a
-# build outage. Deliberately not the full -Wall yet either — that is
-# a separate, measured decision; see the INDEX ticket.
+# Dead helpers and variables must show up in the build log. Not -Werror: a
+# compiler upgrade must not break the build.
 target_compile_options(atomiverse PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-Wunused-function -Wunused-variable>)
 
-# ── Phase 5 Track B.8 — `-ffast-math` policy ─────────────────────
-#
-# `-ffast-math` (and its weaker cousin `-funsafe-math-optimizations`)
-# reorder floating-point additions and break IEEE-strict semantics.
-# That is acceptable in pure force-evaluator translation units (LJ,
-# bonded kernels, ERI inner loops) where reductions over many pair
-# interactions hide reorderings inside accumulator noise, but it
-# **must not be applied** to integrators or thermostats (Velocity
-# Verlet, Nose-Hoover) because:
-#
-#   * Velocity Verlet is **time-reversible** by construction — the
-#     update sequence v(t+dt/2) = v(t) + a(t)·dt/2 ; r(t+dt) = r(t)
-#     + v(t+dt/2)·dt ; v(t+dt) = v(t+dt/2) + a(t+dt)·dt/2 must
-#     produce, after FP rounding, the *exact* state when run forward
-#     and then backward. `-ffast-math` reorders the multiply-add
-#     into a fused-multiply-add or a different summation tree,
-#     destroying that property.
-#   * Nose-Hoover thermostat updates `xi += dt/2 · (2·KE -
-#     n_dof·k_B·T_target)/Q` and then rescales velocities by
-#     `exp(-dt/2 · xi)`. Reordering moves the `exp(...)` argument
-#     and silently changes the conserved Hamiltonian.
-#
-# **Policy**:
-#
-#   - `atomiverse` library default = strict FP (no `-ffast-math`).
-#   - Per-file opt-in for FF kernels via
-#     `set_source_files_properties(<src> PROPERTIES COMPILE_FLAGS
-#     "-ffast-math")` after measuring a real benefit AND verifying
-#     bit-identical NVE energy (≤1e-12 relative) on the targeted
-#     test_lj_nve / test_pe_small_box test.
-#   - Integrator translation units (`src/cpu/dynamics/velocity_verlet.cpp`,
-#     `src/cpu/dynamics/nose_hoover.cpp`, `src/cpu/dynamics/init.cpp`) MUST NOT
-#     be in any per-file opt-in list. Document any opt-in here with the
-#     exact compiler + flag string and the `atv_perf` `md.lj-cpu` numbers that
-#     justified it (ac-022).
-#
-# No file currently opts in. When the first FF kernel does, add
-# `set_source_files_properties(... PROPERTIES COMPILE_FLAGS ...)`
-# immediately below this comment block.
+# Floating point is strict: no -ffast-math for the library. A force kernel
+# may opt in alone, through set_source_files_properties, when a measured gain
+# is recorded here and its NVE energies still agree to 1e-12 (relative).
+# Never opt in an integrator or a thermostat: reordered sums break the time
+# reversibility of velocity Verlet and the conserved quantity of Nosé–Hoover.
+
 # Export the same fmt mode for consumers of the public logging headers.
 if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
@@ -1716,29 +1600,18 @@ if(ATV_BUILD_PYTHON)
     target_include_directories(_atomiverse PRIVATE "${_atv_stamp_dir}")
 
     # ── Pin the extension to the BLAS it was linked against ────────
-    #
-    # OpenBLAS ships openmp / pthread / sequential flavours that all carry
-    # the SAME soname, `libopenblas.so.0`. The one that wins at run time is
-    # whichever directory comes first in the extension's DT_RPATH — and
-    # CMake fills that RPATH from the compiler's implicit link path, which
-    # on a module-based toolchain is the OpenMP flavour. -DBLAS_LIBRARIES
-    # therefore does NOT choose the runtime library, and neither does
-    # LD_LIBRARY_PATH, because DT_RPATH is searched first.
-    #
-    # That matters because the OpenMP flavour **deadlocks** in threaded
-    # GEMM once dlopen'ed into CPython (see the configure-time check near
-    # find_package(BLAS)). Put the linked BLAS's own directory at the head
-    # of the RPATH so the extension actually loads what it was built with.
+    # All OpenBLAS flavours share the soname `libopenblas.so.0`, so the first
+    # directory in the DT_RPATH of the extension picks the one that is loaded,
+    # before LD_LIBRARY_PATH. CMake fills the RPATH from the compiler's
+    # implicit link path, which may hold the OpenMP flavour that hangs in
+    # CPython (see find_package(BLAS) above). Put the directory of the linked
+    # BLAS first.
     if(BLAS_LIBRARIES)
         list(GET BLAS_LIBRARIES 0 _atv_py_blas)
         if(EXISTS "${_atv_py_blas}")
             get_filename_component(_atv_py_blas_dir "${_atv_py_blas}" DIRECTORY)
-            # `BUILD_RPATH` is APPENDED after the implicit link
-            # directories, which is exactly the wrong end — the toolchain's
-            # own OpenBLAS directory sits in those. Emit the -rpath as a
-            # link option instead: CMake places LINK_OPTIONS ahead of the
-            # rpath flags it generates itself, and the loader takes the
-            # first DT_RPATH entry that resolves.
+            # BUILD_RPATH would come after the implicit link directories;
+            # LINK_OPTIONS come before the rpath flags of CMake.
             if(APPLE)
                 # Let CMake manage Mach-O paths at both build and install
                 # time; a manual linker rpath is otherwise added twice by
@@ -1786,7 +1659,6 @@ endif()
 # ── Plain `cmake --install` layout (wheel builds carry none of this;
 #    scikit-build-core owns their install tree) ──
 if(NOT SKBUILD)
-    include(GNUInstallDirs)
     install(TARGETS atomiverse EXPORT AtomiverseTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -1816,8 +1688,7 @@ if(ATV_BUILD_MD OR ATV_BUILD_LAUNCHER)
     add_subdirectory(app/atomiverse)
 endif()
 
-# ctest is used by both the unit-test suite and the benchmark validation
-# binaries (relocated end-to-end / parity checks); enable it for either.
+# ctest runs the unit tests and may run checks of the benchmarks.
 if(ATV_BUILD_TESTS OR ATV_BUILD_BENCHMARKS)
     enable_testing()
 endif()
