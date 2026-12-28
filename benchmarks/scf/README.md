@@ -305,13 +305,19 @@ The UKS adapters report ⟨S²⟩ in `metadata["resolved_settings"]["spin_square
 The PySCF records also give occupations and frontier energies in α, β order.
 A missing frontier level (for example the β HOMO of H₂⁺) is null.
 
-To compare just these 23 def2-SVP calculations with the
+For a larger closed-shell convergence check, select the performance tier of
+`rks.pbesol.def2svp.energy` or `rks.pbesol.def2svp.forces`. The 12-water system uses the first 36 atoms of
+`water_chain16`. Both systems use the same spherical basis and level-3 grid
+as the water monomer. PySCF reports the main iteration count, energy change
+and orbital gradient norm separately from the extra-cycle gradient norm.
+
+To compare these 27 def2-SVP calculations with the
 [archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
 run the following from the repository root with the HF-enabled Python package
 and benchmark dependencies installed.
 
 ```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python - <<'PY'
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python - <<'PY'
 import json
 from pathlib import Path
 
@@ -327,7 +333,7 @@ for line in pins.read_text().splitlines():
     row = rows[pin["row"]]
     system = next(s for s in row.systems if s.id == pin["system"]["id"])
     cpu = next(p for p in row.participants if p.id == "atv.cpu")
-    values = atv_adapter(row, system, cpu, threads=1)()["observables"]
+    values = atv_adapter(row, system, cpu, threads=8)()["observables"]
     for check in row.checks:
         key = check.observable
         result = compare_values(values[key], pin[key], check.atol, check.rtol)
@@ -456,4 +462,16 @@ entries sit outside the generated block.
 ```bash
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
+```
+
+## Open-shell MP2
+
+Time UMP2 and diagonal-denominator ROMP2 on a doublet ethyl radical beside
+seven waters (28 atoms, spherical def2-SVP). Each call starts from MINAO
+and includes the reference SCF. The comparison checks the HF, total,
+correlation, opposite-spin and same-spin energies against PySCF.
+
+```bash
+python -m benchmarks run --method open_shell_mp2 --tier performance --system ethyl_water7 \
+  --threads 8 --repeats 5 --warmup 1 --timeout 300 --out build/mp2-chain
 ```

@@ -103,4 +103,16 @@ TEST(TDDFT, RunRejectsProviderWithoutSecondOrderKernel) {
                  std::invalid_argument);
 }
 
+TEST(TDDFT, CvsRequiresSolvedReference) {
+    cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
+    EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.cvs(1, 1)),
+                 std::runtime_error);
+}
+
+TEST(TDDFT, RewRejectsRangeSeparatedHybridBeforeReference) {
+    cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::CAMB3LYP);
+    EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.rew(1, 0., 10.)),
+                 std::invalid_argument);
+}
+
 #endif // ATV_HAS_HF

@@ -873,7 +873,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         internal::PWSetup prob;
         internal::PWWorkspace ws;
         internal::setup_pw_problem(frame, method.potentials, method.ecut_ry,
-                                   method.k_mesh, prob, ws, method.fft_grid);
+                                   method.k_mesh, prob, ws, method.fft_grid,
+                                   method.ecutrho_ry);
         auto& gv0 = prob.gv0;
         const int n_kpts_scf = static_cast<int>(prob.mesh.kg.kpoints.size());
         const int ng0 = gv0.count();

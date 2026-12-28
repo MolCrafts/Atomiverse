@@ -17,6 +17,8 @@
 #pragma once
 
 #include <array>
+#include <concepts>
+#include <optional>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -25,6 +27,7 @@ namespace ATV {
 namespace cpu {
 class Frame;
 namespace scf {
+class RKS;
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
@@ -204,7 +207,32 @@ class TDDFT {
     run(int n_states,
         ExcitationChannel channel = ExcitationChannel::singlet) const;
 
+    /// @brief Core-valence separation on a converged RKS reference.
+    /// @param n_states Number of roots in the selected space.
+    /// @param n_core Number of lowest occupied spatial orbitals.
+    /// @param channel Singlet or triplet.
+    /// @return Excitations [eV] and length-gauge transition properties.
+    ExcitedStatesResult
+    cvs(int n_states, int n_core,
+        ExcitationChannel channel = ExcitationChannel::singlet) const
+        requires std::same_as<Method, RKS>;
+
+    /// @brief Restricted energy window on a converged RKS reference.
+    /// @param n_states Number of roots in the selected space.
+    /// @param min_ev Inclusive lower orbital gap [eV].
+    /// @param max_ev Inclusive upper orbital gap [eV].
+    /// @param channel Singlet or triplet.
+    /// @return Excitations [eV] and length-gauge transition properties.
+    ExcitedStatesResult
+    rew(int n_states, double min_ev, double max_ev,
+        ExcitationChannel channel = ExcitationChannel::singlet) const
+        requires std::same_as<Method, RKS>;
+
   private:
+    ExcitedStatesResult
+    restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
+               std::optional<std::array<double, 2>> window) const
+        requires std::same_as<Method, RKS>;
     const Method* mf_ = nullptr;
 };
 

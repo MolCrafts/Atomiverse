@@ -70,7 +70,9 @@ pw.mix_beta = .35
 pw.max_iter = 250
 result = pw.run(frame)
 assert result.converged
-print(result.energy_ha, result.magnetization)
+print(result.energy_ha, result.magnetization, result.n_dn)
+occupations = np.asarray(result.scf_occupations).reshape(2, result.n_kpts, -1)
+print(occupations[1])  # spin down, one row per k point
 print(pw.forces(frame))  # eV/Å
 print(pw.stress(frame))  # eV/Å³, xx yy zz xy xz yz
 ```
@@ -94,10 +96,17 @@ occupations. All twelve H cases have negative minority populations.
 For H₂ with PBE on the mesh at 0.04 Ry, minority occupations have both
 signs and their weighted sum is positive.
 
-At 0.002 Ry on the mesh, PBE H, PBEsol H and PBE H₂ **fail the occupation
-classification**. QE reports negative minority populations of order
-10⁻⁸⁵ electrons. Atomiverse returns zero even when the energy, forces
-and stress agree.
+At 0.002 Ry on the mesh, PBE H, PBEsol H and PBE H₂ have negative
+minority populations of order 10⁻⁸⁵ electrons. Use `result.n_dn` to
+retain the sign. Subtracting magnetization from the electron count
+rounds these populations to zero. Collinear MP1 follows QE 7.6, which
+caps the Gaussian exponent at −200 and keeps the full polynomial argument.
+
+`scf_occupations` contains unweighted values from the last SCF iteration
+in spin, k point, band order. A separate diagonalization at the final
+density can give slightly different occupations. Fixed and restricted
+runs return an empty list. For fixed spin, `n_dn` is the fixed beta count.
+For restricted calculations it is half the electron count.
 
 ## Method
 

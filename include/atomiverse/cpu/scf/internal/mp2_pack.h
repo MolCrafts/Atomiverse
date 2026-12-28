@@ -73,10 +73,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 ///        semi-canonical spin-Fock diagonal orbital energies
 ///        \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\).
 ///
-/// Matches `mp.UMP2(scf.ROHF(...))` / `mp.MP2` on an ROHF reference, which
+/// Matches PySCF 2.15 `mp.UMP2(rohf).set(exclude_t1=True)`, which
 /// converts to UHF (shared \(C\), spin-resolved \(\varepsilon\)) then runs
 /// raw unprojected UMP2. No frozen core.
-/// @param ints     Integral pack with ERI materialized.
+/// @param ints     Materialized ERIs or shells for the cached path.
 /// @param det      Converged ROHF determinant (shared spatial \(C\); Roothaan
 ///                 \(\varepsilon\) on the det are ignored).
 /// @param F_alpha  True α Fock matrix in the AO basis [Hartree] (ROHF
@@ -85,11 +85,13 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 /// @param e_scf_ha Converged ROHF total energy [Hartree].
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
+/// @param cached_jk Optional converged Coulomb cache for the shared UMP2 transform.
 /// @return ROMP2 correlation and total energies [Hartree].
 MP2Result romp2_energy(const internal::IntegralView& ints,
                        const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale = 1.0, double ss_scale = 1.0);
+                       double os_scale = 1.0, double ss_scale = 1.0,
+                       const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Closed-shell RI-MP2 correlation energy via Coulomb-metric density
 ///        fitting (same `DensityFitting` workspace as SCF RI-J/JK). Does not

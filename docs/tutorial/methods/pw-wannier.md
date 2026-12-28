@@ -174,7 +174,7 @@ record \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) in REFERENCE.md and require
   no hybrid / meta-GGA XC; no noncollinear / SOC.
 - Absolute \(\Omega\) and total energy are not comparable to CP2K Quickstep GTH
   decks.
-- The method requires one scalar NC provider per element. The sections
+- Use one scalar NC provider per element or select ordered providers with `atoms.pw_species` as in the [PW tutorial](../ch08-plane-wave.md). The sections
   always use the in-tree ONCV Si UPF.
 - The CUDA PW surface is not covered.
 

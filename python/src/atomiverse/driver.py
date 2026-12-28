@@ -56,7 +56,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
     if device == "cuda" or (
-        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2))
+        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2, _cpp.PbSphere))
     ):
         evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)

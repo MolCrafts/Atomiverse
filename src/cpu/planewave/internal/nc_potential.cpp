@@ -1,6 +1,7 @@
 /// @file cpu/planewave/internal/nc_potential.cpp
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
@@ -29,6 +30,7 @@ NcComposition assign_species(const cpu::Frame& frame,
     if (potentials.empty())
         throw std::invalid_argument("PW requires at least one NC potential");
 
+    const bool explicit_slots = frame.has("atoms", kAtomPwSpecies.key);
     std::array<int, 119> index;
     index.fill(-1);
     std::array<int, 119> valence_by_z{};
@@ -39,9 +41,10 @@ NcComposition assign_species(const cpu::Frame& frame,
         if (z < 1 || z > 118 || valence < 1 || valence > z)
             throw std::invalid_argument(
                 "NC potential: invalid atomic number or valence");
-        if (index[z] >= 0)
+        if (!explicit_slots && index[z] >= 0)
             throw std::invalid_argument("PW: duplicate NC potential for Z="
-                                        + std::to_string(z));
+                                        + std::to_string(z)
+                                        + ". Supply atoms.pw_species");
         index[z] = static_cast<int>(i);
         valence_by_z[z] = valence;
     }
@@ -50,17 +53,34 @@ NcComposition assign_species(const cpu::Frame& frame,
     out.atom_species.reserve(frame.nlocal());
     out.ionic_charges.reserve(frame.nlocal());
     const auto types = frame.span(kAtom_atomic_number);
-    for (std::size_t i = 0; i < frame.nlocal(); ++i) {
-        const int z = types[i];
-        if (z < 1 || z > 118 || index[z] < 0)
-            throw std::invalid_argument("PW: missing NC potential for Z="
-                                        + std::to_string(z));
-        const int valence = valence_by_z[z];
+    const auto append = [&](std::size_t slot, int valence) {
         if (out.n_elec > std::numeric_limits<int>::max() - valence)
             throw std::invalid_argument("PW: too many valence electrons");
-        out.atom_species.push_back(static_cast<std::size_t>(index[z]));
+        out.atom_species.push_back(slot);
         out.ionic_charges.push_back(static_cast<AccReal>(valence));
         out.n_elec += valence;
+    };
+    if (explicit_slots) {
+        const auto slots = frame.span(kAtomPwSpecies);
+        for (std::size_t i = 0; i < frame.nlocal(); ++i) {
+            const int slot = slots[i];
+            if (slot < 0 || static_cast<std::size_t>(slot) >= potentials.size())
+                throw std::invalid_argument(
+                    "PW: atoms.pw_species must index potentials from zero");
+            const auto [z, valence] = identity(*potentials[slot]);
+            if (z != types[i])
+                throw std::invalid_argument(
+                    "PW: atoms.pw_species must match atomic_number");
+            append(slot, valence);
+        }
+    } else {
+        for (std::size_t i = 0; i < frame.nlocal(); ++i) {
+            const int z = types[i];
+            if (z < 1 || z > 118 || index[z] < 0)
+                throw std::invalid_argument("PW: missing NC potential for Z="
+                                            + std::to_string(z));
+            append(index[z], valence_by_z[z]);
+        }
     }
     return out;
 }

@@ -54,3 +54,13 @@ started the nonmonotone MP search from the Gaussian root and made the exactly
 occupied FD entropy endpoint finite; the previous implementation failed the
 same comparison. **MP DFPT response isn't qualified**: the public DFPT solver
 rejects MP at admission.
+
+The same command writes `pw_mp1_qe_pins.h` beside the shared header.
+Format both headers with clang-format and place the extra one under
+`tests/cpu/planewave/internal/`. The `TAIL` and `SUM` lines of `qe.out`
+record two spinless eight-level spectra at μ = 0 and width 1, weighted
+by i/36 for i = 1 through 8. Each sign samples the adjacent floating-point
+values around √200, the boundary itself and offsets 20, 40, 100, 256
+and 512. Compare individual occupations, entropy and both weighted sums
+within 2e−13 relative at identical offsets. This distinguishes the strict
+erfc boundary and the nonzero negative tail from mathematical zero.

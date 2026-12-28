@@ -3,6 +3,7 @@
 ///        Driver node: nested mounting on one Runtime and the quantities it
 ///        declares to provide. No SCF is run.
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -96,4 +97,14 @@ TEST(PW, ConstructorRetainsExternalProvider) {
 
 TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
     atv_test::planewave::check_invalid_providers<PW>();
+}
+
+TEST(PW, ConstructorResolvesDensityCutoff) {
+    const PW method = hydrogen_method();
+    EXPECT_EQ(method.ecutrho_ry, 4 * kEcutRy);
+    for (double rho : {0., 119., std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(
+            PW(method.potentials, kEcutRy, kKMesh, method.xc, {}, false, rho),
+            std::invalid_argument);
 }
