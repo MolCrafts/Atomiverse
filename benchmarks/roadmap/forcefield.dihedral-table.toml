@@ -1,6 +1,6 @@
 chapter = "force-fields.md"
 label = "Tabulated dihedral"
-scope = "Single-rank Evaluate and MD with independent per-type energy and torque tables, optional NOF and linear lookup."
+scope = "Single-rank Evaluate and MD with independent per-type energy and torque tables, optional NOF and linear or periodic cubic lookup."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

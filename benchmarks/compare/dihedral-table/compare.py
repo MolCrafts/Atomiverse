@@ -31,6 +31,7 @@ R = np.linspace(0, 2 * np.pi, 300, endpoint=False)
 E = np.array([1 + np.cos(R), 1 + 0.4 * np.sin(R)])
 F = np.array([np.sin(R), -0.4 * np.cos(R)])
 POINTS = 601
+SPLINE = os.environ.get("SPLINE") == "1"
 rng = np.random.default_rng(215)
 # Each pair of lanes forms a zigzag chain with right-angle bends.
 tiles = np.indices((36, 19, 37)).reshape(3, -1).T * [1, 2, 1]
@@ -74,7 +75,9 @@ def cpu_run():
     md.set_neighbor(NeighborList(CUTOFF, SKIN))
     md.set_evaluator(LJCut(1.0, 1.0, CUTOFF))
     md.set_evaluator(Harmonic([100], [1.05]))
-    md.set_evaluator(Table([R.tolist()] * 2, E.tolist(), F.tolist(), POINTS))
+    md.set_evaluator(
+        Table([R.tolist()] * 2, E.tolist(), F.tolist(), POINTS, spline=SPLINE)
+    )
     md.set_thermo(STEPS)
     start = perf_counter()
     md.run(frame, STEPS)
@@ -101,7 +104,7 @@ pair_modify shift yes
 pair_coeff * * 1 1
 bond_style harmonic
 bond_coeff 1 100 1.05
-dihedral_style table linear {POINTS}
+dihedral_style table {"spline" if SPLINE else "linear"} {POINTS}
 {coeffs}
 neighbor {SKIN} bin
 neigh_modify every 1 delay 0 check yes
@@ -183,7 +186,10 @@ if __name__ == "__main__":
                 ),
                 fmt="%d",
             )
+        cpu_run()
+        oracle_run(sim, path)
         info = {
+            "spline": SPLINE,
             "dihedrals": len(kind),
             "atoms": N,
             "bonds": len(first),

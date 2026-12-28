@@ -1,4 +1,4 @@
-# Periodic linear dihedral tables
+# Periodic linear and cubic dihedral tables
 
 The single-rank oracle is LAMMPS 22 July 2025 Update 4 (Python package
 2025.7.22.4.0, version 20250722). From the repository root, use its
@@ -50,11 +50,26 @@ The force is torque times the signed angle gradient. Minimum-image bond
 vectors give the virial relative to atom j. Replacing torque by the
 negative slope of the energy cell fails the RAD force comparison.
 
+## Periodic cubic interpolation
+
+For spline mode the same RAD, DEG, PERTURB, SHIFT and NOFORCE cases use
+LAMMPS `cyc_spline` and `cyc_splint`. With cyclic widths h and secant
+slopes s, the knot curvatures c satisfy
+
+    h[i-1] c[i-1] + 2(h[i-1]+h[i]) c[i] + h[i] c[i+1] = 6(s[i]-s[i-1]).
+
+Eliminating the first N−1 variables while retaining the last column
+preserves the periodic coupling in linear work and storage. Solve once
+on the signed input knots and again on the uniform grid for each supplied
+column. Store the uniform cubic coefficients in bin coordinates for
+Horner evaluation. NOF uses the analytic negative energy derivative times
+M/(2π) to recover torque per radian. Each lookup costs constant time.
+
 ## Chain benchmark
 
 With both packages installed, run
 `OMP_NUM_THREADS=1 python -u benchmarks/compare/dihedral-table/compare.py`.
-Five alternating pairs use the same 50,616 particles, density 0.85,
+Set `SPLINE=1` for the cubic case. After a warm-up, five alternating pairs use the same 50,616 particles, density 0.85,
 74-site zigzag chains, harmonic bonds and 48,564 overlapping torsions of
 two types. Both use shifted LJ at the minimum, unit special-pair weights,
 skin 0.3 and 100 velocity Verlet steps of 0.002 in LJ units. Each trial

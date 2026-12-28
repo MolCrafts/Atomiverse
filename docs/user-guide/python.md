@@ -2968,7 +2968,11 @@ rejects grossly inconsistent torque samples. An empty torque row
 (`torques=[[]]` for one type) requests the LAMMPS NOF convention of
 negative centered energy differences on that grid.
 
-During evaluation, energy and torque interpolate independently across
+Pass `spline=True` to `av.DihedralTable` to use periodic cubic splines
+for both resampling and lookup. With an empty torque row, this mode
+uses the negative derivative of the uniform energy spline.
+
+With supplied samples, energy and torque interpolate independently across
 each grid interval, including the last to the first. The torque can
 therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
