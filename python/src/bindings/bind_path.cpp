@@ -1,4 +1,5 @@
 #include "bind_eigenvector_following.h"
+#include "bind_modules.h"
 #include "frame_guards.h"
 #include "mecp_handle.h"
 #include "molpy_frame_bridge.h"
@@ -285,10 +286,7 @@ struct NEB
 };
 } // namespace
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-void bind_cuda_string(nb::module_& m);
-#endif
-static void bind_path(nb::module_& m)
+void bind_path(nb::module_& m)
 {
     bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);

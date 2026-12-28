@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/hremd.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <algorithm>
@@ -90,7 +91,7 @@ struct HRemdHandle
 };
 } // namespace
 
-static void bind_hremd(nb::module_& m)
+void bind_hremd(nb::module_& m)
 {
     nb::class_<HRemdHandle>(m, "HRemd",
                             "Fixed-temperature exchange of harmonic distance springs between two "

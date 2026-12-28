@@ -9,6 +9,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cuda/longrange/lj_pme.cuh"
+#include "bind_modules.h"
 #include "lj_pme_params.h"
 #endif
 #if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)

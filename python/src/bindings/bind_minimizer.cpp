@@ -19,6 +19,7 @@
 
 #ifdef ATV_HAS_PATH
 #include "bind_eigenvector_following.h"
+#include "bind_modules.h"
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -581,7 +582,7 @@ struct MinimizePhaseBuilder
 
 } // namespace
 
-static void bind_minimizer(nb::module_& m)
+void bind_minimizer(nb::module_& m)
 {
     nb::enum_<minimizer::Phase>(m, "MinimizePhase", "Geometry-minimization phase sequence.")
         .value("search_direction", minimizer::Phase::search_direction)

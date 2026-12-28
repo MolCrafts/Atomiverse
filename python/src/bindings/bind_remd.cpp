@@ -1,4 +1,5 @@
 /// @file python/src/bindings/bind_remd.cpp
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 
@@ -104,7 +105,7 @@ struct RemdHandle
 };
 } // namespace
 
-static void bind_remd(nb::module_& m)
+void bind_remd(nb::module_& m)
 {
     nb::class_<RemdHandle>(m, "Remd",
                            "Temperature replica exchange with independent "
