@@ -19,7 +19,7 @@ flag. Legend: [Roadmap index](index.md).
 | Device convergence and Armijo decisions | — | ✓ | Bounded submission with BondHarmonic and PairLJCut. Host-only criteria and components without device predicates keep synchronous dispatch. See `regressions/minimizer/fire-quadratic/`. |
 | Cartesian coordinates | ✓ | ✓ | |
 | Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS, FIRE and steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
-| Internal / redundant internals | ✓ | ✓ | Single-rank, fixed-cell C++ `InternalCoordinates` with optional Cartesian anchors. Wilson matrix and OpenMM checks in `regressions/minimizer/internal-coordinates/`. |
+| Internal / redundant internals | ✓ | ✓ | Single-rank, fixed-cell C++ `InternalCoordinates` with optional Cartesian anchors. Wilson matrix and OpenMM checks in `regressions/minimizer/internal-coordinates/`. Python exposes the optimizer for local CPU runs. |
 | Variable-cell (iso / aniso / joint atom+cell) | ✓ | ✓ | C++ Minimize on both backends, Python cell optimizers on CPU. Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. CUDA Python also supports AnisotropicCellRelax with periodic harmonic bonds and independent StressConverged axes. CUDA Python supports JointIsotropicRelax with PressureConverged and ForceConverged for local periodic harmonic bonds. |
 | Variable-cell (triclinic) | ✓ | ○ | Zero-target symmetric strain with affine remapping. Public Python Minimize checked against OpenMM and analytic strain derivatives in `regressions/minimizer/triclinic-cell-relax/`. [evidence](../../regressions/minimizer/triclinic-cell-relax) |
 | Constrained opt | ◐ | ◐ | Single-rank fixed-cell distance constraints by bond type with projected gradients. Analytic and OpenMM checks in `regressions/minimizer/distance-constraints-opt/`. |
@@ -44,5 +44,5 @@ triclinic cell updates require an evaluator with triclinic support.
 | Fixed-image simplified string | ✓ | ✓ | [evidence](../../regressions/path/chain-of-states) |
 | IRC | ✓ | ○ | [evidence](../../regressions/path/saddle-search) |
 | Eigenvector-following TS | ✓ | ○ | [evidence](../../regressions/path/ef-ts) |
-| MECP / conical intersection | ○ | ○ | |
+| MECP / conical intersection | ◐ | ○ | Smooth two-surface MECP. Conical intersections remain open. [evidence](../../regressions/path/mecp) |
 | Basin / minima hopping | ✓ | ○ | Single-rank fixed-cell Metropolis [basin hopping](../../regressions/minimizer/basin-hopping) and isolated-system minima hopping with adaptive NVE escapes in C++ and Python. [evidence](../../regressions/minimizer/minima-hopping) |

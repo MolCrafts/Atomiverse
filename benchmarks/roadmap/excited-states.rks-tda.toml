@@ -1,8 +1,8 @@
 chapter = "excited-states.md"
 label = "TDA-TDDFT (RKS)"
-scope = "Public Python LSDA and B3LYP H2 singlets and complete CH4 singlet and triplet spectra in Cartesian STO-3G, plus the LSDA benzene first singlet in Cartesian 6-31G*. Also the lowest eight roots per channel on an eight-water LSDA/STO-3G chain."
-rows = ["rks-tda.water"]
-cpu_rows = ["rks-tda.water"]
+scope = "Public Python LSDA and B3LYP H2 singlets and complete CH4 singlet and triplet spectra in Cartesian STO-3G, plus the LSDA benzene first singlet in Cartesian 6-31G*. Also the lowest eight roots per channel on an eight-water STO-3G chain with LSDA and CAM-B3LYP."
+rows = ["rks-tda.water", "rks-tda.cam-water"]
+cpu_rows = ["rks-tda.water", "rks-tda.cam-water"]
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Public scf.TDA on RKS against live PySCF and the archived regressions/scf/tddft/rks-tda.py replay."

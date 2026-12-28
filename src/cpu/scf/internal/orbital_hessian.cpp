@@ -37,7 +37,8 @@ double coulomb_weight(Channel ch) {
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
                                const xt::xtensor<double, 4>& eri_ao,
-                               const ExactJK* cache) {
+                               const ExactJK* cache, const ExactJK* lr,
+                               double beta, double mu) {
     if (!det.restricted())
         throw std::invalid_argument(
             "OrbitalHessian: requires a restricted (closed-shell RHF) "
@@ -113,6 +114,38 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
             Cv(mu, a) = C(mu, virt[static_cast<std::size_t>(a)]);
     }
 
+    if (beta != 0) {
+        if (!lr || !lr->matches_erf(n, mu))
+            throw std::invalid_argument(
+                "OrbitalHessian: missing or mismatched erf exchange engine");
+        if (lr->cached()) {
+            lr_exchange_ = ao2mo_cached_ov(*lr, Co, Co, Cv, Cv);
+        } else {
+            // Pair symmetry gives (ij|ab)μ = [Cvᵀ Jμ(Co_i Co_jᵀ) Cv]ab.
+            // Reuse each shell pass across all virtual pairs, with O(n²) scratch.
+            lr_exchange_ = xt::empty<double>({no_, no_, nv_, nv_});
+            RealMatrix density = xt::empty<double>({n, n}),
+                       J = xt::empty<double>({n, n});
+            const JKRequest request{&density, &J};
+            for (int i = 0; i < no_; ++i)
+                for (int j = 0; j <= i; ++j) {
+                    for (int r = 0; r < n; ++r)
+                        for (int c = 0; c < n; ++c)
+                            density(r, c) =
+                                0.5
+                                * (Co(r, i) * Co(c, j) + Co(r, j) * Co(c, i));
+                    lr->compute({&request, 1});
+                    const RealMatrix projected = xt::linalg::dot(
+                        xt::transpose(Cv), xt::linalg::dot(J, Cv));
+                    for (int a = 0; a < nv_; ++a)
+                        for (int b = 0; b < nv_; ++b)
+                            lr_exchange_(i, j, a, b) =
+                                lr_exchange_(j, i, a, b) = projected(a, b);
+                }
+        }
+        lr_exchange_ *= beta;
+    }
+
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
     if (cache) {
         ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
@@ -177,7 +210,10 @@ void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first,
                 const int p = start + r, a = p / no_, i = p % no_;
                 for (int j = 0; j < no_; ++j)
                     for (int b = 0; b < nv_; ++b)
-                        strip(b * no_ + j, r) = -alpha_hf * oovv_(i, j, a, b);
+                        strip(b * no_ + j, r) =
+                            -alpha_hf * oovv_(i, j, a, b)
+                            - (lr_exchange_.size() ? lr_exchange_(i, j, a, b)
+                                                   : 0.0);
                 if (ch == Channel::singlet)
                     for (int q = 0; q < n; ++q)
                         strip(q, r) +=
@@ -301,7 +337,9 @@ RealMatrix OrbitalHessian::dense_A(Channel ch, double alpha_hf) const {
                     const int q = b * no_ + j;
                     // ovov_(a,i,b,j) = (ai|bj); real orbitals ⇒ (ai|jb)=(ai|bj).
                     double val =
-                        coul * ovov_(a, i, b, j) - alpha_hf * oovv_(i, j, a, b);
+                        coul * ovov_(a, i, b, j) - alpha_hf * oovv_(i, j, a, b)
+                        - (lr_exchange_.size() ? lr_exchange_(i, j, a, b)
+                                               : 0.0);
                     if (a == b && i == j)
                         val += eps_virt_(a) - eps_occ_(i);
                     A(p, q) = val;
@@ -336,6 +374,15 @@ RealVector OrbitalHessian::diagonal_plus(Channel ch, double alpha_hf) const {
             d(a * no_ + i) = eps_virt_(a) - eps_occ_(i)
                              + (cw - alpha_hf) * ovov_(a, i, a, i)
                              - alpha_hf * oovv_(i, i, a, a);
+    return d;
+}
+
+RealVector OrbitalHessian::tda_diagonal(Channel ch, double alpha_hf) const {
+    auto d = diagonal_plus(ch, alpha_hf);
+    if (lr_exchange_.size())
+        for (int a = 0; a < nv_; ++a)
+            for (int i = 0; i < no_; ++i)
+                d(a * no_ + i) -= lr_exchange_(i, i, a, a);
     return d;
 }
 

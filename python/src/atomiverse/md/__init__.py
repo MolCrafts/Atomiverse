@@ -571,6 +571,7 @@ class MD:
             _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
+            _cpp.DipoleElectrodeJoint,
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
@@ -586,7 +587,7 @@ class MD:
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
                 "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
-                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
@@ -923,6 +924,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.PeriodicFMM,
     _cpp.FixAveForce,
     _cpp.FixDfield,
     _cpp.FixGravity,

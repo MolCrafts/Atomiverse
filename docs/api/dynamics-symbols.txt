@@ -29,6 +29,7 @@
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
+::: ATV::cpu::md::DipoleElectrodeJoint
 ::: ATV::cpu::md::FixAddForce
 ::: ATV::cpu::md::FixAveForce
 ::: ATV::cpu::md::FixDfield
@@ -76,12 +77,17 @@
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairZBL
+::: ATV::cpu::PeriodicFMM
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::EigenvectorFollowing
 ::: ATV::cpu::path::SaddleConverged
 ::: ATV::cpu::path::HRemd
+::: ATV::cpu::path::MECP
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
+::: ATV::cpu::path::Rest2
+::: ATV::cpu::path::Rest2::Decision
+::: ATV::cpu::path::kAtomSolute
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd

@@ -147,7 +147,9 @@ def capture_deck(args, deck):
     for state in structure.findall('ks_energies'):
         weight = float(state.find('k_point').get('weight'))
         occupations = list(map(float, state.findtext('occupations').split()))
-        if len(occupations) != 2 * bands or not weight > 0:
+        levels = list(map(float, state.findtext('eigenvalues').split()))
+        if (len(levels) != 2 * bands or len(occupations) != len(levels)
+                or not all(map(math.isfinite, levels + occupations)) or not weight > 0):
             raise ValueError(f'{deck}: incomplete collinear spectrum')
         for spin in range(2):
             populations[spin] += weight * math.fsum(occupations[spin*bands:(spin+1)*bands])
@@ -155,6 +157,7 @@ def capture_deck(args, deck):
         k = list(map(float, state.findtext('k_point').split()))
         crystal = [math.fsum(x*y for x, y in zip(k, v, strict=True)) / alat for v in cell]
         states.append({"weight": weight, "occupations": occupations,
+                       "eigenvalues_ha": levels,
                        "crystal": crystal, "npw": int(state.findtext('npw'))})
     fixed = re.search(r'\btot_magnetization\s*=\s*([-+.\d]+)', text)
     explicit = "occupations='from_input'" in text

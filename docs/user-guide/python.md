@@ -592,6 +592,44 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+### Conducting periodic multipoles
+
+Use `PeriodicFMM` once for all Coulomb interactions in a neutral, fully
+periodic orthorhombic box. The longest side may be at most 1.5 times
+the shortest. Use one rank and keep the cell, atom count and topology
+fixed. The evaluator bins its own particles. Omit the neighbor list
+unless another interaction needs one. Omit all other Coulomb terms.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(2.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.25, 1.25]))
+frame["atoms"] = atoms
+sim = av.Evaluate(units="lj")
+sim.set_evaluator(av.PeriodicFMM(order=32, shells=4, leaf_capacity=96))
+sim.run(frame)
+print(frame.meta["energy"])  # CsCl Madelung energy, about -1.01768
+```
+
+The same evaluator works with `MD.set_evaluator`. Supply unique tags and
+bonds for `special=[s12, s13, s14]` to scale the nearest bonded image
+(defaults are all one). Other images retain their full interaction.
+`order` (8–36) limits total harmonic degree. `shells` (2–6) counts
+direct layers of leaf boxes per axis. Increase them independently to
+check convergence. Smaller positive `leaf_capacity` reduces mean
+occupancy and increases storage for translations. The power-of-two
+grid controls mean occupancy, so individual boxes can hold more atoms.
+
 ### A slab periodic in x and y
 
 Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
@@ -1572,8 +1610,21 @@ On RKS, `TDA(mf)` selects `RKSTDA` and solves the excitation block alone (`tda=T
 includes de-excitations. Both retain the reference and raise `RuntimeError`
 if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid
-functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
-providers without a response kernel raise `ValueError`.
+functional such as LSDA, PBE or B3LYP. TDA also accepts CAM-B3LYP in both
+spin channels. Full TDDFT rejects range-separated hybrids. Both methods
+raise `ValueError` for custom providers without a response kernel.
+
+Using the hydrogen frame above, request the lowest CAM-B3LYP singlet
+and triplet with short- and long-range exchange included.
+
+```python
+cam = RKS("STO-3G", "CAMB3LYP", tol=1e-10)
+cam.grid = "MatchPySCF"
+cam.run(frame)
+response = TDA(cam)
+print(response.run(1).energy_ev)
+print(response.run(1, ExcitationChannel.triplet).energy_ev)
+```
 
 Request from one through the number of occupied orbitals times the number
 of virtual orbitals. Counts outside this interval raise `ValueError`.
@@ -3545,6 +3596,82 @@ afterwards.
 | Temperature | K |
 | Force | eV/Å |
 
+## REST2 solute tempering
+
+Use `atomiverse.path.Rest2` (also `atomiverse.Rest2`) to evaluate a configuration
+or exchange configurations at fixed temperature. For a ladder, pass all Frames
+except slot zero as `replicas` and one distinct positive lambda per slot. Call `run` with slot zero
+and the number of exchange rounds. Each round pairs adjacent slots starting
+at index 0 or 1, alternating across calls. Two slots pair every round.
+The returned list contains one decision per pair in proposal order. Each
+attempt updates both Frames in place without propagating dynamics. Supply
+one uniform draw per pair for replay or set a constructor `seed` for random draws.
+After each call, `ladder.trace` holds immutable tuples of the zero-based round,
+left and right slot indices, draw and decision. Round numbering continues
+across calls. Each decision exposes `components_x` and `components_y` for the
+two inputs before the swap, ordered as unscaled solute–solute, mixed and
+solvent–solvent energies in eV. Multiply them by λ, √λ and 1 and sum to
+recover the energy at any slot.
+All operations reject singular nonbonded overlaps before publishing results.
+Exchange probabilities use only the solute and mixed energy differences. The
+four reported energies still include solvent contributions.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import REST2, Rest2
+
+
+def replica(distance):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(30.0)
+    a = molpy.Block()
+    a.insert("tag", np.array([7, 12], dtype=np.int32))
+    a.insert("solute", np.array([1, 0], dtype=np.uint64))
+    a.insert("mass", np.array([20.0, 20.0]))
+    a.insert("charge", np.array([0.1, -0.1]))
+    a.insert("x", np.array([0.0, distance]))
+    for axis in "yz":
+        a.insert(axis, np.zeros(2))
+    f["atoms"] = a
+    return f
+
+
+x, y = replica(3.5), replica(4.1)
+h = Rest2(temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0,
+          coulomb=14.3996454784255, spring=0.22, length=3.3)
+print(h.evaluate(x, lambda_=1.0))
+result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
+print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
+print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
+
+ladder = REST2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3,
+               replicas=[y], lambdas=[1.0, 0.25], seed=42)
+print([d.accepted for d in ladder.run(x, n_exchanges=3)])
+```
+
+Use metal units (Å, eV, elementary charges, amu and K). Each periodic
+orthorhombic edge must exceed twice the cutoff. Both Frames must match by
+unique tag, mass, charge, binary solute membership, box and bonds. The
+`atoms.solute` column is independent of atom type. Use 1 for solute and
+0 for solvent. A pair or bond gets weight λ for two solute atoms, √λ for
+one and 1 for neither. Lambdas must be finite and positive.
+
+All particles share one unshifted 12–6 LJ well depth and diameter. Direct
+Coulomb uses the supplied coefficient in eV Å/e² and the same strict cutoff.
+There is no switching, long-range correction or PME. Optional `bonds` rows
+use zero-based `atomi` and `atomj` and `type_id=1` (all uint64). List each
+bond once. It replaces the nonbonded pair with a minimum-image spring of
+energy `spring * (r - length)**2 / 2` before scaling. Other bonded terms
+are unsupported.
+
+The four read-only energies refer to the original configurations. A draw
+in [0, 1) strictly below the probability exchanges positions, image counters
+and unscaled velocities by tag. Otherwise they stay in place. Both outcomes
+write the final potential energy, forces and configurational virial
+(`meta["stress"]`, xx, yy, zz, xy, xz, yz in eV) of each receiving slot.
+
 ## Hamiltonian replica exchange
 
 `atomiverse.HRemd` runs a ladder of harmonic springs at one temperature.
@@ -3715,8 +3842,39 @@ potential K |r|²/2. Both cases use exact mode rotations. For a bonded system,
 leave `k_external` at zero, supply a bonds block on each Frame and call
 `ring.set_evaluator(atomiverse.BondHarmonic([K], [r0]))` before the first run
 for type zero. This uses K (r − r0)² and second-order splitting. Reduce
-`dt` to control energy drift. Constraints, thermostats and
-ring contraction are outside this method.
+`dt` to control energy drift. Constraints and thermostats are outside this method.
+
+For nonperiodic bonds, the direct `Rpmd` driver can evaluate one slow
+group on M projected copies of P beads. Choose an odd positive M below P
+or M = P for the full ring. M = 1 evaluates the centroid. The driver
+keeps the lowest Fourier modes, scales the slow energy by P/M and
+distributes its derivative to all P beads. All spring links remain active.
+Set the group once before running, without a trap. An optional fast
+`BondHarmonic` group uses the same bond topology on every physical bead.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondHarmonic
+from atomiverse.path import Rpmd
+
+f = molpy.Frame()
+f.meta["units_style"] = "lj"
+atoms = molpy.Block()
+for key in ("x", "y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.array([0., 1. if key == "x" else 0.]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("tag", np.array([1, 2], np.int32))
+f["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0)):
+    bonds.insert(key, np.array([value], np.uint32))
+f["bonds"] = bonds
+ring = Rpmd(8, .7, .001, units="lj")
+ring.set_slow_evaluator(BondHarmonic([2.], [.9]), contracted_beads=3)
+ring.run(f, 10)
+print(ring.potential, ring.bead(0)["atoms"]["fx"])
+```
 
 `run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
 10 per block). The direct `Rpmd` entry point takes individual steps.

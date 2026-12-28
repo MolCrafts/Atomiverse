@@ -1093,3 +1093,67 @@ centres with the energy prefactor one half. Distinct ket shell blocks
 contribute both orders. Packing the active products and projecting one
 bra at a time uses O(n²a²) shared space and O(n²a⁴ + n⁴a²) work for n
 basis functions and a active orbitals, without an AO four-index density.
+
+## State-averaged CASSCF
+
+The absolute gates for each total root energy and the weighted total are
+1e-8 Ha. Require both solvers to converge, the weighted identity and electron
+trace to within 1e-12, and the overlap-metric density error defined above
+below 3e-8. The packed norm of F − Fᵀ must be below 1e-8 Ha, with accepted
+energy and active density changes below 1e-12 Ha and 3e-8 respectively.
+For a full active space these changes vanish by construction. PySCF
+`mc1step.gen_g_hop` packs the antisymmetric generalized Fock once per pair.
+The rotation derivative includes both bra and ket and equals twice that
+quantity up to orientation. For a one-electron coupling h to a virtual
+orbital from an orbital of occupation n these magnitudes are n|h| and 2n|h|.
+
+Generate and replay the [PySCF 2.15.1 records](sa-casscf.jsonl) from the
+repository root with one thread in each environment.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_sa_casscf.py > regressions/scf/multireference/sa-casscf.jsonl
+python regressions/scf/multireference/sa-casscf.py
+```
+
+The input uses Cartesian STO-3G, the one-electron guess and no symmetry.
+The first H of water and of the four-water chain moves +0.18 Å along y.
+PySCF `mcscf.addons.state_average_` wraps `direct_spin1` before
+`mc1step.kernel`. The roots have spin squared near 0 and 2.
+The inner augmented-Hessian Davidson solve uses `ah_lindep=1e-24` and
+`ah_conv_tol=1e-22` (residual target 1e-11). A trial with 1e-14 for
+the latter left a 3.79e-8 density error on the equal-weight chain even
+though both gradients passed. The outer tolerances are unchanged.
+
+For determinant dimension D, one dense O(D³) diagonalization returns all
+eigenvectors. Accumulate the spin-summed one- and two-body RDMs of the
+requested eigenvectors separately with their weights. This costs one RDM
+contraction per populated root and only one extra set of scratch matrices.
+Stationarity of each CI solution removes its coefficient derivative, so
+one generalized Fock contraction with the averaged RDMs gives the weighted
+orbital gradient. A bounded inverse BFGS step uses the weighted energy to
+reject uphill trials. For the density check, add twice the Frobenius norm
+of the accepted rotation generator to the active density change. This
+bounds orbital motion since the eigenvalues of the one-body density lie
+between zero and two. The live benchmark extends the displaced chain to
+16 waters and checks both root energies as well as the weighted total.
+
+### Three lowest roots of stretched nitrogen
+
+Run `python tools/pyscf_oracle/pin_sa_cas.py > regressions/scf/multireference/sa-cas.jsonl`
+with PySCF 2.15.1 and one BLAS thread. Replay with
+`python regressions/scf/multireference/sa-casscf.py`. The Cartesian STO-3G
+CAS(6,6) sector has 400 determinants. PySCF direct_spin1.pspace supplies
+the full Hamiltonian at the optimized orbitals to check the three reported
+eigenvalues within 1e-10 Ha. Each total and each ordered root must agree
+within 1e-7 Ha and both refreshed gradient norms must be at most 1e-8 Ha.
+
+At 1.10 and 1.40 Å roots three and four coincide to roundoff. Within such a
+tie an eigensolver can return a different basis on every call. To project
+the previous accepted coefficient vector onto the tied subspace, take its
+overlaps a and b with columns v and u and replace the pair by
+(av + bu, au − bv) / hypot(a,b) for nonzero overlap. Each rotation costs
+linear work in the determinant count, preserves orthogonality and eliminates
+the overlap with u. This fixes the arbitrary basis without changing the
+ordered spectrum. The density of one member of a degenerate pair is not
+unique, so this deck compares energies and stationarity.

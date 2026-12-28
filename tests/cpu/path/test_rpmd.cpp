@@ -44,3 +44,14 @@ TEST(Rpmd, RunCountsBothExplicitPeriodicLinks) {
     EXPECT_EQ(ring.bead(1).span(kAtom_image)[0], 1);
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], 4.);
 }
+
+TEST(Rpmd, SetSlowEvaluatorRejectsInvalidGroups) {
+    Rpmd ring(4, 1, .1);
+    EXPECT_THROW(ring.set_slow_evaluator({1}, {0}, 2), std::invalid_argument);
+    EXPECT_THROW(ring.set_slow_evaluator({-1}, {0}, 1), std::invalid_argument);
+    EXPECT_THROW(Rpmd(4, 1, .1, 1).set_slow_evaluator({1}, {0}, 1),
+                 std::invalid_argument);
+    ring.set_slow_evaluator({1}, {0}, 3);
+    EXPECT_THROW(ring.set_slow_evaluator({1}, {0}, 1), std::invalid_argument);
+    EXPECT_THROW(ring.set_evaluator(1, 1, 2, true), std::invalid_argument);
+}

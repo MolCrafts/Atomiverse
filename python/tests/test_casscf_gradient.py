@@ -40,3 +40,6 @@ def test_forces_reject_state_average():
     method = scf.CASSCF(scf.RHF("STO-3G"), 2, 2)
     with pytest.raises(TypeError):
         method.forces(h2_frame(), weights=[0.5, 0.5])
+    weighted = scf.CASSCF(scf.RHF("STO-3G"), 2, 2, weights=[0.5, 0.5])
+    with pytest.raises(ValueError, match="single unweighted root"):
+        weighted.forces(h2_frame())

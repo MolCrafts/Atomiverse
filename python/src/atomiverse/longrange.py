@@ -113,6 +113,7 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
+PeriodicFMM = _cpp.PeriodicFMM
 
 
 def Ewald2D(
@@ -130,7 +131,7 @@ def Ewald2D(
     return backend_type(device, "Ewald2D", "_CudaEwald2D")(alpha, cutoff, accuracy)
 
 
-__all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
+__all__ = ["CoulLong", "Ewald2D", "KSpaceEwald", "PeriodicFMM"]
 _KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):

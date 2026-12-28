@@ -24,6 +24,10 @@ Choose one optimizer. For a fixed cell use one of the following.
     Take a mass-weighted step without a line search. ForceConverged uses
     mobile forces and energy change. Displacement checks are unavailable.
 
+``InternalCoordinates(inverse_curvature=0.01, max_step=0.2)``
+    Fixed-cell descent using bonds, angles and proper torsions.
+    Supply an int32 atoms.fixed column to hold selected sites stationary.
+
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
@@ -138,6 +142,7 @@ _PHASE_MAP: dict[str, object] = {
 # unit — there is no per-optimizer build flag to probe for.
 _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp._CpuSteepestDescent,
+    _cpp.InternalCoordinates,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -242,8 +247,9 @@ class Minimize:
         set_force_fn callback and add SaddleConverged(search). Match the
         Frame units and use no additional components.
 
-        The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
-        variable-cell relaxers are alternatives. Pair a cell relaxer with
+        Choose one optimizer. The alternatives are ``InternalCoordinates``,
+        ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
+        variable-cell relaxers. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
         A relaxer needs a force source that writes the virial starting
@@ -405,6 +411,7 @@ def SteepestDescent(
     return native(alpha, max_step)
 
 
+InternalCoordinates = _cpp.InternalCoordinates
 LBFGS = _cpp.LBFGS
 CG = _cpp.CG
 FIRE = _cpp.FIRE
@@ -446,6 +453,7 @@ __all__ = [
     "Minimize",
     "BasinHopping",
     "SteepestDescent",
+    "InternalCoordinates",
     "LBFGS",
     "CG",
     "FIRE",

@@ -1,6 +1,6 @@
 chapter = "molecular-dynamics.md"
 label = "Microcanonical ring-polymer molecular dynamics"
-scope = "Physical masses, free motion, isotropic traps nonperiodic harmonic bonds or periodic single-type Lennard-Jones liquids. No contraction or thermostat."
+scope = "Physical masses, free motion, isotropic traps nonperiodic harmonic bonds or periodic single-type Lennard-Jones liquids. No thermostat. See md.contraction for contracted bonds."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

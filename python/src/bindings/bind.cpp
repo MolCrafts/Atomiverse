@@ -80,6 +80,7 @@ void bind_potentials(nb::module_& m);
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
 void bind_hremd(nb::module_& m);
+void bind_rest2(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
 void bind_rpmd(nb::module_& m);
@@ -626,6 +627,13 @@ NB_MODULE(_atomiverse, m) {
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PeriodicFMM& fmm) {
+            self.driver.set_evaluator_ref(fmm);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
@@ -724,6 +732,7 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
+    bind_rest2(m);
     bind_remd(m);
     bind_pimd(m);
     bind_rpmd(m);
