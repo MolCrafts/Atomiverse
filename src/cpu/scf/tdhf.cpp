@@ -549,12 +549,15 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
         //   r₁ = (A+B)(X+Y) − ω(X−Y),  r₂ = (A−B)(X−Y) − ω(X+Y).
         // A single unconverged sector can descend below an already
         // converged neighbour. Expand a small block around the target.
-        const int active = cap < n ? std::min(m, std::max(k, 8)) : k;
+        // Two corrections per mode leave only six expansions between
+        // restarts at eight modes. Expand four for small requests while
+        // retaining the wider guard space for clustered roots.
+        const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
         std::vector<double> omega(active);
         std::vector<RealVector> xpy(active), xmy(active), r1(active),
             r2(active);
 
-        const int modes = std::min(m, 2 * active);
+        const int modes = std::min(m, std::max(16, 2 * active));
         RealMatrix C = xt::empty<double>({m, modes}),
                    D = xt::empty<double>({m, modes});
         gemm('N', 'N', m, modes, m, 1., Qh.data(), m, Z.data(), m, 0., C.data(),
@@ -627,10 +630,10 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
             // Keep both Ritz coordinates before guards. A common rotation
             // preserves their metric and both cached Hessian actions.
             std::vector<RealVector> basis;
-            const int limit = std::min({4 * active, cap - 2 * active, m});
+            const int limit = std::min({2 * modes, cap - 2 * active, m});
             for (int begin : {0, active})
                 for (const RealMatrix* panel : {&C, &D})
-                    for (int j = begin; j < std::min(begin + active, modes)
+                    for (int j = begin; j < (begin == 0 ? active : modes)
                                         && int(basis.size()) < limit;
                          ++j) {
                         RealVector t = xt::view(*panel, xt::all(), j);
