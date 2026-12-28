@@ -14,36 +14,27 @@ using namespace ATV;
 
 namespace {
 
-cpu::Frame make_h2o() {
-    cpu::Frame f(3);
-    f.span(kAtom_x)[0] = 0.0;
-    f.span(kAtom_x)[1] = 0.7572;
-    f.span(kAtom_x)[2] = -0.7572;
-    f.span(kAtom_y)[0] = 0.0;
-    f.span(kAtom_y)[1] = 0.0;
-    f.span(kAtom_y)[2] = 0.0;
-    f.span(kAtom_z)[0] = 0.0;
-    f.span(kAtom_z)[1] = -0.5860;
-    f.span(kAtom_z)[2] = -0.5860;
-    f.span(kAtom_atomic_number)[0] = 8;
-    f.span(kAtom_atomic_number)[1] = 1;
-    f.span(kAtom_atomic_number)[2] = 1;
-    f.span(kAtom_mass)[0] = 15.999;
-    f.span(kAtom_mass)[1] = 1.008;
-    f.span(kAtom_mass)[2] = 1.008;
-    f.box = cpu::Box::cubic(50.0);
+/// @brief H2, 0.74 Angstrom. Symmetry fixes its STO-3G orbitals, so the SCF
+///        converges as soon as it can compare two energies.
+cpu::Frame make_h2() {
+    cpu::Frame f(2);
+    f.span(kAtom_z)[1] = 0.74;
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_atomic_number)[i] = 1;
+        f.span(kAtom_mass)[i] = 1.008;
+    }
+    f.box = cpu::Box::cubic(20.0);
     return f;
 }
 
 } // namespace
 
 TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy) {
-    auto frame = make_h2o();
+    auto frame = make_h2();
     cpu::scf::RHF direct{cpu::scf::BasisSet::STO3G};
     cpu::scf::RHF borrowed{cpu::scf::BasisSet::STO3G};
     for (auto* method : {&direct, &borrowed}) {
         method->with_gradient(false);
-        method->max_iter = 1;
         method->set_threads(1);
     }
     direct.run(frame);

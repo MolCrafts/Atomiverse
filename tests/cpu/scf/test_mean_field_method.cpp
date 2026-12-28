@@ -443,7 +443,6 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
 
     AccumulatingStub stub{kStubEnergy};
     RHF rhf{BasisSet::STO3G};
-    rhf.max_iter = 1;
     rhf.with_gradient(false);
 
     cpu::Evaluate eval;
@@ -474,7 +473,6 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
     }
     native.box = cpu::Box::cubic(20.);
     RHF reference{BasisSet::STO3G};
-    reference.max_iter = 1;
     reference.forces(native);
     for (const auto* style :
          {"metal", "real", "si", "electron", "micro", "nano", "cgs"}) {
@@ -484,7 +482,6 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
         cpu::Evaluate evaluation;
         evaluation.set_units(style);
         RHF method{BasisSet::STO3G};
-        method.max_iter = 1;
         method.set_units(style);
         evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
         evaluation.build();
