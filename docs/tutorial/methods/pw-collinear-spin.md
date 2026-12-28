@@ -5,9 +5,9 @@ Collinear spin-polarized plane-wave Kohn–Sham (nspin=2) on the concrete method
 on the method, then
 `build(frame)` → `calc_energy(frame)`; `PWResult` reports `energy` [Ry], `energy_ha`
 [Ha] (`energy = 2 × energy_ha`), `magnetization`
-\(M = N_\uparrow - N_\downarrow\), `converged` and `iterations`. The k-mesh is
-the third constructor argument and the XC functional the fourth
-(`PW{pp, ecut_ry, k_mesh, xc}`); with `XCType::PBE` the spin path is true
+\(M = N_\uparrow - N_\downarrow\), `converged` and `iterations`. `set_k_points`
+chooses the k mesh and the XC functional is the third constructor argument
+(`PW{pp, ecut_ry, xc}`); with `XCType::PBE` the spin path is true
 collinear spin-GGA. The default is restricted. Without a multiplicity,
 `set_spin(true)` takes the lowest one the electron count allows.
 Internals (density / XC / workspace spin buffers, `XCBuilder::step_spin`) stay
@@ -41,7 +41,7 @@ share a chemical potential.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import GthPseudopotential, PW
+from atomiverse.pw import GthPseudopotential, MonkhorstPack, PW
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -53,7 +53,8 @@ atoms.insert("mass", np.array([1.008]))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, xc="PBE")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 pw.set_spin(True, multiplicity=2)
 pw.set_smearing("methfessel_paxton", width_ry=0.04)  # Ry
 pw.set_extra_bands(3)
@@ -185,7 +186,7 @@ frame.span(kAtom_z)[1] = 1.2075;         // R(O–O) [Å]
 frame.box = cpu::Box::cubic(8.0);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/O_ONCV_PBE-1.2.upf")},
-      12.0, 1 /* Γ */, cpu::scf::XCType::PBE};   // true collinear spin-GGA
+      12.0, cpu::scf::XCType::PBE};   // true collinear spin-GGA
 pw.set_convergence(5e-4);                           // density L2
 pw.set_max_iter(60);
 pw.set_mixing(0.3, 5);
@@ -250,7 +251,7 @@ snippet verbatim.
 | ------- | ----- |
 | Cell | cubic \(L = 8.0\) Å |
 | \(E_{\mathrm{cut}}\) | 12 Ry |
-| **k**-mesh | \(1\times1\times1\) (Γ, `k_mesh = 1`) |
+| **k**-mesh | \(1\times1\times1\) (Γ, the default) |
 | XC | `XCType::PBE` (true collinear spin-GGA) |
 | SCF | density L2 tol \(5\times10^{-4}\), `max_iter=60`, `mix_beta=0.3`, `pulay_depth=5` |
 
@@ -275,7 +276,7 @@ sphere-edge plane waves.
 
 ### Limitations
 
-**Γ-only molecular cell** (`k_mesh = 1`); multi-k collinear UKS is the
+**Γ-only molecular cell**; multi-k collinear UKS is the
 [pw-uks-kmesh-fe](#pw-uks-kmesh-fe) variant.
 
 ## pw-spin-gga — True collinear spin-GGA PBE, O₂ triplet (Γ) {#pw-spin-gga}
@@ -318,8 +319,8 @@ v_{\rho_\sigma}
 This is **not** PBE called with forced \(\sigma=0\) per spin channel.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, 1, cpu::scf::XCType::PBE};    // settings as in Common setup
-PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, 1, cpu::scf::XCType::LSDA};  // GGA activation twin
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::scf::XCType::PBE};    // settings as in Common setup
+PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::scf::XCType::LSDA};  // GGA activation twin
 const double de = std::fabs(r_pbe.energy_ha - r_lsda.energy_ha);    // gate: > 1e-4 Ha
 ```
 
@@ -357,8 +358,7 @@ not for a ratio). `perf_exempt` (see [Oracle](#oracle)).
 ### Summary
 
 Collinear UKS on a multi-k Monkhorst–Pack mesh: `PW` with
-`set_spin(true, 3)` and the `k_mesh` constructor
-argument **≥ 2** (no other setting beyond the Γ path). The target is the O₂
+`set_spin(true, 3)` and `set_k_points` with more than Γ (no other setting beyond the Γ path). The target is the O₂
 triplet in a small cubic cell, not bulk Fe: an Fe metal needs spin and metallic
 smearing together, which is the
 [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing) section. The values
@@ -370,13 +370,14 @@ below are offline pins on the CPU path; no section gates them.
 | ------- | ----- |
 | Cell | cubic \(L = 5.5\) Å |
 | \(E_{\mathrm{cut}}\) | 5 Ry (modest tutorial ecut for the multi-k × dual-spin wall budget) |
-| **k**-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| **k**-mesh | \(2\times 2\times 2\), centered on Γ |
 | XC | constructor default |
 | SCF | density L2 tol \(2\times10^{-3}\), `max_iter=20`, `mix_beta=0.5`, `pulay_depth=3` |
 
 ```cpp
 frame.box = cpu::Box::cubic(5.5);
-PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/O_ONCV_PBE-1.2.upf")}, 5.0, 2};  // multi-k UKS
+PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/O_ONCV_PBE-1.2.upf")}, 5.0};  // multi-k UKS
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.set_convergence(2e-3);
 pw.set_max_iter(20);
 pw.set_mixing(0.5, 3);

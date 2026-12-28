@@ -177,7 +177,7 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
 {
     PWSetup prob;
     PWWorkspace ws;
-    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), method.k_mesh(), prob, ws);
+    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), prob, ws);
     ws.mix_beta = static_cast<AccReal>(method.mix_beta());
     ws.pulay_depth = method.pulay_depth();
 
@@ -296,7 +296,7 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 {
     PWSetup prob;
     PWWorkspace ws;
-    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), method.k_mesh(), prob, ws);
+    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), prob, ws);
     ws.mix_beta = static_cast<AccReal>(method.mix_beta());
     ws.pulay_depth = method.pulay_depth();
 

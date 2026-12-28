@@ -45,7 +45,7 @@ constexpr int kDepth = 3;
 
 /// 2-atom fcc-primitive Si, a = 5.43 Å — the same cell the PW diagnostics and
 /// the pw-lda-si regression use, small enough that `setup_pw_problem` at
-/// ecut = 6 Ry / k_mesh = 1 runs in milliseconds.
+/// ecut = 6 Ry at Γ runs in milliseconds.
 ATV::cpu::Frame make_si_fcc()
 {
     ATV::cpu::Frame f(2);
@@ -81,7 +81,7 @@ void build_problem(cpupw::PWSetup& prob, cpupw::PWWorkspace& ws, double shift = 
     const std::shared_ptr<const ATV::electronic::NormConservingPotential> potential =
         std::make_shared<ATV::cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpupw::setup_pw_problem(f, std::span{&potential, 1}, /*ecut_ry=*/6.0,
-                            /*k_mesh=*/1, prob, ws);
+                            /*k_points=*/{}, prob, ws);
 }
 
 /// Synthetic real-space density accumulator for pseudo-iteration `t`.

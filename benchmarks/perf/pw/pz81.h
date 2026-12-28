@@ -66,7 +66,7 @@ void pz81_derivatives(Session& s)
         {
             nc = std::make_shared<cpu::pw::UpfPseudopotential>(path);
         }
-        Method method{{nc}, spin ? 6. : 16., 1, cpu::xc::XCType::PZ81};
+        Method method{{nc}, spin ? 6. : 16., cpu::xc::XCType::PZ81};
         method.set_grid({72 * n, 72 * n, 72});
         method.set_spin(spin, spin ? copies + 1 : 1);
         method.set_smearing(electronic::Smearing::fermi_dirac, .02);

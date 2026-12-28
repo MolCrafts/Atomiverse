@@ -3,7 +3,7 @@
 ///        the projected Sternheimer solver `sternheimer_cg` and the ionic
 ///        (Ewald) dynamical matrices `ewald_dynamical_matrix` and
 ///        `ewald_dynamical_matrix_q`, and the parameter check of
-///        `dfpt_q_force_constants`. No ground-state or response SCF.
+///        `dfpt_q_force_constants`. The only SCF is H2 at 6 Ry.
 #include "atomiverse/cpu/planewave/internal/dfpt.h"
 
 #include "atomiverse/core/units.h"
@@ -204,15 +204,48 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
     }
 }
 
+// The mesh of two points ±b/4 folds to one, which stands for both only when
+// the perturbation is real.
+TEST(Dfpt, ForceConstantsDoNotDependOnTheFoldingOfTheMesh)
+{
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[1] = .8;
+    frame.span(kAtom_y)[1] = .1;
+    frame.box = cpu::Box::cubic(2.6);
+    cpu::pw::PW method{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.};
+    method.set_convergence(1e-9);
+    method.set_max_iter(100);
+    const auto expect_equal = [](const auto& folded, const auto& full) {
+        ASSERT_TRUE(folded.scf_converged && folded.response_converged);
+        ASSERT_TRUE(full.scf_converged && full.response_converged);
+        double largest = 0;
+        for (std::size_t i = 0; i < full.force_constants.size(); ++i)
+        {
+            largest = std::max(largest, static_cast<double>(std::abs(full.force_constants[i])));
+            EXPECT_NEAR(std::abs(folded.force_constants[i] - full.force_constants[i]), 0, 1e-6) << i;
+        }
+        EXPECT_GT(largest, .01);
+    };
+    const auto at_gamma = [&](bool folded) {
+        method.set_k_points({{2, 1, 1}, false, folded});
+        return dfpt_gamma_force_constants(frame, method, 1e-7, 60, 1e-10, 200, .5);
+    };
+    const auto at_q = [&](bool folded) {
+        method.set_k_points({{2, 1, 1}, false, folded});
+        return dfpt_q_force_constants(frame, method, {.13, .21, .05}, 1e-7, 60, 1e-10, 200, .5);
+    };
+    expect_equal(at_gamma(true), at_gamma(false));
+    expect_equal(at_q(true), at_q(false));
+}
+
 TEST(Dfpt, ForceConstantsAtQCheckTheResponseParametersForEverySpin)
 {
     for (bool spin : {false, true})
     {
         SCOPED_TRACE(spin);
-        cpu::pw::PW method{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
-                           6.,
-                           1,
-                           cpu::xc::XCType::PBE};
+        cpu::pw::PW method{
+            {std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6., cpu::xc::XCType::PBE};
         method.set_spin(spin);
         try
         {

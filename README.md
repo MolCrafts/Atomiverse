@@ -46,7 +46,7 @@ mp.Element.fill_atomic_numbers(silicon)
 mp.Element.fill_masses(silicon)
 
 potential = GthPseudopotential(14, "GTH-PBE-q4")
-dft = PW(potentials=[potential], ecut_ry=8.0, k_mesh=1)
+dft = PW(potentials=[potential], ecut_ry=8.0)
 dft.set_convergence(1e-6)
 initial = dft.calc_energy(silicon)
 assert initial.converged

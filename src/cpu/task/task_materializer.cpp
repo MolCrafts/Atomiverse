@@ -323,7 +323,8 @@ cpu::pw::PW pw_method(const PWParams& p)
             throw std::invalid_argument("PWParams: unknown potential format");
         }
     }
-    cpu::pw::PW pw{std::move(potentials), p.ecut_ry, p.k_mesh, static_cast<cpu::xc::XCType>(p.xc)};
+    cpu::pw::PW pw{std::move(potentials), p.ecut_ry, static_cast<cpu::xc::XCType>(p.xc)};
+    pw.set_k_points(p.k_points);
     pw.set_convergence(p.tol);
     pw.set_max_iter(p.max_iter);
     pw.set_mixing(p.mix_beta, p.pulay_depth);

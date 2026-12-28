@@ -22,7 +22,8 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
+///                  cpu::xc::XCType::LSDA};
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///   pw.set_spin(true);             // M = 0 closed-shell collinear
 ///
 ///   cpu::pw::PeriodicWannier mlwf;   // optional: mlwf.set_k_points({{4, 4, 4}, true, false}), …

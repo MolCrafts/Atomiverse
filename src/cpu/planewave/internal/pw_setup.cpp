@@ -8,6 +8,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
@@ -417,11 +418,11 @@ PWKMesh assemble_k_mesh(const PWIons& ions, const cpu::Box& box_bohr, AccReal ec
 }
 
 void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<const NcPotentialData>> species,
-                           NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
+                           NcComposition composition, double ecut_ry, KPointGrid grid, PWSetup& out, PWWorkspace& ws,
                            const PWStrainReference* reference, std::array<int, 3> fft_grid = {}, double ecutrho_ry = 0)
 {
-    if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
-        throw std::invalid_argument("PW setup requires a positive cutoff and k-mesh");
+    if (!std::isfinite(ecut_ry) || ecut_ry <= 0)
+        throw std::invalid_argument("PW setup requires a positive cutoff");
     int n_atoms = frame.nlocal();
     const cpu::Box& box_ang = frame.box;
     cpu::Box box_bohr;
@@ -611,8 +612,7 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
     if (rank0)
         ATV_DEBUG("[pw]   Density FFT grid: {}x{}x{} (nr={})", ws.fft_nx, ws.fft_ny, ws.fft_nz, ws.nr);
 
-    out.mesh = assemble_k_mesh(out.ions, box_bohr, ecut_ht,
-                               reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
+    out.mesh = assemble_k_mesh(out.ions, box_bohr, ecut_ht, std::move(grid),
                                reference ? reference->wavefunction_modes : std::span<const GVectorList>{});
 }
 } // namespace
@@ -756,8 +756,9 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho)
     return ecutrho_ry;
 }
 
-void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace, std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
+void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
+                      const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
+                      std::array<int, 3> fft_grid, std::optional<double> ecutrho_ry)
 {
     const double density_cutoff = resolve_ecutrho_ry(ecut_ry, ecutrho_ry);
     auto composition = assign_nc_species(frame, potentials);
@@ -765,22 +766,25 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ec
     species.reserve(potentials.size());
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
-    setup_pw_problem_impl(frame, std::move(species), std::move(composition), ecut_ry, k_mesh, out, workspace, nullptr,
-                          fft_grid, density_cutoff);
+    KPointGrid grid;
+    for (const auto& k : cpu::electronic::sample_kpoints(k_points))
+    {
+        grid.kpoints.emplace_back(k.frac[0], k.frac[1], k.frac[2]);
+        grid.weights.push_back(static_cast<AccReal>(k.weight));
+    }
+    setup_pw_problem_impl(frame, std::move(species), std::move(composition), ecut_ry, std::move(grid), out, workspace,
+                          nullptr, fft_grid, density_cutoff);
 }
 
-void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference reference, double ecut_ry, int k_mesh,
-                                  PWSetup& out, PWWorkspace& workspace)
+void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference reference, double ecut_ry, PWSetup& out,
+                                  PWWorkspace& workspace)
 {
     if (&reference.density_modes == &out.gv0 || reference.density_modes.count() == 0 ||
         reference.wavefunction_modes.size() != reference.grid.kpoints.size() || reference.grid.kpoints.empty())
         throw std::invalid_argument("PW fixed-basis setup requires a distinct complete reference");
-    const auto mesh = static_cast<std::size_t>(k_mesh);
-    if (k_mesh < 1 || mesh * mesh * mesh != reference.grid.kpoints.size())
-        throw std::invalid_argument("PW fixed-basis k-mesh differs from reference");
     auto composition = assign_nc_species(frame, reference.ions.species);
-    setup_pw_problem_impl(frame, reference.ions.species, std::move(composition), ecut_ry, k_mesh, out, workspace,
-                          &reference);
+    setup_pw_problem_impl(frame, reference.ions.species, std::move(composition), ecut_ry, reference.grid, out,
+                          workspace, &reference);
     const auto same_modes = [](const GVectorList& a, const GVectorList& b) {
         return a.h == b.h && a.k == b.k && a.l == b.l && a.nx == b.nx && a.ny == b.ny && a.nz == b.nz &&
                a.count() == b.count();

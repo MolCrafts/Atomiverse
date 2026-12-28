@@ -14,7 +14,7 @@ component should change by about −0.04 e.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import BerryPolarization, PW, UpfPseudopotential
+from atomiverse.pw import BerryPolarization, MonkhorstPack, PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -28,7 +28,8 @@ atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-method = PW(potentials=[si], ecut_ry=15.0, k_mesh=2, xc="LSDA")
+method = PW(potentials=[si], ecut_ry=15.0, xc="LSDA")
+method.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 method.set_grid([24, 24, 24])
 method.set_mixing(0.3)
 berry = BerryPolarization()

@@ -62,12 +62,10 @@ cpu::Frame make_h2_cubic(double L)
 ///        fixed occupations) so a test can flip exactly one of them.
 /// @param xc Exchange–correlation functional.
 /// @param ecut_ry Wavefunction cutoff [Ry].
-/// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
-cuda::pw::PW make_supported(cpu::xc::XCType xc = cpu::xc::XCType::LSDA, double ecut_ry = 6.0, int k_mesh = 1)
+cuda::pw::PW make_supported(cpu::xc::XCType xc = cpu::xc::XCType::LSDA, double ecut_ry = 6.0)
 {
     // Real H potential, no file needed.
-    return cuda::pw::PW{
-        {std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, ecut_ry, k_mesh, xc};
+    return cuda::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, ecut_ry, xc};
 }
 
 /// @brief Cheap H GTH plane-wave settings of the stress admission tests.
@@ -106,8 +104,7 @@ void expect_forces_reaches_empty_frame_gate(cuda::pw::PW& method, const char* wr
 TEST(PW, ConstructorDefaultsXcToPbe)
 {
     cuda::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
-                    /*ecut_ry=*/30.0,
-                    /*k_mesh=*/4};
+                    /*ecut_ry=*/30.0};
     // The default deliberately matches cpu::pw::PW (PBE): identical user
     // code computes the same functional on both backends. PBE has a device
     // path, so the default is runnable — no throw to assert here.
@@ -125,15 +122,15 @@ TEST(PW, ConstructorRejectsD3WithoutPbe)
             std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")};
     };
     const pw::D3 d3{pw::D3Damping::zero, true};
-    EXPECT_THROW(cuda::pw::PW(potentials(), 30.0, 1, cpu::xc::XCType::LSDA, d3), std::invalid_argument);
-    cuda::pw::PW method(potentials(), 30.0, 1, cpu::xc::XCType::PBE, d3);
+    EXPECT_THROW(cuda::pw::PW(potentials(), 30.0, cpu::xc::XCType::LSDA, d3), std::invalid_argument);
+    cuda::pw::PW method(potentials(), 30.0, cpu::xc::XCType::PBE, d3);
     cuda::pw::PW moved(std::move(method));
     EXPECT_TRUE(std::holds_alternative<pw::D3>(moved.dispersion()));
 }
 
 TEST(PW, BuildOnRejectsNestedTsBeforeBorrowingBackend)
 {
-    cuda::pw::PW method(make_supported().potentials(), 30, 1, cpu::xc::XCType::PBE, pw::TS{});
+    cuda::pw::PW method(make_supported().potentials(), 30, cpu::xc::XCType::PBE, pw::TS{});
     cuda::Context ctx{};
     cuda::Frame frame{};
     try
@@ -151,10 +148,10 @@ TEST(PW, ConstructorRejectsInvalidD2)
 {
     const auto potentials = make_supported().potentials();
     const pw::D2 d2{pw::kD2PbeScale, pw::kD2DefaultCutoffBohr, {}};
-    cuda::pw::PW method(potentials, 30.0, 1, cpu::xc::XCType::LSDA, d2);
+    cuda::pw::PW method(potentials, 30.0, cpu::xc::XCType::LSDA, d2);
     cuda::pw::PW moved(std::move(method));
     EXPECT_TRUE(std::holds_alternative<pw::D2>(moved.dispersion()));
-    EXPECT_THROW(cuda::pw::PW(potentials, 30.0, 1, cpu::xc::XCType::PBE, pw::D2{0.75, 0, {}}), std::invalid_argument);
+    EXPECT_THROW(cuda::pw::PW(potentials, 30.0, cpu::xc::XCType::PBE, pw::D2{0.75, 0, {}}), std::invalid_argument);
 }
 
 TEST(PW, ConstructorPreservesExplicitFftGridOnMove)
@@ -196,9 +193,8 @@ TEST(PW, ConstructorAdmitsOnlyDeviceXc)
     EXPECT_THROW(make_supported(cpu::xc::XCType::BLYP), std::invalid_argument);
 }
 
-TEST(PW, ConstructorRejectsZeroKMeshAndNonPositiveEcut)
+TEST(PW, ConstructorRejectsNonPositiveEcut)
 {
-    EXPECT_THROW(make_supported(cpu::xc::XCType::LSDA, /*ecut_ry=*/6.0, /*k_mesh=*/0), std::invalid_argument);
     EXPECT_THROW(make_supported(cpu::xc::XCType::LSDA, /*ecut_ry=*/0.0), std::invalid_argument);
 }
 
@@ -231,15 +227,13 @@ TEST(PW, ForcesAdmitsPbeSpinPbeAndSpinSmearingUpToEmptyFrameGate)
         expect_forces_reaches_empty_frame_gate(method, "no device path");
     }
     {
-        auto method = make_supported(cpu::xc::XCType::PBE, /*ecut_ry=*/30.0,
-                                     /*k_mesh=*/4);
+        auto method = make_supported(cpu::xc::XCType::PBE, /*ecut_ry=*/30.0);
         method.set_spin(true, 2);
         SCOPED_TRACE("spin PBE");
         expect_forces_reaches_empty_frame_gate(method, "LSDA only");
     }
     {
-        auto method = make_supported(cpu::xc::XCType::LSDA, /*ecut_ry=*/30.0,
-                                     /*k_mesh=*/4);
+        auto method = make_supported(cpu::xc::XCType::LSDA, /*ecut_ry=*/30.0);
         method.set_spin(true, 2);
         method.set_smearing(::ATV::electronic::Smearing::fermi_dirac, 0.01);
         SCOPED_TRACE("spin smearing");
@@ -252,11 +246,12 @@ TEST(PW, ForcesAndStressRejectUnconvergedScf)
 {
     auto frame = make_h2_cubic(6.0);
     frame.meta.get(kEnergy) = 123;
-    for (const int k_mesh : {1, 2})
+    for (const int points : {1, 2})
     {
         for (const bool smear : {false, true})
         {
-            auto method = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
+            auto method = make_supported(cpu::xc::XCType::LSDA, 5.0);
+            method.set_k_points({{points, points, points}, true, false});
             method.set_max_iter(1);
             if (smear)
                 method.set_smearing(electronic::Smearing::fermi_dirac);
@@ -275,10 +270,8 @@ TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu)
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(6.0);
     auto gpu = make_cheap_lsda();
-    cpu::pw::PW host{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
-                     5.0,
-                     1,
-                     cpu::xc::XCType::LSDA};
+    cpu::pw::PW host{
+        {std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 5.0, cpu::xc::XCType::LSDA};
     using cpu::pw::internal::Derivatives;
     EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::Request::both), std::invalid_argument);
     EXPECT_THROW(Derivatives::evaluate(gpu, frame, Derivatives::Request::both), std::invalid_argument);

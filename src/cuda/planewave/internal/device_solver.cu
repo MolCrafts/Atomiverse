@@ -1251,7 +1251,7 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
                                      " k-points need " + std::to_string(bytes / (1024 * 1024)) + " MiB but only " +
                                      std::to_string(free_b / (1024 * 1024)) + " of " +
                                      std::to_string(total_b / (1024 * 1024)) +
-                                     " MiB is free on this device. Reduce k_mesh or ecut_ry; "
+                                     " MiB is free on this device. Use fewer k points or reduce ecut_ry; "
                                      "batching the k-tables is not implemented. (The Davidson "
                                      "subspace is allocated after this and is not counted here.)");
         }

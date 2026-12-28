@@ -81,7 +81,8 @@ auto check_derivatives(auto& method, cpu::Frame& frame)
 void same_as_fresh(const PW& method, const cpu::Frame& frame)
 {
     auto copy = frame;
-    PW fresh(method.potentials(), method.ecut_ry(), method.k_mesh(), method.xc());
+    PW fresh(method.potentials(), method.ecut_ry(), method.xc());
+    fresh.set_k_points(method.k_points());
     controls(fresh);
     fresh.calc_forces(copy);
     if (!method.last_result().converged || !fresh.last_result().converged)
@@ -180,7 +181,7 @@ int main(int argc, char** argv)
             reference.span(kAtom_z)[i] = xyz[i][2];
         }
         const std::weak_ptr<const nc_example::PublishedSi> identity = provider;
-        PW method({provider}, 12, 1, cpu::xc::XCType::PBE);
+        PW method({provider}, 12, cpu::xc::XCType::PBE);
         controls(method);
         if (method.potentials().front() != provider)
             throw std::runtime_error("PW replaced the external physics instance");
@@ -188,7 +189,7 @@ int main(int argc, char** argv)
         if (mode == "cuda")
         {
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-            cuda::pw::PW device({provider}, 12, 1, cpu::xc::XCType::PBE);
+            cuda::pw::PW device({provider}, 12, cpu::xc::XCType::PBE);
             provider.reset();
             controls(device);
             // Density convergence must resolve relative errors in derivatives.
@@ -213,7 +214,7 @@ int main(int argc, char** argv)
             }
             check_rejection_and_retry(device, gpu);
 
-            cuda::pw::PW pz({identity.lock()}, 12, 1, cpu::xc::XCType::PZ81);
+            cuda::pw::PW pz({identity.lock()}, 12, cpu::xc::XCType::PZ81);
             controls(pz);
             pz.calc_energy(gpu);
             const double accepted_energy = pz.last_result().energy_ha;
@@ -350,7 +351,7 @@ int main(int argc, char** argv)
             method.calc_energy(frame);
             energy(method, frame);
             const auto accepted = method.last_result();
-            PW peer({provider}, 12, 1, cpu::xc::XCType::PBE);
+            PW peer({provider}, 12, cpu::xc::XCType::PBE);
             provider.reset();
             controls(peer);
             if (peer.potentials.front() != method.potentials().front())

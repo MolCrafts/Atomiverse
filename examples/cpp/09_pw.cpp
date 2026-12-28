@@ -103,18 +103,17 @@ try
     //
     // pseudopotential : UPF file or in-tree GTH parameter set (exactly one).
     // ecut_ry  : plane-wave kinetic-energy cutoff [Ry]. Larger = more plane
-    //            waves = more complete basis. 15 Ry / k_mesh=2 keeps this
+    //            waves = more complete basis. 15 Ry on a 2x2x2 mesh keeps this
     //            tutorial fast (seconds); production silicon uses ~30 Ry and
     //            a denser k-mesh.
-    // k_mesh   : Monkhorst-Pack Brillouin-zone sampling (k_mesh^3 points).
+    // k_points : Monkhorst-Pack Brillouin-zone sampling, here centered on Gamma.
     // tol      : SCF convergence tolerance on the density change.
     constexpr double kEcutRy = 15.0;
-    constexpr int kKMesh = 2;
-    cpu::pw::PW pw = upf_path.empty()
-                         ? cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, gth_name)},
-                                       kEcutRy,
-                                       kKMesh}
-                         : cpu::pw::PW{{std::make_shared<cpu::pw::UpfPseudopotential>(upf_path)}, kEcutRy, kKMesh};
+    cpu::pw::PW pw =
+        upf_path.empty()
+            ? cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, gth_name)}, kEcutRy}
+            : cpu::pw::PW{{std::make_shared<cpu::pw::UpfPseudopotential>(upf_path)}, kEcutRy};
+    pw.set_k_points({.mesh = {2, 2, 2}, .gamma_centered = true});
     pw.set_convergence(1e-6);
     pw.set_max_iter(50);
 

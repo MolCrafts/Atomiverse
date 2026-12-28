@@ -17,7 +17,7 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     frame["atoms"] = atoms
 
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", rounded_pw92=True)
+    pw = PW(potentials=[potential], ecut_ry=12.0, xc="PBEsol", rounded_pw92=True)
     pw.set_grid((40, 40, 40))
     pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
     pw.set_extra_bands(2)
@@ -50,14 +50,15 @@ the spin split. The two channels share one chemical potential.
 
 To include periodic Grimme D2 with PBE on the same frame::
 
-    from atomiverse.pw import D2
+    from atomiverse.pw import D2, MonkhorstPack
 
-    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
+    pw = PW(potentials=[potential], ecut_ry=15.0, dispersion=D2())
+    pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
     result = pw.calc_energy(frame)
 
 CudaPW requires CUDA 12.4+. It takes fixed
 occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
-any k mesh. CUDA TS needs ``k_mesh=1`` with Fermi-Dirac and is standalone only.
+any k mesh. CUDA TS needs the Gamma point alone with Fermi-Dirac and is standalone only.
 
 Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
 Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult

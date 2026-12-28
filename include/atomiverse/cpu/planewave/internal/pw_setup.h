@@ -8,9 +8,9 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/internal/core_correction.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
-#include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/electronic/k_points.h"
 #include <array>
 #include <memory>
 #include <optional>
@@ -32,6 +32,13 @@ struct PWIons
     AccReal vol_bohr = 0;
     int n_elec = 0;
     CoreCorrection core; ///< NLCC terms; empty without core densities.
+};
+
+/// Fractional coordinates and weights of the solved k points.
+struct KPointGrid
+{
+    std::vector<Vec3> kpoints;
+    std::vector<AccReal> weights;
 };
 
 /// One owner for each k-dependent operator table. Keep separate owners for
@@ -162,13 +169,14 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho);
 ///                  (atomic_number = Z) and cell.
 /// @param potentials Immutable scalar NC providers, keyed by atomic number.
 /// @param ecut_ry   Wavefunction cutoff [Ry].
-/// @param k_mesh    Monkhorst-Pack mesh size per dimension.
+/// @param k_points  Monkhorst-Pack mesh.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
 /// @param ecutrho_ry Charge cutoff [Ry], default four times the orbital cutoff.
 /// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
-void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {});
+void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
+                      const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
+                      std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///
@@ -179,8 +187,8 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ec
 /// The immutable admitted species data is shared without repeating admission or
 /// copying radial tables. Its form factors are evaluated at the new vectors.
 /// @param reference Reference modes and ionic data with independent owners.
-void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference reference, double ecut_ry, int k_mesh,
-                                  PWSetup& out, PWWorkspace& workspace);
+void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference reference, double ecut_ry, PWSetup& out,
+                                  PWWorkspace& workspace);
 
 /// @brief Smallest FFT grid on which V_eff·ψ is alias-free for every k-sphere.
 ///

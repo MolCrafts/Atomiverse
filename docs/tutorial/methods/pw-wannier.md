@@ -25,7 +25,7 @@ needed. The input frame is unchanged.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, PeriodicWannier, UpfPseudopotential
+from atomiverse.pw import PW, MonkhorstPack, PeriodicWannier, UpfPseudopotential
 
 a = 5.43
 cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
@@ -40,7 +40,8 @@ atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-method = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+method = PW(potentials=[si], ecut_ry=15, xc="LSDA")
+method.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 method.set_grid([24] * 3)
 method.set_mixing(0.3)
 method.set_convergence(1e-6)
@@ -90,7 +91,7 @@ localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 grid, Davidson diagonalization, NC UPF). After SCF, MLWF is
 **non-self-consistent**: \(V_\mathrm{eff}\) is frozen; occupied Bloch states
 \(\{u_{n\mathbf k}\}\) are recomputed on the MLWF k-mesh
-(`PeriodicWannier::k_mesh`, independent of `PW::k_mesh`); unitary gauges
+(`PeriodicWannier::k_points()`, independent of `PW::k_points()`); unitary gauges
 \(U(\mathbf k)\) mix the occupied manifold only.
 
 **Neighbor overlaps.** For each \(\mathbf k\) and finite-difference neighbor
@@ -170,8 +171,8 @@ not in the bond-centering of the valence manifold of elemental Si.
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4; ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si`, `bands-dos-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
-| MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`PW::set_k_points`) |
+| MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::set_k_points`) |
 | XC | `XCType::LSDA`, fixed occupations (`Smearing::none`) |
 | SCF tol / `max_iter` | \(10^{-6}\) (density change) / 50 |
 | Projection | bond midpoints, `alpha_ang = 1.0` |
@@ -182,7 +183,8 @@ cpu::Frame frame = make_si_diamond(5.43);   // type 14, mass 28.0855; atom 1 at 
                                             // cell h = a/2.0: (0,h,h), (h,0,h), (h,h,0)
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
+          cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);
 

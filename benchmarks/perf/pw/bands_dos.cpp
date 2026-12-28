@@ -30,8 +30,8 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
     }
     cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_lda_nc.upf"))},
                        15,
-                       2,
                        cpu::xc::XCType::LSDA};
+    method.set_k_points({{2, 2, 2}, true, false});
     method.set_spin(true);
     method.set_smearing(electronic::Smearing::fermi_dirac, 0.02);
     method.set_extra_bands(4);

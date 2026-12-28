@@ -226,7 +226,7 @@ NVE conservation on the symmetry-stable single-H system.
 | Species | 1 × H (\(Z=1\)) at the origin, mass 1.008 amu |
 | Cell | cubic \(L = 6\) Å |
 | Pseudopotential | GTH-PBE-q1 (analytic, local only) |
-| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (`k_mesh = 1`) |
+| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (the default) |
 | SCF | `tol = 1e-4`, `max_iter = 12`, `mix_beta = 0.5` |
 | \(\Delta t\) | 0.5 fs |
 | Initial velocity | \(v_x = 0.002\) Å/fs (hand-set; `InitVelocity` COM-zeros \(N=1\)) |
@@ -234,7 +234,7 @@ NVE conservation on the symmetry-stable single-H system.
 
 ```cpp
 frame.box = cpu::Box::cubic(6.0);
-cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0, 1};  // PP, Ecut [Ry], k_mesh
+cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0};  // PP, Ecut [Ry]; Γ only
 pw.set_convergence(1e-4);
 pw.set_max_iter(12);
 pw.set_mixing(0.5);

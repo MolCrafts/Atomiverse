@@ -28,7 +28,7 @@ TEST(PWWorkspace, BindBorrowsModesProjectorsAndOrbitalsOfEachPoint)
 
     PWSetup setup;
     PWWorkspace ws;
-    setup_pw_problem(frame, std::span{&nc, 1}, 5, 2, setup, ws);
+    setup_pw_problem(frame, std::span{&nc, 1}, 5, {{2, 2, 2}, true, false}, setup, ws);
     const auto original = setup.mesh.point(0);
     ASSERT_FALSE(original.projectors[0].empty());
     const auto* beta = original.projectors[0][0].beta_G.data();

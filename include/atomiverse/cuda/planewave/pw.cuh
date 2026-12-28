@@ -31,7 +31,8 @@
 ///
 /// @code
 ///   cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")},
-///                   /*ecut_ry=*/15.0, /*k_mesh=*/2, cpu::xc::XCType::LSDA};
+///                   /*ecut_ry=*/15.0, cpu::xc::XCType::LSDA};
+///   pw.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 ///   pw.build(frame);
 ///   const auto& result = pw.calc_energy(frame);   // energy [Ry] / energy_ha [Ha]
 /// @endcode
@@ -102,7 +103,6 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     /// @brief Plane-wave DFT using scalar norm-conserving providers.
     /// @param potentials One non-null provider per atomic number in the frame.
     /// @param ecut_ry Wavefunction cutoff [Ry].
-    /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel: LSDA,
     ///        PZ81 (resident Gamma Fermi-Dirac or fixed spin) or the pure PBE
     ///        family (PBE, PBEsol, RevPBE, RPBE, PW86PBE).
@@ -115,7 +115,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     /// @throws std::invalid_argument for any other functional, and as
     ///         `cpu::pw::PWParameters`.
     PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
-       int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {});
+       cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {});
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
     PW(PW&& /*other*/) noexcept;

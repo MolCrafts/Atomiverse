@@ -104,9 +104,8 @@ MPI_Datatype mpi_real_type() { return sizeof(AccReal) == sizeof(double) ? MPI_DO
 // Out-of-line where internal::* are complete types (required for the
 // unique_ptr members over forward-declared helpers).
 PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
-       int k_mesh, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion, bool rounded_pw92,
-       std::optional<double> ecutrho_ry)
-    : PWParameters("PW", std::move(potentials), ecut_ry, k_mesh, xc, std::move(dispersion)),
+       cpu::xc::XCType xc, ATV::pw::Dispersion dispersion, bool rounded_pw92, std::optional<double> ecutrho_ry)
+    : PWParameters("PW", std::move(potentials), ecut_ry, xc, std::move(dispersion)),
       ecutrho_ry_(internal::resolve_ecutrho_ry(ecut_ry, ecutrho_ry)), rounded_pw92_(rounded_pw92)
 {
     if (rounded_pw92 && !cpu::xc::has_pbe_correlation(xc))
@@ -941,7 +940,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     // problem/result until the complete candidate has been assembled.
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
-    internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_mesh(), *candidate, *scratch,
+    internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_points(), *candidate, *scratch,
                                fft_grid().value_or(std::array<int, 3>{}), ecutrho_ry());
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     std::array<int, 2> occupied{};
@@ -970,7 +969,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion()))
     {
-        if (spin_polarized() || k_mesh() != 1 || smearing() != electronic::Smearing::fermi_dirac)
+        if (spin_polarized() || !internal::is_gamma_only(prob.mesh) || smearing() != electronic::Smearing::fermi_dirac)
             throw std::invalid_argument("PW TS requires restricted Gamma Fermi-Dirac occupations");
         ws.ts_local_G.resize(prob.V_loc_G.size());
         result_.ts_volumes.reserve(frame.nlocal());
@@ -1005,10 +1004,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     if (log_rank0)
     {
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
-                 "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
-                 frame.nlocal(), n_elec, n_bands, ecut_ry(), "NC provider", k_mesh(), layout.nprocs,
-                 spin_polarized() ? 2 : 1, spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta,
-                 use_smear ? 1 : 0);
+                 "k_mesh={}x{}x{} k_points={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
+                 frame.nlocal(), n_elec, n_bands, ecut_ry(), "NC provider", k_points().mesh[0], k_points().mesh[1],
+                 k_points().mesh[2], n_kpts, layout.nprocs, spin_polarized() ? 2 : 1,
+                 spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta, use_smear ? 1 : 0);
     }
 
     // ── Step-helper preparation (grid-sized scratch) ──

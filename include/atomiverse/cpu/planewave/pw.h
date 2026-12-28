@@ -15,7 +15,7 @@
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(
 ///                      molrs::Element::Si, "GTH-PBE-q4")},
-///                  /*ecut_ry=*/30.0, /*k_mesh=*/4};
+///                  /*ecut_ry=*/30.0};
 ///   pw.build(frame);
 ///   const auto& result = pw.calc_energy(frame); // [Ry]/Ha on result
 /// @endcode
@@ -88,7 +88,8 @@ struct PWResult
     /// @brief Unweighted signed occupations aligned with final_eigenvalues_ha.
     std::vector<double> final_occupations;
     double e_entropy = 0; ///< \(-TS\) contribution included in energy [Ry].
-    /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
+    /// @brief Solved k-points of this run; a mesh with time reversal counts
+    ///        one point of each pair ±k.
     int n_kpts = 0;
     /// @brief k-points owned by THIS rank under the round-robin MPI
     ///        distribution. Serial (or MPI inactive): equals `n_kpts`.
@@ -120,7 +121,6 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @brief Plane-wave DFT using immutable norm-conserving potentials.
     /// @param potentials Ordered providers indexed by atoms.pw_species or unique Z.
     /// @param ecut_ry Wavefunction cutoff [Ry].
-    /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
@@ -129,8 +129,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @throws std::invalid_argument for an incompatible PW92 selection, a
     ///         density cutoff below 4 * ecut_ry, and as `PWParameters`.
     PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
-       int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {},
-       bool rounded_pw92 = false, std::optional<double> ecutrho_ry = {});
+       cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {}, bool rounded_pw92 = false,
+       std::optional<double> ecutrho_ry = {});
 
     ~PW() override;
     PW(PW&&) noexcept;

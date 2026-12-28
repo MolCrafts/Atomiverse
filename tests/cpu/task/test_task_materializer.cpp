@@ -757,7 +757,7 @@ TEST(TaskMaterializer, ConstructorPassesEveryPwParameter)
 {
     const TaskMaterializer mat(md_task_with(PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}},
                                                      /*ecut_ry=*/2.0,
-                                                     /*k_mesh=*/3,
+                                                     /*k_points=*/{{3, 2, 1}, true, false},
                                                      /*tol=*/1e-4,
                                                      /*max_iter=*/7,
                                                      /*mix_beta=*/0.6,
@@ -773,7 +773,7 @@ TEST(TaskMaterializer, ConstructorPassesEveryPwParameter)
     ASSERT_EQ(pw.potentials().size(), 1u);
     EXPECT_EQ(pw.potentials()[0]->atomic_number(), 14);
     EXPECT_EQ(pw.ecut_ry(), 2.0);
-    EXPECT_EQ(pw.k_mesh(), 3);
+    EXPECT_EQ(pw.k_points(), (electronic::MonkhorstPack{{3, 2, 1}, true, false}));
     EXPECT_EQ(pw.tol(), 1e-4);
     EXPECT_EQ(pw.max_iter(), 7);
     EXPECT_EQ(pw.mix_beta(), 0.6);

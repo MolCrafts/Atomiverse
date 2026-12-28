@@ -2,7 +2,7 @@
 
 Spin-unpolarized periodic plane-wave Kohn–Sham DFT with norm-conserving
 pseudopotentials and Monkhorst–Pack k-point sampling. The concrete method is
-`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}`; `set_convergence`,
+`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, xc}`; `set_k_points`, `set_convergence`,
 `set_max_iter`, `set_mixing`, … tune the SCF.
 `build(frame)` → `calc_energy(frame)` returns a `PWResult` (energy in Ry / Ha,
 `converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::calc_forces(frame)`
@@ -48,8 +48,8 @@ The SCF loop (owned by `PW`) is: Poisson
 FFT real-space grid → \(V_\mathrm{eff}\) → Davidson diagonalization → density +
 Pulay mix → residual. Ion–ion energy is 3D Ewald. Core electrons are replaced by
 a **norm-conserving** pseudopotential (UPF). Spin-unpolarized, fixed
-closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh of
-size `k_mesh`³. Total energy is in Rydberg on `PWResult`; the Frame gets eV with
+closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh
+(`set_k_points`). Total energy is in Rydberg on `PWResult`; the Frame gets eV with
 \(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/rounded_units.h`).
 
 `PW`'s XC default may be GGA-PBE; pure LDA (Slater + PW92,
@@ -64,7 +64,7 @@ size `k_mesh`³. Total energy is in Rydberg on `PWResult`; the Frame gets eV wit
 | Basis atoms | \((0,0,0)\), \((a/4,a/4,a/4)\) |
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`, 8 k-points) |
+| k-mesh | \(2\times 2\times 2\) centered on Γ (8 k-points, each its own −k) |
 
 **Pseudopotential.** `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo
 ONCVPSP-LDA-SR-noCC v0.4, generated with ONCVPSP 3.3.0 (D. R. Hamann; LDA,
@@ -152,7 +152,8 @@ band (not CP2K Quickstep absolute energy).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
+          cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);
 
@@ -204,7 +205,7 @@ atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, k_mesh=1, xc="BLYP")
+pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, xc="BLYP")
 pw.set_grid((40, 40, 40))
 pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
 pw.set_extra_bands(2)
@@ -258,7 +259,8 @@ Hellmann–Feynman (plus PP projectors) via `pw.calc_forces(frame)`; on ideal di
 sites lattice symmetry requires \(\mathbf{F}=\mathbf{0}\) for every atom.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::PBE};  // true GGA (spectral ∇ρ)
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::scf::XCType::PBE};  // true GGA (spectral ∇ρ)
+pbe.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pbe.set_convergence(1e-5);
 pbe.set_max_iter(40);
 pbe.set_mixing(0.5);
@@ -267,7 +269,8 @@ pbe.build(frame);
 const PWResult r_pbe = pbe.calc_energy(frame);  // copy: forces() overwrites last_result()
 pbe.calc_forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
 
-PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::LSDA};  // activation twin
+PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::scf::XCType::LSDA};  // activation twin
+lda.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ```
 
 Internal XC: `xc_builder.h`, `src/cpu/planewave/internal/xc_builder.cpp`
@@ -344,8 +347,9 @@ cells (\(h = 2\times 10^{-3}\) default).
 | `kStress` | Frame meta write (virial σΩ) by `PW::calc_stress`, or by a mounted `PW` when the plan consumes stress | eV |
 
 ```cpp
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2,
+PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0,
           cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);
 
@@ -410,7 +414,7 @@ initial guess is seeded by subspace index (not rank), so the SCF trajectory is
 
 | Symbol | Member | Meaning |
 | ------ | ------ | ------- |
-| \(n_k\) | `PWResult::n_kpts` | Total MP k-points of the run (`k_mesh`³ set) |
+| \(n_k\) | `PWResult::n_kpts` | Solved k-points of the run, after time-reversal folding |
 | \(n_k^\mathrm{local}\) | `PWResult::n_kpts_local` | k-points owned by **this** rank under RR |
 | \(E\) | `PWResult::energy` | Total energy [Ry] |
 | \(T_\mathrm{run}\) | section wall | `MPI_Wtime` around `calc_energy()` (max over ranks) |
@@ -426,7 +430,8 @@ Serial / MPI-inactive: \(n_k^\mathrm{local} = n_k\). Partition identity:
 For \(k_\mathrm{mesh}=2\) (8 k-points) at 4 ranks each rank owns exactly 2.
 
 ```cpp
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2};
+PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);
 method.build(frame);

@@ -18,6 +18,8 @@ struct MonkhorstPack
     bool gamma_centered = false;
     /// @brief Keep one point of each pair (k, −k) with the weight of both.
     bool time_reversal = true;
+
+    friend bool operator==(const MonkhorstPack&, const MonkhorstPack&) = default;
 };
 
 /// @brief An explicit list of k points.

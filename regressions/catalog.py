@@ -239,7 +239,8 @@ def _pw(frame, want):
 
     def make():
         cutoff = 20 * (silicon_cell().volume / frame.box.volume()) ** (2 / 3)
-        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, k_mesh=2, xc="PBE")
+        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
+        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True))
         method.set_convergence(1e-10)
         method.set_max_iter(100)
         return method

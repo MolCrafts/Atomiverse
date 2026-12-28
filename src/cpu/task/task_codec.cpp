@@ -469,7 +469,10 @@ void write(Writer& w, const PWParams& p)
         w.string(potential.source);
     }
     w.f64(p.ecut_ry);
-    w.i32(p.k_mesh);
+    for (const int points : p.k_points.mesh)
+        w.i32(points);
+    w.u8(p.k_points.gamma_centered ? 1 : 0);
+    w.u8(p.k_points.time_reversal ? 1 : 0);
     w.f64(p.tol);
     w.i32(p.max_iter);
     w.f64(p.mix_beta);
@@ -865,7 +868,10 @@ PWParams read_pw(Reader& r)
         p.potentials.push_back({z, format, r.string()});
     }
     p.ecut_ry = r.f64();
-    p.k_mesh = r.i32();
+    for (int& points : p.k_points.mesh)
+        points = r.i32();
+    p.k_points.gamma_centered = r.u8() != 0;
+    p.k_points.time_reversal = r.u8() != 0;
     p.tol = r.f64();
     p.max_iter = r.i32();
     p.mix_beta = r.f64();

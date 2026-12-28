@@ -925,7 +925,7 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
     builder.prepare(ws);
     constexpr auto type = cpu::xc::XCType::LSDA;
     auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
-    cpu::pw::PW method{{h}, 6, 2, type};
+    cpu::pw::PW method{{h}, 6, type};
     method.set_spin(true);
     method.set_smearing(electronic::Smearing::methfessel_paxton);
     builder.configure_spin(method);
@@ -979,7 +979,7 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
     {
         if (!cpu::xc::is_pbe_family(type))
             continue;
-        cpu::pw::PW method{{h}, 6, 2, type};
+        cpu::pw::PW method{{h}, 6, type};
         method.set_spin(true);
         method.set_smearing(electronic::Smearing::methfessel_paxton);
         builder.configure_spin(method);

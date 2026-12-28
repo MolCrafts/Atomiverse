@@ -108,7 +108,7 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s
 {
     PWSetup p;
     PWWorkspace ws;
-    setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, 1, p, ws);
+    setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, p, ws);
     auto& w = ws;
     require(p.gv0.h == ref.gv0.h && p.gv0.k == ref.gv0.k && p.gv0.l == ref.gv0.l && w.fft_nx == ref.gv0.nx &&
                 w.fft_ny == ref.gv0.ny && w.fft_nz == ref.gv0.nz,
@@ -219,7 +219,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
 {
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
-    cpu::pw::PW m{{potential}, kCutoffRy, 1, functional};
+    cpu::pw::PW m{{potential}, kCutoffRy, functional};
     m.set_convergence(1e-10);
     // empty: all eight valence electrons in alpha, a canonical empty beta.
     m.set_spin(spin, empty ? 9 : 1);
@@ -230,7 +230,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     m.set_extra_bands(2);
     PWSetup p;
     PWWorkspace ws;
-    setup_pw_problem(f, m.potentials(), kCutoffRy, 1, p, ws);
+    setup_pw_problem(f, m.potentials(), kCutoffRy, m.k_points(), p, ws);
     if (spin)
     {
         ws.nspin = 2;

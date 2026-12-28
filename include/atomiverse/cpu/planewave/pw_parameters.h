@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/electronic/k_points.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 #include "atomiverse/electronic/smearing.h"
 
@@ -18,8 +19,7 @@ namespace ATV::cpu::pw
 /// @brief What `cpu::pw::PW` and `cuda::pw::PW` solve, and how: the base class
 ///        that gives both the same constructor checks, setters and getters.
 ///
-/// Potentials, cutoff, k mesh, functional and dispersion are fixed at
-/// construction. Every `set_*` checks its values at once. A new value takes
+/// Potentials, cutoff, functional and dispersion are fixed at construction. Every `set_*` checks its values at once. A new value takes
 /// effect at the next solve, which never reuses a state of the old values.
 class PWParameters
 {
@@ -32,12 +32,19 @@ class PWParameters
     }
     /// @brief Wavefunction cutoff [Ry].
     [[nodiscard]] double ecut_ry() const { return ecut_ry_; }
-    /// @brief Monkhorst-Pack mesh size per dimension (1 is Γ alone).
-    [[nodiscard]] int k_mesh() const { return k_mesh_; }
     /// @brief Exchange–correlation functional.
     [[nodiscard]] cpu::xc::XCType xc() const { return xc_; }
     /// @brief Dispersion term (`std::monostate` for none).
     [[nodiscard]] const ATV::pw::Dispersion& dispersion() const { return dispersion_; }
+
+    /// @brief Sample a regular k mesh. The default is Γ alone.
+    /// @param mesh Mesh, centering and time-reversal folding, which leaves the
+    ///        energy, forces and stress as they are and saves up to half the
+    ///        work. An even axis avoids Γ unless the mesh is centered on it.
+    /// @throws std::invalid_argument when an axis has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief The sampled k mesh.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief SCF convergence threshold.
     ///
@@ -118,12 +125,12 @@ class PWParameters
   protected:
     /// @brief Check and keep the fixed parameters.
     /// @param owner Class name for the error messages.
-    /// @throws std::invalid_argument for ecut_ry <= 0, k_mesh < 1, a missing or
-    ///         null potential, D3 or TS with a functional other than PBE, or
+    /// @throws std::invalid_argument for ecut_ry <= 0, a missing or null
+    ///         potential, D3 or TS with a functional other than PBE, or
     ///         invalid D2 parameters.
     PWParameters(const char* owner,
                  std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials,
-                 double ecut_ry, int k_mesh, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
+                 double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
     PWParameters(const PWParameters&) = default;
     PWParameters(PWParameters&&) = default;
     ~PWParameters() = default;
@@ -131,10 +138,10 @@ class PWParameters
   private:
     std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials_;
     double ecut_ry_;
-    int k_mesh_;
     cpu::xc::XCType xc_;
     ATV::pw::Dispersion dispersion_;
 
+    ATV::electronic::MonkhorstPack k_points_;
     double tol_ = 1e-6;
     int max_iter_ = 50;
     double mix_beta_ = 0.7;

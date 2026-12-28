@@ -226,8 +226,8 @@ struct PW::DeviceState
 };
 
 PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
-       int k_mesh, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
-    : cpu::pw::PWParameters("cuda::pw::PW", std::move(potentials), ecut_ry, k_mesh, xc, std::move(dispersion)),
+       cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
+    : cpu::pw::PWParameters("cuda::pw::PW", std::move(potentials), ecut_ry, xc, std::move(dispersion)),
       loop_(std::make_unique<PwLoopState>())
 {
     // One admission rule for restricted and collinear paths; each PBE-family
@@ -355,7 +355,7 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame, cpu::pw::internal::PWSe
                                 cpu::pw::internal::PWWorkspace& ws) const
 {
     // ── Shared problem assembly (identical to the CPU backend) ──
-    cpu::pw::internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_mesh(), prob, ws,
+    cpu::pw::internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_points(), prob, ws,
                                         fft_grid().value_or(std::array<int, 3>{}));
 
     const int n_elec = prob.ions.n_elec;

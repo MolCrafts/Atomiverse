@@ -1259,7 +1259,6 @@ if(ATV_BUILD_PW)
             # The file includes only its own table header.
             src/cpu/gpw/gth_potential.cpp
             src/cpu/planewave/internal/gth_radial.cpp
-            src/cpu/planewave/internal/kpoint.cpp
             src/cpu/planewave/internal/ewald.cpp
             src/cpu/planewave/internal/pw_setup.cpp
             src/cpu/planewave/internal/core_correction.cpp
