@@ -1,7 +1,7 @@
 /// @file core/velocity_create.h
-/// @brief The random draw of LAMMPS `velocity create`, shared by the CPU and
-///        CUDA `InitVelocity` so one seed gives one set of velocities on
-///        either device.
+/// @brief The random draw of initial velocities, shared by the CPU and CUDA
+///        `InitVelocity` so one seed gives one set of velocities on either
+///        device.
 #pragma once
 
 #include <algorithm>
@@ -12,24 +12,21 @@
 
 namespace ATV::md {
 
-/// @brief Velocity-draw distribution for `InitVelocity` (LAMMPS `dist`).
-///
-/// Mirrors LAMMPS `velocity create ... dist` (`velocity.cpp:38`,
+/// @brief Velocity-draw distribution for `InitVelocity`.
+///Distributions:
 /// `enum { UNIFORM, GAUSSIAN }`):
-///  - `uniform`  — each component drawn from `U(-0.5, 0.5)`
-///                 (`random->uniform() - 0.5`, velocity.cpp:276), then
-///                 scaled by `1/sqrt(m)`.
-///  - `gaussian` — each component drawn from `N(0, 1)`
-///                 (`random->gaussian()`, velocity.cpp:280), then scaled
-///                 by `1/sqrt(m)`.
+///  - `uniform` — each component drawn from `U(-0.5, 0.5)`, then scaled by
+///                 `1/sqrt(m)`.
+///  - `gaussian` — each component drawn from `N(0, 1)`, then scaled by
+///                 `1/sqrt(m)`.
 ///
 /// After either draw, the velocities are COM-corrected and rescaled so the
 /// measured temperature exactly equals the requested `T`, so the choice of
 /// `dist` only affects the *shape* of the per-atom distribution, never the
 /// aggregate temperature.
 enum class VelocityDist {
-    uniform,  ///< U(-0.5, 0.5) per component (LAMMPS `dist uniform`).
-    gaussian, ///< N(0, 1) per component (LAMMPS `dist gaussian`).
+    uniform,  ///< U(-0.5, 0.5) per component.
+    gaussian, ///< N(0, 1) per component.
 };
 
 /// @brief Raw `velocity create` draws for `n` atoms, keyed by tag.

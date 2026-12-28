@@ -4,10 +4,9 @@
 
 namespace ATV::semiempirical {
 namespace {
-// Fitted values: OpenMOPAC 052691223d19935a89f0fe18cd12301bd83e4201,
-// src/models/parameters_for_PM3_C.F90. Occupations/principal shells:
-// src/models/parameters_C.F90. Derived dd/qq/am/ad/aq/eisol: calpar.F90,
-// evaluated using the modern Hartree conversion 27.211386245988 eV.
+// Fitted values and principal shells of PM3. The derived columns
+// dd/qq/am/ad/aq/eisol are evaluated using the modern Hartree conversion
+// 27.211386245988 eV.
 // No AM1-derived entries or heavy-element pair corrections are inherited.
 constexpr AM1Parameter kParameters[] = {
     {

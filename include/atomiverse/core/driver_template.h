@@ -232,18 +232,17 @@ class Driver {
                 "capture_buffer_bytes must be >= 1 byte, got 0");
         capture_buffer_bytes_ = bytes;
     }
-    /// @brief LAMMPS `units <style>` for this run (default lj).
+    /// @brief `units` style of this run (default lj).
     ///
-    /// Selects the factor row every classical component multiplies
-    /// (`boltz`, `mvv2e`, `ftm2v`, `qqrd2e`, `nktv2p`, ...), and with it the
-    /// unit of every number the run takes and reports: parameters, `dt`,
-    /// temperatures, pressures and the frame's positions, masses, charges
-    /// and velocities of the internal frame use that style. Annotated
-    /// external Frames are adapted at the materialization boundary.
-    /// Like LAMMPS, which refuses `units` once the box exists,
-    /// the style is fixed once this driver has bound a system: set it before
-    /// the first `run()`. A nested driver runs in its parent's style.
-    /// @param style LAMMPS name: lj, real, metal, si, cgs, electron, micro,
+    /// Selects the factor row every classical component multiplies (`boltz`,
+    /// `mvv2e`, `ftm2v`, `qqrd2e`, `nktv2p`, ...), and with it the unit of every
+    /// number the run takes and reports: parameters, `dt`, temperatures,
+    /// pressures and the frame's positions, masses, charges and velocities of
+    /// the internal frame use that style. Annotated external Frames are adapted
+    /// at the materialization boundary. The style is fixed once this driver has
+    /// bound a system: set it before the first `run()`. A nested driver runs in
+    /// its parent's style.
+    /// @param style Style name: lj, real, metal, si, cgs, electron, micro,
     ///        nano.
     /// @throws std::invalid_argument on an unknown style.
     /// @throws std::logic_error after a run bound the system in another
@@ -261,7 +260,7 @@ class Driver {
         units_ = next;
         units_explicit_ = true;
     }
-    /// @brief The run's LAMMPS `units` style (default lj).
+    /// @brief The run's `units` style (default lj).
     const units::UnitSystem& units() const noexcept { return units_; }
 
     /// @brief The capture buffer budget [bytes].

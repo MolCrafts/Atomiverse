@@ -5,8 +5,7 @@
 ///
 /// VWN5: S. H. Vosko, L. Wilk and M. Nusair, Can. J. Phys. 58, 1200 (1980),
 /// parametrization V. Channel constants in Hartree (A_Ha = A_Ry / 2) and the
-/// spin-interpolation law as libxc `maple/lda_exc/lda_c_vwn.mpl` /
-/// `maple/vwn.mpl` (XC_LDA_C_VWN, id 7).
+/// spin-interpolation law of VWN5.
 ///
 /// Signed continuation. Methfessel–Paxton quasi-occupations are signed, so a
 /// spin density ρ_σ(r) built from them can be negative where the channel is
@@ -43,9 +42,10 @@ namespace ATV::electronic::internal {
 ///        Same cutoff as `cpu::xc::evaluate_xc` (`rho < 1e-12`).
 inline constexpr double kXcVacuumDensity = 1e-12;
 /// @brief Per-spin density floor of LDA correlation inputs (VWN5, PW92)
-///        [Bohr^-3], libxc `dens_threshold`.
+///        [Bohr^-3].
 inline constexpr double kSpinDensityFloor = 1e-15;
-/// @brief LibXC work_gga floor for |grad rho_s|^2 [Bohr^-8], dens_threshold^(8/3).
+/// @brief Floor for |grad rho_s|^2 [Bohr^-8], the density floor to the power
+/// 8/3.
 inline constexpr double kSpinSigmaFloor = 1e-40;
 /// @brief 2^{1/3}.
 inline constexpr double kCubeRootTwo = 1.2599210498948732;

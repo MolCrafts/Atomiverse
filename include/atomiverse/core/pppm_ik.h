@@ -3,42 +3,38 @@
 ///        centred charge-assignment stencil, the ik influence function and
 ///        the mesh-size rule.
 ///
-/// Ported from LAMMPS `src/KSPACE/pppm.cpp` and `src/KSPACE/pppm.h`,
-/// checkout e8c4c278a8: `set_grid_local` (`shift`, `shiftone`, `nlower`,
-/// `nupper`), `particle_map` / `make_rho` (grid point and offset of a
-/// charge), `compute_gf_denom` / `gf_denom`, `compute_gf_ik` /
-/// `compute_gf_ik_triclinic` and `factorable`.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Stencil bounds and shifts, the grid point and offset of a charge, the
+/// influence function of an orthogonal and a triclinic cell, and the admissible
+/// mesh sizes.
 ///
 /// **Stencil.** A charge at grid coordinate u = s·K (s fractional) is spread
 /// on the `order` points nx + nlower … nx + nupper, nlower = −(order−1)/2,
 /// nupper = order/2. For even orders nx is the grid point below the charge,
 /// for odd orders the nearest one. The weight of point nx + j is the centred
-/// cardinal B-spline W_order(nx + j − u), i.e. LAMMPS `rho1d[j]`; it equals
-/// `longrange::bspline(frac)[j − nlower]` with frac = 0.5 − dx, dx the LAMMPS
-/// `make_rho` offset. This is not the one-sided smooth-PME stencil
+/// cardinal B-spline W_order(nx + j − u); it equals
+/// `longrange::bspline(frac)[j − nlower]` with frac = 0.5 − dx, dx the offset
+/// from the shifted grid point. This is not the one-sided smooth-PME stencil
 /// (`cpu/longrange/pme_spline.h`), which places an odd-order spline half a
 /// cell away.
 ///
 /// **Influence.** The scalar G(k) is the ik Green's function: assignment
-/// window [sinc]^(2·order), analytic denominator, and the alias sum
-/// truncated where the Gaussian falls below 1e-7 (`EPS_HOC`), with the
-/// LAMMPS alias bound (`lamda2xT` of the per-axis bound: the restricted
-/// triclinic H^T with |tilts|, which is the orthogonal bound for a diagonal
-/// cell). 4π is exact here; LAMMPS writes 12.5663706 (1.14e-9 low).
+/// window [sinc]^(2·order), analytic denominator, and the alias sum truncated
+/// where the Gaussian falls below 1e-7, with the alias bound (the transposed
+/// cell map of the per-axis bound: the restricted triclinic H^T with |tilts|,
+/// which is the orthogonal bound for a diagonal cell). 4π is exact here.
 ///
 /// k = 2π H^{-T} h, with lattice vectors stored as columns of H and
 /// `inv` the row-major inverse (s = inv · r). Forces that consume this
 /// G are ik forces: Ê(k) = i k G(k) ρ̂(k), interpolated with the same
 /// B-spline θ that spread the charge.
 ///
-/// **Half spectrum.** LAMMPS transforms the full complex mesh and keeps the
-/// real part of each inverse ik transform (`poisson_ik`); both engines use an
+/// **Half spectrum.** The reference form transforms the full complex mesh and
+/// keeps the real part of each inverse ik transform; both engines use an
 /// r2c/c2r pair. `pppm_half_mode` folds each stored mode m together with its
-/// conjugate partner −m so the two are the same sum: at a Nyquist index
-/// (h = −K/2 of an even mesh, which is its own negative) the partner's
-/// wavevector is not −k, and the ik derivative along that index cancels in
-/// LAMMPS's real part. Nothing is zeroed by hand; the fold gives it.
+/// conjugate partner −m so the two are the same sum: at a Nyquist index (h =
+/// −K/2 of an even mesh, which is its own negative) the partner's wavevector is
+/// not −k, and the ik derivative along that index cancels in the real part.
+/// Nothing is zeroed by hand; the fold gives it.
 #pragma once
 
 #include <cmath>
@@ -56,36 +52,35 @@
 
 namespace ATV::longrange {
 
-/// LAMMPS `OFFSET`: keeps the truncating cast of a slightly negative grid
-/// coordinate on the floor (`int(-0.75) = 0` otherwise).
+/// Offset that keeps the truncating cast of a slightly negative grid coordinate
+/// on the floor (`int(-0.75) = 0` otherwise).
 inline constexpr int kPppmOffset = 16384;
 
-/// @brief First stencil offset, LAMMPS `nlower = -(order-1)/2`.
+/// @brief First stencil offset, `nlower = -(order-1)/2`.
 /// @param order Charge-assignment order (count), ≥ 2.
 /// @return nlower (grid points, ≤ 0).
 ATV_PPPM_HD inline int pppm_stencil_lower(int order) {
     return -(order - 1) / 2;
 }
 
-/// @brief Last stencil offset, LAMMPS `nupper = order/2`.
+/// @brief Last stencil offset, `nupper = order/2`.
 /// @param order Charge-assignment order (count), ≥ 2.
 /// @return nupper (grid points, ≥ 1).
 ATV_PPPM_HD inline int pppm_stencil_upper(int order) { return order / 2; }
 
-/// @brief Fraction added before the floor, LAMMPS `shift - OFFSET`.
+/// @brief Fraction added before the floor.
 /// @param order Charge-assignment order (count).
 /// @return 0.5 for odd orders (nearest grid point), 0 for even orders.
 ATV_PPPM_HD inline double pppm_stencil_shift(int order) {
     return (order % 2) ? 0.5 : 0.0;
 }
 
-/// @brief Grid point of a charge and its B-spline offset (LAMMPS
-///        `particle_map` + `make_rho`).
+/// @brief Grid point of a charge and its B-spline offset.
 ///
 /// nx = int(u + shift + OFFSET) − OFFSET; the stencil is nx + nlower …
-/// nx + nupper. The returned `frac` = u + shift − nx ∈ [0, 1) is
-/// 0.5 − dx for the LAMMPS offset dx = nx + shiftone − u, and
-/// `bspline(frac, order, θ, …)` gives θ[j − nlower] = rho1d[j].
+/// nx + nupper. The returned `frac` = u + shift − nx ∈ [0, 1) is 0.5 − dx for
+/// the offset dx = nx + shiftone − u, and `bspline(frac, order, θ, …)` gives
+/// θ[j − nlower], the weight of point nx + j.
 ///
 /// @param u     Grid coordinate s·K (grid units), > −kPppmOffset.
 /// @param order Charge-assignment order (count).
@@ -98,8 +93,8 @@ ATV_PPPM_HD inline int pppm_particle_map(double u, int order, double& frac) {
     return nx;
 }
 
-/// @brief Smallest mesh size ≥ max(n, 4) with prime factors 2, 3 and 5 only
-///        (LAMMPS `PPPM::factorable`; 7 is a smooth-PME size, not a PPPM one).
+/// @brief Smallest mesh size ≥ max(n, 4) with prime factors 2, 3 and 5 only (7
+///        is a smooth-PME size, not a PPPM one).
 /// @param n Requested points along one axis (count).
 /// @return The PPPM mesh size (count).
 /// @throws std::overflow_error when no such size fits an int.
@@ -121,7 +116,7 @@ inline int pppm_fft_size(int n) {
     return n;
 }
 
-/// @brief LAMMPS mode index `i - K*(2*i/K)`. Nyquist of an even mesh is −K/2.
+/// @brief Signed mode index `i - K*(2*i/K)`. Nyquist of an even mesh is −K/2.
 ATV_PPPM_HD inline int pppm_signed_mode(int m, int mesh) {
     return m - mesh * ((2 * m) / mesh);
 }
@@ -158,15 +153,15 @@ inline void pppm_gf_b_fill(int order, double* gf_b) {
         gf_b[l] *= gaminv;
 }
 
-/// @brief PPPM influence denominator (LAMMPS `gf_denom`).
+/// @brief PPPM influence denominator.
 /// @param gf_b  Coefficients from pppm_gf_b_fill, `order` slots.
 /// @param order Charge-assignment order (count).
 /// @param x,y,z sin²(π h_d / K_d) per axis (dimensionless).
 /// @return (Σ_l b_l x^l · Σ_l b_l y^l · Σ_l b_l z^l)² (dimensionless).
 ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order,
                                                double x, double y, double z) {
-    // LAMMPS `PPPM::gf_denom` (pppm.h): Horner in sin², then (Sx Sy Sz)².
-    // The polynomial is Σ W²; the ik influence divides by |Σ W²|².
+    // Horner in sin², then (Sx Sy Sz)². The polynomial is Σ W²; the ik
+    // influence divides by |Σ W²|².
     double sx = 0, sy = 0, sz = 0;
     for (int l = order - 1; l >= 0; --l) {
         sx = gf_b[l] + sx * x;
@@ -177,7 +172,7 @@ ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order,
     return s * s;
 }
 
-/// @brief The LAMMPS restricted-triclinic box of a cell (`Domain::h`).
+/// @brief The restricted-triclinic box (lower-triangular form) of a cell.
 ///
 /// h = (lx, ly, lz, yz, xz, xy) with a = (lx, 0, 0), b = (xy, ly, 0),
 /// c = (xz, yz, lz) — the Gram–Schmidt (QR) factor of the column lattice
@@ -236,9 +231,8 @@ ATV_PPPM_HD inline void pppm_wavevector(int h0, int h1, int h2,
 /// @brief One ik Green's function value. Zero mode and a vanished k return 0.
 ///
 /// @param h0,h1,h2 Signed mode indices (pppm_signed_mode).
-/// @param cell Row-major cell H [Å], lattice vectors in columns; sets the
-///        alias bound only (LAMMPS `lamda2xT`, the orthogonal bound for a
-///        diagonal H).
+/// @param cell Row-major cell H [Å], lattice vectors in columns; sets the alias
+///        bound only (the orthogonal bound for a diagonal H).
 /// @param K     Mesh size per axis (count).
 /// @param alpha Ewald α [1/Å].
 /// @param order Charge-assignment order (count).
@@ -268,9 +262,9 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
 
     constexpr double kEpsHoc = 1.0e-7;
     const double hoc = ::pow(-::log(kEpsHoc), 0.25);
-    // LAMMPS compute_gf_ik_triclinic: tmp_d = α/(π K_d)·hoc, nb =
-    // lamda2xT(tmp), whose tilts enter as |tilt|. For a diagonal H this is
-    // compute_gf_ik's α L_d/(π K_d)·hoc.
+    // Triclinic alias bound: tmp_d = α/(π K_d)·hoc, nb = H^T tmp, whose tilts
+    // enter as |tilt|. For a diagonal H this is compute_gf_ik's α L_d/(π
+    // K_d)·hoc.
     double tmp[3];
     for (int d = 0; d < 3; ++d)
         tmp[d] = (alpha / (pi * static_cast<double>(K[d]))) * hoc;
@@ -320,25 +314,25 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
 
 /// @brief One stored r2c mode with its conjugate partner folded in.
 ///
-/// LAMMPS sums the energy and the virial over every mode of the full mesh,
-/// each with its own G and k, and keeps Re of each inverse ik transform. For
-/// a stored mode m (m2 ∈ [0, K2/2]) with partner p = −m:
+/// The full transform sums the energy and the virial over every mode of the
+/// full mesh, each with its own G and k, and keeps the real part of each
+/// inverse ik transform. For a stored mode m (m2 ∈ [0, K2/2]) with partner p =
+/// −m:
 ///  * `green` — the energy weight: (G(m) + G(p))/2 when p is not stored
 ///    (0 < m2 < K2/2, counted twice), G(m) on the m2 = 0 and m2 = K2/2
 ///    planes, whose partners are stored themselves;
 ///  * `ik[a]` — (k_a(m) G(m) − k_a(p) G(p))/2, so i·ik·ρ̂(m) is the Hermitian
-///    part of LAMMPS's field i k G ρ̂ and a c2r transform of it is LAMMPS's
-///    real part. Away from Nyquist indices p = −h and this is k G;
-///  * `virial[c]` — G(δ_ab + vt m_a m_b), m = k/(2π),
-///    vt = −2(1/|m|² + π²/α²) (LAMMPS `setup` vg), averaged over m and p
-///    like `green`. Order xx, yy, zz, xy, xz, yz.
+///    part of the field i k G ρ̂ and a c2r transform of it is the real part of
+///    the full transform. Away from Nyquist indices p = −h and this is k G;
+///  * `virial[c]` — G(δ_ab + vt m_a m_b), m = k/(2π), vt = −2(1/|m|² + π²/α²),
+///    averaged over m and p like `green`. Order xx, yy, zz, xy, xz, yz.
 struct PppmHalfMode {
     double green = 0.0;    ///< Energy weight [Å²].
     double ik[3] = {};     ///< ik coefficient [Å].
     double virial[6] = {}; ///< Virial coefficient [Å²].
 };
 
-/// @brief LAMMPS-equivalent half-spectrum coefficients of mode (m0, m1, m2).
+/// @brief Half-spectrum coefficients of mode (m0, m1, m2).
 /// @param m0,m1,m2 Stored mode indices, m_d ∈ [0, K_d), m2 ≤ K2/2.
 /// @param cell,K,alpha,order,gf_b,inv As for pppm_green_ik.
 /// @param want_virial Fill `virial` (otherwise left zero).

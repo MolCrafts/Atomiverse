@@ -1,5 +1,5 @@
 /// @file core/log.h
-/// @brief Project-wide logging via spdlog.
+/// @brief Project-wide logging.
 ///
 /// CUDA-free header -- do NOT include from .cuh or .cu files.
 /// Components in .cu files that need logging should delegate to .cpp helpers.
@@ -96,7 +96,7 @@ bool log_initialized();
 
 } // namespace ATV
 
-// -- Convenience macros (compile to nothing when spdlog strips the level) ----
+// -- Convenience macros (compile to nothing when the level is stripped) ----
 
 #define ATV_TRACE(...) SPDLOG_LOGGER_TRACE(&ATV::logger(), __VA_ARGS__)
 #define ATV_DEBUG(...) SPDLOG_LOGGER_DEBUG(&ATV::logger(), __VA_ARGS__)
@@ -107,8 +107,8 @@ bool log_initialized();
 
 // -- Category (named subsystem) macros ---------------------------------------
 // The subsystem logger pointer is resolved once per call site (function-local
-// static) so repeated logging never re-looks-up the registry. spdlog's
-// compile-time level elision (SPDLOG_ACTIVE_LEVEL) still applies.
+// static) so repeated logging never re-looks-up the registry. Compile-time
+// level elision (SPDLOG_ACTIVE_LEVEL) still applies.
 #define ATV_LOG_CAT_IMPL_(SPDLOG_MACRO, cat, ...)                              \
     do {                                                                       \
         static ::spdlog::logger* _atv_cat_lg = ::ATV::cat_logger(cat);         \

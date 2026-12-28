@@ -36,7 +36,7 @@ struct Operation {
     /// Cached cadence phase: launched when `step % frequency ==
     /// frequency_phase` (`step` the zero-based index of the step in progress).
     /// End-of-step output sets `frequency - 1`, i.e. it fires after every
-    /// `frequency`-th completed step (LAMMPS `update->ntimestep % every`).
+    /// `frequency`-th completed step.
     int frequency_phase = 0;
     std::uint64_t force_revision = 0; ///< Force parameters at plan compilation.
     bool operator==(const Operation&) const = default;
@@ -111,7 +111,7 @@ struct Plan {
     /// other operations opt in through initialize_forces. Integration and
     /// ordinary observer/recorder launches are never part of preparation;
     /// a recorder's write of the initial state is the separate per-run
-    /// `setup_output` pass (LAMMPS `Output::setup`).
+    /// `setup_output` pass.
     template <typename BeforePhase, typename Visit>
     void prepare_forces(BeforePhase&& before_phase, Visit&& visit) const {
         if (kind == PhaseKind::Minimizer) {

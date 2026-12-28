@@ -10,16 +10,16 @@
 
 namespace ATV {
 
-/// @brief MD simulation phases -- LAMMPS-style naming.
+/// @brief MD simulation phases.
 namespace md {
 
-/// @brief Phase order for one molecular-dynamics step — LAMMPS-Verlet-granular
-///        so the whole timestep is legible from the enum. Every phase is always
-///        walked even when empty; an empty phase is an explicit "nothing
-///        happens here" for this run, not an absence to infer. Within a phase
-///        components order by a small integer (negative = infrastructure first,
-///        0 = the op, positive = consumers) so a new op slots in without adding
-///        a phase.
+/// @brief Phase order for one molecular-dynamics step, fine enough that the
+///        whole timestep is legible from the enum. Every phase is always walked
+///        even when empty; an empty phase is an explicit "nothing happens here"
+///        for this run, not an absence to infer. Within a phase components
+///        order by a small integer (negative = infrastructure first, 0 = the
+///        op, positive = consumers) so a new op slots in without adding a
+///        phase.
 enum class Phase {
     initial_integrate, ///< First half-step: v += 0.5*dt*f/m, x += dt*v
     post_integrate,    ///< Hook right after kick/drift (usually empty)
@@ -491,10 +491,9 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// @brief Closed-shell coupled-cluster amplitude iterations.
 ///
 /// `cpu::scf::CCSD` and `cpu::scf::CC2` are `cpu::Driver<cc::Phase>`. One
-/// iteration is PySCF `pyscf/cc/ccsd.py` `kernel`: `update_amps` →
-/// `run_diis` → `energy`, then the residual is published for a Criterion.
-/// CC2's doubles residual is `pyscf/cc/rccsd.py` `update_amps` with
-/// `cc.cc2`. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
+/// iteration is: `update_amps` → `run_diis` → `energy`, then the residual is
+/// published for a Criterion. CC2 differs in the doubles residual of
+/// `update_amps`. `kind_of` returns `PhaseKind::SCF` (a self-consistency loop,
 /// same discriminant as NDDO).
 namespace cc {
 
@@ -528,11 +527,10 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
 /// @brief Closed-shell CASSCF orbital macro-iterations.
 ///
 /// `cpu::scf::CASSCF` is `cpu::Driver<mc::Phase>`. One iteration is the
-/// macro cycle of PySCF `pyscf/mcscf/mc1step.py` `kernel`: apply the
-/// pending orbital rotation (`rotate_mo`; identity on the first pass),
-/// solve the active-space CI (`casci`), build the orbital gradient
-/// (`gen_g_hop`'s antisymmetric generalized Fock), then publish max |g|
-/// for a Criterion. `kind_of` returns `PhaseKind::SCF`.
+/// one-step CASSCF macro cycle: apply the pending orbital rotation (identity on
+/// the first pass), solve the active-space CI (`casci`), build the orbital
+/// gradient (`gen_g_hop`'s antisymmetric generalized Fock), then publish max
+/// |g| for a Criterion. `kind_of` returns `PhaseKind::SCF`.
 namespace mc {
 
 /// @brief Phase order for one CASSCF macro iteration.

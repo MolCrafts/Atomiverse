@@ -19,10 +19,8 @@
 /// Base units (first enumerator in each dimension):
 ///   Length: Bohr      Energy: Hartree      Angle: Rad      Force: Hartree/Bohr
 ///
-/// CODATA 2006 round-trip values (BOHR = 0.52917721092 Å,
-/// HARTREE2EV = 27.211386245988) are pinned to PySCF's
-/// `pyscf/data/nist.py` so integrals match the ground-truth path
-/// bit-for-bit.
+/// CODATA 2006 round-trip values (BOHR = 0.52917721092 Å, HARTREE2EV =
+/// 27.211386245988) are pinned: every reference integral was made with them.
 #pragma once
 
 #include "atomiverse/core/quantity.h"
@@ -53,8 +51,7 @@ inline constexpr double kEvPerAngstromInHartreePerBohr =
 
 inline constexpr double kBohrInAngstrom = 1.0 / kAngstromInBohr;
 
-/// Electric dipole: 1 atomic unit (e*Bohr) in Debye (PySCF nist value, so
-/// pinned oracle comparisons convert identically).
+/// Electric dipole: 1 atomic unit (e*Bohr) in Debye (NIST value).
 inline constexpr double kAuDipoleInDebye = 2.541746473;
 inline constexpr double kHartreeInEv = 1.0 / kEvInHartree;
 inline constexpr double kHartreePerBohrInEvPerAngstrom =
@@ -165,7 +162,7 @@ inline constexpr double bar_to_ev_per_a3 = 6.241509074460763e-7;
 /// 1 atm = 101325 Pa.
 inline constexpr double atm_to_ev_per_a3 = 6.324209069697368e-7;
 
-// ── MD "metal" internal coupling (LAMMPS convention) ────────────────
+// ── MD "metal" internal coupling ────────────────
 //
 // Å / eV / fs / amu / K is not SI-consistent; these two factors make
 // Newton's second law and kinetic-energy formula work without any SI

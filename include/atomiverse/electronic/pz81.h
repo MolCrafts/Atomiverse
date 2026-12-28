@@ -1,6 +1,6 @@
 /// @file
-/// @brief Slater exchange and original Perdew–Zunger correlation (PRB 23,
-/// 5048, 1981), as in QE 7.6 XClib/qe_funct_corr_lda_lsda.f90, iflag=1.
+/// @brief Slater exchange and original Perdew–Zunger correlation (PRB 23, 5048,
+/// 1981).
 #pragma once
 
 #include "atomiverse/electronic/vwn5_endpoint.h"

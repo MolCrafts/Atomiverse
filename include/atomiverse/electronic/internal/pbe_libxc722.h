@@ -1,5 +1,5 @@
 /// @file electronic/internal/pbe_libxc722.h
-/// @brief Polarized PBE first partials at LibXC 7.2.2 sanitized arguments.
+/// @brief Polarized PBE first partials at sanitized arguments.
 #pragma once
 #include "atomiverse/electronic/pbe_parameters.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
@@ -12,8 +12,8 @@ namespace ATV::electronic::internal {
 #define ATV_PBE_HD
 #endif
 
-// LibXC's rounded products enter a cancellation between the two spin
-// partials at the minority floor. Keep native kernels' contraction settings.
+// The rounded products enter a cancellation between the two spin partials at
+// the minority floor. Keep native kernels' contraction settings.
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__CUDACC__)
 #pragma GCC push_options
 #pragma GCC optimize("fp-contract=off")
@@ -22,9 +22,6 @@ namespace ATV::electronic::internal {
 // Positive finite arguments only. Use the oracle's root rounding even
 // when a statically linked math library overrides cbrt. The last bit of
 // phi is amplified by the minority derivative near full polarization.
-// Adapted from glibc 2.39 sysdeps/ieee754/dbl-64/s_cbrt.c (__cbrt).
-// Copyright (C) 1997-2024 Free Software Foundation, Inc.
-// Distributed here under GPL-2.0-only per LGPL-2.1 section 3.
 ATV_PBE_HD inline double endpoint_cbrt(double value) {
     int exponent;
     const double m = std::frexp(value, &exponent);
@@ -43,12 +40,7 @@ ATV_PBE_HD inline double endpoint_cbrt(double value) {
                       exponent / 3);
 }
 
-// Adapted from glibc 2.39 sysdeps/ieee754/dbl-64/s_log1p.c and s_expm1.c.
-// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-// Developed at SunPro, a Sun Microsystems, Inc. business.
-// Permission to use, copy, modify, and distribute this
-// software is freely granted, provided that this notice
-// is preserved.
+// log1p and expm1 with a fixed rounding, whatever math library is linked.
 inline constexpr double kEndpointLn2Hi = 6.93147180369123816490e-01;
 inline constexpr double kEndpointLn2Lo = 1.90821492927058770002e-10;
 
@@ -170,7 +162,7 @@ ATV_PBE_HD inline Pw92Value pw92_log1p(double r, double root, PW92Params p) {
             -a * (t * l - (1 + t) * dq / (q * (1 + q)))};
 }
 
-// LibXC xchan uses the spin radius and sigma/rho^(8/3). Retain that
+// The exchange channel uses the spin radius and sigma/rho^(8/3). Retain that
 // scaling because the exchange and correlation sigma terms nearly cancel.
 struct SpinExchange {
     double energy, potential, sigma;
@@ -195,8 +187,8 @@ struct PbeSpinValue {
     double epsilon, va, vb, aa, ab, bb;
 };
 
-// See LibXC 7.2.2 gga.c and work_gga_vxc_pol for IDs 101 and 130.
-// Derivatives are of n epsilon at sanitized inputs, without the outer Jacobian.
+// PBE exchange and correlation. Derivatives are of n epsilon at sanitized
+// inputs, without the outer Jacobian.
 ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                                             double ab, double bb,
                                             PbeSpinValue* exchange = nullptr) {
@@ -231,8 +223,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double phi = (u / U + v / V) * 0.5;
     const double du = p > DBL_EPSILON ? (2. / 3) * (1 / U) : 0,
                  dv = q > DBL_EPSILON ? (2. / 3) * (1 / V) : 0;
-    // LibXC f_zeta_dev uses log1p on the majority branch to avoid losing
-    // the quadratic spin correction around the unpolarized limit.
+    // f(zeta) uses log1p on the majority branch to avoid losing the quadratic
+    // spin correction around the unpolarized limit.
     constexpr double power = 4. / 3, norm = 1.92366105093153631976;
     const double up = power * (p < .5 ? std::log(u) : endpoint_log1p(z));
     const double down = power * (q < .5 ? std::log(v) : endpoint_log1p(-z));
@@ -265,8 +257,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                         - offset * df + (z4 * gap) * df
                         + 4 * (z * z * z) * (f * gap);
 
-    // LibXC f_pbe_p_dev combines PW92 and H inside a single logarithm.
-    // Keep the two phi derivatives separate through the product rule.
+    // PBE correlation combines PW92 and H inside a single logarithm. Keep the
+    // two phi derivatives separate through the product rule.
     constexpr double gamma = 0.031090690869654895034,
                      beta = kPbeParameters.beta;
     const double phi2 = phi * phi, phi3 = phi2 * phi, scale = phi3 * gamma;
@@ -285,8 +277,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double slope = (1 + 2 * coefficient * t) * (coefficient * inv2);
     const double ht = slope * (ratio * weight);
     const double expy = forward.value;
-    // Both -expm1(y) and expm1(-y) have spin derivative -exp(±y) dy/dz.
-    // Keep LibXC's product order for the two spin fractions.
+    // Both -expm1(y) and expm1(-y) have spin derivative -exp(±y) dy/dz. Keep
+    // the product order for the two spin fractions.
     const auto spin_derivative = [&](double exponential) {
         const double inv_phi4 = 1 / (phi2 * phi2);
         const double phi_weight =
@@ -305,8 +297,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double dinv =
         -dt * slope + inv2 * (-coefficient * (dc * (t * t)) - dc * polynomial);
     const double prefactor = 1.5 * (logterm * gamma);
-    // Retain LibXC's product rule even when denom rounds to one. Reducing
-    // to PW92 there loses the rounding of the large minority phi terms.
+    // Retain the product rule even when denom rounds to one. Reducing to PW92
+    // there loses the rounding of the large minority phi terms.
     const double polarized = du * (prefactor * phi2) - prefactor * (dv * phi2)
                              - (dratio * inv + ratio * dinv) * weight;
     const double dec = weight

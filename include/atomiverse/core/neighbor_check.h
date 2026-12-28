@@ -1,14 +1,6 @@
 /// @file core/neighbor_check.h
-/// @brief LAMMPS `Neighbor::check_distance` box-change trigger, shared by the
-///        CPU Verlet decision and the CUDA device skin gate.
-///
-/// Ported from LAMMPS (https://www.lammps.org/, Sandia National
-/// Laboratories), `src/neighbor.cpp` `Neighbor::check_distance` and
-/// `src/domain.cpp` `Domain::box_corners` / `lamda_box_corners`, SHA
-/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
-/// Corporation. Under the terms of Contract DE-AC04-94AL85000 with Sandia
-/// Corporation, the U.S. Government retains certain rights in this
-/// software. Distributed under the GNU General Public License, version 2.
+/// @brief Box-change trigger of the neighbor list, shared by the CPU Verlet
+///        decision and the CUDA device skin gate.
 #pragma once
 
 #include <cmath>
@@ -24,19 +16,17 @@ namespace ATV::md {
 /// @brief Squared per-atom displacement that triggers a Verlet rebuild of a
 ///        list built in cell `ref` and checked in cell `now`.
 ///
-/// LAMMPS shrinks the half-skin trigger by the motion of the box: with
-/// `delta1`, `delta2` the two corner displacements it keeps (lo/hi corners
-/// for an orthogonal box, all eight corners otherwise, with LAMMPS's
-/// running "largest / else second" update), the trigger is
-/// `0.5 (skin - (delta1 + delta2))`. An unchanged cell gives `skin / 2`.
-/// The cell origin is the lower corner, fixed at 0 (ATV `Box`), so the
-/// orthogonal lo corner never moves.
+/// The half-skin trigger shrinks by the motion of the box: with `delta1`,
+/// `delta2` the two corner displacements it keeps (lo/hi corners for an
+/// orthogonal box, all eight corners otherwise, with a running "largest / else
+/// second" update), the trigger is `0.5 (skin - (delta1 + delta2))`. An
+/// unchanged cell gives `skin / 2`. The cell origin is the lower corner, fixed
+/// at 0 (ATV `Box`), so the orthogonal lo corner never moves.
 ///
-/// One deviation: when the box motion alone consumes the skin
-/// (`delta1 + delta2 >= skin`) LAMMPS clamps the trigger to 0 and still
-/// requires an atom to move (`rsq > 0`); a fully frozen system would then
-/// keep a list the box has outrun. This returns a negative value instead,
-/// which callers treat as an unconditional rebuild.
+/// When the box motion alone consumes the skin (`delta1 + delta2 >= skin`)
+/// clamping the trigger to 0 would still require an atom to move (`rsq > 0`); a
+/// fully frozen system would then keep a list the box has outrun. This returns
+/// a negative value instead, which callers treat as an unconditional rebuild.
 /// @param ref  Cell at the last rebuild, row-major 3x3, lattice vectors in
 ///             columns [Angstrom].
 /// @param now  Current cell, same layout [Angstrom].

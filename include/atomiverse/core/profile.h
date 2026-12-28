@@ -30,8 +30,8 @@
 namespace ATV {
 
 /// @brief Reporting section of a site, declared by the component
-///        (`Component::profile_category()`): the eight LAMMPS timing
-///        sections plus `electronic`.
+///        (`Component::profile_category()`): the eight MD timing sections plus
+///        `electronic`.
 enum class ProfileCategory : std::uint8_t {
     pair,
     bond,

@@ -3,7 +3,7 @@
 ///        by the CPU `PeriodicTorsionSet` and the CUDA torsion kernel: the
 ///        validated per-type term table and the per-tuple term sum.
 ///
-/// Three LAMMPS styles are this one sum with different parameter shapes:
+/// Three dihedral styles are this one sum with different parameter shapes:
 /// `dihedral_style charmm` (weight 0: one `{K, n, δ}`), `dihedral_style
 /// fourier` (`m` × `{K, n, δ}`) and `improper_style cvff` (one
 /// `{K, n, δ ∈ {0, π}}`).
@@ -26,7 +26,7 @@ struct TorsionTerm {
     double delta = 0.0; ///< Phase [rad].
 };
 
-/// LAMMPS cvff bound; fourier never above.
+/// cvff bound; fourier never above.
 inline constexpr int kMaxTorsionMultiplicity = 6;
 
 /// @brief Validated terms flattened as CSR over types: the terms of type t

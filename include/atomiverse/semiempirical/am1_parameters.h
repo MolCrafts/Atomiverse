@@ -1,11 +1,9 @@
 /// @file semiempirical/am1_parameters.h
-/// @brief AM1 parameter accessors sourced from AM1 reference.
+/// @brief AM1 parameter accessors.
 ///
 /// The table in this module is intentionally a data layer, not an algorithm.
-/// Values are ported from AM1 reference `src/models/parameters_for_AM1_C.F90`
-/// and orbital/core metadata from `src/models/parameters_C.F90`.
 /// `cpu::semiempirical::NDDOSolver` consumes them through the typed
-/// `AM1Parameter` shape instead of NDDO reference's global arrays.
+/// `AM1Parameter` shape.
 #pragma once
 
 #include <array>
@@ -56,7 +54,7 @@ struct AM1Parameter {
     std::array<double, 4> guess1{};
     std::array<double, 4> guess2{};
     std::array<double, 4> guess3{};
-    /// @brief SQM STO-6G overlap and legacy electrostatic units.
+    /// @brief STO-6G overlap and legacy electrostatic units.
     bool sqm = false;
     /// @brief Length of one Bohr in Å for two-center integrals.
     constexpr double bohr_angstrom() const {
@@ -76,20 +74,17 @@ bool am1_has_parameter(int z) noexcept;
 
 /// @brief Experimental gas-phase atomic heat of formation [kcal/mol] at 298 K.
 ///
-/// Used with `eisol` to convert the NDDO total energy into a MOPAC-style
-/// heat of formation. Throws if `z` has AM1 electronic parameters but no
-/// tabulated atomic heat (no silent fallback).
+/// Used with `eisol` to convert the NDDO total energy into a heat of formation.
+/// Throws if `z` has AM1 electronic parameters but no tabulated atomic heat (no
+/// silent fallback).
 /// @param z Atomic number.
 /// @return ΔHf(atom, gas, 298 K) [kcal/mol].
 double am1_atomic_heat_kcal_mol(int z);
 
-/// @brief eV → kcal/mol factor used by MOPAC NDDO thermochemistry.
+/// @brief eV → kcal/mol factor of NDDO thermochemistry.
 ///
-/// MOPAC's default fundamental constants are 2018 CODATA
-/// (`conref_C.F90` `fpcref(1,9)` = e·N_A·10⁻³/4.184). The legacy 23.061
-/// (`fpcref(2,9)`, only selected by the `OLDCON` keyword) shifts ΔHf by
-/// ~8·10⁻³ kcal/mol on a triatomic — the entire residual against OpenMOPAC's
-/// own RM1 reference output for CO₂ before this was corrected.
+/// 2018 CODATA: e·N_A·10⁻³/4.184. The legacy 23.061 shifts ΔHf by ~8·10⁻³
+/// kcal/mol on a triatomic.
 inline constexpr double kAm1EvToKcalMol = 23.060547830619029;
 
 } // namespace semiempirical

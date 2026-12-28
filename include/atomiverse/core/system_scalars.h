@@ -22,26 +22,26 @@ struct SystemScalars {
     /// @brief Pair (non-bonded) potential energy [run energy].
     ///
     /// Accumulated by `cpu::PairLJCut` (and any future pair evaluator)
-    /// alongside `energy`; cleared by `ZeroEnergy` each step. Mirrors
-    /// LAMMPS `thermo_style epair` (`thermo.cpp`, keyword `epair`).
+    /// alongside `energy`; cleared by `ZeroEnergy` each step. Thermo column
+    /// `epair`.
     double energy_pair = 0;
 
     /// @brief Bond (2-body bonded) potential energy [run energy].
     ///
     /// Accumulated by `cpu::BondHarmonic` (and any future bond evaluator)
-    /// alongside `energy`. Mirrors LAMMPS `thermo_style ebond`.
+    /// alongside `energy`. Thermo column `ebond`.
     double energy_bond = 0;
 
     /// @brief Angle (3-body bonded) potential energy [run energy].
     ///
     /// Accumulated by `cpu::AngleHarmonic` (and any future angle evaluator)
-    /// alongside `energy`. Mirrors LAMMPS `thermo_style eangle`.
+    /// alongside `energy`. Thermo column `eangle`.
     double energy_angle = 0;
 
     /// @brief Dihedral (4-body bonded) potential energy [run energy].
     ///
     /// Accumulated by `cpu::DihedralMultiHarmonic` (and any future dihedral
-    /// evaluator) alongside `energy`. Mirrors LAMMPS `thermo_style edihed`.
+    /// evaluator) alongside `energy`. Thermo column `edihed`.
     ///
     /// Invariant: `energy ≈ energy_pair + energy_bond + energy_angle +
     /// energy_dihedral + energy_improper` (plus any future per-term fields)
@@ -51,8 +51,8 @@ struct SystemScalars {
 
     /// @brief Improper (out-of-plane / harmonic) potential energy [run energy].
     ///
-    /// Accumulated by `cpu::ImproperHarmonic` alongside `energy`. Mirrors
-    /// LAMMPS `thermo_style eimp`.
+    /// Accumulated by `cpu::ImproperHarmonic` alongside `energy`. Thermo column
+    /// `eimp`.
     double energy_improper = 0;
     /// @brief Applied electrode potential work [run energy].
     double energy_charging_work = 0;
@@ -73,15 +73,14 @@ struct SystemScalars {
 
     /// @brief Pair / bonded virial tensor Σ r·F [run energy], Voigt order xx yy zz xy xz yz.
     ///
-    /// Written by pair potentials (LJ, Coulomb, ...) and bonded
-    /// evaluators at `post_force`. **Does not** include the kinetic
-    /// contribution Σ m·v·v -- that lives in `stress_kinetic` so each
-    /// piece is consistent with its own time slice (virial is fixed
-    /// once forces are computed, kinetic varies as velocities are
-    /// updated through the Trotter step). The full pressure-tensor
-    /// sum is `stress[i] + stress_kinetic[i]`, and dividing the trace
-    /// by `3·V` gives the internal pressure under the LAMMPS sign
-    /// convention (positive ⇔ compressive).
+    /// Written by pair potentials (LJ, Coulomb, ...) and bonded evaluators at
+    /// `post_force`. **Does not** include the kinetic contribution Σ m·v·v --
+    /// that lives in `stress_kinetic` so each piece is consistent with its own
+    /// time slice (virial is fixed once forces are computed, kinetic varies as
+    /// velocities are updated through the Trotter step). The full
+    /// pressure-tensor sum is `stress[i] + stress_kinetic[i]`, and dividing the
+    /// trace by `3·V` gives the internal pressure with the sign convention
+    /// (positive ⇔ compressive).
     double stress[6] = {};
 
     /// @brief Kinetic stress tensor Σ m·v·v [run energy], Voigt order xx yy zz xy xz yz.

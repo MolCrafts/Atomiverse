@@ -5,19 +5,16 @@
 /// D3(BJ), DFTB/xTB D3 and plane-wave D3 all read it through `D3Params`
 /// (core/dispersion/dftd3_parameters.h).
 ///
-/// PROVENANCE: Grimme, Antony, Ehrlich, Krieg, JCP 132, 154104 (2010);
-/// covalent radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009); the rcov /
-/// r2r4 / r0ab element tables transcribed from CP2K qs_dispersion_cnum.F
-/// (setrcov / setr0ab). The same values are the `rcov`, `r2r4` and `r0ab`
-/// arrays of the dftd3 reference program and of QE 7.6 `Modules/dft-d3`
-/// (`pars.f90` / `core.f90`), the oracle of the plane-wave D3 regression.
+/// PROVENANCE: Grimme, Antony, Ehrlich, Krieg, JCP 132, 154104 (2010); covalent
+/// radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009). The origin of the
+/// element tables is in THIRD_PARTY_NOTICES.md.
 #pragma once
 
 namespace ATV {
 namespace dispersion {
 namespace tables {
 
-// AUTO-GENERATED from CP2K qs_dispersion_cnum.F (setrcov/setr0ab). 103 elems.
+// AUTO-GENERATED element tables, 103 elements.
 inline constexpr double kRcovPyykko[103] = {
     0.32, 0.46, 1.2,  0.94, 0.77, 0.75, 0.71, 0.63, 0.64, 0.67, 1.4,  1.25,
     1.13, 1.04, 1.1,  1.02, 0.99, 0.96, 1.76, 1.54, 1.33, 1.22, 1.21, 1.1,
@@ -655,8 +652,7 @@ inline constexpr double kR0abTri[5356] = {
 /// decoded Z exceeds `kMaxElem` (padding rows) are not used. 171 records --
 /// the pairs over the supported elements, out of the 57291 that cover
 /// Z = 1..94. Elements outside the set THROW (no fallback): see
-/// `D3Params::supports_element`. The H and O rows equal QE 7.6
-/// `Modules/dft-d3/pars.f90` (checked by the plane-wave D3 regression).
+/// `D3Params::supports_element`.
 ///
 /// Transcribed offline into the constants below; nothing is read from a
 /// third-party file at build or test time.

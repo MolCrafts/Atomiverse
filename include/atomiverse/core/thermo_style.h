@@ -1,11 +1,11 @@
 /// @file core/thermo_style.h
-/// @brief LAMMPS `thermo_style custom` keywords shared by the CPU and CUDA
-///        thermo recorders, and the energy/virial demand they imply.
+/// @brief Thermo column keywords shared by the CPU and CUDA thermo recorders,
+///        and the energy/virial demand they imply.
 ///
 /// A thermo line prints only what its keywords name, and the keywords are
 /// the single source of what the force field must evaluate on a thermo step:
-/// `pe`/`etotal`/`econserve` need the potential energy, the pressure
-/// keywords need the virial (LAMMPS `Integrate::ev_set`).
+/// `pe`/`etotal`/`econserve` need the potential energy, the pressure keywords
+/// need the virial.
 #pragma once
 
 #include <string>
@@ -33,8 +33,8 @@ enum class ThermoKeyword {
     Vol,       ///< `vol` — cell volume [volume].
 };
 
-/// @brief One sampled step, as the recorder captured it, in the run's
-///        LAMMPS `units` style (every column is printed in that style).
+/// @brief One sampled step, as the recorder captured it, in the run's `units`
+///        style (every column is printed in that style).
 struct ThermoSample {
     BigInt step = 0;
     double pe = 0;          ///< [energy]
@@ -51,8 +51,7 @@ struct ThermoSample {
 /// @brief Parsed `thermo_style custom` keyword list.
 class ThermoStyle {
   public:
-    /// @brief LAMMPS columns printed when no style is given:
-    ///        `step temp pe ke etotal`.
+    /// @brief Columns printed when no style is given: `step temp pe ke etotal`.
     ThermoStyle();
 
     /// @brief Parse keywords; throws `std::invalid_argument` naming an
@@ -66,7 +65,7 @@ class ThermoStyle {
     /// @brief A printed column needs the virial this step.
     bool needs_virial() const;
 
-    /// @brief LAMMPS column headers (`Step Temp PotEng ...`).
+    /// @brief Column headers (`Step Temp PotEng...`).
     std::string header() const;
     /// @brief One formatted line for a sample.
     std::string line(const ThermoSample& sample) const;

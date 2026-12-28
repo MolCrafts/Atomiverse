@@ -1,5 +1,5 @@
 /// @file core/dispersion/internal/d3_zero.h
-/// @brief Molecular two-body terms from simple-dftd3 1.7.0 damping/zero.f90.
+/// @brief Molecular two-body terms of D3 with zero damping.
 #pragma once
 #include "atomiverse/core/physical_units.h"
 #include <cmath>

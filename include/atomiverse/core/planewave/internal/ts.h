@@ -1,5 +1,6 @@
 /// @brief Free-atom parameters and volume response of periodic TS dispersion.
-/// Quantum ESPRESSO 7.6 Modules/tsvdw.f90, GetVdWParam and tsvdw_energy.
+/// Tkatchenko–Scheffler: Hirshfeld volume ratios scale C6, the polarizability
+/// and the van der Waals radius.
 #pragma once
 
 #include "atomiverse/core/planewave/internal/d2.h"

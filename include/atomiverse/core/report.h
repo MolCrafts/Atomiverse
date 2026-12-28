@@ -38,9 +38,9 @@ struct Column {
     Align align = Align::Right;
 };
 
-/// @brief An aligned, LAMMPS-`timing breakdown`-style text table. Cells are
-/// pre-formatted strings (callers format numbers as they like). `emit()` sends
-/// each rendered line through `report_logger()` at INFO (rank-0 console only).
+/// @brief An aligned text table. Cells are pre-formatted strings (callers
+/// format numbers as they like). `emit()` sends each rendered line through
+/// `report_logger()` at INFO (rank-0 console only).
 class Table {
   public:
     Table(std::string title, std::vector<Column> cols)

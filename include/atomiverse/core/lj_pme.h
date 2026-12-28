@@ -1,8 +1,6 @@
 /// @file core/lj_pme.h
-/// @brief Dispersion split from LAMMPS src/KSPACE/pair_lj_long_coul_long.cpp
-/// (compute) and pppm_disp.cpp (init_coeffs, setup, compute_gf_6, compute),
-/// c7ae612a9497437412cb787b78769570f48653dd.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// @brief Dispersion split: real-space 1/r⁶ screening, reciprocal influence
+///        function and coefficient mixing.
 #pragma once
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pppm_ik.h"

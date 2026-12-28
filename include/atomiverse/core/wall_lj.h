@@ -7,8 +7,8 @@
 
 namespace ATV::md::internal {
 
-// LAMMPS stable_22Jul2025 src/fix_wall_lj{93,126}.cpp, precompute and
-// wall_particle. P selects the repulsive power, hence also the attractive one.
+// LJ 9-3 and 12-6 walls. P selects the repulsive power, hence also the
+// attractive one.
 template <int P>
 struct WallLJ {
     static_assert(P == 9 || P == 12);

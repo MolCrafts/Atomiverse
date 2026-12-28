@@ -2,7 +2,7 @@
 /// @brief D3Params constructor over the in-tree static tables (see header).
 ///
 /// The covalent-radius (rcov) and r2r4 tables are the compiled-in D3 reference
-/// values (core/dispersion/dftd3_tables.h), processed exactly as CP2K does:
+/// values (core/dispersion/dftd3_tables.h), processed as follows:
 ///   rcov  -> (4/3) * rcov_Pyykko[Ang] * (1/0.52917721) [Bohr]   (k2 folded in)
 ///   r2r4  -> sqrt(0.5 * r2r4_raw * sqrt(Z))                     (C8 geom. avg.)
 ///   r0ab  -> r0ab_tri[Ang] * (1/0.52917721) [Bohr]  (packed lower triangle)
@@ -18,12 +18,12 @@ namespace dispersion {
 
 namespace {
 
-/// CP2K physcon: bohr = 1/angstrom = Angstrom -> Bohr conversion factor.
+/// Angstrom -> Bohr conversion factor.
 constexpr double kAngToBohr = 1.0 / 0.52917720859;
-/// D3 coordination-number prefactor k2 (CP2K qs_dispersion_pairpot.F).
+/// D3 coordination-number prefactor k2.
 constexpr double kK2 = 4.0 / 3.0;
 
-/// @brief Decode a CP2K-encoded element index (Z + 1000*(ref-1)) -> (Z, ref).
+/// @brief Decode a packed element index (Z + 1000*(ref-1)) -> (Z, ref).
 /// Reference stride 1000, the encoding of `tables::kC6RefSupported`.
 void decode_index(int encoded, int& z, int& ref_index) {
     z = encoded;

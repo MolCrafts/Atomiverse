@@ -1,13 +1,12 @@
 /// @file core/planewave/internal/d3.h
 /// @brief Host/device kernels of periodic PBE-D3 (plane-wave dispersion).
 ///
-/// The oracle is QE 7.6 `Modules/dft-d3/core.f90` (`pbcncoord`, `getc6`,
-/// `get_dC6_dCNij`, `pbcedisp`, `pbcthreebody`, `pbcgdisp`); method of
-/// Grimme, Antony, Ehrlich and Krieg, J. Chem. Phys. 132, 154104 (2010) and
-/// Grimme, Ehrlich and Goerigk, J. Comput. Chem. 32, 1456 (2011). Reference
-/// data come from the shared tables (`core/dispersion/dftd3_parameters.h`),
-/// condensed per species pair into `D3Pair`. Lengths are Bohr, energies
-/// Hartree. Every derivative is taken with respect to a *squared* distance.
+/// Method of Grimme, Antony, Ehrlich and Krieg, J. Chem. Phys. 132, 154104
+/// (2010) and Grimme, Ehrlich and Goerigk, J. Comput. Chem. 32, 1456 (2011).
+/// Reference data come from the shared tables
+/// (`core/dispersion/dftd3_parameters.h`), condensed per species pair into
+/// `D3Pair`. Lengths are Bohr, energies Hartree. Every derivative is taken with
+/// respect to a *squared* distance.
 #pragma once
 
 #include <cfloat>
@@ -23,10 +22,10 @@
 
 namespace ATV::pw::internal::d3 {
 
-/// @brief Squared pair cutoff [Bohr²] (QE `rthr = 9000`).
+/// @brief Squared pair cutoff [Bohr²] (9000 Bohr²).
 inline constexpr double kPairCutoff2 = 9000;
-/// @brief Coordination and three-body cutoff [Bohr] (QE `cn_thr = 1600`
-///        Bohr², also the cutoff of every ATM triangle edge).
+/// @brief Coordination and three-body cutoff [Bohr] (1600 Bohr², also the
+///        cutoff of every ATM triangle edge).
 inline constexpr double kCoordinationCutoff = 40;
 /// @brief Squared coordination cutoff [Bohr²].
 inline constexpr double kCoordinationCutoff2 =
@@ -38,10 +37,10 @@ inline constexpr double kK3 = -4;
 /// @brief Weight sum below which `getc6` takes the nearest reference.
 inline constexpr double kWeightFloor = 1e-99;
 /// @brief Largest number of reference C6 values per species pair (five
-///        reference coordination numbers per element, dftd3 `MAXC = 5`).
+///        reference coordination numbers per element).
 inline constexpr int kMaxReferences = 25;
 
-/// @brief PBE zero-damping parameters (QE `dftd3_version = 3`).
+/// @brief PBE zero-damping parameters.
 struct ZeroDamping {
     static constexpr double s6 = 1;      ///< C6 scale.
     static constexpr double s8 = 0.722;  ///< C8 scale.
@@ -50,7 +49,7 @@ struct ZeroDamping {
     static constexpr int alpha6 = 14;    ///< C6 damping exponent.
     static constexpr int alpha8 = 16;    ///< C8 damping exponent.
 };
-/// @brief PBE Becke–Johnson parameters (QE `dftd3_version = 4`).
+/// @brief PBE Becke–Johnson parameters.
 struct BjDamping {
     static constexpr double s6 = 1;      ///< C6 scale.
     static constexpr double s8 = 0.7875; ///< C8 scale.
@@ -108,7 +107,7 @@ ATV_D3_HD inline Coordination coordination(double covalent, double squared) {
 /// @brief Interpolated C6 `getc6` and its CN derivatives `get_dC6_dCNij`.
 ///
 /// Gaussian weights exp(k3 |CN − CN_ref|²); when they underflow the nearest
-/// reference is taken with zero derivatives, as QE does.
+/// reference is taken with zero derivatives.
 /// @param pair Reference data of the ordered species pair.
 /// @param cn_left Coordination number of the left atom.
 /// @param cn_right Coordination number of the right atom.

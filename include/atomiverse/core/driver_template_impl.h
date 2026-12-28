@@ -45,8 +45,8 @@ void Driver<PhaseEnum, DeviceTag>::shutdown() {
         backend_->shutdown();
         backend_.reset();
     }
-    // The bound system is released: like LAMMPS `clear`, a new style may be
-    // selected for the next run.
+    // The bound system is released: a new style may be selected for the next
+    // run.
     units_bound_ = false;
     mutation_lock_ = nullptr;
 }

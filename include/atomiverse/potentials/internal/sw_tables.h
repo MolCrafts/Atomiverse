@@ -4,10 +4,9 @@
 
 namespace ATV::potentials::internal {
 
-// Metal units. Both parameterizations have p=4, q=0 and tol=0.
-// LAMMPS stable_22Jul2025 potentials/Si.sw (Stillinger & Weber, PRB 31,
-// 5262, 1985) and potentials/GaN.sw (Bere & Serra, Phil Mag 86, 2159,
-// 2006). Use Si.sw's rounded cosine even near angular force cancellation.
+// Metal units. Both parameterizations have p=4, q=0 and tol=0. Si (Stillinger &
+// Weber, PRB 31, 5262, 1985) and GaN (Bere & Serra, Phil Mag 86, 2159, 2006).
+// Use Si.sw's rounded cosine even near angular force cancellation.
 struct SWParameters {
     double eps, sigma, a, lambda, gamma, cos_theta0, A, B;
     static constexpr int p = 4, q = 0;

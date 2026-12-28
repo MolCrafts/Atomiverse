@@ -30,12 +30,12 @@ struct NcAtomicOrbitalView {
 
 /// @brief Borrowed immutable radial data; owned for the provider's lifetime.
 ///
-/// Integrals use QE's Simpson rule on the index coordinate with dr/di in
-/// jacobian. For odd n, endpoint weights are 1, interior weights 4,2,...,4;
-/// for even n, include the first endpoint, subtract 1/4 at n-3, add 1 at
-/// n-2 and 5/4 at n-1 to the ordinary interior sum; divide by 3. Each projector uses its own prefix.
-/// This admits uniform, logarithmic and tabulated UPF meshes without guessing
-/// quadrature from coordinate differences. Radius may start at zero.
+/// Integrals use Simpson's rule on the index coordinate with dr/di in jacobian.
+/// For odd n, endpoint weights are 1, interior weights 4, 2, ..., 4; for even n,
+/// include the first endpoint, subtract 1/4 at n-3, add 1 at n-2 and 5/4 at n-1
+/// to the ordinary interior sum; divide by 3. Each projector uses its own
+/// prefix. This admits uniform, logarithmic and tabulated UPF meshes without
+/// guessing quadrature from coordinate differences. Radius may start at zero.
 struct NcProjectorSetView {
     std::span<const AccReal>
         radius; ///< Strictly increasing radius [Bohr], >=0.

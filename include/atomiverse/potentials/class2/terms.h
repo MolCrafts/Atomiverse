@@ -2,9 +2,8 @@
 /// @brief The class2 per-pair and per-tuple laws, the one implementation the
 ///        CPU and CUDA styles call (host and device, FP64 bonded).
 ///
-/// Ports of the per-tuple bodies of LAMMPS src/CLASS2/{bond,angle,dihedral,
-/// improper}_class2.cpp and of the 9-6 repulsion of pair_lj_class2*.cpp at
-/// e8c4c278a8, restated over internal coordinates. Each bonded law takes the
+/// Per-tuple laws of the class2 bonds, angles, dihedrals and impropers and the
+/// 9-6 repulsion, written over internal coordinates. Each bonded law takes the
 /// minimum-image leg vectors of one tuple and returns its energy and the force
 /// on the far atom of every leg; the near atom of a leg takes the opposite
 /// force and the leg contributes d ⊗ f to the virial. A NaN energy marks a
@@ -12,18 +11,6 @@
 ///
 /// Coefficient rows hold std::array members: an nvcc translation unit that
 /// calls these laws compiles with `--expt-relaxed-constexpr`.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software.  This software is distributed under
-   the GNU General Public License.
-
-   See the README file in the top-level LAMMPS directory.
-------------------------------------------------------------------------- */
 #pragma once
 
 #include "atomiverse/potentials/class2/coefficients.h"
@@ -140,9 +127,9 @@ ATV_CLASS2_HD inline TupleTerm<2> angle(const AngleClass2Coeff& c,
                  - u2 * (c.bb_m * dr1 + c.ba_n2 * dt)}};
 }
 
-/// @brief One torsion 1-2-3-4 with its five cross terms. Legs (LAMMPS vb1,
-///        vb2, vb3): x_1 − x_2 (force on 1), x_3 − x_2 (on 3), x_4 − x_3 (on
-///        4). LAMMPS warns when `projected` exceeds 1.05 and clamps.
+/// @brief One torsion 1-2-3-4 with its five cross terms. Legs (vb1, vb2, vb3):
+///        x_1 − x_2 (force on 1), x_3 − x_2 (on 3), x_4 − x_3 (on 4).
+///        `projected` is clamped to [-1, 1].
 ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c,
                                            const Vec (&leg)[3]) {
     constexpr double small = 1e-7; // SMALL in DihedralClass2::compute
@@ -302,10 +289,10 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c,
 }
 
 /// @brief How one class2 style's tuple maps onto its law: `kAtoms` ordered
-///        atoms (LAMMPS order, the coefficient row index after them in a
-///        CPU tuple), `kLegs` legs x_end(l) − x_near(l), and `eval`. The
-///        force on leg l acts on atom end(l) and its opposite on near(l);
-///        the leg adds leg ⊗ force to the virial.
+///        atoms (the coefficient row index follows them in a CPU tuple),
+///        `kLegs` legs x_end(l) − x_near(l), and `eval`. The force on leg l
+///        acts on atom end(l) and its opposite on near(l); the leg adds leg ⊗
+///        force to the virial.
 template <class Row>
 struct Tuple;
 

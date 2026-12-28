@@ -11,7 +11,7 @@ namespace ATV::longrange {
 
 /// @brief Ewald self-energy prefactor; multiply by Σ q_i².
 /// @param alpha Ewald splitting parameter [1/length].
-/// @param qqrd2e The run's Coulomb constant (LAMMPS `force->qqrd2e`).
+/// @param qqrd2e The run's Coulomb constant.
 /// @return −qqrd2e α / √π [energy/charge²].
 inline double self_energy_prefactor(double alpha, double qqrd2e) {
     return -qqrd2e * alpha / std::sqrt(ATV::units::pi);
@@ -24,7 +24,7 @@ inline double self_energy_prefactor(double alpha, double qqrd2e) {
 /// @param net_charge Total charge Q of the cell [e].
 /// @param volume Cell volume [Angstrom³].
 /// @param alpha Ewald splitting parameter [1/length].
-/// @param qqrd2e The run's Coulomb constant (LAMMPS `force->qqrd2e`).
+/// @param qqrd2e The run's Coulomb constant.
 /// @return Background energy [energy].
 inline double background_energy(double net_charge, double volume, double alpha,
                                 double qqrd2e) {

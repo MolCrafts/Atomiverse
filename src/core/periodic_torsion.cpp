@@ -12,8 +12,8 @@ namespace ATV {
 
 namespace {
 
-/// A phase within one ulp-scale of 0 or π gets an exact zero sine, so
-/// `cvff` (d = ±1) is a pure cosine series like LAMMPS's integer sign.
+/// A phase within one ulp-scale of 0 or π gets an exact zero sine, so `cvff`
+/// (d = ±1) is a pure cosine series.
 double clean_sin(double delta) {
     const double s = std::sin(delta);
     return std::abs(s) < 1.0e-14 ? 0.0 : s;

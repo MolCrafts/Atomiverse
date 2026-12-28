@@ -162,10 +162,10 @@ inline constexpr double kStyleDefault = -std::numeric_limits<double>::max();
 
 namespace ATV::units {
 
-/// @brief de Broglie thermal wavelength in a LAMMPS `units` style.
+/// @brief de Broglie thermal wavelength in a `units` style.
 ///
-/// `Λ = hplanck / sqrt(2 π m boltz T mvv2e)` (LAMMPS `fix gcmc`), with mass,
-/// temperature and the result in the style's own units.
+/// `Λ = hplanck / sqrt(2 π m boltz T mvv2e)`, with mass, temperature and the
+/// result in the style's own units.
 /// @param mass Particle mass in the style's mass unit.
 /// @param temperature Temperature in the style's temperature unit.
 /// @param u The run's unit system.

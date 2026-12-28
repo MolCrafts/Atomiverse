@@ -2,14 +2,8 @@
 /// @brief CSVR (Bussi) scalar laws and per-step noise, shared by
 ///        `cpu::md::FixCSVR` and `cuda::md::FixCSVR`.
 ///
-/// Bussi, Donadio, Parrinello, "Canonical sampling through velocity
-/// rescaling", J. Chem. Phys. **126**, 014101 (2007), Eq. (A7); the noise
-/// sum and the group/bias semantics follow LAMMPS
-/// `src/EXTRA-FIX/fix_temp_csvr.cpp` (`end_of_step`, `resamplekin`,
-/// `sumnoises`) and `src/compute_temp_com.cpp` (`dof_compute`,
-/// `remove_bias_all`). Port reference: e8c4c278a8.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// Bussi, Donadio, Parrinello, "Canonical sampling through velocity rescaling",
+/// J. Chem. Phys. **126**, 014101 (2007), Eq. (A7).
 ///
 /// Both backends draw the two per-step randoms (R₁ and the χ²(N_f − 1) sum)
 /// from the same counter-keyed stream: a splitmix64 sequence seeded from
@@ -33,10 +27,10 @@
 namespace ATV::md {
 
 /// @brief Velocity bias removed before a group temperature is measured and
-///        restored after rescaling (LAMMPS `fix_modify temp <compute>`).
+///        restored after rescaling.
 enum class TemperatureBias : std::uint8_t {
-    None = 0, ///< LAMMPS `compute temp`: group velocities as they are.
-    Com = 1,  ///< LAMMPS `compute temp/com`: velocities relative to the
+    None = 0, ///< Group velocities as they are.
+    Com = 1,  ///< Velocities relative to the
               ///< group's centre-of-mass velocity.
 };
 
@@ -98,8 +92,8 @@ struct CsvrStream {
         }
     }
 
-    /// @brief Sum of the squares of `n` independent standard normals, drawn
-    ///        as LAMMPS `FixTempCSVR::sumnoises` does (χ²(n) = 2 Γ(n/2)).
+    /// @brief Sum of the squares of `n` independent standard normals, drawn as
+    ///        one gamma variate (χ²(n) = 2 Γ(n/2)).
     ATV_CSVR_HD double sum_noises(std::int64_t n) {
         if (n <= 0)
             return 0.0;
@@ -120,8 +114,7 @@ struct CsvrNoise {
     double sum_sq; ///< Σ_{i=2}^{N_f} R_i² ~ χ²(N_f − 1).
 };
 
-/// @brief Draw the step's randoms (LAMMPS `resamplekin`: R₁ first, then
-///        `sumnoises(N_f − 1)`).
+/// @brief Draw the step's randoms (R₁ first, then `sumnoises(N_f − 1)`).
 ATV_CSVR_HD inline CsvrNoise csvr_noise(std::uint32_t seed, std::int64_t step,
                                         std::int64_t n_dof) {
     CsvrStream s(seed, step);
@@ -131,8 +124,7 @@ ATV_CSVR_HD inline CsvrNoise csvr_noise(std::uint32_t seed, std::int64_t step,
     return out;
 }
 
-/// @brief Squared velocity scale α² of one CSVR step (Bussi Eq. A7, LAMMPS
-///        `resamplekin`).
+/// @brief Squared velocity scale α² of one CSVR step (Bussi Eq. A7).
 /// @param ke        Current (bias-removed) kinetic energy of the group.
 /// @param ke_target `½ N_f k_B T_target`, same unit as `ke`.
 /// @param n_dof     Group degrees of freedom N_f (> 0).
@@ -150,9 +142,8 @@ ATV_CSVR_HD inline double csvr_alpha2(double ke, double ke_target, double n_dof,
     return a2 > 0.0 ? a2 : 0.0;
 }
 
-/// @brief Degrees of freedom of a thermostat group (LAMMPS
-///        `ComputeTemp(COM)::dof_compute`): `3 N_g − 3 − constraints`, the 3
-///        being `extra_dof` for both `temp` and `temp/com`.
+/// @brief Degrees of freedom of a thermostat group: `3 N_g − 3 − constraints`,
+///        the 3 being `extra_dof` for both `temp` and `temp/com`.
 ATV_CSVR_HD inline BigInt csvr_group_dof(BigInt atoms, BigInt constraints) {
     return degrees_of_freedom(atoms, constraints);
 }

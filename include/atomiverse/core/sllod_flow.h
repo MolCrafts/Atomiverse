@@ -1,16 +1,12 @@
 /// @file core/sllod_flow.h
-/// @brief LAMMPS `fix deform` ERATE + `fix nvt/sllod` remap-v math.
+/// @brief Box deformation at a constant strain rate and SLLOD flow math.
 ///
 /// Host and device share these functions so the two backends cannot drift.
 /// The existing `Deform` component stays remap-x; this header is only the
 /// flow used by `NvtSllod`.
 ///
-/// Ported from LAMMPS (https://www.lammps.org/, Sandia National
-/// Laboratories), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright
-/// (2003) Sandia Corporation. Under the terms of Contract DE-AC04-94AL85000
-/// with Sandia Corporation, the U.S. Government retains certain rights in
-/// this software. Distributed under the GNU General Public License,
-/// version 2.
+/// Ported from LAMMPS (https://www.lammps.org/, Sandia National Laboratories),
+/// SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
 ///   * `MathExtra::multiply_shape_shape` (`src/math_extra.h`)
 ///   * `Domain::set_global_box` h_inv, `Domain::x2lamda` / `lamda2x`
 ///   * `FixDeform::init` ERATE `h_rate` / `h_ratelo` (`src/fix_deform.cpp`)
@@ -53,8 +49,7 @@ inline constexpr int kFlowBoxSlot[6] = {0, 4, 8, 5, 2, 1};
 
 /// Flow state of one NvtSllod run. `h` is the live cell; `h0` the strain
 /// origin. `flip` / `h_flip` hold a box flip decided at end_of_step and
-/// executed at the next pre_exchange (LAMMPS `FixDeform::flip`,
-/// `flipxy flipxz flipyz`, `set[].tilt_flip`).
+/// executed at the next pre_exchange.
 struct SllodFlow {
     double h[6]{};
     double h_inv[6]{};
@@ -66,13 +61,12 @@ struct SllodFlow {
     double rate = 0;
     double dt = 0;
     int dir = kFlowX;
-    /// LAMMPS `Domain::image_flip(m, n, p)` arguments: flipxy, flipxz, flipyz.
+    /// Image flips (m, n, p) of the xy, xz and yz tilts.
     int flip[3]{};
 };
 
-/// Nosé–Hoover chain of an NvtSllod run, innermost link first (LAMMPS
-/// `FixNH::eta`, `eta_dot`). Diagnostic copy; the live state stays with the
-/// integrator (device memory on CUDA).
+/// Nosé–Hoover chain of an NvtSllod run, innermost link first. Diagnostic copy;
+/// the live state stays with the integrator (device memory on CUDA).
 struct SllodChainState {
     std::vector<double> eta;     ///< Chain positions [1].
     std::vector<double> eta_dot; ///< Chain velocities [1/fs].
@@ -303,11 +297,10 @@ ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
 
 /// Pass null h_rate for Domain::remap_all (flip), otherwise apply
 /// lambda PBC plus the `deform_vremap` velocity jump. One path for
-/// orthorhombic and triclinic cells whose lower triangle is zero.
-/// `floor` of a tiny negative wraps a full image, matching LAMMPS.
-/// `shift` (nullable) receives the lattice translation n removed from the
-/// position; the caller adds it to the image flags (LAMMPS `Domain::pbc`
-/// image bookkeeping), so x + H·image is unchanged by the wrap.
+/// orthorhombic and triclinic cells whose lower triangle is zero. `floor` of a
+/// tiny negative wraps a full image. `shift` (nullable) receives the lattice
+/// translation n removed from the position; the caller adds it to the image
+/// flags (image bookkeeping), so x + H·image is unchanged by the wrap.
 ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
                                 double& vy, double& vz, const double* h,
                                 const double* h_inv, const double* h_rate,
@@ -345,15 +338,13 @@ ATV_MD_HD inline bool sllod_flip_pending(const SllodFlow& flow) {
 /// at strain clock `step`: new box into `flow.h` (the caller refreshes
 /// `h_inv` / `grad_u` with `sllod_refresh`) and the `flip yes` decision.
 ///
-/// Undeformed components keep their current value (LAMMPS style NONE).
-/// The deformed tilt follows the linear ERATE path shifted by whole box
-/// lengths to the value closest to the current tilt (`update_domain`), so
-/// the path continues after a flip. LAMMPS also shifts xz by xy whenever it
-/// shifts a yz target; for a NONE xz that double-counts the xz change the
-/// flip already made, so only the deformed tilt is shifted here.
-/// The flip test then mirrors `FixDeform::update_box` (fix_deform.cpp:1181):
-/// any |tilt| beyond half its box length flips, yz first (moving xz by
-/// xy), the cell stays unflipped until `sllod_apply_flip`.
+/// Undeformed components keep their current value. The deformed tilt follows
+/// the linear ERATE path shifted by whole box lengths to the value closest to
+/// the current tilt, so the path continues after a flip. Shifting xz by xy with
+/// every yz target would, for an undeformed xz, double-count the xz change the
+/// flip already made, so only the deformed tilt is shifted here. The flip test:
+/// any |tilt| beyond half its box length flips, yz first (moving xz by xy), the
+/// cell stays unflipped until `sllod_apply_flip`.
 /// @return Symmetric edge origin shift (`sllod_edge_shift`) [Angstrom].
 ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
     double target[6];
@@ -443,8 +434,8 @@ ATV_MD_HD inline void sllod_image_flip(int& xbox, int& ybox, int zbox,
     xbox -= flip[0] * ybox + flip[1] * zbox;
 }
 
-/// LAMMPS `FixNH` chain masses (`eta_mass_flag`): `Q_0 = N_f kT tau^2`,
-/// `Q_k = kT tau^2` for the outer links [eV fs^2].
+/// Nosé–Hoover chain masses: `Q_0 = N_f kT tau^2`, `Q_k = kT tau^2` for the
+/// outer links [eV fs^2].
 ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof,
                                          double kT, double tau) {
     for (int k = 0; k < length; ++k)
@@ -453,9 +444,8 @@ ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof,
 
 /// `FixNH::nhc_temp_integrate` with nc_tchain = 1 and drag = 0 over a
 /// chain of `length` links (`tchain`). `kinetic` is the peculiar KE [eV]
-/// (`0.5 Σ m v²`, LAMMPS `t_current` as energy) and leaves scaled by the
-/// returned factor squared, which is what LAMMPS carries into the next
-/// half-step (`t_current *= factor_eta*factor_eta`).
+/// (`0.5 Σ m v²` as energy) and leaves scaled by the returned factor squared,
+/// which is what the next half-step starts from.
 /// @return The peculiar-velocity scale `factor_eta`.
 ATV_MD_HD inline double sllod_nhc_half(double* eta, double* eta_dot,
                                        const double* mass, int length,

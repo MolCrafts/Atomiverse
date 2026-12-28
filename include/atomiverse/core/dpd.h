@@ -65,9 +65,8 @@ ATV_DPD_HD inline double dpd_gaussian(std::uint64_t seed, std::uint64_t step,
     return ::sqrt(-2.0 * ::log(u1)) * ::cos(2.0 * units::pi * u2);
 }
 
-/// LAMMPS stable_22Jul2025 DPD-BASIC/pair_dpd.cpp, PairDPD::compute,
-/// ordinary pairs. ATV uses a tag-keyed draw with the opposite noise sign
-/// and retains the conservative factor separately for the energy virial.
+/// Ordinary DPD pairs. The noise uses a tag-keyed draw with the opposite noise
+/// sign and retains the conservative factor separately for the energy virial.
 struct DpdPair {
     double energy = 0;
     double conservative = 0;

@@ -6,8 +6,8 @@
 
 namespace ATV::potentials::internal {
 
-// LAMMPS stable_22Jul2025 PairCoulDSF / PairCoulWolf::compute.
-// Both shifts use exact erfc at the cutoff, even for polynomial DSF.
+// DSF and Wolf Coulomb. Both shifts use exact erfc at the cutoff, even for
+// polynomial DSF.
 template <bool DSF>
 struct DampedCoulomb {
     double alpha, cutoff_sq, b, force_shift, energy_shift, self;

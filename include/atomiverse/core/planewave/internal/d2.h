@@ -2,12 +2,10 @@
 /// @brief Host/device pair kernel of periodic Grimme D2 (plane-wave
 ///        dispersion).
 ///
-/// The oracle is QE 7.6 `Modules/mm_dispersion.f90` (`energy_london`,
-/// `force_london`, `stres_london`); method of S. Grimme, J. Comput. Chem. 27,
-/// 1787 (2006). Parameters come from `core/dispersion/dftd2_parameters.h`,
-/// condensed per species pair into `D2Pair`. Lengths are Bohr, energies
-/// Hartree; the derivative is taken with respect to the *squared* distance,
-/// as in `d3.h`.
+/// Method of S. Grimme, J. Comput. Chem. 27, 1787 (2006). Parameters come from
+/// `core/dispersion/dftd2_parameters.h`, condensed per species pair into
+/// `D2Pair`. Lengths are Bohr, energies Hartree; the derivative is taken with
+/// respect to the *squared* distance, as in `d3.h`.
 #pragma once
 
 #include <cmath>
@@ -20,11 +18,11 @@
 
 namespace ATV::pw::internal::d2 {
 
-/// @brief Damping steepness β (QE `beta = 20`; Grimme 2006 d = 20).
+/// @brief Damping steepness β (Grimme 2006, d = 20).
 inline constexpr double kSteepness = 20;
-/// @brief Damping argument β (r/R − 1) from which QE's `energy_london` takes
-///        f = 1 (e⁻⁴⁰ ≈ 4·10⁻¹⁸ relative); the forces and the virial use the
-///        same switch here, a difference below that bound.
+/// @brief Damping argument β (r/R − 1) from which the energy takes f = 1 (e⁻⁴⁰
+///        ≈ 4·10⁻¹⁸ relative); the forces and the virial use the same switch
+///        here, a difference below that bound.
 inline constexpr double kSaturation = 40;
 
 /// @brief One species pair: the scaled coefficient and the radius sum.

@@ -18,7 +18,7 @@ namespace {
 struct Entry {
     const char* keyword;
     ThermoKeyword column;
-    const char* header; // LAMMPS thermo column name
+    const char* header; // thermo column name
 };
 
 constexpr Entry kEntries[] = {
@@ -120,8 +120,7 @@ std::string ThermoStyle::header() const {
 
 std::string ThermoStyle::line(const ThermoSample& s) const {
     std::string out;
-    // LAMMPS compute pressure: P = (K + W) / V · nktv2p, in the run's
-    // pressure unit.
+    // P = (K + W) / V · nktv2p, in the run's pressure unit.
     auto pressure = [&](int a) {
         return s.volume > 0 ? (s.virial[a] + s.kinetic[a]) / s.volume * s.nktv2p
                             : 0.0;

@@ -104,12 +104,13 @@ struct FieldSpec {
 
 // id, key, element tier, dtype, stride, group, entries/item, flags
 //
-// Two per-atom identity columns, one meaning each (LAMMPS semantics: an atom
-// type is independent of its element):
+// Two per-atom identity columns, one meaning each (an atom type is independent
+// of its element):
 //   type          -- force-field type index (`kAtom_type`). Keys every
 //                    per-type parameter table (typed LJ, Born, DPD, TIP4P,
 //                    per-type polarizability, electrode / fix type selectors).
-//                    molpy `atoms.type_id`; LAMMPS data `Atoms` type column.
+//                    molpy `atoms.type_id`; the type column of a data file's
+//                    `Atoms`.
 //   atomic_number -- chemical species Z (`kAtom_atomic_number`, 0..118, 0 =
 //                    wildcard / no element, e.g. a coarse-grained bead). Keys
 //                    every element lookup (basis sets, pseudopotentials,
@@ -295,7 +296,7 @@ inline constexpr MetaKey<double> kEnergyBond{"energy_bond", true};
 inline constexpr MetaKey<double> kEnergyAngle{"energy_angle", true};
 inline constexpr MetaKey<double> kEnergyDihedral{"energy_dihedral", true};
 inline constexpr MetaKey<double> kEnergyImproper{"energy_improper", true};
-/// Charging-work bookkeeping \(-\sum_i \Psi_i Q_i\) [eV] (MetalWalls JOSS eq. 6).
+/// Charging-work bookkeeping \(-\sum_i \Psi_i Q_i\) [eV].
 inline constexpr MetaKey<double> kEnergyChargingWork{"energy_charging_work",
                                                      true};
 /// @brief Electronic-structure share of `kEnergy` [eV] — an **accumulator**
@@ -311,12 +312,12 @@ inline constexpr MetaKey<double> kEnergyChargingWork{"energy_charging_work",
 inline constexpr MetaKey<double> kEnergyElectronic{"energy_electronic", true};
 inline constexpr MetaKey<double> kKinetic{"kinetic", true};
 inline constexpr MetaKey<double> kConserved{"conserved", true};
-/// @brief Accumulated heat-bath energy of the stochastic rescaling
-///        thermostats, \(\tilde H = -\sum \Delta K\) [eV] (Bussi Eq. 15,
-///        LAMMPS `fix temp/csvr` `compute_scalar`). Every `FixCSVR` instance
-///        adds its own transfer, so several group thermostats share one
-///        bookkeeping term and `kConserved = kEnergy + K + kThermostatEnergy`.
-///        Persistent across steps and runs of one Frame.
+/// @brief Accumulated heat-bath energy of the stochastic rescaling thermostats,
+///        \(\tilde H = -\sum \Delta K\) [eV] (Bussi Eq. 15). Every `FixCSVR`
+///        instance adds its own transfer, so several group thermostats share
+///        one bookkeeping term and
+///        `kConserved = kEnergy + K + kThermostatEnergy`. Persistent across
+///        steps and runs of one Frame.
 inline constexpr MetaKey<double> kThermostatEnergy{"thermostat_energy", true};
 /// Fictitious CP electronic kinetic energy \(T_e\) [eV] (CPMD evaluators;
 /// adiabaticity monitor).

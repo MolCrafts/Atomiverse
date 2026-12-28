@@ -34,7 +34,7 @@ inline void validate_steele(int axis, int side, double epsilon, double sigma,
           "r <= 0. Reduce the timestep or move the wall.");
 }
 
-// LAMMPS stable_22Jul2025, src/fix_wall_lj1043.cpp, precompute and wall_particle.
+// Steele 10-4-3 wall: prefactors, then energy and normal force.
 struct Steele {
     double coeff1_, coeff2_, coeff3_, coeff4_, coeff5_, coeff6_, coeff7_,
         offset_;
@@ -46,7 +46,7 @@ struct Steele {
                 r *= x;
             return r;
         };
-        // Match LAMMPS FixWallLJ1043::precompute exactly.
+        // The rounded constants are part of the potential's definition.
         const double s = sigma;
         const double e = epsilon;
         const double sqrt2 = std::sqrt(2.0);

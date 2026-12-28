@@ -4,8 +4,8 @@
 
 namespace ATV::electronic {
 
-/// @brief Prepare collinear GPW PBE densities for a point evaluation, following
-/// CP2K 2026.2 xc_libxc.F (libxc_lsd_calc) and the XC density cutoff.
+/// @brief Prepare collinear GPW PBE densities for a point evaluationwith the XC
+/// density cutoff.
 /// @param alpha Alpha spin density [Bohr^-3], replaced by its functional input.
 /// @param beta Beta spin density [Bohr^-3], replaced by its functional input.
 #ifdef __CUDACC__

@@ -11,7 +11,7 @@
 
 namespace ATV::bias::internal {
 
-// OpenMM treats mean squares below 1e-20 nm² as zero RMSD with zero gradient.
+// Mean squares below 1e-20 nm² count as zero RMSD with zero gradient.
 ATV_RMSD_HD inline double rmsd_from_mean_square(double square_angstroms) {
     return square_angstroms < 1e-18 ? 0 : sqrt(square_angstroms);
 }

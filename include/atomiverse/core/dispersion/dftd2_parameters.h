@@ -1,15 +1,11 @@
 /// @file core/dispersion/dftd2_parameters.h
 /// @brief Grimme DFT-D2 atomic parameters (C6 and van der Waals radius R0).
 ///
-/// Source: S. Grimme, J. Comput. Chem. 27, 1787 (2006), as carried
-/// by Quantum ESPRESSO 7.6 `Modules/mm_dispersion.f90` (`init_london`,
-/// `vdw_coeffs`; GitHub QEF/q-e tag `qe-7.6`, file SHA-256
-/// 986dbf27cbbc57207c988e5fd5668f5823c227dd72bacd364d85420043464630). QE took
-/// the records from the DFT-D2 section of Grimme's `dftd3.f` and converted
-/// them with 1 J nm⁶ mol⁻¹ = 34.69 Ry Bohr⁶ and Å → Bohr, rounded to three
-/// decimals; QE's own Z = 55–86 rows are by M. Andersson (2011). The values
-/// below are QE's converted numbers verbatim, so a QE run is the oracle.
-/// In-tree static data: nothing is parsed at build, test or run time.
+/// Source: S. Grimme, J. Comput. Chem. 27, 1787 (2006); the Z = 55–86 rows are
+/// by M. Andersson (2011). The records were converted with 1 J nm⁶ mol⁻¹ =
+/// 34.69 Ry Bohr⁶ and Å → Bohr, rounded to three decimals; the rounding is part
+/// of the values below. In-tree static data: nothing is parsed at build, test
+/// or run time.
 /// Physics lives with the consumer (plane-wave `core/planewave/internal/d2.h`).
 #pragma once
 
@@ -22,14 +18,14 @@ namespace ATV::dispersion {
 /// @brief Largest atomic number with tabulated D2 parameters (Rn).
 inline constexpr int kD2MaxElement = 86;
 
-/// @brief D2 parameters of one element, in QE's units.
+/// @brief D2 parameters of one element, in Rydberg units.
 struct D2Element {
     double c6_ry_bohr6; ///< Atomic C6 [Ry Bohr⁶] (C6_ij = √(C6_i C6_j)).
     double
         radius_bohr; ///< van der Waals radius R0 [Bohr] (R_ij = R0_i + R0_j).
 };
 
-/// @brief Grimme 2006 D2 table for Z = 1..86, index Z − 1 (QE `vdw_coeffs`).
+/// @brief Grimme 2006 D2 table for Z = 1..86, index Z − 1.
 inline constexpr std::array<D2Element, kD2MaxElement> kD2Elements{{
     {4.857, 1.892},     //  1 H
     {2.775, 1.912},     //  2 He

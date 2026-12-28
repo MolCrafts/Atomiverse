@@ -1,4 +1,4 @@
-/// @brief LAMMPS 22 Jul 2025 Update 4, PairMIECut::init_one.
+/// @brief Mie potential: mixing and coefficients of every type pair.
 #include "atomiverse/potentials/internal/mie_cut.h"
 
 #include <algorithm>

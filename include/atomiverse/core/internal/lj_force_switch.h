@@ -8,12 +8,12 @@
 
 namespace ATV::internal {
 
-/// GROMACS force-switch polynomial of one type pair, summed over the r⁻¹²
-/// and r⁻⁶ terms (all zero: no LJ site). Between the switch radius r₁ and the
-/// pair cutoff the force gains A (r − r₁)² + B (r − r₁)³; the energy gains the
-/// matching integral, and `energy_offset` makes it vanish at the cutoff.
+/// Force-switch polynomial of one type pair, summed over the r⁻¹² and r⁻⁶ terms
+/// (all zero: no LJ site). Between the switch radius r₁ and the pair cutoff the
+/// force gains A (r − r₁)² + B (r − r₁)³; the energy gains the matching
+/// integral, and `energy_offset` makes it vanish at the cutoff.
 struct LJForceSwitch {
-    /// −C of GROMACS, added everywhere inside the cutoff [eV].
+    /// Constant shift −C, added everywhere inside the cutoff [eV].
     double energy_offset = 0;
     double quadratic_force = 0; ///< A [eV/Å³].
     double cubic_force = 0;     ///< B [eV/Å⁴].
@@ -37,8 +37,8 @@ struct LJForceSwitch {
             rows.emplace_back(LJForceSwitch(pair, inner));
     }
 
-    // GROMACS 2025.2, Non-bonded interactions, eqs. 163–164.
-    // Resolve once per active row, after mixing and explicit overrides.
+    // Force-switch coefficients A, B and C. Resolve once per active row, after
+    // mixing and explicit overrides.
     LJForceSwitch(const LJPairCoeff& row, double r1) {
         if (row.epsilon == 0 || row.cut_lj <= 0)
             return;

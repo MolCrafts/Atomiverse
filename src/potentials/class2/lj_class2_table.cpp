@@ -1,19 +1,5 @@
 /// @file potentials/class2/lj_class2_table.cpp
-/// @brief Port of `PairLJClass2::init_one` mixing, prefactors and tail
-///        (LAMMPS src/CLASS2/pair_lj_class2.cpp and
-///        pair_lj_class2_coul_long.cpp at e8c4c278a8).
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software.  This software is distributed under
-   the GNU General Public License.
-
-   See the README file in the top-level LAMMPS directory.
-------------------------------------------------------------------------- */
+/// @brief Class2 LJ mixing, prefactors and tail.
 
 #include "atomiverse/potentials/class2/lj_class2_table.h"
 

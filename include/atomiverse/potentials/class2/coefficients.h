@@ -1,5 +1,5 @@
 /// @file potentials/class2/coefficients.h
-/// @brief LAMMPS class2 bonded coefficient rows (`bond_style class2`,
+/// @brief Class2 bonded coefficient rows (`bond_style class2`,
 ///        `angle_style class2`, `dihedral_style class2`, `improper_style
 ///        class2`), keyed by topology type and shared by the CPU and CUDA
 ///        styles and the per-tuple laws of `potentials/class2/terms.h`.

@@ -45,8 +45,8 @@ AccReal smear_f_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind,
 /// @brief Entropy weight \(s(x)\) such that \(TS = \sigma\sum w\,s\) per band
 ///        with spin degeneracy already folded into \(s\) (band form).
 ///
-/// For Fermi–Dirac: \(s = -2[f\ln f+(1-f)\ln(1-f)]\) with spinless \(f\).
-/// For Gaussian/MP: QE-style \(w1gauss\) contribution \(\times 2\).
+/// For Fermi–Dirac: \(s = -2[f\ln f+(1-f)\ln(1-f)]\) with spinless \(f\). For
+/// Gaussian/MP: the entropy-like \(w_1(x)\) contribution \(\times 2\).
 AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss,
                            Smearing kind, int mp_order = 1);
 

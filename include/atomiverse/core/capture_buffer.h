@@ -60,9 +60,9 @@ struct CaptureColumns {
 
 /// @brief Why a capture was taken.
 enum class CaptureKind : std::uint8_t {
-    setup, ///< Start of a run (LAMMPS `Output::setup`): the current state.
-    step,  ///< End of a step on a consumer's cadence (LAMMPS `Output::write`).
-    final_state, ///< A minimization stopped early (LAMMPS `Min::run`).
+    setup, ///< Start of a run: the current state.
+    step,  ///< End of a step on a consumer's cadence.
+    final_state, ///< A minimization stopped early.
 };
 
 /// @brief Accounting of one driver's capture buffer.

@@ -149,9 +149,6 @@ ATV_MD_HD inline T ramp_target(T start, T stop, BigInt step, BigInt first,
     return start + fraction * (stop - start);
 }
 
-/// LAMMPS src/fix_nh.cpp, nhc_temp_integrate and nhc_press_integrate,
-/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
-/// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
 /// @param acceleration Outer-link accelerations carried across changes of target
 /// temperature. At constant target their values can be reconstructed.
 /// Martyna et al., JCP 97, 2635 (1992), doi:10.1063/1.463940.

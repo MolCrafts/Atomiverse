@@ -11,8 +11,8 @@ struct GasRow {
     double a, b, c, divisor, seed;
 };
 
-// Gasteiger–Marsili parameters from AmberTools 26.0 GASPARM.DAT.
-// Keep the lookup and the immutable device data in the same order.
+// Gasteiger–Marsili parameters. Keep the lookup and the immutable device data
+// in the same order.
 struct GasTable {
     GasRow rows[37];
 };

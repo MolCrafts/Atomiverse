@@ -74,8 +74,8 @@ __host__ __device__
     double value, derivative;
     const double mu = params.mu, kappa = params.kappa;
     if (params.enhancement == ExchangeEnhancement::PW86) {
-        // QE 7.6 XClib/qe_funct_exch_gga.f90, PW86. gcx_spin masks
-        // only the gradient correction, keeping Slater exchange.
+        // PW86: at low density or gradient, mask only the gradient correction,
+        // keeping Slater exchange.
         if (qe_mask && (rho <= 1e-10 || sigma <= 1e-20)) {
             value = 1.0;
             derivative = 0.0;

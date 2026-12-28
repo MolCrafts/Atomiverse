@@ -1,6 +1,5 @@
 /// @file core/dispersion/dftd3_parameters.h
-/// @brief Grimme DFT-D3 reference parameters, processed as CP2K's
-///        `qs_dispersion_*` does. All data is in-tree static tables
+/// @brief Grimme DFT-D3 reference parameters. All data is in-tree static tables
 ///        (core/dispersion/dftd3_tables.h) — nothing is parsed at build, test
 ///        or run time. Shared by GPW, molecular D3(BJ), DFTB/xTB and PW D3.
 ///
@@ -11,7 +10,7 @@
 ///      `qs_dispersion_d3::dftd3_c6_param`).
 ///   2. The element covalent radii `rcov` (Pyykkö & Atsumi, Chem. Eur. J. 15,
 ///      2009, 188; metals reduced 10%), pre-scaled by k2 = 4/3 and converted to
-///      Bohr — exactly the `dispersion_env%rcov = k2*rcov*bohr` of CP2K.
+///      Bohr.
 ///   3. The `r2r4` values (PBE0/def2-QZVP) post-processed to
 ///      `sqrt(0.5*r2r4_raw*sqrt(Z))` so that C8 = 3*C6*r2r4_A*r2r4_B, and the
 ///      packed lower-triangular `r0ab(za,zb)` cutoff-radius table [Bohr].

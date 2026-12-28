@@ -319,13 +319,10 @@ class GhostContract {
 
 /// @brief What the halo owes every run, whatever the components declare.
 ///
-/// The same idea as LAMMPS' `AtomVec::default_comm` / `default_border` /
-/// `default_reverse` (`src/atom_vec.cpp:36-40`, checkout `78a7ddf`): a few
-/// fields are the engine's own product rather than any component's request.
-/// Stated in the SAME vocabulary, as the SAME kind of constexpr table — there
-/// is no privileged second way to put something on a wire.
-///
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Default columns: a few fields are the engine's own product rather than any
+/// component's request. Stated in the SAME vocabulary, as the SAME kind of
+/// constexpr table — there is no privileged second way to put something on a
+/// wire.
 namespace base_fields {
 
 /// @brief The engine's own ghost declaration.

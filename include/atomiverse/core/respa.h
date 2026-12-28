@@ -1,13 +1,10 @@
 /// @file core/respa.h
-/// @brief rRESPA schedule of an MD run (LAMMPS `run_style respa`): number of
-///        levels, loop count per level, the level of each force kind and the
-///        timestep of each level. Backend-neutral, physics-free.
+/// @brief rRESPA schedule of an MD run: number of levels, loop count per level,
+///        the level of each force kind and the timestep of each level.
+///        Backend-neutral, physics-free.
 ///
-/// Level defaults and ordering rules ported from LAMMPS src/respa.cpp
-/// (Respa::Respa, Respa::init, Respa::reset_dt),
-/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
-/// Corporation. GPL-2.0-only. LAMMPS's inner/middle/outer pair split and
-/// hybrid sub-style levels have no counterpart here.
+/// Level defaults and ordering rules of r-RESPA. A pair term belongs to one
+/// level: there is no inner/middle/outer pair split.
 #pragma once
 
 #include <array>
@@ -25,7 +22,7 @@ namespace md {
 /// @brief Force kinds a `run_style respa` keyword places on a level.
 enum class RespaTerm : int { bond, angle, dihedral, improper, pair, kspace };
 
-/// @brief One action of a rRESPA step, in LAMMPS `Respa::recurse` order.
+/// @brief One action of a rRESPA step, in recursion order.
 struct RespaEvent {
     enum class Kind {
         load,      ///< `copy_flevel_f`: the level's stored forces into f.
@@ -43,9 +40,8 @@ struct RespaEvent {
 
 /// @brief `run_style respa N n1 ... n(N-1) [keyword level ...]`.
 ///
-/// Levels are numbered from 1 (innermost) to N (outermost) at the
-/// interface, as in the LAMMPS command; `level()` and `loop()` answer in
-/// 0-based indices for the driver.
+/// Levels are numbered from 1 (innermost) to N (outermost) at the interface;
+/// `level()` and `loop()` answer in 0-based indices for the driver.
 class Respa {
   public:
     /// @brief Construct the schedule from adjacent-level subdivision counts.
@@ -63,7 +59,7 @@ class Respa {
         requested_.fill(-1);
     }
 
-    /// @brief LAMMPS keyword `bond|angle|dihedral|improper|pair|kspace L`.
+    /// @brief Assign a force kind to a level.
     /// @param term Force kind to assign.
     /// @return This schedule.
     /// @param level 1 (innermost) to N (outermost).
@@ -89,9 +85,9 @@ class Respa {
     /// @return The 0-based level that computes `term`.
     int level(RespaTerm term) const { return resolved()[index(term)]; }
 
-    /// @brief LAMMPS `Respa::init`: the levels must not decrease in the
-    ///        order bond, angle, dihedral, improper, pair, kspace. Checked
-    ///        once all keywords are given, so their order does not matter.
+    /// @brief The levels must not decrease in the order bond, angle, dihedral,
+    ///        improper, pair, kspace. Checked once all keywords are given, so
+    ///        their order does not matter.
     void check() const {
         const auto r = resolved();
         for (int k = 1; k < 6; ++k)
@@ -104,8 +100,7 @@ class Respa {
     /// @return 0-based outermost level.
     int outermost() const { return levels() - 1; }
 
-    /// @brief Timestep of one level (LAMMPS `Respa::reset_dt`,
-    ///        `step_respa[level]`).
+    /// @brief Timestep of one level.
     /// @param level 0-based level.
     /// @param dt Outermost timestep [run time units].
     /// @return Timestep at the requested level [run time units].
@@ -115,9 +110,8 @@ class Respa {
         return dt;
     }
 
-    /// @brief One step as LAMMPS `Respa::run` walks it: `recurse(N-1)`.
-    ///        The caller then sums the levels (`sum_flevel_f`) and runs
-    ///        end_of_step.
+    /// @brief One step in recursion order from the outermost level. The caller
+    ///        then sums the levels and runs end_of_step.
     /// @return Ordered operations for one outer timestep.
     std::vector<RespaEvent> step_events() const {
         std::vector<RespaEvent> events;
@@ -131,8 +125,8 @@ class Respa {
         events.push_back({K::load, level, 0});
         for (int iloop = 0; iloop < loop(level); ++iloop) {
             events.push_back({K::integrate, level, iloop});
-            // LAMMPS: neighbor decision at the outermost level, forward
-            // comm at the innermost one, nothing in between.
+            // Neighbor decision at the outermost level, forward comm at the
+            // innermost one, nothing in between.
             if (level == outermost())
                 events.push_back({K::neighbor, level, iloop});
             else if (level == 0)
@@ -167,12 +161,10 @@ class Respa {
 ///        level, k >= 0 on level k only.
 ///
 /// A force-field term (`Component::respa_term()`) computes on its level. A
-/// component that `supports_respa()` steps every level in the integration
-/// and pre-force phases (LAMMPS `*_integrate_respa`, `force_clear`,
-/// `pre_force_respa`) and acts on the outermost level in the force and
-/// post-force phases (the LAMMPS default `ilevel_respa`). Any other
-/// component of those phases is refused: LAMMPS would call none of its
-/// hooks, and it must not run silently on the wrong level. Neighbor and
+/// component that `supports_respa()` steps every level in the integration and
+/// pre-force phases and acts on the outermost level in the force and post-force
+/// phases (the default). Any other component of those phases is refused: it has
+/// no level, and it must not run silently on the wrong level. Neighbor and
 /// end-of-step phases run once per step, as under Verlet.
 /// @param plan Compiled MD phases and their mounted components.
 /// @param respa Validated integration schedule.

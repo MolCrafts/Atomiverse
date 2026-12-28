@@ -1,5 +1,5 @@
 /// @file potentials/class2/lj_class2_table.h
-/// @brief LJ type table of LAMMPS `lj/class2`: sixthpower mixing, 9-6
+/// @brief LJ type table of the class2 force field: sixthpower mixing, 9-6
 ///        prefactors and the class2 tail, shared by the CPU and CUDA pairs.
 #pragma once
 
@@ -9,7 +9,7 @@
 
 namespace ATV {
 
-/// @brief `LJTypeTable` with LAMMPS `PairLJClass2::init_one` semantics.
+/// @brief `LJTypeTable` with class2 mixing and tail.
 ///
 /// An unlisted pair mixes from the diagonals by `mix sixthpower`:
 /// σ_ij = ((σ_i⁶ + σ_j⁶)/2)^{1/6}, ε_ij = 2√(ε_iε_j) σ_i³σ_j³/(σ_i⁶ + σ_j⁶),
@@ -27,9 +27,9 @@ class LJClass2TypeTable : public LJTypeTable {
     /// @param n_types Minimum type count to cover [dimensionless].
     void build(int n_types);
 
-    /// @brief Class2 tail prefactors over global type counts (LAMMPS
-    ///        `PairLJClass2::init_one`): with C = 2π N_i N_j ε σ⁶ / r_c⁶,
-    ///        etail_ij = C (σ³ − 3 r_c³)/3 and ptail_ij = C (σ³ − 2 r_c³).
+    /// @brief Class2 tail prefactors over global type counts: with C = 2π N_i
+    ///        N_j ε σ⁶ / r_c⁶, etail_ij = C (σ³ − 3 r_c³)/3 and ptail_ij = C
+    ///        (σ³ − 2 r_c³).
     /// @param counts Global atom count of each type [dimensionless].
     /// @return Energy and virial prefactors [energy·length³].
     LJTail tail(const std::vector<double>& counts) const;

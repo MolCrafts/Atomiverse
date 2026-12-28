@@ -1,25 +1,15 @@
 /// @file core/angle_cosine.h
-/// @brief LAMMPS `angle_style cosine`, one formula for the CPU and CUDA kernels.
+/// @brief Cosine angle potential, one formula for the CPU and CUDA kernels.
 ///
 /// \(U = K\,(1 + \cos\theta)\), minimum at \(\theta = \pi\) (a straight
 /// chain) — the Kremer–Grest bending stiffness. \(K\) is an energy [eV].
 ///
-/// Ported from LAMMPS `src/MOLECULE/angle_cosine.cpp`
-/// (`AngleCosine::compute`), checkout SHA e8c4c278a8:
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   Copyright (2003) Sandia Corporation. Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software. This software is distributed under
-///   the GNU General Public License.
-///
-/// The force decomposition is LAMMPS's: with \(c = \cos\theta\) clamped to
+/// Force decomposition: with \(c = \cos\theta\) clamped to
 /// \([-1, 1]\), `a11 = K c / r1²`, `a12 = -K / (r1 r2)`, `a22 = K c / r2²`,
 /// \(F_1 = a_{11}\,d_1 + a_{12}\,d_2\), \(F_3 = a_{22}\,d_2 + a_{12}\,d_1\),
 /// \(F_2 = -(F_1 + F_3)\). There is no \(1/\sin\theta\), so the style has no
-/// singularity at \(\theta = 0\) or \(\pi\). The virial (LAMMPS `ev_tally`)
-/// is \(d_1 \otimes F_1 + d_2 \otimes F_3\).
+/// singularity at \(\theta = 0\) or \(\pi\). The virial is
+/// \(d_1 \otimes F_1 + d_2 \otimes F_3\).
 #pragma once
 
 #include <cmath>

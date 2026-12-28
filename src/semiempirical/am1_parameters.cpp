@@ -1,5 +1,5 @@
 /// @file src/semiempirical/am1_parameters.cpp
-/// @brief AM1 parameter table ported from AM1 reference.
+/// @brief AM1 parameter table.
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
@@ -10,10 +10,8 @@ namespace ATV {
 namespace semiempirical {
 namespace {
 
-// Provenance: AM1 reference `src/models/parameters_for_AM1_C.F90`,
-// `src/models/parameters_C.F90`, and `src/models/calpar.F90`. NDDO reference
-// pseudo entries 102/104/106 (capped bond and sparkles) are intentionally
-// excluded because Atomiverse species are real atomic numbers.
+// Pseudo-element entries 102/104/106 (capped bond and sparkles) are
+// intentionally excluded because Atomiverse species are real atomic numbers.
 constexpr AM1Parameter kAM1Parameters[] = {
     // H (1)
     {1,
@@ -1753,8 +1751,7 @@ bool am1_has_parameter(int z) noexcept { return am1_parameter(z) != nullptr; }
 
 double am1_atomic_heat_kcal_mol(int z) {
     // Gas-phase atomic heats of formation [kcal/mol] at 298 K, as used by
-    // MOPAC / Dewar AM1 thermochemistry (standard elemental reference states).
-    // Values match the conventional MOPAC `atheat` table for these Z.
+    // Dewar's AM1 thermochemistry (standard elemental reference states).
     struct Entry {
         int z;
         double kcal_mol;

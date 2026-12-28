@@ -1,19 +1,5 @@
 /// @file core/lj_type_table.cpp
-/// @brief LAMMPS `init_one` table completion for typed LJ (+ r⁻⁴).
-///
-/// Ported from LAMMPS `PairLJCut::init_one` (`src/pair_lj_cut.cpp`),
-/// `PairLJCutCoulLong::init_one` / `coeff` (`src/KSPACE/pair_lj_cut_coul_long.cpp`)
-/// and `Pair::mix_energy` / `Pair::mix_distance` (`src/pair.cpp`), LAMMPS
-/// checkout `e8c4c278a8`:
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   LAMMPS development team: developers@lammps.org
-///
-///   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software.  This software is distributed under
-///   the GNU General Public License.
+/// @brief Table completion for typed LJ (+ r⁻⁴).
 #include "atomiverse/core/lj_type_table.h"
 
 #include <algorithm>
@@ -199,7 +185,7 @@ bool LJTypeTable::lorentz_berthelot_uniform() const {
     return true;
 }
 
-// LAMMPS PairLJCut::init_one / PairLJCutCoulLong::init_one tail block.
+// Long-range tail prefactors of the pair.
 LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
                     double n_j) {
     if (!(epsilon > 0.0) || !(cut_lj > 0.0))
@@ -225,8 +211,8 @@ LJTail LJTypeTable::sum_tail(const std::vector<double>& counts,
     if (counts.size() < static_cast<std::size_t>(n_types_))
         throw std::invalid_argument(
             "LJ type table: tail needs one count per table type");
-    // LAMMPS Pair::init: etail += etail_ij for i <= j, again for i != j —
-    // the sum over ordered pairs.
+    // Total tail: add etail_ij for i <= j, again for i != j — the sum over
+    // ordered pairs.
     LJTail total;
     for (int a = 0; a < n_types_; ++a)
         for (int b = 0; b < n_types_; ++b) {

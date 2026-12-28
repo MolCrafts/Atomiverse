@@ -148,7 +148,7 @@ class PhysicalUnits {
         return make((force() / charge()).dimension, field_);
     }
     constexpr Unit potential() const {
-        // LAMMPS electrical potential uses the electric-field unit times length.
+        // The electrical potential is the electric-field unit times length.
         return make((energy() / charge()).dimension, potential_);
     }
 };

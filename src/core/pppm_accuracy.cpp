@@ -1,12 +1,7 @@
 /// @file src/core/pppm_accuracy.cpp
-/// @brief LAMMPS `PPPM::init` accuracy → (α, mesh) for ik PPPM.
+/// @brief Accuracy → (α, mesh) for ik PPPM.
 ///
-/// Port of LAMMPS `src/KSPACE/pppm.cpp` (`acons`, `init`,
-/// `set_grid_global`, `factorable`, `compute_df_kspace`,
-/// `estimate_ik_error`, `adjust_gewald`, `newton_raphson_f`, `derivf`,
-/// `final_accuracy`) and `src/kspace.cpp` (`two_charge`, `lamda2xT`,
-/// `x2lamdaT`), checkout e8c4c278a8. LAMMPS: Copyright (2003) Sandia
-/// Corporation. GPL-2.0-only. Scope and deviations: core/pppm_accuracy.h.
+/// Scope and deviations: core/pppm_accuracy.h.
 #include "atomiverse/core/pppm_accuracy.h"
 
 #include <cmath>
@@ -19,11 +14,11 @@
 namespace ATV::longrange {
 namespace {
 
-constexpr int kLarge = 10000;      // LAMMPS LARGE (adjust_gewald iterations)
-constexpr double kSmall = 0.00001; // LAMMPS SMALL (|f| convergence) [eV/Å]
-constexpr int kOffset = 16384;     // LAMMPS OFFSET (grid size bound)
+constexpr int kLarge = 10000;      // iterations of the α adjustment
+constexpr double kSmall = 0.00001; // |f| convergence [eV/Å]
+constexpr int kOffset = 16384;     // grid size bound
 
-// LAMMPS PPPM::PPPM acons[order][m], JCP 109, 7698 (1998).
+// Coefficients of the ik error estimate [order][m], JCP 109, 7698 (1998).
 double acons(int order, int m) {
     static const double a[8][7] = {
         {0, 0, 0, 0, 0, 0, 0},
@@ -44,7 +39,7 @@ double acons(int order, int m) {
     return a[order][m];
 }
 
-// LAMMPS PPPM::factorable with factors {2, 3, 5}.
+// Whether n has no prime factor other than 2, 3 and 5.
 bool factorable(int n) {
     while (n > 1) {
         int i = 0;
@@ -61,8 +56,8 @@ bool factorable(int n) {
     return true;
 }
 
-// The LAMMPS restricted-triclinic box of a cell (core/pppm_ik.h
-// pppm_lammps_box) with Domain::h_inv and the KSpace transposed maps.
+// The restricted-triclinic box of a cell (core/pppm_ik.h pppm_reduced_box) with
+// its inverse and the transposed maps.
 struct LammpsBox {
     double h[6] = {};
     double h_inv[6] = {};
@@ -103,8 +98,8 @@ LammpsBox lammps_box(const double* cell) {
     return box;
 }
 
-// The state LAMMPS PPPM carries between set_grid_global, adjust_gewald and
-// final_accuracy.
+// The state carried between the mesh choice, the α adjustment and the final
+// estimate.
 struct Solver {
     LammpsBox box;
     int order = 6;
@@ -204,8 +199,8 @@ struct Solver {
             n[0] = static_cast<int>(xprd / h[0]) + 1;
             n[1] = static_cast<int>(yprd / h[1]) + 1;
             n[2] = static_cast<int>(zprd / h[2]) + 1;
-            // The error is evaluated before the mesh grows, exactly as in
-            // LAMMPS (the loop exits one point past the first passing h).
+            // The error is evaluated before the mesh grows (the loop exits one
+            // point past the first passing h).
             const double prd[3] = {xprd, yprd, zprd};
             for (int d = 0; d < 3; ++d) {
                 double err = estimate(h[d], prd[d]);

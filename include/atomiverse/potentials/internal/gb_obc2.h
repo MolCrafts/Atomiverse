@@ -74,10 +74,9 @@ struct ObcModel {
     }
 };
 
-// OpenMM ReferenceObc::computeBornRadii / computeBornEnergyForces, b399af4.
-// In OBC-II the moving limits cancel in -d(T/2)/dr. OpenMM's
-// customgbforces.py GBSAOBC1Force omits the containment term 1/a-l,
-// so the OBC-I derivative loses l² when b fully encloses a.
+// In OBC-II the moving limits cancel in -d(T/2)/dr. Some OBC-I implementations
+// omit the containment term 1/a-l, so the OBC-I derivative loses l² when b
+// fully encloses a.
 template <bool derivative, bool obc1 = false>
 ATV_OBC_HD inline double obc_screen(double a, double b, double r) {
     if (a >= r + b)

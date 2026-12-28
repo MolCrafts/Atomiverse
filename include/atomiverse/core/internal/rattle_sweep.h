@@ -34,8 +34,8 @@ struct RattleBond {
 };
 
 // Each row measures along r and updates along direction. Solve small coupled
-// blocks together, as in LAMMPS FixRattle::vrattle3 and vrattle3angle.
-// The position Jacobian need not be symmetric after drift.
+// blocks together (three sites, with or without the angle constraint). The
+// position Jacobian need not be symmetric after drift.
 template <class Equation, class Apply, class SharedMass>
 ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled,
                                          double tol, Equation equation,

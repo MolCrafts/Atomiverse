@@ -4,7 +4,7 @@
 /// Defines the field names, types, and semantics that all backend PairList
 /// implementations must provide. This is a compile-time contract, not a base
 /// class — each backend implements PairList with its own storage type:
-///   - cpu::PairList  — xtensor arrays
+///   - cpu::PairList — host arrays
 ///   - cuda::PairList — device pointers (in cuda/frame.cuh)
 ///
 /// @par Canonical SoA fields
