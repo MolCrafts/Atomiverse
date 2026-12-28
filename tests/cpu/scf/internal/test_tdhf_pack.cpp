@@ -154,6 +154,28 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale) {
     return {SlaterDeterminant{C, eps, occ, no}, eri};
 }
 
+Synthetic chain_ladder(int size, bool coupled) {
+    RealVector energies = xt::zeros<double>({size}), occupations = energies;
+    xt::xtensor<double, 4> links = xt::zeros<double>({size, size, size, size});
+    for (int i = 0; i < 8; ++i) {
+        energies(i) = -1. - i * 1e-5;
+        occupations(i) = 1.;
+        for (int a = 8; a < size - 1; ++a)
+            links(i, i, a, a + 1) = links(i, i, a + 1, a) =
+                links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
+    }
+    if (coupled)
+        for (int i = 0; i < 8; ++i)
+            for (int a = 8; a < size; ++a)
+                links(i, a, i, a) = links(a, i, i, a) = links(i, a, a, i) =
+                    links(a, i, a, i) = 0.0001 * (a - 8);
+    for (int a = 8; a < size; ++a)
+        energies(a) = 0.002 * (a - 8);
+    SlaterDeterminant ladder{RealMatrix(xt::eye<double>(size)), energies,
+                             occupations, 8};
+    return {ladder, links};
+}
+
 /// Positive-real eigenvalues of the full nonsymmetric RPA supermatrix
 /// [[A, B], [−B, −A]], ascending — the parity anchor for the reduced form.
 std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch) {
@@ -429,20 +451,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     // Eight independent tridiagonal chains. Only the first site of
     // each is seeded, and a product reaches just one further site.
     // The 96-vector cap holds twelve of the twenty sites per chain.
-    RealVector energies = xt::zeros<double>({28}), occupations = energies;
-    xt::xtensor<double, 4> links = xt::zeros<double>({28, 28, 28, 28});
-    for (int i = 0; i < 8; ++i) {
-        energies(i) = -1. - i * 1e-5;
-        occupations(i) = 1.;
-        for (int a = 8; a < 27; ++a)
-            links(i, i, a, a + 1) = links(i, i, a + 1, a) =
-                links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
-    }
-    for (int a = 8; a < 28; ++a)
-        energies(a) = 0.002 * (a - 8);
-    SlaterDeterminant ladder{RealMatrix(xt::eye<double>(28)), energies,
-                             occupations, 8};
-    OrbitalHessian cluster{ladder, links};
+    const auto ladder = chain_ladder(28, false);
+    OrbitalHessian cluster{ladder.det, ladder.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
         TDHFPack reference{cluster, ch}, solver{cluster, ch};
         solver.dense_threshold = 0;
@@ -507,6 +517,30 @@ TEST(TDHFPack, RpaDavidsonMatchesDense) {
             EXPECT_NEAR(rp_i.omega(s), rp_d.omega(s), 1e-8) << "rpa root " << s;
     }
 
+    // A single action advances at most one site on eight parallel
+    // chains. When B vanishes the two retained directions coincide.
+    for (bool coupled : {false, true}) {
+        const auto ladder = chain_ladder(40, coupled);
+        OrbitalHessian cluster{ladder.det, ladder.eri};
+        const auto ch = Channel::singlet;
+        TDHFPack reference{cluster, ch}, solver{cluster, ch};
+        solver.dense_threshold = 0;
+        const auto exact = reference.rpa(8), roots = solver.rpa(8);
+        for (int s = 0; s < 8; ++s) {
+            EXPECT_NEAR(roots.omega(s), exact.omega(s), 1e-9);
+            RealVector x = xt::view(roots.X, s, xt::all()),
+                       y = xt::view(roots.Y, s, xt::all());
+            RealVector p = x + y, q = x - y;
+            RealVector rp = cluster.sigma_plus(p, ch) - roots.omega(s) * q;
+            RealVector rq = cluster.sigma_minus(q, ch) - roots.omega(s) * p;
+            EXPECT_LT(std::sqrt(xt::sum(rp * rp)()), 1e-9);
+            EXPECT_LT(std::sqrt(xt::sum(rq * rq)()), 1e-9);
+            for (int t = 0; t <= s; ++t)
+                EXPECT_NEAR(xt::sum(x * xt::view(roots.X, t, xt::all())
+                                    - y * xt::view(roots.Y, t, xt::all()))(),
+                            s == t ? 1. : 0., 1e-10);
+        }
+    }
     const Water& w = water();
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
         const XcResponseKernel K = w.b3lyp_kernel(ch);

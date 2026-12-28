@@ -227,6 +227,49 @@ void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first,
     }
 }
 
+void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus,
+                                RealMatrix& minus, int first, int end,
+                                Channel ch, double alpha_hf) const {
+    const int n = n_ov();
+    if (&V == &plus || &V == &minus || &plus == &minus
+        || V.shape() != plus.shape() || V.shape() != minus.shape()
+        || int(V.shape(0)) != n || first < 0 || first >= end
+        || end > int(V.shape(1)))
+        throw std::invalid_argument(
+            "OrbitalHessian::sigma_pair: invalid trial panels");
+    const double cw = coulomb_weight(ch);
+    constexpr int rows = 16;
+#pragma omp parallel if (n > rows)
+    {
+        RealMatrix P = xt::empty<double>({n, std::min(n, rows)}),
+                   Q = xt::empty<double>({n, std::min(n, rows)});
+#pragma omp for schedule(static)
+        for (int start = 0; start < n; start += rows) {
+            const int count = std::min(rows, n - start);
+            for (int r = 0; r < count; ++r) {
+                const int p = start + r, a = p / no_, i = p % no_;
+                for (int b = 0; b < nv_; ++b)
+                    for (int j = 0; j < no_; ++j) {
+                        const int q = b * no_ + j;
+                        const double D = oovv_(i, j, a, b),
+                                     E = ovov_(a, j, b, i);
+                        P(q, r) = cw * ovov_(a, i, b, j) - alpha_hf * (D + E);
+                        Q(q, r) = alpha_hf * (E - D);
+                    }
+                const double gap = eps_virt_(a) - eps_occ_(i);
+                P(p, r) += gap;
+                Q(p, r) += gap;
+            }
+            linalg::internal::gemm('T', 'N', count, end - first, n, 1.,
+                                   P.data(), n, &V(0, first), n, 0.,
+                                   &plus(start, first), n);
+            linalg::internal::gemm('T', 'N', count, end - first, n, 1.,
+                                   Q.data(), n, &V(0, first), n, 0.,
+                                   &minus(start, first), n);
+        }
+    }
+}
+
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
                                       double alpha_hf) const {
     if (static_cast<int>(v.size()) != n_ov())
@@ -235,6 +278,8 @@ RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
                                     + " != n_ov = " + std::to_string(n_ov()));
     const double cw = coulomb_weight(ch);
     RealVector y = xt::zeros<double>({v.size()});
+    // The stability precheck applies this operator repeatedly.
+#pragma omp parallel for collapse(2) schedule(static) if (n_ov() > 512)
     for (int a = 0; a < nv_; ++a) {
         for (int i = 0; i < no_; ++i) {
             const int p = a * no_ + i;

@@ -326,6 +326,39 @@ TEST(OrbitalHessian, SigmaAMatchesDenseA) {
         }
 }
 
+TEST(OrbitalHessian, SigmaPairMatchesSeparateActions) {
+    auto syn = make_synthetic(13, 5, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), P = V, Q = V;
+    for (int j = 1; j < 4; ++j)
+        xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+        for (double alpha : {0., 0.25, 1.}) {
+            h.sigma_pair(V, P, Q, 1, 4, ch, alpha);
+            for (int j = 1; j < 4; ++j) {
+                RealVector v = xt::view(V, xt::all(), j);
+                EXPECT_LE(max_abs_diff(h.sigma_plus(v, ch, alpha),
+                                       xt::view(P, xt::all(), j)),
+                          1e-12);
+                EXPECT_LE(max_abs_diff(h.sigma_minus(v, ch, alpha),
+                                       xt::view(Q, xt::all(), j)),
+                          1e-12);
+            }
+            for (int j : {0, 4}) {
+                EXPECT_EQ(P(0, j), 0.);
+                EXPECT_EQ(Q(0, j), 0.);
+            }
+        }
+}
+
+TEST(OrbitalHessian, SigmaPairRejectsAliasing) {
+    auto syn = make_synthetic(6, 2, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 2}), W = V;
+    EXPECT_THROW(h.sigma_pair(V, W, W, 0, 1, Channel::singlet, 1.),
+                 std::invalid_argument);
+}
+
 TEST(OrbitalHessian, SigmaARejectsWrongSize) {
     auto syn = make_synthetic(8, 3, 7);
     OrbitalHessian h{syn.det, syn.eri};
