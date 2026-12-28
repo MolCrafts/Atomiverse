@@ -599,3 +599,39 @@ TEST(GpwForceWorkspace,
     for (int k = 0; k < 6; ++k)
         EXPECT_NEAR(repeat[k], force[k], 1e-12);
 }
+
+TEST(GpwForceWorkspace, EvaluateAddsCallerGridTermWithoutCompactGrid) {
+    using ATV::cuda::gpw::internal::GpwForceWorkspace;
+    ResidentTestStream execution;
+    ResidentTestBuffers scientific;
+    const std::vector<double> term = {.25, -.5, .75, 1, -2, 3};
+    auto* d_term = scientific.upload(term, execution.stream);
+    auto* d_P = scientific.upload(std::vector<double>(4, 0), execution.stream);
+    auto* d_v_es =
+        scientific.upload(std::vector<double>(8, 0), execution.stream);
+    GpwForceWorkspace workspace;
+    workspace.build(resident_test_grid(), {1, 0},
+                    std::vector<DeviceForceAtom>(2), {}, {}, execution.stream);
+    std::vector<int> owner(2, -1);
+    const GpwForceWorkspace::GridTerm add = [&](const int* d_owner,
+                                                double* d_forces,
+                                                unsigned long long*) {
+        check_cuda(cudaMemcpyAsync(owner.data(), d_owner, 2 * sizeof(int),
+                                   cudaMemcpyDeviceToHost, execution.stream));
+        check_cuda(cudaMemcpyAsync(d_forces, d_term,
+                                   term.size() * sizeof(double),
+                                   cudaMemcpyDeviceToDevice, execution.stream));
+    };
+    workspace.evaluate(d_P, nullptr, d_v_es, nullptr, add);
+    std::vector<double> force(6);
+    check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(),
+                               force.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaStreamSynchronize(execution.stream));
+    EXPECT_EQ(owner, (std::vector<int>{1, 0}));
+    EXPECT_EQ(force, term);
+    EXPECT_THROW(workspace.evaluate(d_P, nullptr, d_v_es, nullptr,
+                                    GpwForceWorkspace::GridTerm{}),
+                 std::invalid_argument);
+    EXPECT_THROW(workspace.collocate(d_P), std::invalid_argument);
+}

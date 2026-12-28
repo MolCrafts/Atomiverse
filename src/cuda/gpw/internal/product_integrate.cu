@@ -6,6 +6,12 @@
 #include "atomiverse/cuda/gpw/internal/product_integrate.cuh"
 
 #include "product_window.cuh"
+#include "scatter_sum.cuh"
+
+#include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <stdexcept>
+#include <string>
 
 namespace ATV {
 namespace cuda {
@@ -70,8 +76,10 @@ struct PotentialContraction {
     const double* potential;
     double value = 0.0;
 
-    __device__ void operator()(long i, double shape) {
-        value += potential[i] * shape;
+    __device__ void operator()(long i, const ProductAxisPoint& x,
+                               const ProductAxisPoint& y,
+                               const ProductAxisPoint& z) {
+        value += potential[i] * (x.factor * y.factor * z.factor);
     }
 };
 
@@ -101,7 +109,8 @@ __global__ void integrate_products_sphere_kernel(
     __syncthreads();
     PotentialContraction contraction{potential};
     if (window.radius2 > 0.0)
-        visit_periodic_product(grid, product, window, cache, contraction);
+        visit_periodic_product(grid, window, cache, ProductAxis{grid, product},
+                               contraction);
 
     __shared__ double sums[kProductWindowBlock];
     sums[threadIdx.x] = contraction.value;
@@ -117,7 +126,146 @@ __global__ void integrate_products_sphere_kernel(
                                                                       : sums[0];
 }
 
+/// Largest |V| of one level, a bound for the force windows.
+__global__ void potential_peak_kernel(const double* __restrict__ potential,
+                                      long count, double* __restrict__ peak) {
+    double local = 0;
+    for (long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < count; i += static_cast<long>(gridDim.x) * blockDim.x)
+        local = fmax(local, fabs(potential[i]));
+    using Reduce = cub::BlockReduce<double, 256>;
+    __shared__ Reduce::TempStorage storage;
+    const double largest = Reduce(storage).Reduce(
+        local, [](double a, double b) { return fmax(a, b); });
+    // Nonnegative doubles order like their bit patterns.
+    if (threadIdx.x == 0)
+        atomicMax(
+            reinterpret_cast<unsigned long long*>(peak),
+            static_cast<unsigned long long>(__double_as_longlong(largest)));
+}
+
+/// Axis factor and its derivative with respect to the bra center.
+struct ProductSlopePoint {
+    long offset;
+    double distance2;
+    double factor;
+    double slope;
+};
+
+struct ProductSlopeAxis {
+    const CollocateGridDesc& grid;
+    const DeviceProduct& product;
+    double alpha; ///< Bra primitive exponent.
+
+    __device__ ProductSlopePoint operator()(int axis, long index,
+                                            long stride) const {
+        const auto point =
+            product_axis_point(grid, product, axis, index, stride);
+        const double x =
+            grid.origin[axis]
+            + grid.L[axis] * static_cast<double>(index) / grid.n[axis];
+        const double bra = x - product.ra[axis];
+        double slope = 2 * alpha * bra * point.factor;
+        if (const int l = product.la[axis]) {
+            const double dx = x - product.pc[axis];
+            slope -= l * exp(-product.p * dx * dx) * ipow_nonneg(bra, l - 1)
+                     * ipow_nonneg(x - product.rb[axis], product.lb[axis]);
+        }
+        return {point.offset, point.distance2, point.factor, slope};
+    }
+};
+
+struct SlopeContraction {
+    const double* potential;
+    double value[3] = {0, 0, 0};
+
+    __device__ void operator()(long i, const ProductSlopePoint& x,
+                               const ProductSlopePoint& y,
+                               const ProductSlopePoint& z) {
+        const double v = potential[i];
+        value[0] += v * (x.slope * y.factor * z.factor);
+        value[1] += v * (x.factor * y.slope * z.factor);
+        value[2] += v * (x.factor * y.factor * z.slope);
+    }
+};
+
+/// One product per block: all three components in one window traversal.
+__global__ void product_center_forces_kernel(
+    const DeviceProduct* __restrict__ products,
+    const DeviceProductGeom* __restrict__ geometry,
+    const DevicePrimRef* __restrict__ prims,
+    const DevicePrimContrib* __restrict__ contribs,
+    const int* __restrict__ owner, CollocateGridDesc grid,
+    const double* __restrict__ potential, const double* __restrict__ peak,
+    ScatterSum forces) {
+    const DeviceProduct product = products[blockIdx.x];
+    if (product.weight == 0.0)
+        return;
+    const DevicePrimRef bra = prims[geometry[blockIdx.x].ua];
+    __shared__ ProductWindow window;
+    __shared__ ProductSlopePoint cache[kProductAxisCacheSize];
+    if (threadIdx.x == 0) {
+        // The derivative raises the degree by one and scales the magnitude by
+        // at most max(1, 2 alpha, l), as in the CPU center gradient.
+        DeviceProduct raised = product;
+        ++raised.integration_L;
+        const int degree = product.la[0] + product.la[1] + product.la[2];
+        const double scale = fmax(1.0, fmax(2 * bra.alpha, double(degree)));
+        window =
+            product_window(grid, raised, product.mag * scale * *peak, true);
+    }
+    __syncthreads();
+    if (!(window.radius2 > 0.0))
+        return;
+    SlopeContraction contraction{potential};
+    visit_periodic_product(grid, window, cache,
+                           ProductSlopeAxis{grid, product, bra.alpha},
+                           contraction);
+    // Every AO of a primitive sits on the primitive's atom.
+    const int atom = owner[contribs[bra.cbeg].mu];
+    // Ordered pairs and a symmetric P make the ket term equal the bra term.
+    const double scale =
+        -2 * (grid.L[0] * grid.L[1] * grid.L[2])
+        / (static_cast<double>(grid.n[0]) * grid.n[1] * grid.n[2])
+        * product.weight;
+    using Reduce = cub::BlockReduce<double, kProductWindowBlock>;
+    __shared__ Reduce::TempStorage storage;
+    for (int axis = 0; axis < 3; ++axis) {
+        const double sum = Reduce(storage).Sum(contraction.value[axis]);
+        if (threadIdx.x == 0)
+            forces.add(3 * atom + axis, scale * sum);
+        __syncthreads();
+    }
+}
+
 } // namespace
+
+void accumulate_product_center_forces(
+    const CollocateGridDesc& grid, const DeviceProduct* d_prods,
+    const DeviceProductGeom* d_geom, const DevicePrimRef* d_prims,
+    const DevicePrimContrib* d_contribs, int nprod, const int* d_owner,
+    const double* d_V, double* d_peak, double* d_forces, cudaStream_t stream,
+    unsigned long long* fraction) {
+    if (nprod <= 0)
+        return;
+    if (!grid.periodic || !(grid.eps_win > 0))
+        throw std::invalid_argument("accumulate_product_center_forces: only a "
+                                    "periodic grid with a window tolerance");
+    const auto check = [](cudaError_t error) {
+        if (error != cudaSuccess)
+            throw std::runtime_error(
+                std::string("accumulate_product_center_forces: ")
+                + cudaGetErrorString(error));
+    };
+    const long npts = grid.npts();
+    check(cudaMemsetAsync(d_peak, 0, sizeof(double), stream));
+    potential_peak_kernel<<<std::min<long>((npts + 255) / 256, 1024), 256, 0,
+                            stream>>>(d_V, npts, d_peak);
+    product_center_forces_kernel<<<nprod, kProductWindowBlock, 0, stream>>>(
+        d_prods, d_geom, d_prims, d_contribs, d_owner, grid, d_V, d_peak,
+        ScatterSum{d_forces, fraction});
+    check(cudaGetLastError());
+}
 
 void integrate_products(const CollocateGridDesc& grid,
                         const DeviceProduct* d_prods, int nprod,

@@ -62,8 +62,10 @@ struct DensityScatter {
     ScatterSum rho;
     double weight;
 
-    __device__ void operator()(long i, double shape) {
-        const double value = weight * shape;
+    __device__ void operator()(long i, const ProductAxisPoint& x,
+                               const ProductAxisPoint& y,
+                               const ProductAxisPoint& z) {
+        const double value = weight * (x.factor * y.factor * z.factor);
         if (value != 0.0)
             rho.add(i, value);
     }
@@ -86,7 +88,8 @@ collocate_products_sphere_kernel(const DeviceProduct* __restrict__ products,
     if (!(window.radius2 > 0.0))
         return;
     DensityScatter scatter{rho, product.weight};
-    visit_periodic_product(grid, product, window, cache, scatter);
+    visit_periodic_product(grid, window, cache, ProductAxis{grid, product},
+                           scatter);
 }
 
 __global__ void integrate_rho_kernel(const double* __restrict__ rho, long nr,

@@ -20,10 +20,11 @@ namespace cuda {
 namespace gpw {
 namespace internal {
 
-/// @brief Device slice of `cpu::gpw::PrimRef` needed for weight/scatter.
+/// @brief Device slice of `cpu::gpw::PrimRef` for weight, scatter and force.
 struct DevicePrimRef {
-    int cbeg = 0; ///< start index into contrib pool.
-    int cn = 0;   ///< contributor count.
+    int cbeg = 0;     ///< start index into contrib pool.
+    int cn = 0;       ///< contributor count.
+    double alpha = 0; ///< Gaussian exponent [Bohr⁻²], read by the force only.
 };
 
 /// @brief Device twin of `cpu::gpw::PrimContrib`.

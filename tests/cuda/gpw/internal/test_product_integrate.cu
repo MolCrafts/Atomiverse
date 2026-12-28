@@ -3,8 +3,10 @@
 ///        cuda/gpw/internal/product_integrate.cuh: `integrate_products`
 ///        against the continuous product shape and the CPU collint oracle
 ///        `cpu::gpw::internal::collint_integrate_product` (s–s and low-L
-///        products, a product on the cell edge, empty list), and the
-///        single-product wrapper `integrate_product`.
+///        products, a product on the cell edge, empty list), the
+///        single-product wrapper `integrate_product`, and
+///        `accumulate_product_center_forces` against
+///        `cpu::gpw::internal::multigrid_density_center_gradient`.
 ///
 /// Unit only (Γ small grid). Not a full GPW SCF product.
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -16,6 +18,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <vector>
 
 using ATV::cpu::gpw::GridProduct;
@@ -435,4 +438,124 @@ TEST(ProductIntegrate,
         EXPECT_EQ(b, 0xAB);
     cudaFree(d_V);
     cudaFree(d_acc);
+}
+
+// ── Product-center forces: p and s functions on three atoms ───────────────
+TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient) {
+    using namespace ATV::cpu::gpw;
+    using ATV::cuda::gpw::internal::DevicePrimContrib;
+    using ATV::cuda::gpw::internal::DevicePrimRef;
+    using ATV::cuda::gpw::internal::DeviceProductGeom;
+    constexpr double eps = 1e-12;
+    const double cell[3] = {8, 9, 10};
+    // The third atom sits on the cell edge, so its products wrap.
+    std::vector<GridBasisFunction> basis(4);
+    basis[0] = {{0.9, {3.1, 4.2, 5.0}, {0, 0, 0}, 0.7},
+                {0.4, {3.1, 4.2, 5.0}, {0, 0, 0}, 0.3}};
+    basis[1] = {{0.8, {3.1, 4.2, 5.0}, {1, 0, 0}, 0.6}};
+    basis[2] = {{0.7, {4.6, 4.9, 5.8}, {0, 1, 1}, 0.5}};
+    basis[3] = {{0.6, {0.1, 4.0, 9.9}, {0, 0, 1}, 0.8}};
+    const std::vector<int> owner = {0, 0, 1, 2};
+    const int nb = 4, atoms = 3;
+    std::vector<double> P(nb * nb);
+    for (int i = 0; i < nb; ++i)
+        for (int j = 0; j < nb; ++j)
+            P[i * nb + j] = (i == j ? 1.0 : 0.0) + 0.1 * (i + j) - 0.05 * i * j;
+    const auto mg = make_multigrid(cell, 60, 1);
+    const auto set = build_products(mg, basis, cell, 40, eps, true);
+    const auto& grid = mg.levels[0];
+    std::vector<double> potential(grid.npts());
+    for (long i = 0; i < grid.npts(); ++i) {
+        double r[3];
+        grid.point(i, r);
+        potential[i] = std::sin(2 * M_PI * r[0] / cell[0])
+                       + 0.5 * std::cos(2 * M_PI * r[1] / cell[1])
+                       - 0.3 * std::sin(2 * M_PI * (r[2] / cell[2] + 0.1));
+    }
+
+    std::vector<DevicePrimRef> prims;
+    std::vector<DevicePrimContrib> contribs;
+    std::vector<DeviceProductGeom> geometry;
+    std::vector<int> begin, end;
+    for (const auto& p : set.prims)
+        prims.push_back({p.cbeg, p.cn, p.alpha});
+    for (const auto& c : set.contribs)
+        contribs.push_back({c.mu, c.coeff});
+    for (const auto& p : set.by_level[0])
+        geometry.push_back(ATV::cuda::gpw::internal::to_device_geom(
+            p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k));
+    for (const auto& task : set.tasks_by_level[0]) {
+        for (int i = task.beg; i < task.end; ++i)
+            geometry[i].geom_mag = task.geom_mag;
+        begin.push_back(task.beg);
+        end.push_back(task.end);
+    }
+    const int count = static_cast<int>(geometry.size());
+    ASSERT_GT(count, 0);
+
+    const auto upload = [](const auto& host) {
+        using T = typename std::decay_t<decltype(host)>::value_type;
+        auto* device = static_cast<T*>(dmalloc(host.size() * sizeof(T)));
+        check_cuda(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
+                              cudaMemcpyHostToDevice),
+                   "upload");
+        return device;
+    };
+    auto* d_prims = upload(prims);
+    auto* d_contribs = upload(contribs);
+    auto* d_geometry = upload(geometry);
+    auto* d_begin = upload(begin);
+    auto* d_end = upload(end);
+    auto* d_owner = upload(owner);
+    auto* d_P = upload(P);
+    auto* d_V = upload(potential);
+    auto* d_forces = upload(std::vector<double>(3 * atoms, 0.0));
+    auto* d_peak = static_cast<double*>(dmalloc(sizeof(double)));
+    auto* d_products =
+        static_cast<DeviceProduct*>(dmalloc(count * sizeof(DeviceProduct)));
+
+    auto desc = to_desc(grid);
+    desc.periodic = true;
+    desc.eps_win = 2e-2 * eps;
+    ATV::cuda::gpw::internal::ProductWeightPackDevice pack;
+    pack.build(nullptr, nb, d_prims, d_contribs);
+    pack.pack_weights(d_P, d_geometry, d_products, count, 1e-4 * eps);
+    pack.apply_group_max_mag(d_products, d_begin, d_end,
+                             static_cast<int>(begin.size()));
+    ATV::cuda::gpw::internal::accumulate_product_center_forces(
+        desc, d_products, d_geometry, d_prims, d_contribs, count, d_owner, d_V,
+        d_peak, d_forces, nullptr);
+    std::vector<double> forces(3 * atoms);
+    check_cuda(cudaMemcpy(forces.data(), d_forces,
+                          forces.size() * sizeof(double),
+                          cudaMemcpyDeviceToHost),
+               "D2H forces");
+
+    const auto gradient =
+        ATV::cpu::gpw::internal::multigrid_density_center_gradient(
+            mg, set, nb, P, potential, owner, atoms, eps);
+    for (int a = 0; a < atoms; ++a)
+        for (int d = 0; d < 3; ++d) {
+            EXPECT_GT(std::abs(gradient[a][d]), 1e-3);
+            EXPECT_NEAR(forces[3 * a + d], -gradient[a][d], 1e-9)
+                << "atom " << a << " axis " << d;
+        }
+
+    for (void* p : {static_cast<void*>(d_prims), static_cast<void*>(d_contribs),
+                    static_cast<void*>(d_geometry), static_cast<void*>(d_begin),
+                    static_cast<void*>(d_end), static_cast<void*>(d_owner),
+                    static_cast<void*>(d_P), static_cast<void*>(d_V),
+                    static_cast<void*>(d_forces), static_cast<void*>(d_peak),
+                    static_cast<void*>(d_products)})
+        cudaFree(p);
+}
+
+TEST(ProductIntegrate, AccumulateProductCenterForcesRejectsNonperiodicGrid) {
+    auto desc = to_desc(cubic_grid(8, 6.0));
+    desc.periodic = false;
+    desc.eps_win = 1e-12;
+    EXPECT_THROW(ATV::cuda::gpw::internal::accumulate_product_center_forces(
+                     desc, nullptr, nullptr, nullptr, nullptr, 1, nullptr,
+                     nullptr, nullptr, nullptr, nullptr),
+                 std::invalid_argument);
 }

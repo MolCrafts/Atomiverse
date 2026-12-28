@@ -108,11 +108,24 @@ product_axis_point(const CollocateGridDesc& grid, const DeviceProduct& product,
     return {wrapped * stride, d2, factor};
 }
 
-template <class Visit>
+/// One-dimensional factors of the bare product shape.
+struct ProductAxis {
+    const CollocateGridDesc& grid;
+    const DeviceProduct& product;
+
+    __device__ ProductAxisPoint operator()(int axis, long index,
+                                           long stride) const {
+        return product_axis_point(grid, product, axis, index, stride);
+    }
+};
+
+/// Call `visit(grid index, x, y, z)` for every point of the window, with the
+/// axis points that `make(axis, index, stride)` returns.
+template <class Point, class Make, class Visit>
 __device__ void visit_periodic_product(const CollocateGridDesc& grid,
-                                       const DeviceProduct& product,
                                        const ProductWindow& window,
-                                       ProductAxisPoint* cache, Visit& visit) {
+                                       Point* cache, const Make& make,
+                                       Visit& visit) {
     const long stride[3] = {static_cast<long>(grid.n[1]) * grid.n[2], grid.n[2],
                             1};
     const long offset[3] = {0, window.length[0],
@@ -121,37 +134,31 @@ __device__ void visit_periodic_product(const CollocateGridDesc& grid,
     if (cached) {
         for (int axis = 0; axis < 3; ++axis)
             for (long i = threadIdx.x; i < window.length[axis]; i += blockDim.x)
-                cache[offset[axis] + i] = product_axis_point(
-                    grid, product, axis, window.start[axis] + i, stride[axis]);
+                cache[offset[axis] + i] =
+                    make(axis, window.start[axis] + i, stride[axis]);
         __syncthreads();
     }
 
     // Warps cover different rows, with consecutive lanes on the contiguous
     // grid axis. Only the one-dimensional factors are cached.
     for (long i = 0; i < window.length[0]; ++i) {
-        const auto x = cached
-                           ? cache[i]
-                           : product_axis_point(grid, product, 0,
-                                                window.start[0] + i, stride[0]);
+        const Point x =
+            cached ? cache[i] : make(0, window.start[0] + i, stride[0]);
         for (long j = threadIdx.x / warpSize; j < window.length[1];
              j += blockDim.x / warpSize) {
-            const auto y =
-                cached ? cache[offset[1] + j]
-                       : product_axis_point(grid, product, 1,
-                                            window.start[1] + j, stride[1]);
+            const Point y = cached ? cache[offset[1] + j]
+                                   : make(1, window.start[1] + j, stride[1]);
             const double dxy2 = x.distance2 + y.distance2;
             if (dxy2 > window.radius2)
                 continue;
             const long row = x.offset + y.offset;
-            const double xy = x.factor * y.factor;
             for (long k = threadIdx.x % warpSize; k < window.length[2];
                  k += warpSize) {
-                const auto z =
-                    cached ? cache[offset[2] + k]
-                           : product_axis_point(grid, product, 2,
-                                                window.start[2] + k, stride[2]);
+                const Point z = cached
+                                    ? cache[offset[2] + k]
+                                    : make(2, window.start[2] + k, stride[2]);
                 if (dxy2 + z.distance2 <= window.radius2)
-                    visit(row + z.offset, xy * z.factor);
+                    visit(row + z.offset, x, y, z);
             }
         }
     }
