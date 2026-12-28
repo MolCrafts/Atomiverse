@@ -18,9 +18,11 @@ struct RpmdHandle {
                const std::optional<std::string>& name)
         : style(units::parse_style(python::resolve_units(name))),
           driver(p, temperature, dt, trap, units::from_style(style)) {}
+    bool periodic = false, complete = true;
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
         std::optional<bool> images;
+        bool supplied = true;
         std::vector<nb::object> inputs;
         for (auto bead : beads) {
             for (const auto& other : inputs)
@@ -30,9 +32,7 @@ struct RpmdHandle {
             auto ref = borrow_molpy_frame(
                 inputs.emplace_back(nb::borrow<nb::object>(bead)));
             for (auto key : {"vx", "vy", "vz", "tag"})
-                if (!has_molpy_column(*ref, "atoms", key))
-                    throw std::invalid_argument(
-                        "Rpmd: supply tags and complete velocities");
+                supplied &= has_molpy_column(*ref, "atoms", key);
             for (auto key : {"ix", "iy", "iz"}) {
                 bool present = has_molpy_column(*ref, "atoms", key);
                 if (images && *images != present)
@@ -43,9 +43,16 @@ struct RpmdHandle {
             frames.push_back(cpu::from_molpy(*ref));
         }
         driver.initialize(std::move(frames), !images.value_or(false));
+        complete = supplied;
     }
     void run(nb::object frame, BigInt steps) {
         auto ref = borrow_molpy_frame(frame);
+        if (periodic && !owner.is_valid()) {
+            for (auto key : {"vx", "vy", "vz", "tag"})
+                if (!complete || !has_molpy_column(*ref, "atoms", key))
+                    throw std::invalid_argument(
+                        "Rpmd: supply tags and complete velocities");
+        }
         auto incoming = cpu::from_molpy(*ref);
         units::require_frame_units(incoming, style);
         if (owner.is_valid()) {
@@ -81,7 +88,8 @@ void bind_rpmd(nb::module_& m) {
              nb::arg("n_beads"), nb::arg("temperature"), nb::arg("dt"),
              nb::arg("k_external") = 0., nb::arg("units") = nb::none())
         .def("initialize", &H::initialize, nb::arg("beads"),
-             "Copy independent initial bead Frames before the first run.")
+             "Copy distinct initial bead Frames. For periodic LJ supply ix, "
+             "iy, iz on every bead or omit all three for shortest links.")
         .def(
             "set_evaluator",
             [](H& h, const cpu::task::BondHarmonicParams& p) {
@@ -98,6 +106,7 @@ void bind_rpmd(nb::module_& m) {
                         "special bonds");
                 h.driver.set_evaluator(p.epsilon, p.sigma, p.cutoff,
                                        p.energy_shift);
+                h.periodic = true;
             },
             nb::arg("evaluator"),
             "Select single-type PairLJCut in a periodic orthorhombic cell.")
@@ -112,7 +121,9 @@ void bind_rpmd(nb::module_& m) {
                 cpu::to_molpy(f, *borrow_molpy_frame(copy));
                 return copy;
             },
-            nb::arg("index"), "Return a detached copy of a zero-based bead.")
+            nb::arg("index"),
+            "Return a detached zero-based bead with wrapped periodic positions "
+            "and image counters.")
         .def_prop_ro("steps", [](const H& h) { return h.driver.steps(); })
         .def_prop_ro("potential",
                      [](const H& h) { return h.driver.potential(); })

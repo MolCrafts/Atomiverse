@@ -66,3 +66,19 @@ adds the same seeded bead perturbations and disables the thermostat for
 production. Each engine advances 2 warmup steps followed by five alternating
 10-step intervals on 2,048 atoms and 32 copies. The OpenMM CPU platform
 provides timings. The double-precision Reference platform supplies the pins.
+
+### Image and tag replay
+
+Run `python pin_openmm.py crossing.json > crossing.jsonl` with OpenMM
+8.6.1 Reference (full build string on each record). The input coordinates
+are continuous. At steps 0, 1, 2 and 10 compare three unequal masses on
+three and four copies, reversing odd rows and wrapping every copy on
+import. Repeat with explicit images and with inferred links. The checker
+reconstructs q from output positions and images and uses the same 1e-9
+component bounds as above for q, v, F, potential, kinetic, spring and total.
+The pin obtains spring energy by subtracting the sum of copy kinetic and
+potential energies from getTotalEnergy(). Physical LJ uses the periodic
+cutoff in ReferenceCalcNonbondedForceKernel::execute. Orthorhombic nearest
+links reduce each coordinate by the nearest multiple of its box length
+in O(NP) work. Explicit offsets bypass this reduction. Reordering by tag
+precedes lifting so each cyclic link connects the same atom.

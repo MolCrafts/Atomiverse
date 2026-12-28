@@ -132,3 +132,18 @@ def test_production_blocks_cross_periodic_face():
     assert d.bead(0)["atoms"]["ix"][0] == 1
     assert 0 < d.bead(0)["atoms"]["x"][0] < 8.0
     assert d.spring == pytest.approx(0.0, abs=1e-20)
+
+
+@pytest.mark.parametrize("positions", [(0, 4), (0, 3, 6)])
+def test_initialize_requires_images_for_ties_and_winding(positions):
+    from atomiverse import PairLJCut
+
+    beads = [pair(float(x)) for x in positions]
+    for f in beads:
+        f.box = molpy.Box.ortho([8.0] * 3)
+        f["atoms"].insert("type_id", np.ones(2, np.uint32))
+    ring = Rpmd(len(beads), 1.0, 0.001, units="lj")
+    ring.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    ring.initialize(beads)
+    with pytest.raises(ValueError, match="explicit images"):
+        ring.run(beads[0].copy(), 0)

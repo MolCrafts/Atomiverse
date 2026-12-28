@@ -32,7 +32,7 @@ def frame(q, v, mass, bonds=True):
     return f
 
 
-def setup(d, factor):
+def setup(d, factor, images=None):
     periodic = "box" in d
     driver = Pimd(
         d["beads"],
@@ -60,6 +60,17 @@ def setup(d, factor):
     if periodic:
         for bead in beads:
             bead.box = molpy.Box.ortho([d["box"]] * 3)
+    if images is not None:
+        for b, bead in enumerate(beads):
+            a = bead["atoms"]
+            if b % 2:
+                for col in ("tag", "mass", "type_id", "x", "y", "z", "vx", "vy", "vz"):
+                    a[col][:] = a[col][::-1].copy()
+            for axis in "xyz":
+                offsets = np.floor(a[axis] / d["box"]).astype(np.int32)
+                a[axis][:] -= offsets * d["box"]
+                if images:
+                    a.insert("i" + axis, offsets)
     driver.initialize(beads)
     return driver, beads[0].copy()
 
@@ -153,7 +164,34 @@ def analytic():
     print("Analytic max relative", max(errors), flush=True)
 
 
+def crossing():
+    deck = json.loads((root / "crossing.json").read_text())
+    errors = []
+    for images in (False, True):
+        for line in (root / "crossing.jsonl").read_text().splitlines():
+            pin = json.loads(line)
+            p = pin["beads"]
+            if not pin["step"]:
+                driver, f = setup(dict(deck, beads=p), 1, images)
+            driver.run(f, pin["step"] - driver.steps)
+            copies = [driver.bead(b) for b in range(p)]
+            for key, col in (("q", ""), ("v", "v"), ("f", "f")):
+                values = np.array([read(b, col) for b in copies])
+                if key == "q":
+                    values += deck["box"] * np.array([read(b, "i") for b in copies])
+                errors.append(check(values, pin[key]))
+            errors.append(check([b.meta["energy"] for b in copies], pin["potential"]))
+            for value, key in (
+                (driver.kinetic, "kinetic"),
+                (driver.spring, "spring"),
+                (driver.total_energy, "H"),
+            ):
+                errors.append(check(value, pin[key]))
+    print("Crossing max relative", max(errors), flush=True)
+
+
 if __name__ == "__main__":
+    crossing()
     analytic()
     replay(data, "oracle.jsonl")
     replay(json.loads((root / "periodic.json").read_text()), "periodic.jsonl")

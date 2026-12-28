@@ -42,8 +42,9 @@ if has_domain("md"):
 
         Physical-mass microcanonical RPMD production (mode="rpmd") currently
         requires device="cpu".
-        Supply unwrapped copies with initialize(beads) or start with identical
-        copies of the centroid. Each block advances steps_per_block steps.
+        Initialize with distinct bead Frames or start with identical copies of
+        the centroid. Periodic LJ accepts ix, iy, iz on all beads or infers
+        unambiguous shortest links when all image columns are absent. Each block advances steps_per_block steps.
         For ordinary PIMD (mode="pimd"), pass device="cuda" for GPU propagation.
         Local PILE requires device="cpu".
         CUDA accepts positive signed 64-bit steps_per_block values.
