@@ -2,13 +2,14 @@
 /// @brief Unit tests of `cpu::DihedralCharmm` (cpu/potentials/dihedral_charmm.h):
 ///        closed-form energy, parameter validation, force balance and the
 ///        finite-difference force check shared with the other bonded styles
-///        (`bonded_fd_helpers.h`).
+///        (`bonded_fd_helpers.h`), and the rRESPA level it shares with the pair.
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <stdexcept>
 
+#include "atomiverse/core/respa.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
@@ -174,4 +175,17 @@ TEST(DihedralCharmm, LaunchAddsPairBeyondHalfBoxEvenWhenAngleIsSingular) {
     EXPECT_NEAR(f.span(kAtom_fx)[3], 1. / 72, 1e-12);
     EXPECT_NEAR(f.meta.get(kStress)[0], 1. / 12, 1e-12);
     term.destroy({ctx, f});
+}
+
+TEST(DihedralCharmm, BuildRequiresTheRespaLevelOfThePair) {
+    auto frame = make_right_angle_dihedral();
+    cpu::DihedralCharmm term({1}, {1}, {0});
+    cpu::Context ctx;
+    // The default schedule puts the dihedral with the bonds, inside the pair.
+    ATV::md::Respa schedule({4});
+    ctx.md.respa = &schedule;
+    EXPECT_THROW(term.build({ctx, frame}), std::invalid_argument);
+    schedule.set_level(ATV::md::RespaTerm::dihedral, 2);
+    EXPECT_NO_THROW(term.build({ctx, frame}));
+    term.destroy({ctx, frame});
 }
