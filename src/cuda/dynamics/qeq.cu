@@ -331,13 +331,20 @@ struct QEq::State
     ~State() { release(); }
 };
 
-QEq::QEq(double radius, double target) : cutoff(radius), qtot(target), state_(std::make_unique<State>())
+QEq::QEq(double cutoff, double qtot) : cutoff_(cutoff), qtot_(qtot), state_(std::make_unique<State>())
 {
-    if (!std::isfinite(target))
-        throw std::invalid_argument("QEq: invalid total charge");
     if (!(cutoff > 0) || !std::isfinite(cutoff))
-        throw std::invalid_argument("QEq: invalid cutoff");
+        throw std::invalid_argument("QEq: cutoff must be finite and > 0 [length]");
+    set_total_charge(qtot);
 }
+
+void QEq::set_total_charge(double qtot)
+{
+    if (!std::isfinite(qtot))
+        throw std::invalid_argument("QEq: qtot must be finite [charge]");
+    qtot_ = qtot;
+}
+
 QEq::~QEq() = default;
 #ifndef ATV_GPU_HIP
 namespace
@@ -598,12 +605,10 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
         restore = units::Conversion(target.charge(), source.charge());
     }
     double k = units::for_frame(run_units, frame).coulomb_constant();
-    if (!(cutoff > 0) || !std::isfinite(cutoff) || !std::isfinite(qtot))
-        throw std::invalid_argument("QEq: invalid cutoff or total charge");
     int n = frame.nlocal();
     if (!n)
     {
-        if (qtot != 0)
+        if (qtot_ != 0)
             throw std::invalid_argument("QEq: nonzero target on an empty frame");
         charges_.clear();
         energy_ = 0;
@@ -640,7 +645,7 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
         periodic = periodic && box.periodic[d] && box.length(d) > 0;
         span = std::max(span, box.length(d));
     }
-    Geometry geometry{dx.data().get(), dy.data().get(), dz.data().get(), box, length.scale(), cutoff * cutoff, k};
+    Geometry geometry{dx.data().get(), dy.data().get(), dz.data().get(), box, length.scale(), cutoff_ * cutoff_, k};
     if (!box.ortho)
     {
         cpu::internal::MicMatrix q, r;
@@ -659,16 +664,16 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
             std::swap(current.partial, output);
             count = grid_size(count);
         }
-        finish<<<1, B, 0, stream>>>(current, count, stage, qtot);
+        finish<<<1, B, 0, stream>>>(current, count, stage, qtot_);
     };
     initialize<<<blocks, B>>>(w, work.types, params.size(), ids.data().get());
     reduce(Stage::initial);
     bool sparse = false;
-    if (periodic && n >= 16 && length(span) * (1. - 1e-10) >= 4 * cutoff)
+    if (periodic && n >= 16 && length(span) * (1. - 1e-10) >= 4 * cutoff_)
     {
         // Inflate the geometric search for rounded cluster copies. Only
         // unrounded displacements in Frame units enter the hardness matrix.
-        double radius = length.inverse(cutoff) + 32 * std::numeric_limits<pos_t>::epsilon() * span;
+        double radius = length.inverse(cutoff_) + 32 * std::numeric_limits<pos_t>::epsilon() * span;
         NeighborList list(radius, 0);
         Context ctx{};
         ctx.host_box = box;
@@ -758,7 +763,7 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
 QEq::QEq(QEq&&) noexcept = default;
 QEq& QEq::operator=(QEq&&) noexcept = default;
 
-QEq& QEq::set_type(int type, double chi, double eta) &
+void QEq::set_type(int type, double chi, double eta)
 {
     if (!std::isfinite(chi) || !(eta > 0) || !std::isfinite(eta))
         throw std::invalid_argument("QEq: require finite chi and positive finite eta");
@@ -770,17 +775,10 @@ QEq& QEq::set_type(int type, double chi, double eta) &
         params.push_back({type, chi, eta});
     else
         *it = {type, chi, eta};
-    return *this;
 }
-QEq QEq::set_type(int type, double chi, double eta) &&
-{
-    set_type(type, chi, eta);
-    return std::move(*this);
-}
-
 std::uint64_t QEq::graph_epoch() const
 {
-    return std::bit_cast<std::uint64_t>(cutoff) * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(qtot);
+    return std::bit_cast<std::uint64_t>(cutoff_) * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(qtot_);
 }
 
 void QEq::build(const BuildContext& ctx)
@@ -788,11 +786,9 @@ void QEq::build(const BuildContext& ctx)
     auto& s = *state_;
     auto& md = ctx.runtime.md;
     const int n = ctx.frame.n_atoms();
-    if (!(cutoff > 0) || !std::isfinite(cutoff) || !std::isfinite(qtot))
-        throw std::invalid_argument("QEq: invalid cutoff or total charge");
     if (n != ctx.frame.n_local() || ctx.frame.n_ghost())
         throw std::runtime_error("QEq: requires the full Frame on one device");
-    if (!md.pair_list || md.neighbor_cutoff < cutoff)
+    if (!md.pair_list || md.neighbor_cutoff < cutoff_)
         throw std::runtime_error("QEq: set a neighbor list covering the QEq cutoff");
     if (s.params.empty() || (n && (!ctx.frame.atoms.type || !ctx.frame.atoms.charge)))
         throw std::runtime_error("QEq: supply Frame types, charges and set_type parameters");
@@ -819,23 +815,23 @@ void QEq::launch(const LaunchContext& ctx)
     if (!w.n)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    if (!(cutoff > 0 && cutoff <= ctx.runtime.md.neighbor_cutoff) || !std::isfinite(qtot))
-        throw std::invalid_argument("QEq: invalid total charge or uncovered cutoff");
+    if (cutoff_ > ctx.runtime.md.neighbor_cutoff)
+        throw std::invalid_argument("QEq: the neighbor list must cover the QEq cutoff");
     const auto& list = *ctx.runtime.md.pair_list;
     const double k = ctx.runtime.units.coulomb_constant();
-    auto reduce = [&](Stage stage) { finish<<<1, kDefaultBlock, 0, stream>>>(w, s.blocks, stage, qtot); };
+    auto reduce = [&](Stage stage) { finish<<<1, kDefaultBlock, 0, stream>>>(w, s.blocks, stage, qtot_); };
     initialize<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.types, s.params.size(), ctx.frame.atoms.type);
     reduce(Stage::initial);
     // A fixed graph shape. Inactive right-hand sides stay frozen independently.
     for (int iter = 0; iter < pcg::max_iterations; ++iter)
     {
-        multiply<<<s.blocks, kDefaultBlock, 0, stream>>>(w, list, ctx.runtime.host_box, k, cutoff * cutoff, false);
+        multiply<<<s.blocks, kDefaultBlock, 0, stream>>>(w, list, ctx.runtime.host_box, k, cutoff_ * cutoff_, false);
         reduce(Stage::curvature);
         advance<<<s.blocks, kDefaultBlock, 0, stream>>>(w);
         reduce(Stage::residual);
         direction<<<s.blocks, kDefaultBlock, 0, stream>>>(w);
     }
-    multiply<<<s.blocks, kDefaultBlock, 0, stream>>>(w, list, ctx.runtime.host_box, k, cutoff * cutoff, true);
+    multiply<<<s.blocks, kDefaultBlock, 0, stream>>>(w, list, ctx.runtime.host_box, k, cutoff_ * cutoff_, true);
     reduce(Stage::check);
     sums<<<s.blocks, kDefaultBlock, 0, stream>>>(w);
     reduce(Stage::constraint);

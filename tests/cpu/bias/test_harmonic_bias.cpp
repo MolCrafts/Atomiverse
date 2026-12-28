@@ -214,9 +214,10 @@ TEST(HarmonicBias, LaunchUsesPrincipalTorsionAndUnwrappedSpringDisplacement)
     cv.evaluate(f, grad);
     for (int i = 0; i < 4; ++i)
     {
-        EXPECT_NEAR(f.span(kAtom_fx)[i], -2 * d * grad[3 * i], 1e-12);
-        EXPECT_NEAR(f.span(kAtom_fy)[i], -2 * d * grad[3 * i + 1], 1e-12);
-        EXPECT_NEAR(f.span(kAtom_fz)[i], -2 * d * grad[3 * i + 2], 1e-12);
+        const double* g = grad + 3 * static_cast<std::ptrdiff_t>(i);
+        EXPECT_NEAR(f.span(kAtom_fx)[i], -2 * d * g[0], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fy)[i], -2 * d * g[1], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fz)[i], -2 * d * g[2], 1e-12);
     }
 }
 

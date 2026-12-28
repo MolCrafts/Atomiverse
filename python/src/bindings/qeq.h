@@ -17,15 +17,15 @@ void bind_qeq(nb::module_& m, const char* class_name)
                     "Fixed-geometry point charges with an inclusive cutoff "
                     "[length] and constrained qtot [charge].")
         .def(nb::init<double, double>(), nb::arg("cutoff"), nb::arg("qtot") = 0.)
-        .def(
-            "set_type",
-            [](QEq& self, int type, double chi, double eta) -> QEq& { return self.set_type(type, chi, eta); },
-            nb::arg("type"), nb::arg("chi"), nb::arg("eta"), nb::rv_policy::reference_internal,
-            "Register type_id, electronegativity [energy/charge] and positive "
-            "hardness [energy/charge²]. Return self.")
+        .def("set_type", &QEq::set_type, nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
+             "Register type_id, electronegativity [energy/charge] and positive "
+             "hardness [energy/charge²].")
+        .def("set_total_charge", &QEq::set_total_charge, nb::arg("qtot"), "Set the constrained total charge [charge].")
+        .def_prop_ro("cutoff", &QEq::cutoff, "Inclusive cutoff [length].")
+        .def_prop_ro("qtot", &QEq::qtot, "Constrained total charge [charge].")
         .def(
             "run",
-            [](QEq& self, nb::object frame, const std::optional<std::string>& style) {
+            [](QEq& self, const nb::object& frame, const std::optional<std::string>& style) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
                 const auto name = python::resolve_units(style);

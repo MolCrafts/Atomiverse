@@ -371,46 +371,94 @@ struct ConstPotBO::State
     }
 };
 
-ConstPotBO::ConstPotBO(double width) : eta(width)
+ConstPotBO::ConstPotBO(double eta) : eta_(eta)
 {
-    if (!std::isfinite(eta) || eta <= 0)
-        throw std::invalid_argument("ConstPotBO: supply finite positive eta");
+    if (!(eta > 0) || !std::isfinite(eta))
+        throw std::invalid_argument("ConstPotBO: eta must be finite and > 0 [1/Å]");
 }
 ConstPotBO::~ConstPotBO() = default;
 ConstPotBO::ConstPotBO(ConstPotBO&&) noexcept = default;
-ConstPotBO& ConstPotBO::add_electrode(int type, double psi) &
+
+void ConstPotBO::require_unbuilt_() const
 {
+    if (state_)
+        throw std::logic_error("ConstPotBO: configure the solver before build");
+}
+void ConstPotBO::add_electrode(int type, double psi)
+{
+    require_unbuilt_();
+    if (!std::isfinite(psi))
+        throw std::invalid_argument("ConstPotBO: psi must be finite");
     groups_.push_back({type, psi});
-    return *this;
 }
-ConstPotBO& ConstPotBO::add_electrode(int type, double psi, double width) &
+void ConstPotBO::add_electrode(int type, double psi, double width)
 {
-    if (!std::isfinite(width) || width <= 0)
-        throw std::invalid_argument("ConstPotBO: supply finite positive electrode eta");
+    require_unbuilt_();
+    if (!std::isfinite(psi))
+        throw std::invalid_argument("ConstPotBO: psi must be finite");
+    if (!(width > 0) || !std::isfinite(width))
+        throw std::invalid_argument("ConstPotBO: per-electrode eta must be finite and > 0 [1/Å]");
     groups_.push_back({type, psi, width});
-    return *this;
 }
-ConstPotBO& ConstPotBO::add_electrode_charge(int type, double q) &
+void ConstPotBO::add_electrode_charge(int type, double q)
 {
+    require_unbuilt_();
     if (!std::isfinite(q))
         throw std::invalid_argument("ConstPotBO: q_total must be finite [e]");
     groups_.push_back({type, 0, 0, true, q});
-    return *this;
 }
-ConstPotBO ConstPotBO::add_electrode(int type, double psi) &&
+void ConstPotBO::set_neutrality(ATV::md::ElectrodeNeutrality neutrality)
 {
-    add_electrode(type, psi);
-    return std::move(*this);
+    require_unbuilt_();
+    neutrality_ = neutrality;
 }
-ConstPotBO ConstPotBO::add_electrode(int type, double psi, double width) &&
+void ConstPotBO::set_write_electrode_forces(bool write)
 {
-    add_electrode(type, psi, width);
-    return std::move(*this);
+    require_unbuilt_();
+    write_electrode_forces_ = write;
 }
-ConstPotBO ConstPotBO::add_electrode_charge(int type, double q) &&
+void ConstPotBO::set_xy_image_range(int range)
 {
-    add_electrode_charge(type, q);
-    return std::move(*this);
+    require_unbuilt_();
+    if (range < 0)
+        throw std::invalid_argument("ConstPotBO: xy_image_range must be >= 0");
+    xy_image_range_ = range;
+}
+void ConstPotBO::set_rebuild_matrix_every_step(bool rebuild)
+{
+    require_unbuilt_();
+    rebuild_matrix_every_step_ = rebuild;
+}
+void ConstPotBO::set_field(double Ex, double Ey, double Ez)
+{
+    require_unbuilt_();
+    if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
+        throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite");
+    Ex_ = Ex;
+    Ey_ = Ey;
+    Ez_ = Ez;
+}
+void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
+{
+    require_unbuilt_();
+    if (!(l_tf >= 0) || !std::isfinite(l_tf))
+        throw std::invalid_argument("ConstPotBO: l_tf must be finite and >= 0 [Å]");
+    if (!(site_density >= 0) || !std::isfinite(site_density) || (l_tf > 0 && site_density == 0))
+        throw std::invalid_argument("ConstPotBO: site_density must be finite and > 0 [1/Å³] when l_tf > 0");
+    l_tf_ = l_tf;
+    site_density_ = site_density;
+    site_volume_.clear();
+}
+void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
+{
+    require_unbuilt_();
+    if (!(l_tf >= 0) || !std::isfinite(l_tf))
+        throw std::invalid_argument("ConstPotBO: l_tf must be finite and >= 0 [Å]");
+    if (l_tf > 0 && site_volume.empty())
+        throw std::invalid_argument("ConstPotBO: site_volume needs one volume [Å³] for each frame row when l_tf > 0");
+    l_tf_ = l_tf;
+    site_density_ = 0;
+    site_volume_ = std::move(site_volume);
 }
 double ConstPotBO::neutrality_residual() const { return std::abs(std::accumulate(q_.begin(), q_.end(), 0.)); }
 double ConstPotBO::capacitance() const
@@ -425,8 +473,8 @@ void ConstPotBO::build(const BuildContext& ctx)
     if (f.row_counts || f.n_ghost() || f.n_local() != f.n_atoms() || !a.type || !a.tag || !a.charge)
         throw std::invalid_argument("ConstPotBO: supply single-GPU kAtom_type, "
                                     "kAtom_tag and kAtom_charge");
-    if (groups_.empty() || !std::isfinite(eta) || eta <= 0)
-        throw std::invalid_argument("ConstPotBO: add an electrode and supply positive eta");
+    if (groups_.empty())
+        throw std::invalid_argument("ConstPotBO: add an electrode");
     state_ = std::make_unique<State>();
     auto& st = *state_;
     auto& s = st.s;
@@ -434,14 +482,12 @@ void ConstPotBO::build(const BuildContext& ctx)
     s.n = f.n_local();
     s.k = ctx.runtime.units.coulomb_constant();
     auto field = ctx.runtime.units.electric_field;
-    s.field = {field(Ex), field(Ey), field(Ez)};
-    s.images = std::max(0, xy_image_range);
-    s.forces = write_electrode_forces;
-    if (!std::isfinite(l_tf) || l_tf < 0 ||
-        (l_tf > 0 &&
-         ((site_density > 0) == !site_volume.empty() || (!site_volume.empty() && site_volume.size() != size_t(s.n)))))
-        throw std::invalid_argument("ConstPotBO: supply nonnegative screening length and either "
-                                    "density or per-row volume for screening");
+    s.field = {field(Ex_), field(Ey_), field(Ez_)};
+    s.images = xy_image_range_;
+    s.forces = write_electrode_forces_;
+    if (l_tf_ > 0 && !site_volume_.empty() && site_volume_.size() != size_t(s.n))
+        throw std::invalid_argument("ConstPotBO: site_volume needs one volume for each frame row");
+    const bool neutral = neutrality_ != ATV::md::ElectrodeNeutrality::None;
     std::vector<int> types(s.n), order(s.n);
     std::vector<std::int64_t> tags(s.n), selected;
     ATV_CUDA_CHECK(cudaStreamSynchronize(st.stream));
@@ -450,30 +496,29 @@ void ConstPotBO::build(const BuildContext& ctx)
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int i, int j) { return tags[i] < tags[j]; });
     std::vector<Site> sites;
-    ATV::internal::electrode_sites(
-        groups_, types, order, electroneutrality, st.prescribed, [&](int i, int g, int column) {
-            const auto& group = groups_[g];
-            selected.push_back(tags[i]);
-            double hardness = 0;
-            if (l_tf > 0)
-            {
-                double density = site_volume.empty() ? site_density : 1 / site_volume[i];
-                if (!std::isfinite(density) || density <= 0)
-                    throw std::invalid_argument("ConstPotBO: invalid electrode density");
-                hardness = 4 * 3.14159265358979323846 * s.k * l_tf * l_tf * density;
-            }
-            sites.push_back({g, column, group.eta ? group.eta : eta,
-                             group.const_charge ? 0 : ctx.runtime.units.electric_potential(group.psi), hardness});
-        });
+    ATV::internal::electrode_sites(groups_, types, order, neutral, st.prescribed, [&](int i, int g, int column) {
+        const auto& group = groups_[g];
+        selected.push_back(tags[i]);
+        double hardness = 0;
+        if (l_tf_ > 0)
+        {
+            double density = site_volume_.empty() ? site_density_ : 1 / site_volume_[i];
+            if (!std::isfinite(density) || density <= 0)
+                throw std::invalid_argument("ConstPotBO: invalid electrode density");
+            hardness = 4 * 3.14159265358979323846 * s.k * l_tf_ * l_tf_ * density;
+        }
+        sites.push_back({g, column, group.eta ? group.eta : eta_,
+                         group.const_charge ? 0 : ctx.runtime.units.electric_potential(group.psi), hardness});
+    });
     std::vector<double> targets;
     for (int g : st.prescribed)
         targets.push_back(groups_[g].q_target);
     st.potentials.resize(st.prescribed.size());
     s.conq = !targets.empty();
-    if (!s.conq && electroneutrality)
+    if (!s.conq && neutral)
     {
         targets.push_back(0);
-        s.global = global_electroneutrality;
+        s.global = neutrality_ == ATV::md::ElectrodeNeutrality::System;
     }
     s.c = targets.size();
     for (int i = 1; i < s.n; ++i)
@@ -539,7 +584,7 @@ void ConstPotBO::launch(const LaunchContext& ctx)
     s.step = ctx.runtime.device_step;
     s.fallback = ctx.step;
     resolve<<<grid_size(s.n), B, 0, stream>>>(s, ctx.frame.atoms);
-    if (rebuild_matrix_every_step)
+    if (rebuild_matrix_every_step_)
         st.rebuild(ctx.runtime.host_box);
     ATV_CUDA_CHECK(cudaMemsetAsync(s.target, 0, sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(s.rhs, 0, s.m * sizeof(double), stream));

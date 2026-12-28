@@ -40,7 +40,7 @@ LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_e
     md::internal::GaussStream keys{seed ^ 0x50494c455f4f5521ULL};
     streams_.resize(beads * batches_);
     for (auto& stream : streams_)
-        stream.s = keys.next_u64();
+        stream = md::internal::GaussStream{keys.next_u64()};
 }
 
 void LocalPile::half_step(std::span<double> velocities)

@@ -47,10 +47,13 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     for (int d = 0; d < 3; ++d)
     {
         for (int i = 0; i < n; ++i)
-            wu_[d * nt + i] = fcol[d][i];
+            wu_[static_cast<std::size_t>(d) * nt + i] = fcol[d][i];
     }
     for (const ExternalDrive* drive : drives_)
-        drive->subtract_drive_force(ctx, n, wu_.data(), wu_.data() + nt, wu_.data() + 2 * nt);
+    {
+        drive->subtract_drive_force(ctx, n, wu_.data(), wu_.data() + nt,
+                                    wu_.data() + 2 * static_cast<std::ptrdiff_t>(nt));
+    }
 
     const bool ghosts = nt > n;
     if (ghosts)
@@ -67,14 +70,14 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     rows.n_total = nt;
     rows.ux = wu_.data();
     rows.uy = wu_.data() + nt;
-    rows.uz = wu_.data() + 2 * nt;
+    rows.uz = wu_.data() + 2 * static_cast<std::ptrdiff_t>(nt);
     rows.hx = wh_.data();
     rows.hy = wh_.data() + nt;
-    rows.hz = wh_.data() + 2 * nt;
+    rows.hz = wh_.data() + 2 * static_cast<std::ptrdiff_t>(nt);
     rows.lap = wlap_.data();
     rows.gx = wg_.data();
     rows.gy = wg_.data() + nt;
-    rows.gz = wg_.data() + 2 * nt;
+    rows.gz = wg_.data() + 2 * static_cast<std::ptrdiff_t>(nt);
     for (CurvatureSource* source : sources_)
         source->add_curvature(ctx, rows);
     if (ghosts)
@@ -90,7 +93,7 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     {
         for (int i = 0; i < n; ++i)
         {
-            u_[d * n + i] = wu_[d * nt + i];
+            u_[d * n + i] = wu_[static_cast<std::size_t>(d) * nt + i];
             h_[d * n + i] = wh_[d * nt + i];
             g_[d * n + i] = wg_[d * nt + i];
             force_sq += u_[d * n + i] * u_[d * n + i];

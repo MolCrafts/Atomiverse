@@ -11,14 +11,14 @@ factory. Forces accumulate on `kAtom_f*`, energies on `kEnergy`.
 - `cpu::md::FixEfield{Ex, Ey, Ez}` — constant field (LAMMPS `fix efield`).
 - `cpu::md::FixOscillatingEfield(Ex0, Ey0, Ez0, period, dt, phase)` — AC cosine
   field (LAMMPS `fix efield` with an equal-style variable).
-- `cpu::md::ConstPotBO` (members `Ex`/`Ey`/`Ez` on the BO right-hand side) +
+- `cpu::md::ConstPotBO` (`set_field(Ex, Ey, Ez)` on the BO right-hand side) +
   `FixEfield` + `cpu::md::ClassicalPolarization` — finite field with a single
   constant-potential electrode (Dufils).
-- `cpu::md::FixDfield(Dx, Dy, Dz)` with `polarization_feedback = true` — the
+- `cpu::md::FixDfield(Dx, Dy, Dz)` with `set_polarization_feedback(true)` — the
   Zhang–Sprik constant-\(D\) ensemble.
 
 For vacuum coupling (\(\mathbf E=\mathbf D\)), leave
-`polarization_feedback` at its default of `false`. The
+the polarization feedback off, its default. The
 [CUDA example](#cuda-displacement-and-polarization) shows how to measure
 polarization with either coupling.
 
@@ -373,7 +373,7 @@ recover the original positions. See the [two-charge crossing example](https://gi
 
 Finite-field constant-potential electrode in 3D PBC with a single wall: one
 Gaussian electrode group at applied \(\Psi\), free total charge
-(`electroneutrality = false`), and a uniform external field \(\mathbf{E}\)
+(`ElectrodeNeutrality::None`), and a uniform external field \(\mathbf{E}\)
 folded into the BO right-hand side so the induced electrode charge responds to
 \(\Phi_{\mathrm{ext}} = -\mathbf{E}\cdot\mathbf{r}\). Three Components compose on
 `cpu::md::MD`:
@@ -463,9 +463,9 @@ frame.box = cpu::Box::cubic(20.0);
 
 cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
-conp.Ez = 0.1;                   // [V/Å] — BO RHS only
-conp.electroneutrality = false;  // free total Q (single wall)
-conp.rebuild_matrix_every_step = true;
+conp.set_field(0.0, 0.0, 0.1);   // [V/Å] — BO RHS only
+conp.set_neutrality(ATV::md::ElectrodeNeutrality::None);  // free total Q (single wall)
+conp.set_rebuild_matrix_every_step(true);
 
 cpu::md::ClassicalPolarization pol;
 cpu::md::FixEfield field(0.0, 0.0, 0.1);
@@ -534,7 +534,7 @@ n/a, `within_10x` exempt).
 
 - **Vacuum single-site pin.** No electrolyte \(b\) term, no multi-site wall —
   only the Reed self-term identity for \(A Q = \Psi + \mathbf{E}\cdot\mathbf{r}\).
-- **Primary-cell elastance.** `xy_image_range = 0` on this pin; planar image
+- **Primary-cell elastance.** Image range 0 on this pin; planar image
   sums and full electrode Ewald are covered by the constant-potential pages.
 - **Free total \(Q\).** Electroneutrality projection is intentionally off;
   parallel-plate `symm on` is
@@ -550,7 +550,7 @@ n/a, `within_10x` exempt).
 
 ### Summary
 
-With `polarization_feedback = true`, `cpu::md::FixDfield(Dx, Dy, Dz)` turns the
+With `set_polarization_feedback(true)`, `cpu::md::FixDfield(Dx, Dy, Dz)` turns the
 vacuum D-field foothold (\(\mathbf{E}\equiv\mathbf{D}\), no screening) into the
 self-consistent constant-\(D_z\) ensemble of Zhang & Sprik: the Maxwell field
 along z responds to the instantaneous itinerant polarization of the cell,
@@ -662,11 +662,11 @@ sim.set_neighbor(NeighborList(2.0, 0.5))
 sim.set_evaluator(field)
 sim.run(frame, 0)
 print(field.last_Pz, field.last_Ez, field.last_energy)
-field.Dz = 0.0
+field.set_field(0.0, 0.0, 0.0)
 sim.run(frame, 266)
 ```
 
-Read the diagnostics after each run. Set `field.polarization_feedback = False`
+Read the diagnostics after each run. Call `field.set_polarization_feedback(False)`
 to return to vacuum coupling. Changes to any field component or the feedback
 flag take effect from the next run's first kick. The field unit is V/Å for
 `metal` and `real`, and reduced field for `lj`. The energy is in the run's
@@ -682,7 +682,7 @@ f.span(kAtom_z)[1] = 4.0;  f.span(kAtom_charge)[1] = -1.0;
 f.box = cpu::Box::cubic(10.0);
 
 cpu::md::FixDfield d(/*Dx=*/0.0, /*Dy=*/0.0, /*Dz [V/Å]=*/0.5);
-d.polarization_feedback = true;        // constant-D ensemble (default: foothold)
+d.set_polarization_feedback(true);        // constant-D ensemble (default: foothold)
 
 cpu::Evaluate eval;
 eval.set_units("metal");
@@ -712,7 +712,7 @@ for (int i = 0; i < 2; ++i) {
 }
 
 cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
-dfield.polarization_feedback = true;
+dfield.set_polarization_feedback(true);
 {
     cpu::Evaluate seed;
     seed.set_units("metal");
@@ -731,12 +731,11 @@ sim.run(frame, 266);           // probe at 26.6 fs
 sim.run(frame, 266);           // half a polarization-oscillation period (532 steps)
 ```
 
-Between runs you can replace the borrowed field in place, for example
-`dfield = cpu::md::FixDfield(0.0, 0.0, 0.5);`. This restores vacuum
-coupling unless you set `dfield.polarization_feedback = true;` again.
+Between runs you can change the borrowed field, for example
+`dfield.set_field(0.0, 0.0, 0.5);`. The coupling stays as it was.
 The next run uses the new field from the first half kick.
 
-Files: `fix_dfield.h` (`Dx/Dy/Dz`, `polarization_feedback`,
+Files: `fix_dfield.h` (`set_field`, `set_polarization_feedback`,
 `last_Pz/last_Ez/last_energy`), `src/cpu/dynamics/fix_dfield.cpp` (\(P_z\) from
 unwrapped coords; \(E_z = D_z - 4\pi k_e P_z\); \(U_D\) + exact-gradient
 forces).
@@ -755,7 +754,7 @@ coordinates.
 
 ```cpp
 ATV::cuda::md::FixDfield field(0.0, 0.0, 0.5);
-field.polarization_feedback = true;  // omit for vacuum
+field.set_polarization_feedback(true);  // omit for vacuum
 ATV::cuda::md::ClassicalPolarization observer;
 ATV::cuda::md::MD sim;
 sim.set_units("metal");
@@ -802,7 +801,7 @@ clear its retrieved sample without registering it again.
   PME) so the closed-form well is exact.
 - **No constant-E ↔ constant-D Legendre-transform toggle** as a separate API —
   constant-E at \(\varepsilon=1\) is the foothold path
-  (`polarization_feedback = false`).
+  (no polarization feedback).
 
 ### References
 

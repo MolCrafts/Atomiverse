@@ -24,14 +24,11 @@ namespace ATV::cpu::md
 
 /// @brief Constant-potential CG electrode charge solver (large \(N_{\mathrm{elec}}\)).
 ///
-/// Parameters are constructor arguments and public members — no Config bag.
-///
 /// @code
 /// cpu::md::ConstPotCG conp(/*eta [1/Å]=*/2.0);
 /// conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 /// conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-/// conp.electroneutrality = true;
-/// conp.cg_tol = 1e-12;
+/// conp.set_convergence(1e-10);
 /// sim.on(md::Phase::pre_force).add(std::move(conp));
 /// @endcode
 class ConstPotCG : public cpu::Component
@@ -48,8 +45,7 @@ class ConstPotCG : public cpu::Component
     /// @brief Register one electrode group (type + applied potential).
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
-    ConstPotCG& add_electrode(int type, double psi) &;
-    ConstPotCG add_electrode(int type, double psi) &&;
+    void add_electrode(int type, double psi);
 
     [[nodiscard]] std::string name() const override { return "const_pot_cg"; }
 
@@ -90,19 +86,48 @@ class ConstPotCG : public cpu::Component
     /// @brief CG iterations used by the primary \(A v=\Psi-b\) solve (last launch).
     [[nodiscard]] int cg_iterations() const { return cg_iters_primary_; }
 
-    // ── Public parameters (mutable after construction) ───────────────
-    double eta = 1.979;            ///< Gaussian width [1/Å].
-    bool electroneutrality = true; ///< Project \(\sum Q_i = 0\).
-    /// Half-range of 2D \(xy\) lattice images (0 = min-image / primary).
-    int xy_image_range = 0;
-    /// Rebuild \(A\) every launch (movable electrodes).
-    bool rebuild_matrix_every_step = false;
-    /// Relative CG residual tolerance [dimensionless].
-    double cg_tol = 1e-12;
-    /// Max CG iterations per linear solve [dimensionless].
-    int max_cg_iter = 1000;
+    /// @brief Gaussian width \(\eta\) of the electrode sites [1/Å].
+    [[nodiscard]] double eta() const noexcept { return eta_; }
+
+    /// @brief Project the electrode charges on \(\sum_i Q_i = 0\) (default) or not.
+    /// @param neutral Whether the projection runs.
+    void set_electroneutrality(bool neutral) noexcept { electroneutrality_ = neutral; }
+    /// @brief Whether the electrode charges sum to zero.
+    [[nodiscard]] bool electroneutrality() const noexcept { return electroneutrality_; }
+
+    /// @brief Half-range of the explicit 2D \(xy\) image sum.
+    /// @param range Images on each side, 0 for the minimum image (default).
+    void set_xy_image_range(int range);
+    /// @brief Half-range of the explicit \(xy\) image sum.
+    [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
+
+    /// @brief Build \(A\) again on every launch, for electrodes that move.
+    /// @param rebuild Default false: the electrodes are frozen.
+    void set_rebuild_matrix_every_step(bool rebuild) noexcept { rebuild_matrix_every_step_ = rebuild; }
+    /// @brief Whether every launch builds the matrix.
+    [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
+
+    /// @brief Convergence of the linear solves.
+    /// @param tol Bound on the 2-norm of the residual relative to the
+    ///        right-hand side, > 0.
+    void set_convergence(double tol);
+    /// @brief Relative residual bound.
+    [[nodiscard]] double tol() const noexcept { return tol_; }
+
+    /// @brief Limit the iterations of one linear solve. A solve that needs
+    ///        more throws.
+    /// @param max_iter Iterations, >= 1.
+    void set_max_iter(int max_iter);
+    /// @brief Iteration limit of one linear solve.
+    [[nodiscard]] int max_iter() const noexcept { return max_iter_; }
 
   private:
+    double eta_;
+    bool electroneutrality_ = true;
+    int xy_image_range_ = 0;
+    bool rebuild_matrix_every_step_ = false;
+    double tol_ = 1e-12;
+    int max_iter_ = 1000;
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().

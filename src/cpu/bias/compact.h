@@ -31,7 +31,8 @@ struct Expansion
         for (int i = 0; i < size; ++i)
         {
             // Knuth TwoSum, growing from the least significant part.
-            const double y = parts[i], sum = x + y;
+            const double y = parts[i];
+            const double sum = x + y;
             const double v = sum - x;
             const double error = (x - (sum - v)) + (y - v);
             if (error != 0)
@@ -96,7 +97,8 @@ struct GeometryFilter
     {
         for (int d = 0; d < 3; ++d)
         {
-            const int j = (d + 1) % 3, k = (d + 2) % 3;
+            const int j = (d + 1) % 3;
+            const int k = (d + 2) % 3;
             const double product = a[k] * b[j];
             n[d] = std::fma(a[j], b[k], -product) + std::fma(-a[k], b[j], product);
         }
@@ -106,7 +108,8 @@ struct GeometryFilter
 
         // Reconstruct both legs before normalizing. Even the sign of a
         // determinant can be lost in the endpoint subtractions.
-        ExactBond u, v;
+        ExactBond u;
+        ExactBond v;
         expand(r[1], r[0], a, u);
         expand(r[1], r[2], b, v);
         for (int d = 0; d < 3; ++d)
@@ -117,8 +120,10 @@ struct GeometryFilter
                 const auto& x = u[(d + 3 + sign) % 3];
                 const auto& y = v[(d + 3 - sign) % 3];
                 for (int i = 0; i < x.size; ++i)
+                {
                     for (int j = 0; j < y.size; ++j)
                         sum.add_product(sign * x.parts[i], y.parts[j]);
+                }
             }
             n[d] = sum.leading();
         }
@@ -148,9 +153,13 @@ struct GeometryFilter
                 const auto& b = exact[1][(i + 3 + sign) % 3];
                 const auto& c = exact[2][(i + 3 - sign) % 3];
                 for (int x = 0; x < a.size; ++x)
+                {
                     for (int y = 0; y < b.size; ++y)
+                    {
                         for (int z = 0; z < c.size; ++z)
                             product(sign * a.parts[x], b.parts[y], c.parts[z]);
+                    }
+                }
             }
         }
         return sum.leading();
@@ -181,7 +190,7 @@ struct Tuple
         {
             std::fill_n(grad, 3 * n, 0.0);
             for (int i = 0; i < count; ++i)
-                std::copy_n(geometry.gradient[i], 3, grad + 3 * rows[i]);
+                std::copy_n(geometry.gradient[i], 3, grad + 3 * static_cast<std::ptrdiff_t>(rows[i]));
         }
         return geometry.value;
     }
@@ -218,7 +227,7 @@ struct OwnedTagSnapshot
             identical_predecessor = 0;
         }
         current = frame.row_revision();
-        return previous && previous == identical_predecessor;
+        return previous != 0 && previous == identical_predecessor;
     }
 };
 
@@ -239,13 +248,17 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N], std::u
     int found[N];
     std::fill_n(found, N, -1);
     for (int row = 0; row < n; ++row)
+    {
         for (int i = 0; i < N; ++i)
+        {
             if (ids[row] == tags[i])
             {
                 if (found[i] >= 0)
                     throw std::runtime_error("CV: ambiguous local atom tag");
                 found[i] = row;
             }
+        }
+    }
     if (std::find(found, found + N, -1) != found + N)
         throw std::runtime_error("CV: missing tag, provide all selected atoms locally");
     std::copy_n(found, N, rows);
@@ -276,12 +289,14 @@ template <int N>
     const auto& atoms = block ? *block : frame.block(kAtom_x.block);
     auto& columns = tuple_positions;
     if (columns.revision != revision || columns.owner != &atoms || columns.generation != atoms.generation())
+    {
         columns = {revision,
                    &atoms,
                    atoms.generation(),
                    atoms.span(kAtom_x).data(),
                    atoms.span(kAtom_y).data(),
                    atoms.span(kAtom_z).data()};
+    }
     const auto* x = columns.x;
     const auto* y = columns.y;
     const auto* z = columns.z;
@@ -299,9 +314,11 @@ template <int N>
     if (!ATV::bias::internal::evaluate(
             r, [&](double& dx, double& dy, double& dz) { frame.box.min_image(dx, dy, dz); }, derivatives,
             result.geometry, GeometryFilter{frame.box}))
+    {
         throw std::runtime_error(N == 2   ? "DistanceCV: zero separation"
                                  : N == 3 ? "AngleCV: zero bond length"
                                           : "DihedralCV: collinear dihedral (undefined φ)");
+    }
     return result;
 }
 
@@ -312,15 +329,28 @@ struct BuiltinCV
     template <class Visitor>
     static bool visit(const CollectiveVariable& cv, Visitor visit_tuple)
     {
+        // The exact type is compared, so the static downcasts below are safe. A
+        // dynamic_cast would also accept a class derived from a built-in CV.
         const auto& type = typeid(cv);
         if (type == typeid(DistanceCV))
+        {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): typeid was compared
             visit_tuple(static_cast<const DistanceCV&>(cv).tags_, std::type_identity<DistanceCV>{});
+        }
         else if (type == typeid(AngleCV))
+        {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): typeid was compared
             visit_tuple(static_cast<const AngleCV&>(cv).tags_, std::type_identity<AngleCV>{});
+        }
         else if (type == typeid(DihedralCV))
+        {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): typeid was compared
             visit_tuple(static_cast<const DihedralCV&>(cv).tags_, std::type_identity<DihedralCV>{});
+        }
         else
+        {
             return false;
+        }
         return true;
     }
 

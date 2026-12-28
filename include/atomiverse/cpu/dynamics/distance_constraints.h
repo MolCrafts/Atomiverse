@@ -386,6 +386,10 @@ class DistanceConstraints : public cpu::Constraint,
     };
     using Prediction = std::variant<Velocity, DiagonalDrift, TriclinicDrift>;
     void solve_shake_(const cpu::LaunchContext& ctx, const Prediction& prediction);
+    /// @brief Moves the velocities by the converged SHAKE displacement.
+    void apply_shake_impulse_(int n_own, const Prediction& prediction);
+    /// @brief Adds the converged SHAKE reaction to the forces and tallies its virial.
+    void apply_shake_reaction_(int n_own, double dtfsq);
     void initial_virial_(const cpu::LaunchContext& ctx);
     std::array<double, 6> constraint_virial_{};
     Algorithm algorithm_;

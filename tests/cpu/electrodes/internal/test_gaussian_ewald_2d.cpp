@@ -7,7 +7,7 @@ using ATV::cpu::electrodes::internal::GaussianEwald2D;
 TEST(GaussianEwald2D, PairRejectsCoincidentPointImages)
 {
     GaussianEwald2D kernel(6, 7, .5, 10, 1e-18, 1);
-    EXPECT_THROW(kernel.pair({6, 0, 0}, {}, 0, 0, false), std::invalid_argument);
+    EXPECT_THROW((void)kernel.pair({6, 0, 0}, {}, 0, 0, false), std::invalid_argument);
 }
 TEST(GaussianEwald2D, PairHasRegularGaussianLimitAndNoNormalImages)
 {

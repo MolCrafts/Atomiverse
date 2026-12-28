@@ -810,11 +810,9 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   - [x] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
         methods
   - [x] `pw::PW` on both backends, its spectra, DFPT, Wannier and Berry classes
-  - [ ] `md::ConstPotBO`, `scf::D4`, `md::DipoleElectrodeJoint`,
-        `scf::SelectedCI`, `minimizer::FIRE` (8 to 15 each)
+  - [ ] `scf::D4`, `scf::SelectedCI` (8 to 15 each)
   - [ ] the remaining classes, one directory at a time
-  - [ ] the sentence on public field edits in `unit-contract.md`, and the
-        method pages that describe public members
+  - [ ] the method pages that describe public members
 - **CPU/CUDA execution split.** CPU: `cpu::Runtime` (ledger with alive token,
   hand-written initial-force walk, box-revision invalidation, own
   `cpu::Driver::unfix`, MPI-reduced declared-convergence criteria). CUDA:

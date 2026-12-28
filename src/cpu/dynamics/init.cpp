@@ -179,9 +179,10 @@ void InitVelocity::build(const cpu::BuildContext& ctx)
     {
         // A virtual site moves with its parents and has no velocity.
         const double s = sp_mass[i] > 0 ? 1.0 / std::sqrt(sp_mass[i]) : 0.0;
-        sp_vx[i] = draws[3 * i] * s;
-        sp_vy[i] = draws[3 * i + 1] * s;
-        sp_vz[i] = draws[3 * i + 2] * s;
+        const double* draw = draws.data() + 3 * static_cast<std::ptrdiff_t>(i);
+        sp_vx[i] = draw[0] * s;
+        sp_vy[i] = draw[1] * s;
+        sp_vz[i] = draw[2] * s;
     }
 
     // ── 2. global COM velocity removal (the default) ─────

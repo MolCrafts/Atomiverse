@@ -29,7 +29,9 @@ double apply_wall(const LaunchContext& ctx, const Wall& wall)
         wall.throw_contact(bad, x[bad]);
 
     auto* force = ctx.forces_requested ? frame.span(forces[wall.axis]).data() : nullptr;
-    double energy = 0, virial = 0, reaction = 0;
+    double energy = 0;
+    double virial = 0;
+    double reaction = 0;
 #pragma omp parallel for schedule(static) if (n >= 1024) reduction(+ : energy, virial, reaction)
     for (int i = 0; i < n; ++i)
     {

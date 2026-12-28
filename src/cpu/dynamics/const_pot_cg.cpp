@@ -36,22 +36,40 @@ double min_image_r(const cpu::Box& box, double dx, double dy, double dz)
 
 } // namespace
 
-ConstPotCG::ConstPotCG(double eta_in) : eta(eta_in)
+ConstPotCG::ConstPotCG(double eta) : eta_(eta)
 {
-    if (!(eta > 0.0))
-        throw std::invalid_argument("ConstPotCG: eta must be > 0 [1/Å]");
+    if (!(eta > 0.0) || !std::isfinite(eta))
+        throw std::invalid_argument("ConstPotCG: eta must be finite and > 0 [1/Å]");
 }
 
-ConstPotCG& ConstPotCG::add_electrode(int type, double psi) &
+void ConstPotCG::add_electrode(int type, double psi)
 {
+    if (!std::isfinite(psi))
+        throw std::invalid_argument("ConstPotCG: psi must be finite [V]");
     groups_.push_back(ElectrodeGroup{type, psi});
-    return *this;
 }
 
-ConstPotCG ConstPotCG::add_electrode(int type, double psi) &&
+void ConstPotCG::set_xy_image_range(int range)
 {
-    groups_.push_back(ElectrodeGroup{type, psi});
-    return std::move(*this);
+    if (range < 0)
+        throw std::invalid_argument("ConstPotCG: xy_image_range must be >= 0");
+    if (range != xy_image_range_)
+        matrix_ready_ = false;
+    xy_image_range_ = range;
+}
+
+void ConstPotCG::set_convergence(double tol)
+{
+    if (!(tol > 0.0) || !std::isfinite(tol))
+        throw std::invalid_argument("ConstPotCG: tol must be finite and > 0");
+    tol_ = tol;
+}
+
+void ConstPotCG::set_max_iter(int max_iter)
+{
+    if (max_iter < 1)
+        throw std::invalid_argument("ConstPotCG: max_iter must be >= 1");
+    max_iter_ = max_iter;
 }
 
 void ConstPotCG::build(const BuildContext& ctx)
@@ -74,7 +92,7 @@ void ConstPotCG::build(const BuildContext& ctx)
 
 void ConstPotCG::launch(const LaunchContext& ctx)
 {
-    if (!matrix_ready_ || rebuild_matrix_every_step)
+    if (!matrix_ready_ || rebuild_matrix_every_step_)
     {
         collect_electrodes_(ctx.frame);
         build_matrix_(ctx.frame);
@@ -171,13 +189,13 @@ void ConstPotCG::build_matrix_(const cpu::Frame& frame)
     const cpu::Box& box = frame.box;
     const double Lx = box.length(0);
     const double Ly = box.length(1);
-    const int R = xy_image_range < 0 ? 0 : xy_image_range;
+    const int R = xy_image_range_;
 
     std::ranges::fill(A_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
-        A_[static_cast<std::size_t>(a) * m + a] = qqrd2e_ * eta * kSqrt2OverPi;
+        A_[static_cast<std::size_t>(a) * m + a] = qqrd2e_ * eta_ * kSqrt2OverPi;
 
         for (int b = a + 1; b < m; ++b)
         {
@@ -201,7 +219,7 @@ void ConstPotCG::build_matrix_(const cpu::Frame& frame)
                     }
                     if (r < 1e-14)
                         continue;
-                    aij += pair_A_(r, eta, eta);
+                    aij += pair_A_(r, eta_, eta_);
                     if (R == 0)
                         break;
                 }
@@ -222,7 +240,7 @@ void ConstPotCG::build_matrix_(const cpu::Frame& frame)
                     if (nx == 0 && ny == 0)
                         continue;
                     const double r = std::sqrt((nx * Lx) * (nx * Lx) + (ny * Ly) * (ny * Ly));
-                    self_img += qqrd2e_ * std::erf((eta / kSqrt2) * r) / r;
+                    self_img += qqrd2e_ * std::erf((eta_ / kSqrt2) * r) / r;
                 }
             }
             A_[static_cast<std::size_t>(a) * m + a] += self_img;
@@ -241,7 +259,7 @@ void ConstPotCG::build_rhs_(const cpu::Frame& frame)
     const cpu::Box& box = frame.box;
     const double Lx = box.length(0);
     const double Ly = box.length(1);
-    const int R = xy_image_range < 0 ? 0 : xy_image_range;
+    const int R = xy_image_range_;
 
     std::vector<char> is_elec(static_cast<std::size_t>(n), 0);
     for (int ia : elec_atoms_)
@@ -275,7 +293,7 @@ void ConstPotCG::build_rhs_(const cpu::Frame& frame)
                         const double dz = z[ia] - z[j];
                         r = std::sqrt(dx * dx + dy * dy + dz * dz);
                     }
-                    bi += pair_b_(r, qj, eta);
+                    bi += pair_b_(r, qj, eta_);
                     if (R == 0)
                         break;
                 }
@@ -339,10 +357,9 @@ int ConstPotCG::pcg_solve_(const std::vector<double>& rhs, std::vector<double>& 
     apply_M_inv(r, z);
     p = z;
     double rz_old = dot(r, z);
-    const double tol_abs = cg_tol * rhs_norm;
-    const int maxit = max_cg_iter > 0 ? max_cg_iter : m * 4;
+    const double tol_abs = tol_ * rhs_norm;
 
-    for (int it = 0; it < maxit; ++it)
+    for (int it = 0; it < max_iter_; ++it)
     {
         matvec(p, Ap);
         const double pAp = dot(p, Ap);
@@ -365,7 +382,7 @@ int ConstPotCG::pcg_solve_(const std::vector<double>& rhs, std::vector<double>& 
             p[static_cast<std::size_t>(i)] = z[static_cast<std::size_t>(i)] + beta * p[static_cast<std::size_t>(i)];
         rz_old = rz_new;
     }
-    throw std::runtime_error("ConstPotCG: CG did not converge within max_cg_iter");
+    throw std::runtime_error("ConstPotCG: CG did not converge within max_iter");
 }
 
 void ConstPotCG::solve_()
@@ -378,7 +395,7 @@ void ConstPotCG::solve_()
     for (int i = 0; i < m; ++i)
         rhs[static_cast<std::size_t>(i)] = psi_vec_[static_cast<std::size_t>(i)] - b_[static_cast<std::size_t>(i)];
 
-    if (electroneutrality && m >= 1)
+    if (electroneutrality_ && m >= 1)
     {
         // Q = v - (e·v)/(e·u) u  with A v = rhs, A u = e  (same projector as BO).
         std::vector<double> v(static_cast<std::size_t>(m));

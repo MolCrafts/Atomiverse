@@ -42,13 +42,17 @@ class QEq : public Component, public NeighborConsumer
     /// @param type Force-field type index.
     /// @param chi Electronegativity [energy/charge].
     /// @param eta Positive hardness [energy/charge²].
-    /// @return This solver.
-    QEq& set_type(int type, double chi, double eta) &;
-    /// @copydoc set_type
-    QEq set_type(int type, double chi, double eta) &&;
+    void set_type(int type, double chi, double eta);
 
-    double cutoff;   ///< Coupling radius [length].
-    double qtot = 0; ///< Constrained total [charge].
+    /// @return Coupling cutoff [length].
+    [[nodiscard]] double cutoff() const noexcept { return cutoff_; }
+
+    /// @brief Replace the constrained total charge.
+    /// @param qtot Finite target \(q_{\mathrm{tot}}\) [charge], nonzero for
+    ///        a net-charged system.
+    void set_total_charge(double qtot);
+    /// @return Constrained total charge [charge].
+    [[nodiscard]] double qtot() const noexcept { return qtot_; }
 
     /// @brief Read the final FP64 solution in Frame order.
     /// @return Equilibrated charges [charge].
@@ -67,7 +71,7 @@ class QEq : public Component, public NeighborConsumer
     bool updates_owned_charges() const override { return true; }
     ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     const NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    double neighbor_cutoff() const override { return cutoff; }
+    double neighbor_cutoff() const override { return cutoff_; }
     std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
@@ -81,6 +85,8 @@ class QEq : public Component, public NeighborConsumer
     void destroy(const DestroyContext&) override;
 
   private:
+    double cutoff_;
+    double qtot_;
     struct State;
     std::unique_ptr<State> state_;
     std::vector<double> charges_;

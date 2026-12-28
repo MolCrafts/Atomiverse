@@ -26,7 +26,7 @@ class FixSpringSelf final : public cpu::Bias
     /// @param K Positive stiffness [run energy / length²].
     /// @param direction Cartesian axes (xyz, xy, xz, yz, x, y or z).
     /// @param type_id Initial Frame atom type, or all atoms if omitted.
-    FixSpringSelf(double K, std::string direction = "xyz", std::optional<int> type_id = std::nullopt);
+    explicit FixSpringSelf(double K, const std::string& direction = "xyz", std::optional<int> type_id = std::nullopt);
 
     /// @brief Identify the component.
     /// @return Diagnostic name.

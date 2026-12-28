@@ -77,7 +77,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     void capture_(const cpu::LaunchContext& ctx);
     void thermostat_(const cpu::LaunchContext& ctx, bool measure);
     [[nodiscard]] double peculiar_ke_(const cpu::LaunchContext& ctx) const;
-    void nve_v_(const cpu::LaunchContext& ctx);
+    void nve_v_(const cpu::LaunchContext& ctx) const;
     void nve_x_(const cpu::LaunchContext& ctx);
     void pre_exchange_(const cpu::LaunchContext& ctx);
     void end_of_step_(const cpu::LaunchContext& ctx);

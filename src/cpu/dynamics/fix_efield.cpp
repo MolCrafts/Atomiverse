@@ -15,9 +15,9 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const double ex = field_units_(Ex);
-    const double ey = field_units_(Ey);
-    const double ez = field_units_(Ez);
+    const double ex = field_units_(Ex_);
+    const double ey = field_units_(Ey_);
+    const double ez = field_units_(Ez_);
 
     // Unwrapped coordinates r^u = r + H n with H's columns the lattice vectors
     // (orthorhombic and triclinic alike).
@@ -36,7 +36,7 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = std::as_const(f).span(kAtom_image);
+    const ImageInt* image = std::as_const(f).span(kAtom_image);
     AccReal* __restrict fx = f.span(kAtom_fx);
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
@@ -58,9 +58,10 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
             fz[i] += fzi;
         }
         // r^u = r + H n; the image column is Fixed3 int8.
-        const auto n0 = static_cast<double>(image(i, 0));
-        const auto n1 = static_cast<double>(image(i, 1));
-        const auto n2 = static_cast<double>(image(i, 2));
+        const ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
+        const auto n0 = static_cast<double>(flags[0]);
+        const auto n1 = static_cast<double>(flags[1]);
+        const auto n2 = static_cast<double>(flags[2]);
         const double xu = static_cast<double>(x[i]) + h00 * n0 + h01 * n1 + h02 * n2;
         const double yu = static_cast<double>(y[i]) + h10 * n0 + h11 * n1 + h12 * n2;
         const double zu = static_cast<double>(z[i]) + h20 * n0 + h21 * n1 + h22 * n2;
@@ -75,9 +76,9 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
 void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const
 {
     const StorageReal* q = std::as_const(ctx.frame).span(kAtom_charge).data();
-    const double ex = field_units_(Ex);
-    const double ey = field_units_(Ey);
-    const double ez = field_units_(Ez);
+    const double ex = field_units_(Ex_);
+    const double ey = field_units_(Ey_);
+    const double ez = field_units_(Ez_);
     for (int i = 0; i < n; ++i)
     {
         const auto qi = static_cast<double>(q[i]);

@@ -70,8 +70,7 @@ TEST(WangLandau, AfterStagesRejectsInvalidTrialsWithoutVisits)
         h.stamp(v);
         EXPECT_THROW(p.after_stages(h.state()), std::invalid_argument);
     }
-    h.stamp(Verb::Displace);
-    h.txn.log_proposal_ratio.reset();
+    h.txn.begin(Verb::Displace, h.frame);
     EXPECT_THROW(p.after_stages(h.state()), std::invalid_argument);
     h.stamp(Verb::Displace);
     h.frame.meta.get(kEnergy) = std::nan("");
@@ -93,9 +92,9 @@ TEST(WangLandau, AfterStagesCountsRejectionsAtOccupiedBinAndUsesProposalRatio)
     e = 2;
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
     e = 1;
-    h.txn.log_proposal_ratio = -std::numeric_limits<double>::infinity();
+    h.txn.set_log_proposal_ratio(-std::numeric_limits<double>::infinity());
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
-    h.txn.log_proposal_ratio = -4000;
+    h.txn.set_log_proposal_ratio(-4000);
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
     EXPECT_EQ(p.histogram(), (std::vector<BigInt>{4, 0}));
     EXPECT_EQ(p.refinements(), 0);
@@ -106,7 +105,7 @@ TEST(WangLandau, AfterStagesCountsRejectionsAtOccupiedBinAndUsesProposalRatio)
     EXPECT_EQ(p.current_bin(), 1);
     EXPECT_EQ(p.log_dos(), (std::vector<double>{4000, 2000}));
     EXPECT_EQ(p.refinements(), 0);
-    h.txn.log_proposal_ratio = 2000;
+    h.txn.set_log_proposal_ratio(2000);
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
 }
 

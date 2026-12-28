@@ -4,8 +4,10 @@
 ///        positions and ghost rows stay bound) and `notify_sorted()`
 ///        (tag maps and generations after a reorder), and the cadence of
 ///        `AtomSortState::due()`.
+#include <cmath>
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -188,24 +190,25 @@ TEST(AtomSort, NotifySortedRepublishesFrameTagIndexWithoutDecomposition)
 }
 
 /// The clock is the Driver step, assigned not incremented. A Minimize
-/// line-search re-evaluation stamps the same step twice and must not walk
-/// `next_sort` — that used to happen because `forward_comm` did
-/// `++dd->atom_sort_step` on every force evaluation.
+/// line-search re-evaluation stamps the same step twice and must not advance
+/// the cadence.
 TEST(AtomSortState, DueDoesNotAdvanceCadenceOnRepeatedStep)
 {
     cpu::md::AtomSortState s;
     s.configure(/*nfreq=*/2);
-    EXPECT_EQ(s.next_sort, 0);
 
-    s.step = 2;
+    s.advance_to(2);
     EXPECT_TRUE(s.due());
-    s.step = 2; // same step again — line-search trial
+    s.advance_to(2); // same step again — line-search trial
     EXPECT_TRUE(s.due());
-    EXPECT_EQ(s.next_sort, 0);
     s.mark_sorted();
-    EXPECT_EQ(s.next_sort, 4);
-    s.step = 2;
-    EXPECT_FALSE(s.due());
+    for (int trial = 0; trial < 3; ++trial)
+    {
+        s.advance_to(2);
+        EXPECT_FALSE(s.due());
+    }
+    s.advance_to(4);
+    EXPECT_TRUE(s.due());
 }
 
 /// Sort during setup, then on the requested nfreq cadence.
@@ -213,16 +216,32 @@ TEST(AtomSortState, DueFiresAtSetupThenEveryNfreqSteps)
 {
     cpu::md::AtomSortState s;
     s.configure(/*nfreq=*/3);
-    s.step = 0;
+    s.advance_to(0);
     EXPECT_TRUE(s.due());
     s.mark_sorted();
-    s.step = 2;
+    s.advance_to(2);
     EXPECT_FALSE(s.due());
-    s.step = 3;
+    s.advance_to(3);
     EXPECT_TRUE(s.due());
     s.mark_sorted();
-    s.step = 5;
+    s.advance_to(5);
     EXPECT_FALSE(s.due());
-    s.step = 6;
+    s.advance_to(6);
     EXPECT_TRUE(s.due());
+}
+
+TEST(AtomSortState, ConfigureRejectsInvalidCadenceOrBinsize)
+{
+    cpu::md::AtomSortState s;
+    EXPECT_THROW(s.configure(0), std::invalid_argument);
+    EXPECT_THROW(s.configure(1, 0.0), std::invalid_argument);
+    EXPECT_THROW(s.configure(1, std::nan("")), std::invalid_argument);
+}
+
+TEST(AtomSortState, ResolvedBinsizeIsHalfTheCutoffUnlessChosen)
+{
+    cpu::md::AtomSortState s;
+    EXPECT_DOUBLE_EQ(s.resolved_binsize(8.0), 4.0);
+    s.configure(1, 1.5);
+    EXPECT_DOUBLE_EQ(s.resolved_binsize(8.0), 1.5);
 }

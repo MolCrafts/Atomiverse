@@ -4,10 +4,10 @@
 #include <chrono>
 #include <cmath>
 
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 
 ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-cuda",
                   chain_backend,
@@ -24,13 +24,14 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
     frame.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_charge)[i] = i % 2 ? .25 : -.25;
         frame.span(kAtom_x)[i] = .25 + (i % side) * spacing;
         frame.span(kAtom_y)[i] = .25 + (i / side % side) * spacing + .12 * (i % 2);
-        frame.span(kAtom_z)[i] = .25 + (i / side / side) * spacing + .08 * static_cast<double>(i % 4 == 3);
+        frame.span(kAtom_z)[i] = .25 + layer * spacing + .08 * static_cast<double>(i % 4 == 3);
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; i += 4)
@@ -69,4 +70,4 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
     s.metric("atoms", n, "count");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
 }
-} // namespace
+} // namespace atv_perf

@@ -28,7 +28,9 @@
 #include "polymer_helpers.h"
 
 using namespace ATV;
+using atv_test::montecarlo::check_closure;
 using atv_test::montecarlo::initialize_polymer;
+using atv_test::montecarlo::polymer_point;
 
 namespace
 {
@@ -87,7 +89,10 @@ TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths)
 {
     struct CustomClosure : cpu::mc::PolymerClosureMove
     {
-        CustomClosure(std::vector<TagInt> path, bool parallel) : PolymerClosureMove({path}, 0.2, parallel, true) {}
+        CustomClosure(std::vector<TagInt> path, bool parallel)
+            : PolymerClosureMove({std::move(path)}, 0.2, parallel, true)
+        {
+        }
     };
 
     EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false), std::invalid_argument);
@@ -200,9 +205,9 @@ TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback)
     move.build({context, frame});
     const auto before = frame;
     cpu::LaunchContext launch{context, frame, 0, 0};
-    for (int i = 0; i < 10 && !txn.connectivity_changed; ++i)
+    for (int i = 0; i < 10 && !txn.connectivity_changed(); ++i)
         move.launch(launch);
-    ASSERT_TRUE(txn.connectivity_changed);
+    ASSERT_TRUE(txn.connectivity_changed());
     EXPECT_EQ(txn.size(), 6u);
     EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
 
@@ -332,7 +337,7 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
         move.launch(launch);
         EXPECT_EQ(txn.size(), 2u);
         EXPECT_EQ(txn.require_log_proposal_ratio(), 0);
-        EXPECT_FALSE(txn.connectivity_changed);
+        EXPECT_FALSE(txn.connectivity_changed());
         check(true);
         txn.rollback(frame);
         check(false);
@@ -522,7 +527,7 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
         auto before = f;
         h.txn.clear();
         move.launch(h.launch());
-        if (!h.txn.connectivity_changed)
+        if (!h.txn.connectivity_changed())
             continue;
         ++transfers;
         ASSERT_LE(h.txn.size(), 7u);

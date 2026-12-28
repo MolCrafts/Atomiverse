@@ -229,9 +229,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p)
 /// the launcher path, `MdHandle::run` on the Python path, and the caller itself
 /// in hand-written C++.
 ///
-/// The span is installed unconditionally: `T_stop < 0` folds to `T_start` in
-/// the constructor, so a span on a component that was never asked to ramp
-/// interpolates between two equal temperatures and is inert.
+/// The span is installed unconditionally: without a ramp both of its ends are
+/// `T_start`, so the span is inert.
 ///
 /// @param p       Typed Langevin params (temperatures [K], damp/dt [fs]).
 /// @param n_steps Step budget of the owning MDTask — ramp span `[0, n_steps]`.
@@ -239,7 +238,7 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p)
 ///         registration path (explicit binding or categorical setter).
 cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p, std::int64_t n_steps)
 {
-    cpu::md::FixLangevin lang{p.T_start, p.T_stop, p.damp, p.dt, p.seed};
+    cpu::md::FixLangevin lang{p.T_start, ramp_end(p.T_stop), p.damp, p.dt, p.seed};
     lang.set_run_span(0, n_steps);
     return lang;
 }
@@ -247,8 +246,7 @@ cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p, std::int64_
 /// @brief Build a `NoseHooverNH` with its temperature-ramp span installed.
 ///
 /// Same unconditional span as `ramped_fix_langevin`, for the same reason:
-/// `T_stop < 0` folds to `T_target` in the constructor, so the span is inert
-/// unless a ramp was actually requested. The constructor argument order is
+/// the span is inert unless a ramp was actually requested. The constructor argument order is
 /// the ten-argument one mirrored by `NoseHooverNhParams`; passing the
 /// fields positionally is what keeps the two in step.
 ///
@@ -260,7 +258,7 @@ cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p, std::int64_
 cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p, std::int64_t n_steps)
 {
     cpu::md::NoseHooverNH nh{p.T_target, p.tau_T,   p.P_target, p.tau_P,       p.dt,
-                             p.drag,     p.mtchain, p.mpchain,  p.couple_axis, p.T_stop};
+                             p.drag,     p.mtchain, p.mpchain,  p.couple_axis, ramp_end(p.T_stop)};
     nh.set_run_span(0, n_steps);
     return nh;
 }

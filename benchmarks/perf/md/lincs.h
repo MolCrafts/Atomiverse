@@ -1,9 +1,9 @@
 /// @brief Matched CPU and CUDA LINCS runs on LJ trimers.
 #pragma once
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 
 ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cuda",
                   lincs_backend,
@@ -22,12 +22,13 @@ ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cud
     f.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_x)[i] = (.5 + i % side) * spacing;
         f.span(kAtom_y)[i] = (.5 + i / side % side) * spacing + (i % 3 == 1 ? bend : 0.);
-        f.span(kAtom_z)[i] = (.5 + i / side / side) * spacing;
+        f.span(kAtom_z)[i] = (.5 + layer) * spacing;
         f.span(kAtom_vx)[i] = 0;
         f.span(kAtom_vy)[i] = 0;
         f.span(kAtom_vz)[i] = .5 * (i % 3 - 1);
@@ -61,4 +62,4 @@ ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cud
     s.metric("atoms", n, "count");
     s.metric("potential", f.meta.get(kEnergy), "lj");
 }
-} // namespace
+} // namespace atv_perf

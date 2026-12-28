@@ -35,28 +35,22 @@ inline void validate_steele(int axis, int side, double epsilon, double sigma, do
 // Steele 10-4-3 wall: prefactors, then energy and normal force.
 struct Steele
 {
-    double coeff1_, coeff2_, coeff3_, coeff4_, coeff5_, coeff6_, coeff7_, offset_;
-    Steele(double epsilon, double sigma, double cutoff)
+    static constexpr double kTwoPi = 6.28318530717958647692528676655900576;
+    static double power(double x, int n)
     {
-        constexpr double kTwoPi = 6.28318530717958647692528676655900576;
-        const auto pow_pos = [](double x, int n) {
-            double r = 1;
-            for (int i = 0; i < n; ++i)
-                r *= x;
-            return r;
-        };
-        // The rounded constants are part of the potential's definition.
-        const double s = sigma;
-        const double e = epsilon;
-        const double sqrt2 = std::numbers::sqrt2;
-        coeff1_ = kTwoPi * 2.0 / 5.0 * e * pow_pos(s, 10);
-        coeff2_ = kTwoPi * e * pow_pos(s, 4);
-        coeff3_ = kTwoPi * sqrt2 / 3.0 * e * pow_pos(s, 3);
-        coeff4_ = 0.61 / sqrt2 * s;
-        coeff5_ = coeff1_ * 10.0;
-        coeff6_ = coeff2_ * 4.0;
-        coeff7_ = coeff3_ * 3.0;
-
+        double r = 1;
+        for (int i = 0; i < n; ++i)
+            r *= x;
+        return r;
+    }
+    double coeff1_, coeff2_, coeff3_, coeff4_, coeff5_, coeff6_, coeff7_, offset_ = 0;
+    // The rounded constants are part of the potential's definition.
+    Steele(double epsilon, double sigma, double cutoff)
+        : coeff1_(kTwoPi * 2.0 / 5.0 * epsilon * power(sigma, 10)), coeff2_(kTwoPi * epsilon * power(sigma, 4)),
+          coeff3_(kTwoPi * std::numbers::sqrt2 / 3.0 * epsilon * power(sigma, 3)),
+          coeff4_(0.61 / std::numbers::sqrt2 * sigma), coeff5_(coeff1_ * 10.0), coeff6_(coeff2_ * 4.0),
+          coeff7_(coeff3_ * 3.0)
+    {
         const double rc = cutoff;
         const double rinv = 1.0 / rc;
         const double r2inv = rinv * rinv;

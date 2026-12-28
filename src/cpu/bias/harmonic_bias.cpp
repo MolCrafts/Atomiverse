@@ -73,6 +73,7 @@ void HarmonicBias::launch(const LaunchContext& ctx)
 // Keep the tuple extent visible through the virial and force contractions.
 // Custom CVs and RMSD retain the dense gradient protocol.
 template <class CV>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; each CV compiles only its own branches
 void HarmonicBias::launch_impl(const LaunchContext& ctx)
 {
     constexpr bool dense = std::is_same_v<CV, CollectiveVariable>;
@@ -230,7 +231,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     }
     for (int i = 0; i < n; ++i)
     {
-        const auto* g = !dense ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;
+        const auto* g = !dense ? tuple.geometry.gradient[i] : grad_.data() + 3 * static_cast<std::ptrdiff_t>(i);
         const int row = !dense ? tuple.rows[i] : i;
         fx[row] += scale * g[0];
         fy[row] += scale * g[1];

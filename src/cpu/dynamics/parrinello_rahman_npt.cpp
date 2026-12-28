@@ -17,6 +17,7 @@
 #endif
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
+#include <stdexcept>
 #endif
 
 namespace ATV::cpu::md
@@ -70,9 +71,35 @@ inline Mat3 clamp_mat(const Mat3& A, double lim)
 } // namespace
 
 ParrinelloRahmanNPT::ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt,
-                                         double W_cell)
+                                         std::optional<double> W_cell)
     : T_target_(T_target), P_target_(P_target), tau_T_(tau_T), tau_P_(tau_P), dt_(dt), W_override_(W_cell)
 {
+    if (!(T_target > 0.0) || !std::isfinite(T_target) || !std::isfinite(P_target))
+        throw std::invalid_argument("ParrinelloRahmanNPT: T_target must be finite and > 0, P_target finite");
+    if (!(tau_T > 0.0) || !std::isfinite(tau_T) || !(tau_P > 0.0) || !std::isfinite(tau_P))
+        throw std::invalid_argument("ParrinelloRahmanNPT: tau_T and tau_P must be finite and > 0");
+    if (!(dt > 0.0) || !std::isfinite(dt))
+        throw std::invalid_argument("ParrinelloRahmanNPT: dt must be finite and > 0");
+    if (W_cell && (!(*W_cell > 0.0) || !std::isfinite(*W_cell)))
+        throw std::invalid_argument("ParrinelloRahmanNPT: W_cell must be finite and > 0");
+}
+
+void ParrinelloRahmanNPT::set_drag(double drag)
+{
+    if (!(drag >= 0.0) || !std::isfinite(drag))
+        throw std::invalid_argument("ParrinelloRahmanNPT: drag must be finite and >= 0");
+    drag_ = drag;
+}
+
+void ParrinelloRahmanNPT::set_chains(int mtchain, int mpchain)
+{
+    if (mtchain < 1 || mpchain < 1)
+        throw std::invalid_argument("ParrinelloRahmanNPT: mtchain and mpchain must be >= 1");
+    // The run indexes the chain momenta that build() allocates.
+    if (!Q_t_.empty())
+        throw std::logic_error("ParrinelloRahmanNPT: choose the chains before the first run");
+    mtchain_ = mtchain;
+    mpchain_ = mpchain;
 }
 
 void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx)
@@ -100,14 +127,7 @@ void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx)
     for (int k = 1; k < mpchain_; ++k)
         Q_b_[static_cast<std::size_t>(k)] = kT_ * tau_P2;
 
-    if (W_override_ > 0.0)
-    {
-        W_ = W_override_;
-    }
-    else
-    {
-        W_ = (static_cast<double>(n_dof_) + 3.0) * kT_ * tau_P2;
-    }
+    W_ = W_override_.value_or((static_cast<double>(n_dof_) + 3.0) * kT_ * tau_P2);
 
     tdrag_factor_ = 1.0 - drag_ * dt_ / tau_T_;
     pdrag_factor_ = 1.0 - drag_ * dt_ / tau_P_;
@@ -150,7 +170,9 @@ std::array<double, 3> ParrinelloRahmanNPT::compute_axis_KE(const cpu::LaunchCont
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
-    double kx = 0.0, ky = 0.0, kz = 0.0;
+    double kx = 0.0;
+    double ky = 0.0;
+    double kz = 0.0;
 #pragma omp parallel for schedule(static) reduction(+ : kx, ky, kz)
     for (int i = 0; i < n; ++i)
     {
@@ -190,7 +212,7 @@ void ParrinelloRahmanNPT::nhc_atoms_half(const cpu::LaunchContext& ctx, double h
 
     for (int k = M - 1; k >= 0; --k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_t_dot_[static_cast<std::size_t>(k)] += G_t(k) * quarter_dt;
         eta_t_dot_[static_cast<std::size_t>(k)] *= tdrag_factor_;
@@ -215,7 +237,7 @@ void ParrinelloRahmanNPT::nhc_atoms_half(const cpu::LaunchContext& ctx, double h
 
     for (int k = 0; k < M; ++k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_t_dot_[static_cast<std::size_t>(k)] += G_t(k) * quarter_dt;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
@@ -253,7 +275,7 @@ void ParrinelloRahmanNPT::nhc_baro_half(double half_dt)
 
     for (int k = M - 1; k >= 0; --k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_b_dot_[static_cast<std::size_t>(k)] += G_b(k) * quarter_dt;
         eta_b_dot_[static_cast<std::size_t>(k)] *= pdrag_factor_;
@@ -272,7 +294,7 @@ void ParrinelloRahmanNPT::nhc_baro_half(double half_dt)
 
     for (int k = 0; k < M; ++k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_b_dot_[static_cast<std::size_t>(k)] += G_b(k) * quarter_dt;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;

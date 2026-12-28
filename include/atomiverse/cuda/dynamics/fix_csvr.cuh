@@ -10,8 +10,10 @@
 #include "atomiverse/cuda/component/thermostat.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -62,20 +64,21 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
 
-    /// @brief Ramp end temperature [K] over the span of `set_run_span`.
-    FixCSVR& set_T_stop(double T_stop)
+    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
+    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Ramp end temperature > 0 [K].
+    /// @param nfirst First MD step of the ramp.
+    /// @param nlast Last MD step of the ramp, > `nfirst`.
+    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
     {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("FixCSVR: T_stop must be finite and > 0 [K]");
+        if (nlast <= nfirst)
+            throw std::invalid_argument("FixCSVR: the ramp needs nlast > nfirst");
         T_stop_ = T_stop;
-        ++epoch_;
-        return *this;
-    }
-    /// @brief Ramp run span `[nfirst, nlast]` (MD step indices).
-    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast)
-    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
-        return *this;
     }
 
     std::string name() const override { return "fix_csvr"; }

@@ -115,6 +115,7 @@ double RmsdCV::evaluate(const Frame& frame, double* grad) const
     return rmsd;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its lambdas are the batch and scalar loops
 double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
 {
     if (rows_.empty())

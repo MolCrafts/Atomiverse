@@ -71,9 +71,9 @@ double peculiar_ke(const cpu::Frame& f, const md::SllodFlow& flow)
     double ke = 0;
     for (int i = 0; i < kN; ++i)
     {
-        double bx;
-        double by;
-        double bz;
+        double bx = 0;
+        double by = 0;
+        double bz = 0;
         md::sllod_deform_bias(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i], flow.h_inv, flow.h_rate,
                               flow.h_ratelo, bx, by, bz);
         const double px = f.span(kAtom_vx)[i] - bx;
@@ -119,7 +119,7 @@ TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature)
     cpu::Frame f = small_input(Mat3::diagonal(10.0, 9.0, 8.0));
     const double h0[6] = {10, 9, 8, 0, 0, 0};
     cpu::Context ctx;
-    ctx.md.n_dof_global = md::degrees_of_freedom(kN);
+    ctx.md.n_dof_global = static_cast<int>(md::degrees_of_freedom(kN));
     const double ndof = ctx.md.n_dof_global;
     const double kT = units::UnitSystem::lj().boltzmann_constant() * T;
     cpu::md::NvtSllod sllod(T, tau, dt, rate, dir, kChain);
@@ -170,7 +170,7 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState)
     const double rate = 0.01;
     const double h0[6] = {10, 9, 8, 0, 0, 4.8};
     cpu::Context ctx;
-    ctx.md.n_dof_global = md::degrees_of_freedom(kN);
+    ctx.md.n_dof_global = static_cast<int>(md::degrees_of_freedom(kN));
     cpu::md::NvtSllod sllod(300.0, 100.0, 1.0, rate, md::kFlowXY);
     sllod.build({ctx, f});
     int flipped_step = -1;
@@ -236,7 +236,7 @@ TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing)
         auto f = small_input(Mat3::diagonal(10., 9., 8.));
         f.set_nlocal(count);
         cpu::Context ctx;
-        ctx.md.n_dof_global = md::degrees_of_freedom(count);
+        ctx.md.n_dof_global = static_cast<int>(md::degrees_of_freedom(count));
         cpu::md::NvtSllod bath(1., 10., 1., .25, md::kFlowXY);
         bath.build({ctx, f});
         launch(bath, ctx, f, md::Phase::initial_integrate, 0);

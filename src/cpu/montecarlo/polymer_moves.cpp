@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -372,7 +373,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx)
     }
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, moving, topology.points, displacements);
-    txn.log_proposal_ratio = 0;
+    txn.set_log_proposal_ratio(0);
 }
 
 ReptationMove::ReptationMove(std::vector<Path> chains, double bond_sigma)
@@ -422,7 +423,7 @@ void ReptationMove::launch(const LaunchContext& ctx)
     bonds.push_back(added);
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, chain, topology.points, bonds);
-    txn.log_proposal_ratio = ratio;
+    txn.set_log_proposal_ratio(ratio);
 }
 
 GeneralizedReptationMove::GeneralizedReptationMove(double bond_sigma) : bond_sigma_(bond_sigma)
@@ -474,7 +475,7 @@ void GeneralizedReptationMove::build(const BuildContext& ctx)
             const auto right = tags[bonds[1].first];
             const auto a = partners(row, 0);
             const auto b = partners(row, 1);
-            if (types(row, 0) != *angle_type || !((a == left && b == right) || (a == right && b == left)))
+            if (types(row, 0) != angle_type || !((a == left && b == right) || (a == right && b == left)))
                 throw std::invalid_argument("Expected uniform angles between bonded neighbors");
         }
         if (bonds.empty())
@@ -594,8 +595,8 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx)
         txn.record_touch(frame, old_rows[i]);
     for (int i = 0; i < new_size; ++i)
         txn.record_touch(frame, new_rows[i]);
-    txn.log_proposal_ratio = log_ratio;
-    txn.connectivity_changed = true;
+    txn.set_log_proposal_ratio(log_ratio);
+    txn.mark_connectivity_changed();
     const TagInt donor_tag = tags[donor];
     const TagInt recipient_tag = tags[recipient];
     const TagInt neighbor_tag = special(recipient, 0);
@@ -858,6 +859,49 @@ struct ClosureProposal
     int forward, reverse;
 };
 
+/// Compare the bonds and bends of a closed `trial` with those of the `original`
+/// backbone. Return nothing if the closure changed one, else whether every bond
+/// stays inside one periodic image.
+std::optional<bool> keeps_shape(std::span<const Vec3> trial, const std::vector<Vec3>& original, const Box& box,
+                                double scale)
+{
+    bool admissible = true;
+    for (std::size_t i = 1; i < trial.size(); ++i)
+    {
+        for (std::size_t gap = 1; gap <= std::min<std::size_t>(2, i); ++gap)
+        {
+            const auto d = trial[i] - trial[i - gap];
+            if (!(std::abs(d.norm() - (original[i] - original[i - gap]).norm()) < 1e-9 * scale))
+                return std::nullopt;
+            if (gap == 1 && !same_image(box, d))
+                admissible = false;
+        }
+    }
+    return admissible;
+}
+
+/// Give the root draw a reproducible Cartesian order independent of subdivision
+/// and of which circle parameter is at a seam.
+std::array<int, 16> cartesian_order(const internal::ClosureRoots& roots, int count, const Vec3& origin, double scale)
+{
+    std::array<int, 16> order{};
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.begin() + count, [&](int a, int b) {
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+            {
+                const auto x = std::round((roots.points[a][i][j] - origin[j]) / scale * 1e8);
+                const auto y = std::round((roots.points[b][i][j] - origin[j]) / scale * 1e8);
+                if (x != y)
+                    return x < y;
+            }
+        }
+        return a < b;
+    });
+    return order;
+}
+
 template <std::size_t N>
 std::optional<ClosureProposal> complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
                                                 double angle, const Box& box, Random& rng)
@@ -888,19 +932,10 @@ std::optional<ClosureProposal> complete_closure(const std::vector<Vec3>& origina
             std::copy_n(roots.points[k].begin(), 3, trial.begin() + 3);
             if (!geometry.closed(trial))
                 return std::nullopt;
-            bool admissible = true;
-            for (std::size_t i = 1; i < trial.size(); ++i)
-            {
-                for (std::size_t gap = 1; gap <= std::min<std::size_t>(2, i); ++gap)
-                {
-                    auto d = trial[i] - trial[i - gap];
-                    if (!(std::abs(d.norm() - (original[i] - original[i - gap]).norm()) < 1e-9 * geometry.scale))
-                        return std::nullopt;
-                    if (gap == 1 && !same_image(box, d))
-                        admissible = false;
-                }
-            }
+            const auto admissible = keeps_shape(trial, original, box, geometry.scale);
             if (!admissible)
+                return std::nullopt;
+            if (!*admissible)
                 continue;
             auto log = solve(geometry.derivatives<N>(trial), zero);
             if (!log || !std::isfinite(*log))
@@ -923,23 +958,7 @@ std::optional<ClosureProposal> complete_closure(const std::vector<Vec3>& origina
                 return std::nullopt;
             return ClosureProposal{*old - selected + std::log(static_cast<double>(forward) / count), forward, count};
         }
-        // Give the root draw a reproducible Cartesian order independent of
-        // subdivision and of which circle parameter is at a seam.
-        std::array<int, 16> order{};
-        std::iota(order.begin(), order.end(), 0);
-        std::sort(order.begin(), order.begin() + count, [&](int a, int b) {
-            for (int i = 0; i < 3; ++i)
-            {
-                for (int j = 0; j < 3; ++j)
-                {
-                    auto x = std::round((roots.points[a][i][j] - original[1][j]) / geometry.scale * 1e8);
-                    auto y = std::round((roots.points[b][i][j] - original[1][j]) / geometry.scale * 1e8);
-                    if (x != y)
-                        return x < y;
-                }
-            }
-            return a < b;
-        });
+        const auto order = cartesian_order(roots, count, original[1], geometry.scale);
         int choice = order[pick(rng, count)];
         current[2] = trial[2];
         std::copy_n(roots.points[choice].begin(), 3, current.begin() + 3);
@@ -1058,7 +1077,7 @@ void PolymerClosureMove::launch(const LaunchContext& ctx)
     }
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, moving, topology.points, displacements);
-    txn.log_proposal_ratio = proposal.log_ratio;
+    txn.set_log_proposal_ratio(proposal.log_ratio);
     forward_ = proposal.forward;
     reverse_ = proposal.reverse;
     ratio_ = proposal.log_ratio;
@@ -1089,6 +1108,71 @@ void AtomIdentityExchangeMove::build(const BuildContext& ctx)
         }
     }
 }
+
+namespace
+{
+// The exchange keeps the topology only if both sites have the same bonds.
+template <class RowFor>
+void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags, int a, int b, const RowFor& row_for)
+{
+    const int n = frame.nlocal();
+    const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const auto count = frame.span(kAtom_num_bond);
+    const auto partners = frame.span(kAtom_bond_atom);
+    const auto types = frame.span(kAtom_bond_type);
+    // A bond is stored once, on either endpoint. Compare the two
+    // optional (center, type) records, including the both-empty case.
+    std::optional<std::pair<int, int>> left;
+    std::optional<std::pair<int, int>> right;
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < count[i]; ++j)
+        {
+            int terminal = i;
+            int center = row_for(partners(i, j));
+            if (center < 0)
+                throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
+            if (center == a || center == b)
+                std::swap(terminal, center);
+            if (terminal != a && terminal != b)
+                continue;
+            auto& edge = terminal == a ? left : right;
+            if (edge || center == a || center == b)
+            {
+                throw std::invalid_argument("AtomIdentityExchangeMove requires distinct terminal "
+                                            "sites");
+            }
+            edge.emplace(center, types(i, j));
+        }
+    }
+    if (left != right)
+    {
+        throw std::invalid_argument("AtomIdentityExchangeMove requires two unbonded atoms or "
+                                    "matching terminal bonds to one center");
+    }
+
+    const auto involves_pair = [&](auto counts, auto atoms, int width) {
+        if (counts[a] || counts[b])
+            return true;
+        for (int i = 0; i < n; ++i)
+        {
+            for (int j = 0; j < width * counts[i]; ++j)
+            {
+                if (selected(atoms(i, j)))
+                    return true;
+            }
+        }
+        return false;
+    };
+    if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
+        involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
+        involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
+    {
+        throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
+                                    "dihedrals or impropers");
+    }
+}
+} // namespace
 
 void AtomIdentityExchangeMove::launch(const LaunchContext& ctx)
 {
@@ -1123,68 +1207,12 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx)
         throw std::invalid_argument("Polymer move references an unknown atom tag");
 
     if (frame.has_bonded())
-    {
-        const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
-        const auto count = frame.span(kAtom_num_bond);
-        const auto partners = frame.span(kAtom_bond_atom);
-        const auto types = frame.span(kAtom_bond_type);
-        // A bond is stored once, on either endpoint. Compare the two
-        // optional (center, type) records, including the both-empty case.
-        std::optional<std::pair<int, int>> left;
-        std::optional<std::pair<int, int>> right;
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < count[i]; ++j)
-            {
-                int terminal = i;
-                int center = row_for(partners(i, j));
-                if (center < 0)
-                    throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
-                if (center == a || center == b)
-                    std::swap(terminal, center);
-                if (terminal != a && terminal != b)
-                    continue;
-                auto& edge = terminal == a ? left : right;
-                if (edge || center == a || center == b)
-                {
-                    throw std::invalid_argument("AtomIdentityExchangeMove requires distinct terminal "
-                                                "sites");
-                }
-                edge.emplace(center, types(i, j));
-            }
-        }
-        if (left != right)
-        {
-            throw std::invalid_argument("AtomIdentityExchangeMove requires two unbonded atoms or "
-                                        "matching terminal bonds to one center");
-        }
-
-        const auto involves_pair = [&](auto counts, auto atoms, int width) {
-            if (counts[a] || counts[b])
-                return true;
-            for (int i = 0; i < n; ++i)
-            {
-                for (int j = 0; j < width * counts[i]; ++j)
-                {
-                    if (selected(atoms(i, j)))
-                        return true;
-                }
-            }
-            return false;
-        };
-        if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
-            involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
-            involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
-        {
-            throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
-                                        "dihedrals or impropers");
-        }
-    }
+        require_matching_terminals(frame, tags, a, b, row_for);
 
     txn.begin(Transaction::Verb::Displace, frame, 2);
     txn.record_touch(frame, a);
     txn.record_touch(frame, b);
-    txn.log_proposal_ratio = 0;
+    txn.set_log_proposal_ratio(0);
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
@@ -1246,6 +1274,63 @@ void CBMCMove::build(const BuildContext& ctx)
     original_images_.reserve(rows);
 }
 
+namespace
+{
+// The rows that move with each regrown bead: the bead, then its branches.
+void collect_moving_rows(const Topology& topology, const std::vector<int>& path, std::size_t end, bool move_branches,
+                         std::vector<int>& parent, std::vector<int>& moving, std::vector<std::size_t>& offsets)
+{
+    // Mark every backbone row before exploring any tree. bonded_path
+    // guarantees the consecutive edges, so the degree also detects duplicates.
+    constexpr int backbone = -2;
+    constexpr int unseen = -1;
+    parent.assign(topology.neighbors.size(), unseen);
+    for (int row : path)
+        parent[row] = backbone;
+    for (std::size_t i = 0; i < path.size(); ++i)
+    {
+        const auto& edges = topology.neighbors[path[i]];
+        const auto degree =
+            std::count_if(edges.begin(), edges.end(), [&](const auto& edge) { return parent[edge.first] == backbone; });
+        if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
+        {
+            throw std::invalid_argument("CBMC path must have exactly one bond between consecutive "
+                                        "tags and no other internal bonds");
+        }
+    }
+
+    // Each root and its descendants occupy one contiguous range. The
+    // output doubles as a traversal queue. A revisit means two routes
+    // to a bead, including an attachment to a fixed anchor.
+    moving.clear();
+    for (std::size_t i = 1; i < end; ++i)
+    {
+        moving.push_back(path[i]);
+        if (move_branches)
+        {
+            for (auto k = offsets[i - 1]; k < moving.size(); ++k)
+            {
+                const int row = moving[k];
+                for (const auto& edge : topology.neighbors[row])
+                {
+                    const int next = edge.first;
+                    if (next == parent[row] || (row == path[i] && parent[next] == backbone))
+                        continue;
+                    if (parent[next] != unseen)
+                    {
+                        throw std::invalid_argument("CBMC moving branches must be trees with a single "
+                                                    "path attachment");
+                    }
+                    parent[next] = row;
+                    moving.push_back(next);
+                }
+            }
+        }
+        offsets[i] = moving.size();
+    }
+}
+} // namespace
+
 void CBMCMove::launch(const LaunchContext& ctx)
 {
     if (ctx.step < 0)
@@ -1262,54 +1347,7 @@ void CBMCMove::launch(const LaunchContext& ctx)
     const Topology topology(frame);
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
-    // Mark every backbone row before exploring any tree. bonded_path
-    // guarantees the consecutive edges, so the degree also detects duplicates.
-    constexpr int backbone = -2;
-    constexpr int unseen = -1;
-    parent_.assign(frame.nlocal(), unseen);
-    for (int row : path)
-        parent_[row] = backbone;
-    for (std::size_t i = 0; i < path.size(); ++i)
-    {
-        const auto& edges = topology.neighbors[path[i]];
-        const auto degree = std::count_if(edges.begin(), edges.end(),
-                                          [&](const auto& edge) { return parent_[edge.first] == backbone; });
-        if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
-        {
-            throw std::invalid_argument("CBMC path must have exactly one bond between consecutive "
-                                        "tags and no other internal bonds");
-        }
-    }
-
-    // Each root and its descendants occupy one contiguous range. The
-    // output doubles as a traversal queue. A revisit means two routes
-    // to a bead, including an attachment to a fixed anchor.
-    moving_.clear();
-    for (std::size_t i = 1; i < end; ++i)
-    {
-        moving_.push_back(path[i]);
-        if (move_branches_)
-        {
-            for (auto k = offsets_[i - 1]; k < moving_.size(); ++k)
-            {
-                const int row = moving_[k];
-                for (const auto& edge : topology.neighbors[row])
-                {
-                    const int next = edge.first;
-                    if (next == parent_[row] || (row == path[i] && parent_[next] == backbone))
-                        continue;
-                    if (parent_[next] != unseen)
-                    {
-                        throw std::invalid_argument("CBMC moving branches must be trees with a single "
-                                                    "path attachment");
-                    }
-                    parent_[next] = row;
-                    moving_.push_back(next);
-                }
-            }
-        }
-        offsets_[i] = moving_.size();
-    }
+    collect_moving_rows(topology, path, end, move_branches_, parent_, moving_, offsets_);
 
     std::vector<Vec3> old(path.size());
     old[0] = topology.points[path[0]];
@@ -1321,15 +1359,11 @@ void CBMCMove::launch(const LaunchContext& ctx)
     deltas_.resize(moving_.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            std::fill(deltas_.begin() + offsets_[j - 1], deltas_.begin() + offsets_[j], points[j] - old[j]);
+            std::fill(deltas_.data() + offsets_[j - 1], deltas_.data() + offsets_[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
-        struct RestoreWindow
-        {
-            Frame& frame;
-            ResolutionWindow saved;
-            ~RestoreWindow() { frame.restore_resolution_window(saved); }
-        } restore{frame, frame.resolution_window()};
+        const detail::ScopeExit restore(
+            [&frame, saved = frame.resolution_window()] { frame.restore_resolution_window(saved); });
         frame.begin_resolution_window(kResolveBudgetPerLaunch);
         write_displacement(frame, moving_, deltas_, original_, original_images_);
         frame.end_resolution_window("CBMC trial coordinates");
@@ -1450,7 +1484,7 @@ void CBMCMove::launch(const LaunchContext& ctx)
         return;
     }
     install(grown);
-    txn.log_proposal_ratio = log_ratio;
+    txn.set_log_proposal_ratio(log_ratio);
     proposal_.log_ratio = log_ratio;
     complete_ = true;
 }

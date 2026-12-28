@@ -65,7 +65,7 @@ TEST(GcmcMetropolis, AfterStagesCommitsInsertionWhenVolumePrefactorDominates)
     h.frame.meta.get(ATV::kEnergy) = 0.0;
     p.on_start(h.state());
     h.stamp(Verb::Insert); // trial frame already holds N+1 = 4 atoms
-    h.txn.exchange_mass = 39.948;
+    h.txn.set_exchange_mass(39.948);
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
 }
 
@@ -78,7 +78,7 @@ TEST(GcmcMetropolis, AfterStagesRejectsHopelessInsertion)
     h.frame.meta.get(ATV::kEnergy) = 0.0;
     p.on_start(h.state());
     h.stamp(Verb::Insert);
-    h.txn.exchange_mass = 1.0;
+    h.txn.set_exchange_mass(1.0);
     for (int k = 0; k < 100; ++k)
         EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
 }
@@ -89,7 +89,7 @@ TEST(GcmcMetropolis, AfterStagesRejectsMismatchedExchangeMass)
     cpu::mc::GcmcMetropolis policy{120.0, 0.0, 39.948, h.rng};
     policy.on_start(h.state());
     h.stamp(Verb::Insert);
-    h.txn.exchange_mass = 1.0;
+    h.txn.set_exchange_mass(1.0);
     EXPECT_THROW(policy.after_stages(h.state()), std::invalid_argument);
 }
 
@@ -104,7 +104,7 @@ TEST(GcmcMetropolis, AfterStagesCommitsDeletionWhenLambdaPrefactorDominates)
     h.frame.meta.get(ATV::kEnergy) = 0.0;
     p.on_start(h.state());
     h.stamp(Verb::Delete);
-    h.txn.exchange_mass = 1.0;
+    h.txn.set_exchange_mass(1.0);
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
 }
 

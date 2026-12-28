@@ -19,13 +19,14 @@ ATV_PERF_CASE(
     f.box = cpu::Box::cubic(3 * side);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = i % 2;
         f.span(kAtom_mass)[i] = 12;
         f.span(kAtom_charge)[i] = i % 2 ? 0.4 : -0.4;
         f.span(kAtom_x)[i] = 1 + 3 * (i % side) + 0.03 * (i % 5);
         f.span(kAtom_y)[i] = 1 + 3 * (i / side % side);
-        f.span(kAtom_z)[i] = 1 + 3 * (i / side / side);
+        f.span(kAtom_z)[i] = 1 + 3 * layer;
     }
     cpu::Evaluate eval;
     eval.set_units("real");

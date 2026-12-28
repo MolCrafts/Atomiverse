@@ -30,22 +30,17 @@ namespace ATV::cpu::md
 ///thermostat (one scalar `xi_`), without chain length or drag. It samples the
 ///canonical ensemble (Martyna et al. 1992 §II); a longer chain improves
 ///ergodicity for stiff systems with few degrees of freedom and is what
-///`cpu::md::NoseHooverNH` offers (`Config::mtchain`, `Config::drag`).
+///`cpu::md::NoseHooverNH` offers (`mtchain`, `drag`).
 ///
 /// ── Temperature ramp ────────────────────────────────────────────────
 ///
-/// `T_stop` (set via `set_T_stop()`, default `= T_start`) enables a
-/// linear thermostat-setpoint ramp. With the run span `[nfirst, nlast]`
-/// supplied via `set_run_span()`, the live setpoint each step is
+/// `set_ramp(T_stop, nfirst, nlast)` moves the setpoint linearly,
 ///
 ///     delta    = clamp((step − nfirst) / (nlast − nfirst), 0, 1)
 ///     T_live   = T_start + delta·(T_stop − T_start)
 ///
-/// With `T_stop ==
-/// T_start` (the default) the ramp is the constant `T_start` — no
-/// behavioural change for existing callers. `set_T_target` is retained
-/// for the segmented-run idiom (retune the setpoint between `run()`
-/// calls); the ramp is the continuous alternative.
+/// Without it the setpoint is the constant `T_start`. `set_T_target` retunes
+/// the setpoint between `run()` calls; the ramp is the continuous alternative.
 class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
@@ -85,7 +80,7 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     /// (e.g. between independent equilibration runs) would zero it.
     /// `T_stop_` is also moved to the new value, so a `set_T_target`
     /// call cancels any previously configured continuous ramp; configure
-    /// the ramp again afterwards with `set_T_stop` if needed.
+    /// the ramp again afterwards with `set_ramp` if needed.
     ///
     /// Invariant: must be called between `Driver::run(...)` invocations on
     /// a built driver, never during a launch. The setter does not touch
@@ -97,36 +92,20 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     ///        `xi_` to 0 (use only when starting a fresh equilibration).
     void set_T_target(double T_target, bool reset_chain = false);
 
-    /// @brief Set the ramp end temperature [K].
-    ///
-    /// Enables a continuous linear ramp from `T_start` to `T_stop` over
-    /// the run span set by `set_run_span()`. With `T_stop == T_start` (the
-    /// default) there is no ramp.
-    ///
-    /// @param T_stop Ramp end temperature [K].
-    /// @return `*this`, so the call can chain before registration.
-    NoseHoover& set_T_stop(double T_stop)
+    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
+    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Ramp end temperature > 0 [K].
+    /// @param nfirst First MD step of the ramp.
+    /// @param nlast Last MD step of the ramp, > `nfirst`.
+    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
     {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("NoseHoover: T_stop must be finite and > 0 [K]");
+        if (nlast <= nfirst)
+            throw std::invalid_argument("NoseHoover: the ramp needs nlast > nfirst");
         T_stop_ = T_stop;
-        return *this;
-    }
-
-    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
-    ///        indices), captured at run setup.
-    ///
-    /// Must be called before the driver's `run()` if a ramp
-    /// (`T_stop != T_start`) is configured. With the default span
-    /// (`nlast <= nfirst`) the ramp `delta` is pinned to 0, so the
-    /// setpoint stays at `T_start` — a no-op.
-    ///
-    /// @param nfirst First MD step index of the run.
-    /// @param nlast  Last MD step index of the run.
-    /// @return `*this`, so the call can chain before registration.
-    NoseHoover& set_run_span(std::int64_t nfirst, std::int64_t nlast)
-    {
         nfirst_ = nfirst;
         nlast_ = nlast;
-        return *this;
     }
 
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.

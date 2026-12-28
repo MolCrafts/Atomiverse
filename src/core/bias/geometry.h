@@ -62,6 +62,7 @@ template <int N, class MinImage, class Filter = decltype(nullptr)>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
 [[gnu::always_inline]]
 #endif
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; each N compiles only its own branch
 ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image, bool derivatives, Geometry& out,
                                Filter filter = nullptr)
 {

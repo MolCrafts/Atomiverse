@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -41,13 +42,11 @@ namespace ATV::cpu::md
 /// **Do not** register `FixFreeze` on the same type — this component owns the
 /// piston dynamics for that type. Freeze the *other* wall separately.
 ///
-/// Parameters are constructor arguments and public members — no Config bag.
-///
 /// @code
 /// // units real: 1 atm on the upper plate.
 /// cpu::md::PistonElectrode piston(/*type=*/3, /*P [style pressure]=*/1.0,
 ///                                 cpu::md::PistonElectrode::Side::Upper);
-/// piston.tau_damp = 50.0; // optional COM friction [style time]
+/// piston.set_damping(50.0); // optional COM friction [style time]
 /// sim.set_observer(std::move(piston));
 /// @endcode
 class PistonElectrode : public cpu::Component
@@ -76,12 +75,20 @@ class PistonElectrode : public cpu::Component
     /// @return Wall side (external-force convention).
     Side side() const noexcept { return side_; }
 
-    // ── Public parameters (mutable after construction) ───────────────
-    double P_target = 0.0; ///< Target \(P_z\) [style pressure].
-    /// Optional COM friction time constant [fs]. If `>0`, adds
-    /// \(F_{\mathrm{damp}} = -M v_{\mathrm{com},z}/\tau\) into the net force
-    /// (textbook equilibration aid; default off).
-    double tau_damp = 0.0;
+    /// @brief Replace the target pressure.
+    /// @param P_target Target \(P_z\) [style pressure].
+    void set_P_target(double P_target);
+    /// @return Target \(P_z\) [style pressure].
+    [[nodiscard]] double P_target() const noexcept { return P_target_; }
+
+    /// @brief Damp the motion of the centre of mass by
+    ///        \(F_{\mathrm{damp}} = -M v_{\mathrm{com},z}/\tau\), an aid for
+    ///        the equilibration. Off by default.
+    /// @param tau_damp Time constant \(\tau\) > 0 [style time], or nothing
+    ///        for no damping.
+    void set_damping(std::optional<double> tau_damp);
+    /// @return Damping time constant [style time], if any.
+    [[nodiscard]] std::optional<double> tau_damp() const noexcept { return tau_damp_; }
 
     std::string name() const override { return "piston_electrode"; }
 
@@ -112,6 +119,8 @@ class PistonElectrode : public cpu::Component
     double last_mass() const noexcept { return last_mass_; }
 
   private:
+    double P_target_;
+    std::optional<double> tau_damp_;
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
     double ftm2v_ = 1.0;  ///< The run's ftm2v, cached at build().
     void resolve_rows_(const cpu::Frame& f, int n_owned);

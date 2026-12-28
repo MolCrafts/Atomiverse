@@ -128,12 +128,12 @@ void DistanceConstraints::lincs_expand_(int k0, int k1)
 void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
 {
     cpu::Frame& f = ctx.frame;
-    auto x = f.span(kAtom_x);
-    auto y = f.span(kAtom_y);
-    auto z = f.span(kAtom_z);
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
+    StorageReal* x = f.span(kAtom_x);
+    StorageReal* y = f.span(kAtom_y);
+    StorageReal* z = f.span(kAtom_z);
+    StorageReal* vx = f.span(kAtom_vx);
+    StorageReal* vy = f.span(kAtom_vy);
+    StorageReal* vz = f.span(kAtom_vz);
     const cpu::Box& box = f.box;
     const double inv_dt = 1.0 / dt_;
     const double tol = tol_;
@@ -307,12 +307,12 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
 void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
 {
     cpu::Frame& f = ctx.frame;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    StorageReal* vx = f.span(kAtom_vx);
+    StorageReal* vy = f.span(kAtom_vy);
+    StorageReal* vz = f.span(kAtom_vz);
     const cpu::Box& box = f.box;
     const double tol = tol_;
     const int max_iter = max_iter_;

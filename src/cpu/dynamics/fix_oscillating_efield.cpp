@@ -13,15 +13,14 @@ namespace ATV::cpu::md
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
 {
-    ATV::md::internal::validate_oscillating_field(*this);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
     const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
     const double oscillation = std::cos(omega_t(ctx.step + static_cast<BigInt>(advanced)));
-    last_Ex_ = Ex0 * oscillation;
-    last_Ey_ = Ey0 * oscillation;
-    last_Ez_ = Ez0 * oscillation;
+    last_Ex_ = Ex0_ * oscillation;
+    last_Ey_ = Ey0_ * oscillation;
+    last_Ez_ = Ez0_ * oscillation;
     const auto& field_units = ctx.runtime.units.electric_field;
     const double force_ex = field_units(last_Ex_);
     const double force_ey = field_units(last_Ey_);
@@ -41,7 +40,7 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = std::as_const(f).span(kAtom_image);
+    const ImageInt* image = std::as_const(f).span(kAtom_image);
     AccReal* __restrict fx = f.span(kAtom_fx);
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
@@ -62,9 +61,10 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
             fy[i] += fyi;
             fz[i] += fzi;
         }
-        const double xu = static_cast<double>(x[i]) + static_cast<double>(image(i, 0)) * lx;
-        const double yu = static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
-        const double zu = static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
+        const ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
+        const double xu = static_cast<double>(x[i]) + static_cast<double>(flags[0]) * lx;
+        const double yu = static_cast<double>(y[i]) + static_cast<double>(flags[1]) * ly;
+        const double zu = static_cast<double>(z[i]) + static_cast<double>(flags[2]) * lz;
         // U += -F · r^u  (constant-path formula at frozen E(t))
         u -= fxi * xu + fyi * yu + fzi * zu;
     }

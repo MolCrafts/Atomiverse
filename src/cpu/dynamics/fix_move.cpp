@@ -19,12 +19,10 @@ void FixMove::build(const BuildContext& ctx)
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
                                  "trajectory origins are not migrated");
     }
-    if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
-        throw std::invalid_argument("FixMove: velocity and timestep must be finite; dt > 0");
     origins_.clear();
     origin_step_.reset();
     origin_set_ = false;
-    internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id, [&](int, TagInt tag, const auto& origin) {
+    internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id_, [&](int, TagInt tag, const auto& origin) {
         if (!origins_.emplace(tag, origin).second)
             throw std::invalid_argument("FixMove: selected atoms must have unique global tags");
     });
@@ -57,7 +55,7 @@ void FixMove::launch(const LaunchContext& ctx)
     // existing origin to a different atom. New selected identities need build.
     for (int i = 0; i < n; ++i)
     {
-        if (static_cast<int>(type[i]) == type_id && !origins_.contains(tags[i]))
+        if (static_cast<int>(type[i]) == type_id_ && !origins_.contains(tags[i]))
         {
             throw std::runtime_error("FixMove: selected atom has no trajectory origin; rebuild "
                                      "after changing atom identities");
@@ -74,7 +72,7 @@ void FixMove::launch(const LaunchContext& ctx)
 
             for (int i = 0; i < n; ++i)
             {
-                if (static_cast<int>(type[i]) == type_id)
+                if (static_cast<int>(type[i]) == type_id_)
                     fx[i] = fy[i] = fz[i] = 0;
             }
         }
@@ -91,25 +89,25 @@ void FixMove::launch(const LaunchContext& ctx)
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * dt;
+    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * timestep_;
     bool first = true;
     for (int i = 0; i < n; ++i)
     {
-        if (static_cast<int>(type[i]) != type_id)
+        if (static_cast<int>(type[i]) != type_id_)
             continue;
         const auto& origin = origins_.at(tags[i]);
         // Leave wrapping to the normal PBC stage. Subtract exactly the
         // translations already counted, even after a neighbor rebuild.
         const auto shift = internal::image_offset(ctx.frame.box, image, i);
-        x[i] = static_cast<StorageReal>(origin[0] + vx * t - shift[0]);
-        y[i] = static_cast<StorageReal>(origin[1] + vy * t - shift[1]);
-        z[i] = static_cast<StorageReal>(origin[2] + vz * t - shift[2]);
-        vx_a[i] = static_cast<StorageReal>(vx);
-        vy_a[i] = static_cast<StorageReal>(vy);
-        vz_a[i] = static_cast<StorageReal>(vz);
+        x[i] = static_cast<StorageReal>(origin[0] + vx_ * t - shift[0]);
+        y[i] = static_cast<StorageReal>(origin[1] + vy_ * t - shift[1]);
+        z[i] = static_cast<StorageReal>(origin[2] + vz_ * t - shift[2]);
+        vx_a[i] = static_cast<StorageReal>(vx_);
+        vy_a[i] = static_cast<StorageReal>(vy_);
+        vz_a[i] = static_cast<StorageReal>(vz_);
         if (first)
         {
-            last_z_ = origin[2] + vz * t;
+            last_z_ = origin[2] + vz_ * t;
             first = false;
         }
     }

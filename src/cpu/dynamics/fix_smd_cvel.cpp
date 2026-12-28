@@ -73,7 +73,7 @@ void FixSmdCvel::build(const BuildContext& ctx)
         {
             if (group_mask_ && values[i] < 0)
                 throw std::invalid_argument("FixSMD: supply nonnegative atoms.group_mask");
-            if (group_mask_ ? !(values[i] & *group_mask_) : values[i] != *type_)
+            if (group_mask_ ? !(values[i] & *group_mask_) : values[i] != type_)
                 continue;
             const auto it = index.find(tags[i]);
             if (it == index.end() || it->second != i)
@@ -124,11 +124,11 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
         }
         revision_ = f.row_revision();
     }
-    const auto mass = f.span(kAtom_mass);
-    const auto image = std::as_const(f).span(kAtom_image);
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const StorageReal* mass = f.span(kAtom_mass);
+    const ImageInt* image = std::as_const(f).span(kAtom_image);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
     double sx = 0;
     double sy = 0;
     double sz = 0;
@@ -194,7 +194,9 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
     }
     if (!ctx.forces_requested)
         return;
-    const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+    AccReal* fx = f.span(kAtom_fx);
+    AccReal* fy = f.span(kAtom_fy);
+    AccReal* fz = f.span(kAtom_fz);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a)
     {

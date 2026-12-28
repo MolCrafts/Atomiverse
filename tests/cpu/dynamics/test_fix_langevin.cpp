@@ -7,6 +7,7 @@
 
 #include <array>
 #include <limits>
+#include <optional>
 
 #include "atomiverse/core/respa.h"
 
@@ -154,10 +155,12 @@ TEST(FixLangevin, LaunchVerletTracksCoolingAcrossSetupAndClampsOutsideSpan)
         bath.launch({context, frame, phase, step});
         EXPECT_EQ(bath.T_target(), step < 3 ? 2. : step >= 10 ? 0. : (10 - step) * .25);
     }
-    bath.set_run_span(3, 3).launch({context, frame, phase, 9});
+    bath.set_run_span(3, 3);
+    bath.launch({context, frame, phase, 9});
     EXPECT_EQ(bath.T_target(), 2);
-    ATV::cpu::md::FixLangevin constant{3, 3, 1, .004, 42};
-    constant.set_run_span(3, 11).launch({context, frame, phase, 7});
+    ATV::cpu::md::FixLangevin constant{3, std::nullopt, 1, .004, 42};
+    constant.set_run_span(3, 11);
+    constant.launch({context, frame, phase, 7});
     EXPECT_EQ(constant.T_target(), 3);
 }
 
@@ -166,4 +169,21 @@ TEST(FixLangevin, SetTimestepRejectsNonPositiveOrNonFiniteValues)
     ATV::cpu::md::FixLangevin thermostat{100, 300, 20, 1, 42};
     for (double dt : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW(thermostat.set_timestep(dt), std::invalid_argument);
+}
+
+TEST(FixLangevin, ConstructorRejectsOutOfRangeValues)
+{
+    using ATV::cpu::md::FixLangevin;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(FixLangevin(-1, std::nullopt, 20, 1, 42), std::invalid_argument);
+    EXPECT_THROW(FixLangevin(300, -1, 20, 1, 42), std::invalid_argument);
+    EXPECT_THROW(FixLangevin(300, nan, 20, 1, 42), std::invalid_argument);
+    EXPECT_THROW(FixLangevin(300, 300, 0, 1, 42), std::invalid_argument);
+    EXPECT_THROW(FixLangevin(300, 300, 20, 0, 42), std::invalid_argument);
+}
+
+TEST(FixLangevin, SetRunSpanRejectsReversedSpan)
+{
+    ATV::cpu::md::FixLangevin thermostat{100, 300, 20, 1, 42};
+    EXPECT_THROW(thermostat.set_run_span(10, 9), std::invalid_argument);
 }

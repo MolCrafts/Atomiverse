@@ -128,9 +128,9 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const
 #pragma omp parallel for schedule(static) reduction(+ : ke_local)
     for (int i = 0; i < n; ++i)
     {
-        double bx;
-        double by;
-        double bz;
+        double bx = 0;
+        double by = 0;
+        double bz = 0;
         ATV::md::sllod_deform_bias(x[i], y[i], z[i], flow_.h_inv, flow_.h_rate, flow_.h_ratelo, bx, by, bz);
         const double px = vx[i] - bx;
         const double py = vy[i] - by;
@@ -182,7 +182,7 @@ void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure)
     }
 }
 
-void NvtSllod::nve_v_(const cpu::LaunchContext& ctx)
+void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) const
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -217,7 +217,7 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
     StorageReal* __restrict vy = f.span(kAtom_vy);
     StorageReal* __restrict vz = f.span(kAtom_vz);
     const bool shear_flip = dir_ >= 3 && ATV::md::sllod_flip_pending(flow_);
-    auto image = f.span(kAtom_image);
+    ImageInt* image = f.span(kAtom_image);
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
@@ -237,8 +237,9 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
             double dz = uz;
             int shift[3];
             ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flow_.h_rate, shift);
+            ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
             for (int d = 0; d < 3; ++d)
-                image(i, d) += shift[d];
+                flags[d] += shift[d];
             ATV::md::sllod_drift(flow_, px, py, pz, dx, dy, dz);
         }
         else
@@ -274,12 +275,13 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
     StorageReal* vx = f.span(kAtom_vx);
     StorageReal* vy = f.span(kAtom_vy);
     StorageReal* vz = f.span(kAtom_vz);
-    auto image = f.span(kAtom_image);
+    ImageInt* image = f.span(kAtom_image);
     const int flips[3] = {flow_.flip[0], flow_.flip[1], flow_.flip[2]};
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        int box[3] = {static_cast<int>(image(i, 0)), static_cast<int>(image(i, 1)), static_cast<int>(image(i, 2))};
+        ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
+        int box[3] = {static_cast<int>(flags[0]), static_cast<int>(flags[1]), static_cast<int>(flags[2])};
         if (flip)
             ATV::md::sllod_image_flip(box[0], box[1], box[2], flips);
         double px = x[i];
@@ -291,7 +293,7 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flip ? nullptr : flow_.h_rate, shift);
         for (int d = 0; d < 3; ++d)
-            image(i, d) = static_cast<ImageInt>(box[d] + shift[d]);
+            flags[d] = static_cast<ImageInt>(box[d] + shift[d]);
         x[i] = px;
         y[i] = py;
         z[i] = pz;

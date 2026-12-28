@@ -18,19 +18,19 @@ def test_constructor_rejects_invalid_split(split):
         ConstPotBO(1, *split)
 
 
-def test_run_requires_global_neutrality():
-    bo = ConstPotBO(1, 0.25, 15, 1e-18).add_electrode(1, 0)
-    bo.global_electroneutrality = False
-    sim = MD(units="metal").set_integrator(VelocityVerlet(0.001))
-    sim.set_observer(bo)
-    with pytest.raises(ValueError, match="global neutrality"):
-        sim.run(cell(), 0)
+def test_set_neutrality_requires_neutral_slab():
+    bo = ConstPotBO(1, 0.25, 15, 1e-18)
+    bo.add_electrode(1, 0)
+    assert bo.neutrality == "system"
+    with pytest.raises(ValueError, match="neutrality"):
+        bo.set_neutrality("electrodes")
 
 
 def test_run_keeps_diagnostics_after_driver_release():
     frame = cell()
     bo = ConstPotBO(eta=1, alpha=0.25, cutoff=15, accuracy=1e-18)
-    bo.add_electrode(1, 0).add_electrode(2, 1, 1.5)
+    bo.add_electrode(1, 0)
+    bo.add_electrode(2, 1, 1.5)
     sim = MD(units="metal").set_integrator(VelocityVerlet(0.001))
     sim.set_observer(bo)
     with pytest.raises(ValueError, match="already attached"):

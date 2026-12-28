@@ -4,7 +4,9 @@
 #pragma once
 #include "atomiverse/core/unit_system.h"
 
+#include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -52,12 +54,26 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive
     /// @param Ex Field x-component [run electric field].
     /// @param Ey Field y-component [run electric field].
     /// @param Ez Field z-component [run electric field].
-    FixEfield(double Ex, double Ey, double Ez) noexcept : Ex(Ex), Ey(Ey), Ez(Ez) {}
+    FixEfield(double Ex, double Ey, double Ez) { set_field(Ex, Ey, Ez); }
 
-    /// Field components [run electric field] — public members, as on `cpu::md::FixEfield`.
-    double Ex = 0.0;
-    double Ey = 0.0;
-    double Ez = 0.0;
+    /// @brief Replace the field.
+    /// @param Ex Component along x [run electric field].
+    /// @param Ey Component along y [run electric field].
+    /// @param Ez Component along z [run electric field].
+    void set_field(double Ex, double Ey, double Ez)
+    {
+        if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
+            throw std::invalid_argument("FixEfield: field Ex, Ey, Ez must be finite [run electric field]");
+        Ex_ = Ex;
+        Ey_ = Ey;
+        Ez_ = Ez;
+    }
+    /// @return Field component along x [run electric field].
+    [[nodiscard]] double Ex() const noexcept { return Ex_; }
+    /// @return Field component along y [run electric field].
+    [[nodiscard]] double Ey() const noexcept { return Ey_; }
+    /// @return Field component along z [run electric field].
+    [[nodiscard]] double Ez() const noexcept { return Ez_; }
 
     std::string name() const override { return "fix_efield"; }
     /// @brief Under rRESPA the field force is added on the outermost rRESPA
@@ -84,6 +100,7 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive
     std::uint64_t drive_epoch() const override { return graph_epoch(); }
 
   private:
+    double Ex_ = 0.0, Ey_ = 0.0, Ez_ = 0.0;
     mutable ATV::internal::ForceArgumentRevision revision_;
     units::Conversion field_units_;
 };

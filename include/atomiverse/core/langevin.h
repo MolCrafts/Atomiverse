@@ -6,6 +6,7 @@
 #include "atomiverse/core/respa.h"
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 namespace ATV::md::internal
@@ -15,6 +16,12 @@ inline void validate_langevin_timestep(double dt)
 {
     if (!std::isfinite(dt) || dt <= 0.0)
         throw std::invalid_argument("FixLangevin: timestep must be finite and positive");
+}
+
+inline void validate_langevin_damping(double damp)
+{
+    if (!(damp > 0.0) || !std::isfinite(damp))
+        throw std::invalid_argument("FixLangevin: damp must be finite and > 0");
 }
 
 // Explicit on(phase) registration can bypass the thermostat binding.
@@ -43,8 +50,12 @@ ATV_LANGEVIN_HD inline std::uint64_t langevin_counter(BigInt step, bool setup)
 class LangevinRamp
 {
   public:
-    // A negative stop temperature requests a constant setpoint.
-    LangevinRamp(double start, double stop) : start_(start), stop_(stop < 0.0 ? start : stop) {}
+    // Without a stop temperature the setpoint is constant.
+    LangevinRamp(double start, std::optional<double> stop) : start_(start), stop_(stop.value_or(start))
+    {
+        if (!(start_ >= 0.0) || !std::isfinite(start_) || !(stop_ >= 0.0) || !std::isfinite(stop_))
+            throw std::invalid_argument("FixLangevin: T_start and T_stop must be finite and >= 0");
+    }
 
     void set_run_span(BigInt first, BigInt last)
     {

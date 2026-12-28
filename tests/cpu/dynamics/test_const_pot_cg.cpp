@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -136,7 +137,8 @@ TEST(ConstPotCG, UpdatesOwnedChargesIsDeclared)
 TEST(ConstPotCG, DeltaPsiIsAppliedDifference)
 {
     cpu::md::ConstPotCG conp(2.0);
-    conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
+    conp.add_electrode(1, 0.0);
+    conp.add_electrode(2, 1.0);
     EXPECT_DOUBLE_EQ(conp.delta_psi(), 1.0);
 }
 
@@ -147,9 +149,8 @@ TEST(ConstPotCG, LaunchMatchesPrimaryCellPinWithNeutrality)
     cpu::md::ConstPotCG conp(2.0);
     conp.add_electrode(1, 0.0);
     conp.add_electrode(2, 1.0);
-    conp.electroneutrality = true;
-    conp.xy_image_range = 0;
-    conp.cg_tol = 1e-14;
+    conp.set_electroneutrality(true);
+    conp.set_convergence(1e-14);
     run_once_cg(conp, f);
     EXPECT_LE(conp.neutrality_residual(), 1e-10);
     EXPECT_NEAR(conp.total_charge(1), kQTopBo, 1e-6);
@@ -165,14 +166,14 @@ TEST(ConstPotCG, LaunchMatchesDenseSolver)
         auto f_bo = madelung_primary();
 
         cpu::md::ConstPotCG cg(2.0);
-        cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
-        cg.xy_image_range = 0;
-        cg.cg_tol = 1e-14;
+        cg.add_electrode(1, 0.0);
+        cg.add_electrode(2, 1.0);
+        cg.set_convergence(1e-14);
         run_once_cg(cg, f_cg);
 
         cpu::md::ConstPotBO bo(2.0);
-        bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
-        bo.xy_image_range = 0;
+        bo.add_electrode(1, 0.0);
+        bo.add_electrode(2, 1.0);
         run_once_bo(bo, f_bo);
 
         EXPECT_NEAR(cg.total_charge(0), bo.total_charge(0), 1e-9);
@@ -190,14 +191,14 @@ TEST(ConstPotCG, LaunchMatchesDenseSolver)
         auto f_bo = multi_site_plate(nx, ny);
 
         cpu::md::ConstPotCG cg(2.0);
-        cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
-        cg.xy_image_range = 0;
-        cg.cg_tol = 1e-14;
+        cg.add_electrode(1, 0.0);
+        cg.add_electrode(2, 1.0);
+        cg.set_convergence(1e-14);
         run_once_cg(cg, f_cg);
 
         cpu::md::ConstPotBO bo(2.0);
-        bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
-        bo.xy_image_range = 0;
+        bo.add_electrode(1, 0.0);
+        bo.add_electrode(2, 1.0);
         run_once_bo(bo, f_bo);
 
         EXPECT_EQ(cg.n_electrode(), 18);
@@ -220,8 +221,19 @@ TEST(ConstPotCG, LaunchLeavesElectrolyteChargesUntouched)
 {
     auto f = madelung_primary();
     cpu::md::ConstPotCG conp(2.0);
-    conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
+    conp.add_electrode(1, 0.0);
+    conp.add_electrode(2, 1.0);
     run_once_cg(conp, f);
     EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[2]), 0.5);
     EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[3]), -0.5);
+}
+
+TEST(ConstPotCG, SettersRejectOutOfRangeValues)
+{
+    cpu::md::ConstPotCG cg(2.0);
+    EXPECT_THROW(cg.set_convergence(0.0), std::invalid_argument);
+    EXPECT_THROW(cg.set_max_iter(0), std::invalid_argument);
+    EXPECT_THROW(cg.set_xy_image_range(-1), std::invalid_argument);
+    EXPECT_THROW(cg.add_electrode(1, std::nan("")), std::invalid_argument);
+    EXPECT_THROW(cpu::md::ConstPotCG(0.0), std::invalid_argument);
 }

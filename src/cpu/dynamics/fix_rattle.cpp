@@ -664,9 +664,9 @@ void DistanceConstraints::unpack_forward_comm(int n, int first, const double* bu
 void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx)
 {
     const cpu::Frame& f = ctx.frame;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
     const cpu::Box& box = f.box;
     const int n = static_cast<int>(local_i_.size());
 #pragma omp parallel for schedule(static)
@@ -688,8 +688,11 @@ namespace
 {
 struct ProjectionRow
 {
-    std::array<double, 3> r, direction;
-    double rhs, error, min_diagonal;
+    std::array<double, 3> r;
+    std::array<double, 3> direction;
+    double rhs;
+    double error;
+    double min_diagonal;
 
     [[nodiscard]] double coefficient(const ProjectionRow& other) const
     {
@@ -707,6 +710,7 @@ struct ProjectionRow
 #endif
 
 template <class Equation, class Apply>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel that has to inline as a whole, see above
 ATV_RATTLE_INLINE inline double DistanceConstraints::project_cluster_(int begin, int end, bool position, int& iter,
                                                                       Equation equation, Apply apply)
 {
@@ -844,7 +848,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
                     if (box.is_orthorhombic() && a >= 0 && a < box.length(0) && b >= 0 && b < box.length(1) && d >= 0 &&
                         d < box.length(2))
                         continue;
-                    box.wrap_into(a, b, d, image + 3 * i);
+                    box.wrap_into(a, b, d, image + 3 * static_cast<std::ptrdiff_t>(i));
                     crossed |= a != x[i] || b != y[i] || d != z[i];
                     x[i] = a;
                     y[i] = b;
@@ -1072,6 +1076,59 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx)
     }
 }
 
+void DistanceConstraints::apply_shake_impulse_(int n_own, const Prediction& prediction)
+{
+    const auto& lambda = shake_lambda_;
+    const auto* diagonal = std::get_if<DiagonalDrift>(&prediction);
+    const auto* triclinic = std::get_if<TriclinicDrift>(&prediction);
+    const Mat3 inverse = triclinic ? triclinic->remap.inverse() : Mat3{};
+    // The force already includes the reaction. Apply only the remaining
+    // displacement as an impulse, without tallying that reaction again.
+    for (std::size_t k = 0; k < local_i_.size(); ++k)
+    {
+        if (lambda[k] == 0)
+            continue;
+        Vec3 r{ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+        if (triclinic)
+            r = inverse * r;
+        const int i = local_i_[k];
+        const int j = local_j_[k];
+        for (int d = 0; d < 3; ++d)
+        {
+            const double impulse = lambda[k] * r[d] / (diagonal ? diagonal->step[d] : triclinic ? triclinic->dt : dt_);
+            if (i < n_own)
+                col_[3 + d][i] += impulse * local_imi_[k];
+            if (j < n_own)
+                col_[3 + d][j] -= impulse * local_imj_[k];
+        }
+    }
+}
+
+void DistanceConstraints::apply_shake_reaction_(int n_own, double dtfsq)
+{
+    const auto& lambda = shake_lambda_;
+    constraint_virial_.fill(0);
+    for (std::size_t k = 0; k < local_i_.size(); ++k)
+    {
+        const int i = local_i_[k];
+        const int j = local_j_[k];
+        const double l = lambda[k] / dtfsq;
+        const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+        for (int d = 0; d < 3; ++d)
+        {
+            if (i < n_own)
+                force_col_[d][i] += l * r[d];
+            if (j < n_own)
+                force_col_[d][j] -= l * r[d];
+        }
+        const double weight = 0.5 * (static_cast<int>(i < n_own) + static_cast<int>(j < n_own));
+        const double w[6] = {r[0] * r[0], r[1] * r[1], r[2] * r[2], r[0] * r[1], r[0] * r[2], r[1] * r[2]};
+        for (int d = 0; d < 6; ++d)
+            constraint_virial_[d] += weight * l * w[d];
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the bond loop is one kernel, inlined for each prediction
 void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Prediction& prediction)
 {
     const auto* velocity = std::get_if<Velocity>(&prediction);
@@ -1204,50 +1261,11 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
     }
     if (ctx.at(ATV::md::Phase::initial_integrate))
     {
-        const Mat3 inverse = triclinic ? triclinic->remap.inverse() : Mat3{};
-        // The force already includes the reaction. Apply only the remaining
-        // displacement as an impulse, without tallying that reaction again.
-        for (std::size_t k = 0; k < local_i_.size(); ++k)
-        {
-            if (lambda[k] == 0)
-                continue;
-            Vec3 r{ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-            if (triclinic)
-                r = inverse * r;
-            const int i = local_i_[k];
-            const int j = local_j_[k];
-            for (int d = 0; d < 3; ++d)
-            {
-                const double impulse = lambda[k] * r[d] /
-                                       (diagonal    ? diagonal->step[d]
-                                        : triclinic ? triclinic->dt
-                                                    : dt_);
-                if (i < n_own)
-                    col_[3 + d][i] += impulse * local_imi_[k];
-                if (j < n_own)
-                    col_[3 + d][j] -= impulse * local_imj_[k];
-            }
-        }
-        return;
+        apply_shake_impulse_(n_own, prediction);
     }
-    constraint_virial_.fill(0);
-    for (std::size_t k = 0; k < local_i_.size(); ++k)
+    else
     {
-        const int i = local_i_[k];
-        const int j = local_j_[k];
-        const double l = lambda[k] / dtfsq;
-        const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-        for (int d = 0; d < 3; ++d)
-        {
-            if (i < n_own)
-                force_col_[d][i] += l * r[d];
-            if (j < n_own)
-                force_col_[d][j] -= l * r[d];
-        }
-        const double weight = 0.5 * (static_cast<int>(i < n_own) + static_cast<int>(j < n_own));
-        const double w[6] = {r[0] * r[0], r[1] * r[1], r[2] * r[2], r[0] * r[1], r[0] * r[2], r[1] * r[2]};
-        for (int d = 0; d < 6; ++d)
-            constraint_virial_[d] += weight * l * w[d];
+        apply_shake_reaction_(n_own, dtfsq);
     }
 }
 

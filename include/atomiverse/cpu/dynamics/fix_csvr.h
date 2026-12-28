@@ -53,7 +53,7 @@ namespace ATV::cpu::md
 /// thermostat.
 ///
 /// Supports the `T_start`→`T_stop` linear ramp of `cpu::md::NoseHoover`
-/// via `set_T_stop` + `set_run_span`.
+/// via `set_ramp`.
 class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
@@ -91,21 +91,20 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Set the ramp end temperature [K]; enables the linear ramp
-    ///        over the span set by `set_run_span`. Default `= T_start`.
-    /// @return `*this`, for chaining before registration.
-    FixCSVR& set_T_stop(double T_stop)
+    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
+    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Ramp end temperature > 0 [K].
+    /// @param nfirst First MD step of the ramp.
+    /// @param nlast Last MD step of the ramp, > `nfirst`.
+    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
     {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("FixCSVR: T_stop must be finite and > 0 [K]");
+        if (nlast <= nfirst)
+            throw std::invalid_argument("FixCSVR: the ramp needs nlast > nfirst");
         T_stop_ = T_stop;
-        return *this;
-    }
-    /// @brief Set the ramp run span `[nfirst, nlast]` in MD step indices.
-    /// @return `*this`, for chaining before registration.
-    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast)
-    {
         nfirst_ = nfirst;
         nlast_ = nlast;
-        return *this;
     }
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.
     [[nodiscard]] double T_target() const noexcept { return T_live_; }

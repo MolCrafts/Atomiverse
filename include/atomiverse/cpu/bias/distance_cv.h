@@ -29,7 +29,7 @@ class DistanceCV : public CollectiveVariable
 
   private:
     friend struct internal::BuiltinCV;
-    TagInt tags_[2];
+    TagInt tags_[2]{};
     mutable int rows_[2]{};
     mutable std::uint64_t revision_ = 0;
 };

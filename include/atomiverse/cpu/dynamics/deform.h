@@ -100,7 +100,12 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     /// component registered (no driver rebuild required). The `Mode`
     /// and `L0` snapshot are unchanged.
     /// @param rate New strain rate `R` [1/fs].
-    void set_rate(double rate) noexcept { rate_ = rate; }
+    void set_rate(double rate)
+    {
+        if (!std::isfinite(rate))
+            throw std::invalid_argument("Deform: rate must be finite");
+        rate_ = rate;
+    }
 
     /// @return Current strain rate `R` [1/fs].
     [[nodiscard]] double rate() const noexcept { return rate_; }

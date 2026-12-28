@@ -29,6 +29,7 @@ namespace ATV::cuda::md
 /// Positions advance by the Einstein drift plus a tag-keyed Gaussian.
 /// Velocities are left untouched. Orthorhombic cells with `length(0)`
 /// below 1e5 Å are wrapped; a free sandbox is not.
+// NOLINTNEXTLINE(misc-use-internal-linkage): the public class; only the host build defines it in one file
 class Brownian : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:

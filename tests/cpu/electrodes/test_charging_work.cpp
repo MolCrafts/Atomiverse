@@ -57,8 +57,8 @@ TEST(ChargingWork, LaunchAddsMinusSumPsiQToEnergy)
     f.meta.get(kEnergy) = 0.0;
     f.meta.get(kEnergyChargingWork) = 0.0;
 
-    cpu::electrodes::ChargingWork work(/*types=*/{1, 2},
-                                       /*psi_V=*/{0.5, -0.5});
+    cpu::electrodes::ChargingWork work(/*electrode_types=*/{1, 2},
+                                       /*potential_V=*/{0.5, -0.5});
     work.build({ctx, f});
     work.launch({ctx, f, 0, 0});
 

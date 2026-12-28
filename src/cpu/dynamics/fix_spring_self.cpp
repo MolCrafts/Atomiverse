@@ -15,7 +15,7 @@
 namespace ATV::cpu::md
 {
 
-FixSpringSelf::FixSpringSelf(double K, std::string direction, std::optional<int> type_id)
+FixSpringSelf::FixSpringSelf(double K, const std::string& direction, std::optional<int> type_id)
     : k_(K), type_(type_id), axes_(ATV::md::internal::spring_axes(K, direction))
 {
 }
@@ -86,13 +86,13 @@ void FixSpringSelf::launch(const LaunchContext& ctx)
         }
         revision_ = f.row_revision();
     }
-    const auto image = std::as_const(f).span(kAtom_image);
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto fx = f.span(kAtom_fx);
-    const auto fy = f.span(kAtom_fy);
-    const auto fz = f.span(kAtom_fz);
+    const ImageInt* image = std::as_const(f).span(kAtom_image);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    AccReal* fx = f.span(kAtom_fx);
+    AccReal* fy = f.span(kAtom_fy);
+    AccReal* fz = f.span(kAtom_fz);
     double sum = 0;
     [[maybe_unused]] const int team = device::team_for(n, 4096);
 #pragma omp parallel for schedule(static) reduction(+ : sum) num_threads(team) if (team > 1)

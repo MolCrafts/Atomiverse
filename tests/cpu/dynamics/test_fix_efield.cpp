@@ -5,6 +5,8 @@
 #include <cstdint>
 
 #include <gtest/gtest.h>
+#include <limits>
+#include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
@@ -142,8 +144,8 @@ TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle)
         const double force = .03 * expected[style];
         EXPECT_NEAR(f.span(kAtom_fx)[0], force, std::abs(force) * 1e-12);
         EXPECT_NEAR(field.last_energy(), 2 * force, std::abs(force) * 1e-12);
-        // Public field mutation must not reuse stale prepared parameters.
-        field.Ex = .06;
+        // A new field must not reuse the parameters prepared by build().
+        field.set_field(.06, 0., 0.);
         field.launch({ctx, f, 0, 1});
         EXPECT_NEAR(field.last_energy(), 4 * force, std::abs(force) * 1e-12);
     }
@@ -152,5 +154,14 @@ TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle)
 TEST(FixEfield, ForceRevisionTracksComponents)
 {
     cpu::md::FixEfield fix{1, 2, 3};
-    atv_test::check_force_revision(fix, fix.Ex, fix.Ey, fix.Ez);
+    atv_test::check_force_revision(fix, {1, 2, 3}, [](auto& f, double x, double y, double z) { f.set_field(x, y, z); });
+}
+
+TEST(FixEfield, SetFieldRejectsNonfiniteComponents)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    cpu::md::FixEfield fix{1, 2, 3};
+    EXPECT_THROW(fix.set_field(0, inf, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixEfield(0, 0, inf), std::invalid_argument);
+    EXPECT_EQ(fix.Ey(), 2);
 }

@@ -5,6 +5,8 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <optional>
+#include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -66,7 +68,7 @@ TEST(PistonElectrode, LaunchPostForceMeasuresUpperWallPressure)
     f.span(kAtom_fz)[2] = 99.0; // fluid ignored
 
     cpu::md::PistonElectrode piston(
-        /*type=*/3, /*P=*/0.0, cpu::md::PistonElectrode::Side::Upper);
+        /*type_id=*/3, /*P_target=*/0.0, cpu::md::PistonElectrode::Side::Upper);
     cpu::Context ctx;
     piston.build({ctx, f});
     piston.launch({ctx, f, ATV::slot_of(md::Phase::post_force), 0});
@@ -157,4 +159,16 @@ TEST(PistonElectrode, LaunchFinalIntegrateEqualizesWallVz)
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_vy)[1]), 0.0, 1e-14);
     // Fluid untouched
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_vz)[2]), 0.0, 1e-14);
+}
+
+TEST(PistonElectrode, SettersRejectNonfinitePressureOrNonPositiveDamping)
+{
+    cpu::md::PistonElectrode piston(3, 0.0, cpu::md::PistonElectrode::Side::Upper);
+    EXPECT_THROW(piston.set_P_target(std::nan("")), std::invalid_argument);
+    EXPECT_THROW(piston.set_damping(0.0), std::invalid_argument);
+    EXPECT_FALSE(piston.tau_damp().has_value());
+    piston.set_damping(10.0);
+    EXPECT_EQ(piston.tau_damp(), 10.0);
+    piston.set_damping(std::nullopt);
+    EXPECT_FALSE(piston.tau_damp().has_value());
 }

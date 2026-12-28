@@ -31,18 +31,21 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     {
         const int a = i % 4;
         const int cell = i / 4;
+        const int layer = cell / side / side;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = a < 2 ? a + 1 : 3;
         f.span(kAtom_mass)[i] = mass[a];
         f.span(kAtom_charge)[i] = 0;
         f.span(kAtom_x)[i] = x[a] + 40 * (cell % side);
         f.span(kAtom_y)[i] = 20 + 40 * (cell / side % side);
-        f.span(kAtom_z)[i] = z[a] + 40 * (cell / side / side);
+        f.span(kAtom_z)[i] = z[a] + 40 * layer;
         f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
     }
     const double k = units::from_style("metal").coulomb_constant();
     cpu::md::QEq qeq(10);
-    qeq.set_type(1, k * 5.343, k * 10.126).set_type(2, k * 8.741, k * 13.364).set_type(3, k * 4.528, k * 13.8904);
+    qeq.set_type(1, k * 5.343, k * 10.126);
+    qeq.set_type(2, k * 8.741, k * 13.364);
+    qeq.set_type(3, k * 4.528, k * 13.8904);
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor(cpu::md::NeighborList<>{10, 2});

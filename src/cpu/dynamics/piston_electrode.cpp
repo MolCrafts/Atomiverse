@@ -16,8 +16,23 @@ namespace ATV::cpu::md
 {
 
 PistonElectrode::PistonElectrode(int type_id, double P_target, Side side)
-    : P_target(P_target), type_id_(type_id), side_(side)
+    : P_target_(P_target), type_id_(type_id), side_(side)
 {
+    set_P_target(P_target);
+}
+
+void PistonElectrode::set_P_target(double P_target)
+{
+    if (!std::isfinite(P_target))
+        throw std::invalid_argument("PistonElectrode: P_target must be finite [run pressure]");
+    P_target_ = P_target;
+}
+
+void PistonElectrode::set_damping(std::optional<double> tau_damp)
+{
+    if (tau_damp && (!(*tau_damp > 0.0) || !std::isfinite(*tau_damp)))
+        throw std::invalid_argument("PistonElectrode: tau_damp must be finite and > 0 [run time]");
+    tau_damp_ = tau_damp;
 }
 
 void PistonElectrode::resolve_rows_(const cpu::Frame& f, int n_owned)
@@ -122,14 +137,14 @@ void PistonElectrode::apply_forces_(cpu::Frame& f)
     // External force: fluid between walls.
     // Upper: F_ext = -P A (pushes down). Lower: F_ext = +P A (pushes up).
     const double sign = (side_ == Side::Upper) ? -1.0 : +1.0;
-    const double F_ext = sign * P_target / nktv2p_ * A;
+    const double F_ext = sign * P_target_ / nktv2p_ * A;
 
     // Optional COM friction: a_damp = -v/tau ⇒
     // F_damp = -M * v_com / (tau * ftm2v)  [style force].
     double F_damp = 0.0;
-    if (tau_damp > 0.0)
+    if (tau_damp_)
     {
-        F_damp = -M * vz_com / (tau_damp * ftm2v_);
+        F_damp = -M * vz_com / (*tau_damp_ * ftm2v_);
     }
 
     last_F_net_ = F_atoms + F_ext + F_damp;

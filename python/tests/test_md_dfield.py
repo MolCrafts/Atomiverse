@@ -37,8 +37,9 @@ def test_run_refreshes_first_kick_after_edits(device, argon_frame, n_atoms):
     sim.set_neighbor(NeighborList(2.0, 0.5))
     sim.set_evaluator(field)
     sim.run(argon_frame, 1)
-    field.Dx, field.Dy, field.Dz = 0.25, -0.125, 0.5
-    field.polarization_feedback = True
+    field.set_field(Dx=0.25, Dy=-0.125, Dz=0.5)
+    field.set_polarization_feedback(True)
+    assert (field.Dx, field.Dy, field.Dz, field.polarization_feedback) == (0.25, -0.125, 0.5, True)
     control = argon_frame.copy()
     fresh = MD(dt=0.001, device=device, units="lj")
     fresh.set_neighbor(NeighborList(2.0, 0.5))

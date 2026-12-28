@@ -82,7 +82,7 @@ TEST(VirtualSites, PlaceWeighted3PutsSiteAtQdistFromOxygen)
     cpu::Frame f = water_parents(1); // site tag 4
     const double alpha = cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     cpu::md::VirtualSites vs;
-    vs.add_weighted3(/*M=*/4, /*O=*/1, /*H1=*/2, /*H2=*/3, alpha);
+    vs.add_weighted3(/*site_tag=*/4, /*p0=*/1, /*p1=*/2, /*p2=*/3, alpha);
     // Garbage initial M
     f.span(kAtom_x)[3] = 9.0;
     f.span(kAtom_y)[3] = 9.0;
@@ -133,12 +133,12 @@ TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights)
 TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
 {
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
-    double a1;
-    double b1;
-    double c1;
-    double a2;
-    double b2;
-    double c2;
+    double a1 = 0;
+    double b1 = 0;
+    double c1 = 0;
+    double a2 = 0;
+    double b2 = 0;
+    double c2 = 0;
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), -1, a2, b2, c2);
     cpu::md::VirtualSites vs;
@@ -174,9 +174,9 @@ TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
 TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce)
 {
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
-    double a1;
-    double b1;
-    double c1;
+    double a1 = 0;
+    double b1 = 0;
+    double c1 = 0;
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     // Force partition identity on L1
     for (int i = 0; i < 5; ++i)

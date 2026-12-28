@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/electrode_neutrality.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
@@ -41,21 +42,20 @@ struct ElectrodeGroup
 
 /// @brief Constant-potential BO charge solver (dense Cholesky or CG + ASPC).
 ///
-/// Parameters are constructor arguments and public members — no Config bag.
-/// Optional Thomas–Fermi metallicity (map E7 / Scalfi et al. 2020): set
-/// `l_tf` [Å] and `site_density` [1/Å³] to harden the elastance diagonal.
+/// The default width is a constructor argument, everything else has a setter
+/// that checks its values and drops the matrix when it depends on them.
+/// Optional Thomas–Fermi metallicity (map E7 / Scalfi et al. 2020):
+/// `set_thomas_fermi` hardens the elastance diagonal.
 ///
 /// Parallel-plate (E1):
 /// @code
 /// cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 /// conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 /// conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-/// conp.electroneutrality = true;
-/// conp.use_cg = true;            // iterative path
-/// conp.predictor_order = 2;      // ASPC warm-start (0 = cold)
-/// conp.xy_image_range = 200;
-/// conp.l_tf = 2.0;            // [Å]; 0 = perfect metal
-/// conp.site_density = 0.0593; // [1/Å³] Au FCC
+/// conp.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+/// conp.set_predictor(2);              // ASPC warm-start (0 = cold)
+/// conp.set_xy_image_range(200);
+/// conp.set_thomas_fermi(2.0, 0.0593); // l_TF [Å], Au FCC sites [1/Å³]
 /// sim.on(md::Phase::pre_force).add(std::move(conp));
 /// @endcode
 ///
@@ -76,15 +76,15 @@ struct ElectrodeGroup
 /// @code
 /// cpu::md::ConstPotBO conp(2.0);
 /// conp.add_electrode(1, 0.0);
-/// conp.Ez = 0.1;                 // [V/Å]
-/// conp.electroneutrality = false;
+/// conp.set_field(0.0, 0.0, 0.1); // [V/Å]
+/// conp.set_neutrality(ATV::md::ElectrodeNeutrality::None);
 /// sim.on(md::Phase::pre_force).add_ref(conp, -50);
 /// sim.set_evaluator(cpu::md::FixEfield{0.0, 0.0, 0.1});
 /// @endcode
 /// Register each owned kAtom_type once across both control modes. All sites
 /// of that type form one group. Duplicate or absent types fail at build.
 /// Prescribed totals override neutrality. Site tags fix membership at build.
-/// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
+/// Use set_rebuild_matrix_every_step(true) for moving electrodes or a changing cell.
 class ConstPotBO : public cpu::Component
 {
   public:
@@ -118,8 +118,7 @@ class ConstPotBO : public cpu::Component
     ///        the shared Gaussian width `eta`.
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
-    ConstPotBO& add_electrode(int type, double psi) &;
-    ConstPotBO add_electrode(int type, double psi) &&;
+    void add_electrode(int type, double psi);
 
     /// @brief Register one electrode group with its **own** Gaussian width
     ///        \(\eta_e\) (several electrodes \(V,\eta\); dissimilar wall
@@ -128,21 +127,19 @@ class ConstPotBO : public cpu::Component
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
     /// @param eta Gaussian width for this group [1/Å]; must be > 0.
-    ConstPotBO& add_electrode(int type, double psi, double eta) &;
-    ConstPotBO add_electrode(int type, double psi, double eta) &&;
+    void add_electrode(int type, double psi, double eta);
 
     /// @brief Register one **constant-charge** electrode group: the group's
     ///        total charge is constrained to `q_total` and distributed
     ///        self-consistently over the sites; the uniform group potential
     ///        \(\Psi_e\) is the response (read via `electrode_potential`). When
-    ///        any const-Q group is registered the `electroneutrality`
+    ///        any const-Q group is registered the neutrality
     ///        projection is skipped — the prescribed totals are the charge
     ///        control (choose targets summing to \(-q_{\mathrm{elyt}}\) for
     ///        global neutrality).
     /// @param type Atom type of electrode sites.
     /// @param q_total Finite total charge on the group [e].
-    ConstPotBO& add_electrode_charge(int type, double q_total) &;
-    ConstPotBO add_electrode_charge(int type, double q_total) &&;
+    void add_electrode_charge(int type, double q_total);
 
     [[nodiscard]] std::string name() const override { return "const_pot_bo"; }
 
@@ -194,7 +191,7 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] double neutrality_residual() const;
 
     /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
-    ///        solve (includes Lagrange shift when electroneutrality is on).
+    ///        solve (includes Lagrange shift with a neutrality projection).
     [[nodiscard]] double solve_residual() const { return residual_; }
 
     /// @brief Number of electrode atoms in the last solve.
@@ -219,24 +216,41 @@ class ConstPotBO : public cpu::Component
     /// @brief Copy of last electrode charges [e] (length `n_electrode()`).
     [[nodiscard]] const std::vector<double>& charges() const { return Q_; }
 
-    // ── Public parameters (mutable after construction) ───────────────
-    /// Shared Gaussian width [1/Å] for groups registered without their own
-    /// \(\eta_e\) (2-arg `add_electrode`). Per-group widths override it.
-    double eta = 1.979;
-    bool electroneutrality = true; ///< Project electrode net charge (see global_*).
-    /// When true with `electroneutrality`, enforce global neutrality
-    /// \(\sum_i Q_i = -\sum_j q_j^{\mathrm{electrolyte}}\) (Scalfi). When false
-    /// (default), enforce electrode-only \(\sum Q_i=0\).
-    bool global_electroneutrality = false;
-    /// When true, after the charge solve accumulate Hellmann–Feynman-style
-    /// forces on electrode atoms from electrolyte point charges (fixed-\(Q\)
-    /// slice of \(-\nabla U\)). Required for movable walls / piston coupling.
-    bool write_electrode_forces = false;
-    /// Half-range \(R\) of the 2D \(xy\) image block summed directly into the
-    /// elastance for planar PBC (0 = primary cell only, min-image), i.e. the
-    /// real-space Madelung image sum of a plate capacitor. This is a
-    /// **convergence knob**: the truncated square-image sum approaches the
-    /// exact 2D-periodic elastance only as
+    // ── Parameters ───────────────────────────────────────────────────
+
+    /// @brief How \(A Q = \Psi - b\) is solved.
+    enum class Solver
+    {
+        Cholesky,          ///< Dense factorization, kept while \(A\) is unchanged.
+        ConjugateGradient, ///< Iterative, can start from the predicted charges.
+    };
+
+    /// @brief Shared Gaussian width [1/Å] of the groups registered without their own.
+    [[nodiscard]] double eta() const noexcept { return eta_; }
+
+    /// @brief Choose the charge constraint of the fixed-potential groups.
+    ///        Default `Electrodes`, or `System` (Scalfi) for the slab solve,
+    ///        which accepts nothing else.
+    /// @param neutrality Constraint on \(\sum_i Q_i\).
+    void set_neutrality(ATV::md::ElectrodeNeutrality neutrality);
+    /// @brief Constraint on the electrode charges.
+    [[nodiscard]] ATV::md::ElectrodeNeutrality neutrality() const noexcept { return neutrality_; }
+
+    /// @brief Accumulate Hellmann–Feynman-style forces of the electrolyte
+    ///        point charges on the electrode atoms after the solve (fixed-\(Q\)
+    ///        slice of \(-\nabla U\)). Movable walls and pistons need them.
+    /// @param write Whether to add the forces.
+    void set_write_electrode_forces(bool write);
+    /// @brief Whether forces on the electrode atoms are added.
+    [[nodiscard]] bool write_electrode_forces() const noexcept { return write_electrode_forces_; }
+
+    /// @brief Half-range \(R\) of the 2D \(xy\) image block summed directly
+    ///        into the elastance for planar PBC (0 = primary cell only,
+    ///        min-image), i.e. the real-space Madelung image sum of a plate
+    ///        capacitor.
+    ///
+    /// This is a **convergence knob**: the truncated square-image sum
+    /// approaches the exact 2D-periodic elastance only as
     /// \(O(1/R)\), because each pair misses a lattice tail
     /// \(\simeq \pi z_{ij}^{2}/(R\,L\,A_{\mathrm{cell}})\). Required \(R\)
     /// therefore grows with \((z/L)^2\). Measured against a converged
@@ -248,47 +262,96 @@ class ConstPotBO : public cpu::Component
     ///
     /// Choose \(R\) from the accuracy you need — there is no "large enough"
     /// value. Cost \(\propto N_{\mathrm{elec}}^2 \times R^2\).
-    int xy_image_range = 0;
-    /// Rebuild \(A\) every launch (movable electrodes). v1 walls are frozen;
-    /// leave false for geometry-static electrodes.
-    bool rebuild_matrix_every_step = false;
-    /// Finite-field components [V/Å] on the BO RHS (Dufils single-electrode /
-    /// 3D PBC). Zero leaves the E1 parallel-plate path unchanged. Compose
-    /// with `FixEfield` for electrolyte forces — this member only updates \(Q\).
-    double Ex = 0.0;
-    double Ey = 0.0;
-    double Ez = 0.0;
+    /// @param range Image half-range, >= 0.
+    void set_xy_image_range(int range);
+    /// @brief Half-range of the explicit \(xy\) image sum.
+    [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
 
-    /// @brief Use conjugate-gradient on \(A Q = \Psi-b\) instead of dense
-    ///        Cholesky. Required for ASPC gain.
-    bool use_cg = false;
-    /// @brief CG residual tolerance on \(\lVert A Q - \mathrm{rhs}\rVert_2
-    ///        / \lVert\mathrm{rhs}\rVert_2\).
-    double cg_tol = 1e-10;
-    /// @brief Hard cap on CG iterations; throws if exceeded.
-    int max_cg_iters = 500;
-    /// @brief Kolafa ASPC order \(K\) for charge warm-start. `0` disables
-    ///        prediction (cold start every step). \(K=5\) stores six charge
-    ///        vectors; \(K=2\) is the cheapest useful setting.
-    int predictor_order = 0;
-    /// Thomas–Fermi screening length \(l_{\mathrm{TF}}\) [Å]. Zero recovers
-    /// perfect-metal BO (Scalfi). Requires `site_density` > 0 when positive.
-    double l_tf = 0.0;
-    /// Electrode site number density \(d\) [1/Å³] for the TF hardness
-    /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^{2} d\). Au FCC with
-    /// \(a_0=4.07\) Å gives \(d = 4/a_0^3 \approx 0.0593\).
-    double site_density = 0.0;
-    /// Per-site Voronoi / atomic volumes \(v_i\) [Å³] **indexed by frame row**
-    /// (Scalfi et al. 2020; typically from `cpu::VoronoiVolume` on the bulk
-    /// electrode crystal). When non-empty the TF hardness is per-site,
-    /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^{2}/v_i\); size must
-    /// equal the frame's `nlocal` and every electrode row needs \(v_i>0\)
-    /// (non-electrode rows are ignored). Exactly one of `site_density` /
-    /// `site_volume` may be set when `l_tf > 0`.
-    std::vector<double> site_volume;
+    /// @brief Build \(A\) again on every launch, for electrodes that move.
+    /// @param rebuild Default false: the electrodes are frozen.
+    void set_rebuild_matrix_every_step(bool rebuild) noexcept { rebuild_matrix_every_step_ = rebuild; }
+    /// @brief Whether every launch builds the matrix.
+    [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
+
+    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
+    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
+    ///        forces on the electrolyte.
+    /// @param Ex Field along x [V/Å].
+    /// @param Ey Field along y [V/Å].
+    /// @param Ez Field along z [V/Å].
+    void set_field(double Ex, double Ey, double Ez);
+    [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
+    [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].
+    [[nodiscard]] double Ez() const noexcept { return Ez_; } ///< Field along z [V/Å].
+
+    /// @brief Select the linear solver. Default Cholesky.
+    /// @param solver Dense factorization or conjugate gradient.
+    void set_solver(Solver solver);
+    /// @brief Selected linear solver.
+    [[nodiscard]] Solver solver() const noexcept { return solver_; }
+
+    /// @brief Convergence of the conjugate gradient.
+    /// @param tol Bound on \(\lVert A Q - \mathrm{rhs}\rVert_2
+    ///            / \lVert\mathrm{rhs}\rVert_2\), > 0.
+    void set_convergence(double tol);
+    /// @brief Relative residual bound of the conjugate gradient.
+    [[nodiscard]] double tol() const noexcept { return tol_; }
+
+    /// @brief Limit the conjugate-gradient iterations of one solve. A solve
+    ///        that needs more throws.
+    /// @param max_iter Iterations, >= 1.
+    void set_max_iter(int max_iter);
+    /// @brief Conjugate-gradient iteration limit.
+    [[nodiscard]] int max_iter() const noexcept { return max_iter_; }
+
+    /// @brief Kolafa ASPC predictor for the start vector of the conjugate
+    ///        gradient. The history is collected with either solver.
+    /// @param order \(K\) >= 0. 0 starts every solve from zero, \(K=2\) is the
+    ///              cheapest useful order, \(K=5\) stores six charge vectors.
+    void set_predictor(int order);
+    /// @brief ASPC order, 0 without prediction.
+    [[nodiscard]] int predictor_order() const noexcept { return aspc_.order(); }
+
+    /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
+    ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.
+    /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å]. 0 is the perfect metal.
+    /// @param site_density Site number density \(d\) [1/Å³], > 0 unless
+    ///        `l_tf` is 0. Au FCC with \(a_0=4.07\) Å gives
+    ///        \(d = 4/a_0^3 \approx 0.0593\).
+    void set_thomas_fermi(double l_tf, double site_density);
+    /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
+    ///        l_{\mathrm{TF}}^{2}/v_i\) with one volume per site (Scalfi et al. 2020).
+    /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å], >= 0.
+    /// @param site_volume Volumes \(v_i\) [Å³] **indexed by frame row**, one
+    ///        for each owned atom (typically from `cpu::VoronoiVolume` on the
+    ///        bulk electrode crystal). Rows of other atoms are ignored.
+    void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
+    /// @brief Thomas–Fermi screening length [Å].
+    [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
+    /// @brief Common site density [1/Å³], 0 with per-site volumes.
+    [[nodiscard]] double site_density() const noexcept { return site_density_; }
+    /// @brief Volumes by frame row [Å³], empty with a common density.
+    [[nodiscard]] const std::vector<double>& site_volume() const noexcept { return site_volume_; }
 
   private:
     friend class cpu::ElastanceObserver;
+    double eta_;
+    ATV::md::ElectrodeNeutrality neutrality_ = ATV::md::ElectrodeNeutrality::Electrodes;
+    bool write_electrode_forces_ = false;
+    bool rebuild_matrix_every_step_ = false;
+    int xy_image_range_ = 0;
+    double Ex_ = 0.0, Ey_ = 0.0, Ez_ = 0.0;
+    Solver solver_ = Solver::Cholesky;
+    double tol_ = 1e-10;
+    int max_iter_ = 500;
+    double l_tf_ = 0.0;
+    double site_density_ = 0.0;
+    std::vector<double> site_volume_;
+    /// @brief Refuse an option that only the finite-cell solve has.
+    void require_finite_cell_(const char* option) const;
+    [[nodiscard]] bool neutral_() const noexcept { return neutrality_ != ATV::md::ElectrodeNeutrality::None; }
+    [[nodiscard]] bool use_cg_() const noexcept { return solver_ == Solver::ConjugateGradient; }
+
     double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0, projected_error_ = 0;
     using Kernel = electrodes::internal::GaussianEwald2D;
     std::optional<Kernel> slab_;
@@ -303,10 +366,18 @@ class ConstPotBO : public cpu::Component
     };
     std::vector<SlabPartial> partials_;
     double lx_ = 0, ly_ = 0;
-    void prepare_slab_(const Frame& /*frame*/);
-    void refresh_slab_(const Frame& /*frame*/);
+    void prepare_slab_(const Frame& frame);
+    void refresh_slab_(const Frame& frame, const Kernel& slab);
     void project_slab_(double* matrix, double* scratch) const;
-    void launch_slab_(const LaunchContext& /*ctx*/);
+    void launch_slab_(const LaunchContext& ctx, const Kernel& slab);
+    /// @brief Electrode charges, offset and residuals for the current ion charges.
+    void solve_slab_(const Frame& frame, const Kernel& slab);
+    /// @brief Rows of the electrode-ion table that fit its storage limit.
+    [[nodiscard]] std::size_t cached_mixed_rows_(std::size_t ions) const;
+    void slab_forces_(const LaunchContext& ctx, const Kernel& slab);
+    /// @brief Energy, virial and forces of every `blocks`-th row, starting at row `block`.
+    void slab_block_(SlabPartial& part, int block, int blocks, const StorageReal* q, int count, const Kernel& slab,
+                     bool forces) const;
     void reflect_(double* x) const;
     std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
@@ -352,13 +423,16 @@ class ConstPotBO : public cpu::Component
 
     void collect_electrodes_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
+    void factor_matrix_();
+    /// @brief Adds the Thomas-Fermi hardness to the diagonal of the elastance.
+    void add_thomas_fermi_(int nlocal);
     void build_rhs_(const cpu::Frame& frame);
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
     int cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x);
     void write_charges_(cpu::Frame& frame) const;
-    void write_electrode_forces_(cpu::Frame& frame) const;
+    void add_electrode_forces_(cpu::Frame& frame) const;
 
     double neutrality_target_ = 0.0;
 };

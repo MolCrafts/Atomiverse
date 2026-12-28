@@ -722,7 +722,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     // borders replaces all row-indexed send lists.
     if (auto* sort = context_.md.atom_sort)
     {
-        sort->step = step;
+        sort->advance_to(step);
         if (sort->due())
         {
             if (md::sort_owned_atoms(*frame_, frame_->nlocal(), sort->resolved_binsize(verlet_.provider_reach)))

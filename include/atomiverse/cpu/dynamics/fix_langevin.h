@@ -7,6 +7,8 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -41,7 +43,7 @@ namespace ATV::cpu::md
 ///
 /// ── Temperature ramp ────────────────────────────────────────────────
 ///
-/// `T_stop` (ctor arg 2, default sentinel `< 0` ⇒ folds to `T_start`)
+/// `T_stop` (second constructor argument)
 /// enables a linear thermostat-setpoint ramp. With the run span
 /// `[nfirst, nlast]` supplied via `set_run_span()`, the live setpoint each step
 /// is
@@ -71,15 +73,14 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
     }
 
     /// @param T_start Ramp start temperature [K].
-    /// @param T_stop Ramp end temperature [K]. A negative value (the default)
-    ///                means "no ramp" — it folds to `T_start`, a constant-T
-    ///                thermostat.
+    /// @param T_stop Ramp end temperature [K]. `std::nullopt` keeps the
+    ///                setpoint at `T_start`.
     /// @param damp Damping time constant [fs]. Effective friction γ = 1 / damp.
     /// @param dt      Timestep in run time units if no component publishes one.
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed; reproducible across rank counts.
-    FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed);
+    FixLangevin(double T_start, std::optional<double> T_stop, double damp, double dt, std::uint32_t seed);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
     ///        indices), captured at run setup.
@@ -92,11 +93,11 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
     ///
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
-    /// @return `*this`, so the call can chain before registration.
-    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
     {
+        if (nlast < nfirst)
+            throw std::invalid_argument("FixLangevin: the run span needs nlast >= nfirst");
         ramp_.set_run_span(nfirst, nlast);
-        return *this;
     }
 
     /// @brief Setup uses the current step. Each Verlet or outer rRESPA

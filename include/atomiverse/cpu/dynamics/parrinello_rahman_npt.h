@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,30 +52,26 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     /// @param tau_T Thermostat coupling time [fs].
     /// @param tau_P Barostat coupling time [fs].
     /// @param dt       Timestep [fs].
-    /// @param W_cell   Optional barostat mass \(W\) [eV·fs²]. If ≤0 (default),
-    ///                 uses the MTK mass \((N_f+3)\,kT\,\tau_P^2\).
-    ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt, double W_cell = -1.0);
+    /// @param W_cell   Optional barostat mass \(W\) [eV·fs²], > 0. When
+    ///                 absent, the MTK mass \((N_f+3)\,kT\,\tau_P^2\).
+    ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt,
+                        std::optional<double> W_cell = {});
 
-    /// @brief Optional empirical drag on NHC momenta.
-    ParrinelloRahmanNPT& set_drag(double drag)
-    {
-        drag_ = drag;
-        return *this;
-    }
+    /// @brief Damp the momenta of both Nosé–Hoover chains.
+    /// @param drag Dimensionless factor >= 0 (default 0, no damping).
+    void set_drag(double drag);
+    /// @return Chain damping factor.
+    [[nodiscard]] double drag() const noexcept { return drag_; }
 
-    /// @brief Atom Nosé–Hoover chain length (default 3).
-    ParrinelloRahmanNPT& set_mtchain(int m)
-    {
-        mtchain_ = m;
-        return *this;
-    }
-
-    /// @brief Barostat Nosé–Hoover chain length (default 3).
-    ParrinelloRahmanNPT& set_mpchain(int m)
-    {
-        mpchain_ = m;
-        return *this;
-    }
+    /// @brief Choose the lengths of the Nosé–Hoover chains (default 3 and 3)
+    ///        before the first run.
+    /// @param mtchain Atom chain, >= 1.
+    /// @param mpchain Barostat chain, >= 1.
+    void set_chains(int mtchain, int mpchain);
+    /// @return Length of the atom chain.
+    [[nodiscard]] int mtchain() const noexcept { return mtchain_; }
+    /// @return Length of the barostat chain.
+    [[nodiscard]] int mpchain() const noexcept { return mpchain_; }
 
     [[nodiscard]] bool requires_system_stress() const override { return true; }
     [[nodiscard]] std::string name() const override { return "parrinello_rahman_npt"; }
@@ -104,7 +101,7 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     double tau_T_;
     double tau_P_;
     double dt_;
-    double W_override_ = -1.0;
+    std::optional<double> W_override_;
     double drag_ = 0.0;
     int mtchain_ = 3;
     int mpchain_ = 3;

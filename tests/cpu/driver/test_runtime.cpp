@@ -1362,7 +1362,6 @@ TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders)
     } neighbor;
     neighbor.reach = 2;
     neighbor.sorting.configure(1, 1);
-    neighbor.sorting.next_sort = 0;
     class OrderingComm : public SpyComm
     {
       public:
@@ -1389,7 +1388,9 @@ TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders)
     EXPECT_EQ(comm.n_exchange, 1);
     EXPECT_EQ(comm.n_borders, 1);
     EXPECT_EQ(neighbor.n_launch, 1);
-    EXPECT_EQ(neighbor.sorting.next_sort, 1);
+    EXPECT_FALSE(neighbor.sorting.due()); // sorted at this step, due again at the next
+    neighbor.sorting.advance_to(1);
+    EXPECT_TRUE(neighbor.sorting.due());
 }
 
 TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile)

@@ -109,31 +109,38 @@ TEST(FixOscillatingEfield, GraphEpochTracksAllScheduleParameters)
 {
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
     const auto original = field.graph_epoch();
-    field.Ex0 = -field.Ex0;
-    field.Ey0 = -field.Ey0;
+    field.set_field(-1, -2, 3);
     EXPECT_NE(field.graph_epoch(), original);
 
-    for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period, &field.dt, &field.phase})
-    {
-        const auto before = field.graph_epoch();
-        *p += .125;
-        EXPECT_NE(field.graph_epoch(), before);
-    }
+    auto changed = [&, before = field.graph_epoch()]() mutable {
+        const auto now = field.graph_epoch();
+        EXPECT_NE(now, before);
+        before = now;
+    };
+    field.set_field(-1.125, -2, 3);
+    changed();
+    field.set_field(-1.125, -2.125, 3);
+    changed();
+    field.set_field(-1.125, -2.125, 3.125);
+    changed();
+    field.set_waveform(4.125, 6);
+    changed();
+    field.set_waveform(4.125, 6.125);
+    changed();
+    field.set_timestep(5.125);
+    changed();
 }
 
-TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedules)
+TEST(FixOscillatingEfield, SettersRejectInvalidSchedules)
 {
-    ATV::cuda::Context ctx;
-    ATV::cuda::Frame frame;
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
-    for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period, &field.dt, &field.phase})
-    {
-        const auto saved = *p;
-        *p = std::numeric_limits<double>::infinity();
-        EXPECT_THROW(field.launch({ctx, frame, 0, 0}), std::invalid_argument);
-        *p = saved;
-    }
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(field.set_field(inf, 2, 3), std::invalid_argument);
+    EXPECT_THROW(field.set_field(1, inf, 3), std::invalid_argument);
+    EXPECT_THROW(field.set_field(1, 2, inf), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(inf, 6), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(4, inf), std::invalid_argument);
+    EXPECT_THROW(field.set_timestep(inf), std::invalid_argument);
     EXPECT_THROW(field.set_timestep(0.), std::invalid_argument);
-    field.period = -1.;
-    EXPECT_THROW(field.launch({ctx, frame, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(-1., 6), std::invalid_argument);
 }

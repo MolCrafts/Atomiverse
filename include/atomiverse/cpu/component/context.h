@@ -45,7 +45,7 @@ class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 namespace md
 {
 class DistanceConstraints;
-struct AtomSortState;
+class AtomSortState;
 struct PairList;
 class ChunkForces;
 namespace mpi
@@ -56,7 +56,7 @@ struct DomainDecomposition;
 
 namespace mc
 {
-struct Transaction;
+class Transaction;
 } // namespace mc
 
 class Comm;

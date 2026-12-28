@@ -94,19 +94,11 @@ TEST_F(FixWallLJ1043, OnRetrieveLatchesFirstContactUntilReported)
     EXPECT_LT(wall.last_energy(), 0);
 }
 
-TEST_F(FixWallLJ1043, GraphEpochRejectsEditedSideWithSameSign)
+TEST_F(FixWallLJ1043, ConstructorRejectsUnknownAxisOrSide)
 {
-    wall.side = 2;
-    EXPECT_THROW(wall.graph_epoch(), std::invalid_argument);
-}
-
-TEST_F(FixWallLJ1043, LaunchRejectsEditedParametersWithoutGraphCapture)
-{
-    wall.axis = -1;
-    EXPECT_THROW(wall.launch({runtime, device, 0, 0}), std::invalid_argument);
-    wall.axis = 1;
-    wall.side = 2;
-    EXPECT_THROW(wall.launch({runtime, device, 0, 0}), std::invalid_argument);
+    using Wall = ATV::cuda::md::FixWallLJ1043;
+    EXPECT_THROW(Wall(-1, 1, 20, 0.010338, 3.4, 12), std::invalid_argument);
+    EXPECT_THROW(Wall(1, 2, 20, 0.010338, 3.4, 12), std::invalid_argument);
 }
 
 TEST_F(FixWallLJ1043, LaunchHonorsOutputRequests)

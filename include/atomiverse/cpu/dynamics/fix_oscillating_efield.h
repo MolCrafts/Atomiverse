@@ -55,12 +55,6 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     /// @brief Consume the enclosing integrator's timestep [run time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override
-    {
-        if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument("FixOscillatingEfield: timestep must be finite and positive");
-        dt = timestep;
-    }
 
     /// @param Ex0 Amplitude of \(E_x\) [run electric field].
     /// @param Ey0 Amplitude of \(E_y\) [run electric field].
@@ -68,21 +62,49 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     /// @param period Oscillation period \(T\) [run time] (must be \(> 0\)).
     /// @param dt Timestep \(\Delta t\) [run time] (must be \(> 0\)); \(t = n\cdot\Delta t\).
     /// @param phase Phase offset \(\varphi\) [rad] (default 0).
-    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.0) noexcept
-        : Ex0(Ex0), Ey0(Ey0), Ez0(Ez0), period(period), dt(dt), phase(phase)
+    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.0)
+        : timestep_(dt)
     {
+        ATV::md::internal::validate_oscillating_timestep(dt);
+        set_field(Ex0, Ey0, Ez0);
+        set_waveform(period, phase);
     }
 
-    /// Amplitudes [run electric field] — public members (no Config bag).
-    double Ex0 = 0.0;
-    double Ey0 = 0.0;
-    double Ez0 = 0.0;
-    /// Period \(T\) [run time].
-    double period = 1.0;
-    /// Timestep \(\Delta t\) [run time] used to form \(t = n\cdot\Delta t\).
-    double dt = 1.0;
-    /// Phase \(\varphi\) [rad].
-    double phase = 0.0;
+    /// @brief Replace the amplitude.
+    /// @param Ex0 Amplitude of \(E_x\) [run electric field].
+    /// @param Ey0 Amplitude of \(E_y\) [run electric field].
+    /// @param Ez0 Amplitude of \(E_z\) [run electric field].
+    void set_field(double Ex0, double Ey0, double Ez0)
+    {
+        ATV::md::internal::validate_oscillating_amplitude(Ex0, Ey0, Ez0);
+        Ex0_ = Ex0;
+        Ey0_ = Ey0;
+        Ez0_ = Ez0;
+    }
+    [[nodiscard]] double Ex0() const noexcept { return Ex0_; } ///< Amplitude along x [run electric field].
+    [[nodiscard]] double Ey0() const noexcept { return Ey0_; } ///< Amplitude along y [run electric field].
+    [[nodiscard]] double Ez0() const noexcept { return Ez0_; } ///< Amplitude along z [run electric field].
+
+    /// @brief Replace the time dependence.
+    /// @param period Period \(T\) > 0 [run time].
+    /// @param phase Phase \(\varphi\) [rad].
+    void set_waveform(double period, double phase)
+    {
+        ATV::md::internal::validate_oscillating_waveform(period, phase);
+        period_ = period;
+        phase_ = phase;
+    }
+    [[nodiscard]] double period() const noexcept { return period_; } ///< Period [run time].
+    [[nodiscard]] double phase() const noexcept { return phase_; }   ///< Phase [rad].
+
+    /// @brief Replace the clock. The enclosing integrator publishes its own.
+    /// @param timestep \(\Delta t\) > 0 [run time].
+    void set_timestep(double timestep) override
+    {
+        ATV::md::internal::validate_oscillating_timestep(timestep);
+        timestep_ = timestep;
+    }
+    [[nodiscard]] double timestep() const noexcept { return timestep_; } ///< Timestep [run time].
 
     std::string name() const override { return "fix_oscillating_efield"; }
 
@@ -95,19 +117,17 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     /// @return Generation of the force at the completed step.
     std::uint64_t force_revision() const override
     {
-        // Reject invalid edits before setup clears the completed-step forces.
-        ATV::md::internal::validate_oscillating_field(*this);
-        return amplitude_revision_.observe(Ex0, Ey0, Ez0) + clock_revision_.observe(period, dt, phase);
+        return amplitude_revision_.observe(Ex0_, Ey0_, Ez0_) + clock_revision_.observe(period_, timestep_, phase_);
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Instantaneous \(E_x(n)\) [run electric field] at MD step \(n\).
-    double field_x(BigInt step) const noexcept { return Ex0 * std::cos(omega_t(step)); }
+    double field_x(BigInt step) const noexcept { return Ex0_ * std::cos(omega_t(step)); }
     /// @brief Instantaneous \(E_y(n)\) [run electric field] at MD step \(n\).
-    double field_y(BigInt step) const noexcept { return Ey0 * std::cos(omega_t(step)); }
+    double field_y(BigInt step) const noexcept { return Ey0_ * std::cos(omega_t(step)); }
     /// @brief Instantaneous \(E_z(n)\) [run electric field] at MD step \(n\).
-    double field_z(BigInt step) const noexcept { return Ez0 * std::cos(omega_t(step)); }
+    double field_z(BigInt step) const noexcept { return Ez0_ * std::cos(omega_t(step)); }
 
     /// @return Last field energy contribution written this launch [run energy].
     double last_energy() const noexcept { return last_u_; }
@@ -118,13 +138,17 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     double last_Ez() const noexcept { return last_Ez_; }
 
   private:
+    double Ex0_ = 0.0, Ey0_ = 0.0, Ez0_ = 0.0;
+    double period_ = 1.0;
+    double timestep_ = 1.0;
+    double phase_ = 0.0;
     mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
     mutable ATV::internal::ForceArgumentRevision clock_revision_;
     /// \(2\pi t/T + \varphi\) with \(t = n\cdot\Delta t\).
     double omega_t(BigInt step) const noexcept
     {
-        const double t = static_cast<double>(step) * dt;
-        return 2.0 * M_PI * t / period + phase;
+        const double t = static_cast<double>(step) * timestep_;
+        return 2.0 * M_PI * t / period_ + phase_;
     }
 
     double last_u_ = 0.0;

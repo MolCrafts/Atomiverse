@@ -68,8 +68,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
     /// @param dt Positive finite time increment in run units.
     void set_timestep(double dt) override
     {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument("FixSettle: timestep must be finite and positive");
+        validate_timestep_(dt);
         dt_ = dt;
     }
 
@@ -77,7 +76,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
     /// @param dt Timestep [time, fs in real units].
     /// @param d_oh O–H distance [length, Å in real units] (TIP3P default 0.9572).
     /// @param d_hh H–H distance [length, Å in real units] (TIP3P default 1.5139).
-    FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
+    explicit FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
 
     /// @brief Register one water by stable tags before build.
     /// @param tag_O Oxygen atom tag.
@@ -154,6 +153,11 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
         int io = -1, ih1 = -1, ih2 = -1;
     };
 
+    static void validate_timestep_(double dt)
+    {
+        if (!std::isfinite(dt) || dt <= 0.0)
+            throw std::invalid_argument("FixSettle: timestep must be finite and positive");
+    }
     bool try_resolve_rows_(const Frame& f);
     void resolve_rows_(Frame& f);
     void settle_positions_(Frame& f) const;

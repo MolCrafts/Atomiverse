@@ -37,6 +37,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 
 #include "atomiverse/core/role.h"
@@ -71,18 +73,19 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     /// @param mpchain Number of barostat chain variables.
     /// @param couple_axis Axes whose lengths respond to pressure.
     /// @param T_stop Final temperature of the ramp [run temperature units].
+    ///        Constant setpoint when absent.
     NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag = 0.0,
                  int mtchain = 3, int mpchain = 3, std::array<bool, 3> couple_axis = {true, true, true},
-                 double T_stop = -1.0);
+                 std::optional<double> T_stop = {});
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]`.
-    /// @return `*this`, chainable.
-    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
     {
+        if (nlast < nfirst)
+            throw std::invalid_argument("NoseHooverNH: the run span needs nlast >= nfirst");
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
-        return *this;
     }
 
     /// @return Live thermostat setpoint [K] — for observers.

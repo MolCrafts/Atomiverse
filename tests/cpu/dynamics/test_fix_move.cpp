@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -18,6 +19,14 @@
 #include "cpu/dynamics/timestep_helpers.h"
 
 using namespace ATV;
+
+TEST(FixMove, ConstructorRejectsNonfiniteVelocityOrTimestep)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(cpu::md::FixMove(nan, 0, 0, 7, 0.5), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixMove(1, 0, 0, 7, 0.0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixMove(1, 0, 0, 7, nan), std::invalid_argument);
+}
 
 TEST(FixMove, SetTimestepReplacesConstructorTimestep)
 {

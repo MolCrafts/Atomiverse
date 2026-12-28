@@ -33,7 +33,7 @@ TEST(ChargeChargeAutocorr, LaunchStridesAndCentersOnlyRetainedSamples)
     cpu::Context ctx;
     cpu::md::ConstPotBO bo(1);
     bo.add_electrode(1, 0);
-    bo.electroneutrality = false;
+    bo.set_neutrality(ATV::md::ElectrodeNeutrality::None);
     bo.build({ctx, f});
     cpu::ChargeChargeAutocorr obs(&bo, 2, 2);
     EXPECT_EQ(obs.C0(), 0);

@@ -219,8 +219,10 @@ static void checkCoolingAtDeviceRampEnd(bool respa)
     cpu::md::FixLangevin reference(100, 0, 4, 1, 42);
     ATV::cuda::md::FixLangevin thermostat(100, 0, 4, 1, 42);
     // Cooling ends with pure drag. The captured host step is deliberately stale.
-    reference.set_run_span(7, 11).launch({context, host, phase, 10});
-    thermostat.set_run_span(7, 11).launch({input.context, input.frame, phase, 7});
+    reference.set_run_span(7, 11);
+    reference.launch({context, host, phase, 10});
+    thermostat.set_run_span(7, 11);
+    thermostat.launch({input.context, input.frame, phase, 7});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     cpu::Frame actual(1);
     ATV::cuda::to_cpu(input.frame, actual);

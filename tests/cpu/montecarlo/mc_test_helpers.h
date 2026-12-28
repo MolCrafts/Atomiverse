@@ -70,9 +70,8 @@ struct PolicyHarness
 
     void stamp(ATV::cpu::mc::Transaction::Verb v)
     {
-        txn.verb = v;
-        txn.log_proposal_ratio = 0.0;
-        txn.exchange_mass.reset();
+        txn.begin(v, frame);
+        txn.set_log_proposal_ratio(0.0);
     }
 };
 

@@ -4,6 +4,8 @@
 
 #include <bit>
 #include <climits>
+#include <cmath>
+#include <stdexcept>
 
 #include "atomiverse/core/steele.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -80,17 +82,18 @@ __global__ void apply_wall(const pos_t* x, const pos_t* correction, int n, doubl
 }
 } // namespace
 
-FixWallLJ1043::FixWallLJ1043(int axis_, int side_, double wall_pos_, double epsilon_, double sigma_, double cutoff_)
-    : axis(axis_), side(side_), wall_pos(wall_pos_), epsilon(epsilon_), sigma(sigma_), cutoff(cutoff_)
+FixWallLJ1043::FixWallLJ1043(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff)
+    : axis_(axis), side_(side), wall_pos_(wall_pos), epsilon_(epsilon), sigma_(sigma), cutoff_(cutoff)
 {
     ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
+    if (!std::isfinite(wall_pos))
+        throw std::invalid_argument("FixWallLJ1043: wall_pos must be finite [Å]");
 }
 
 std::uint64_t FixWallLJ1043::graph_epoch() const
 {
-    ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
-    std::uint64_t key = 2 * axis + (side > 0);
-    for (double v : {wall_pos, epsilon, sigma, cutoff})
+    std::uint64_t key = 2 * axis_ + (side_ > 0);
+    for (double v : {wall_pos_, epsilon_, sigma_, cutoff_})
         key = key * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(v);
     return key;
 }
@@ -104,17 +107,16 @@ void FixWallLJ1043::build(const BuildContext&)
 
 void FixWallLJ1043::launch(const LaunchContext& ctx)
 {
-    ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
     const int n = frame.n_local();
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    const auto x = axis == 0 ? a.x : axis == 1 ? a.y : a.z;
-    const auto correction = axis == 0 ? a.x_corr : axis == 1 ? a.y_corr : a.z_corr;
-    auto force = axis == 0 ? a.fx : axis == 1 ? a.fy : a.fz;
-    validate_wall<<<grid_size(n), kDefaultBlock, 0, stream>>>(x, correction, n, wall_pos, side, record_);
+    const auto x = axis_ == 0 ? a.x : axis_ == 1 ? a.y : a.z;
+    const auto correction = axis_ == 0 ? a.x_corr : axis_ == 1 ? a.y_corr : a.z_corr;
+    auto force = axis_ == 0 ? a.fx : axis_ == 1 ? a.fy : a.fz;
+    validate_wall<<<grid_size(n), kDefaultBlock, 0, stream>>>(x, correction, n, wall_pos_, side_, record_);
     apply_wall<<<grid_size(n), kDefaultBlock, 0, stream>>>(
-        x, correction, n, wall_pos, side, cutoff, ATV::md::internal::Steele(epsilon, sigma, cutoff),
+        x, correction, n, wall_pos_, side_, cutoff_, ATV::md::internal::Steele(epsilon_, sigma_, cutoff_),
         ctx.forces_requested ? force : nullptr, frame.force_fault,
         ctx.energy_requested ? &frame.scalars->energy : nullptr, record_);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -128,7 +130,7 @@ void FixWallLJ1043::on_retrieve(const BuildContext&)
     {
         const SteeleRecord clean{};
         ATV_CUDA_CHECK(cudaMemcpy(record_, &clean, sizeof(clean), cudaMemcpyHostToDevice));
-        ATV::md::internal::throw_steele_contact(host.first, axis, side, wall_pos, host.coordinate);
+        ATV::md::internal::throw_steele_contact(host.first, axis_, side_, wall_pos_, host.coordinate);
     }
     last_u_ = host.energy;
 }

@@ -103,9 +103,9 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     by /= bn;
     bz /= bn;
 
-    double nx;
-    double ny;
-    double nz;
+    double nx = 0;
+    double ny = 0;
+    double nz = 0;
     cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
     const double nn = norm3(nx, ny, nz);
     if (!(nn > 0.0))
@@ -132,9 +132,9 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     const double tz = r_ol * uz;
 
     // Basis columns: d1, d2, d1×d2 — solve M [a,b,c]^T = target.
-    double cx;
-    double cy;
-    double cz;
+    double cx = 0;
+    double cy = 0;
+    double cz = 0;
     cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
 
     // 3×3 determinant
@@ -234,9 +234,9 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
         double d2z = static_cast<double>(z[i2]) - static_cast<double>(z[i0]);
         box.min_image(d2x, d2y, d2z);
 
-        double sx;
-        double sy;
-        double sz;
+        double sx = 0;
+        double sy = 0;
+        double sz = 0;
         if (s.kind == Kind::Weighted3)
         {
             const double alpha = s.param[0];
@@ -250,9 +250,9 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
             const double a = s.param[0];
             const double b = s.param[1];
             const double c = s.param[2];
-            double cx;
-            double cy;
-            double cz;
+            double cx = 0;
+            double cy = 0;
+            double cz = 0;
             cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
             sx = static_cast<double>(x[i0]) + a * d1x + b * d2x + c * cx;
             sy = static_cast<double>(y[i0]) + a * d1y + b * d2y + c * cy;
@@ -351,12 +351,12 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
             fz[i2] += static_cast<AccReal>(b * Fsz);
 
             // Cross term: t1 = c (d2 × F), t2 = c (F × d1)
-            double t1x;
-            double t1y;
-            double t1z;
-            double t2x;
-            double t2y;
-            double t2z;
+            double t1x = 0;
+            double t1y = 0;
+            double t1z = 0;
+            double t2x = 0;
+            double t2y = 0;
+            double t2z = 0;
             cross(d2x, d2y, d2z, Fsx, Fsy, Fsz, t1x, t1y, t1z);
             t1x *= cc;
             t1y *= cc;
@@ -368,9 +368,9 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
             if (stress_requested)
             {
                 // The affine parts cancel in the parent minus site moment.
-                double nx;
-                double ny;
-                double nz;
+                double nx = 0;
+                double ny = 0;
+                double nz = 0;
                 cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
                 // Cofactor derivative of n = d1 × d2 under strain, as in
                 // CUDA apply_sites. Avoid subtracting cancelling parent moments

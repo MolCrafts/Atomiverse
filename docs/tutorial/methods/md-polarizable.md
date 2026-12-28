@@ -661,7 +661,7 @@ cpu::md::QEq qeq(/*cutoff [Å]=*/10.0);
 qeq.set_type(/*type=*/1, /*chi [eV]=*/5.343, /*eta [eV/e²]=*/10.126); // C
 qeq.set_type(2, 8.741, 13.364);                                      // O
 qeq.set_type(3, 4.528, 13.8904);                                     // H
-// qeq.qtot = 0.0;  // constrained total charge [e] (default 0, LAMMPS behavior)
+qeq.set_total_charge(0.0);  // [e], the default (LAMMPS behavior)
 
 cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{10.0, 0.5});
@@ -737,7 +737,7 @@ MaZe evolves constant-potential electrode charges as auxiliary degrees of
 freedom with zero mass, constrained every step to the constant-potential
 condition — the SHAKE-like formulation of Coretti, Scalfi, Bacon, Rotenberg,
 Vuilleumier, Salanne, Ciccotti, Bonella (2020). `cpu::md::ConstPotMaZe`
-(members `symplectic` (default `true`), `maze_tol` [V], `max_maze_iters`;
+(`set_symplectic` (default `true`), `set_convergence(tol)` [V], `set_max_iter`;
 accessors `constraint_residual()`, `last_maze_iters()`, `max_dQ()`, `solver()`)
 runs the symplectic mass-zero dynamics:
 
@@ -745,7 +745,7 @@ runs the symplectic mass-zero dynamics:
   initial state;
 - SHAKE corrections along the constraint gradients
   (\(Q_{n+1} = \tilde Q + A\gamma\), CG on \(A^2\gamma = -\sigma(\tilde Q)\))
-  drive the constraint \(\sigma_i = (AQ - (\Psi - b))_i - \chi\) to `maze_tol`
+  drive the constraint \(\sigma_i = (AQ - (\Psi - b))_i - \chi\) to `tol`
   every step (\(\chi\) = uniform potential shift of the simultaneous
   electroneutrality constraint, along the cached \(u = A^{-1}\mathbf 1\));
 - the CG residual of the SHAKE system **is** the constraint violation, so the
@@ -753,9 +753,9 @@ runs the symplectic mass-zero dynamics:
 
 Solved tightly, the electrode charges are a function of the ionic positions
 only: NVE ionic dynamics is time-reversible and the grand energy
-\(KE + U - \sum_i\Psi_iQ_i\) shows no secular drift. `symplectic = false`
+\(KE + U - \sum_i\Psi_iQ_i\) shows no secular drift. `set_symplectic(false)`
 selects the CG + Kolafa ASPC adiabatic path on `ConstPotBO` (the
-"loose twin" below). `max_maze_iters` is a hard cap — the constraint CG throws
+"loose twin" below). `max_iter` is a hard cap — the constraint CG throws
 if exceeded.
 
 ### Method
@@ -765,7 +765,7 @@ linear solve driven to near machine precision (Coretti 2020 §II.C), giving
 three algorithmic invariants:
 
 1. **Constraint at solver precision every step:**
-   \(\lVert AQ-(\Psi-b)-\chi\mathbf 1\rVert_\infty \le\) `maze_tol`.
+   \(\lVert AQ-(\Psi-b)-\chi\mathbf 1\rVert_\infty \le\) `tol`.
 2. **Time reversibility** (§II.B, §III): an NVE velocity-flip palindrome
    retraces the ionic trajectory, unlike dissipative predictor / loose-SCF
    adiabatic propagation.
@@ -782,7 +782,7 @@ matrix and CG solvers but no mass-zero charge dynamics.
 orthorhombic 30 × 30 × 40 Å cell, `PairGaussianCoul` cutoff 14 Å (> 12.73 Å
 cluster diameter, < half of every cell edge, so every pair interacts exactly
 once — the minimum-image model `ConstPotBO`'s elastance uses with
-`xy_image_range = 0`):
+`xy_image_range()` 0, the default):
 
 | Region | type | N | z [Å] | η [1/Å] | Ψ [V] | mass [amu] |
 | ------ | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -795,7 +795,7 @@ Plate sites at xy ∈ {1.5, 4.5}²; ions ±0.5 e at (2.1, 2.1, 8.5) and
 (4.2, 4.2, 11.5) Å (lateral separation 2.97 Å), zero initial velocity. NVE
 velocity Verlet, dt = 0.25 fs, 400 steps forward, velocity flip, 400 steps back
 (palindrome); grand-energy drift sampled after a 5-step settle. The dissipative
-contrast is the identical trajectory with `symplectic = false`, `cg_tol = 1e-3`
+contrast is the identical trajectory with `set_symplectic(false)`, a CG tolerance of 1e-3
 and ASPC order 2. MetalWalls' twins were also run on the periodic
 6 × 6 × 20 Å cell this cluster was cut from (maximum min-image distance
 10.9 Å); a 12 Å cutoff there would count up to two images per direction while
@@ -810,8 +810,8 @@ electrolyte beyond the two probe ions; thermostat (NVE by design).
 cpu::md::ConstPotMaZe maze(/*eta [1/Å]=*/2.0);
 maze.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 maze.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-maze.maze_tol = 1e-10;          // ‖σ‖∞ constraint tolerance [V]
-// maze.symplectic = false;     // CG+ASPC adiabatic path
+maze.set_convergence(1e-10);    // ‖σ‖∞ constraint tolerance [V]
+// maze.set_symplectic(false);  // CG+ASPC adiabatic path
 
 std::vector<double> etas = {0.0, 2.0, 2.0, 0.0};   // walls Gaussian, ions point
 cpu::PairGaussianCoul pg(/*cutoff=*/14.0, etas, /*include_self=*/true);
@@ -825,14 +825,14 @@ sim.set_observer(cpu::md::FixFreeze{1});
 sim.set_observer(cpu::md::FixFreeze{2});
 sim.build();
 sim.run(frame, 400);
-maze.constraint_residual();     // ≤ maze_tol [V]
+maze.constraint_residual();     // ≤ maze.tol() [V]
 maze.last_maze_iters();         // 0 when the Verlet guess already satisfies σ
 maze.max_dQ();                  // max |Q_i(t) − Q_i(t−1)| [e]
 ```
 
 MD sorts rows spatially, so the section resolves the ions by tag. The
 underlying BO machinery (electrode registration, eta, images, neutrality,
-`cg_tol`, `predictor_order`) is reached through `solver()`. Files:
+CG tolerance, predictor) is reached through `solver()`. Files:
 `const_pot_maze.h`, `src/cpu/dynamics/const_pot_maze.cpp` (Verlet
 extrapolation + SHAKE constraint CG + χ neutrality shift); unit tests in
 `tests/cpu/dynamics/test_const_pot_maze.cpp` (dense-BO match per
@@ -895,7 +895,7 @@ elastance) plus the dilute solve takes 0.03 s (< 1 s).
 - **Dense \(O(N_{\mathrm{elec}}^2)\) mat-vecs** in the constraint CG (\(A^2\gamma\)
   via two applications of \(A\)); large-electrode scaling:
   [`const-pot-cg-large-electrode`](md-constant-potential.md#const-pot-cg-large-electrode).
-- The CG+ASPC adiabatic path (`symplectic = false`) is documented under
+- The CG+ASPC adiabatic path (`set_symplectic(false)`) is documented under
   [`electrode-charge-predictor`](md-constant-potential.md#electrode-charge-predictor).
 
 ### References

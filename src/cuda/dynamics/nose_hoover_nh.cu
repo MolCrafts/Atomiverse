@@ -408,10 +408,11 @@ struct NoseHooverNH::State
 };
 
 NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure, double tau_p, double dt, double drag,
-                           int atom_chain, int barostat_chain, std::array<bool, 3> coupled, double stop_temperature)
-    : T_target_(temperature), T_stop_(stop_temperature < 0 ? temperature : stop_temperature), tau_T_(tau_t),
-      P_target_(pressure), tau_P_(tau_p), dt_(dt), drag_(drag), thermostat_(tau_t > 0), barostat_(tau_p > 0),
-      mtchain_(atom_chain), mpchain_(barostat_chain), couple_axis_(coupled), T_live_(temperature)
+                           int atom_chain, int barostat_chain, std::array<bool, 3> coupled,
+                           std::optional<double> stop_temperature)
+    : T_target_(temperature), T_stop_(stop_temperature.value_or(temperature)), tau_T_(tau_t), P_target_(pressure),
+      tau_P_(tau_p), dt_(dt), drag_(drag), thermostat_(tau_t > 0), barostat_(tau_p > 0), mtchain_(atom_chain),
+      mpchain_(barostat_chain), couple_axis_(coupled), T_live_(temperature)
 {
     if (!(tau_t >= 0))
         throw std::invalid_argument("NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
@@ -427,7 +428,9 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure, do
         couple_axis_ = {false, false, false};
         mpchain_ = 0;
     }
-    if (!thermostat_ && stop_temperature >= 0)
+    if (stop_temperature && (!(*stop_temperature >= 0.0) || !std::isfinite(*stop_temperature)))
+        throw std::invalid_argument("NoseHooverNH: T_stop must be finite and >= 0");
+    if (!thermostat_ && stop_temperature)
         throw std::invalid_argument("NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
                                     "(tau_T > 0)");
     if ((thermostat_ && !(temperature > 0)) || !(dt >= 0) || atom_chain < 1 || barostat_chain < 0)

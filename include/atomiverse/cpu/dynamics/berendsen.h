@@ -92,22 +92,20 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Set the ramp end temperature [K]; enables the linear ramp over
-    ///        the span set by `set_run_span`. Default `= T_start`.
-    /// @return `*this`, for chaining before registration.
-    Berendsen& set_T_stop(double T_stop)
+    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
+    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Ramp end temperature > 0 [K].
+    /// @param nfirst First MD step of the ramp.
+    /// @param nlast Last MD step of the ramp, > `nfirst`.
+    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
     {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("Berendsen: T_stop must be finite and > 0 [K]");
+        if (nlast <= nfirst)
+            throw std::invalid_argument("Berendsen: the ramp needs nlast > nfirst");
         T_stop_ = T_stop;
-        return *this;
-    }
-
-    /// @brief Set the ramp run span `[nfirst, nlast]` in MD step indices.
-    /// @return `*this`, for chaining before registration.
-    Berendsen& set_run_span(std::int64_t nfirst, std::int64_t nlast)
-    {
         nfirst_ = nfirst;
         nlast_ = nlast;
-        return *this;
     }
 
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.

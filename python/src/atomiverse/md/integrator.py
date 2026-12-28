@@ -26,7 +26,7 @@ NVELimit = _cpp.NVELimit
 #: Nosé–Hoover chains with a barostat: NPT (``tau_T > 0``) or NPH
 #: (``tau_T = 0``, no atom thermostat) — ``cpu::md::NoseHooverNH(T_target [temperature], tau_T [time],
 #: P_target [pressure], tau_P [time], dt [time], drag = 0, mtchain = 3,
-#: mpchain = 3, couple_axis = [True, True, True], T_stop = -1 [temperature])``.
+#: mpchain = 3, couple_axis = [True, True, True], T_stop = None [temperature])``.
 #: The five leading arguments are required; the rest are optional
 #: (see the class docstring). Replaces the plain
 #: integrator; the cell breathes along the enabled axes only.

@@ -130,9 +130,9 @@ TEST(NeighborList, BuildPublishesAtomSortState)
     nl.set_atom_sort(/*nfreq=*/7, /*binsize=*/1.5, /*enabled=*/true);
     nl.build({ctx, f});
     ASSERT_NE(ctx.md.atom_sort, nullptr);
-    EXPECT_EQ(ctx.md.atom_sort->nfreq, 7);
-    EXPECT_DOUBLE_EQ(ctx.md.atom_sort->binsize, 1.5);
-    EXPECT_TRUE(ctx.md.atom_sort->enabled);
+    EXPECT_EQ(ctx.md.atom_sort->nfreq(), 7);
+    EXPECT_EQ(ctx.md.atom_sort->binsize(), 1.5);
+    EXPECT_TRUE(ctx.md.atom_sort->enabled());
 }
 
 /// With sorting enabled at every rebuild, `build()` only publishes the
@@ -149,7 +149,7 @@ TEST(NeighborList, BuildDoesNotReorderRows)
     cpu::Context ctx;
     nl.build({ctx, f});
     ASSERT_NE(ctx.md.atom_sort, nullptr);
-    ASSERT_TRUE(ctx.md.atom_sort->enabled);
+    ASSERT_TRUE(ctx.md.atom_sort->enabled());
     EXPECT_EQ(tag_column(f), before);
 }
 
@@ -170,7 +170,7 @@ TEST(NeighborList, ForbidRowReorderingDisablesAtomSort)
     cpu::Context ctx;
     nl.build({ctx, f});
     ASSERT_NE(ctx.md.atom_sort, nullptr);
-    EXPECT_FALSE(ctx.md.atom_sort->enabled);
+    EXPECT_FALSE(ctx.md.atom_sort->enabled());
 
     EXPECT_EQ(tag_column(f), before);
 }

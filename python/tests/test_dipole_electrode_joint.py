@@ -15,7 +15,8 @@ from test_md_electrode_response import cell
 def test_run_preserves_joint_diagnostics():
     frame = cell()
     solver = DipoleElectrodeJoint(2, [0, 0, 0], 0.2, 32, 1e-18)
-    solver.add_electrode(1, 0).add_electrode(2, 1)
+    solver.add_electrode(1, 0)
+    solver.add_electrode(2, 1)
     sim = MD(units="metal").set_integrator(VelocityVerlet(0.001))
     sim.set_observer(solver)
     with pytest.raises(ValueError, match="already attached"):

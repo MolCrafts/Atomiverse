@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/montecarlo/gcmc.h"
 #include "atomiverse/cpu/montecarlo/npt_mc.h"
@@ -25,22 +26,16 @@ MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) { set_nvt(temperatu
 
 MC::~MC() { this->flush_live_(); }
 
-MC& MC::set_nvt(AccReal temperature_K)
-{
-    this->set_outcome(cpu::Metropolis{temperature_K, rng_});
-    return *this;
-}
+void MC::set_nvt(AccReal temperature_K) { this->set_outcome(cpu::Metropolis{temperature_K, rng_}); }
 
-MC& MC::set_npt(AccReal temperature_K, AccReal pressure)
+void MC::set_npt(AccReal temperature_K, AccReal pressure)
 {
     this->set_outcome(NptMetropolis{temperature_K, pressure, rng_});
-    return *this;
 }
 
-MC& MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass)
+void MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass)
 {
     this->set_outcome(GcmcMetropolis{temperature_K, mu, mass, rng_});
-    return *this;
 }
 
 BigInt MC::run(cpu::Frame& frame, BigInt budget)
@@ -70,12 +65,7 @@ void MC::publish_schedule_(cpu::Context& context)
 void MC::build_on(cpu::Runtime& runtime)
 {
     auto& proposal = runtime.context().mc.proposal;
-    struct Restore
-    {
-        Transaction*& slot;
-        Transaction* parent;
-        ~Restore() { slot = parent; }
-    } restore{proposal, proposal};
+    const detail::ScopeExit restore([&proposal, parent = proposal] { proposal = parent; });
     publish_schedule_(runtime.context());
     Driver<Phase>::build_on(runtime);
     bootstrapped_ = false;
@@ -88,20 +78,11 @@ int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     if (budget < 0)
         throw std::invalid_argument("MC step budget must be nonnegative");
     auto& runtime = *ctx.exec.runtime;
-    struct Restore
-    {
-        cpu::Context& ctx;
-        SamplingServices mc;
-        LoopServices loop;
-        cpu::Frame& frame;
-        ResolutionWindow window;
-        ~Restore()
-        {
-            ctx.mc = mc;
-            ctx.loop = loop;
-            frame.restore_resolution_window(window);
-        }
-    } restore{ctx, ctx.mc, ctx.loop, frame, frame.resolution_window()};
+    const detail::ScopeExit restore([&ctx, &frame, mc = ctx.mc, loop = ctx.loop, window = frame.resolution_window()] {
+        ctx.mc = mc;
+        ctx.loop = loop;
+        frame.restore_resolution_window(window);
+    });
     frame.restore_resolution_window(ResolutionWindow{});
     ctx.loop.status = &this->mutable_outer_status();
     ctx.loop.metrics = &this->metrics();
@@ -203,13 +184,10 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
     auto metadata_before = [&] {
         if (!derived_index)
             return frame.meta;
-        struct RestoreIndex
-        {
-            TagIndex& index;
-            TagIndex saved;
-            ~RestoreIndex() { index.swap(saved); }
-        } restore{frame.meta.get(kTagIndex), {}};
-        restore.index.swap(restore.saved);
+        TagIndex& index = frame.meta.get(kTagIndex);
+        TagIndex saved;
+        index.swap(saved);
+        const detail::ScopeExit restore([&] { index.swap(saved); });
         return frame.meta;
     }();
     const auto rollback = [&] {
@@ -222,26 +200,16 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
             frame.rebuild_tag_index(0, frame.nlocal());
     };
     proposal_.begin(Transaction::Verb::None, frame);
-    Outcome outcome;
+    auto outcome = Outcome::Rollback;
     try
     {
         {
             auto& context = runtime.context();
             auto& evaluate_trial = context.mc.evaluate_trial;
-            struct RestoreEvaluator
-            {
-                const std::function<AccReal()>*& evaluate;
-                const std::function<AccReal()>* saved;
-                ~RestoreEvaluator() { evaluate = saved; }
-            } restore{evaluate_trial, evaluate_trial};
+            const detail::ScopeExit restore([&evaluate_trial, saved = evaluate_trial] { evaluate_trial = saved; });
             const std::function<AccReal()> score_candidate = [&] {
                 auto& flag = context.exec.trial_evaluation;
-                struct RestoreFlag
-                {
-                    bool& flag;
-                    bool saved;
-                    ~RestoreFlag() { flag = saved; }
-                } restore_flag{flag, flag};
+                const detail::ScopeExit restore_flag([&flag, saved = flag] { flag = saved; });
                 flag = true;
                 runtime.run_stage(Phase::energy, step);
                 return frame.meta.get(kEnergy);
@@ -257,7 +225,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
         rollback();
         throw;
     }
-    const auto verb = static_cast<std::size_t>(proposal_.verb);
+    const auto verb = static_cast<std::size_t>(proposal_.verb());
     if (outcome == Outcome::Rollback)
     {
         rollback();
@@ -267,7 +235,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
     else
     {
         current_energy_ = frame.meta.get(kEnergy);
-        changed_connectivity_ |= proposal_.connectivity_changed;
+        changed_connectivity_ |= proposal_.connectivity_changed();
         ++accepts_[verb];
     }
     ++attempts_[verb];
@@ -277,12 +245,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
 void MC::score_(cpu::Runtime& runtime, BigInt step)
 {
     auto& exec = runtime.context().exec;
-    struct Restore
-    {
-        bool& flag;
-        bool saved;
-        ~Restore() { flag = saved; }
-    } restore{exec.trial_evaluation, exec.trial_evaluation};
+    const detail::ScopeExit restore([&exec, saved = exec.trial_evaluation] { exec.trial_evaluation = saved; });
     exec.trial_evaluation = true;
     runtime.step_stage(ATV::slot_of(Phase::energy), step);
 }

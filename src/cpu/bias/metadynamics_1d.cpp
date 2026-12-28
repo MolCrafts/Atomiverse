@@ -118,7 +118,7 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     const int n = compact_ ? tuple.count : f.nlocal();
     for (int i = 0; i < n; ++i)
     {
-        const auto* g = compact_ ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;
+        const auto* g = compact_ ? tuple.geometry.gradient[i] : grad_.data() + 3 * static_cast<std::ptrdiff_t>(i);
         const int row = compact_ ? tuple.rows[i] : i;
         fx[row] += scale * g[0];
         fy[row] += scale * g[1];

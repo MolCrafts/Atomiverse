@@ -127,9 +127,8 @@ class MoveSelector : public cpu::Mover
                 {
                     children_[--built].second->destroy({ctx.runtime, ctx.frame});
                 }
-                catch (...)
+                catch (...) // NOLINT(bugprone-empty-catch): the build error is the one to report
                 {
-                    // Keep the original build error.
                 }
             }
             throw;
@@ -246,16 +245,11 @@ class MoveSelector : public cpu::Mover
     {
         if (needle == this)
             return true;
-        for (const auto& entry : children_)
-        {
+        return std::ranges::any_of(children_, [needle](const auto& entry) {
             const auto* child = entry.second.get();
-            if (child == needle)
-                return true;
             const auto* selector = dynamic_cast<const MoveSelector*>(child);
-            if (selector && selector->contains_(needle))
-                return true;
-        }
-        return false;
+            return child == needle || (selector != nullptr && selector->contains_(needle));
+        });
     }
 
     /// Children with their cumulative weight (draw < cumulative selects).

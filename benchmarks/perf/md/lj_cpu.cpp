@@ -161,10 +161,11 @@ cpu::Frame make_crystal(const Model& m, int side, const std::array<double, 3>& t
         frame.span(kAtom_mass)[i] = m.mass;
         const int c = i / m.basis_size;
         const int b = i % m.basis_size;
+        const int plane = c / (side * side);
         const double offset = lj ? 0.5 : 0.05;
         const double distortion = lj ? 0.01 : 0.001;
         // Small deterministic distortions make the force checks meaningful.
-        const double s[3] = {(c / (side * side) + basis[b][0] + offset + distortion * std::sin(i * 1.7)) / side,
+        const double s[3] = {(plane + basis[b][0] + offset + distortion * std::sin(i * 1.7)) / side,
                              ((c / side) % side + basis[b][1] + offset + distortion * std::sin(i * 2.3)) / side,
                              (c % side + basis[b][2] + offset + distortion * std::sin(i * 3.1)) / side};
         const auto r = frame.box.to_cartesian({s[0], s[1], s[2]});
