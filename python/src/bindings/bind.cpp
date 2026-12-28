@@ -480,12 +480,20 @@ NB_MODULE(_atomiverse, m) {
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
+                                   || dynamic_cast<const AngleSDK*>(c)
+                                   || c->as_neighbor_provider()
                                    || dynamic_cast<const ZeroForces*>(c)
                                    || dynamic_cast<const ZeroEnergy*>(c)
                                    || dynamic_cast<const ZeroStress*>(c)
                                    || dynamic_cast<const md::mpi::Reduce*>(c);
-                        }))
+                        })) {
+                    // Bonded terms follow topology, so a spatial sort buys no
+                    // pair traversal and is undone immediately on writeback.
+                    for (auto* component : components)
+                        if (auto* provider = component->neighbor_provider())
+                            provider->forbid_row_reordering();
                     special = SpecialList::omit;
+                }
 #ifndef ATV_HAS_MPI
                 views.direct_bonded =
                     special == SpecialList::omit
@@ -673,11 +681,8 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_neighbor",
         [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
-            // A single pass would immediately undo the spatial permutation
-            // to restore molpy row order and topology on writeback.
-            ATV::cpu::md::NeighborList<> list{p.cutoff, p.skin};
-            list.forbid_row_reordering();
-            self.driver.set_neighbor(std::move(list));
+            self.driver.set_neighbor(
+                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
         },
         nb::arg("comp"));
 #endif
