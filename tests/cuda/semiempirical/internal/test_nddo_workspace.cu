@@ -196,10 +196,10 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
         work.c = work.f + n * n;
         ASSERT_EQ(cudaMalloc(&work.eigenvalues, n * sizeof(double)), cudaSuccess);
         ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
-        sei::check_solver(cusolverDnCreate(&work.solver));
-        sei::check_solver(cusolverDnSetStream(work.solver, stream));
-        sei::check_blas(cublasCreate(&work.blas));
-        sei::check_blas(cublasSetStream(work.blas, stream));
+        ATV::cuda::check_solver(cusolverDnCreate(&work.solver));
+        ATV::cuda::check_solver(cusolverDnSetStream(work.solver, stream));
+        ATV::cuda::check_blas(cublasCreate(&work.blas));
+        ATV::cuda::check_blas(cublasSetStream(work.blas, stream));
         work.setup_solver();
         ASSERT_EQ(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal), cudaSuccess);
         EXPECT_NO_THROW(work.diagonalize(stream));
@@ -238,8 +238,8 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
             ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes, cudaMemcpyDeviceToHost, stream), cudaSuccess);
             const double one = 1.;
             const double zero = 0.;
-            sei::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, work.c, n, work.c, n, &zero,
-                                        work.f, n));
+            ATV::cuda::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, work.c, n, work.c, n,
+                                              &zero, work.f, n));
             ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes, cudaMemcpyDeviceToHost, stream), cudaSuccess);
             ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
             ASSERT_EQ(status.eigen_info, 0);
