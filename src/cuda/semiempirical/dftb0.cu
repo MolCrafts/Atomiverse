@@ -1,7 +1,6 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
@@ -517,8 +516,7 @@ struct DFTB0::Workspace {
 DFTB0::DFTB0() = default;
 DFTB0::~DFTB0() = default;
 void DFTB0::build(const BuildContext& ctx) {
-    energy_ = std::numeric_limits<double>::quiet_NaN();
-    charges_.clear();
+    clear_results_();
     work_ = std::make_unique<Workspace>();
     work_->prepare(ctx);
 }
@@ -615,7 +613,8 @@ void DFTB0::launch(const LaunchContext& ctx) {
 }
 #undef DFTB_CHECK
 
-void DFTB0::on_retrieve(const BuildContext&) {
+void DFTB0::on_retrieve(const BuildContext& ctx) {
+    clear_results_();
     auto& d = *work_;
     int error;
     ATV_CUDA_CHECK(cudaMemcpy(&error, d.status.data().get(), sizeof(int),
@@ -634,9 +633,6 @@ void DFTB0::on_retrieve(const BuildContext&) {
     charges_.resize(d.count);
     ATV_CUDA_CHECK(cudaMemcpy(charges_.data(), d.q, d.count * sizeof(double),
                               cudaMemcpyDeviceToHost));
-    // The single-precision device Frame truncates forces to a fixed-point
-    // grid. Preserve the solver output for standalone electronic retrieval
-    // while attached methods still add to the shared Frame accumulator.
     if (!standalone_forces_.empty()) {
         static_assert(sizeof(Bond) == 3 * sizeof(double));
         ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(),
@@ -644,52 +640,6 @@ void DFTB0::on_retrieve(const BuildContext&) {
                                   cudaMemcpyDeviceToHost));
     }
     energy_ = e;
+    accept_results_(ctx);
 }
-
-void DFTB0::evaluate(cpu::Frame& frame, bool forces) {
-    if (units::has_frame_units(frame)
-        && units::frame_profile(frame) != "metal") {
-        units::evaluate_in(frame, "metal", [&](cpu::Frame& native) {
-            evaluate(native, forces);
-        });
-        return;
-    }
-    Evaluate eval(forces, false);
-    eval.set_units("metal");
-    eval.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
-    eval.build();
-    // Evaluate retrieves before on_retrieve can throw. Commit only validated
-    // results, leaving the caller's geometry and other energy terms intact.
-    auto staged = frame;
-    if constexpr (sizeof(mixed_t) == sizeof(float))
-        if (forces)
-            standalone_forces_.resize(3 * frame.nlocal());
-    try {
-        eval.run(staged);
-    } catch (...) {
-        standalone_forces_.clear();
-        throw;
-    }
-    frame.meta.get(kEnergy) = staged.meta.get(kEnergy);
-    frame.meta.get(kEnergyElectronic) = energy_;
-    std::copy(charges_.begin(), charges_.end(),
-              frame.span(kAtom_charge).data());
-    if (!standalone_forces_.empty()) {
-        for (int i = 0; i < frame.nlocal(); ++i) {
-            frame.span(kAtom_fx)[i] = standalone_forces_[3 * i];
-            frame.span(kAtom_fy)[i] = standalone_forces_[3 * i + 1];
-            frame.span(kAtom_fz)[i] = standalone_forces_[3 * i + 2];
-        }
-        standalone_forces_.clear();
-    } else if (forces)
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            std::copy_n(staged.span(key).data(), frame.nlocal(),
-                        frame.span(key).data());
-}
-void DFTB0::run(cpu::Frame& frame) { evaluate(frame, false); }
-void DFTB0::run(const cpu::Frame& frame) {
-    auto copy = frame;
-    evaluate(copy, false);
-}
-void DFTB0::forces(cpu::Frame& frame) { evaluate(frame, true); }
 } // namespace ATV::cuda::semiempirical

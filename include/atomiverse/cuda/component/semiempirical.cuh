@@ -1,0 +1,74 @@
+/// @file cuda/component/semiempirical.cuh
+/// @brief cuda::Semiempirical — tight-binding electronic structure on one GPU.
+#pragma once
+
+#include <limits>
+#include <span>
+#include <vector>
+
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/component/component.cuh"
+
+namespace ATV {
+namespace cuda {
+
+/// @brief Semiempirical electronic structure (GFN-xTB, DFTB).
+///
+/// Mounted on a driver phase, `launch` adds the energy, writes the atomic
+/// charges, and computes forces only when the driver requests them. On its
+/// own, `run(frame)` gives the energy and `forces(frame)` also the forces.
+/// The results of the last evaluation stay on the method in the energy unit
+/// of the Frame that asked. Same contract as `cpu::Semiempirical`.
+class Semiempirical : public Component {
+  public:
+    /// @brief An electronic method reports under Electronic.
+    /// @return `ProfileCategory::electronic`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::electronic;
+    }
+    bool provides_energy() const override { return true; }
+    bool provides_force() const override { return true; }
+    bool updates_owned_charges() const override { return true; }
+
+    /// @brief Overwrite energy and charges; keep the forces of the Frame.
+    /// @param frame Geometry in, results out, in Frame units. A failed
+    ///        evaluation leaves it unchanged.
+    void run(cpu::Frame& frame);
+    /// @brief Overwrite energy, charges and forces.
+    /// @param frame Geometry in, results out, in Frame units. A failed
+    ///        evaluation leaves it unchanged.
+    void forces(cpu::Frame& frame);
+
+    /// @brief Last energy, equal to the value added to the Frame.
+    /// @return Energy in the units of the last Frame [eV without units]; NaN
+    ///         before the first evaluation and after a failed one.
+    double last_energy() const { return energy_ * energy_scale_; }
+    /// @brief Last gross atomic charges.
+    /// @return Charges [e] in Frame order, valid until the next evaluation;
+    ///         empty before the first evaluation and after a failed one.
+    std::span<const double> last_charges() const { return charges_; }
+
+  protected:
+    /// @brief Drop the last results: energies read as NaN, charges as empty.
+    void clear_results_();
+    /// @brief Accept retrieved results and report them in the run units.
+    /// @param ctx Context whose run units the energies use.
+    void accept_results_(const BuildContext& ctx);
+
+    /// Last energy [eV].
+    double energy_ = 0;
+    /// Run energy units per eV; NaN while there is no result.
+    double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
+    /// Last gross atomic charges [e].
+    std::vector<double> charges_;
+    /// Interleaved forces [eV/Å]. A standalone `forces` call gives them their
+    /// size and `on_retrieve` must then fill them. They keep the digits that
+    /// a single-precision device Frame rounds away.
+    std::vector<double> standalone_forces_;
+
+  private:
+    void evaluate_alone_(cpu::Frame& frame, bool forces);
+};
+
+} // namespace cuda
+} // namespace ATV

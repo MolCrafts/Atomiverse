@@ -763,6 +763,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn1.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/semiempirical.cu>
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu

@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 #include <memory>
+#include <span>
 
 namespace ATV::cuda::semiempirical {
 namespace internal {
@@ -38,6 +39,22 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     ATV::semiempirical::NDDOResult& forces(cpu::Frame& frame);
     /// Explicit result-read boundary; downloads charges and requested forces.
     const ATV::semiempirical::NDDOResult& last_result() const;
+    /// @brief Last total energy, equal to the value given to the Frame.
+    /// @return Electrons plus core repulsion in the units of the last Frame
+    ///         [eV without units]; NaN before the first evaluation and after a
+    ///         failed one.
+    double last_energy() const;
+    /// @brief Last heat of formation, the quantity these methods are fitted to.
+    /// @return Heat of formation in the units of last_energy().
+    double last_heat_of_formation() const;
+    /// @brief Last Mulliken charges, downloaded from the device here.
+    /// @return Charges [e] in Frame order, valid until the next evaluation;
+    ///         empty before the first evaluation and after a failed one.
+    std::span<const double> last_charges() const;
+    /// @brief SCF iterations of the last solve.
+    int last_scc_iterations() const;
+    /// @brief Last SCF density residual max|ΔP| [dimensionless].
+    double last_scc_residual() const { return this->metrics_.residual; }
     bool has_density() const noexcept;
     bool built() const noexcept;
     bool provides_energy() const { return true; }
@@ -71,6 +88,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     void retrieve_nested(cuda::Context& ctx) override;
 #endif
     ATV::semiempirical::SemiEmpiricalMethod identity_() const;
+    bool has_result_() const noexcept;
     void start_();
     void standalone_(const cpu::Frame& frame);
     ATV::semiempirical::NDDOResult& run_host_(const cpu::Frame& frame,
@@ -81,6 +99,8 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     std::unique_ptr<internal::NddoWorkspace> workspace_;
     cuda::Context* attached_ = nullptr;
     void* last_stream_ = nullptr;
+    /// Run energy units per eV of the last evaluation.
+    double energy_scale_ = 1;
     bool active_ = false;
     int standalone_atoms_ = 0;
 };

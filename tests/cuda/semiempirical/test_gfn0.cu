@@ -15,8 +15,7 @@ namespace {
 using namespace ATV;
 namespace qm = atv_test::semiempirical;
 
-void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
-    const bool forces = method && request;
+void compare_launch(cpu::Frame& frame, int charge, bool request) {
     // Quantize the input once in single mode so both methods see the
     // same geometry. Mixed mode reconstructs positions from two floats.
     for (int i = 0; i < frame.nlocal(); ++i) {
@@ -28,7 +27,6 @@ void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
     }
     cpu::Frame reference(frame);
     cpu::semiempirical::GFN0 host(charge);
-    host.with_forces = forces;
     cpu::Evaluate cpu_eval;
     cpu_eval.set_units("metal");
     cpu_eval.set_evaluator_ref(host);
@@ -36,7 +34,6 @@ void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
     cpu_eval.run(reference);
 
     cuda::semiempirical::GFN0 device(charge);
-    device.with_forces = method;
     cuda::Evaluate gpu_eval(request, false);
     gpu_eval.set_units("metal");
     gpu_eval.set_evaluator_ref(device);
@@ -73,9 +70,9 @@ void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
 TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
     auto water = qm::make_stretched_water();
     water.span(kAtom_z)[1] = 0.125;
-    compare_launch(water, 0, true, true);
-    compare_launch(water, 2, false, true);
-    compare_launch(water, 2, true, false);
+    compare_launch(water, 0, true);
+    compare_launch(water, 2, true);
+    compare_launch(water, 2, false);
 
     // HNCO and three distinct waters give 38 AOs, crossing a warp boundary
     // and exercising SRB for unlike C/N/O pairs.
@@ -103,7 +100,7 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
     }
     for (int i = 0; i < 13; ++i)
         cluster.span(kAtom_tag)[i] = i + 1;
-    compare_launch(cluster, 0, true, true);
+    compare_launch(cluster, 0, true);
 }
 
 TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {

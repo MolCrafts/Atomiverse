@@ -3,8 +3,7 @@
 ///
 /// Mirrors cpu::HF: a non-Component energy/force-source tag. `cuda::scf::RHF`
 /// is a `cuda::Driver<scf::Phase>` plus this tag. `on(phase).add` copies
-/// `provides_energy` / `provides_force` onto the slot Component. Synthetic
-/// `SCF` still inherits `Component` and overrides those predicates itself.
+/// `provides_energy` / `provides_force` onto the slot Component.
 #pragma once
 
 namespace ATV {

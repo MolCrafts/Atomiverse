@@ -1,16 +1,18 @@
-#include "atomiverse/cpu/units/frame.h"
 /// @file cuda/semiempirical/nddo_method.cu
-/// @brief The SCF loop shared by the CUDA NDDO, RM1, MNDO and PM3 drivers.
+/// @brief The SCF loop shared by the CUDA AM1, RM1, MNDO and PM3 drivers.
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include "atomiverse/cuda/semiempirical/nddo_method.cuh"
 #include "atomiverse/semiempirical/nddo_parameters.h"
+#include "result_units.cuh"
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -81,7 +83,7 @@ NddoMethod::NddoMethod(NddoMethod&& o)
       charge(o.charge), multiplicity(o.multiplicity), max_iter(o.max_iter),
       density_tol(o.density_tol), energy_tol(o.energy_tol),
       workspace_(std::move(o.workspace_)), last_stream_(o.last_stream_),
-      standalone_atoms_(o.standalone_atoms_) {
+      energy_scale_(o.energy_scale_), standalone_atoms_(o.standalone_atoms_) {
     if (this->backend_)
         this->backend_->load(this->plan());
     o.last_stream_ = nullptr;
@@ -394,7 +396,9 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame,
                                                       bool force_request) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto native = ATV::units::convert(frame, "electronic");
-        return run_host_(native, force_request);
+        auto& result = run_host_(native, force_request);
+        energy_scale_ = internal::energy_per_ev(frame);
+        return result;
     }
     start_();
     standalone_(frame);
@@ -418,18 +422,22 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame,
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;
     }
+    energy_scale_ = internal::energy_per_ev(frame);
     return workspace_->result;
 }
 ATV::semiempirical::NDDOResult& NddoMethod::run(const cpu::Frame& frame) {
     return run_host_(frame, false);
 }
 ATV::semiempirical::NDDOResult& NddoMethod::run(cpu::Frame& frame) {
-    if (ATV::units::needs_conversion(frame, "electronic"))
-        return ATV::units::evaluate_in(
+    if (ATV::units::needs_conversion(frame, "electronic")) {
+        auto& result = ATV::units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> ATV::semiempirical::NDDOResult& {
                 return run(native);
             });
+        energy_scale_ = internal::energy_per_ev(frame);
+        return result;
+    }
     auto& result = run(static_cast<const cpu::Frame&>(frame));
     frame.meta.get(kEnergy) = result.total_energy_ev;
     frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
@@ -439,12 +447,15 @@ ATV::semiempirical::NDDOResult& NddoMethod::run(cpu::Frame& frame) {
     return result;
 }
 ATV::semiempirical::NDDOResult& NddoMethod::forces(cpu::Frame& frame) {
-    if (ATV::units::needs_conversion(frame, "electronic"))
-        return ATV::units::evaluate_in(
+    if (ATV::units::needs_conversion(frame, "electronic")) {
+        auto& result = ATV::units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> ATV::semiempirical::NDDOResult& {
                 return forces(native);
             });
+        energy_scale_ = internal::energy_per_ev(frame);
+        return result;
+    }
     auto& result = run_host_(frame, true);
     frame.meta.get(kEnergy) = result.total_energy_ev;
     frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
@@ -464,6 +475,30 @@ const ATV::semiempirical::NDDOResult& NddoMethod::last_result() const {
         throw std::logic_error("Moved-from CUDA NDDO");
     workspace_->download(static_cast<cudaStream_t>(last_stream_));
     return workspace_->result;
+}
+double NddoMethod::last_energy() const {
+    return has_result_() ? workspace_->result.total_energy_ev * energy_scale_
+                         : std::numeric_limits<double>::quiet_NaN();
+}
+double NddoMethod::last_heat_of_formation() const {
+    if (!has_result_())
+        return std::numeric_limits<double>::quiet_NaN();
+    return energy_scale_
+           * units::convert(
+               workspace_->result.heat_of_formation_kcal_mol,
+               units::PhysicalUnits::from_style("real").energy(),
+               units::PhysicalUnits::from_style("electronic").energy());
+}
+std::span<const double> NddoMethod::last_charges() const {
+    if (!has_result_())
+        return {};
+    return last_result().mulliken_charges;
+}
+int NddoMethod::last_scc_iterations() const {
+    return workspace_ ? workspace_->result.iterations : 0;
+}
+bool NddoMethod::has_result_() const noexcept {
+    return workspace_ && workspace_->result.converged;
 }
 void NddoMethod::commit_evaluation() noexcept {
     if (workspace_)
@@ -554,6 +589,7 @@ int NddoMethod::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     start_();
     if (attached_ != &ctx)
         throw std::logic_error("CUDA NDDO was not built on this parent");
+    energy_scale_ = internal::energy_per_ev(ctx);
     try {
         const int iterations = solve_(ctx, frame, budget, true);
 #ifdef ATV_GPU_HIP

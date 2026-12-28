@@ -20,6 +20,8 @@
 namespace ATV::cuda::semiempirical {
 namespace {
 using namespace ATV::cpu::semiempirical::basis_data;
+// dE/dR [Hartree/Bohr] to force [eV/Å].
+constexpr double kForceScale = -units::kHartreeInEv * units::kAngstromInBohr;
 struct System {
     int n, m, charge, occupied;
     double *xyz, *grad, *energy, *cn, *dc;
@@ -154,12 +156,11 @@ __global__ void publish(System s, Frame frame, bool forces) {
         frame.scalars->energy += *s.energy * units::kHartreeInEv;
     frame.atoms.charge[i] = s.q[i];
     if (forces) {
-        constexpr double scale = -units::kHartreeInEv * units::kAngstromInBohr;
-        add_force_owned(frame.atoms.fx, i, scale * s.grad[i],
+        add_force_owned(frame.atoms.fx, i, kForceScale * s.grad[i],
                         frame.force_fault);
-        add_force_owned(frame.atoms.fy, i, scale * s.grad[s.n + i],
+        add_force_owned(frame.atoms.fy, i, kForceScale * s.grad[s.n + i],
                         frame.force_fault);
-        add_force_owned(frame.atoms.fz, i, scale * s.grad[2 * s.n + i],
+        add_force_owned(frame.atoms.fz, i, kForceScale * s.grad[2 * s.n + i],
                         frame.force_fault);
     }
 }
@@ -392,13 +393,14 @@ void GFN0::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
                                                 ctx.frame);
-    if (with_forces && ctx.forces_requested)
+    if (ctx.forces_requested)
         work_->evaluate<true>(scope.frame(), stream);
     else
         work_->evaluate<false>(scope.frame(), stream);
     scope.publish();
 }
-void GFN0::on_retrieve(const BuildContext&) {
+void GFN0::on_retrieve(const BuildContext& ctx) {
+    clear_results_();
     int error;
     ATV_CUDA_CHECK(cudaMemcpy(&error, work_->s.error, sizeof(int),
                               cudaMemcpyDeviceToHost));
@@ -412,9 +414,25 @@ void GFN0::on_retrieve(const BuildContext&) {
             "nonfinite result"};
         throw std::runtime_error(std::string("GFN0: ") + failures[error]);
     }
-    ATV_CUDA_CHECK(cudaMemcpy(&energy_, work_->s.energy, sizeof(double),
+    const auto& s = work_->s;
+    std::vector<double> charges(s.n);
+    ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.q, s.n * sizeof(double),
                               cudaMemcpyDeviceToHost));
+    if (!standalone_forces_.empty()) {
+        std::vector<double> gradient(3 * s.n);
+        ATV_CUDA_CHECK(cudaMemcpy(gradient.data(), s.grad,
+                                  gradient.size() * sizeof(double),
+                                  cudaMemcpyDeviceToHost));
+        for (int i = 0; i < s.n; ++i)
+            for (int k = 0; k < 3; ++k)
+                standalone_forces_[3 * i + k] =
+                    kForceScale * gradient[k * s.n + i];
+    }
+    ATV_CUDA_CHECK(
+        cudaMemcpy(&energy_, s.energy, sizeof(double), cudaMemcpyDeviceToHost));
     energy_ *= units::kHartreeInEv;
+    charges_ = std::move(charges);
+    accept_results_(ctx);
 }
 void GFN0::destroy(const DestroyContext&) { work_.reset(); }
 } // namespace ATV::cuda::semiempirical
