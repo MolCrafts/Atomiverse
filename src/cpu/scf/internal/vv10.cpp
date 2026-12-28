@@ -100,7 +100,14 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
                     auto d = dx * dx + dy * dy + dz * dz;
                     auto g = Batch(kappa[i]) + Batch(omega[i]) * d,
                          h = load(kappa) + load(omega) * d;
-                    auto r = Batch(1.) / (g * h * (g + h)), t = load(q) * r;
+                    // Each Newton step squares the relative error. Three
+                    // steps take the xsimd 1.5 * 2^-12 bound below FP64 epsilon.
+                    const auto denominator = g * h * (g + h);
+                    auto r = xsimd::reciprocal(denominator);
+                    for (int step = 0; step < 3; ++step)
+                        r = xsimd::fma(
+                            r, xsimd::fnma(denominator, r, Batch(1.)), r);
+                    auto t = load(q) * r;
                     auto a = t * h * (g + g + h) * r;
                     f += t;
                     u += a;
