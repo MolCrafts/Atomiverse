@@ -64,8 +64,16 @@ def systems(*names: str) -> list[System]:
 
 
 def row(
-    method: str, xc: str, task: str, names: list[str], *, basis: str = "STO-3G"
+    method: str,
+    xc: str,
+    task: str,
+    names: list[str],
+    *,
+    basis: str = "STO-3G",
+    vv10: bool = False,
 ) -> Row:
+    if vv10 and (xc != "WB97M" or task != "energy" or method not in {"RKS", "UKS"}):
+        raise ValueError("VV10 requires a WB97M RKS or UKS energy")
     double_hybrid = (method, xc, task) == ("RKS", "B2PLYP", "double_hybrid")
     if not double_hybrid and (
         method not in {"RKS", "UKS", "ROKS"}
@@ -95,7 +103,7 @@ def row(
         "diis_start_cycle": 1,
     }
     if xc == "WB97M":
-        model.update(nlc=0, disp=None, alignment=1, sort_grids=False)
+        model.update(nlc="" if vv10 else 0, disp=None, alignment=1, sort_grids=False)
     checks = [
         Check(
             observable="energy_hartree",
@@ -104,6 +112,15 @@ def row(
             justification="Live PySCF KS with explicit XC ingredients and matched level-3 quadrature.",
         )
     ]
+    if vv10:
+        checks.append(
+            Check(
+                observable="nonlocal_hartree",
+                unit="Ha",
+                atol=1e-7,
+                justification="PySCF nr_nlc_vxc on the final total density.",
+            )
+        )
     if task == "hessian":
         model["step_bohr"] = 1e-4
         checks.append(
@@ -152,8 +169,8 @@ def row(
         for system in selected:
             system.tiers = [tier for tier in system.tiers if tier != "smoke"]
     return Row(
-        id=f"{method.lower()}.{xc.lower()}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
-        label=f"{method} {xc}/{basis} {task}",
+        id=f"{method.lower()}.{xc.lower()}{'v' if vv10 else ''}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
+        label=f"{method} {xc}{'-V' if vv10 else ''}/{basis} {task}",
         capability="dft.b2plyp.energy"
         if double_hybrid
         else f"dft.{method.lower()}.{'gradient' if task == 'forces' else task}",
@@ -178,7 +195,7 @@ def row(
                 role="atv",
                 available=cuda_lsda,
                 unavailable_reason=None if cuda_lsda else (
-                    f"Gaussian CUDA {method} {xc}/{basis} {task} is not implemented"
+                    f"Gaussian CUDA {method} {xc}{'-V' if vv10 else ''}/{basis} {task} is not implemented"
                 ),
                 entrypoint="benchmarks.scf.dft:atv_adapter",
             ),
@@ -256,6 +273,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 n_beta=(electrons - system.spin) // 2,
             )
         solver = cls(**kwargs)
+        if row.model.get("nlc") == "":
+            solver.vv10 = True
         try:
             if not cuda:
                 solver.grid = row.model["grid"]
@@ -318,6 +337,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
             observables["energy_hartree"] = energy
+            if row.model.get("nlc") == "":
+                observables["nonlocal_hartree"] = solver.nonlocal_energy()
             if row.task == "tddft":
                 roots = row.model["n_states"]
                 result = scf.UKSTDDFT(solver).run(roots)
@@ -477,10 +498,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if row.model["xc"] == "WB97M":
                 solver.nlc = row.model["nlc"]
                 solver.disp = row.model["disp"]
-                if solver.do_nlc():
-                    raise ScientificFailure("WB97M requires VV10 disabled")
+                if bool(solver.do_nlc()) != (solver.nlc == ""):
+                    raise ScientificFailure("Unexpected WB97M nonlocal setting")
                 solver.grids.alignment = row.model["alignment"]
                 solver.grids.build(sort_grids=row.model["sort_grids"])
+                if solver.do_nlc():
+                    solver.nlcgrids = solver.grids
             spin_state = {}
             if row.model["method"] == "UKS" and row.task in {"energy", "forces"}:
                 # Observe the physical Fock before and after PySCF's extra cycle
@@ -510,6 +533,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     ],
                 )
             observables = {"energy_hartree": energy}
+            if row.model.get("nlc") == "":
+                dm = solver.make_rdm1()
+                if dm.ndim == 3:
+                    dm = dm.sum(axis=0)
+                _, enlc, _ = solver._numint.nr_nlc_vxc(mol, solver.grids, solver.xc, dm)
+                observables["nonlocal_hartree"] = float(enlc)
             if row.task in {"forces", "hessian"}:
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]

@@ -69,14 +69,19 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
 
 
 @pytest.mark.parametrize("spec,charge", [(RKS, 0), (UKS, 1)])
-def test_wb97m_excludes_nonlocal_correlation_and_dispersion(spec, charge):
+def test_wb97m_selects_nonlocal_correlation_without_dispersion(spec, charge):
     rows = [item for item in spec.rows if item.model["xc"] == "WB97M"]
     assert {item.task for item in rows} == {"energy", "forces"}
     for item in rows:
         model = item.model
         assert model["basis"] == "def2-TZVPPD" and not model["cartesian"]
         assert model["pyscf_xc"] == "wb97m-v"
-        assert model["nlc"] == 0 and model["disp"] is None
+        assert model["disp"] is None
+        if ".wb97mv." in item.id:
+            assert model["nlc"] == "" and item.task == "energy"
+            assert item.checks[1].observable == "nonlocal_hartree"
+        else:
+            assert model["nlc"] == 0
         assert model["alignment"] == 1 and not model["sort_grids"]
         assert all(s.charge == s.spin == charge for s in item.systems)
 

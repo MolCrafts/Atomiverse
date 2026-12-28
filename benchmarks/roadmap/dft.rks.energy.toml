@@ -1,6 +1,6 @@
 chapter = "dft.md"
 label = "RKS molecular energy"
-scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBEsol/revPBE/RPBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
+scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBEsol/revPBE/RPBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD with and without VV10, without dispersion."
 rows = [
     "rks.lsda.sto3g.energy",
     "rks.pbe.sto3g.energy",
@@ -22,6 +22,7 @@ rows = [
     "rks.pw92.def2svp.energy",
     "rks.camb3lyp.def2svp.energy",
     "rks.wb97m.def2tzvppd.energy",
+    "rks.wb97mv.def2tzvppd.energy",
 ]
 cpu_rows = [
     "rks.lsda.sto3g.energy",
@@ -44,6 +45,7 @@ cpu_rows = [
     "rks.pw92.def2svp.energy",
     "rks.camb3lyp.def2svp.energy",
     "rks.wb97m.def2tzvppd.energy",
+    "rks.wb97mv.def2tzvppd.energy",
 ]
 cuda_rows = [
     "rks.lsda.sto3g.energy",

@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def helium():
     frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
     block = molpy.Block()
     for axis in "xyz":
         block.insert(axis, np.zeros(1))

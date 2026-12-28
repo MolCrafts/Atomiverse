@@ -5,7 +5,17 @@ from benchmarks.scf.dft import row, systems
 
 SPEC = Method(
     id="uks",
-    rows=[row("UKS", "LSDA", "hessian", ["o2_triplet", "ethyl"])]
+    rows=[
+        row(
+            "UKS",
+            "WB97M",
+            "energy",
+            ["wb97m_water_cation", "peroxide_cation"],
+            basis="def2-TZVPPD",
+            vv10=True,
+        ),
+        row("UKS", "LSDA", "hessian", ["o2_triplet", "ethyl"]),
+    ]
     + [
         row("UKS", xc, task, ["h2_plus", "o2_triplet"])
         for xc in [
