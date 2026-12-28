@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
+#include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -31,53 +32,19 @@ namespace cpu {
 namespace scf {
 namespace {
 
-constexpr double kEta = 1e-8;    ///< Spectral broadening [Hartree].
-constexpr double kQpeTol = 1e-8; ///< QP residual on ω [Hartree].
-constexpr int kQpeMaxIter = 100;
-
-/// Solve the diagonal QP equation. RHF exchange cancels exactly against
-/// the exchange part of the mean field.
-bool solve_qp(double ep, std::size_t n_occ, const RealVector& eps,
-              const RealVector& Om, const RealMatrix& tdm, double& root) {
-    const auto residual = [&](double w) {
-        double sigma = 0.0;
-        for (std::size_t s = 0; s < Om.size(); ++s) {
-            for (std::size_t m = 0; m < eps.size(); ++m) {
-                const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
-                const double t = tdm(m, s);
-                sigma += t * t * d / (d * d + kEta * kEta);
-            }
+constexpr double kEta = 1e-8; ///< Spectral broadening [Hartree].
+/// Diagonal Re Σ_c(ω) from the transition densities (orbital, excitation).
+double sigma_c_diag(double w, std::size_t n_occ, const RealVector& eps,
+                    const RealVector& Om, const RealMatrix& tdm) {
+    double sigma = 0.0;
+    for (std::size_t s = 0; s < Om.size(); ++s) {
+        for (std::size_t m = 0; m < eps.size(); ++m) {
+            const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
+            const double t = tdm(m, s);
+            sigma += t * t * d / (d * d + kEta * kEta);
         }
-        return w - ep - sigma;
-    };
-
-    // Near satellite poles finite-difference Newton can select a different
-    // root. Use a derivative-free secant iteration with a fixed seed and point
-    // order, checking the residual even on the last update.
-    double a = ep;
-    double b = ep * (1.0 + 1e-4) + (ep >= 0 ? 1e-4 : -1e-4);
-    double fa = residual(a);
-    double fb = residual(b);
-    if (std::abs(fb) < std::abs(fa)) {
-        std::swap(a, b);
-        std::swap(fa, fb);
     }
-    for (int it = 0; it < kQpeMaxIter; ++it) {
-        if (!std::isfinite(fa) || !std::isfinite(fb) || fa == fb)
-            return false;
-        // Divide by the larger residual to keep the ratio bounded.
-        const bool use_b = std::abs(fb) > std::abs(fa);
-        const double ratio = use_b ? fa / fb : fb / fa;
-        root = ((use_b ? a : b) - ratio * (use_b ? b : a)) / (1.0 - ratio);
-        const double f = residual(root);
-        if (std::abs(root - b) <= kQpeTol && std::abs(f) < kQpeTol)
-            return true;
-        a = b;
-        fa = fb;
-        b = root;
-        fb = f;
-    }
-    return false;
+    return sigma;
 }
 
 } // namespace
@@ -183,8 +150,13 @@ G0W0Result G0W0<Method>::run() const {
         for (int s = 0; s < nov; ++s)
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
-        if (!solve_qp(eps_raw(p), n_occ, eps_raw, Om, tdm,
-                      out.qp_energy_ha[static_cast<std::size_t>(p)]))
+        const auto sigma_c = [&](double w) {
+            return sigma_c_diag(w, n_occ, eps_raw, Om, tdm);
+        };
+        // The exact exchange cancels against that of the mean field.
+        if (!internal::solve_quasiparticle(
+                eps_raw(p), 0.0, sigma_c,
+                out.qp_energy_ha[static_cast<std::size_t>(p)]))
             out.converged = false;
     }
 
