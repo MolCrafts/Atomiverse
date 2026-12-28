@@ -165,7 +165,55 @@ void PairSDK::launch(const LaunchContext& ctx) {
                     double ax = 0, ay = 0, az = 0;
                     const int off = rows.firstneigh[i];
                     const int last = off + rows.numneigh[i];
-                    for (int k = off; k < last; ++k) {
+                    int k = off;
+                    // Uniform coefficients broadcast across the half row.
+                    // Keep Newton updates and energy in neighbor order.
+                    using B = xsimd::batch<double>;
+                    constexpr int lanes = B::size;
+                    if (!type && ri->a == 0)
+                        continue;
+                    for (; !type && last - k >= lanes; k += lanes) {
+                        alignas(B) double u[lanes], v[lanes], w[lanes],
+                            en[lanes];
+                        for (int l = 0; l < lanes; ++l) {
+                            const int j = rows.neighbors[k + l];
+                            u[l] = x[j];
+                            v[l] = y[j];
+                            w[l] = z[j];
+                        }
+                        const B dx = B(xi) - B::load_unaligned(u);
+                        const B dy = B(yi) - B::load_unaligned(v);
+                        const B dz = B(zi) - B::load_unaligned(w);
+                        const B r2 = dx * dx + dy * dy + dz * dz;
+                        // Leave exceptional batches to the scalar checks.
+                        if (xsimd::any(r2 == B(0.)))
+                            break;
+                        const auto active = r2 < B(ri->rc2);
+                        const B q = B(1.) / r2;
+                        const B t = q * xsimd::sqrt(q);
+                        const B s = t * t;
+                        const B factor = xsimd::select(
+                            active, q * s * (B(ri->na) * t - B(ri->mb)), B(0.));
+                        xsimd::select(active,
+                                      s * (B(ri->a) * t - B(ri->b))
+                                          - B(ri->offset),
+                                      B(0.))
+                            .store_unaligned(en);
+                        (dx * factor).store_unaligned(u);
+                        (dy * factor).store_unaligned(v);
+                        (dz * factor).store_unaligned(w);
+                        for (int l = 0; l < lanes; ++l) {
+                            const int j = rows.neighbors[k + l];
+                            ax += u[l];
+                            ay += v[l];
+                            az += w[l];
+                            fx[j] -= u[l];
+                            fy[j] -= v[l];
+                            fz[j] -= w[l];
+                            energy += en[l];
+                        }
+                    }
+                    for (; k < last; ++k) {
                         const int j = rows.neighbors[k];
                         const double dx = xi - x[j], dy = yi - y[j],
                                      dz = zi - z[j];

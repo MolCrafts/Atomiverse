@@ -68,6 +68,18 @@ TEST(PairSDK, LaunchVirialMatchesEnergyDerivative) {
         [](double scale) { return pt::cluster(scale); }, 0.01);
 }
 
+TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch) {
+    auto f = pt::cluster(1.);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[1] = f.span(key)[0];
+    auto pairs = pt::all_pairs_half(f.nlocal());
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    PairSDK pair(1, 1, pt::kVirialCutoff);
+    pair.build({ctx, f});
+    EXPECT_THROW(pair.launch({ctx, f, 0, 0, true, false}), std::runtime_error);
+}
+
 TEST(PairSDK, LaunchHonorsIndependentForceAndStressRequests) {
     pt::expect_force_and_stress_requests_independent(
         PairSDK{1, 1, pt::kVirialCutoff});
