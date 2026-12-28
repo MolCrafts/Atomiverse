@@ -143,6 +143,13 @@ struct HermiteTab {
             return 0.0;
         return E(i, j, 0) * sqrt_pi_p;
     }
+
+    /// Fast S1d when fill_upto covers (i,j) — direct memo read.
+    double S1d_filled(int i, int j) const {
+        if (i < 0 || j < 0)
+            return 0.0;
+        return memo[i][j][0] * sqrt_pi_p;
+    }
 };
 
 /// Last (α, center) key for which hx/hy/hz are valid (thread_local).
@@ -414,72 +421,69 @@ inline bool basis_same_center(const GridBasisFunction& f) {
 // batches for portable image-axis xsimd; higher L → scalar fallback.
 constexpr int kHermSimdAng = 4;
 
-/// Overlap and kinetic integrals need only the integrated Gaussian moments.
-/// Raise Cartesian powers directly by integration by parts (Obara–Saika),
-/// as in SCF os_overlap_1d. Fourier integrals still need every Hermite order.
-template <typename Value, int Limit>
-struct OverlapAxis {
-    Value moments[Limit + 1][Limit + 1];
+/// One-axis McMurchie–Davidson E_t^{i,j} as an xsimd batch over lattice images.
+struct HermiteAxisBatch {
+    using batch_t = xsimd::batch<double>;
+    batch_t memo[kHermSimdAng + 1][kHermSimdAng + 1][2 * kHermSimdAng + 1];
+    batch_t sqrt_pi_p;
 
-    void raise(Value pa, Value pb, double half_inv_p, int imax, int jmax) {
-        for (int j = 1; j <= jmax; ++j) {
-            Value v = pb * moments[0][j - 1];
-            if (j > 1)
-                v += Value((j - 1) * half_inv_p) * moments[0][j - 2];
-            moments[0][j] = v;
-        }
-        for (int i = 1; i <= imax; ++i)
-            for (int j = 0; j <= jmax; ++j) {
-                Value v = pa * moments[i - 1][j];
-                if (i > 1)
-                    v += Value((i - 1) * half_inv_p) * moments[i - 2][j];
-                if (j > 0)
-                    v += Value(j * half_inv_p) * moments[i - 1][j - 1];
-                moments[i][j] = v;
+    void fill(const batch_t& xab, double a, double b, int imax, int jmax) {
+        imax = std::min(imax, kHermSimdAng);
+        jmax = std::min(jmax, kHermSimdAng);
+        const double p = a + b;
+        const double mu = a * b / p;
+        const double oo2p = 0.5 / p;
+        const batch_t xpa = batch_t(-b / p) * xab;
+        const batch_t xpb = batch_t(a / p) * xab;
+        sqrt_pi_p = batch_t(std::sqrt(M_PI / p));
+        memo[0][0][0] = xsimd::exp(batch_t(-mu) * xab * xab);
+        for (int i = 1; i <= imax; ++i) {
+            for (int t = 0; t <= i; ++t) {
+                batch_t v(0.0);
+                if (t - 1 >= 0 && t - 1 <= i - 1)
+                    v += batch_t(oo2p) * memo[i - 1][0][t - 1];
+                if (t <= i - 1)
+                    v += xpa * memo[i - 1][0][t];
+                if (t + 1 <= i - 1)
+                    v += batch_t(static_cast<double>(t + 1))
+                         * memo[i - 1][0][t + 1];
+                memo[i][0][t] = v;
             }
+        }
+        for (int j = 1; j <= jmax; ++j) {
+            for (int i = 0; i <= imax; ++i) {
+                for (int t = 0; t <= i + j; ++t) {
+                    batch_t v(0.0);
+                    if (t - 1 >= 0 && t - 1 <= i + j - 1)
+                        v += batch_t(oo2p) * memo[i][j - 1][t - 1];
+                    if (t <= i + j - 1)
+                        v += xpb * memo[i][j - 1][t];
+                    if (t + 1 <= i + j - 1)
+                        v += batch_t(static_cast<double>(t + 1))
+                             * memo[i][j - 1][t + 1];
+                    memo[i][j][t] = v;
+                }
+            }
+        }
     }
 
-    Value S1d(int i, int j) const { return moments[i][j]; }
-    Value kinetic_1d(int i, int j, double b_exp) const {
-        Value tt = Value(-2.0 * b_exp * b_exp) * S1d(i, j + 2)
-                   + Value(b_exp * (2 * j + 1)) * S1d(i, j);
+    batch_t S1d(int i, int j) const {
+        if (i < 0 || j < 0)
+            return batch_t(0.0);
+        return memo[i][j][0] * sqrt_pi_p;
+    }
+
+    batch_t kinetic_1d(int i, int j, double b_exp) const {
+        batch_t tt = batch_t(-2.0 * b_exp * b_exp) * S1d(i, j + 2)
+                     + batch_t(b_exp * (2 * j + 1)) * S1d(i, j);
         if (j >= 2)
-            tt -= Value(0.5 * j * (j - 1)) * S1d(i, j - 2);
+            tt -= batch_t(0.5 * j * (j - 1)) * S1d(i, j - 2);
         return tt;
     }
 };
 
-struct ScalarOverlapAxis : OverlapAxis<double, kMaxAng> {
-    double pa, pb, half_inv_p;
-
-    void init(double a, double b, double ax, double bx) {
-        const double p = a + b;
-        const double center = (a * ax + b * bx) / p;
-        pa = center - ax;
-        pb = center - bx;
-        half_inv_p = 0.5 / p;
-        moments[0][0] = std::sqrt(M_PI / p)
-                        * std::exp(-(a * b / p) * (ax - bx) * (ax - bx));
-    }
-
-    void fill_upto(int imax, int jmax) {
-        raise(pa, pb, half_inv_p, imax, jmax);
-    }
-};
-
-struct OverlapAxisBatch : OverlapAxis<xsimd::batch<double>, kHermSimdAng> {
-    using batch_t = xsimd::batch<double>;
-
-    void fill(const batch_t& xab, double a, double b, int imax, int jmax) {
-        const double p = a + b;
-        moments[0][0] = batch_t(std::sqrt(M_PI / p))
-                        * xsimd::exp(batch_t(-a * b / p) * xab * xab);
-        raise(batch_t(-b / p) * xab, batch_t(a / p) * xab, 0.5 / p, imax, jmax);
-    }
-};
-
-/// Mixed-angular multi-image ST: image-axis portable xsimd moments.
-/// Monoms that share (α_a, α_b) share one moment table per image batch.
+/// Mixed-angular multi-image ST: image-axis portable xsimd Hermite.
+/// Monoms that share (α_a, α_b) share one Hermite fill per image batch.
 /// Not bit-identical (xsimd::exp + reduce).
 inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
                                               const GridBasisFunction& b,
@@ -491,7 +495,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
     constexpr int W = static_cast<int>(batch_t::size);
 
     double s = 0.0, t = 0.0;
-    OverlapAxisBatch hx, hy, hz;
+    HermiteAxisBatch hx, hy, hz;
     const batch_t three(3.0);
     const batch_t two(2.0);
     const int na = static_cast<int>(a.size());
@@ -604,7 +608,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
                             const double bcs[3] = {pa.center[0] - dx[im],
                                                    pa.center[1] - dy[im],
                                                    pa.center[2] - dz[im]};
-                            ScalarOverlapAxis hx_s, hy_s, hz_s;
+                            HermiteTab hx_s, hy_s, hz_s;
                             hx_s.init(pa.alpha, pb.alpha, pa.center[0], bcs[0]);
                             hy_s.init(pa.alpha, pb.alpha, pa.center[1], bcs[1]);
                             hz_s.init(pa.alpha, pb.alpha, pa.center[2], bcs[2]);
@@ -613,15 +617,26 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
                             hx_s.fill_upto(ifill, jfill);
                             hy_s.fill_upto(ifill, jfill);
                             hz_s.fill_upto(ifill, jfill);
-                            const double sx = hx_s.S1d(pa.l[0], pb.l[0]);
-                            const double sy = hy_s.S1d(pa.l[1], pb.l[1]);
-                            const double sz = hz_s.S1d(pa.l[2], pb.l[2]);
+                            auto kin1d = [](const HermiteTab& h, int i, int j,
+                                            double b_exp) {
+                                double tt =
+                                    -2.0 * b_exp * b_exp
+                                        * h.S1d_filled(i, j + 2)
+                                    + b_exp * (2 * j + 1) * h.S1d_filled(i, j);
+                                if (j >= 2)
+                                    tt -= 0.5 * j * (j - 1)
+                                          * h.S1d_filled(i, j - 2);
+                                return tt;
+                            };
+                            const double sx = hx_s.S1d_filled(pa.l[0], pb.l[0]);
+                            const double sy = hy_s.S1d_filled(pa.l[1], pb.l[1]);
+                            const double sz = hz_s.S1d_filled(pa.l[2], pb.l[2]);
                             const double tx =
-                                hx_s.kinetic_1d(pa.l[0], pb.l[0], pb.alpha);
+                                kin1d(hx_s, pa.l[0], pb.l[0], pb.alpha);
                             const double ty =
-                                hy_s.kinetic_1d(pa.l[1], pb.l[1], pb.alpha);
+                                kin1d(hy_s, pa.l[1], pb.l[1], pb.alpha);
                             const double tz =
-                                hz_s.kinetic_1d(pa.l[2], pb.l[2], pb.alpha);
+                                kin1d(hz_s, pa.l[2], pb.l[2], pb.alpha);
                             const double c = pa.coeff * pb.coeff;
                             s += c * sx * sy * sz;
                             t += c
@@ -665,27 +680,35 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a,
                 const double bcs[3] = {pa0.center[0] - dx[im],
                                        pa0.center[1] - dy[im],
                                        pa0.center[2] - dz[im]};
-                ScalarOverlapAxis hx_s, hy_s, hz_s;
+                HermiteTab hx_s, hy_s, hz_s;
                 hx_s.init(pa0.alpha, pb0.alpha, pa0.center[0], bcs[0]);
                 hy_s.init(pa0.alpha, pb0.alpha, pa0.center[1], bcs[1]);
                 hz_s.init(pa0.alpha, pb0.alpha, pa0.center[2], bcs[2]);
                 hx_s.fill_upto(imax, jmax);
                 hy_s.fill_upto(imax, jmax);
                 hz_s.fill_upto(imax, jmax);
+                auto kin1d = [](const HermiteTab& h, int i, int j,
+                                double b_exp) {
+                    double tt = -2.0 * b_exp * b_exp * h.S1d_filled(i, j + 2)
+                                + b_exp * (2 * j + 1) * h.S1d_filled(i, j);
+                    if (j >= 2)
+                        tt -= 0.5 * j * (j - 1) * h.S1d_filled(i, j - 2);
+                    return tt;
+                };
                 for (int ka = 0; ka < na_g; ++ka) {
                     const auto& pa = a[static_cast<std::size_t>(ia_list[ka])];
                     for (int kb = 0; kb < nb_g; ++kb) {
                         const auto& pb =
                             b[static_cast<std::size_t>(ib_list[kb])];
-                        const double sx = hx_s.S1d(pa.l[0], pb.l[0]);
-                        const double sy = hy_s.S1d(pa.l[1], pb.l[1]);
-                        const double sz = hz_s.S1d(pa.l[2], pb.l[2]);
+                        const double sx = hx_s.S1d_filled(pa.l[0], pb.l[0]);
+                        const double sy = hy_s.S1d_filled(pa.l[1], pb.l[1]);
+                        const double sz = hz_s.S1d_filled(pa.l[2], pb.l[2]);
                         const double tx =
-                            hx_s.kinetic_1d(pa.l[0], pb.l[0], pb.alpha);
+                            kin1d(hx_s, pa.l[0], pb.l[0], pb.alpha);
                         const double ty =
-                            hy_s.kinetic_1d(pa.l[1], pb.l[1], pb.alpha);
+                            kin1d(hy_s, pa.l[1], pb.l[1], pb.alpha);
                         const double tz =
-                            hz_s.kinetic_1d(pa.l[2], pb.l[2], pb.alpha);
+                            kin1d(hz_s, pa.l[2], pb.l[2], pb.alpha);
                         const double c = pa.coeff * pb.coeff;
                         s += c * sx * sy * sz;
                         t += c * (tx * sy * sz + sx * ty * sz + sx * sy * tz);
@@ -807,7 +830,7 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a,
 }
 
 /// Fused S+T over all live lattice images. Pure s–s and mixed-angular (L≤d)
-/// use image-axis xsimd on slab-class image counts; otherwise scalar moments.
+/// use image-axis xsimd on slab-class image counts; otherwise scalar Hermite.
 inline void contracted_ST_periodic_impl(const GridBasisFunction& a,
                                         const GridBasisFunction& b,
                                         const double L[3], const int m[3],
@@ -869,7 +892,7 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a,
         return;
     }
 
-    // Mixed angular: slab-class image-axis moment xsimd when L ≤ d and
+    // Mixed angular: slab-class image-axis Hermite xsimd when L ≤ d and
     // monoms share shell centers; otherwise per-image contracted_ST_shift.
     const int nimg_est = (2 * m[0] + 1) * (2 * m[1] + 1) * (2 * m[2] + 1);
     const int max_la = basis_max_cart_l(a);
@@ -910,7 +933,7 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a,
         }
     }
 
-    // Per-image moment path (fill_upto + monom reuse).
+    // Per-image Hermite path (fill_upto + monom reuse).
     double s = 0.0, t = 0.0;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
         for (int ty = -m[1]; ty <= m[1]; ++ty)
@@ -1035,9 +1058,9 @@ void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
         return;
     }
 
-    // Local moment table + bottom-up fill per (α_a, α_b, geometry). Grouping monoms
+    // Local Hermite + bottom-up fill per (α_a, α_b, geometry). Grouping monoms
     // that share exponents fills the E table once (kinetic needs j+2).
-    ScalarOverlapAxis hx, hy, hz;
+    HermiteTab hx, hy, hz;
     HermiteGeomKey key;
     double s = 0.0, t = 0.0;
     const int na = static_cast<int>(a.size());
@@ -1090,12 +1113,19 @@ void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
                 hz.fill_upto(max_la, jfill);
             }
             // Direct filled-table ST (no recursive E).
-            const double sx = hx.S1d(pa.l[0], pb.l[0]);
-            const double sy = hy.S1d(pa.l[1], pb.l[1]);
-            const double sz = hz.S1d(pa.l[2], pb.l[2]);
-            const double tx = hx.kinetic_1d(pa.l[0], pb.l[0], pb.alpha);
-            const double ty = hy.kinetic_1d(pa.l[1], pb.l[1], pb.alpha);
-            const double tz = hz.kinetic_1d(pa.l[2], pb.l[2], pb.alpha);
+            auto kin1d = [](const HermiteTab& h, int i, int j, double b_exp) {
+                double tt = -2.0 * b_exp * b_exp * h.S1d_filled(i, j + 2)
+                            + b_exp * (2 * j + 1) * h.S1d_filled(i, j);
+                if (j >= 2)
+                    tt -= 0.5 * j * (j - 1) * h.S1d_filled(i, j - 2);
+                return tt;
+            };
+            const double sx = hx.S1d_filled(pa.l[0], pb.l[0]);
+            const double sy = hy.S1d_filled(pa.l[1], pb.l[1]);
+            const double sz = hz.S1d_filled(pa.l[2], pb.l[2]);
+            const double tx = kin1d(hx, pa.l[0], pb.l[0], pb.alpha);
+            const double ty = kin1d(hy, pa.l[1], pb.l[1], pb.alpha);
+            const double tz = kin1d(hz, pa.l[2], pb.l[2], pb.alpha);
             const double c = pa.coeff * pb.coeff;
             s += c * sx * sy * sz;
             t += c * (tx * sy * sz + sx * ty * sz + sx * sy * tz);
