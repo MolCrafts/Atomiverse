@@ -809,11 +809,9 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
         methods
   - [ ] `pw::PW` (13 on each backend), sharing the k-point, smearing and
         dispersion values with `GpwDft`
-  - [ ] `md::ConstPotBO`, `scf::D4`, `md::DipoleElectrodeJoint`,
-        `scf::SelectedCI`, `minimizer::FIRE` (8 to 15 each)
+  - [ ] `scf::D4`, `scf::SelectedCI`, `minimizer::FIRE` (8 to 15 each)
   - [ ] the remaining classes, one directory at a time
-  - [ ] the sentence on public field edits in `unit-contract.md`, and the
-        method pages that describe public members
+  - [ ] the method pages that describe public members
 - **CPU/CUDA execution split.** CPU: `cpu::Runtime` (ledger with alive token,
   hand-written initial-force walk, box-revision invalidation, own
   `cpu::Driver::unfix`, MPI-reduced declared-convergence criteria). CUDA:

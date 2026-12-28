@@ -429,12 +429,12 @@ truncated `units::coulomb` literal — with the exact
 | \(\max_i \lvert Q_i^{\mathrm{CG}} - Q_i^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO dual | **1e-8** | site-wise dual twin |
 | \(\lvert Q_{\mathrm{group}}^{\mathrm{CG}} - Q_{\mathrm{group}}^{\mathrm{BO}}\rvert\) [e] | \(\le 10^{-8}\) | dense BO dual | **1e-8** | bot and top groups |
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | ~0 (`symm`) | **1e-10** | electroneutrality residual |
-| Primary \(Q_{\mathrm{top}}\) [e] | within **1e-6** of pin | **0.27175356** (MetalWalls) | abs \(\le\) **1e-6** | 2-elec madelung, `xy_image_range=0` |
+| Primary \(Q_{\mathrm{top}}\) [e] | within **1e-6** of pin | **0.27175356** (MetalWalls) | abs \(\le\) **1e-6** | 2-elec madelung, image range 0 |
 | Electrolyte \(q\) | unchanged \(\{+0.5,-0.5\}\) | fixed | exact write-back | only electrode rows rewritten |
 | MD-bound \(Q_{\mathrm{top}}\) vs BO | \(\lvert\Delta\rvert \le 10^{-6}\) e | dense BO | **1e-6** | one VV step, `PairCoulCut` |
 
 The large-plate numbers are a CG-vs-dense-BO equivalence on a shared truncated
-\(A\), not a MetalWalls comparison: at `xy_image_range = 0` the plate sits
+\(A\), not a MetalWalls comparison: at image range 0 the plate sits
 20.9% above MetalWalls' full 2D-Ewald answer (0.365146 vs 0.301964 e), and the
 gap shrinks only as \(0.0260/R\).
 
@@ -589,7 +589,7 @@ in seconds.
   place.
 - **2 ranks.** Higher rank counts reuse the same halo endpoints but are not
   separately pinned.
-- **Primary-cell solve** (`xy_image_range = 0`) — the electrode physics is
+- **Primary-cell solve** (image range 0) — the electrode physics is
   deliberately minimal; accuracy of the solve itself is pinned by the other
   sections.
 
@@ -877,7 +877,7 @@ kernel, the \(\sqrt{2}\,\eta_i\) self term, and the same RHS).
 | \(\eta_2\) (top) | **0.955** Å⁻¹ (a deliberately dissimilar width; MetalWalls' graphite width is 0.955234657 bohr⁻¹ = 1.805131886 Å⁻¹) |
 | Separation \(d\) | 4 Å (sites at \(z = 18, 22\) Å; cubic box 40 Å) |
 | \(\Psi_{\mathrm{bot}},\Psi_{\mathrm{top}}\) | 0 V, 1 V (\(\Delta\Psi=1\) V) |
-| Electroneutrality | on (\(Q_2=-Q_1\)); default `xy_image_range = 0` (image-free) |
+| Electroneutrality | on (\(Q_2=-Q_1\)); default image range 0 (image-free) |
 
 \[
 Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722099576314}\ e,
@@ -906,7 +906,7 @@ confirmed.
 2×2-atom square walls (\(a = 2\) Å, \(L_x=L_y=4\) Å) at \(z = 8\) and 13 Å
 (separation 5 Å) in a 4×4×24 Å box; \(\eta_{\mathrm{bot}}=1.979\),
 \(\eta_{\mathrm{top}}=0.955\) Å⁻¹, \(\Delta\Psi=1\) V,
-`xy_image_range = 100`. Asserted: electroneutrality, the sign of
+image range 100. Asserted: electroneutrality, the sign of
 \(Q_{\mathrm{top}}\) follows \(\Delta\Psi\), the mixed-η solution lands
 **strictly between** its two shared-η twins, and the 3-arg overload at equal
 η reproduces the 2-arg shared path (≤ 1e-14 e/site). The charge itself is not
@@ -950,7 +950,7 @@ const double resid = conp.neutrality_residual();  // ≤ 1e-12
 | -------- | --------------: | --: | --- | ----- |
 | Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722099576314** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
 | Case 1 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-12}\) | 0 (electroneutral) | **1e-12** | projector on |
-| Case 2 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | 0 (electroneutral) | **1e-10** | 2×2 walls, `xy_image_range = 100` |
+| Case 2 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | 0 (electroneutral) | **1e-10** | 2×2 walls, image range 100 |
 | Case 2 \(\mathrm{sign}(Q_{\mathrm{top}})\) | \(+1\) at \(\Delta\Psi=+1\) V | \(+\) | exact | capacitive polarity |
 | Case 2 bracket \(Q^{\eta=1.979} < Q^{\mathrm{mixed}} < Q^{\eta=0.955}\) | required | strict ordering | exact | smaller η ⇒ smaller \(A_{ii}\) ⇒ more charge |
 | 3-arg `add_electrode` at equal η vs 2-arg shared path [e/site] | identical | 0 | **1e-14** | overload equivalence |
@@ -1165,7 +1165,7 @@ prediction + CG iteration reduction, not the blend.
 | Item | Setting |
 | ---- | ------- |
 | ASPC order | \(K=5\) coeffs == MetalWalls `B1..B6` (rel ≤ 1e-15); \(K=2\) coeffs \(\{1/2,-2,5/2\}\) (exact) |
-| CG vs dense | 4-atom madelung family, `xy_image_range = 0`, \(\eta=2\) Å⁻¹, \(\Psi=(0,1)\) V |
+| CG vs dense | 4-atom madelung family, image range 0, \(\eta=2\) Å⁻¹, \(\Psi=(0,1)\) V |
 | CG iter comparison | 3×3 atoms/wall (**18** electrode sites) + 4 ions, \(L_{xy}=6\) Å, \(L_z=20\) Å |
 | Drift protocol | electrolyte \(z\) shifts each launch so \(b\) changes; primary cell only; 16 steps |
 | Neutrality | on; \(\lvert\sum Q_i\rvert \le 10^{-8}\,e\) |
