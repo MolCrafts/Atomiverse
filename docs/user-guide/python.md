@@ -2823,7 +2823,11 @@ force, preserving zeros at interior knots and endpoints. Any odd number
 of lookup points places a knot at exactly 90 degrees.
 Optional `fp` gives the force slopes at 0 and 180 in energy per degree
 squared. Omit it or use `None` for a type to take slopes from the first
-and last sample pairs. Each minimum-image leg from the center `atomj`
+and last sample pairs. Both slopes must be finite in energy per radian
+squared. If conversion or a secant overflows, `ValueError` identifies the
+zero-based angle type and the endpoint in degrees.
+
+Each minimum-image leg from the center `atomj`
 must have positive length. The force denominator uses at least 0.001
 for sin θ near folded and straight angles.
 

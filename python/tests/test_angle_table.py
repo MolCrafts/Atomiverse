@@ -18,6 +18,10 @@ def test_constructor_checks_force_slopes():
     assert AngleTable is Table
     with pytest.raises(ValueError, match="matching rows"):
         Table([[0, 180]], [[1, 2]], [[0, 0]], 5, fp=[None, None])
+    with pytest.raises(ValueError, match="angle type 1 at 180 degrees"):
+        Table([[0, 180]] * 2, [[1, 2]] * 2, [[0, 0]] * 2, 5, fp=[None, [0, 1e308]])
+    with pytest.raises(ValueError, match="angle type 0 at 0 degrees"):
+        Table([[0, 1e-12, 180]], [[1, 2, 3]], [[0, 1e300, 0]], 5)
 
 
 @pytest.mark.parametrize("driver_type", [Evaluate, MD])

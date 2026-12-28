@@ -62,6 +62,12 @@ AngleTable::AngleTable(
                              (*fp[t])[1] * degrees * degrees}
                 : std::array{(q[1] - q[0]) / (x[1] - x[0]),
                              (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
+        for (std::size_t end = 0; end < slopes.size(); ++end)
+            if (!std::isfinite(slopes[end]))
+                throw std::invalid_argument(
+                    "AngleTable: nonfinite force slope for angle type "
+                    + std::to_string(t)
+                    + (end == 0 ? " at 0 degrees" : " at 180 degrees"));
         auto de = internal::curvature(x, e, -q.front(), -q.back());
         auto dq = internal::curvature(x, q, slopes[0], slopes[1]);
         std::vector<double> energy(points), force(points);
