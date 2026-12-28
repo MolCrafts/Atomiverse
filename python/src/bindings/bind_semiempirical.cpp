@@ -1,27 +1,13 @@
 /// @file python/src/bindings/bind_semiempirical.cpp
-/// @brief AM1 semiempirical bindings: AM1, AM1Result, the `single_point`
-///        entry, `AM1.forces`, and the AM1-BCC / ABCG2 charge model
-///        `AM1BCCCharges`.
+/// @brief Semiempirical bindings: the NDDO methods, GFN-xTB, IPEA-xTB, DFTB
+///        and the AM1-BCC / ABCG2 charge model.
 ///
-/// AM1 — *Austin Model 1* — is a **semiempirical** electronic-structure
-/// method: it solves an approximate quantum-mechanical model of the valence
-/// electrons in which most of the expensive electron-electron integrals are
-/// dropped (the NDDO approximation, *neglect of diatomic differential
-/// overlap*) and the survivors are replaced by numbers fitted once per
-/// chemical element. That buys a cost between a classical force field and a
-/// Gaussian-basis Hartree-Fock solve, at the price of transferability.
-///
-/// `AM1` publishes energy [eV], Mulliken charges [e] and nuclear forces
-/// [eV/Å], so it serves two workflows: `cpu::single_point` for a one-shot
-/// solve, and the MD driver as a nested force source — semiempirical
-/// Born-Oppenheimer dynamics, wired on the Python side through
-/// `MD.set_evaluator` (`bind_md.cpp`, `set_evaluator_am1`).
-///
-/// Every result channel writes back into the borrowed molpy.Frame per the
-/// pinned to_molpy round-trip contract: energy onto typed meta, charges onto
-/// the atoms charge column, forces onto fx/fy/fz.
+/// Every method has the same entries: `run(frame)` writes energy and charges
+/// to the borrowed molpy.Frame, `forces(frame)` also writes and returns the
+/// forces, and the `last_*()` methods read the results of the last evaluation
+/// (`method_entry.h`).
 
-#include "force_array.h"
+#include "method_entry.h"
 #include "molpy_frame_bridge.h"
 #include "nddo_bindings.h"
 #include "result_array.h"
@@ -37,7 +23,6 @@
 #include <nanobind/stl/vector.h>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
@@ -55,7 +40,6 @@
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
-#include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -73,60 +57,65 @@ using namespace ATV;
 
 namespace {
 
-/// @brief Evaluate energy and charges over a borrowed molpy.Frame.
+/// @brief AM1 energy and charges; the MPI launcher dispatches a task.
 ///
-/// Calls the method's Frame entry and publishes through the existing molpy
-/// bridge. Existing force columns are preserved by run().
-///
-/// @param dftb  Borrowed method; its `last_*()` accessors are populated.
-/// @param frame_obj A `molpy.Frame`.
-/// @throws std::runtime_error (Python `RuntimeError`) when the SCC does not
-///         converge within `max_scc`, when the frame carries an element
-///         outside H/C/N/O, or on any of the boundary/k-mesh conflicts the
-///         method rejects.
-template <class Method>
-void dftb_run(Method& dftb, nb::object frame_obj) {
-    if (cpu::task::LauncherGate{}.active())
-        throw std::runtime_error("DFTB has no MPI single-point task payload; "
-                                 "run without the launcher");
-    auto fref = borrow_molpy_frame(frame_obj);
-    cpu::Frame work = cpu::from_molpy(*fref);
-    {
-        nb::gil_scoped_release release;
-        dftb.run(work);
+/// The task solves on the worker ranks, so only the Frame receives results
+/// there and the `last_*()` accessors read as empty.
+void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
+#ifdef ATV_HAS_MPI
+    if (cpu::task::LauncherGate{}.active()) {
+        if (method.sto6g)
+            throw std::runtime_error("AM1 with STO-6G overlaps requires "
+                                     "a local run");
+        auto frame = borrow_molpy_frame(frame_obj);
+        cpu::Frame work = cpu::from_molpy(*frame);
+        cpu::task::AM1Params p{};
+        p.charge = method.charge;
+        p.multiplicity = method.multiplicity;
+        p.max_iter = method.max_iter;
+        p.density_tol = method.density_tol;
+        p.energy_tol = method.energy_tol;
+        const std::string profile{units::frame_profile(work)};
+        const auto reference = units::reduced_reference(work);
+        const auto task_style = profile == "electronic"
+                                    ? units::Style::metal
+                                    : units::frame_style(work);
+        const bool convert = profile != units::style_name(task_style);
+        cpu::task::TaskSpec spec{cpu::task::SinglePointTask{p, task_style}};
+        cpu::Frame result(0);
+        method.reset_history();
+        {
+            nb::gil_scoped_release release;
+            cpu::task::TaskDispatcher dispatcher(MPI_COMM_WORLD);
+            result =
+                dispatcher
+                    .dispatch(spec,
+                              convert ? units::convert(
+                                            work, units::style_name(task_style))
+                                      : work)
+                    .frame;
+            if (convert)
+                result = units::convert(std::move(result), profile, reference);
+        }
+        // The task also computes forces. run() leaves those of the Frame.
+        for (auto key : {kEnergy, kEnergyElectronic})
+            work.meta.get(key) = result.meta.get(key);
+        std::copy_n(result.span(kAtom_charge).data(), work.nlocal(),
+                    work.span(kAtom_charge).data());
+        publish_energy(work, *frame);
+        return;
     }
-    cpu::to_molpy(work, *fref);
-}
-
-/// @brief Solve and also return the forces as an (n_atoms, 3) array in Frame units.
-template <class Method>
-ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
-    if (cpu::task::LauncherGate{}.active())
-        throw std::runtime_error("DFTB has no MPI single-point task payload; "
-                                 "run without the launcher");
-    auto fref = borrow_molpy_frame(frame_obj);
-    cpu::Frame work = cpu::from_molpy(*fref);
-    {
-        nb::gil_scoped_release release;
-        dftb.forces(work);
-    }
-    const int n = work.nlocal();
-    std::vector<double> flat(static_cast<std::size_t>(3 * n));
-    for (int i = 0; i < n; ++i) {
-        flat[static_cast<std::size_t>(3 * i + 0)] = work.span(kAtom_fx)[i];
-        flat[static_cast<std::size_t>(3 * i + 1)] = work.span(kAtom_fy)[i];
-        flat[static_cast<std::size_t>(3 * i + 2)] = work.span(kAtom_fz)[i];
-    }
-    cpu::to_molpy(work, *fref);
-    return to_force_array(flat);
+#endif
+    run_method(method, frame_obj);
 }
 
 template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device) {
-    nb::class_<Method, Base...>(m, name, "Molecular GFN1-xTB for H/C/N/O.")
-        .def_prop_ro("device", [device](const Method&) { return device; })
-        .def_rw("with_forces", &Method::with_forces,
-                "Add analytic forces when mounted on a driver.")
+    nb::class_<Method, Base...> cls(
+        m, name,
+        "Molecular GFN1-xTB for H/C/N/O. The energy is "
+        "the electronic Helmholtz free energy.");
+    cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
@@ -139,32 +128,11 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device) {
                 "Maximum shell residual in electrons.")
         .def_rw("max_scc", &Method::max_scc, "SCC iteration limit.")
         .def_rw("mix_beta", &Method::mix_beta,
-                "Charge mixing fraction in (0, 1].")
-        .def("run", &dftb_run<Method>, nb::arg("frame"),
-             "Write Helmholtz free energy and preserve existing forces.")
-        .def("forces", &dftb_forces<Method>, nb::arg("frame"),
-             "Write free energy and forces and return the (N, 3) forces.")
-        .def("last_energy", &Method::last_energy, "Free energy in eV.")
-        .def("last_internal_energy", &Method::last_internal_energy,
-             "Internal energy in eV.")
-        .def("last_entropy", &Method::last_entropy,
-             "Electronic entropy in k_B.")
-        .def("last_electron_count", &Method::last_electron_count,
-             "Density trace.")
-        .def("last_scc_iterations", &Method::last_scc_iterations)
-        .def("last_scc_residual", &Method::last_scc_residual)
-        .def(
-            "last_occupations",
-            [](const Method& method) {
-                return to_vector_array(method.last_occupations());
-            },
-            "Orbital occupations in electrons, copied in energy order.")
-        .def(
-            "last_charges",
-            [](const Method& method) {
-                return to_vector_array(method.last_charges());
-            },
-            "Mulliken charges in e, copied in Frame order.");
+                "Charge mixing fraction in (0, 1].");
+    bind_entries(cls);
+    bind_last_results(cls);
+    bind_last_scc(cls);
+    bind_last_thermal(cls);
 }
 
 template <class AM1BCCCharges>
@@ -269,7 +237,7 @@ void bind_semiempirical(nb::module_& m) {
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
 #endif
-    bind_nddo_method<AM1>(m, "AM1", "cpu", true);
+    bind_nddo_method<AM1>(m, "AM1", "cpu", true, &run_am1);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
     bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
@@ -310,10 +278,7 @@ void bind_semiempirical(nb::module_& m) {
         .def_ro("forces_ev_a", &AM1Result::forces_ev_a,
                 "Nuclear forces [eV/A], flat (fx0, fy0, fz0, fx1, ...) over "
                 "3 * n_atoms. Empty until a force evaluation ran on THIS "
-                "object: AM1.forces(frame), or single_point(frame, method) — "
-                "the Evaluate pass requests gradients, so it fills this too. "
-                "Energy-only run() clears this channel. Native borrowed "
-                "driver mounts retain results on the original method object.")
+                "object. Energy-only run() clears this channel.")
         .def_ro("reference", &AM1Result::reference,
                 "Literature reference for the parameterization.");
 
@@ -327,144 +292,65 @@ void bind_semiempirical(nb::module_& m) {
     bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
 #endif
 
-    // ── single_point: one Evaluate pass over a borrowed molpy.Frame ──
-    m.def(
-        "single_point",
-        [](nb::object frame_obj, AM1& method) {
-            const cpu::task::LauncherGate gate;
-            auto fref = borrow_molpy_frame(frame_obj);
-            cpu::Frame work = cpu::from_molpy(*fref);
-            if (!gate.active()) {
-                {
-                    nb::gil_scoped_release release;
-                    cpu::single_point(work, method);
-                }
-                // Unlike the PW path, AM1 writes a per-atom output (the
-                // Mulliken charge column, plus fx/fy/fz), so the work frame
-                // must return to the SAME molpy.Frame via the pinned
-                // to_molpy round-trip contract.
-                cpu::to_molpy(work, *fref);
-                return;
-            }
-#ifdef ATV_HAS_MPI
-            // Launcher-hosted rank 0: dispatch a SinglePoint task. Results
-            // (energy [eV] + charges [e]) come back through the Frame;
-            // NOTE the borrowed method's last_result() is NOT populated on
-            // this path — the solve ran inside the per-rank materializers.
-            if (method.sto6g)
-                throw std::runtime_error("AM1 with STO-6G overlaps requires "
-                                         "a local run");
-            cpu::task::AM1Params p{};
-            p.charge = method.charge;
-            p.multiplicity = method.multiplicity;
-            p.max_iter = method.max_iter;
-            p.density_tol = method.density_tol;
-            p.energy_tol = method.energy_tol;
-            const auto task_style = units::frame_profile(work) == "electronic"
-                                        ? units::Style::metal
-                                        : units::frame_style(work);
-            if (units::frame_profile(work) != units::style_name(task_style))
-                work = units::convert(std::move(work),
-                                      units::style_name(task_style));
-            cpu::task::TaskSpec spec{cpu::task::SinglePointTask{p, task_style}};
-            cpu::Frame result(0);
-            {
-                nb::gil_scoped_release release;
-                cpu::task::TaskDispatcher dispatcher(MPI_COMM_WORLD);
-                result = dispatcher.dispatch(spec, std::move(work)).frame;
-            }
-            cpu::to_molpy(result, *fref);
-#endif
-        },
-        nb::arg("frame"), nb::arg("method"),
-        "Run one AM1 single-point — one SCF solve at the geometry the frame "
-        "already holds, with nothing moved afterwards. Results land back on "
-        "the same molpy.Frame: total energy [eV] on frame.meta['energy'], "
-        "Mulliken charges [e] on the atoms charge column, and nuclear forces "
-        "[eV/A] on fx/fy/fz (the Evaluate pass requests gradients, so this "
-        "entry computes them too — AM1.forces(frame) is the one that also "
-        "RETURNS them as an array). The global interpreter lock is released "
-        "during compute; read method.last_result() for the "
-        "Hartree / kcal-mol detail (serial path only — under the MPI "
-        "launcher the solve runs on the worker ranks and only the Frame "
-        "comes back).");
-
-    nb::class_<GFN0, cpu::Component>(
+    nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
         "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
-        "integer occupations. Pass the net charge in e. Evaluate in metal "
-        "units writes energy (eV) and replaces atom charges with Hamiltonian "
-        "EEQ charges (e) on every call.")
-        .def(nb::init<int>(), nb::arg("charge") = 0)
-        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).")
-        .def_rw("with_forces", &GFN0::with_forces,
-                "Include analytic forces (eV/Å). Default is False.")
-        .def("last_energy", &GFN0::last_energy, "Last total energy (eV).");
+        "integer occupations. Pass the net charge in e. Every evaluation "
+        "replaces the atom charges with Hamiltonian EEQ charges (e).");
+    gfn0.def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).");
+    bind_entries(gfn0);
+    bind_last_results(gfn0);
 
     using cpu::semiempirical::IPEA;
-    nb::class_<IPEA, cpu::Component>(
+    nb::class_<IPEA, cpu::Component> ipea(
         m, "IPEA",
-        "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
-        "For isolated NVE dynamics, set with_forces=True before "
-        "MD.set_evaluator "
-        "and use metal units (ps, angstrom, eV). SCC failure raises "
-        "RuntimeError. "
-        "Set with_forces for analytic forces, compute_vip or compute_vea "
-        "for vertical ionization energy or electron affinity (eV). "
-        "Hessian.set_evaluator(method) enables forces on a private copy "
-        "of the ground-state settings.")
-        .def(nb::init<int, int>(), nb::arg("charge") = 0,
+        "Closed-shell H/C/N/O IPEA-xTB. SCC failure raises RuntimeError. Set "
+        "compute_vip or compute_vea for the vertical ionization energy or "
+        "electron affinity. For isolated NVE dynamics pass the method to "
+        "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
+        "copies the ground-state settings.");
+    ipea.def(nb::init<int, int>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1)
         .def_ro("charge", &IPEA::charge)
         .def_ro("multiplicity", &IPEA::multiplicity)
-        .def_rw("with_forces", &IPEA::with_forces)
         .def_rw("compute_vip", &IPEA::compute_vip)
         .def_rw("compute_vea", &IPEA::compute_vea)
         .def_rw("scc_tol", &IPEA::scc_tol)
         .def_rw("max_scc", &IPEA::max_scc)
         .def_rw("mix_beta", &IPEA::mix_beta)
-        .def("last_energy", &IPEA::last_energy)
-        .def("last_vip", &IPEA::last_vip)
-        .def("last_vea", &IPEA::last_vea)
-        .def("last_scc_residual", &IPEA::last_scc_residual)
-        .def("last_scc_iterations", &IPEA::last_scc_iterations);
+        .def("last_vip", &IPEA::last_vip,
+             "Vertical ionization energy in the units of last_energy(); NaN "
+             "without compute_vip.")
+        .def("last_vea", &IPEA::last_vea,
+             "Vertical electron affinity in the units of last_energy(); NaN "
+             "without compute_vea.");
+    bind_entries(ipea);
+    bind_last_results(ipea);
+    bind_last_scc(ipea);
 
-    nb::class_<DFTB0, cpu::Component>(m, "DFTB0",
-                                      "Non-SCC mio-1-1 tight binding for "
-                                      "neutral closed-shell CHNO molecules.")
-        .def(nb::init<>())
-        .def("run", &dftb_run<DFTB0>, nb::arg("frame"),
-             "Overwrite energy [eV] and charges [e]; preserve existing forces.")
-        .def("forces", &dftb_forces<DFTB0>, nb::arg("frame"),
-             "Overwrite energy, charges and forces; return forces [eV/A].")
-        .def("last_energy", &DFTB0::last_energy)
-        .def("last_charges", [](const DFTB0& self) {
-            const auto q = self.last_charges();
-            return std::vector<double>(q.begin(), q.end());
-        });
+    nb::class_<DFTB0, cpu::Component> dftb0(
+        m, "DFTB0",
+        "Non-SCC mio-1-1 tight binding for neutral closed-shell CHNO "
+        "molecules.");
+    dftb0.def(nb::init<>());
+    bind_entries(dftb0);
+    bind_last_results(dftb0);
 
     using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component>(m, "GFN2",
-                                     "Closed-shell molecular GFN2-xTB for "
-                                     "H/C/N/O/F. Use single_point(frame, "
-                                     "method).")
-        .def(nb::init<int>(), nb::arg("charge") = 0)
+    nb::class_<GFN2, cpu::Component> gfn2(
+        m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
+    gfn2.def(nb::init<int>(), nb::arg("charge") = 0)
         .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
         .def_rw("scc_tol", &GFN2::scc_tol,
                 "Maximum population and multipole change in atomic units.")
         .def_rw("max_scc", &GFN2::max_scc,
                 "SCC iteration limit. Exhaustion raises RuntimeError.")
         .def_rw("mix_beta", &GFN2::mix_beta,
-                "Anderson mixing factor in (0, 1].")
-        .def_rw("with_forces", &GFN2::with_forces,
-                "Request analytic forces in Frame units (default False).")
-        .def_prop_ro("last_energy", &GFN2::last_energy, "Total energy [eV].")
-        .def_prop_ro("last_scc_residual", &GFN2::last_scc_residual,
-                     "Final maximum SCC change in atomic units.")
-        .def_prop_ro("last_scc_iterations", &GFN2::last_scc_iterations,
-                     "SCC iterations in the last solve.")
-        .def_prop_ro("last_mulliken_dq", &GFN2::last_mulliken_dq,
-                     "Mulliken charges [e] in Frame order.");
+                "Anderson mixing factor in (0, 1].");
+    bind_entries(gfn2);
+    bind_last_results(gfn2);
+    bind_last_scc(gfn2);
 
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(
@@ -554,12 +440,13 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::DFTB3;
     m.attr("k3obHubbardDerivsHa") =
         nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
-    nb::class_<DFTB3>(m, "DFTB3",
-                      "Neutral closed-shell CHNO. Choose threeob for cluster "
-                      "(default) or lattice Γ Ewald "
-                      "DampXH and assign hubbard_du_ha explicitly. Pass the "
-                      "method to Evaluate.set_evaluator for a driver run.")
-        .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+    nb::class_<DFTB3> dftb3(
+        m, "DFTB3",
+        "Neutral closed-shell CHNO. Choose threeob for cluster "
+        "(default) or lattice Γ Ewald "
+        "DampXH and assign hubbard_du_ha explicitly. Pass the "
+        "method to Evaluate.set_evaluator for a driver run.");
+    dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"),
              nb::arg("boundary"))
         .def_ro("boundary", &DFTB3::boundary,
@@ -570,23 +457,18 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
         .def_rw("max_scc", &DFTB3::max_scc, "Iteration budget.")
         .def_rw("mix_beta", &DFTB3::mix_beta, "Anderson relaxation in (0,1].")
-        .def("run", &dftb_run<DFTB3>, nb::arg("frame"),
-             "Replace energy and gross charges, preserving forces.")
-        .def("forces", &dftb_forces<DFTB3>, nb::arg("frame"),
-             "Replace energy, charges and forces. Return (N,3) forces in Frame "
-             "units.")
-        .def("last_scc_iterations", &DFTB3::last_scc_iterations,
-             "Last SCC iteration count.")
-        .def("last_scc_residual", &DFTB3::last_scc_residual,
-             "Last maximum charge residual [e].")
-        .def("last_energy", &DFTB3::last_energy, "Total energy [eV].")
-        .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy [eV].")
-        .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy [eV].");
+        .def("last_e2", &DFTB3::last_e2,
+             "Quadratic SCC energy in the units of last_energy().")
+        .def("last_e3", &DFTB3::last_e3,
+             "Cubic SCC energy in the units of last_energy().");
+    bind_entries(dftb3);
+    bind_last_results(dftb3);
+    bind_last_scc(dftb3);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
     // offset. Drivers take it through concrete DFTB2& setters instead.
-    nb::class_<DFTB2>(
+    nb::class_<DFTB2> dftb2(
         m, "DFTB2",
         "SCC-DFTB2 (self-consistent-charge density-functional tight binding) "
         "for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998). A "
@@ -595,10 +477,9 @@ void bind_semiempirical(nb::module_& m) {
         "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
         "reference energies on the same parameter set.\n\n"
         "SK set, charge, multiplicity and temperature are fixed. The other "
-        "settings are plain writable members, not a config object. Drives "
-        "single_point(frame, method) for one solve and forces(frame) for the "
-        "gradient; the same object is a force source for MD and geometry "
-        "optimisation.")
+        "settings are plain writable members, not a config object. The same "
+        "object is a force source for MD and geometry optimisation.");
+    dftb2
         .def(
             nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"),
             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -608,16 +489,9 @@ void bind_semiempirical(nb::module_& m) {
             "multiplicity 2S+1 and electronic_temperature [K]. "
             "Positive temperatures require restricted cluster Gamma SCC. Other "
             "settings are writable members defaulting to boundary=lattice, "
-            "Gamma point, forces on, stress off, scc_tol 1e-8.")
+            "Gamma point, scc_tol 1e-8.")
         .def_ro("electronic_temperature", &DFTB2::electronic_temperature,
                 "Electronic temperature [K].")
-        .def_prop_ro("occupations", &DFTB2::occupations,
-                     "Restricted Gamma occupations [e].")
-        .def_prop_ro("electron_count", &DFTB2::electron_count,
-                     "Sum of restricted occupations [e].")
-        .def_prop_ro("entropy", &DFTB2::entropy, "Electronic entropy in kB.")
-        .def_prop_ro("internal_energy", &DFTB2::internal_energy,
-                     "Internal energy [eV].")
         .def_rw("boundary", &DFTB2::boundary,
                 "Cluster or lattice Hamiltonian (see DftbBoundary). Default "
                 "lattice — a declared cell is a declared lattice, so an "
@@ -704,18 +578,10 @@ void bind_semiempirical(nb::module_& m) {
              "Drop the extrapolation history — after a geometry "
              "discontinuity or a restart. History also resets on its own "
              "when the atom count changes.")
-        .def("run", &dftb_run<DFTB2>, nb::arg("frame"),
-             "Overwrite energy [eV] and charges [e]; preserve existing forces.")
-        .def("forces", &dftb_forces<DFTB2>, nb::arg("frame"),
-             "Overwrite energy, charges and forces; return an (n_atoms, 3) "
-             "force array [eV/A].")
         .def(
             "stress",
             [](DFTB2& self, nb::object frame_obj) {
-                if (cpu::task::LauncherGate{}.active())
-                    throw std::runtime_error(
-                        "DFTB has no MPI single-point task payload; "
-                        "run without the launcher");
+                require_no_launcher();
                 auto fref = borrow_molpy_frame(frame_obj);
                 auto work = cpu::from_molpy(*fref);
                 std::array<double, 6> stress;
@@ -723,7 +589,7 @@ void bind_semiempirical(nb::module_& m) {
                     nb::gil_scoped_release release;
                     stress = self.stress(work);
                 }
-                cpu::to_molpy(work, *fref);
+                publish_energy(work, *fref);
                 return stress;
             },
             nb::arg("frame"),
@@ -736,10 +602,7 @@ void bind_semiempirical(nb::module_& m) {
             [](const DFTB2& self, nb::object frame_obj, int n_states,
                TdDftbChannel channel, int n_occ_window, int n_virt_window,
                double coupling_scale) {
-                if (cpu::task::LauncherGate{}.active())
-                    throw std::runtime_error(
-                        "DFTB has no MPI single-point task payload; "
-                        "run without the launcher");
+                require_no_launcher();
                 auto fref = borrow_molpy_frame(frame_obj);
                 auto work = cpu::from_molpy(*fref);
                 nb::gil_scoped_release release;
@@ -755,33 +618,25 @@ void bind_semiempirical(nb::module_& m) {
             "Windows count frontier orbitals (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "spin_w_ha.")
-        .def("last_energy", &DFTB2::last_energy,
-             "Mermin free energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,
-             "Band-structure energy sum(n_i eps_i) [eV].")
+             "Band-structure energy sum(n_i eps_i). This and the other "
+             "last_e_* terms use the units of last_energy().")
         .def("last_e_scc", &DFTB2::last_e_scc,
-             "Second-order charge-fluctuation energy [eV].")
+             "Second-order charge-fluctuation energy.")
         .def("last_e_rep", &DFTB2::last_e_rep,
-             "Pair repulsive energy [eV]. Without +U, the electronic energy is "
-             "d.internal_energy - d.last_e_rep() - d.last_e_disp().")
+             "Pair repulsive energy. Without +U, the electronic energy is "
+             "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
         .def("last_e_disp", &DFTB2::last_e_disp,
-             "D3(BJ) energy including optional ATM [eV]; 0 when d3 is off.")
-        .def("last_scc_iterations", &DFTB2::last_scc_iterations,
-             "SCC iterations the last solve took.")
-        .def("last_scc_residual", &DFTB2::last_scc_residual,
-             "Largest absolute SCC input-output change at exit [e] over atomic "
-             "charges and active spins (atomic for HOAO, per shell for "
-             "resolved spin).")
+             "D3(BJ) energy including optional ATM; 0 when d3 is off.")
         .def("last_stress", &DFTB2::last_stress,
-             "Intensive cell stress of the last solve, Voigt "
-             "(xx, yy, zz, xy, xz, yz) [eV/A^3]. Zero when stress was not "
-             "requested.")
-        .def("last_mulliken_dq", &DFTB2::last_mulliken_dq,
-             "Per-atom Mulliken charge fluctuation dq [e] after the last "
-             "solve. NOTE the sign convention: this is population minus "
-             "reference, so it is the NEGATIVE of the atomic gross charge.")
+             "Intensive cell stress of the last evaluation as returned by "
+             "stress(frame). Zero when stress was not requested.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
+    bind_entries(dftb2);
+    bind_last_results(dftb2);
+    bind_last_scc(dftb2);
+    bind_last_thermal(dftb2);
 
 #ifdef ATV_HAS_POTENTIALS
     using cpu::QmmmOniom;

@@ -117,13 +117,12 @@ std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan,
 }
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
-/// @brief `build()` of a Hessian whose only force source is `method` with
-///        forces switched on must succeed.
+/// @brief `build()` of a Hessian whose only force source is `method` must
+///        succeed.
 template <typename Method>
 void expect_build_accepts_force_method(const char* label) {
     SCOPED_TRACE(label);
     Method method;
-    method.with_forces = true;
     ATV::cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
     hess.on(ATV::vib::Phase::force).add(std::move(method));
     EXPECT_NO_THROW(hess.build());
@@ -188,7 +187,7 @@ TEST(Hessian, ConstructorWithoutAccumulatorBindsZeroForcesAndZeroEnergy) {
 }
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
-/// Every xTB method with `with_forces = true` is accepted as the
+/// Every xTB method is accepted as the
 /// `vib::Phase::force` source (`validate_components` -> `require_force`).
 TEST(Hessian, BuildAcceptsSemiempiricalForceSource) {
     expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN0>("GFN0");

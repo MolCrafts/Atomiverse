@@ -31,7 +31,7 @@ namespace semiempirical {
 ///
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;
-///   gfn2.with_forces = true;
+///   gfn2.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
@@ -46,8 +46,6 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     double mix_beta = 0.4;
     /// @brief Net molecular charge [e].
     const int charge;
-    /// @brief When true, write analytic forces \(F=-\nabla E\) [eV/Å] on launch.
-    bool with_forces = false;
 
     /// @brief GFN2-xTB.
     /// @param charge Net molecular charge [e].
@@ -62,14 +60,10 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
-    /// @brief Last total energy [eV].
-    double last_energy() const { return energy_; }
     /// @brief Last SCC residual (populations and multipoles).
     double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.
     int last_scc_iterations() const { return scc_iterations_; }
-    /// @brief Last Mulliken Δq_A [e] (n0 − n).
-    const std::vector<double>& last_mulliken_dq() const { return last_dq_; }
 
   private:
     struct SolveOut;
@@ -89,10 +83,8 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     std::vector<std::array<double, 3>> dip_, vmu_;
     std::vector<std::array<double, 6>> quad_, vth_;
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
-    double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
-    std::vector<double> last_dq_;
 };
 
 } // namespace semiempirical

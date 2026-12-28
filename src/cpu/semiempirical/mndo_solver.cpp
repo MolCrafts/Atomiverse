@@ -79,6 +79,7 @@ void MNDO::evaluate(const cpu::LaunchContext& qm_ctx) {
 
 void MNDO::reset_history() {
     discard_evaluation();
+    clear_results_();
     if (engine_)
         engine_->reset_history();
 }

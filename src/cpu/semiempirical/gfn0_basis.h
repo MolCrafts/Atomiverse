@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/cpu/semiempirical/basis_data/gfn0_tables.h"
+#include "xtb_basis.h"
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -29,7 +30,7 @@ using basis_data::kGfn0Kpp;
 using basis_data::kGfn0Kss;
 using basis_data::kGfn0NElements;
 
-constexpr double kPi = 3.14159265358979323846;
+using basis::kPi;
 
 inline const Gfn0Element& element_row(int z) {
     for (std::size_t i = 0; i < kGfn0NElements; ++i)
@@ -108,51 +109,6 @@ ATV_GFN0_HD inline double en_scale(int li, int lj) {
     const double ei = (li == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
     const double ej = (lj == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
     return 0.005 * (ei + ej);
-}
-
-// Stewart 1970 STO-nG (zeta=1); alpha is then * zeta^2.
-inline void slater_to_gauss(int ng, int n, int l, double zeta, double* alpha,
-                            double* coeff) {
-    // ityp: 1s=1, 2s=2, 2p=6
-    if (ng == 3 && n == 1 && l == 0) {
-        alpha[0] = 2.227660584;
-        alpha[1] = 4.057711562e-1;
-        alpha[2] = 1.098175104e-1;
-        coeff[0] = 1.543289673e-1;
-        coeff[1] = 5.353281423e-1;
-        coeff[2] = 4.446345422e-1;
-    } else if (ng == 2 && n == 2 && l == 0) {
-        alpha[0] = 1.292278611e-1;
-        alpha[1] = 4.908584205e-2;
-        coeff[0] = 7.470867124e-1;
-        coeff[1] = 2.855980556e-1;
-    } else if (ng == 4 && n == 2 && l == 0) {
-        alpha[0] = 1.161525551e+1;
-        alpha[1] = 2.000243111e+0;
-        alpha[2] = 1.607280687e-1;
-        alpha[3] = 6.125744532e-2;
-        coeff[0] = -1.198411747e-2;
-        coeff[1] = -5.472052539e-2;
-        coeff[2] = 5.805587176e-1;
-        coeff[3] = 4.770079976e-1;
-    } else if (ng == 3 && n == 2 && l == 1) {
-        alpha[0] = 9.192379002e-1;
-        alpha[1] = 2.359194503e-1;
-        alpha[2] = 8.009805746e-2;
-        coeff[0] = 1.623948553e-1;
-        coeff[1] = 5.661708862e-1;
-        coeff[2] = 4.223071752e-1;
-    } else {
-        throw std::runtime_error("GFN0: STO-nG expansion not tabulated");
-    }
-    const double z2 = zeta * zeta;
-    const double df = 1.0; // (2l-1)!! for l=0,1
-    for (int i = 0; i < ng; ++i) {
-        alpha[i] *= z2;
-        const double a = alpha[i];
-        coeff[i] *= std::pow(2.0 * a / kPi, 0.75)
-                    * std::pow(std::sqrt(4.0 * a), l) / std::sqrt(df);
-    }
 }
 
 ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la,
@@ -283,7 +239,7 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at,
             const int ng = e.nprim[sh];
             double al[8] = {};
             double co[8] = {};
-            slater_to_gauss(ng, e.pqn[sh], e.ang[sh], e.zeta[sh], al, co);
+            basis::sto_ng(ng, e.pqn[sh], e.ang[sh], e.zeta[sh], al, co);
             if (e.ang[sh] == 0 && e.valence[sh] != 0) {
                 val_s_n = ng;
                 for (int i = 0; i < ng; ++i) {

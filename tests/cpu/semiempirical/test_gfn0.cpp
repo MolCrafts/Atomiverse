@@ -41,7 +41,6 @@ TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
     auto f = qm::make_h2(25.0);
     cpu::Context ctx;
     GFN0 method;
-    method.with_forces = true;
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0});
     // At 47 bohr even diffuse H overlaps vanish, inside the 60 bohr D4 cutoff.
@@ -59,10 +58,9 @@ TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ) {
     GFN0 gfn0{2};
     gfn0.build({ctx, f});
     for (bool forces : {false, true}) {
-        gfn0.with_forces = forces;
         auto q = f.span(kAtom_charge);
         std::fill_n(q.data(), 3, 99);
-        gfn0.launch({ctx, f, 0, 0});
+        gfn0.launch({ctx, f, 0, 0, forces});
         EXPECT_NEAR(q[0] + q[1] + q[2], 2.0, 1e-6);
     }
 }
@@ -84,7 +82,6 @@ TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges) {
     GFN0 method;
     auto water = qm::make_water();
     method.build({ctx, water});
-    method.with_forces = true;
     method.launch({ctx, water, 0, 0});
 
     auto stretched = qm::make_stretched_water();
@@ -96,7 +93,6 @@ TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges) {
 
     auto reference = qm::make_stretched_water();
     GFN0 fresh;
-    fresh.with_forces = true;
     fresh.build({ctx, reference});
     fresh.launch({ctx, reference, 0, 0});
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
@@ -112,7 +108,6 @@ TEST(GFN0, BuildResizesResponseForLargerFrame) {
     method.build({ctx, hydrogen});
     EXPECT_THROW(method.launch({ctx, water, 0, 0}), std::logic_error);
     method.build({ctx, water});
-    method.with_forces = true;
     method.launch({ctx, water, 0, 0});
     EXPECT_NEAR(water.span(kAtom_charge)[0], -0.70179664, 1e-7);
 }

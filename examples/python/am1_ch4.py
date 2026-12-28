@@ -8,8 +8,8 @@ no optional build flag (AM1 ships on every wheel):
   the counterpart of C++ ``cpu::single_point``;
 * the two result channels: the public ``molpy.Frame`` (total energy [eV]
   in ``frame.meta``, per-atom Mulliken charges [e] written back into the
-  ``charge`` column) and the solver-internal detail on
-  ``method.last_result()`` (Hartree / kcal·mol⁻¹, iteration count);
+  ``charge`` column) and the further results on the method's ``last_*()``
+  entries (heat of formation, iteration count);
 * what AM1 is for — a fitted NDDO model of the valence electrons, cheap
   enough to run interactively yet giving real partial charges.
 
@@ -95,29 +95,25 @@ def main() -> int:
 
     method = av.AM1(charge=0)
     av.single_point(frame, method)
-    result = method.last_result()
 
-    # Two views of the same solve: the frame carries the public currency
-    # (energy [eV], charges [e]); last_result() carries solver detail.
+    # Two views of the same solve: the frame carries the energy and charges,
+    # the last_*() methods repeat them and add further results.
     energy_ev = frame.meta["energy"]
     frame_charges = np.asarray(frame["atoms"]["charge"], dtype=np.float64)
-    # The checks below read last_result(): those charges are always double,
+    # The checks below read last_charges(): those charges are always double,
     # while the frame column is StorageReal and is single precision on an
     # ATV_REAL_STORAGE=float wheel.
-    charges = np.asarray(result.mulliken_charges, dtype=np.float64)
+    charges = method.last_charges()
 
-    print(f"converged        : {result.converged}  in {result.iterations} iterations")
+    print(f"converged        : in {method.last_scc_iterations()} iterations")
     print(f"total energy     : {energy_ev:14.6f} eV")
-    print(f"electronic energy: {result.electronic_energy_hartree:14.6f} Ha")
-    print(f"heat of formation: {result.heat_of_formation_kcal_mol:14.6f} kcal/mol")
+    print(f"heat of formation: {method.last_heat_of_formation():14.6f} eV")
     print("Mulliken charges [e] (frame charge column):")
     for symbol, charge in zip(_SYMBOLS, frame_charges):
         print(f"  {symbol:<2}  {charge:+.6f}")
     print(f"  sum {charges.sum():+.3e}")
 
     failures: list[str] = []
-    if not result.converged:
-        failures.append(f"SCF did not converge in {result.iterations} iterations")
     if not np.isfinite(energy_ev):
         failures.append(f"total energy is not finite: {energy_ev!r} eV")
     if not abs(charges.sum()) < _TOL_NEUTRALITY:

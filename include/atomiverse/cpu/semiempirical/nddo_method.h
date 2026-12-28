@@ -1,10 +1,13 @@
 /// @file cpu/semiempirical/nddo_method.h
-/// @brief Shared NDDO self-consistency Driver for AM1 and RM1.
+/// @brief Shared NDDO self-consistency Driver for AM1, RM1, MNDO and PM3.
 #pragma once
 
 #include "atomiverse/core/evaluation_history.h"
 
+#include <limits>
 #include <memory>
+#include <span>
+#include <vector>
 
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/semiempirical/nddo_result.h"
@@ -15,7 +18,7 @@ namespace semiempirical {
 
 class NDDOSolver;
 
-/// @brief `cpu::Driver<nddo::Phase>` shared by `AM1` and `RM1`.
+/// @brief `cpu::Driver<nddo::Phase>` shared by `AM1`, `RM1`, `MNDO` and `PM3`.
 ///
 /// One iteration is `diagonalize → density → fock → check`. The guess Fock
 /// is built in `NDDOSolver::scf_prepare` before the first iteration. Stages
@@ -34,6 +37,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     bool requires_full_frame() const override { return true; }
     ~NddoMethod() override;
     void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override;
+    /// @brief Drop the accepted density and the last results.
     virtual void reset_history() = 0;
 
     /// @brief Energy source for an outer loop's validation.
@@ -42,6 +46,25 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @brief Force source for an outer loop's validation.
     /// @return true.
     bool provides_force() const override { return true; }
+
+    /// @brief Last total energy, equal to the value given to the Frame.
+    /// @return Electrons plus core repulsion in the units of the last Frame
+    ///         [eV without units]; NaN before the first evaluation and after a
+    ///         failed one.
+    double last_energy() const { return energy_ * energy_scale_; }
+    /// @brief Last heat of formation, the quantity these methods are fitted to.
+    /// @return Heat of formation in the units of last_energy().
+    double last_heat_of_formation() const {
+        return heat_of_formation_ * energy_scale_;
+    }
+    /// @brief Last Mulliken charges.
+    /// @return Charges [e] in Frame order, valid until the next evaluation;
+    ///         empty before the first evaluation and after a failed one.
+    std::span<const double> last_charges() const { return charges_; }
+    /// @brief SCF iterations of the last solve.
+    int last_scc_iterations() const { return iterations_; }
+    /// @brief Last SCF density residual max|ΔP| [dimensionless].
+    double last_scc_residual() const;
 
     /// @brief A minimizer may keep the accepted line-search trial: trials stage
     ///        their density in the step's evaluation transaction like a
@@ -119,12 +142,20 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// Clear the candidate before replacing a concrete method engine.
     void discard_evaluation() noexcept override;
 
+    /// Forget the last results: energies read as NaN, charges as empty.
+    void clear_results_();
+
     void validate_components() const override {}
 
     /// Iterations executed by the most recent solve.
     int iterations_ = 0;
 
   private:
+    /// Last total energy and heat of formation [eV].
+    double energy_ = 0, heat_of_formation_ = 0;
+    /// Run energy units per eV; NaN while there is no result.
+    double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> charges_;
     virtual void validate_nested_() const {}
     void commit_evaluation() noexcept override;
     NDDOSolver* pending_solver_ = nullptr;

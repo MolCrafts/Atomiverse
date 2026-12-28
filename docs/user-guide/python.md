@@ -1153,8 +1153,7 @@ import atomiverse as av
 am1 = av.AM1(charge=0)
 av.single_point(frame, am1)                    # overwrite energy + charges; preserve forces
 q = np.asarray(frame["atoms"]["charge"])       # Mulliken charges [e]
-res = am1.last_result()                        # Hartree / kcal-mol detail
-print(res.heat_of_formation_kcal_mol, res.iterations)
+print(am1.last_heat_of_formation(), am1.last_scc_iterations())  # frame energy unit
 ```
 
 `forces(frame)` runs the same solve and *returns* the forces (negative energy
@@ -1216,7 +1215,7 @@ print(frame.meta["energy"], frame.meta["kinetic"])   # [eV]
 The Python driver constructs its own method from the supplied parameters.
 It retains that method's SCF workspace and accepted density during the run;
 initial-force preparation and trial evaluations do not advance the accepted
-electronic guess. The standalone `am1.last_result()` object is not updated by
+electronic guess. The `last_*()` results of a standalone `am1` are not updated by
 `sim.run()`; per-step energy, charges and forces land on the Frame. This
 Python ownership rule does not apply to a C++ `.add_ref(method)` mount.
 

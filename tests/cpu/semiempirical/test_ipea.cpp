@@ -55,17 +55,15 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
         IPEA ipea;
         auto f = qm::make_water();
         cpu::Context ctx;
-        ipea.with_forces = false;
         ipea.scc_tol = 1e-8;
         ipea.build({ctx, f});
         ipea.launch({ctx, f, 0, 0});
-        EXPECT_DOUBLE_EQ(ipea.last_vip(), 0.0);
-        EXPECT_DOUBLE_EQ(ipea.last_vea(), 0.0);
+        EXPECT_TRUE(std::isnan(ipea.last_vip()));
+        EXPECT_TRUE(std::isnan(ipea.last_vea()));
     }
     auto f = qm::make_ch4();
     cpu::Context ctx;
     IPEA ipea;
-    ipea.with_forces = false;
     ipea.compute_vip = true;
     ipea.compute_vea = true;
     ipea.scc_tol = 1e-8;
@@ -87,7 +85,6 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
     cpu::Context ctx;
     IPEA method;
     auto f = qm::make_ch4();
-    method.with_forces = true;
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0});
     const double initial = method.last_energy();
@@ -98,7 +95,6 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
     method.compute_vip = method.compute_vea = true;
     method.launch({ctx, displaced, 0, 1});
     IPEA fresh;
-    fresh.with_forces = true;
     fresh.build({ctx, reference});
     fresh.launch({ctx, reference, 0, 0});
     EXPECT_NE(initial, method.last_energy());

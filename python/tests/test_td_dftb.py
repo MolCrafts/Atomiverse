@@ -131,7 +131,7 @@ def test_run_cluster_ignores_box(cluster):
         method = av.DFTB2(av.DftbSkSet.mio)
         method.boundary = av.DftbBoundary.cluster
         method.run(frame)
-        values = [frame.meta["energy"], *method.last_mulliken_dq()]
+        values = [frame.meta["energy"], *method.last_charges()]
         if length == 20.0:
             reference = values
         else:
