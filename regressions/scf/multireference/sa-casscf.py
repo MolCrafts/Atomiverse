@@ -53,3 +53,30 @@ for line in Path(__file__).with_suffix(".jsonl").read_text().splitlines():
           roots, total, trace, density)
     assert max(roots, total) < 1e-8 and density < 3e-8
     assert max(trace, abs(pin["trace"] - sum(z))) < 1e-12
+
+
+for line in Path(__file__).with_name("sa-cas.jsonl").read_text().splitlines():
+    pin = json.loads(line)
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.full(2, 7, dtype=np.uint32))
+    atoms.insert("mass", np.full(2, 14.0))
+    atoms.insert("x", np.zeros(2))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.array([0.0, pin["N2_A"]]))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(20.0)
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.conv_tol_grad = 1e-8
+    r = scf.CASSCF(rhf, *pin["cas"], weights=pin["weights"]).run(frame)
+    roots = np.array(r.root_energies)
+    assert pin["ok"] and r.converged and rhf.converged()
+    assert max(r.orbital_gradient_norm, pin["residual_Ha"]) <= 1e-8
+    assert np.all(np.diff(roots) >= 0)
+    assert np.max(abs(np.array(pin["roots_Ha"]) - pin["lowest"][:3])) < 1e-10
+    assert abs(roots @ pin["weights"] - r.e_casscf) < 1e-12
+    error = np.max(abs(roots - pin["roots_Ha"]))
+    total = abs(r.e_casscf - pin["total_Ha"])
+    print("PySCF", pin["version"], "N2", pin["N2_A"], pin["weights"], error, total)
+    assert max(error, total) < 1e-7

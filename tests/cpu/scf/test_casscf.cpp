@@ -148,6 +148,23 @@ TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory) {
     EXPECT_TRUE(std::isinf(cycle.energy_change));
 }
 
+TEST(CasscfCycle, CasciAlignsTiedStatesWithAcceptedCoefficients) {
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-1., 0., 0.}, {0., 0., 0.}, {0., 0., 1.}};
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    SlaterDeterminant det(xt::eye<double>(3), {-1., 0., 1.}, {1., 0., 0.}, 1);
+    constexpr std::array weights{0.75, 0.25};
+    CasscfCycle cycle(ints.view(), det, 0., 2, 2, nullptr, weights);
+    cycle.casci();
+    cycle.gradient();
+    const double c = std::sqrt(0.5);
+    cycle.accepted_ci[5] = c;
+    cycle.accepted_ci[6] = c;
+    cycle.casci();
+    EXPECT_NEAR(cycle.root.c(1), c, 1e-14);
+    EXPECT_NEAR(cycle.root.c(2), c, 1e-14);
+}
+
 TEST(CasscfCycle, CasciHandlesOneDeterminantWithoutRotations) {
     internal::IntegralWorkspace ints;
     ints.Hcore = xt::ones<double>({1, 1});

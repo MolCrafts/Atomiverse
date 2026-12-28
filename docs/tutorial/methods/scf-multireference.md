@@ -151,7 +151,9 @@ The C++ overload is `CASSCF{rhf, 2, 2, std::vector<double>{0.75, 0.25}}`.
 The length of the weight list selects the lowest roots with equal alpha and
 beta electron counts. These can include different total spins. Roots are
 ordered by energy at each orbital step, without tracking state character
-through crossings. Supply one finite nonnegative weight per root, summing
+through crossings. Within a numerical tie, the solver aligns CI vectors with
+the last accepted vectors. If the selected roots split a degenerate group,
+individual state densities can depend on the initial orbitals. Supply one finite nonnegative weight per root, summing
 to one within 1e-12. Zero weights and a single weight of one are valid.
 The number of roots cannot exceed the number of active determinants.
 

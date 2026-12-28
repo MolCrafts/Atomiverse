@@ -1112,3 +1112,23 @@ of the accepted rotation generator to the active density change. This
 bounds orbital motion since the eigenvalues of the one-body density lie
 between zero and two. The live benchmark extends the displaced chain to
 16 waters and checks both root energies as well as the weighted total.
+
+### Three lowest roots of stretched nitrogen
+
+Run `python tools/pyscf_oracle/pin_sa_cas.py > regressions/scf/multireference/sa-cas.jsonl`
+with PySCF 2.15.1 and one BLAS thread. Replay with
+`python regressions/scf/multireference/sa-casscf.py`. The Cartesian STO-3G
+CAS(6,6) sector has 400 determinants. PySCF direct_spin1.pspace supplies
+the full Hamiltonian at the optimized orbitals to check the three reported
+eigenvalues within 1e-10 Ha. Each total and each ordered root must agree
+within 1e-7 Ha and both refreshed gradient norms must be at most 1e-8 Ha.
+
+At 1.10 and 1.40 Å roots three and four coincide to roundoff. Within such a
+tie an eigensolver can return a different basis on every call. To project
+the previous accepted coefficient vector onto the tied subspace, take its
+overlaps a and b with columns v and u and replace the pair by
+(av + bu, au − bv) / hypot(a,b) for nonzero overlap. Each rotation costs
+linear work in the determinant count, preserves orthogonality and eliminates
+the overlap with u. This fixes the arbitrary basis without changing the
+ordered spectrum. The density of one member of a degenerate pair is not
+unique, so this deck compares energies and stationarity.
