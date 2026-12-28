@@ -56,9 +56,15 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
     : points_(points), inv_step_(points / turn) {
     if (points < 3 || angles.empty() || angles.size() != energies.size()
         || angles.size() != torques.size()
-        || angles.size() > grid_.max_size() / points_)
+        || angles.size()
+               > (spline ? cubic_.max_size() : grid_.max_size()) / points_)
         throw std::invalid_argument("DihedralTable: supply matching type rows "
                                     "and at least three grid points");
+    if (spline)
+        cubic_.reserve(angles.size() * points_);
+    else
+        grid_.reserve(angles.size() * points_);
+    std::vector<Entry> row(points_);
     for (std::size_t t = 0; t < angles.size(); ++t) {
         auto& x = angles[t];
         const auto& e = energies[t];
@@ -111,9 +117,6 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             if (!f.empty())
                 tc = curvatures(widths, f);
         }
-        const auto base = grid_.size();
-        grid_.resize(base + points_);
-        Entry* row = grid_.data() + base;
         // Walk the sorted knots once, retaining the original column indices.
         std::size_t cursor = first;
         for (int j = -points / 2; j < points - points / 2; ++j) {
@@ -150,7 +153,6 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
                     values[j] = row[j].torque;
                 tc = curvatures(widths, values);
             }
-            cubic_.resize(base + points_);
         }
         if (!spline && f.empty())
             for (std::size_t j = 0; j < points_; ++j)
@@ -163,7 +165,7 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             row[j].dt = next.torque - row[j].torque;
             if (spline) {
                 const auto k = (j + 1) % points_;
-                auto& c = cubic_[base + j];
+                auto& c = cubic_.emplace_back();
                 c.e2 = ec[j] / 2;
                 c.e3 = (ec[k] - ec[j]) / 6;
                 row[j].de -= c.e2 + c.e3;
@@ -182,6 +184,9 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
                     || !std::isfinite(row[j].torque))
                     throw std::invalid_argument(
                         "DihedralTable: cubic coefficient overflow");
+                c.entry = row[j];
+            } else {
+                grid_.push_back(row[j]);
             }
             if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
                 throw std::invalid_argument(
@@ -230,7 +235,9 @@ void DihedralTable::accumulate(const LaunchContext& ctx) {
             }
             for (int m = 0; m < count[j]; ++m) {
                 const int t = type(j, m);
-                if (t < 0 || std::size_t(t) >= grid_.size() / points_) {
+                if (t < 0
+                    || std::size_t(t) >= (Spline ? cubic_.size() : grid_.size())
+                                             / points_) {
                     issue = "supply a table for every zero-based dihedral type";
                     continue;
                 }
@@ -300,10 +307,11 @@ void DihedralTable::accumulate(const LaunchContext& ctx) {
                     u = 0;
                 const auto index = static_cast<std::size_t>(u);
                 const double fraction = u - index;
-                const auto& entry = grid_[type * points_ + index];
+                const auto bin = type * points_ + index;
+                const auto& entry = Spline ? cubic_[bin].entry : grid_[bin];
                 double de = entry.de, dt = entry.dt;
                 if constexpr (Spline) {
-                    const auto& coeff = cubic_[type * points_ + index];
+                    const auto& coeff = cubic_[bin];
                     de += fraction * (coeff.e2 + fraction * coeff.e3);
                     dt += fraction * (coeff.t2 + fraction * coeff.t3);
                 }

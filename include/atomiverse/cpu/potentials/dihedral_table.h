@@ -52,7 +52,8 @@ class DihedralTable final : public Potential {
         double energy, torque, de, dt;
     };
     std::vector<Entry> grid_;
-    struct Cubic {
+    struct alignas(64) Cubic {
+        Entry entry;
         double e2, e3, t2, t3;
     };
     std::vector<Cubic> cubic_;
