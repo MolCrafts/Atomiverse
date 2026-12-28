@@ -121,7 +121,6 @@ headers:
 - [`cuda::scf::UHF`](cuda.md)
 - [`cuda::scf::D4`](cuda.md)
 - [`cuda::scf::MP2`](cuda.md)
-- [`cuda::scf::SCFEvaluator`](cuda.md)
 - [`cuda::Evaluate`](cuda.md)
 - [`cuda::single_point`](cuda.md)
 

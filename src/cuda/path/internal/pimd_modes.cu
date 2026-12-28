@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cub/device/device_reduce.cuh>
 #include <limits>
+#include <utility>
 
 namespace ATV::cuda::path::internal {
 namespace {
@@ -136,7 +137,8 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
 bool PimdModes::matches(const cpu::Frame& frame) const {
     const auto n = frame.nlocal();
     if (tags.size() != static_cast<std::size_t>(n)
-        || !std::equal(tags.begin(), tags.end(), frame.span(kAtom_tag).data()))
+        || !std::equal(tags.begin(), tags.end(),
+                       std::as_const(frame).span(kAtom_tag).data()))
         return false;
     // The retrieval buffer retains the input velocities after the centroid.
     auto first = host_.get() + 1;

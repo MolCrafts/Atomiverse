@@ -215,7 +215,7 @@ engine already exposes exactly the inputs such a method needs:
 
 - `cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G}; MP2{rhf}.run(frame);` (or `FCI{rhf}.run(frame)`) drives a fresh
   SCF with the dense two-electron (ERI) tensor materialized in the method's
-  private workspace — the same integrals the CUDA `RHFFock` kernel reads.
+  private workspace — the same integrals CUDA `RHF` evaluates on the device.
 - `rhf.run(frame)` puts the orbitals and their energies on
   `rhf.determinant()` and the total energy on `rhf.energy()`.
 

@@ -86,7 +86,7 @@ Observables are where that pattern pays off a second time.
 An observer never asks *how* the trajectory was produced. It subscribes to the
 driver's capture buffer, receives `positions` and/or `velocities`, and
 computes. So the exact same `ATV::MSD` measures self-diffusion whether the
-forces came from `PairLJCut` (classical MD), an `SCFEvaluator` (AIMD,
+forces came from `PairLJCut` (classical MD), an `RKS` method (AIMD,
 [Comparing Models](ch15-cross-method.md)), or a plane-wave evaluator. The
 capture buffer is the universal seam between *producing* state and
 *analysing* it, exactly as the `Force` capability is the universal seam

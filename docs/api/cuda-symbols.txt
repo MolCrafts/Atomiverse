@@ -38,7 +38,6 @@
 ::: ATV::cuda::scf::RKS::grid_xc_energy
 ::: ATV::cuda::scf::RKS::iterations
 ::: ATV::cuda::scf::RKS::run
-::: ATV::cuda::scf::SCF
 ::: ATV::cuda::scf::TDA
 ::: ATV::cuda::scf::TDHF
 ::: ATV::cuda::scf::UHF

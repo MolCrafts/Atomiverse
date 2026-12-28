@@ -167,7 +167,7 @@ struct IntegralWorkspace {
     /// The CPU SCF solver builds J/K with internal::ExactJK from the shells,
     /// so storing the full O(n^4) ERI tensor is unnecessary for CPU calculations.
     /// Pass `compute_eri=true` when the caller explicitly needs `ERI`:
-    ///   - CUDA RHFFock (uploads ERI to device)
+    ///   - Correlated methods and FCI
     ///   - Tests that verify ERI values directly
     ///
     /// When `ecp` names a supported family ("def2-ECP"), atoms present in
@@ -296,7 +296,7 @@ struct IntegralWorkspace {
     ///
     /// Dense ERI storage is O(N⁴) in memory and only appropriate for small
     /// systems, validation, or code paths that must hand the full tensor to
-    /// another backend (e.g. CUDA RHFFock). The production CPU direct-SCF
+    /// a correlated method. The production CPU direct-SCF
     /// path uses `ShellBlockPairList` in internal/shell_pair.h instead.
     ///
     /// @param shells Resolved Cartesian shell list (centers in Bohr).
