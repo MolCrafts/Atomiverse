@@ -3,7 +3,6 @@
 
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -75,7 +74,7 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vect
                                const cpu::Box& cell)
 {
     const auto total = check_input(pos_ang, charges, cell);
-    const auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
+    const auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     cpu::Box cell_bohr;
     cell_bohr.set_cell(cell.cell() * a2b);
     positions_bohr_.reserve(charges.size());

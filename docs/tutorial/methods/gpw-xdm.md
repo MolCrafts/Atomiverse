@@ -92,7 +92,7 @@ Only H and O are populated; unsupported \(Z\) throws (no fallback).
 
 **Pair cutoff.** Pure real-space orthorhombic lattice sum via
 `pair_image_counts` with **rcut = 50 Å** (\(\approx 94.2\) Bohr default in
-`xdm_pbe`). Å→Bohr is \(1/0.52917720859\).
+`xdm_pbe`). Å→Bohr is `units::kAngstromInBohr`.
 
 ### System
 
@@ -209,7 +209,7 @@ reports the same periodic `e_disp`. Same force dual-gate policy as
 [`gpw-mbd-forces`](gpw-mbd.md#gpw-mbd-forces) / `gpw-ts-forces`.
 
 ```cpp
-// Z = {8,1,1,8,1,1}; pos in Bohr (kA2B = 1.0 / 0.52917720859)
+// Z = {8,1,1,8,1,1}; pos in Bohr (kA2B = units::kAngstromInBohr)
 const auto xdm_iso = xdm_pbe(Z, pos, /*cell*/{0, 0, 0}, /*periodic=*/false);
 const double L = 12.0 * kA2B;
 const double cellp[3] = {L, L, L};

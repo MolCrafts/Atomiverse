@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/gpw/internal/hirshfeld_volumes.h"
 #include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
@@ -23,7 +24,7 @@ namespace
 {
 
 /// Pair cutoff of TS and XDM [Bohr].
-constexpr double kPairCutoffBohr = 50.0 * kDispersionAngstromInBohr;
+constexpr double kPairCutoffBohr = 50.0 * units::kAngstromInBohr;
 
 /// Atoms as the dispersion kernels read them.
 struct Sites

@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/berry_polarization.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw.h"
@@ -19,7 +20,7 @@ using namespace ATV::cpu::gpw;
 
 namespace
 {
-constexpr double kA2B = 1.0 / 0.52917720859;
+constexpr double kA2B = ATV::units::kAngstromInBohr;
 
 /// @brief One Si atom in a tetragonal cell (positions and box in Å).
 ATV::cpu::Frame si_frame()

@@ -384,7 +384,7 @@ struct IonLattice
     IonLattice(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& ionic_charges, const cpu::Box& cell)
         : ewald(pos_ang, ionic_charges, cell), charges(ionic_charges)
     {
-        box.set_cell(cell.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
+        box.set_cell(cell.cell() * static_cast<AccReal>(units::kAngstromInBohr));
     }
 
     [[nodiscard]] int count() const { return static_cast<int>(charges.size()); }
@@ -536,7 +536,7 @@ void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, c
 void restore_atomic_gauge(CoordinateMatrix<Cx>& C, const IonLattice& ions, const std::vector<Vec3>& pos_ang,
                           const Vec3& q)
 {
-    const auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
+    const auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     std::vector<Cx> image_phase;
     for (int i = 0; i < ions.count(); ++i)
     {
@@ -1086,7 +1086,7 @@ class FrozenGroundState
     {
         auto& ws = *ground.workspace;
         cpu::Box box;
-        box.set_cell(frame.box.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
+        box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
         // Δψ at q = 0 also stands for its time-reversed partner. At finite q
         // the partner is the separate perturbation −q.

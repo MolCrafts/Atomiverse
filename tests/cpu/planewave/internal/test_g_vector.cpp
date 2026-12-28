@@ -4,7 +4,6 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
-#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <gtest/gtest.h>
 
 using namespace ATV;
@@ -12,7 +11,7 @@ using namespace ATV::cpu::pw::internal;
 
 TEST(GVector, EnumerateGVectorsBoundsKineticEnergyByCutoff)
 {
-    AccReal a = static_cast<AccReal>(5.43) * cpu::pw::rounded_units::angstrom_to_bohr; // 10.26 Bohr
+    AccReal a = static_cast<AccReal>(5.43) * units::kAngstromInBohr; // 10.26 Bohr
     auto box = cpu::Box::cubic(a);
     auto ecut = static_cast<AccReal>(15); // 30 Ry = 15 Hartree
     auto gv = enumerate_g_vectors(box, ecut, Vec3::zeros());

@@ -36,15 +36,6 @@
 namespace ATV::cpu::gpw
 {
 
-/// @brief Bohr radius [Å] of the dispersion cutoffs (CODATA 2006).
-///
-/// The cutoffs are part of the functional, so they keep the value they were
-/// published with instead of following `core/units.h`.
-inline constexpr double kDispersionBohrInAngstrom = 0.52917720859;
-
-/// @brief Å to Bohr for the dispersion cutoffs.
-inline constexpr double kDispersionAngstromInBohr = 1.0 / kDispersionBohrInAngstrom;
-
 /// @brief Result of a DFT-D3 evaluation.
 struct D3Result
 {

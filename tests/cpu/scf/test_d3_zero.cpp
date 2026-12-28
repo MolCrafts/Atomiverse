@@ -40,7 +40,7 @@ TEST(D3Zero, LaunchAccumulatesInRunUnitsAndHonorsForceRequests)
     EXPECT_GT(force, 0);
     EXPECT_DOUBLE_EQ(force, -f.span(kAtom_fx)[1]);
     // H-He is entry 1 of the triangular vdW table, in Angstrom.
-    const double x = 1.8547 / (6 * 0.5291772109044924);
+    const double x = 1.8547 / (6 * units::kBohrInAngstrom);
     const double damp = 1 / (1 + 6 * std::pow(x, 14));
     EXPECT_NEAR(force, energy * (14 * (1 - damp) - 6) / 6, 1e-18);
     d3.launch({ctx, f, 0, 0, false, false});

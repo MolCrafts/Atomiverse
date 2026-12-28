@@ -19,6 +19,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/planewave/internal/d3.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
 
@@ -700,10 +701,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
     return res;
 }
 
-// Molecular algorithm with the complete reference set. The Bohr radius is the
-// CODATA 2018 value [Angstrom].
-constexpr double molecular_bohr = 0.5291772109044924;
-
+// Molecular algorithm with the complete reference set.
 D3ZeroDamping::D3ZeroDamping(double rs6, double rs8) : pairs(kD3MolecularMaxElem + 1)
 {
     const auto& ref = d3_molecular_reference();
@@ -712,7 +710,7 @@ D3ZeroDamping::D3ZeroDamping(double rs6, double rs8) : pairs(kD3MolecularMaxElem
         for (int lo = 1; lo <= hi; ++lo)
         {
             const int pair = lo - 1 + hi * (hi - 1) / 2;
-            const double r0 = basis_data::kD3ReferenceR0[pair] / molecular_bohr;
+            const double r0 = basis_data::kD3ReferenceR0[pair] * units::kAngstromInBohr;
             const double r6 = rs6 * r0;
             const double r8 = rs8 * r0;
             pairs[hi][lo] = pairs[lo][hi] = {3 * ref.r2r4[hi] * ref.r2r4[lo], r6 * r6, r8 * r8};
@@ -728,7 +726,7 @@ D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
         reference_count[a] = kD3ReferenceCount[a - 1];
         for (int i = 0; i < 7; ++i)
             reference_cn[a][i] = kD3ReferenceCN[a - 1][i];
-        rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / molecular_bohr;
+        rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] * units::kAngstromInBohr;
         r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(static_cast<double>(a)));
     }
     for (int a = 1; a <= kD3MolecularMaxElem; ++a)

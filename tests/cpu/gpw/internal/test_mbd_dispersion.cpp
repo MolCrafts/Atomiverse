@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
 
 using ATV::cpu::gpw::mbd_rsscs_pbe;
@@ -21,7 +22,7 @@ using ATV::cpu::gpw::internal::mbd_rsscs_energy;
 namespace
 {
 
-constexpr double kAngToBohr = 1.0 / 0.52917720859;
+constexpr double kAngToBohr = ATV::units::kAngstromInBohr;
 
 std::vector<std::array<double, 3>> water_dimer_bohr()
 {

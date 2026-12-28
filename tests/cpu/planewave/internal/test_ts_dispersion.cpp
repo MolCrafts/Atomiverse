@@ -1,5 +1,4 @@
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
-#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <gtest/gtest.h>
 #include <numbers>
 
@@ -25,11 +24,11 @@ NcPotentialData constant_density()
 
 TEST(TsRadial, CutoffBoxWrapsSitesAndCoversTheSphere)
 {
-    constexpr double bohr = cpu::pw::rounded_units::angstrom_to_bohr;
+    constexpr double bohr = ATV::units::kAngstromInBohr;
     const TsRadial profile(constant_density());
     const auto cell = cpu::Box::cubic(1);
     const int dims[] = {8, 7, 6};
-    const auto box = profile.cutoff_box(cell, Vec3{-0.25, 1, 0.5} * cpu::pw::rounded_units::angstrom_to_bohr, dims);
+    const auto box = profile.cutoff_box(cell, Vec3{-0.25, 1, 0.5} * ATV::units::kAngstromInBohr, dims);
     EXPECT_DOUBLE_EQ(box.pos[0], 0.75);
     EXPECT_DOUBLE_EQ(box.pos[1], 0);
     for (int k = 0; k < 3; ++k)
@@ -86,7 +85,7 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
     // Only the grid point at the origin carries weight, and each free atom
     // has unit density out to its cutoff: count every image of both sites.
     const double cutoff = TsRadial(*setup.ions.species[0]).cutoff;
-    const Mat3 cell = h * cpu::pw::rounded_units::angstrom_to_bohr;
+    const Mat3 cell = h * ATV::units::kAngstromInBohr;
     double moment[2] = {};
     double images_in_reach = 0;
     for (int a = 0; a < 2; ++a)
@@ -117,7 +116,7 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
     // volume response. The first self-image shell has 3, 6 and 4 pairs
     // at distances L, sqrt(2)L and sqrt(3)L. Damping is saturated.
     cpu::Frame single(1);
-    single.box.set_cell(Mat3::cubic(8 / cpu::pw::rounded_units::angstrom_to_bohr));
+    single.box.set_cell(Mat3::cubic(8 / ATV::units::kAngstromInBohr));
     setup.ions.positions = {{1, 0, 0}};
     setup.ions.atom_species = {0};
     TsDispersion images(single, setup, 1);
@@ -148,7 +147,7 @@ struct Crystal
 };
 Crystal crystal(int copies, int grid, double strain = 0)
 {
-    constexpr double bohr = cpu::pw::rounded_units::angstrom_to_bohr;
+    constexpr double bohr = ATV::units::kAngstromInBohr;
     auto nc = std::make_shared<NcPotentialData>();
     nc->atomic_number = 14;
     for (int i = 0; i <= 400; ++i)
