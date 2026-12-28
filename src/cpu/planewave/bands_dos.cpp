@@ -10,6 +10,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
@@ -180,225 +181,10 @@ void nscf_evals_ry(const internal::PWKMesh& mesh,
             std::rethrow_exception(failure);
 }
 
-std::vector<Vec3> lerp_segment(const Vec3& a, const Vec3& b, int n_seg,
-                               bool include_start) {
-    // n_seg samples along the segment; include_start controls whether `a`
-    // is emitted (false when chaining segments that share the join).
-    std::vector<Vec3> pts;
-    if (n_seg < 2)
-        n_seg = 2;
-    const int start = include_start ? 0 : 1;
-    for (int i = start; i < n_seg; ++i) {
-        const AccReal t = AccReal(i) / AccReal(n_seg - 1);
-        pts.push_back({a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]),
-                       a[2] + t * (b[2] - a[2])});
-    }
-    return pts;
-}
-
-/// Gap from collinear fixed-occupation spectrum (joint α/β VBM–CBM).
-double gap_from_spin_spectrum(const std::vector<std::vector<double>>& evals_a,
-                              const std::vector<std::vector<double>>& evals_b,
-                              int n_occ_a, int n_occ_b, double& e_vbm,
-                              double& e_cbm, int& vbm_k, int& cbm_k, int& vbm_b,
-                              int& cbm_b, int& vbm_spin, int& cbm_spin) {
-    if (evals_a.empty() || evals_b.empty())
-        throw std::invalid_argument("gap_from_spin_spectrum: empty spectrum");
-    if (evals_a.size() != evals_b.size())
-        throw std::invalid_argument(
-            "gap_from_spin_spectrum: spin channel k-count mismatch");
-    if (n_occ_a < 0 || n_occ_b < 0)
-        throw std::invalid_argument("gap_from_spin_spectrum: n_occ < 0");
-
-    e_vbm = -1e300;
-    e_cbm = 1e300;
-    vbm_k = cbm_k = 0;
-    vbm_b = cbm_b = 0;
-    vbm_spin = cbm_spin = 0;
-    bool have_vbm = false;
-    bool have_cbm = false;
-
-    const auto scan = [&](const std::vector<std::vector<double>>& evals,
-                          int n_occ, int spin) {
-        for (std::size_t ik = 0; ik < evals.size(); ++ik) {
-            const int nb = static_cast<int>(evals[ik].size());
-            if (n_occ > 0) {
-                if (nb < n_occ)
-                    throw std::invalid_argument(
-                        "gap_from_spin_spectrum: band count < n_occ");
-                const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
-                if (!std::isfinite(v))
-                    throw std::invalid_argument("Nonfinite band edge");
-                if (!have_vbm || v > e_vbm) {
-                    e_vbm = v;
-                    vbm_k = static_cast<int>(ik);
-                    vbm_b = n_occ - 1;
-                    vbm_spin = spin;
-                    have_vbm = true;
-                }
-            }
-            if (nb > n_occ) {
-                const double c = evals[ik][static_cast<std::size_t>(n_occ)];
-                if (!std::isfinite(c))
-                    throw std::invalid_argument("Nonfinite band edge");
-                if (!have_cbm || c < e_cbm) {
-                    e_cbm = c;
-                    cbm_k = static_cast<int>(ik);
-                    cbm_b = n_occ;
-                    cbm_spin = spin;
-                    have_cbm = true;
-                }
-            }
-        }
-    };
-    scan(evals_a, n_occ_a, 0);
-    scan(evals_b, n_occ_b, 1);
-    if (!have_vbm || !have_cbm)
-        throw std::invalid_argument(
-            "gap_from_spin_spectrum: need occupied and empty states");
-    return e_cbm - e_vbm;
-}
-
 } // namespace
 
-double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
-                         int n_occ, double& e_vbm, double& e_cbm, int& vbm_k,
-                         int& cbm_k, int& vbm_b, int& cbm_b) {
-    if (evals.empty())
-        throw std::invalid_argument("gap_from_spectrum: empty spectrum");
-    if (n_occ < 1)
-        throw std::invalid_argument("gap_from_spectrum: n_occ < 1");
-    const int n_bands = static_cast<int>(evals[0].size());
-    if (n_bands < n_occ + 1)
-        throw std::invalid_argument("gap_from_spectrum: need at least one "
-                                    "empty band (n_bands > n_occ)");
-
-    e_vbm = -1e300;
-    e_cbm = 1e300;
-    vbm_k = cbm_k = 0;
-    vbm_b = n_occ - 1;
-    cbm_b = n_occ;
-
-    for (std::size_t ik = 0; ik < evals.size(); ++ik) {
-        if (static_cast<int>(evals[ik].size()) < n_occ + 1)
-            throw std::invalid_argument(
-                "gap_from_spectrum: inconsistent band count");
-        const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
-        if (!std::isfinite(v))
-            throw std::invalid_argument("Nonfinite band edge");
-        const double c = evals[ik][static_cast<std::size_t>(n_occ)];
-        if (!std::isfinite(c))
-            throw std::invalid_argument("Nonfinite band edge");
-        if (v > e_vbm) {
-            e_vbm = v;
-            vbm_k = static_cast<int>(ik);
-            vbm_b = n_occ - 1;
-        }
-        if (c < e_cbm) {
-            e_cbm = c;
-            cbm_k = static_cast<int>(ik);
-            cbm_b = n_occ;
-        }
-    }
-    return e_cbm - e_vbm;
-}
-
-void gaussian_dos(const std::vector<double>& evals,
-                  const std::vector<double>& weights, double e_min,
-                  double e_max, int n_bins, double sigma,
-                  std::vector<double>& energy, std::vector<double>& dos,
-                  double spin_degeneracy) {
-    if (evals.size() != weights.size())
-        throw std::invalid_argument(
-            "gaussian_dos: evals/weights size mismatch");
-    if (n_bins < 2)
-        throw std::invalid_argument("gaussian_dos: n_bins < 2");
-    if (!(sigma > 0.0))
-        throw std::invalid_argument("gaussian_dos: sigma must be > 0");
-    if (!(e_max > e_min))
-        throw std::invalid_argument("gaussian_dos: need e_max > e_min");
-    if (!(spin_degeneracy > 0.0))
-        throw std::invalid_argument(
-            "gaussian_dos: spin_degeneracy must be > 0");
-
-    energy.resize(static_cast<std::size_t>(n_bins));
-    dos.assign(static_cast<std::size_t>(n_bins), 0.0);
-    const double de = (e_max - e_min) / static_cast<double>(n_bins - 1);
-    const double pref =
-        spin_degeneracy / (std::sqrt(2.0 * 3.14159265358979323846) * sigma);
-    const double inv_2s2 = 1.0 / (2.0 * sigma * sigma);
-
-    // Each bin sums all states in input order, including Gaussian tails.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (evals.size() * n_bins >= 32768)
-#endif
-    for (int i = 0; i < n_bins; ++i) {
-        energy[i] = e_min + de * static_cast<double>(i);
-        double sum = 0;
-        for (std::size_t n = 0; n < evals.size(); ++n) {
-            const double x = energy[i] - evals[n];
-            sum += weights[n] * pref * std::exp(-x * x * inv_2s2);
-        }
-        dos[i] = sum;
-    }
-}
-
-double integrate_dos_to(const std::vector<double>& energy,
-                        const std::vector<double>& dos, double e_cut) {
-    if (energy.size() != dos.size())
-        throw std::invalid_argument(
-            "integrate_dos_to: energy/dos size mismatch");
-    if (energy.size() < 2)
-        throw std::invalid_argument("integrate_dos_to: need >= 2 bins");
-
-    const double de =
-        (energy.back() - energy.front())
-        / static_cast<double>(static_cast<int>(energy.size()) - 1);
-    double integ = 0;
-    for (std::size_t i = 0; i + 1 < energy.size(); ++i) {
-        if (energy[i] > e_cut)
-            break;
-        const double e1 = energy[i];
-        const double e2 = energy[i + 1];
-        const double d1 = dos[i];
-        const double d2 = dos[i + 1];
-        if (e2 <= e_cut) {
-            integ += 0.5 * (d1 + d2) * de;
-        } else {
-            const double t = (e_cut - e1) / (e2 - e1);
-            const double d_c = d1 + t * (d2 - d1);
-            integ += 0.5 * (d1 + d_c) * (e_cut - e1);
-            break;
-        }
-    }
-    return integ;
-}
-
 void Bands::set_diamond_path(int n_seg) {
-    if (n_seg < 2)
-        n_seg = 2;
-    // Standard FCC primitive reciprocal path (crystal coordinates).
-    const Vec3 G{0, 0, 0};
-    const Vec3 X{0.5, 0.0, 0.5};
-    const Vec3 W{0.5, 0.25, 0.75};
-    const Vec3 L{0.5, 0.5, 0.5};
-    const Vec3 K{0.375, 0.375, 0.75};
-
-    std::vector<Vec3> path;
-    auto append = [&](const Vec3& a, const Vec3& b, bool include_start) {
-        auto seg = lerp_segment(a, b, n_seg, include_start);
-        path.insert(path.end(), seg.begin(), seg.end());
-    };
-    append(G, X, true);
-    append(X, W, false);
-    append(W, L, false);
-    append(L, G, false);
-    append(G, K, false);
-
-    kfrac.clear();
-    kfrac.reserve(path.size());
-    for (const auto& p : path)
-        kfrac.push_back(vec_to_arr(p));
+    kfrac = cpu::electronic::fcc_band_path(n_seg);
 }
 
 BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
@@ -516,16 +302,19 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     // Integer-fill gap from the seed occupations, even under smearing.
     if (n_bands <= std::min(n_alpha, n_beta))
         return out;
-    if (!method.spin_polarized) {
-        out.gap_ry = gap_from_spectrum(out.eigenvalues_ry, n_alpha,
-                                       out.e_vbm_ry, out.e_cbm_ry, out.vbm_k,
-                                       out.cbm_k, out.vbm_band, out.cbm_band);
-    } else {
-        out.gap_ry = gap_from_spin_spectrum(
-            out.eigenvalues_ry, out.eigenvalues_beta_ry, n_alpha, n_beta,
-            out.e_vbm_ry, out.e_cbm_ry, out.vbm_k, out.cbm_k, out.vbm_band,
-            out.cbm_band, out.vbm_spin, out.cbm_spin);
-    }
+    cpu::electronic::BandEdges edges;
+    edges.scan(out.eigenvalues_ry, n_alpha);
+    if (method.spin_polarized)
+        edges.scan(out.eigenvalues_beta_ry, n_beta, 1);
+    out.gap_ry = edges.gap();
+    out.e_vbm_ry = edges.valence.energy;
+    out.e_cbm_ry = edges.conduction.energy;
+    out.vbm_k = edges.valence.k;
+    out.cbm_k = edges.conduction.k;
+    out.vbm_band = edges.valence.band;
+    out.cbm_band = edges.conduction.band;
+    out.vbm_spin = edges.valence.spin;
+    out.cbm_spin = edges.conduction.spin;
     return out;
 }
 
@@ -608,12 +397,13 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
         emax += 4 * sigma_ry;
     }
     const int degeneracy = 2 / out.nspin;
-    gaussian_dos(energies[0], weights, emin, emax, n_bins, sigma_ry,
-                 out.energy_ry, out.nspin == 1 ? out.dos : out.dos_alpha,
-                 degeneracy);
+    cpu::electronic::gaussian_dos(
+        energies[0], weights, emin, emax, n_bins, sigma_ry, out.energy_ry,
+        out.nspin == 1 ? out.dos : out.dos_alpha, degeneracy);
     if (out.nspin == 2) {
-        gaussian_dos(energies[1], weights, emin, emax, n_bins, sigma_ry,
-                     out.energy_ry, out.dos_beta, degeneracy);
+        cpu::electronic::gaussian_dos(energies[1], weights, emin, emax, n_bins,
+                                      sigma_ry, out.energy_ry, out.dos_beta,
+                                      degeneracy);
         out.dos.resize(out.dos_alpha.size());
         for (std::size_t i = 0; i < out.dos.size(); ++i)
             out.dos[i] = out.dos_alpha[i] + out.dos_beta[i];
@@ -628,12 +418,13 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
             all.insert(all.end(), energies[spin].begin(), energies[spin].end());
             w.insert(w.end(), weights.begin(), weights.end());
         }
-        out.e_fermi_ry = electronic::find_fermi_level(
+        out.e_fermi_ry = ATV::electronic::find_fermi_level(
             all, w, AccReal(n_elec_est), AccReal(method.degauss),
             method.smearing, method.mp_order, AccReal(degeneracy));
         e_cut = out.e_fermi_ry;
     }
-    out.n_elec_to_vbm = integrate_dos_to(out.energy_ry, out.dos, e_cut);
+    out.n_elec_to_vbm =
+        cpu::electronic::integrate_dos_to(out.energy_ry, out.dos, e_cut);
     return out;
 }
 

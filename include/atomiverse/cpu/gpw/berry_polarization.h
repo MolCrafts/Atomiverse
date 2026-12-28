@@ -17,7 +17,8 @@
 /// and primitive coordinates are [Bohr]; the phase sign is negative.
 ///
 /// **Closed shell** (`!is_uks()`): spin factor \(f=2\),
-/// \(p^\mathrm{el}=f\varphi/2\pi\), total wrapped with quantum 2.
+/// \(p^\mathrm{el}=f\varphi/2\pi\), quantum 2 for all-even valences, 1
+/// otherwise.
 /// **Collinear spin** (`is_uks()`): each spin channel has its own occupied
 /// manifold; \(p^\mathrm{el}=(\varphi_\uparrow+\varphi_\downarrow)/2\pi\),
 /// total wrapped with quantum 1. Metallic smearing is rejected (insulator
@@ -31,7 +32,7 @@
 ///   // frame: Si positions [Å], Z in kAtom_atomic_number,
 ///   //        box = Box::orthorhombic(a/√2, a/√2, a) [Å] (BCT Si)
 ///   cpu::gpw::GpwDft dft{{{molrs::Element::Si,
-///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "SZV-GTH"),
+///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
 ///                          cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PADE-q4")}},
 ///                        /*cutoff_ry=*/100.0, cpu::xc::XCType::PADE};
 ///   dft.n_occ = 8;
@@ -45,7 +46,6 @@
 #pragma once
 
 #include <array>
-#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gpw_solver.h"
@@ -58,7 +58,8 @@ namespace gpw {
 ///
 /// Fractional components are along the orthorhombic lattice vectors
 /// \(\mathbf a_i\), in units of the elementary charge \(e\). Closed-shell:
-/// spin factor 2, `p_frac` wrapped into \((-1,1]\) (quantum 2). Collinear
+/// spin factor 2, `p_frac` wrapped into \((-1,1]\) (quantum 2) when every
+/// ionic valence is even, else as for spin (quantum 1). Collinear
 /// spin: factor 1 per channel, `p_frac` wrapped into \((-0.5,0.5]\)
 /// (quantum 1).
 struct BerryPolarizationResult {
@@ -131,24 +132,6 @@ class BerryPolarization {
     /// @throws std::logic_error when `method` was not `build()`'d.
     BerryPolarizationResult compute(GpwDft& method, Frame& frame) const;
 };
-
-/// @brief \(\operatorname{Im}\ln\prod_j d_j\) of a closed string of link
-///        determinants (pure math; unit-testable without SCF).
-///
-/// Each determinant is normalized to its modulus before the product, so
-/// the result is the phase \(\in(-\pi,\pi]\) of the unimodular product.
-///
-/// @param dets Link determinants of one closed string (non-empty).
-/// @return Berry phase of the string [rad] in \((-\pi,\pi]\).
-/// @throws std::invalid_argument on an empty string or a link determinant
-///         with modulus <= 1e-12 (metallic / broken overlap).
-double phase_from_link_dets(const std::vector<std::complex<double>>& dets);
-
-/// @brief Wrap `p` into the centered interval \((-q/2,\, q/2]\).
-/// @param p       Value to wrap (any unit).
-/// @param quantum Period \(q\) (same unit, must be > 0).
-/// @return Wrapped value in \((-q/2, q/2]\).
-double wrap_centered(double p, double quantum);
 
 } // namespace gpw
 } // namespace cpu

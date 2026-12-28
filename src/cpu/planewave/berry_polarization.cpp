@@ -10,7 +10,9 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/electronic/berry_phase.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
+#include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
@@ -20,7 +22,6 @@
 #include <complex>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,94 +30,6 @@ namespace cpu {
 namespace pw {
 
 namespace {
-
-/// Pack an integer G-triple into one map key (|h|,|k|,|l| < 2^20).
-long long pack_hkl(int h, int k, int l) {
-    const long long off = 1 << 20;
-    return ((static_cast<long long>(h) + off) << 42)
-           | ((static_cast<long long>(k) + off) << 21)
-           | (static_cast<long long>(l) + off);
-}
-
-/// Determinant of a dense complex n x n matrix (in-place LU, partial pivot).
-std::complex<double> det_lu(std::vector<std::complex<double>>& a, int n) {
-    std::complex<double> det{1.0, 0.0};
-    for (int col = 0; col < n; ++col) {
-        int piv = col;
-        double best = std::abs(a[static_cast<std::size_t>(col * n + col)]);
-        for (int r = col + 1; r < n; ++r) {
-            const double m = std::abs(a[static_cast<std::size_t>(r * n + col)]);
-            if (m > best) {
-                best = m;
-                piv = r;
-            }
-        }
-        if (!(best > 0.0))
-            return {0.0, 0.0}; // singular
-        if (piv != col) {
-            for (int c = 0; c < n; ++c)
-                std::swap(a[static_cast<std::size_t>(col * n + c)],
-                          a[static_cast<std::size_t>(piv * n + c)]);
-            det = -det;
-        }
-        const auto pivot = a[static_cast<std::size_t>(col * n + col)];
-        det *= pivot;
-        for (int r = col + 1; r < n; ++r) {
-            const auto f = a[static_cast<std::size_t>(r * n + col)] / pivot;
-            for (int c = col; c < n; ++c)
-                a[static_cast<std::size_t>(r * n + c)] -=
-                    f * a[static_cast<std::size_t>(col * n + c)];
-        }
-    }
-    return det;
-}
-
-/// \(\det S\), \(S_{mn}=\sum_G c^*_{m,\mathrm{bra}}(G)\,
-/// c_{n,\mathrm{ket}}(G+\Delta)\) with \(\Delta\) one reciprocal vector
-/// along `shift_dir` (or none when `shift_dir < 0`). Coefficients are
-/// matched by integer (h,k,l) triple; G outside the partner sphere
-/// contributes zero.
-std::complex<double> overlap_det(const internal::GVectorList& bra,
-                                 const std::vector<std::complex<AccReal>>& cb,
-                                 const internal::GVectorList& ket,
-                                 const std::vector<std::complex<AccReal>>& ck,
-                                 int n_occ, int shift_dir) {
-    const int ng_bra = bra.count();
-    const int ng_ket = ket.count();
-
-    std::unordered_map<long long, int> ket_idx;
-    ket_idx.reserve(static_cast<std::size_t>(2 * ng_ket));
-    for (int jg = 0; jg < ng_ket; ++jg)
-        ket_idx.emplace(pack_hkl(ket.h[static_cast<std::size_t>(jg)],
-                                 ket.k[static_cast<std::size_t>(jg)],
-                                 ket.l[static_cast<std::size_t>(jg)]),
-                        jg);
-
-    const int dh = (shift_dir == 0) ? 1 : 0;
-    const int dk = (shift_dir == 1) ? 1 : 0;
-    const int dl = (shift_dir == 2) ? 1 : 0;
-
-    std::vector<std::complex<double>> S(static_cast<std::size_t>(n_occ * n_occ),
-                                        {0.0, 0.0});
-    for (int ig = 0; ig < ng_bra; ++ig) {
-        const auto it =
-            ket_idx.find(pack_hkl(bra.h[static_cast<std::size_t>(ig)] + dh,
-                                  bra.k[static_cast<std::size_t>(ig)] + dk,
-                                  bra.l[static_cast<std::size_t>(ig)] + dl));
-        if (it == ket_idx.end())
-            continue;
-        const int jg = it->second;
-        for (int m = 0; m < n_occ; ++m) {
-            const auto bm =
-                std::conj(cb[static_cast<std::size_t>(m * ng_bra + ig)]);
-            for (int n = 0; n < n_occ; ++n)
-                S[static_cast<std::size_t>(m * n_occ + n)] +=
-                    static_cast<std::complex<double>>(
-                        bm * ck[static_cast<std::size_t>(n * ng_ket + jg)]);
-        }
-    }
-    return det_lu(S, n_occ);
-}
 
 // A common gap must separate occupied and empty states across all
 // requested strings and both spin channels, even for fixed occupations.
@@ -160,35 +73,24 @@ double string_phase_for_channel(const internal::PWKMesh& mesh,
     if (n_occ == 0)
         return 0.0;
 
-    const int J = k_string;
-    const int n_strings = static_cast<int>(coef.size()) / J;
-    std::complex<double> mean{};
-    std::vector<double> phis;
-    phis.reserve(static_cast<std::size_t>(n_strings));
-    for (int s = 0; s < n_strings; ++s) {
-        std::vector<std::complex<double>> dets(static_cast<std::size_t>(J));
-        for (int j = 0; j < J; ++j) {
-            const int ib = s * J + j;
-            const int ik = s * J + (j + 1) % J;
-            const int shift = (j == J - 1) ? dir : -1;
-            dets[static_cast<std::size_t>(j)] =
-                overlap_det(mesh.gv_k[static_cast<std::size_t>(ib)],
-                            coef[static_cast<std::size_t>(ib)],
-                            mesh.gv_k[static_cast<std::size_t>(ik)],
-                            coef[static_cast<std::size_t>(ik)], n_occ, shift);
+    std::vector<double> phases;
+    for (std::size_t first = 0; first < coef.size(); first += k_string) {
+        std::vector<std::complex<double>> dets;
+        for (int j = 0; j < k_string; ++j) {
+            const auto bra = first + j;
+            const auto ket = first + (j + 1) % k_string;
+            std::array<int, 3> shift{};
+            shift[dir] = j == k_string - 1;
+            dets.push_back(cpu::electronic::determinant(
+                internal::occupied_overlap(mesh.gv_k[bra], coef[bra],
+                                           mesh.gv_k[ket], coef[ket], n_occ,
+                                           shift)));
         }
-        phis.push_back(phase_from_link_dets(dets));
-        mean += std::polar(1.0, phis.back());
+        phases.push_back(cpu::electronic::phase_from_link_dets(dets));
         ATV_DEBUG_CAT("pw", "berry dir={} n_occ={} string={} phi={:+.6f}", dir,
-                      n_occ, s, phis.back());
+                      n_occ, first / k_string, phases.back());
     }
-
-    // Equal transverse weights. Align to the circular mean.
-    const double phi0 = std::arg(mean);
-    double acc = 0.0;
-    for (const double phi : phis)
-        acc += phi0 + wrap_centered(phi - phi0, 2.0 * units::pi);
-    return acc / static_cast<double>(n_strings);
+    return cpu::electronic::average_string_phase(phases);
 }
 
 void fill_ionic(BerryPolarizationResult& out, const cpu::Frame& frame,
@@ -218,9 +120,10 @@ void assemble_totals(BerryPolarizationResult& out, const cpu::Frame& frame,
         if (!out.computed[static_cast<std::size_t>(d)])
             continue;
         out.p_frac[static_cast<std::size_t>(d)] =
-            wrap_centered(out.p_ion_frac[static_cast<std::size_t>(d)]
-                              + out.p_el_frac[static_cast<std::size_t>(d)],
-                          quantum);
+            cpu::electronic::wrap_centered(
+                out.p_ion_frac[static_cast<std::size_t>(d)]
+                    + out.p_el_frac[static_cast<std::size_t>(d)],
+                quantum);
         for (int c = 0; c < 3; ++c)
             out.dipole_e_ang[static_cast<std::size_t>(c)] +=
                 out.p_frac[static_cast<std::size_t>(d)]
@@ -230,61 +133,9 @@ void assemble_totals(BerryPolarizationResult& out, const cpu::Frame& frame,
 
 } // namespace
 
-double phase_from_link_dets(const std::vector<std::complex<double>>& dets) {
-    if (dets.empty())
-        throw std::invalid_argument("phase_from_link_dets: empty string");
-    std::complex<double> z{1.0, 0.0};
-    for (const auto& d : dets) {
-        const double m = std::abs(d);
-        if (m <= 1e-12)
-            throw std::invalid_argument(
-                "phase_from_link_dets: |det| <= 1e-12 — vanishing string "
-                "overlap (metallic occupation or broken string)");
-        z *= d / m;
-    }
-    return std::atan2(z.imag(), z.real());
-}
-
-double wrap_centered(double p, double quantum) {
-    if (!(quantum > 0.0))
-        throw std::invalid_argument("wrap_centered: quantum must be > 0");
-    double w = p - quantum * std::round(p / quantum);
-    if (w <= -0.5 * quantum)
-        w += quantum;
-    return w;
-}
-
 std::vector<std::array<double, 3>>
 BerryPolarization::string_kpoints(int dir) const {
-    if (dir < 0 || dir > 2)
-        throw std::invalid_argument(
-            "BerryPolarization::string_kpoints: dir must be in [0,2]");
-    if (k_perp < 1)
-        throw std::invalid_argument(
-            "BerryPolarization::string_kpoints: k_perp must be >= 1");
-    if (k_string < 2)
-        throw std::invalid_argument(
-            "BerryPolarization::string_kpoints: k_string must be >= 2");
-
-    const int p1 = (dir + 1) % 3;
-    const int p2 = (dir + 2) % 3;
-    std::vector<std::array<double, 3>> kf;
-    kf.reserve(static_cast<std::size_t>(k_perp * k_perp * k_string));
-    for (int i1 = 0; i1 < k_perp; ++i1) {
-        for (int i2 = 0; i2 < k_perp; ++i2) {
-            for (int j = 0; j < k_string; ++j) {
-                std::array<double, 3> f{0.0, 0.0, 0.0};
-                f[static_cast<std::size_t>(p1)] =
-                    static_cast<double>(i1) / static_cast<double>(k_perp);
-                f[static_cast<std::size_t>(p2)] =
-                    static_cast<double>(i2) / static_cast<double>(k_perp);
-                f[static_cast<std::size_t>(dir)] =
-                    static_cast<double>(j) / static_cast<double>(k_string);
-                kf.push_back(f);
-            }
-        }
-    }
-    return kf;
+    return cpu::electronic::string_kpoints(dir, k_perp, k_string);
 }
 
 BerryPolarizationResult
@@ -335,12 +186,9 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
             out.p_el_frac[static_cast<std::size_t>(dir)] = 2.0 * phase / two_pi;
             out.computed[static_cast<std::size_t>(dir)] = true;
         }
-        // A lattice translation of an odd-valence ion changes the branch by 1 e.
-        const auto& charges = prob.ions.ionic_charges;
-        const bool odd =
-            std::any_of(charges.begin(), charges.end(),
-                        [](AccReal z) { return std::lround(z) % 2 != 0; });
-        assemble_totals(out, frame, odd ? 1.0 : 2.0);
+        assemble_totals(out, frame,
+                        cpu::electronic::polarization_quantum(
+                            prob.ions.ionic_charges, /*closed_shell=*/true));
         return out;
     }
 

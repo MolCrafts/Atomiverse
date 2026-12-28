@@ -31,7 +31,6 @@
 #pragma once
 
 #include <array>
-#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -106,24 +105,6 @@ class BerryPolarization {
     BerryPolarizationResult compute(const PW& method,
                                     const cpu::Frame& frame) const;
 };
-
-/// @brief \(\operatorname{Im}\ln\prod_j d_j\) of a closed string of link
-///        determinants (pure math; unit-testable without SCF).
-///
-/// Each determinant is normalized to its modulus before the product, so
-/// the result is the phase \(\in(-\pi,\pi]\) of the unimodular product.
-///
-/// @param dets Link determinants of one closed string (non-empty).
-/// @return Berry phase of the string [rad] in \((-\pi,\pi]\).
-/// @throws std::invalid_argument on an empty string or a link determinant
-///         with modulus <= 1e-12 (metallic / broken overlap).
-double phase_from_link_dets(const std::vector<std::complex<double>>& dets);
-
-/// @brief Wrap `p` into the centered interval \((-q/2,\, q/2]\).
-/// @param p       Value to wrap (any unit).
-/// @param quantum Period \(q\) (same unit, must be > 0).
-/// @return Wrapped value in \((-q/2, q/2]\).
-double wrap_centered(double p, double quantum);
 
 } // namespace pw
 } // namespace cpu

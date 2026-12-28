@@ -1105,6 +1105,7 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
         src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/internal/occupied_links.cpp
         src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
         src/cpu/gpw/periodic_wannier.cpp
@@ -1209,7 +1210,11 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/wave_fft.cpp
         src/cpu/planewave/internal/density_builder.cpp
         src/cpu/planewave/internal/convergence.cpp
+        src/cpu/planewave/internal/occupied_overlap.cpp
+        src/cpu/electronic/berry_phase.cpp
         src/cpu/electronic/smearing.cpp
+        src/cpu/electronic/spectrum.cpp
+        src/cpu/electronic/wannier_localization.cpp
         src/cpu/planewave/internal/restricted_bands.cpp
         src/cpu/planewave/internal/restricted_scf.cpp
         src/cpu/planewave/pw_solver.cpp

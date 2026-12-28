@@ -16,6 +16,7 @@
 #include <array>
 #include <vector>
 
+#include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 
 namespace ATV {
@@ -174,53 +175,7 @@ class Dos {
     DosResult compute(GpwDft& method, Frame& frame) const;
 };
 
-/// @brief Locate VBM/CBM from a spectrum with `n_occ` occupied bands.
-///
-/// Pure helper for unit tests and the post-processor. Eigenvalues must be
-/// sorted ascending per k-point. Units are those of the input (Ha or Ry).
-///
-/// @param evals  `[ik][ib]` eigenvalues (sorted ascending in `ib`).
-/// @param n_occ  Number of occupied bands (\(n_e/2\) closed shell).
-/// @param e_vbm  Output valence-band maximum.
-/// @param e_cbm  Output conduction-band minimum.
-/// @param vbm_k  Output k-index of VBM.
-/// @param cbm_k  Output k-index of CBM.
-/// @param vbm_b  Output band index of VBM.
-/// @param cbm_b  Output band index of CBM.
-/// @return gap = e_cbm − e_vbm.
-double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
-                         int n_occ, double& e_vbm, double& e_cbm, int& vbm_k,
-                         int& cbm_k, int& vbm_b, int& cbm_b);
-
-/// @brief Gaussian DOS on a uniform energy grid (unit-testable free math).
-///
-/// \(D(E_i)=\sum_{n k} w_{nk}\, (g/\sqrt{2\pi}\sigma)\,
-/// \exp(-(E_i-\varepsilon)^2/(2\sigma^2))\). Default \(g=2\) is closed-shell
-/// spin degeneracy; collinear spin-orbitals use \(g=1\).
-///
-/// @param evals            Flat list of eigenvalues [energy units].
-/// @param weights          Per-eigenvalue k-weight (same length as evals).
-/// @param e_min            Grid start.
-/// @param e_max            Grid end.
-/// @param n_bins           Number of bins.
-/// @param sigma            Gaussian width (same energy units).
-/// @param energy           Output bin centres.
-/// @param dos              Output \(D(E)\).
-/// @param spin_degeneracy  Band spin factor \(g\) (default 2; spin channels use 1).
-void gaussian_dos(const std::vector<double>& evals,
-                  const std::vector<double>& weights, double e_min,
-                  double e_max, int n_bins, double sigma,
-                  std::vector<double>& energy, std::vector<double>& dos,
-                  double spin_degeneracy = 2.0);
-
-/// @brief Trapezoid \(\int_{-\infty}^{E_\mathrm{cut}} D(E)\,dE\) on a strictly increasing grid.
-///
-/// @param energy  Finite bin centres (strictly increasing, spacing may vary).
-/// @param dos     \(D(E)\) at each bin.
-/// @param e_cut   Upper integration limit (same units as `energy`).
-/// @return Integrated electron count (states / cell).
-double integrate_dos_to(const std::vector<double>& energy,
-                        const std::vector<double>& dos, double e_cut);
+using electronic::integrate_dos_to;
 
 } // namespace gpw
 } // namespace cpu

@@ -7,8 +7,8 @@
 /// non-self-consistently on the frozen \(V_\mathrm{eff}\) at every
 /// Monkhorst–Pack k-point; neighbor overlap matrices
 /// \(M^{(\mathbf k,\mathbf b)}\) feed a projection initialization
-/// (bond-centered Gaussians for elemental semiconductors) and optional MV
-/// steepest-descent polish. Centers come from the Berry-phase formula
+/// (bond-centered Gaussians for elemental semiconductors) and an optional
+/// conjugate-gradient minimization of the spread. Centers come from the Berry-phase formula
 /// \(\mathbf r_n = -N_k^{-1}\sum_{\mathbf k,\mathbf b} w_b\,\mathbf b\,
 /// \operatorname{Im}\ln M_{nn}\).
 ///
@@ -33,7 +33,6 @@
 #pragma once
 
 #include <array>
-#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -42,11 +41,6 @@
 namespace ATV {
 namespace cpu {
 namespace pw {
-
-namespace internal {
-/// Occupied dimension minus the squared Frobenius norm of a square link.
-double link_deficit(const std::vector<std::complex<double>>& link, int bands);
-} // namespace internal
 
 /// @brief Result of a periodic multi-k MLWF calculation.
 struct PeriodicWannierResult {
@@ -66,9 +60,9 @@ struct PeriodicWannierResult {
     double total_spread_initial = 0.0;
     /// Density SCF iterations before the frozen-potential solve.
     int scf_iterations = 0;
-    /// MV steepest-descent iterations executed (max over spin channels).
+    /// Line searches done (max over spin channels).
     int iterations = 0;
-    /// Whether every spin channel's SD loop stopped with
+    /// Whether every spin channel stopped with
     /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or max_iter==0).
     bool converged = false;
     /// Whether the preceding SCF converged.
@@ -96,12 +90,12 @@ class PeriodicWannier {
     ///        (dimensionless; default 2). Independent of `PW::k_mesh` used for
     ///        the density SCF (which still comes from the method members).
     int k_mesh = 2;
-    /// @brief Maximum MV steepest-descent iterations (dimensionless).
+    /// @brief Maximum line searches (dimensionless).
     int max_iter = 200;
-    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) (dimensionless).
+    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) [Å²].
     double tol = 1e-8;
-    /// @brief SD step length \(\alpha\) in \(U\leftarrow U\exp(-\alpha G)\)
-    ///        (dimensionless).
+    /// @brief First trial step, in units of \(1/(4\sum_b w_b)\)
+    ///        (dimensionless). Later steps follow from the slope.
     double step = 0.5;
     /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
     ///        trial orbitals centered at τ (default 1.0).
@@ -136,29 +130,6 @@ class PeriodicWannier {
 /// @return Four Cartesian centers [Å].
 /// @throws std::invalid_argument when `a_ang <= 0`.
 std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang);
-
-/// @brief SMV weight \(w_b = 3/(N_b b^2)\) for a cubic six-neighbor shell
-///        (\(N_b=6\Rightarrow w_b=1/(2b^2)\)) [Å²].
-/// @param b_len Neighbor distance \(|\mathbf b|\) [1/Å] (must be > 0).
-/// @return Weight [Å²].
-/// @throws std::invalid_argument when `b_len <= 0`.
-double mv_pair_weight_cubic(double b_len);
-
-/// @brief Recover a Wannier center from diagonal phases on a single-k
-///        six-neighbor cubic shell (pure math; unit-testable).
-///
-/// \(\mathbf r = -\sum_b w_b\,\mathbf b\,\operatorname{Im}\ln M_b\) with
-/// \(\sum\) over the six ±b neighbors (Nk=1).
-///
-/// @param b_cart Neighbor \(\mathbf b\) vectors [1/Å], length 6.
-/// @param w_b    Weights [Å²], length 6.
-/// @param M_diag Diagonal \(M_{nn}^{(\mathbf b)}\) phases as complex values.
-/// @return Cartesian center [Å].
-/// @throws std::invalid_argument on size mismatch or empty input.
-std::array<double, 3>
-center_from_diagonal_phases(const std::vector<std::array<double, 3>>& b_cart,
-                            const std::vector<double>& w_b,
-                            const std::vector<std::complex<double>>& M_diag);
 
 } // namespace pw
 } // namespace cpu
