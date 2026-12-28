@@ -1065,18 +1065,6 @@ if(ATV_BUILD_HF)
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
-    # GCC takes the shape copy inside a one-dimensional xtensor assignment for an overrun.
-    set_property(
-        SOURCE
-            src/cpu/scf/internal/gradient.cpp
-            src/cpu/scf/internal/pcm.cpp
-            src/cpu/scf/internal/soscf.cpp
-            src/cpu/scf/internal/stability.cpp
-            src/cpu/scf/tdhf.cpp
-        APPEND
-        PROPERTY
-            COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-array-bounds;-Wno-stringop-overflow>"
-    )
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_HF)
 endif()
 

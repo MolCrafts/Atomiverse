@@ -13,6 +13,11 @@ if(NOT MSVC)
     add_compile_options(
         "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow;-Wno-missing-field-initializers>"
     )
+    # GCC takes the shape copy inside a one-dimensional xtensor assignment for an overrun; which file reports it depends
+    # on inlining. ATV_SANITIZE=address finds real ones.
+    add_compile_options(
+        "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-array-bounds;-Wno-stringop-overflow>"
+    )
     if(ATV_WARNINGS_AS_ERRORS)
         add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
     endif()
