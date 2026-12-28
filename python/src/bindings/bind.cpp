@@ -8,9 +8,6 @@
 /// Per-domain init functions are compiled only when the matching
 /// ATV_BUILD_* product module is ON (see cmake/AtvProductModules.cmake).
 
-#ifdef ATV_HAS_PATH
-#include "atomiverse/cpu/bias/harmonic_bias.h"
-#endif
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
@@ -476,17 +473,14 @@ NB_MODULE(_atomiverse, m) {
                                      return c->requires_tag_index();
                                  });
 #ifdef ATV_HAS_POTENTIALS
-                // Bond, angle and Python harmonic CV terms need no exclusion
-                // shells or spectator columns. Keep both for unknown terms.
+                // Bond and angle terms consume topology directly. Keep
+                // exclusion shells for every unrecognized component,
+                // including torsions that evaluate 1-4 interactions.
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
                         [](const ATV::cpu::Component* c) {
                             using namespace ATV::cpu;
-#ifdef ATV_HAS_PATH
-                            if (dynamic_cast<const bias::HarmonicBias*>(c))
-                                return true;
-#endif
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
