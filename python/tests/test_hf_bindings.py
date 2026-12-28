@@ -285,7 +285,7 @@ def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
 
 
 @pytest.mark.parametrize(
-    ("name", "components"),
+    "name, components",
     [
         ("MP2", ("e_corr_os", "e_corr_ss")),
         ("MP3", ("e_corr_mp2", "e_corr_mp3")),
@@ -780,7 +780,7 @@ def test_cpu_fci_requires_closed_shell_rhf():
 
 
 @pytest.mark.parametrize(
-    ("basis", "cycles", "reason"),
+    "basis, cycles, reason",
     [
         ("STO-3G", 1, "SCF reference did not converge"),
         ("6-31G", 200, "N_det=1656369"),
@@ -1113,7 +1113,7 @@ def test_mp2_hessian_rejects_frozen_and_failed_reference():
         scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G"), frozen=1)).run(frame)
     with pytest.raises(ValueError, match="converge"):
         scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G", max_iter=1))).run(frame)
-    for key, values in zip("xyz", saved):
+    for key, values in zip("xyz", saved, strict=True):
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 

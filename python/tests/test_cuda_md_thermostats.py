@@ -125,7 +125,7 @@ def _lj_md(device: str) -> MD:
 
 def _by_tag(frame: molpy.Frame) -> np.ndarray:
     atoms = frame["atoms"]
-    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
+    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
 
 
 def _unwrapped(frame: molpy.Frame) -> np.ndarray:
@@ -133,7 +133,7 @@ def _unwrapped(frame: molpy.Frame) -> np.ndarray:
     cols = []
     for d, (k, img) in enumerate((("x", "ix"), ("y", "iy"), ("z", "iz"))):
         x = _columns(frame, k)
-        if img in frame["atoms"].keys():
+        if img in frame["atoms"]:
             x = x + lengths[d] * np.asarray(frame["atoms"][img], dtype=np.float64)
         cols.append(x)
     return np.stack(cols, axis=1)[_by_tag(frame)]
@@ -357,7 +357,7 @@ def _two_species(frame: molpy.Frame) -> molpy.Frame:
     vx = np.asarray(old["vx"], dtype=np.float64).copy()
     vx[types == 2] += 5.0  # [Å/ps]
     atoms = molpy.Block()
-    for key in old.keys():
+    for key in old:
         if key == "type_id":
             atoms.insert(key, types)
         elif key == "vx":
@@ -415,7 +415,7 @@ class TestCudaCsvr:
                 )
                 if reference is None:
                     reference = state
-                for value, expected in zip(state, reference):
+                for value, expected in zip(state, reference, strict=True):
                     np.testing.assert_allclose(value, expected, rtol=1e-9, atol=0)
 
     @pytest.mark.parametrize("steps", [1, 5])

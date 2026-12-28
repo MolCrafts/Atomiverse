@@ -155,7 +155,7 @@ def _cis(state: int):
         excited = atv.scf.TDA(reference)
         energy = frame.meta["energy"] + excited.solve(state + 1).energy_ev[state]
         if FORCE in want:
-            for k, column in zip("xyz", excited.calc_forces(frame, state=state).T):
+            for k, column in zip("xyz", excited.calc_forces(frame, state=state).T, strict=True):
                 frame["atoms"].insert("f" + k, column.copy())
         frame.meta["energy"] = energy
 
@@ -165,7 +165,7 @@ def _cis(state: int):
 def _d4(frame, want):
     method = atv.scf.D4()
     if FORCE in want:
-        for k, column in zip("xyz", method.calc_forces(frame).T):  # [Ha/Bohr]
+        for k, column in zip("xyz", method.calc_forces(frame).T, strict=True):  # [Ha/Bohr]
             frame["atoms"].insert("f" + k, column * HARTREE / 0.529177210903)
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
@@ -208,7 +208,7 @@ def _displacement_field(frame, want):
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
-    for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]])):
+    for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]]), strict=True):
         nodes.insert(k, column)
     nodes.insert("ux", np.array([0.2, 0.0]))
     nodes.insert("ux_load", np.zeros(2))

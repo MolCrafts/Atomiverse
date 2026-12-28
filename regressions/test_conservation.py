@@ -25,7 +25,7 @@ def _with_velocities(system, temperature):
     speed = np.sqrt(KB * temperature / (mass * 1.0364269e-4))  # amu Å²/ps² in eV
     v = np.random.default_rng(11).normal(size=(len(mass), 3)) * speed
     v -= (mass * v).sum(axis=0) / mass.sum()
-    for k, column in zip("xyz", v.T):
+    for k, column in zip("xyz", v.T, strict=True):
         atoms.insert("v" + k, column.copy())
     return frame
 

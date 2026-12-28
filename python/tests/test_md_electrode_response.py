@@ -89,7 +89,7 @@ def test_registration_releases_solver_with_driver():
 
 @pytest.mark.parametrize("fixed_charge", [False, True])
 @pytest.mark.parametrize(
-    ("second_type", "error", "message"),
+    "second_type, error, message",
     [
         (9, RuntimeError, "electrode type 9"),
         (1, ValueError, "duplicate electrode type 1"),

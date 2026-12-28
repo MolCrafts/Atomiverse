@@ -192,7 +192,7 @@ class TestPwKnobDefaults:
                         solve(frame)
 
     def test_ts_constructor(self) -> None:
-        args = dict(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
+        args = {"potentials": _si2_method().potentials, "ecut_ry": _ECUT_RY, "k_mesh": 1}
         assert TS().shell_tolerance_ha == 1e-8
         for cls in [PW] + ([_cpp.CudaPW] if hasattr(_cpp, "CudaPW") else []):
             method = cls(**args, dispersion=TS(shell_tolerance_ha=2e-9))
@@ -208,7 +208,7 @@ class TestPwKnobDefaults:
     def test_d2_constructor(self) -> None:
         method = _si2_method()
         assert method.dispersion is None
-        args = dict(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=_K_MESH)
+        args = {"potentials": method.potentials, "ecut_ry": _ECUT_RY, "k_mesh": _K_MESH}
         assert PW(**args, dispersion=None).dispersion is None
         defaults = D2()
         assert (defaults.scale, defaults.cutoff_bohr, defaults.elements) == (0.75, 200, {})
@@ -244,7 +244,7 @@ class TestPwKnobDefaults:
         assert not _si2_method().rounded_pw92
 
     def test_qe_pw92_requires_pbe_correlation(self) -> None:
-        args = dict(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=_ECUT_RY, k_mesh=1)
+        args = {"potentials": [GthPseudopotential(14, _GTH_SI)], "ecut_ry": _ECUT_RY, "k_mesh": 1}
         pw = PW(**args, rounded_pw92=True)
         assert pw.rounded_pw92
         with pytest.raises(AttributeError):
@@ -277,7 +277,7 @@ class TestPwKnobDefaults:
 class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE", "PW86PBE"))
+    @pytest.mark.parametrize("name", ["LSDA", "PZ81", "PBE", "PW86PBE"])
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -313,7 +313,7 @@ class TestPwKnobRoundTrip:
         assert pw.extra_bands == 8
 
     def test_density_cutoff(self) -> None:
-        args = dict(potentials=_si2_method().potentials, ecut_ry=12, k_mesh=1)
+        args = {"potentials": _si2_method().potentials, "ecut_ry": 12, "k_mesh": 1}
         assert PW(**args).ecutrho_ry == PW(**args, ecutrho_ry=48).ecutrho_ry == 48
         pw = PW(**args, ecutrho_ry=72)
         assert pw.ecutrho_ry == 72
@@ -369,7 +369,7 @@ class TestPwIdentity:
         assert pw.k_mesh == _K_MESH
         assert pw.xc == "LSDA"
 
-    @pytest.mark.parametrize("name", ("potentials", "ecut_ry", "k_mesh", "xc"))
+    @pytest.mark.parametrize("name", ["potentials", "ecut_ry", "k_mesh", "xc"])
     def test_identity_is_read_only(self, name: str) -> None:
         pw = _si2_method()
         with pytest.raises(AttributeError):
@@ -464,7 +464,7 @@ class TestPwResultFields:
     if _HAS_PW and hasattr(_cpp, "CudaPW"):
 
         @pytest.mark.parametrize(
-            ("spin", "filling", "multiplicity"),
+            "spin, filling, multiplicity",
             [
                 (False, "fermi_dirac", 1),
                 (True, "none", 3),
@@ -565,7 +565,7 @@ class TestPwSpinPolarized:
         self, model: str, width: float, energy_ha: float, minority_ref: float
     ) -> None:
         frame = _h_atom_frame()
-        for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
+        for axis, value in zip("xyz", (1.2, 1.1, 1.0), strict=True):
             frame["atoms"][axis][0] = value
         frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
         pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc=model)
@@ -652,18 +652,16 @@ class TestPwFailsLoud:
         assert frame.box is None
 
     def test_run_without_box_raises(self) -> None:
-        """``build`` is lazy inside ``run`` (src/cpu/planewave/pw.cpp:
-        219-221), so the guard may fire in either call — both are inside the
-        raises block."""
+        """``calc_energy`` builds when nobody did: each call refuses by itself."""
         frame, pw = self._boxless_case()
         with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.build(frame)
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.calc_energy(frame)
 
     def test_forces_without_box_raises(self) -> None:
         frame, pw = self._boxless_case()
         with pytest.raises(RuntimeError, match=r"(?i)box"):
-            pw.build(frame)
             pw.calc_forces(frame)
 
 
@@ -754,7 +752,7 @@ class TestSpectra:
         frame.meta["units_style"] = "electronic"
         frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
         atoms = molpy.Block()
-        for key, values in zip("xyz", (frac @ cell).T):
+        for key, values in zip("xyz", (frac @ cell).T, strict=True):
             atoms.insert(key, np.ascontiguousarray(values))
         atoms.insert("mass", np.full(16, 28.0855))
         atoms.insert("atomic_number", np.full(16, 14, np.uint32))
@@ -925,7 +923,7 @@ class TestBerryPolarization:
         frame = _si2_frame(0.0)
         cell = 2.85 * np.diag([1.0, 1.04, 1.09])
         frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
-        for axis, value in zip("xyz", cell @ [0.46, 0.48, 0.49]):
+        for axis, value in zip("xyz", cell @ [0.46, 0.48, 0.49], strict=True):
             frame["atoms"][axis][1] = value
         path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
         method = PW(potentials=[UpfPseudopotential(str(path))], ecut_ry=15, k_mesh=2, xc="LSDA")

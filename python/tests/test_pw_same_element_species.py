@@ -38,7 +38,7 @@ def solve(case, reverse=False, collapse=False):
     frame.box = molpy.Box(molpy.core.Cell.matrix((np.eye(3) * 10.26 * BOHR).tolist()))
     atoms = molpy.Block()
     xyz = np.array([site for _, site in rows], dtype=float) * BOHR
-    for axis, values in zip("xyz", xyz.T):
+    for axis, values in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, values.copy())
     atoms.insert("atomic_number", np.full(len(rows), 14, dtype=np.uint32))
     atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
@@ -52,12 +52,12 @@ def solve(case, reverse=False, collapse=False):
     pw.max_iter = 200
     forces = np.asarray(pw.calc_forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
-    return dict(
-        energy=pw.last_result.energy_ha,
-        forces=forces.ravel().tolist(),
-        stress=list(pw.calc_stress(frame)),
-        iterations=pw.last_result.iterations,
-    )
+    return {
+        "energy": pw.last_result.energy_ha,
+        "forces": forces.ravel().tolist(),
+        "stress": list(pw.calc_stress(frame)),
+        "iterations": pw.last_result.iterations,
+    }
 
 
 def test_provider_and_atom_permutations():

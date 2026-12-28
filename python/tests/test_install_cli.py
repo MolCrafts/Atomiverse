@@ -13,13 +13,13 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from atomiverse.cli.build import (  # noqa: E402
+from atomiverse.cli.build import (
     BuildState,
     build_install_command,
     build_molpy_wheel_command,
     build_wheel_command,
 )
-from atomiverse.cli.config import (  # noqa: E402
+from atomiverse.cli.config import (
     BINDING_TABLE,
     GLOBAL_OPTION_KEYS,
     ConfigError,
@@ -30,12 +30,12 @@ from atomiverse.cli.config import (  # noqa: E402
     resolve_defines,
     validate_mode,
 )
-from atomiverse.cli.main import main  # noqa: E402
-from atomiverse.cli.source import (  # noqa: E402
+from atomiverse.cli.main import main
+from atomiverse.cli.source import (
     package_version,
     resolve_source,
 )
-from atomiverse.cli.status import format_status, run_status  # noqa: E402
+from atomiverse.cli.status import format_status, run_status
 
 # ── mutual exclusion / empty ─────────────────────────────────────────────────
 

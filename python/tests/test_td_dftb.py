@@ -29,7 +29,7 @@ def water():
 
 def test_td_casida_default_result_preserves_frame(water):
     method, frame = water
-    before = {key: np.array(frame["atoms"][key]) for key in frame["atoms"].keys()}
+    before = {key: np.array(frame["atoms"][key]) for key in frame["atoms"]}
     frame.meta["energy"] = 42.0
     result = method.td_casida(frame, 2)
     assert isinstance(result, atv.semiempirical.TdDftbResult)

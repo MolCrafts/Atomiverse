@@ -761,9 +761,7 @@ class TestMinimizeFailsLoud:
         Accept-level on the message: `match="charge"` pins WHAT was wrong,
         not the wording, exactly as the MD twin does.
         """
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
 
         opt = Minimize()
         opt.set_optimizer(LBFGS())

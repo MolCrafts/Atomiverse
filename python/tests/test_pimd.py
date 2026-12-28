@@ -89,7 +89,7 @@ def test_local_pile_continues_same_stream(argon_frame):
             polymer.run(argon_frame, count)
         with pytest.raises(RuntimeError, match="before run"):
             polymer.set_local_pile(1)
-        return np.r_[tuple(argon_frame["atoms"][k] for k in "xyz") + (polymer.radius_of_gyration_sq(),)]
+        return np.r_[(*(argon_frame["atoms"][k] for k in "xyz"), polymer.radius_of_gyration_sq())]
 
     whole = trajectory(29, [3])
     np.testing.assert_array_equal(whole, trajectory(29, [1, 2]))

@@ -15,7 +15,7 @@ def helium(mask, omit=None):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
-    for key, values in dict(x=[0.0, 3.0], y=[0.0, 0.0], z=[0.0, 0.0], charge=[0.2, -0.2]).items():
+    for key, values in {"x": [0.0, 3.0], "y": [0.0, 0.0], "z": [0.0, 0.0], "charge": [0.2, -0.2]}.items():
         if key != omit:
             atoms.insert(key, np.array(values))
     if omit != "atomic_number":
@@ -94,7 +94,7 @@ def capped_frame(host, partner, charge):
     atoms.insert("qm", np.array([1, 1, 0], np.uint64))
     frame["atoms"] = atoms
     bonds = molpy.Block()
-    for key, value in dict(atomi=1, atomj=2, type_id=1).items():
+    for key, value in {"atomi": 1, "atomj": 2, "type_id": 1}.items():
         bonds.insert(key, np.array([value], np.uint64))
     frame["bonds"] = bonds
     return frame

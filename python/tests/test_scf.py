@@ -229,8 +229,8 @@ class TestRHF:
     def test_no_result_blocks_on_frame(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """Global results ride typed meta — no invented result block."""
         frame, _ = rhf_h2o
-        assert "scalars" not in frame.keys()
-        assert "stress" not in frame.keys()
+        assert "scalars" not in frame
+        assert "stress" not in frame
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
@@ -300,7 +300,7 @@ class TestLowdin:
         assert solver.converged()
         energy = frame.meta["energy"]
         atoms = frame["atoms"]
-        before = {key: np.array(atoms[key], copy=True) for key in atoms.keys()}
+        before = {key: np.array(atoms[key], copy=True) for key in atoms}
         for observe, expected, total in (
             (solver.lowdin_charge, charge, 0),
             (solver.lowdin_spin, spin, sum(spin)),

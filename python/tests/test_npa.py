@@ -14,14 +14,14 @@ def oh():
     frame.box = molpy.Box.cube(40.0)
     frame.meta["units_style"] = "electronic"
     frame["atoms"] = molpy.Block(
-        dict(
-            x=np.zeros(2),
-            y=np.zeros(2),
-            z=np.array([0.0, 0.96966]),
-            mass=np.array([15.999, 1.008]),
-            atomic_number=np.array([8, 1], dtype=np.uint32),
-            fx=np.array([1.0, -1.0]),
-        )
+        {
+            "x": np.zeros(2),
+            "y": np.zeros(2),
+            "z": np.array([0.0, 0.96966]),
+            "mass": np.array([15.999, 1.008]),
+            "atomic_number": np.array([8, 1], dtype=np.uint32),
+            "fx": np.array([1.0, -1.0]),
+        }
     )
     return frame
 
@@ -42,7 +42,7 @@ def test_npa_replaces_scalar_outputs_and_preserves_forces(oh, prefix):
             method.conv_tol_dm = 1e-12
             assert method.conv_tol_dm == 1e-12
         assert method.npa(oh) is None
-        for name, total in zip(("population", "charge", "spin"), totals):
+        for name, total in zip(("population", "charge", "spin"), totals, strict=True):
             values = oh["atoms"]["npa_" + name]
             assert values.shape == (2,)
             assert values.dtype == np.float64

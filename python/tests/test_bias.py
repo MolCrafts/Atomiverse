@@ -97,7 +97,7 @@ def test_tilted_trans_torsion(tagged):
         atoms.insert("mass", np.ones(4))
         atoms.insert("atomic_number", np.full(4, 18, dtype=np.uint32))
         atoms.insert("type_id", np.ones(4, dtype=np.uint32))
-        for axis, values in zip("xyz", xyz[::stride].T):
+        for axis, values in zip("xyz", xyz[::stride].T, strict=True):
             atoms.insert(axis, values.copy())
         tagged["atoms"] = atoms
         driver.run(tagged)
@@ -122,7 +122,7 @@ def test_trans_after_bond_subtraction(image):
         atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
         atoms.insert("mass", np.ones(4))
         xyz = [(1, 1, 0), (0, 0, 0), (2 + image, 0, 2), (x, -0.5 + t, 1)]
-        for axis, values in zip("xyz", zip(*xyz)):
+        for axis, values in zip("xyz", zip(*xyz, strict=True), strict=True):
             atoms.insert(axis, np.array(values, float))
         frame["atoms"] = atoms
         driver.run(frame)
@@ -159,7 +159,7 @@ def _rmsd_frame(tags, xyz):
     atoms = molpy.Block()
     atoms.insert("tag", np.array(tags, dtype=np.int32))
     atoms.insert("mass", np.ones(len(tags)))
-    for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T):
+    for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T, strict=True):
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
     return frame

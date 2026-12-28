@@ -21,7 +21,7 @@ def _frame(typed=True):
     f.meta["units_style"] = "lj"
     f.box = molpy.Box.cube(12)
     atoms = molpy.Block()
-    for key, value in zip("xyz", [3.4, 2.2, 2.1]):
+    for key, value in zip("xyz", [3.4, 2.2, 2.1], strict=True):
         atoms.insert(key, np.array([2.0, value]))
         atoms.insert("v" + key, np.zeros(2))
     atoms.insert("mass", np.ones(2))
@@ -61,7 +61,7 @@ def test_set_evaluator_defaults_and_split(device):
 
 
 def test_set_evaluator_cross_overrides_both_rules(device):
-    rows = ROWS + [atv.potentials.pair.LJTypeCoeff(1, 0, 0.6, 1.2)]
+    rows = [*ROWS, atv.potentials.pair.LJTypeCoeff(1, 0, 0.6, 1.2)]
     assert _energy(device, _pair()) != pytest.approx(_energy(device, _pair(mix=atv.longrange.LJMix.arithmetic)))
     assert _energy(device, _pair(rows)) == pytest.approx(
         _energy(device, _pair(rows, mix=atv.longrange.LJMix.arithmetic)), abs=1e-12

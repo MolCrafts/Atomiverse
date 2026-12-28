@@ -21,7 +21,7 @@ def frame():
     atoms.insert("tag", np.array([1, 2], dtype=np.int32))
     atoms.insert("type_id", np.ones(2, dtype=np.uint32))
     atoms.insert("mass", np.ones(2))
-    for axis, a, b, sign in zip("xyz", (7.5, 0.5, 11.5), (3, 4, 5), (1, -1, 1)):
+    for axis, a, b, sign in zip("xyz", (7.5, 0.5, 11.5), (3, 4, 5), (1, -1, 1), strict=True):
         atoms.insert(axis, np.array([a, b]))
         atoms.insert("v" + axis, np.array([sign, 0.0]))
         atoms.insert("i" + axis, np.array([0, -sign], dtype=np.int32))
@@ -52,7 +52,7 @@ def test_run_tracks_unwrapped_charge_moment(frame, sim, split):
         first = pol.dipole, pol.polarization
         atoms = frame["atoms"]
         order = np.argsort(atoms["tag"])
-        for axis, pos, sign in zip("xyz", (0.5, 9.5, 0.5), (1, -1, 1)):
+        for axis, pos, sign in zip("xyz", (0.5, 9.5, 0.5), (1, -1, 1), strict=True):
             assert atoms[axis][order[0]] == pytest.approx(pos, abs=1e-14, rel=0)
             np.testing.assert_array_equal(atoms["i" + axis][order], [sign, -sign])
 
@@ -87,7 +87,7 @@ def test_run_unwraps_tilted_cell(frame, sim):
     frame.box = molpy.Box.from_lengths_tilts([8, 10, 12], [2, -1, 2])
     atoms = frame["atoms"]
     atoms.insert("charge", np.array([1.0, -1.0]))
-    for axis, a, b, v in zip("xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5)):
+    for axis, a, b, v in zip("xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5), strict=True):
         atoms.insert(axis, np.array([a, b]))
         atoms.insert("v" + axis, np.array([v, 0.0]))
     pol = ClassicalPolarization(device=sim.device)
@@ -95,7 +95,7 @@ def test_run_unwraps_tilted_cell(frame, sim):
     sim.run(frame, 1)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
-    for axis, sign in zip("xyz", (1, -1, 1)):
+    for axis, sign in zip("xyz", (1, -1, 1), strict=True):
         np.testing.assert_array_equal(atoms["i" + axis][order], [sign, -sign])
     assert pol.dipole == pytest.approx([125 / 16, -12.5, 18.75], abs=1e-14, rel=0)
     assert pol.polarization == pytest.approx([25 / 3072, -5 / 384, 5 / 256], abs=1e-14, rel=0)

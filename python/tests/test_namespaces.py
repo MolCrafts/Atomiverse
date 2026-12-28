@@ -63,7 +63,7 @@ def test_every_module_resolves_from_the_package_alone() -> None:
         "    found = operator.attrgetter(m.removeprefix('atomiverse.'))(atomiverse)\n"
         "    assert found is importlib.import_module(m), m\n"
     )
-    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

@@ -670,7 +670,7 @@ def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
     atoms.insert("tag", np.array([77, 42, 18, 7], dtype=np.int32))
     atoms.insert("ix", np.array([0, 0, 1, 1], dtype=np.int32))
     angle = molpy.Block()
-    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0), strict=True):
         angle.insert(key, np.array([value], dtype=np.uint32))
     frame["angles"] = angle
     mc = MC(1.0, 191, units="lj")
@@ -796,7 +796,7 @@ def test_generalized_reptation_writes_accepted_bonds_back():
 
     def edges():
         bonds = frame["bonds"]
-        return set(zip(bonds["atomi"].tolist(), bonds["atomj"].tolist()))
+        return set(zip(bonds["atomi"].tolist(), bonds["atomj"].tolist(), strict=True))
 
     old_edges = edges()
     for _ in range(20):
@@ -959,7 +959,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
     atoms.insert("tag", tags)
     frame["atoms"] = atoms
     angles = molpy.Block()
-    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0), strict=True):
         angles.insert(key, np.array([value], dtype=np.uint32))
     frame["angles"] = angles
     stiffness = 1e9 if stiff else 0.1
@@ -969,9 +969,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
         driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
         driver.set_evaluator(atv.potentials.angle.Harmonic([stiffness], [np.pi / 2]))
         driver.set_mover(GeneralizedReptationMove(1.0))
-        old = {
-            (name, key): frame[name][key].copy() for name in ("atoms", "bonds", "angles") for key in frame[name].keys()
-        }
+        old = {(name, key): frame[name][key].copy() for name in ("atoms", "bonds", "angles") for key in frame[name]}
         driver.run(frame, 1)
         accepts += driver.accepts()
         if not driver.accepts():
@@ -980,11 +978,11 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
         np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
         a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
         i, j = [frame["bonds"]["atom" + key] for key in "ij"]
-        edges = {frozenset(pair) for pair in zip(i, j)}
+        edges = {frozenset(pair) for pair in zip(i, j, strict=True)}
         assert {frozenset((a, b)), frozenset((b, c))} <= edges
         xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
 
-        def delta(i, j):
+        def delta(i, j, xyz=xyz):
             v = xyz[i] - xyz[j]
             return v - 30 * np.rint(v / 30)
 

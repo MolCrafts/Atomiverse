@@ -269,7 +269,7 @@ class TestMrecRecorderCuda:
         assert cpu_time == pytest.approx(gpu_time)
         # FP64 device tier: only integrator/reduction rounding differs.
         atol = 1e-9
-        for a, b in zip(cpu_frames, gpu_frames):
+        for a, b in zip(cpu_frames, gpu_frames, strict=True):
             for col in _INT_COLUMNS:
                 np.testing.assert_array_equal(a["atoms"][col], b["atoms"][col], col)
             for col in _FLOAT_COLUMNS:
@@ -379,7 +379,7 @@ class TestMrecRecorderLammpsSteps:
         assert steps == [0, 3, 6]
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cpu", 1e-10)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cpu", step), 1e-10)
 
     @pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
@@ -398,7 +398,7 @@ class TestMrecRecorderLammpsSteps:
         assert steps == [0, 2, 4, 6, 8]
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cuda", 1e-9)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
 
 
@@ -434,7 +434,7 @@ class TestMrecRecorderCudaLossless:
         assert steps == list(range(n_steps + 1))
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cuda", 1e-9)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
         status = MrecFile(Path(path)).status()
         assert status["state"] == "succeeded"
@@ -499,5 +499,5 @@ class TestMrecRecorderCudaLossless:
         gc.collect()
         steps, _, frames = _read_all(path)
         assert steps == list(range(n_steps + 1))
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)

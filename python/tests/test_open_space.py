@@ -14,7 +14,7 @@ WATER = np.array([[0, 0, 0], [0.7572, 0.586, 0], [-0.7572, 0.586, 0]])
 def _water(center):
     frame = molpy.Frame()
     atoms = molpy.Block()
-    for column, k in zip((WATER + center).T, "xyz"):
+    for column, k in zip((WATER + center).T, "xyz", strict=True):
         atoms.insert(k, column.copy())
     atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint64))
     atoms.insert("type_id", np.array([0, 1, 1], dtype=np.uint32))
@@ -152,8 +152,8 @@ def _chain(box):
     """Four waters in a row, 12 Å long, with atoms in a cubic cell of ``box`` Å."""
     frame = molpy.Frame()
     atoms = molpy.Block()
-    positions = np.concatenate([WATER + [4.0 * i, 0, 0] for i in range(4)]) + [1.0, 1.0, 1.0]
-    for column, k in zip(positions.T, "xyz"):
+    positions = np.concatenate([WATER + np.array([4.0 * i, 0, 0]) for i in range(4)]) + 1.0
+    for column, k in zip(positions.T, "xyz", strict=True):
         atoms.insert(k, column.copy())
     atoms.insert("atomic_number", np.array([8, 1, 1] * 4, dtype=np.uint64))
     atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 4))

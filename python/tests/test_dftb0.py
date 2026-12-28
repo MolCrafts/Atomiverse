@@ -26,7 +26,7 @@ def test_forces_overwrites_and_publishes_one_result():
     assert frame.meta["energy"] == energy < 0
     assert charges[0] > 0 > charges[1]
     np.testing.assert_array_equal(frame["atoms"]["charge"], charges)
-    for key, column in zip(("fx", "fy", "fz"), forces.T):
+    for key, column in zip(("fx", "fy", "fz"), forces.T, strict=True):
         np.testing.assert_array_equal(frame["atoms"][key], column)
     frame.meta["energy"] = 42.0
     for key in ("fx", "fy", "fz", "charge"):

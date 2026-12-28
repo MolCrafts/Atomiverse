@@ -18,7 +18,7 @@ def ions():
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.from_lengths_tilts([12, 13, 14], [2.1, -1.7, 1.3])
     atoms = molpy.Block()
-    for key, coords in zip("xyz", ([2.0, 7.0], [3.0, 6.0], [4.0, 9.0])):
+    for key, coords in zip("xyz", ([2.0, 7.0], [3.0, 6.0], [4.0, 9.0]), strict=True):
         atoms.insert(key, np.array(coords))
         atoms.insert("v" + key, np.zeros(2))
     atoms.insert("mass", np.ones(2))

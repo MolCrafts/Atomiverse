@@ -22,7 +22,7 @@ def _frame(topology=None, *, typed=True, charges=None):
     f.meta["units_style"] = "lj"
     f.box = molpy.Box.cube(12)
     atoms = molpy.Block()
-    for key, col in zip("xyz", ([4, 5, 5.5, 6], [4, 4.5, 5, 5.2], [4, 4.25, 5, 6])):
+    for key, col in zip("xyz", ([4, 5, 5.5, 6], [4, 4.5, 5, 5.2], [4, 4.25, 5, 6]), strict=True):
         atoms.insert(key, np.array(col, dtype=np.float64))
     if typed:
         atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
@@ -39,7 +39,7 @@ def _frame(topology=None, *, typed=True, charges=None):
 
 
 @pytest.mark.parametrize(
-    ("capsule", "diagnostic"),
+    "capsule, diagnostic",
     [
         (None, "object has no _ffi_frameref_capsule"),
         (object, "did not return a PyCapsule"),
@@ -191,7 +191,7 @@ def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coinciden
     if coincident:
         offset = (0, 0, 0)
     f = _frame("bonds")
-    for key, start, delta in zip("xyz", (origin, 4, 4), offset):
+    for key, start, delta in zip("xyz", (origin, 4, 4), offset, strict=True):
         f["atoms"].insert(key, np.array([float(start), (start + delta) % 12, 5, 6]))
     Evaluate(device=device, units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
 
@@ -210,12 +210,12 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     f = _frame()
     length, offset = _bond_geometry(device)
     d = np.array(offset)
-    for key, delta in zip("xyz", d):
+    for key, delta in zip("xyz", d, strict=True):
         f["atoms"].insert(key, np.array([4.0, 4.0, 4 + delta, 6.0]))
         f["atoms"].insert("v" + key, np.zeros(4))
     f["atoms"].insert("mass", np.ones(4))
     bonds = molpy.Block()
-    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types)):
+    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types), strict=True):
         bonds.insert(key, np.array(values, dtype=np.uint64))
     f["bonds"] = bonds
     k, rest = [0, 3, 4], [0, 0, length]

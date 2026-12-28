@@ -98,28 +98,28 @@ def test_run_requires_unchanged_owner(style):
 @pytest.mark.parametrize(
     "bad",
     [
-        dict(tag_j=73),
-        dict(center=-1),
-        dict(lambdas=[1, 0]),
-        dict(lambdas=[1, 1]),
-        dict(dt=float("inf")),
-        dict(thermostat_tau=0),
-        dict(temperature=0),
-        dict(steps_per_exchange=0),
+        {"tag_j": 73},
+        {"center": -1},
+        {"lambdas": [1, 0]},
+        {"lambdas": [1, 1]},
+        {"dt": float("inf")},
+        {"thermostat_tau": 0},
+        {"temperature": 0},
+        {"steps_per_exchange": 0},
     ],
 )
 def test_constructor_rejects_invalid_ladder(bad):
-    args = dict(
-        tag_i=73,
-        tag_j=11,
-        center=4.0,
-        lambdas=[1, 4],
-        temperature=300,
-        dt=0.001,
-        steps_per_exchange=1,
-        seed=11,
-        thermostat_tau=0.1,
-        units="metal",
-    )
+    args = {
+        "tag_i": 73,
+        "tag_j": 11,
+        "center": 4.0,
+        "lambdas": [1, 4],
+        "temperature": 300,
+        "dt": 0.001,
+        "steps_per_exchange": 1,
+        "seed": 11,
+        "thermostat_tau": 0.1,
+        "units": "metal",
+    }
     with pytest.raises(ValueError, match=r"tags must differ|finite|distinct|temperature|steps_per_exchange"):
         HRemd(**(args | bad))

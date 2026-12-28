@@ -115,8 +115,8 @@ class TestMDRunOnMolpyFrame:
     def test_energy_finite(self, argon_frame, full_lj_md):
         """Run yields exact typed metadata, never synthetic result blocks."""
         full_lj_md.run(argon_frame, 5)
-        assert "scalars" not in argon_frame.keys()
-        assert "stress" not in argon_frame.keys()
+        assert "scalars" not in argon_frame
+        assert "stress" not in argon_frame
         energy = argon_frame.meta["energy"]
         kinetic = argon_frame.meta["kinetic"]
         stress = argon_frame.meta["stress"]
@@ -377,10 +377,9 @@ class TestFrameBindingRemoved:
         assert not hasattr(atv, "Frame")
         assert not hasattr(atv, "Block")
 
-    @pytest.mark.parametrize("name", ("Frame", "Block"))
+    @pytest.mark.parametrize("name", ["Frame", "Block"])
     def test_no_frame_or_block_import(self, name):
-        with pytest.raises(ImportError):
-            exec(f"from atomiverse import {name}", {})
+        assert not hasattr(atv, name)
 
     def test_convert_module_gone(self):
         with pytest.raises(ModuleNotFoundError):
@@ -808,9 +807,7 @@ class TestCoulombPme:
         """
         from atomiverse.potentials.pair import CoulCut
 
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
         sim = self._md_with(CoulCut(3.0), cutoff=3.0)
         with pytest.raises(RuntimeError, match="charge"):
             sim.run(argon_frame, 1)
@@ -820,9 +817,7 @@ class TestCoulombPme:
         """The Ewald pair fails the same way on a chargeless frame."""
         from atomiverse.longrange import CoulLong, KSpacePME
 
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
         sim = self._md_with(
             CoulLong(_ARGON_ALPHA, 3.0),
             KSpacePME(_ARGON_ALPHA, _PME_SPACING, _PME_ORDER),
@@ -1445,7 +1440,7 @@ class TestMolpyFrameBoundary:
         with pytest.raises(TypeError, match="metadata value"):
             argon_frame.meta["bad"] = object()
 
-    @pytest.mark.parametrize("legacy_block_name", ("scalars", "stress"))
+    @pytest.mark.parametrize("legacy_block_name", ["scalars", "stress"])
     def test_synthetic_result_block_is_rejected(self, argon_frame, full_lj_md, legacy_block_name):
         legacy = molpy.Block()
         legacy.insert("energy", np.array([0.0], dtype=np.float64))

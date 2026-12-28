@@ -174,7 +174,7 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [MD, Evaluate])
 @pytest.mark.parametrize(
-    ("terms", "expected"),
+    "terms, expected",
     [
         ((LJCut(1, 0.75, 3, energy_shift=False),), _lj(1, 1, 0.75)),
         ((LJCut([LJTypeCoeff(0, 0, 1, 0.75)], 3, energy_shift=False),), _lj(1, 1, 0.75)),
@@ -230,11 +230,9 @@ def test_coulomb_requires_charge(device, driver, pair):
         sim.set_evaluator(KSpaceEwald(0.32))
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
+    steps = (0,) if driver is MD else ()
     with pytest.raises(RuntimeError, match="charge"):
-        if driver is MD:
-            sim.run(frame, 0)
-        else:
-            sim.run(frame)
+        sim.run(frame, *steps)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -437,7 +435,7 @@ def test_dpd_moving_pair(driver, gamma):
     for device, order in product(DEVICES, ([0, 1], [1, 0])):
         frame = _frame(xyz[order], [0, 0], None)
         frame["atoms"].insert("tag", tags[order])
-        for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5)):
+        for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5), strict=True):
             frame["atoms"].insert(key, np.array([v, 0.0])[order])
         sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(2.5, 0.3))

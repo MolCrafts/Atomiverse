@@ -56,7 +56,7 @@ def test_evaluate_retains_engine_and_coupling(method):
 
 
 @pytest.mark.parametrize(
-    ("changes", "pattern"),
+    "changes, pattern",
     [
         ({"qm": None}, "qm|Qm"),
         ({"charge": None}, "charge"),

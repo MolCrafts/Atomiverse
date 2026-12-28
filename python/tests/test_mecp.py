@@ -139,7 +139,7 @@ def test_run_resolves_crossing_after_energy_rescaling(frame, scale):
     def surface(point, center):
         x, y, z = (point["atoms"][axis][0] for axis in "xyz")
         point.meta["energy"] = float(scale * ((x - center) ** 2 + y * y + z * z))
-        for axis, u in zip("xyz", (x - center, y, z)):
+        for axis, u in zip("xyz", (x - center, y, z), strict=True):
             point["atoms"]["f" + axis] = np.array([-2 * scale * u])
 
     search = MECP(scale * 1e-10, scale * 1e-10, 1.0)
@@ -153,7 +153,7 @@ def test_run_resolves_crossing_after_energy_rescaling(frame, scale):
 
 def test_run_rejects_unknown_constraint_tag(frame, search):
     block = molpy.Block()
-    for key, value in dict(tag=8, fixed_x=0, fixed_y=1, fixed_z=0).items():
+    for key, value in {"tag": 8, "fixed_x": 0, "fixed_y": 1, "fixed_z": 0}.items():
         block.insert(key, np.array([value], dtype=np.int32))
     frame["fixed_axes"] = block
     with pytest.raises(ValueError, match="unique fixed_axes tags"):

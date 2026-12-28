@@ -116,7 +116,7 @@ def _atoms_frame(pos, mass, box, *, style: str, vel=None, charge=None, types=Non
 
 def _by_tag(frame) -> np.ndarray | slice:
     atoms = frame["atoms"]
-    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
+    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
 
 
 def _cols(frame, keys) -> np.ndarray:
@@ -364,12 +364,12 @@ def _molecules() -> molpy.Frame:
     vel = rng.normal(size=xyz.shape) * sig[:, None]
     vel -= (mass[:, None] * vel).sum(axis=0) / mass.sum()
     frame = _atoms_frame(xyz, mass, _BOX, vel=vel, charge=charge, types=types, style="real")
-    for name, rows, tids in (
+    for name, table, tids in (
         ("bonds", bonds, btypes),
         ("angles", angles, [1] * len(angles)),
         ("dihedrals", dihedrals, [1] * len(dihedrals)),
     ):
-        rows = np.asarray(rows, dtype=np.uint32)
+        rows = np.asarray(table, dtype=np.uint32)
         cols = {end: rows[:, c] for c, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]])}
         cols["type_id"] = np.asarray(tids, dtype=np.uint32)
         frame[name] = _block(cols)

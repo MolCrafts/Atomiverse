@@ -94,8 +94,8 @@ class TestGasteigerCharges:
             mol.del_bond(next(iter(mol.bonds)))
         frame = mol.to_frame()
         before = list(frame["atoms"]["charge"])
+        model = atv.semiempirical.GasteigerCharges(charge=0, device=device)
         with pytest.raises(ValueError, match=reason):
-            model = atv.semiempirical.GasteigerCharges(charge=0, device=device)
             atv.Evaluate(device=device).set_evaluator(model).run(frame)
         np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 

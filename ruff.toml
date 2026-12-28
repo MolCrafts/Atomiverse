@@ -21,3 +21,14 @@ ignore = [
 
 [lint.flake8-pytest-style]
 parametrize-names-type = "csv"
+
+[lint.per-file-ignores]
+# These modules ask for their part of the native library first: without it the next import fails
+# with a message that does not name the missing build flag.
+"python/src/atomiverse/{md,minimizer,potentials}/__init__.py" = ["E402"]
+"python/src/atomiverse/scf.py" = ["E402"]
+# The tests skip the whole module before they import what the build may lack.
+"python/tests/*.py" = ["E402"]
+# `lambda: atv.scf.RHF()` reads the class when the test runs. A build without it must still collect the table.
+"regressions/catalog.py" = ["PLW0108"]
+"python/tests/test_open_space.py" = ["PLW0108"]

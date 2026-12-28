@@ -51,8 +51,7 @@ def test_evaluate_sparse_periodic_bend(bend):
 def test_evaluate_rejects_bad_coefficients(bend, angles, error, message):
     driver = Evaluate(device="cpu", units="metal")
     with pytest.raises(error, match=message):
-        driver.set_evaluator(Harmonic([1], angles))
-        driver.run(bend)
+        driver.set_evaluator(Harmonic([1], angles)).run(bend)
 
 
 @pytest.mark.parametrize(

@@ -52,7 +52,7 @@ def test_lj_seeded_insertion_at_low_temperature(widom, r):
     # First three mt19937_64 draws for seed 1, scaled to the box.
     draws = (2469588189546311528, 2516265689700432462, 8323445853463659930)
     atoms = molpy.Block()
-    for axis, draw in zip("xyz", draws):
+    for axis, draw in zip("xyz", draws, strict=True):
         atoms.insert(axis, np.array([draw / 2**61 + (r if axis == "x" else 0)]))
     frame["atoms"] = atoms
     w = widom(0.001, 1.0, 1.0, 2.5, 1, 1)

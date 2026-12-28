@@ -53,7 +53,7 @@ def test_run_replaces_totals_and_preserves_inputs(device):
             charges = [-q for q in charges]
             frame["atoms"].insert("charge", np.array(charges))
         sim.run(frame, 1)
-        expected = [math.fsum(q for t, q in zip(types, charges) if t == group) for group in order]
+        expected = [math.fsum(q for t, q in zip(types, charges, strict=True) if t == group) for group in order]
         assert obs.total_charges == pytest.approx(expected, rel=0, abs=1e-12)
         assert [obs.total_charge(i) for i in range(obs.n_electrodes)] == pytest.approx(expected, rel=0, abs=1e-12)
         assert frame.meta["electrode_charge"] == pytest.approx(expected[:3], rel=0, abs=1e-12)

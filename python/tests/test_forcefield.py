@@ -19,16 +19,16 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import molpy  # noqa: E402
-from atomiverse import forcefield as avff  # noqa: E402
-from atomiverse._binding import _cpp  # noqa: E402
-from atomiverse.driver import Evaluate  # noqa: E402
-from atomiverse.forcefield import ForceFieldError  # noqa: E402
-from atomiverse.md import MD  # noqa: E402
-from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
-from atomiverse.neighbor import NeighborList  # noqa: E402
-from atomiverse.potentials.improper import Cvff  # noqa: E402
-from atomiverse.potentials.pair import CoulCut, LJCut  # noqa: E402
+import molpy
+from atomiverse import forcefield as avff
+from atomiverse._binding import _cpp
+from atomiverse.driver import Evaluate
+from atomiverse.forcefield import ForceFieldError
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.improper import Cvff
+from atomiverse.potentials.pair import CoulCut, LJCut
 
 BOX = 40.0
 CUTOFF = 10.0
@@ -82,15 +82,15 @@ def _frame(xyz, types, charges, *, bonds=(), angles=(), dihedrals=(), impropers=
     atoms.insert("type", np.array(types))
     atoms.insert("charge", np.asarray(charges, dtype=np.float64))
     frame["atoms"] = atoms
-    for name, rows, label in (
+    for name, table, label in (
         ("bonds", bonds, "a-a"),
         ("angles", angles, "a-a-a"),
         ("dihedrals", dihedrals, "a-a-a-a"),
         ("impropers", impropers, "a-a-a-a"),
     ):
-        if not rows:
+        if not table:
             continue
-        rows = np.asarray(rows, dtype=np.uint64)
+        rows = np.asarray(table, dtype=np.uint64)
         block = molpy.Block()
         for col, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]]):
             block.insert(end, rows[:, col].copy())
@@ -424,7 +424,7 @@ Atoms # full
     np.testing.assert_array_equal(out["type_id"], [90, 90])
     np.testing.assert_array_equal(out["tag"], [712, 35])
     np.testing.assert_array_equal(out["ix"], [-1, 2])
-    assert "atomic_number" not in out.keys()
+    assert "atomic_number" not in out
     assert _energy(system) == pytest.approx(4 * 0.1 * ((3 / 4) ** 12 - (3 / 4) ** 6))
     frame["atoms"].insert("id", np.array([2**32 + 712, 35], dtype=np.uint64))
     with pytest.raises(ForceFieldError, match="i32 tag range"):

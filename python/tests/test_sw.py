@@ -18,7 +18,7 @@ def _trimer(numbers=None):
     frame.box = molpy.Box.cube(12)
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
-    for key, col in zip("xyz", ([4.0, 6.3, 4.0], [4.0, 4.0, 6.3], [4.0] * 3)):
+    for key, col in zip("xyz", ([4.0, 6.3, 4.0], [4.0, 4.0, 6.3], [4.0] * 3), strict=True):
         atoms.insert(key, np.array(col))
     atoms.insert("tag", np.arange(3, dtype=np.int32))
     atoms.insert("type_id", np.zeros(3, dtype=np.uint64))

@@ -167,11 +167,9 @@ def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
 
     driver = Minimize(units="metal").set_optimizer(CG(fixed_fletcher_reeves=True))
     search = EigenvectorFollowing()
+    mount, part = (driver.set_optimizer, search) if optimizer_first else (driver.add_criterion, SaddleConverged(search))
     with pytest.raises(ValueError, match="EigenvectorFollowing"):
-        if optimizer_first:
-            driver.set_optimizer(search)
-        else:
-            driver.add_criterion(SaddleConverged(search))
+        mount(part)
     with pytest.raises(ValueError, match="set_optimizer already configured"):
         driver.set_optimizer(LBFGS())
 

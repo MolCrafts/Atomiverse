@@ -89,7 +89,7 @@ def test_run_requires_registered_force_field_types(device):
     frame = _pair()
     with pytest.raises(RuntimeError, match="atom type 2"):
         model.run(frame, units="metal")
-    assert "charge" not in frame["atoms"].keys()
+    assert "charge" not in frame["atoms"]
 
 
 def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure(device):

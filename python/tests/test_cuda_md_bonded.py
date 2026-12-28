@@ -68,8 +68,8 @@ def _chains() -> molpy.Frame:
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
-    for name, rows in (("bonds", bonds), ("angles", angles), ("dihedrals", dihedrals)):
-        rows = np.asarray(rows, dtype=np.uint32)
+    for name, table in (("bonds", bonds), ("angles", angles), ("dihedrals", dihedrals)):
+        rows = np.asarray(table, dtype=np.uint32)
         block = molpy.Block()
         for c, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]]):
             block.insert(end, np.ascontiguousarray(rows[:, c]))
@@ -114,7 +114,7 @@ def _cols(frame: molpy.Frame, keys) -> np.ndarray:
 @needs_cuda
 @needs_kspace
 class TestCudaMolecularParity:
-    @pytest.mark.parametrize(("charmm", "inner"), [(False, 0.0), (True, 0.0), (False, 4.0)])
+    @pytest.mark.parametrize("charmm, inner", [(False, 0.0), (True, 0.0), (False, 4.0)])
     def test_one_step_matches_cpu(self, charmm: bool, inner: float) -> None:
         frames = {}
         for device in ("cpu", "cuda"):
@@ -300,8 +300,6 @@ def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
     sim.set_evaluator(
         atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [1.0], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)])
     )
+    steps = () if driver == "Evaluate" else (0,)
     with pytest.raises(RuntimeError, match=r"requires.*charge"):
-        if driver == "Evaluate":
-            sim.run(bonded_frame)
-        else:
-            sim.run(bonded_frame, 0)
+        sim.run(bonded_frame, *steps)

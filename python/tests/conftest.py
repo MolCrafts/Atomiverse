@@ -49,7 +49,7 @@ def pytest_collection_modifyitems(config, items):
 
 def _argon_columns(n_atoms: int):
     """Simple-cubic Ar lattice columns for ``n_atoms`` atoms."""
-    side = int(round(n_atoms ** (1 / 3)))
+    side = round(n_atoms ** (1 / 3))
     scale = 3.4  # ~sigma_Ar [A]
     xs, ys, zs = [], [], []
     for ix in range(side):

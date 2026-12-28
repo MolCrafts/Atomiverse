@@ -11,20 +11,20 @@ pytestmark = needs("ATV_BUILD_MD", "ATV_BUILD_PATH")
 @pytest.mark.parametrize(
     "override",
     [
-        dict(temperatures=[1]),
-        dict(temperatures=[1, 1]),
-        dict(temperatures=[0, 2]),
-        dict(temperatures=[1, np.inf]),
-        dict(dt=np.nan),
-        dict(dt=0),
-        dict(steps_per_exchange=0),
-        dict(thermostat_tau=-1),
-        dict(units="bogus"),
+        {"temperatures": [1]},
+        {"temperatures": [1, 1]},
+        {"temperatures": [0, 2]},
+        {"temperatures": [1, np.inf]},
+        {"dt": np.nan},
+        {"dt": 0},
+        {"steps_per_exchange": 0},
+        {"thermostat_tau": -1},
+        {"units": "bogus"},
     ],
 )
 def test_constructor_rejects_invalid_parameters(override):
     with pytest.raises(ValueError, match=r"unknown style|temperatures|dt|steps_per_exchange|thermostat_tau"):
-        atv.md.Remd(**(dict(temperatures=[1, 2], dt=0.001, units="lj") | override))
+        atv.md.Remd(**({"temperatures": [1, 2], "dt": 0.001, "units": "lj"} | override))
 
 
 def test_run_requires_spring_and_topology(bonded_frame, argon_frame):

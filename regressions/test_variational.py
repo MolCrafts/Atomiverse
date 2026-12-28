@@ -1,5 +1,7 @@
 """More freedom in the wave function never raises the energy."""
 
+from itertools import pairwise
+
 import atomiverse as atv
 import numpy as np
 import pytest
@@ -58,5 +60,5 @@ ROWS = [
 def test_energy_falls_with_every_step_of_the_ladder(ladder):
     steps = list(ladder())
     print(steps)
-    for (small, high), (large, low) in zip(steps, steps[1:]):
+    for (small, high), (large, low) in pairwise(steps):
         assert low < high - 1e-4, f"{large} is not below {small}"

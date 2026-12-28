@@ -55,8 +55,7 @@ def _alkane_frame(n_carbon: int) -> molpy.Frame:
     hydrogen = []
     for i, c in enumerate(carbon):
         side = 1 if i % 2 else -1
-        for z in (-1, 1):
-            hydrogen.append(c + 1.09 * np.array([0, side * np.cos(half), z * np.sin(half)]))
+        hydrogen.extend(c + 1.09 * np.array([0, side * np.cos(half), z * np.sin(half)]) for z in (-1, 1))
     for end, inner, outward in ((0, 1, -1), (-1, -2, 1)):
         side = np.sign(carbon[inner, 1] - carbon[end, 1])
         hydrogen.append(carbon[end] + 1.09 * np.array([outward * np.sin(half), side * np.cos(half), 0]))
@@ -64,7 +63,7 @@ def _alkane_frame(n_carbon: int) -> molpy.Frame:
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
-    for axis, column in zip("xyz", xyz.T):
+    for axis, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert(
         "atomic_number",
@@ -83,7 +82,7 @@ def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> molpy
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for axis, column in zip("xyz", xyz.T):
+    for axis, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert("mass", np.full(len(xyz), 39.948))
     atoms.insert("atomic_number", np.full(len(xyz), 18, dtype=np.uint32))
@@ -106,7 +105,7 @@ def test_am1bcc_assign_lets_other_python_threads_run() -> None:
     mol = molpy.Atomistic()
     added = [
         mol.add_atom(atomic_number=int(z), x=float(p[0]), y=float(p[1]), z=float(p[2]))
-        for z, p in zip(atoms["atomic_number"], xyz)
+        for z, p in zip(atoms["atomic_number"], xyz, strict=True)
     ]
     distance = np.linalg.norm(xyz[:, None] - xyz[None], axis=-1)
     for i, j in np.argwhere(np.triu(distance < 1.6, 1)):

@@ -33,7 +33,7 @@ class System:
         atoms.insert(
             "type_id", np.zeros(n, dtype=np.uint64) if self.types is None else np.asarray(self.types, dtype=np.uint64)
         )
-        for k, column in zip("xyz", self.xyz.T):
+        for k, column in zip("xyz", self.xyz.T, strict=True):
             atoms.insert(k, column.copy())
             atoms.insert("v" + k, np.zeros(n))
         for name, column in self.columns.items():
@@ -41,7 +41,7 @@ class System:
         frame["atoms"] = atoms
         for name, table in self.topology.items():
             block = molpy.Block()
-            for key, column in zip("ijkl", np.transpose(table)):
+            for key, column in zip("ijkl", np.transpose(table), strict=False):  # two to four atoms a row
                 block.insert("atom" + key, column.astype(np.uint64))
             block.insert("type_id", np.ones(len(table), dtype=np.uint64))
             frame[name] = block
@@ -130,7 +130,7 @@ def silicon() -> System:
 
 
 def salt() -> System:
-    xyz = _lattice(2, np.vstack([_FCC, _FCC + [0.5, 0, 0]])) * 5.64
+    xyz = _lattice(2, np.vstack([_FCC, _FCC + np.array([0.5, 0, 0])])) * 5.64
     numbers = np.tile([11] * 4 + [17] * 4, 8)
     return System(
         numbers,
@@ -217,9 +217,12 @@ def rigid_waters(side: int = 4) -> System:
     numbers = np.tile([8, 1, 1], len(sites))
     return System(
         numbers,
-        np.vstack([site + molecule @ turn for site, turn in zip(sites, turns)]),
+        np.vstack([site + molecule @ turn for site, turn in zip(sites, turns, strict=True)]),
         np.eye(3) * side * 3.1,
         "metal",
         types=numbers,
-        topology={"bonds": (first + [[0, 1], [0, 2]]).reshape(-1, 2), "angles": (first + [[1, 0, 2]]).reshape(-1, 3)},
+        topology={
+            "bonds": (first + np.array([[0, 1], [0, 2]])).reshape(-1, 2),
+            "angles": (first + np.array([[1, 0, 2]])).reshape(-1, 3),
+        },
     )

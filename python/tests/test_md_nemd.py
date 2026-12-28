@@ -16,6 +16,7 @@ the engine.
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import molpy
 import numpy as np
@@ -194,7 +195,7 @@ class TestTosiFumiTable:
     _KJ_PER_MOL_PER_EV: float = 96.48533212  # N_A·e/1000 (CODATA 2018)
     _B: float = 3.1546  # [1/Å]
     #: (type i, type j, A, C, D, σ) per pair, Valeriani's units.
-    _ROWS = {
+    _ROWS: ClassVar = {
         "Na-Na": (_TYPE_NA, _TYPE_NA, 25.4435, 101.1719, 48.1771, 2.340),
         "Na-Cl": (_TYPE_NA, _TYPE_CL, 20.3548, 674.4793, 837.0770, 2.755),
         "Cl-Cl": (_TYPE_CL, _TYPE_CL, 15.2661, 6985.6786, 14031.5785, 3.170),

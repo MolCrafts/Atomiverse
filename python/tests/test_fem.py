@@ -83,7 +83,7 @@ def _problem(element, linear_solver=None) -> StaticProblem:
 
 def _assert_hooke(frame: molpy.Frame) -> None:
     strain = _TRACTION / _YOUNGS
-    for axis, slope in zip("xyz", (strain, -_POISSON * strain, -_POISSON * strain)):
+    for axis, slope in zip("xyz", (strain, -_POISSON * strain, -_POISSON * strain), strict=True):
         np.testing.assert_allclose(
             frame["nodes"][f"u{axis}"],
             slope * frame["nodes"][axis],

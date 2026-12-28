@@ -23,7 +23,7 @@ def hydrogen(numbers=(1, 1), box=True, shift=0.0):
     frame.meta["energy"] = 42.0
     atoms = molpy.Block()
     n = len(numbers)
-    for axis, pos in zip("xyz", ([2.8 + shift, 3.5], [2.7, 3.0], [2.3, 2.6])):
+    for axis, pos in zip("xyz", ([2.8 + shift, 3.5], [2.7, 3.0], [2.3, 2.6]), strict=True):
         atoms.insert(axis, np.array(pos[:n]))
         atoms.insert("f" + axis, np.full(n, 7.0))
     atoms.insert("mass", np.full(n, 1.008))
@@ -61,12 +61,12 @@ def test_constructor(h):
         with pytest.raises(ValueError, match=r"Kind|cutoff_ry|not a GPW functional"):
             GpwDft(kinds, cutoff, xc)
     for options in (
-        dict(tol=np.nan),
-        dict(max_iter=0),
-        dict(diis_depth=-1),
-        dict(eps_default=1),
-        dict(ngrids=0),
-        dict(rel_cutoff=np.nan),
+        {"tol": np.nan},
+        {"max_iter": 0},
+        {"diis_depth": -1},
+        {"eps_default": 1},
+        {"ngrids": 0},
+        {"rel_cutoff": np.nan},
     ):
         with pytest.raises(ValueError, match=r"cutoff_ry|rel_cutoff"):
             GpwDft([h], 80, "PBE", **options)
@@ -114,7 +114,7 @@ def test_build_validates_neutral_spin_counts_before_caching(h):
         method.calc_energy(atom)
 
 
-@pytest.mark.parametrize(("alpha", "beta"), [(2, 1), (1, 2)])
+@pytest.mark.parametrize("alpha, beta", [(2, 1), (1, 2)])
 def test_run_signed_spin_snapshot(h, alpha, beta):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -122,7 +122,7 @@ def test_run_signed_spin_snapshot(h, alpha, beta):
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
     atoms.insert("mass", np.full(3, 1.008))
-    for axis, values in zip("xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])):
+    for axis, values in zip("xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8]), strict=True):
         atoms.insert(axis, np.array(values))
     frame["atoms"] = atoms
     method = GpwDft([h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10)
@@ -236,10 +236,10 @@ def test_stress_publishes_virial_and_owns_array(h):
 @pytest.mark.parametrize(
     "options",
     [
-        dict(n_alpha=1, n_beta=1),
-        dict(k_mesh=(1, 2, 1)),
-        dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
-        dict(degauss_ry=0.01),
+        {"n_alpha": 1, "n_beta": 1},
+        {"k_mesh": (1, 2, 1)},
+        {"k_points": [(0, 0, 0)], "k_point_weights": [1]},
+        {"degauss_ry": 0.01},
     ],
 )
 def test_stress_rejects_other_scf_paths(h, options):
@@ -343,9 +343,9 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     frame = hydrogen()
     bohr = 1 / 1.8897261245650618
     frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
-    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8])):
+    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8]), strict=True):
         frame["atoms"][axis][:] = np.array(positions) * bohr
-    opts = dict(tol=1e-10, eps_default=1e-10, max_iter=200)
+    opts = {"tol": 1e-10, "eps_default": 1e-10, "max_iter": 200}
     bare = method_type([h], 80, "PBEsol", **opts)
     bare.build(frame)
     off = bare.calc_energy(frame)
@@ -384,14 +384,14 @@ def test_spectral_inputs(h):
     from atomiverse.gpw import Bands, Dos, integrate_dos_to
 
     for options in (
-        dict(k_mesh=(2, 0, 2)),
-        dict(k_mesh=(1, 1, -2)),
-        dict(k_points=[(0, 0, 0)]),
-        dict(n_beta=-1),
-        dict(n_alpha=-1),
-        dict(n_alpha=2**31 - 1, n_beta=1),
-        dict(degauss_ry=np.nan),
-        dict(residual_tol=0),
+        {"k_mesh": (2, 0, 2)},
+        {"k_mesh": (1, 1, -2)},
+        {"k_points": [(0, 0, 0)]},
+        {"n_beta": -1},
+        {"n_alpha": -1},
+        {"n_alpha": 2**31 - 1, "n_beta": 1},
+        {"degauss_ry": np.nan},
+        {"residual_tol": 0},
     ):
         with pytest.raises(ValueError, match=r"mesh dimensions|electron count|residual_tol"):
             GpwDft([h], 80, "PBE", **options)
@@ -415,11 +415,11 @@ def test_mesh_input_conflicts(h):
     "options, z",
     [
         ({}, [-0.25]),
-        (dict(k_time_reversal=False), [-0.25, 0.25]),
-        (dict(k_gamma_centered=True), [0, 0.5]),
-        (dict(k_gamma_centered=True, k_time_reversal=False), [0, 0.5]),
+        ({"k_time_reversal": False}, [-0.25, 0.25]),
+        ({"k_gamma_centered": True}, [0, 0.5]),
+        ({"k_gamma_centered": True, "k_time_reversal": False}, [0, 0.5]),
         (
-            dict(k_points=[(0, 0, -0.125), (0, 0, 0.125)], k_point_weights=[2, 2]),
+            {"k_points": [(0, 0, -0.125), (0, 0, 0.125)], "k_point_weights": [2, 2]},
             [-0.125, 0.125],
         ),
     ],
@@ -489,7 +489,7 @@ def test_occupied_only_spectral_edges(h, spin):
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
     atoms.insert("mass", np.full(4, 1.008))
-    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2])):
+    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2]), strict=True):
         atoms.insert(axis, np.array(values, dtype=float))
     frame["atoms"] = atoms
     points = [(0, 0, 0), (0.25, 0, 0)]

@@ -406,8 +406,8 @@ class TestAM1SinglePointCH4:
     def test_energy_written_back_finite_negative(self, am1_ch4) -> None:
         """Typed frame metadata energy [eV] is finite and negative."""
         frame, _ = am1_ch4
-        assert "scalars" not in frame.keys()
-        assert "stress" not in frame.keys()
+        assert "scalars" not in frame
+        assert "stress" not in frame
         energy = frame.meta["energy"]
         assert isinstance(energy, float)
         assert np.isfinite(energy)
@@ -636,7 +636,7 @@ class TestImpossibleGeometry:
         atoms = frame["atoms"]
         added = [
             mol.add_atom(atomic_number=int(z), x=float(x), y=float(y), z=float(w))
-            for z, x, y, w in zip(atoms["atomic_number"], atoms["x"], atoms["y"], atoms["z"])
+            for z, x, y, w in zip(atoms["atomic_number"], atoms["x"], atoms["y"], atoms["z"], strict=True)
         ]
         for i in (1, 2, 3, 4, 5):
             mol.add_bond(added[0], added[i], bond_type=1, bond_number=1)
@@ -763,7 +763,7 @@ def _sqm_monomer() -> tuple[molpy.Frame, np.ndarray]:
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
-    for axis, column in zip("xyz", table[:, 1:4].T):
+    for axis, column in zip("xyz", table[:, 1:4].T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert("atomic_number", table[:, 0].astype(np.uint32))
     frame["atoms"] = atoms
@@ -831,7 +831,7 @@ def _make_acetate_frame(with_bonds: bool = True) -> molpy.Frame:
 
 class TestAM1BCCCharges:
     @pytest.mark.parametrize(
-        ("correction", "expected"),
+        "correction, expected",
         [("bcc", _ACETATE_BCC), ("abcg2", _ACETATE_ABCG2)],
     )
     def test_acetate_matches_antechamber(self, correction: str, expected: list[float]) -> None:
@@ -856,8 +856,8 @@ class TestAM1BCCCharges:
     def test_frame_without_bonds_raises(self) -> None:
         """BCC corrections are looked up per bond: a multi-atom frame with
         no bonds is refused before any SCF, never silently left as AM1."""
+        molecule = molpy.Atomistic.from_frame(_make_acetate_frame(with_bonds=False))
         with pytest.raises(ValueError, match="no bonds"):
-            molecule = molpy.Atomistic.from_frame(_make_acetate_frame(with_bonds=False))
             atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=-1)).assign(molecule)
 
 
@@ -981,7 +981,7 @@ class TestIPEA:
         assert modes.shape == (9,)
         assert np.isfinite(modes).all() and (modes > 0).all()
         np.testing.assert_allclose(driver.run(ch4_frame).hessian, matrix)
-        for key, values in zip("xyz", xyz):
+        for key, values in zip("xyz", xyz, strict=True):
             np.testing.assert_allclose(ch4_frame["atoms"][key], values, atol=1e-12, rtol=0)
         # A new geometry must get its own equilibrium populations.
         ch4_frame["atoms"]["x"] = xyz[0] * 1.05
@@ -1065,7 +1065,7 @@ def test_gfn1_open_shell(pin):
     frame.box = molpy.Box.cube(60.0)
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.array(pin["Z"], dtype=np.uint32))
-    for key, column in zip("xyz", xyz.T):
+    for key, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
     kelvin, unpaired = pin["temperature_K"], pin["uhf"]

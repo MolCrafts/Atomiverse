@@ -190,7 +190,7 @@ def test_borrowed_am1_result_tracks_successful_assignments(correction):
 
 @pytest.mark.parametrize("correction", ["bcc", "abcg2"])
 @pytest.mark.parametrize(
-    ("species", "charge", "message"),
+    "species, charge, message",
     [
         (99, 0, "parameters unavailable"),
         (2, 0, "missing BCC correction"),
@@ -214,7 +214,7 @@ needs_cuda_bcc = pytest.mark.skipif(
 
 @needs_cuda_bcc
 @pytest.mark.parametrize("correction", ["bcc", "abcg2"])
-@pytest.mark.parametrize(("species", "charge"), [(6, 0), (7, 1)])
+@pytest.mark.parametrize("species, charge", [(6, 0), (7, 1)])
 def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, correction):
     mol = _tetrahedron(species, charge)
     before = _snapshot(mol)
