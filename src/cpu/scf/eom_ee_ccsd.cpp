@@ -517,52 +517,33 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol,
 
 } // namespace
 
-EOMEECCSDResult eom_ee_ccsd_energies(const internal::IntegralView& ints,
-                                     const SlaterDeterminant& det,
-                                     double e_scf_ha, int n_states, double tol,
-                                     int max_iter) {
+EOMEECCSDResult eom_ee_ccsd_energies(const CCSDSolution& sol, int n_states) {
     if (n_states < 1)
         throw std::invalid_argument(
             "eom_ee_ccsd: n_states must be ≥ 1 (dimensionless).");
 
-    CCSDSolution sol =
-        ccsd_solve(ints, det, e_scf_ha, tol, max_iter, /*cc2=*/false);
     EOMEECCSDResult out;
     out.e_corr_ha = sol.result.e_corr;
     out.e_ccsd_ha = sol.result.e_tot;
     out.ccsd_iterations = sol.result.iterations;
     out.converged = sol.result.converged;
-
-    const std::vector<double> roots_ha =
-        eom_ee_singlet_roots_ha(sol, n_states, "eom_ee_ccsd");
-    out.energy_ev.reserve(roots_ha.size());
-    for (double w : roots_ha)
+    for (const double w : eom_ee_singlet_roots_ha(sol, n_states, "eom_ee_ccsd"))
         out.energy_ev.push_back(w * units::kHartreeInEv);
-    out.converged = true;
     return out;
 }
 
-EOMCC2Result eom_cc2_energies(const internal::IntegralView& ints,
-                              const SlaterDeterminant& det, double e_scf_ha,
-                              int n_states, double tol, int max_iter) {
+EOMCC2Result eom_cc2_energies(const CCSDSolution& sol, int n_states) {
     if (n_states < 1)
         throw std::invalid_argument(
             "eom_cc2: n_states must be ≥ 1 (dimensionless).");
 
-    CCSDSolution sol =
-        ccsd_solve(ints, det, e_scf_ha, tol, max_iter, /*cc2=*/true);
     EOMCC2Result out;
     out.e_corr_ha = sol.result.e_corr;
     out.e_cc2_ha = sol.result.e_tot;
     out.cc2_iterations = sol.result.iterations;
     out.converged = sol.result.converged;
-
-    const std::vector<double> roots_ha =
-        eom_ee_singlet_roots_ha(sol, n_states, "eom_cc2");
-    out.energy_ev.reserve(roots_ha.size());
-    for (double w : roots_ha)
+    for (const double w : eom_ee_singlet_roots_ha(sol, n_states, "eom_cc2"))
         out.energy_ev.push_back(w * units::kHartreeInEv);
-    out.converged = true;
     return out;
 }
 

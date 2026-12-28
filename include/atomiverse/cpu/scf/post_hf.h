@@ -639,6 +639,9 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     ///        walks this object's Runtime; otherwise `Driver::run_nested`
     ///        on the parent.
     CC2Result solve(Frame& frame, Write write, int cap, cpu::Context* nested);
+    /// @brief Run the open cycle on this driver's runtime.
+    CC2Result walk_amplitudes(Frame& frame, Write write,
+                              const PriorEnergy& prior, int cap);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CC2Result finish(Frame& frame, int executed, int cap, Write write,
                      const PriorEnergy& prior);

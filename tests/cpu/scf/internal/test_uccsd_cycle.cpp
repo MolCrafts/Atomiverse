@@ -1,3 +1,4 @@
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include <gtest/gtest.h>
 

@@ -21,7 +21,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
     if (det.restricted()) {
         throw std::invalid_argument(
             "UCCSD: requires an unrestricted (UHF) determinant — use "
-            "ccsd_solve for closed-shell RHF.");
+            "CCSD with an RHF reference for a closed shell.");
     }
     if (det.generalized()) {
         throw std::invalid_argument(

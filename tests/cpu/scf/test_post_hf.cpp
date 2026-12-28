@@ -242,6 +242,13 @@ TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve) {
     }
 }
 
+TEST(CCSD, EomEeCcsdRejectsFrozenCoreBeforeSolve) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Ccsd ccsd{rhf, /*diis=*/true, /*frozen=*/1};
+    cpu::Frame frame;
+    EXPECT_THROW(ccsd.eom_ee_ccsd(frame), std::invalid_argument);
+}
+
 // ── CC2 ───────────────────────────────────────────────────────────────────
 
 TEST(CC2, ConstructorStoresDiisToleranceAndIterationCap) {

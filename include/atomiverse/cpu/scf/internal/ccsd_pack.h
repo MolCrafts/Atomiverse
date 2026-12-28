@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/ccsd_pack.h
-/// @brief Private pack-based closed-shell CCSD / CCSD(T) / EOM amplitude entry.
+/// @brief Private spin-orbital amplitude pack of the EOM-EE and EOM-SF solves.
 #pragma once
 
 #include <vector>
@@ -7,15 +7,14 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/scf/ccsd.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
 namespace ATV {
 namespace cpu {
 namespace scf {
 
 /// @brief Converged spin-orbital CCSD amplitudes and antisymmetrized MO blocks
-///        shared with EOM-EE-CCSD and CCSD(T) (private).
+///        shared by EOM-EE, EOM-CC2 and EOM-SF (private).
 struct CCSDSolution {
     CCSDResult result;
     /// Spin-orbital T₁ [no, nv] and T₂ [no, no, nv, nv] (physicist ⟨⟩).
@@ -48,35 +47,15 @@ struct CCSDSolution {
     int n_vir_b = 0;
 };
 
-/// The closed-shell product energies are `CCSD::run` and `CC2::run`
-/// (`Driver<cc::Phase>` over the spatial cycle; CC2 sets `cc2`).
-/// Spin-orbital `ccsd_solve` remains the amplitude source for CCSD(T) and
-/// EOM, including EOM-CC2 (`cc2=true`).
-
-/// @brief Closed-shell CCSD(T): CCSD amplitudes + non-iterative (T).
-///
-/// Spin-orbital CCSD (`ccsd_solve`), then the spin-orbital (T) formula of
-/// Watts–Gauss–Bartlett (J. Chem. Phys. **98**, 8718 (1993)).
-///
-/// @param ints     Integral pack with the dense ERI tensor materialized.
-/// @param det      Converged closed-shell determinant (MO coeffs, ε, n_e).
-/// @param e_scf_ha Converged SCF total energy [Hartree].
-/// @param tol      Amplitude residual tolerance (dimensionless max-norm).
-/// @param max_iter Jacobi iteration budget (dimensionless).
-/// @return CCSD(T) correlation pieces and total energy [Hartree].
-/// @throws std::invalid_argument on open-shell / missing ERI / non-convergence.
-CCSDTResult ccsd_t_energy(const internal::IntegralView& ints,
-                          const SlaterDeterminant& det, double e_scf_ha,
-                          double tol = 1e-10, int max_iter = 100);
-
-/// @brief Spin-orbital CCSD amplitudes and SO integral
-///        blocks for EOM-EE-CCSD (private). Closed-shell RHF only.
-/// @param cc2 When true, use the CC2 doubles residual (Christiansen 1995)
-///            instead of full CCSD; singles residual stays full CCSD.
-CCSDSolution ccsd_solve(const internal::IntegralView& ints,
-                        const SlaterDeterminant& det, double e_scf_ha,
-                        double tol = 1e-10, int max_iter = 100,
-                        bool cc2 = false);
+/// @brief Spin-orbital form of converged closed-shell amplitudes for EOM-EE.
+/// @param cycle All-electron spatial CCSD or CC2 amplitudes and MO integrals.
+/// @param eps Orbital energies of the reference [Hartree].
+/// @param ground Energies of the converged amplitudes [Hartree].
+/// @return Amplitudes, Fock blocks and ⟨pq||rs⟩ blocks, α before β. Without
+///         virtual orbitals only the sizes and `ground` are set.
+CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
+                                   const xt::xtensor<double, 1>& eps,
+                                   const CCSDResult& ground);
 
 } // namespace scf
 } // namespace cpu
