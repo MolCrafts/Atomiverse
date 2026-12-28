@@ -785,9 +785,11 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
     // ρ̂ here is the unnormalized FFT of q·θ, with no N/V. LAMMPS stores
     // (N/V) times that density, so its (G/N) ρ̂_lammps is our (G/V) ρ̂ and
     // the energy prefactor is coulomb/(2V), not the SPME coulomb/(2πV).
-    const double energy_scale =
-        ctx.runtime.units.coulomb_constant() / (2.0 * vol);
-    const double coulomb = ctx.runtime.units.coulomb_constant();
+    // LAMMPS 22Jul2025 PPPM::compute_gf_ik uses a rounded 4 pi.
+    // Match it for TIP4P mode sums only, leaving self and background intact.
+    const double coulomb = ctx.runtime.units.coulomb_constant()
+                           * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0);
+    const double energy_scale = coulomb / (2.0 * vol);
     const int n2c = K2 / 2 + 1;
     const std::size_t nhalf = static_cast<std::size_t>(K0)
                               * static_cast<std::size_t>(K1)

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <cmath>
 
@@ -35,6 +36,8 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d,
     set(coul_scale_, cw);
 }
 void PairLJCutTip4pLong::build(const BuildContext& ctx) {
+    if (multi_rank_dd(ctx.runtime))
+        throw std::invalid_argument("TIP4P long requires local execution");
     sites_.reserve(ctx.frame.capacity());
     sites_.sites_source_ = nullptr;
     lj_scale_.rebuild(ctx.frame, ctx.frame.nlocal());
