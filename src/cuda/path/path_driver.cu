@@ -1,7 +1,10 @@
 #include "atomiverse/cuda/path/path_driver.cuh"
 
 #include <cub/device/device_reduce.cuh>
+#include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
+
+#include <limits>
 
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -24,9 +27,11 @@ struct Progress
     std::int64_t step = 0;
 };
 
-struct Energy
+/// Position and energy of an image.
+struct Candidate
 {
-    __host__ __device__ double operator()(const SystemScalars& s) const { return s.energy; }
+    const SystemScalars* scalars;
+    __host__ __device__ Selection operator()(int i) const { return {i, scalars[i].energy}; }
 };
 
 // Only slab bases are owned. The backend retains its descriptor and sticky
@@ -133,16 +138,18 @@ __global__ void gather(ReplicaBand band, Progress* p, Frame out, int n)
     }
 }
 
-/// Position and value of the largest item. The call is deprecated in CUB, but
-/// the HIP library only has this form.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-template <class Items>
-void arg_max(void* scratch, size_t& bytes, Items items, Selection* selected, int count, cudaStream_t stream)
+/// Selection of the largest energy of `count` images; the first one on ties.
+/// A null scratch only asks for its size.
+void select_highest(void* scratch, size_t& bytes, const SystemScalars* scalars, Selection* selected, int count,
+                    cudaStream_t stream)
 {
-    ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(scratch, bytes, items, selected, count, stream));
+    // cub::DeviceReduce::ArgMax writes the value and the index to two outputs
+    // in CUB and to one pair in the HIP library. A reduction of pairs with
+    // the ArgMax operator is the same call in both.
+    const auto items = thrust::make_transform_iterator(thrust::counting_iterator<int>(0), Candidate{scalars});
+    ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(scratch, bytes, items, selected, count, cub::ArgMax{},
+                                             Selection(0, std::numeric_limits<double>::lowest()), stream));
 }
-#pragma GCC diagnostic pop
 } // namespace
 
 PathDriver::PathDriver() { on(Phase::force).add(ZeroForces{}, -1000).add(ZeroEnergy{}, -999).add(ZeroStress{}, -998); }
@@ -256,10 +263,9 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
         auto* p = storage.allocate<Progress>(1);
         size_t sum_bytes = 0;
         size_t max_bytes = 0;
-        auto energies = thrust::make_transform_iterator(scalars, Energy{});
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, band.converged, &p->satisfied, m, stream));
         if (linear)
-            arg_max(nullptr, max_bytes, energies, &p->selected, m, stream);
+            select_highest(nullptr, max_bytes, scalars, &p->selected, m, stream);
         auto* scratch = storage.allocate<char>(std::max(sum_bytes, max_bytes));
         runtime.replicas = &band;
         runtime.device_step = &p->completed;
@@ -303,9 +309,8 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
         initialize<<<(m + 255) / 256, 256, 0, stream>>>(band, owner, frame.meta.get(kStep), linear ? params : nullptr);
         expand<<<dim3(tiles, m), 256, 0, stream>>>(band, owner, end, n);
         ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
-        // CUB ArgMax returns the first occurrence on equal energies.
         if (linear)
-            arg_max(scratch, max_bytes, energies, &p->selected, m, stream);
+            select_highest(scratch, max_bytes, scalars, &p->selected, m, stream);
         gather<<<tiles, 256, 0, stream>>>(band, p, owner, n);
         ATV_CUDA_CHECK(cudaGetLastError());
         teardown_pass(staging, false);
