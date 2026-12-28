@@ -315,14 +315,16 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
 
-    // Index map string → string index.
-    auto find_str = [](const std::vector<std::uint64_t>& strs,
-                       std::uint64_t s) -> int {
-        for (std::size_t i = 0; i < strs.size(); ++i)
-            if (strs[i] == s)
-                return static_cast<int>(i);
-        return -1;
-    };
+    // Dense CI caps the orbital count at 14 and the determinant count
+    // at 2000. Index each spin string once for all single and double
+    // excitations, initializing only the masks reachable in this space.
+    std::int16_t alpha_index[1 << 14], beta_index[1 << 14];
+    std::fill_n(alpha_index, 1 << ncas, -1);
+    std::fill_n(beta_index, 1 << ncas, -1);
+    for (std::size_t i = 0; i < n_a; ++i)
+        alpha_index[sol.alphas[i]] = static_cast<std::int16_t>(i);
+    for (std::size_t i = 0; i < n_b; ++i)
+        beta_index[sol.betas[i]] = static_cast<std::int16_t>(i);
 
     for (std::size_t ia = 0; ia < n_a; ++ia) {
         for (std::size_t ib = 0; ib < n_b; ++ib) {
@@ -348,7 +350,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p))
                                              | (std::uint64_t(1) << q);
-                    const int ja = find_str(sol.alphas, Aj);
+                    const int ja = alpha_index[Aj];
                     if (ja < 0)
                         continue;
                     const int sgn = jw_single_sign(Aa, p, q);
@@ -365,7 +367,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const std::uint64_t Bj = (Bb ^ (std::uint64_t(1) << p))
                                              | (std::uint64_t(1) << q);
-                    const int jb = find_str(sol.betas, Bj);
+                    const int jb = beta_index[Bj];
                     if (jb < 0)
                         continue;
                     const int sgn = jw_single_sign(Bb, p, q);
@@ -466,7 +468,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 const std::uint64_t Aj =
                                     (mid ^ (std::uint64_t(1) << r))
                                     | (std::uint64_t(1) << s);
-                                const int ja = find_str(sol.alphas, Aj);
+                                const int ja = alpha_index[Aj];
                                 if (ja < 0)
                                     continue;
                                 const double cj = sol.c(
@@ -506,7 +508,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 const std::uint64_t Bj =
                                     (mid ^ (std::uint64_t(1) << r))
                                     | (std::uint64_t(1) << s);
-                                const int jb = find_str(sol.betas, Bj);
+                                const int jb = beta_index[Bj];
                                 if (jb < 0)
                                     continue;
                                 const double cj = sol.c(
@@ -527,7 +529,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         const int sa = jw_single_sign(Aa, p, q);
                         const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p))
                                                  | (std::uint64_t(1) << q);
-                        const int ja = find_str(sol.alphas, Aj);
+                        const int ja = alpha_index[Aj];
                         if (ja < 0)
                             continue;
                         for (int r : ob) {
@@ -538,7 +540,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 const std::uint64_t Bj =
                                     (Bb ^ (std::uint64_t(1) << r))
                                     | (std::uint64_t(1) << s);
-                                const int jb = find_str(sol.betas, Bj);
+                                const int jb = beta_index[Bj];
                                 if (jb < 0)
                                     continue;
                                 const double cj =
@@ -577,7 +579,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                     const int sgn = jw_single_sign(Aa, p, q);
                     const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p))
                                              | (std::uint64_t(1) << q);
-                    const int ja = find_str(sol.alphas, Aj);
+                    const int ja = alpha_index[Aj];
                     if (ja < 0)
                         continue;
                     const double cj =
@@ -592,7 +594,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                     const int sgn = jw_single_sign(Bb, p, q);
                     const std::uint64_t Bj = (Bb ^ (std::uint64_t(1) << p))
                                              | (std::uint64_t(1) << q);
-                    const int jb = find_str(sol.betas, Bj);
+                    const int jb = beta_index[Bj];
                     if (jb < 0)
                         continue;
                     const double cj =

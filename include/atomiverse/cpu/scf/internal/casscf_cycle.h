@@ -11,6 +11,7 @@
 /// Nothing here sets a converged flag.
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -49,12 +50,14 @@ struct CasscfCycle {
     /// @param e_scf_ha SCF total energy [Hartree], stored for `e_corr`.
     /// @param ncas_in Active spatial orbitals (dimensionless).
     /// @param nelecas_in Active electrons (even, closed-shell).
+    /// @param weights Root fractions in energy order, empty for ordinary CASSCF.
     /// @param source Borrowed Coulomb cache or NEVPT2 pair rows [Ha].
     /// @throws std::invalid_argument on open-shell, missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view,
                 const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-                int nelecas_in, Source source = nullptr);
+                int nelecas_in, Source source = nullptr,
+                std::span<const double> weights = {});
 
     /// @brief Apply the orbital step stored by the previous `gradient`.
     ///        The first call is the identity (`rotate_mo` with u = 1).
@@ -72,10 +75,11 @@ struct CasscfCycle {
     /// @return Spin-summed AO density in electrons.
     xt::xtensor<double, 2> ao_density();
 
-    /// @brief max |g_pq| from the last `gradient` [Hartree].
-    /// @return Orbital-gradient residual. A large sentinel before the
-    ///         first gradient, so a missed stage does not look converged.
-    double residual() const { return gmax; }
+    /// @brief Orbital residual after `gradient` [Hartree].
+    /// @return max |g_pq| without weights, or the packed Fock norm with weights.
+    double residual() const {
+        return weights.empty() ? gmax : orbital_gradient_norm;
+    }
 
     internal::IntegralView ints;
     xt::xtensor<double, 2> C;
@@ -92,6 +96,15 @@ struct CasscfCycle {
     xt::xtensor<double, 4> g_act;
     std::optional<internal::CasscfBfgs> bfgs;
     internal::DenseCiWorkspace ci;
+    std::span<const double> weights;
+    std::vector<double> root_energies, accepted_ci;
+    CiSolution root;
+    xt::xtensor<double, 2> root_density, accepted_density;
+    xt::xtensor<double, 4> root_pair_density;
+    double orbital_gradient_norm = 0;
+    double energy_change = std::numeric_limits<double>::infinity();
+    double rotation_norm = 0;
+    double density_change = std::numeric_limits<double>::infinity();
     xt::xtensor<double, 2> density, fock;
     xt::xtensor<double, 4> active_pair_density, pair_density;
     xt::xtensor<double, 2>

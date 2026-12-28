@@ -1400,6 +1400,8 @@ void bind_scf(nb::module_& m) {
             nb::rv_policy::move,
             "Spin-summed AO one-particle density (copy). Tr(P S) counts "
             "electrons.")
+        .def_ro("root_energies", &CASSCFResult::root_energies)
+        .def_ro("orbital_gradient_norm", &CASSCFResult::orbital_gradient_norm)
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1411,12 +1413,23 @@ void bind_scf(nb::module_& m) {
     nb::class_<CasscfHandle>(
         m, "CASSCF",
         "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
-        "Defaults to max(rhf.tol, 1e-8) Hartree and 50 macroiterations.")
+        "Without weights, orb_tol defaults to max(rhf.tol, 1e-8) Hartree and "
+        "max_macro to 50. With weights, orb_tol defaults to 1e-8 Hartree "
+        "and max_macro to 500.")
         .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"),
              nb::arg("ncas"), nb::arg("nelecas"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<RHF>&, int, int, double, int>(),
              nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
              nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>, double,
+                      int>(),
+             nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+             nb::arg("weights"), nb::arg("orb_tol") = 1e-8,
+             nb::arg("max_macro") = 500, nb::keep_alive<1, 2>(),
+             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
+             "different spins). "
+             "Finite nonnegative weights must sum to one. Energies and packed "
+             "orbital gradient norm use Hartree.")
         .def("run", &CasscfHandle::run<>, nb::arg("frame"),
              "Solve RHF afresh and optimize the orbitals. Write the correlated "
              "total in Frame units and return CASSCFResult. RHF populations "
