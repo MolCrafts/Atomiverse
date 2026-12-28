@@ -133,7 +133,8 @@ double RmsdCV::residuals(const Frame& frame, double* grad) const {
         std::fill_n(grad, 3 * frame.nlocal(), 0.0);
     // Direct residual avoids cancellation near rigid fits. Save it in the
     // output buffer until its normalization is known.
-    double sum = 0;
+    // Independent Cartesian sums avoid a serial dependency across axes.
+    double squared[3]{};
     for (std::size_t a = 0; a < rows_.size(); ++a) {
         const int i = rows_[a];
         const double p[] = {x[i] - origin[0], y[i] - origin[1],
@@ -143,11 +144,12 @@ double RmsdCV::residuals(const Frame& frame, double* grad) const {
             const auto& q = rotation[j];
             const double d =
                 p[j] - center[j] - (q[0] * r[0] + q[1] * r[1] + q[2] * r[2]);
-            sum += d * d;
+            squared[j] += d * d;
             if (grad)
                 grad[3 * i + j] = d;
         }
     }
+    const double sum = squared[0] + squared[1] + squared[2];
     if (!std::isfinite(sum))
         throw std::runtime_error("RmsdCV: nonfinite residual");
     return ATV::bias::internal::rmsd_from_mean_square(sum / n);
