@@ -181,6 +181,9 @@ struct Buffer
         if (n)
             ATV_CUDA_CHECK(cudaMemcpyAsync(device, host, n * sizeof(T), cudaMemcpyHostToDevice, stream));
     }
+    Buffer() = default;
+    Buffer(const Buffer&) = delete;
+    Buffer& operator=(const Buffer&) = delete;
     ~Buffer()
     {
         if (device)
@@ -193,8 +196,8 @@ struct Buffer
 
 struct PeriodicD2::Storage
 {
-    cudaStream_t stream;
-    int n;
+    cudaStream_t stream = nullptr;
+    int n = 0;
     Buffer<Site> sites;
     Buffer<int> bins;
     Buffer<unsigned char> scratch;
@@ -224,7 +227,7 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model, cudaSt
               static_cast<int>(lengths[2] / width) + 1, width};
     const long bins = static_cast<long>(grid.nx) * grid.ny * grid.nz;
     const size_t shifts = geometry.shifts.size();
-    const int tiles = 1 + (n - 1) / bins / threads;
+    const int tiles = static_cast<int>(1 + (n - 1) / bins / threads);
     if (bins >= std::numeric_limits<int>::max() ||
         shifts > static_cast<size_t>(std::numeric_limits<int>::max()) / n / tiles)
         throw std::length_error("GPW D2: too many bins or image tiles");
@@ -241,7 +244,7 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model, cudaSt
 
     s.pairs.allocate(table.pairs.size());
     const size_t size = 3ULL * n;
-    const int work = n * shifts * tiles;
+    const int work = static_cast<int>(n * shifts * tiles);
     s.partial.allocate(work, false);
     s.result.allocate(1);
     s.forces.allocate(size);
@@ -255,9 +258,9 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model, cudaSt
         const auto& r = geometry.positions[i];
         s.sites.host[i] = {{r[0], r[1], r[2]}, table.species[i]};
     }
-    std::transform(geometry.shifts.begin(), geometry.shifts.end(), s.shifts.host,
-                   [](const auto& t) { return make_double3(t[0], t[1], t[2]); });
-    std::copy(table.pairs.begin(), table.pairs.end(), s.pairs.host);
+    std::ranges::transform(geometry.shifts, s.shifts.host,
+                           [](const auto& t) { return make_double3(t[0], t[1], t[2]); });
+    std::ranges::copy(table.pairs, s.pairs.host);
     s.sites.upload(n, stream);
     s.shifts.upload(shifts, stream);
     s.pairs.upload(table.pairs.size(), stream);

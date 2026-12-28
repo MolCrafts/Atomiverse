@@ -122,7 +122,7 @@ __global__ void geometry(Mesh m, const Site* sites)
     if (p >= m.np)
         return;
     int a = static_cast<int>((sqrt(8. * p + 1) - 1) * .5);
-    int b = p - static_cast<Offset>(a) * (a + 1) / 2;
+    int b = static_cast<int>(p - static_cast<Offset>(a) * (a + 1) / 2);
     m.a[p] = a;
     m.b[p] = b;
     m.c6[p] = ts::mixed_c6(sites[a].element, sites[b].element);
@@ -180,7 +180,7 @@ __global__ void start(Mesh m, cudaGraphConditionalHandle handle)
 {
     *m.shell = 0;
     *m.energy = 0;
-    cudaGraphSetConditional(handle, static_cast<unsigned int>(!*m.failed));
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(*m.failed == 0));
 }
 // A cache entry holds unit-C6 moments only when damping is exactly saturated.
 // A new density may enlarge the radii, so test the bound again on every use.
@@ -192,6 +192,7 @@ __device__ double* moments(Mesh m, int p, int s, double radii)
     return m.cache + 10 * (static_cast<Offset>(s) * m.np + p);
 }
 // Each face pair excludes edges already covered by earlier axes.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over the images of a pair
 __global__ void images(Mesh m)
 {
     int p = blockIdx.x / m.tiles;
@@ -304,7 +305,7 @@ __global__ void advance(Mesh m, cudaGraphConditionalHandle handle)
     if (!isfinite(*m.energy) || s >= 619925131)
         *m.failed = 1;
     *m.shell = s + 1;
-    cudaGraphSetConditional(handle, static_cast<unsigned int>(!*m.failed && ((s == 0) || fabs(e) > m.tolerance)));
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(*m.failed == 0 && ((s == 0) || fabs(e) > m.tolerance)));
 }
 #endif
 __global__ void gather_pairs(Mesh m)
@@ -348,6 +349,7 @@ __global__ void response(Mesh m)
         int a = m.atom[i];
         int g = m.grid[i];
         double r2 = 0;
+        // NOLINTNEXTLINE(modernize-loop-convert): the index loop unrolls, a walk over the pointers does not
         for (int k = 0; k < 3; ++k)
             r2 += m.dx[k][i] * m.dx[k][i];
         double r = sqrt(r2);
@@ -403,8 +405,8 @@ __global__ void center(Mesh m, double* force)
 struct TsDispersion::Storage
 {
     Mesh m{};
-    cudaStream_t stream;
-    cufftDoubleComplex* ug;
+    cudaStream_t stream{};
+    cufftDoubleComplex* ug{};
     double* host{};
     void* scratch{};
     size_t bytes{};
@@ -432,6 +434,9 @@ struct TsDispersion::Storage
     {
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, bytes, m.shell_energy, m.total, m.np, stream));
     }
+    Storage() = default;
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
     ~Storage()
     {
         if (host)
@@ -461,8 +466,8 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     }
     if (grid > INT_MAX || static_cast<Offset>(m.n) * (m.n + 1LL) / 2 > INT_MAX)
         throw std::length_error("TS grid overflow");
-    m.nr = grid;
-    m.np = static_cast<Offset>(m.n) * (m.n + 1) / 2;
+    m.nr = static_cast<int>(grid);
+    m.np = static_cast<int>(static_cast<Offset>(m.n) * (m.n + 1) / 2);
     m.dv = ions.vol_bohr / grid;
     m.reduced = ions.vol_bohr;
     m.tolerance = tolerance;
@@ -470,7 +475,8 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     m.height = INFINITY;
     for (int k = 0; k < 3; ++k)
     {
-        m.reduced /= (m.dims[k] + 1) / 2;
+        const int half = (m.dims[k] + 1) / 2;
+        m.reduced /= half;
         m.height = std::min(m.height, frame.box.face_height(k) * bohr);
         for (int j = 0; j < 3; ++j)
             m.cell[3 * k + j] = frame.box.cell()(k, j) * bohr;
@@ -530,7 +536,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     ATV_CUDA_CHECK(cudaMemsetAsync(m.u, 0, m.nr * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(m.failed, 0, sizeof(int), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(scan + count, 0, sizeof(Offset), stream));
-    int blocks = (count + block - 1) / block;
+    int blocks = static_cast<int>((count + block - 1) / block);
     screen<false><<<blocks, block, 0, stream>>>(m, device_sites, count, scan, nullptr);
     size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, bytes, scan, scan, int(count + 1), stream));
@@ -540,7 +546,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     Offset size = 0;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&size, scan + count, sizeof(size), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    m.blocks = std::max<Offset>(1, (size + block - 1) / block);
+    m.blocks = static_cast<int>(std::max<Offset>(1, (size + block - 1) / block));
     m.grid = d.allocate<int>(size);
     m.atom = d.allocate<int>(size);
     m.q = d.allocate<double>(size);
@@ -569,7 +575,8 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
         throw std::invalid_argument("PW TS: nonpositive promolecule density");
     // Capacity only. Larger shells still traverse every image by grid stride.
     double estimate = 2 + std::ceil(std::pow(26 * max_c6 * m.np / (tolerance * std::pow(m.height, 6)), .25));
-    m.capacity = static_cast<int>(std::min(estimate, static_cast<double>((64LL << 20) / (10 * sizeof(double) * m.np))));
+    const auto budget = static_cast<int>((64LL << 20) / (10 * sizeof(double) * m.np));
+    m.capacity = static_cast<int>(std::min(estimate, static_cast<double>(budget)));
     m.tiles = static_cast<int>(
         std::min(ceil((24 * estimate * estimate + 2) / block), static_cast<double>(std::max(1, 65536 / m.np))));
     size_t entries = 10LL * m.capacity * m.np;
@@ -591,7 +598,7 @@ double* TsDispersion::evaluate(double* valence)
     auto m = d.m;
     auto* stream = d.stream;
     cudaGraph_t graph{};
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph));
     cudaGraphConditionalHandle handle = 0;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault));

@@ -67,8 +67,8 @@ __device__ void reduce(FrozenOperatorVirial value, FrozenOperatorVirial* output)
     {
         if (threadIdx.x < stride)
         {
-            for (int lane = 0; lane < 10; ++lane)
-                part[lane][threadIdx.x] += part[lane][threadIdx.x + stride];
+            for (auto& lane : part)
+                lane[threadIdx.x] += lane[threadIdx.x + stride];
         }
         __syncthreads();
     }
@@ -86,8 +86,8 @@ __global__ void kinetic_kernel(FrozenReciprocalView q, FrozenBandDeviceView stat
     for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * block + threadIdx.x; i < size;
          i += static_cast<std::size_t>(block) * gridDim.x)
     {
-        const int g = i % q.count;
-        const int b = i / q.count;
+        const int g = static_cast<int>(i % q.count);
+        const int b = static_cast<int>(i / q.count);
         const double r[3] = {q.x[g], q.y[g], q.z[g]};
         const double w = state.k_weight * state.f[b] * norm2(state.C[i]);
         value.energy_ha += .5 * w * (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
@@ -191,7 +191,7 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry, cufftDoubl
             const auto index = col * ng + g;
             const auto radial = (kind.radial_offset + c.projector) * ng + g;
             const double q[3] = {geometry.q.x[g], geometry.q.y[g], geometry.q.z[g]};
-            double h;
+            double h = 0.0;
             double dh[3];
             solid(c.l, c.m, q, h, dh);
             const auto p = phase(c.l, q[0] * pos[0] + q[1] * pos[1] + q[2] * pos[2]);
@@ -243,7 +243,8 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry, cufftDoubl
 }
 dim3 projector_grid(FrozenNonlocalDeviceGeometry geometry)
 {
-    return dim3(blocks(geometry.q.count), std::min(geometry.column_count, 65535));
+    const dim3 grid(blocks(geometry.q.count), std::min(geometry.column_count, 65535));
+    return grid;
 }
 __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands, const cufftDoubleComplex* c,
                         cufftDoubleComplex* Dc)
@@ -252,8 +253,8 @@ __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands, const 
     for (std::size_t index = static_cast<std::size_t>(blockIdx.x) * block + threadIdx.x; index < size;
          index += static_cast<std::size_t>(block) * gridDim.x)
     {
-        const int col = index % geometry.column_count;
-        const int b = index / geometry.column_count;
+        const int col = static_cast<int>(index % geometry.column_count);
+        const int b = static_cast<int>(index / geometry.column_count);
         const auto i = geometry.columns[col];
         const auto kind = geometry.species[i.species];
         const auto row = kind.coupling_offset + static_cast<std::size_t>(i.projector) * kind.projector_count;
@@ -277,7 +278,7 @@ __global__ void nl_reduce(int columns, FrozenBandDeviceView state, const cufftDo
     for (std::size_t index = static_cast<std::size_t>(blockIdx.x) * block + threadIdx.x; index < size;
          index += static_cast<std::size_t>(block) * gridDim.x)
     {
-        const int b = index / columns;
+        const int b = static_cast<int>(index / columns);
         const double w = state.k_weight * state.f[b];
         weighted_Dc[index] = {w * Dc[index].x, w * Dc[index].y};
         if (!output)
@@ -354,7 +355,7 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry, FrozenBandDe
                 (scratch.c != nullptr) && (scratch.Dc != nullptr) && (scratch.eta != nullptr) && (blas != nullptr),
             "PW frozen nonlocal: missing geometry, scratch, output or BLAS handle");
     cudaStream_t handle_stream = nullptr;
-    cublasPointerMode_t pointer_mode;
+    cublasPointerMode_t pointer_mode = CUBLAS_POINTER_MODE_HOST;
     checked(cublasGetStream(blas, &handle_stream));
     checked(cublasGetPointerMode(blas, &pointer_mode));
     require(handle_stream == stream && pointer_mode == CUBLAS_POINTER_MODE_HOST,

@@ -78,7 +78,7 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK)
     ASSERT_GE(nb, 2);
 
     double cell[3] = {12.0, 12.0, 12.0};
-    const auto mg = make_multigrid(cell, /*cutoff_ry=*/40.0, /*nlev=*/1);
+    const auto mg = make_multigrid(cell, /*cutoff_ry=*/40.0, /*ngrids=*/1);
     ASSERT_FALSE(mg.levels.empty());
     const auto& grid = mg.levels[0];
     const long npts = grid.npts();

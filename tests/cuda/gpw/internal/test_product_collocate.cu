@@ -193,7 +193,7 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForSS)
     // Center well inside the cell ⇒ min-image ≡ raw displacement.
     UniformGrid grid = cubic_grid(16, 8.0);
     const double pc[3] = {4.0, 4.0, 4.0};
-    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*w=*/1.3)};
+    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*weight=*/1.3)};
 
     const auto rho_dev = run_device(grid, prods);
     const auto rho_host = host_collocate(grid, prods);
@@ -328,7 +328,7 @@ TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint)
     UniformGrid grid = cubic_grid(24, 8.0);
     // Center near the x=0 face; Gaussian support crosses the PBC boundary.
     const double pc[3] = {0.15, 4.0, 4.0};
-    std::vector<DeviceProduct> prods = {make_ss(/*p=*/3.0, pc, /*w=*/1.0)};
+    std::vector<DeviceProduct> prods = {make_ss(/*p=*/3.0, pc, /*weight=*/1.0)};
 
     const auto rho_dev = run_device(grid, prods);
     const auto rho_cpu = cpu_collint(grid, prods, /*eps=*/1e-16);

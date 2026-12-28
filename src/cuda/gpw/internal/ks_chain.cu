@@ -352,13 +352,13 @@ __global__ void spin_mirror(int nb, double* va, double* vb)
 
 struct KsChainDevice::CompactSpin
 {
-    int nb;
-    cpu::xc::XCType xc;
+    int nb = 0;
+    cpu::xc::XCType xc{};
     thrust::device_vector<long> gidx;
     thrust::device_vector<std::size_t> off;
     thrust::device_vector<int> fu;
     thrust::device_vector<double> fv;
-    int groups;
+    int groups = 0;
     thrust::device_vector<int> offsets;
     thrust::device_vector<double> basis;
     thrust::device_vector<SpinTile> tiles;
@@ -403,7 +403,7 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, 
         thrust::device_vector<int> starts(rows + 1);
         state->offsets.resize(rows + 1);
         const dim3 threads(32, spin_warps);
-        const int blocks = (n - 1) / spin_warps + 1;
+        const int blocks = static_cast<int>((n - 1) / spin_warps + 1);
         index_spin_rows<<<blocks, threads, 0, stream_>>>(view, state->groups, support.data().get(),
                                                          occupied.data().get(), nullptr, nullptr);
         check_cuda(cudaGetLastError(), "index spin support");
@@ -425,8 +425,8 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, 
             check_cuda(cudaMemcpyAsync(&total, output + slots, sizeof(int), cudaMemcpyDeviceToHost, stream_),
                        "spin index size");
         };
-        int groups_used;
-        int tiles_used;
+        int groups_used = 0;
+        int tiles_used = 0;
         scan(occupied.data().get(), state->offsets.data().get(), groups_used);
         scan(counts.data().get(), starts.data().get(), tiles_used);
         check_cuda(cudaStreamSynchronize(stream_), "size compact spin storage");
@@ -558,7 +558,6 @@ KsEnergyView KsChainDevice::run_from_rho(const double* d_rho_in, const double* d
     if (d_rho_in == nullptr)
         throw std::runtime_error("cuda::gpw KsChainDevice::run_from_rho: null density");
 
-    const size_t bytes = static_cast<size_t>(ntot_) * sizeof(double);
     device_copy_field(d_rho_in, d_rho_, ntot_, stream_);
 
     // 2. n = ρ − n_ion

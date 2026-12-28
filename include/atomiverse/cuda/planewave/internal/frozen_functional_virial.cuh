@@ -73,10 +73,10 @@ struct FrozenFunctionalOutcome
 // all views expire before solver/density/borrowed stream destruction. Never Frame state.
 struct FrozenCandidateView
 {
-    FrozenBandDeviceView orbitals;
-    const cufftDoubleComplex *reference_density, *orbital_density;
-    const FrozenOperatorVirial* terms; //7 only when stress requested
-    const double* forces;              //3N only when forces requested
+    FrozenBandDeviceView orbitals{};
+    const cufftDoubleComplex *reference_density = nullptr, *orbital_density = nullptr;
+    const FrozenOperatorVirial* terms = nullptr; //7 only when stress requested
+    const double* forces = nullptr;              //3N only when forces requested
     FrozenFunctionalOutcome outcome;
     std::array<const cufftDoubleComplex*, 2> reference_spin_density{}, orbital_spin_density{};
     std::optional<FixedSpinOccupations> fixed_spin;

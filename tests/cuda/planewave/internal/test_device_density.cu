@@ -12,6 +12,7 @@
 /// orders, the device reductions are fixed-geometry trees while the CPU sums
 /// serially, and libdevice vs libm transcendentals differ by ≲ 1 ulp. Each
 /// assertion below states which of those it is absorbing.
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
@@ -319,8 +320,10 @@ TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder)
     }
 }
 
+namespace
+{
 // ── Pulay mixing parity, including the ring wrap ─────────────────────────
-static void compare_pulay_history(bool device_index)
+void compare_pulay_history(bool device_index)
 {
     SCOPED_TRACE(device_index);
     cpupw::PWSetup prob;
@@ -383,6 +386,7 @@ static void compare_pulay_history(bool device_index)
         ASSERT_EQ(cudaFree(step), cudaSuccess);
     EXPECT_GT(max_abs(dev), 0.0);
 }
+} // namespace
 
 TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap)
 {
@@ -521,11 +525,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable)
     build_problem(prob, ws);
     cudaStream_t parent = nullptr;
     ASSERT_EQ(cudaStreamCreate(&parent), cudaSuccess);
-    struct Release
-    {
-        cudaStream_t stream;
-        ~Release() { cudaStreamDestroy(stream); }
-    } release{parent};
+    const ATV::detail::ScopeExit release([parent] { cudaStreamDestroy(parent); });
     // Run one actual density stage on the borrowed stream, then destroy all
     // density buffers and plans. The parent must retain a usable stream.
     {
@@ -535,11 +535,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable)
     }
     cudaEvent_t event = nullptr;
     ASSERT_EQ(cudaEventCreate(&event), cudaSuccess);
-    struct EventRelease
-    {
-        cudaEvent_t event;
-        ~EventRelease() { cudaEventDestroy(event); }
-    } event_release{event};
+    const ATV::detail::ScopeExit event_release([event] { cudaEventDestroy(event); });
     ASSERT_EQ(cudaEventRecord(event, parent), cudaSuccess);
     EXPECT_EQ(cudaEventSynchronize(event), cudaSuccess);
     // A second independent density stage can acquire that same execution

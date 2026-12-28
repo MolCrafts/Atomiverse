@@ -136,7 +136,11 @@ double max_abs_diff(const double* a, const double* b, int n)
 } // namespace
 
 #ifndef ATV_GPU_HIP
+
+namespace
+{
 __global__ void enable_residual(cudaGraphConditionalHandle handle) { cudaGraphSetConditional(handle, 1); }
+} // namespace
 
 TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode)
 {
@@ -144,8 +148,8 @@ TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode)
     std::vector<double> identity(n * n);
     for (int i = 0; i < n; ++i)
         identity[i * (n + 1)] = 1;
-    cudaStream_t stream;
-    cudaStream_t side;
+    cudaStream_t stream = nullptr;
+    cudaStream_t side = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     ASSERT_EQ(cudaStreamCreate(&side), cudaSuccess);
     AoDiisEigenDevice dev;
@@ -193,7 +197,7 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisError)
     cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
-    dev.build(stream, n, m, /*max_vectors=*/4, n_occ, /*occ=*/2.0,
+    dev.build(stream, n, m, /*max_vectors=*/4, n_occ, /*occ_factor=*/2.0,
               /*level_shift=*/0.0);
     dev.upload_SX(S.data(), orth.X.data());
     dev.upload_P(P.data());
@@ -290,6 +294,9 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateBuildsWeightAndKeepsAcceptedDe
     {
         cudaStream_t stream = nullptr;
         double* H = nullptr;
+        DeviceBoundary() = default;
+        DeviceBoundary(const DeviceBoundary&) = delete;
+        DeviceBoundary& operator=(const DeviceBoundary&) = delete;
         ~DeviceBoundary()
         {
             cudaFree(H);
@@ -358,6 +365,9 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateGivesZeroWeightForEmptyChannel
     {
         cudaStream_t stream = nullptr;
         double* H = nullptr;
+        DeviceBoundary() = default;
+        DeviceBoundary(const DeviceBoundary&) = delete;
+        DeviceBoundary& operator=(const DeviceBoundary&) = delete;
         ~DeviceBoundary()
         {
             cudaFree(H);
@@ -461,7 +471,7 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisErrorForUksChannel)
     cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
-    dev.build(stream, n, m, /*max_vectors=*/4, n_alpha, /*occ=*/1.0,
+    dev.build(stream, n, m, /*max_vectors=*/4, n_alpha, /*occ_factor=*/1.0,
               /*level_shift=*/0.0);
     dev.upload_SX(S.data(), orth.X.data());
     dev.upload_P(P_a.data());
@@ -635,7 +645,7 @@ TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals)
         }
         ASSERT_GT(expected, 0.);
         AoDiisEigenDevice device;
-        device.build(nullptr, S.shape(0), orth.X.shape(1), 4, occupied, 2., 0.);
+        device.build(nullptr, static_cast<int>(S.shape(0)), static_cast<int>(orth.X.shape(1)), 4, occupied, 2., 0.);
         device.upload_SX(S.data(), orth.X.data());
         device.upload_P(P.data());
         device.reset();
@@ -728,6 +738,8 @@ struct CoupledStream
 {
     cudaStream_t stream = nullptr;
     CoupledStream() { paired_require(cudaStreamCreate(&stream) == cudaSuccess, "paired stream create"); }
+    CoupledStream(const CoupledStream&) = delete;
+    CoupledStream& operator=(const CoupledStream&) = delete;
     ~CoupledStream()
     {
         cudaStreamSynchronize(stream);
@@ -802,7 +814,7 @@ void check_coupled_oracle(const char* name, bool empty, bool near, bool singular
                 maxP = std::max({maxP, paired_difference(actualPa, expecteda), paired_difference(actualPb, expectedb)});
                 if (empty)
                 {
-                    paired_require(std::all_of(actualPb.begin(), actualPb.end(), [](double x) { return x == 0; }),
+                    paired_require(std::ranges::all_of(actualPb, [](double x) { return x == 0; }),
                                    "empty beta density");
                 }
             }

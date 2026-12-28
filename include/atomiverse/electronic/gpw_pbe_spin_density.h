@@ -5,6 +5,9 @@
 namespace ATV::electronic
 {
 
+/// @brief Smallest density of a spin channel in a point that is evaluated [Bohr^-3].
+inline constexpr double kGpwPbeDensityFloor = 1.0e4 * std::numeric_limits<double>::epsilon();
+
 /// @brief Prepare collinear GPW PBE densities for a point evaluationwith the XC
 /// density cutoff.
 /// @param alpha Alpha spin density [Bohr^-3], replaced by its functional input.
@@ -14,7 +17,7 @@ __host__ __device__
 #endif
     inline void prepare_gpw_pbe_spin_density(double& alpha, double& beta)
 {
-    constexpr double floor = 1.0e4 * std::numeric_limits<double>::epsilon();
+
     constexpr double cutoff = 1.0e-10;
     alpha = alpha < 0.0 ? 0.0 : alpha;
     beta = beta < 0.0 ? 0.0 : beta;
@@ -24,8 +27,8 @@ __host__ __device__
     }
     else
     {
-        alpha = alpha < floor ? floor : alpha;
-        beta = beta < floor ? floor : beta;
+        alpha = alpha < kGpwPbeDensityFloor ? kGpwPbeDensityFloor : alpha;
+        beta = beta < kGpwPbeDensityFloor ? kGpwPbeDensityFloor : beta;
     }
 }
 

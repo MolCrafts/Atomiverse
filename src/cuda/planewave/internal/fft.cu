@@ -30,11 +30,9 @@ void check_cuda(cudaError_t e, const char* what)
 }
 } // namespace
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream) : nx_(nx), ny_(ny), nz_(nz), stream_(stream)
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
+    : nx_(nx), ny_(ny), nz_(nz), nr_(nx * ny * nz), nc_((nx / 2 + 1) * ny * nz), stream_(stream)
 {
-    nr_ = nx * ny * nz;
-    nc_ = (nx / 2 + 1) * ny * nz;
-
     // cuFFT takes dims slowest-first; pass (nz, ny, nx) so the contiguous axis
     // is x — matching the plans of the CPU class and the `ix + nx*(iy + ny*iz)`
     // indexing used throughout the plane-wave code.
@@ -97,12 +95,12 @@ void FFTPlan3D::c2r(const cufftDoubleComplex* d_in, double* d_out)
     check_cufft(cufftExecZ2D(c2r_, d_cbuf_, d_out), "cufftExecZ2D");
 }
 
-void FFTPlan3D::c2c_fwd(cufftDoubleComplex* d_inout)
+void FFTPlan3D::c2c_fwd(cufftDoubleComplex* d_inout) const
 {
     check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_FORWARD), "cufftExecZ2Z forward");
 }
 
-void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout)
+void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout) const
 {
     check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_INVERSE), "cufftExecZ2Z inverse");
 }

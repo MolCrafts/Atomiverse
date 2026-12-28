@@ -58,7 +58,8 @@ struct DensityScatter
     ScatterSum rho;
     double weight;
 
-    __device__ void operator()(long i, const ProductAxisPoint& x, const ProductAxisPoint& y, const ProductAxisPoint& z)
+    __device__ void operator()(long i, const ProductAxisPoint& x, const ProductAxisPoint& y,
+                               const ProductAxisPoint& z) const
     {
         const double value = weight * (x.factor * y.factor * z.factor);
         if (value != 0.0)

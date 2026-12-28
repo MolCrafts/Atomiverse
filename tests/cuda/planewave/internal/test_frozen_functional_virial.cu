@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 namespace
@@ -49,6 +50,8 @@ struct Resources
         if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
             throw std::runtime_error("domain stream");
     }
+    Resources(const Resources&) = delete;
+    Resources& operator=(const Resources&) = delete;
     ~Resources()
     {
         if (stream)
@@ -83,7 +86,7 @@ struct Resources
         return p;
     }
 };
-d::FrozenSpinDomainStatus classify(Input input, bool invalid_shape = false)
+d::FrozenSpinDomainStatus classify(const Input& input, bool invalid_shape = false)
 {
     d::FrozenSpinDomainStatus result{{-7., -8.}, -9., 99u, 77u};
     Resources resources;
@@ -129,6 +132,8 @@ struct CertificateResources
     cudaStream_t stream = nullptr;
     std::vector<void*> p;
     CertificateResources() { checked(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking)); }
+    CertificateResources(const CertificateResources&) = delete;
+    CertificateResources& operator=(const CertificateResources&) = delete;
     ~CertificateResources()
     {
         if (stream)
@@ -184,8 +189,8 @@ TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainFlagsOrbitalNodes)
     Input node;
     for (int i = 0; i < nr; ++i)
     {
-        double x = double(i) / (nr - 1);
-        double s = std::sin(2 * 3.14159265358979323846 * x);
+        double x = static_cast<double>(i) / (nr - 1);
+        double s = std::sin(2 * std::numbers::pi * x);
         node.rho[1][i] = .01 * s * s;
         for (int a = 0; a < 3; ++a)
         {

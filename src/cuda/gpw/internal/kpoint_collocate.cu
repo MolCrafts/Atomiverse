@@ -115,6 +115,8 @@ void KpointCollocateDevice::zero_rho(double* d_rho) const
     check_cuda(cudaMemsetAsync(d_rho, 0, static_cast<size_t>(npts_) * sizeof(double), stream_), "memset d_rho");
 }
 
+namespace
+{
 /// @brief dest_rm[i*n+j] = src_cm[j*n+i] (complex double2).
 __global__ void transpose_cm_to_rm_kernel(const double2* __restrict__ src_cm, double2* __restrict__ dest_rm, int n)
 {
@@ -126,6 +128,7 @@ __global__ void transpose_cm_to_rm_kernel(const double2* __restrict__ src_cm, do
     const int j = idx - i * n;
     dest_rm[i * n + j] = src_cm[j * n + i];
 }
+} // namespace
 
 void KpointCollocateDevice::collocate_k(int ik, const std::complex<double>* P_host, double wk, double* d_rho)
 {

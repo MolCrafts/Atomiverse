@@ -34,11 +34,11 @@ TEST(CompactGrid, CompactPotentialKernelMirrorsSignedSparseContributions)
         int fu[2 * points];
         double fv[2 * points], v[points], matrix[n * n];
     } host{}, *device = nullptr;
-    std::copy(grid.gidx.begin(), grid.gidx.end(), host.index);
-    std::copy(grid.off.begin(), grid.off.end(), host.off);
-    std::copy(grid.fu.begin(), grid.fu.end(), host.fu);
-    std::copy(grid.fv.begin(), grid.fv.end(), host.fv);
-    std::copy(v.begin(), v.end(), host.v);
+    std::ranges::copy(grid.gidx, host.index);
+    std::ranges::copy(grid.off, host.off);
+    std::ranges::copy(grid.fu, host.fu);
+    std::ranges::copy(grid.fv, host.fv);
+    std::ranges::copy(v, host.v);
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(host)));
     ATV_CUDA_CHECK(cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));
     DeviceCbgView view{device->index, device->off, device->fu, device->fv, nullptr, points, points};

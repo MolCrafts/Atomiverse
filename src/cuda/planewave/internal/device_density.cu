@@ -706,9 +706,8 @@ void DeviceDensity::free_all()
             fft_.set_stream(nullptr);
             xc_fft_.set_stream(nullptr);
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the plans go away right after
         {
-            // Best-effort rebind on the teardown path.
         }
     }
     device_free(d_h_);
@@ -860,6 +859,8 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace
+{
 __global__ void add_ts(cufftDoubleComplex* v, const cufftDoubleComplex* u, int n)
 {
     int i = blockIdx.x * 256 + threadIdx.x;
@@ -869,6 +870,8 @@ __global__ void add_ts(cufftDoubleComplex* v, const cufftDoubleComplex* u, int n
         v[i].y += u[i].y;
     }
 }
+} // namespace
+
 void DeviceDensity::update_ts()
 {
     const int nx = fft_.nx();
@@ -1334,7 +1337,7 @@ void DeviceDensity::prepare_spin_mix()
     // Form the joint UNMIXED residual with existing vendor primitives.
     // The output-input spin changes can cancel in total charge, and scaling
     // by the mixing fraction would change the meaning of method.tol.
-    cublasPointerMode_t pointer_mode;
+    cublasPointerMode_t pointer_mode = CUBLAS_POINTER_MODE_HOST;
     check_cublas(cublasGetPointerMode(blas_, &pointer_mode), "get pointer mode");
     check_cublas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST), "spin residual scalar pointer mode");
     const cuDoubleComplex minus_one = make_cuDoubleComplex(-1.0, 0.0);

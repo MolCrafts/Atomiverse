@@ -196,7 +196,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's execution, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) override;
     /// @brief Detach stages without destroying the parent execution owner.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
@@ -207,25 +207,24 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     void require_loop_() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
-    std::array<int, 2> prepare_(const cpu::Frame& geometry, cpu::pw::internal::PWSetup& problem,
-                                cpu::pw::internal::PWWorkspace& workspace) const;
+    std::array<int, 2> prepare_(const cpu::Frame& frame, cpu::pw::internal::PWSetup& prob,
+                                cpu::pw::internal::PWWorkspace& ws) const;
     enum class DerivativePublication
     {
         ordinary,
         device_committed
     };
-    DerivativePublication evaluate_(const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
-                                    cpu::pw::internal::PWWorkspace& workspace,
-                                    const std::array<int, 2>& spin_occupations, cuda::Context& ctx, cuda::Frame& frame,
-                                    int budget, std::vector<std::array<double, 3>>* forces_out,
-                                    std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
-                                    bool* stress_kept = nullptr);
+    DerivativePublication evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
+                                    cpu::pw::internal::PWWorkspace& ws, const std::array<int, 2>& spin_occupations,
+                                    cuda::Context& ctx, cuda::Frame& device, int budget,
+                                    std::vector<std::array<double, 3>>* forces_out, std::array<double, 6>* stress_out,
+                                    cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
     /// @brief The SCF and its electronic derivatives (`evaluate_` without
     ///        the dispersion term).
-    DerivativePublication evaluate_electronic_(const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
-                                               cpu::pw::internal::PWWorkspace& workspace,
+    DerivativePublication evaluate_electronic_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
+                                               cpu::pw::internal::PWWorkspace& ws,
                                                const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-                                               cuda::Frame& frame, int budget,
+                                               cuda::Frame& device, int budget,
                                                std::vector<std::array<double, 3>>* forces_out,
                                                std::array<double, 6>* stress_out, cuda::Frame* force_target,
                                                bool* stress_kept);

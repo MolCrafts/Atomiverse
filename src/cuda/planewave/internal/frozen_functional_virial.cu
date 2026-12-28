@@ -225,8 +225,8 @@ __global__ void spin_domain_kernel(FrozenSpinDomainInput input, FrozenSpinDomain
     {
         if (threadIdx.x < step)
         {
-            for (int s = 0; s < 2; ++s)
-                minimum[s][threadIdx.x] = fmin(minimum[s][threadIdx.x], minimum[s][threadIdx.x + step]);
+            for (auto& spin : minimum)
+                spin[threadIdx.x] = fmin(spin[threadIdx.x], spin[threadIdx.x + step]);
             polarization[threadIdx.x] = fmax(polarization[threadIdx.x], polarization[threadIdx.x + step]);
             violations[threadIdx.x] |= violations[threadIdx.x + step];
             finite[threadIdx.x] &= finite[threadIdx.x + step];
@@ -243,14 +243,14 @@ struct SpinChargePacket
 };
 struct DerivativePacket
 {
-    FermiState scf;
-    FermiState filling;
+    FermiState scf{};
+    FermiState filling{};
     FinalBandStatus bands[2];
     FrozenDerivativeCertificate certificate;
     FrozenSpinDomainStatus domain;
     SpinChargePacket charge;
-    double stress_ev_ang3[6];
-    int approved;
+    double stress_ev_ang3[6]{};
+    int approved = 0;
 };
 // Device acceptance of the whole candidate: certificate, final bands (Gamma),
 // filling and SCF status, and for spin the charge packet and XC domain. The
@@ -361,11 +361,11 @@ void classify_frozen_spin_domain(FrozenSpinDomainInput input, FrozenSpinDomainSt
         throw std::invalid_argument("spin XC domain input/status shape");
     if (input.gga)
     {
-        for (int s = 0; s < 2; ++s)
+        for (const auto& gradient : input.gradient)
         {
-            for (int d = 0; d < 3; ++d)
+            for (const auto* component : gradient)
             {
-                if (!input.gradient[s][d])
+                if (!component)
                     throw std::invalid_argument("spin XC domain gradient shape");
             }
         }
@@ -392,7 +392,7 @@ struct FrozenFunctionalWorkspace::Impl
     const AccReal volume_bohr;
     const int n_elec;
     cudaStream_t stream;
-    int bands, ng, ng0, natoms;
+    int bands, ng = 0, ng0, natoms;
     int packed_bands = 0, zero_index = -1;
     bool polarized;
     std::optional<FixedSpinOccupations> fixed_spin;
@@ -651,7 +651,7 @@ struct FrozenFunctionalWorkspace::Impl
                 }
                 for (int m = 0; m < 2 * l + 1; ++m)
                 {
-                    const int first = columns.size();
+                    const int first = static_cast<int>(columns.size());
                     for (int j = 0; j < nc.n_proj(); ++j)
                     {
                         if (nc.kb[j].l == l)
@@ -830,10 +830,10 @@ struct FrozenFunctionalWorkspace::Impl
          const host::PWKMesh& mesh, int nb, cpu::xc::XCType type, electronic::Smearing kind, double width,
          std::optional<CollinearSpin> spin, cudaStream_t s, bool want_force, bool want_stress, double band_target,
          Impl* previous)
-        : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s), bands(nb), ng(0),
-          ng0(density_modes.count()), natoms(f.nlocal()), polarized(spin.has_value()),
-          fixed_spin(spin ? spin->fixed : std::nullopt), functional(type), filling(kind), width_ha(width),
-          need_force(want_force), need_stress(want_stress), band_tolerance(band_target)
+        : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s), bands(nb), ng0(density_modes.count()),
+          natoms(f.nlocal()), polarized(spin.has_value()), fixed_spin(spin ? spin->fixed : std::nullopt),
+          functional(type), filling(kind), width_ha(width), need_force(want_force), need_stress(want_stress),
+          band_tolerance(band_target)
     {
         try
         {
@@ -904,6 +904,8 @@ struct FrozenFunctionalWorkspace::Impl
             throw;
         }
     }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
     ~Impl() { release(); }
     // Final orbital density rho_orb (and both spin channels). At Gamma: a
     // fresh device-certified sweep per channel, device Fermi-Dirac filling
@@ -911,8 +913,8 @@ struct FrozenFunctionalWorkspace::Impl
     // read back before finish()'s single packet fence. General meshes use
     // the SCF Ritz cache and its global occupations, which a resident SCF left
     // on the device.
-    void final_orbital_density(DeviceDensity& den, DeviceBandSolver& solver,
-                               const std::optional<SpinDensityDeviceView>& view, std::span<const AccReal> occupations)
+    void final_orbital_density(DeviceDensity& den, DeviceBandSolver& solver, const SpinDensityDeviceView* view,
+                               std::span<const AccReal> occupations)
     {
         value.auxiliary_electron_count = n_elec;
         if (weights.size() > 1)
@@ -1125,7 +1127,7 @@ struct FrozenFunctionalWorkspace::Impl
             spin_view = den.spin_density_device_view();
             require(spin_view->count == ng0 && spin_view->stream == stream, "spin density view shape/stream mismatch");
         }
-        final_orbital_density(den, solver, spin_view, occupations);
+        final_orbital_density(den, solver, spin_view ? &*spin_view : nullptr, occupations);
         enqueue_derivatives(den, solver);
         if (den.dispersion())
         {
@@ -1325,17 +1327,18 @@ FermiState* FrozenFunctionalWorkspace::scf_destination()
 }
 FermiState FrozenFunctionalWorkspace::scf_result() const { return impl_->host_packet->scf; }
 FrozenFinishResult FrozenFunctionalWorkspace::finish(DeviceDensity& den, DeviceBandSolver& solver,
-                                                     const cpu::pw::PWResult& r, std::vector<std::array<double, 3>>* f,
-                                                     std::array<double, 6>* w, cuda::Frame* target,
+                                                     const cpu::pw::PWResult& r,
+                                                     std::vector<std::array<double, 3>>* host_force,
+                                                     std::array<double, 6>* host_stress, cuda::Frame* parent,
                                                      std::span<const AccReal> occupations)
 {
-    return impl_->finish(den, solver, r, f, w, target, occupations);
+    return impl_->finish(den, solver, r, host_force, host_stress, parent, occupations);
 }
 void FrozenFunctionalWorkspace::commit_fallback(DeviceDensity& den, const cpu::pw::PWResult& result,
-                                                const std::vector<std::array<double, 3>>& force,
-                                                const std::array<double, 6>& sigma, cuda::Frame* target)
+                                                const std::vector<std::array<double, 3>>& force_ev,
+                                                const std::array<double, 6>& sigma_ev_ang3, cuda::Frame* parent)
 {
-    impl_->commit_fallback(den, result, force, sigma, target);
+    impl_->commit_fallback(den, result, force_ev, sigma_ev_ang3, parent);
 }
 FrozenCandidateView FrozenFunctionalWorkspace::candidate() const
 {

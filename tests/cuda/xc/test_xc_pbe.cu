@@ -161,6 +161,8 @@ struct SpinTestBuffers
     cudaStream_t stream;
     std::vector<void*> allocations;
     explicit SpinTestBuffers(cudaStream_t stream) : stream(stream) {}
+    SpinTestBuffers(const SpinTestBuffers&) = delete;
+    SpinTestBuffers& operator=(const SpinTestBuffers&) = delete;
     ~SpinTestBuffers()
     {
         cudaStreamSynchronize(stream);
@@ -233,9 +235,12 @@ std::vector<RawSpinValue> run_spin_points(XCType xc, const std::vector<RawSpinPo
 
 } // namespace
 
+namespace
+{
 class XcPbe : public ::testing::TestWithParam<XCType>
 {
 };
+} // namespace
 
 INSTANTIATE_TEST_SUITE_P(PbeFamily, XcPbe,
                          ::testing::Values(XCType::PBE, XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE));
@@ -277,11 +282,11 @@ TEST_P(XcPbe, XcPbeGridMatchesCpuEvaluateXc)
 
     for (int i = 0; i < nr; ++i)
     {
-        double rv;
-        double re;
-        double rfx;
-        double rfy;
-        double rfz;
+        double rv = 0.0;
+        double re = 0.0;
+        double rfx = 0.0;
+        double rfy = 0.0;
+        double rfz = 0.0;
         host_ref_closed(GetParam(), rho[i], gx[i], gy[i], gz[i], rv, re, rfx, rfy, rfz);
         // Same relative-aware bound as the LDA kernel test (1e-12·max(1,|·|)):
         // the residual is the libdevice/libm spread over the chained
@@ -464,15 +469,15 @@ TEST_P(XcPbe, XcPbeSpinGridMatchesCpuEvaluateXc)
     const auto tol = [](double ref) { return 1e-11 * std::fmax(1.0, std::abs(ref)); };
     for (int i = 0; i < nr; ++i)
     {
-        double rvxa;
-        double rvxb;
-        double re;
-        double rfax;
-        double rfay;
-        double rfaz;
-        double rfbx;
-        double rfby;
-        double rfbz;
+        double rvxa = 0.0;
+        double rvxb = 0.0;
+        double re = 0.0;
+        double rfax = 0.0;
+        double rfay = 0.0;
+        double rfaz = 0.0;
+        double rfbx = 0.0;
+        double rfby = 0.0;
+        double rfbz = 0.0;
         host_ref_spin(GetParam(), ra[i], rb[i], gax[i], gay[i], gaz[i], gbx[i], gby[i], gbz[i], rvxa, rvxb, re, rfax,
                       rfay, rfaz, rfbx, rfby, rfbz);
         EXPECT_NEAR(vxa[i], rvxa, tol(rvxa)) << "i=" << i << " vxa";

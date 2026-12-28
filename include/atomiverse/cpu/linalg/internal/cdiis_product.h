@@ -16,7 +16,7 @@ namespace ATV::cpu::linalg::internal
 inline void cdiis_product(char ta, char tb, int m, int n, int k, const double* a, int lda, const double* b, int ldb,
                           double* out, int ldc)
 {
-    auto panels = [&](int row_begin, int row_end, int col_begin, int col_end) {
+    [[maybe_unused]] auto panels = [&](int row_begin, int row_end, int col_begin, int col_end) {
         // Full-k calls preserve each element's source accumulation. Bound the
         // volume even when k grows; a fixed narrow strip can still start a
         // nested pthread BLAS team. The smallest output is one element.

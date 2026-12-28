@@ -54,8 +54,7 @@ struct Gvec
 };
 Gvec gvec(const UniformGrid& grid, const int k[3])
 {
-    Gvec out;
-    out.g2 = 0.0;
+    Gvec out{};
     for (int d = 0; d < 3; ++d)
     {
         out.g[d] = 2.0 * M_PI * k[d] / grid.L[d];

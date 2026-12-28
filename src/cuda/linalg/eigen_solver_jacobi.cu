@@ -31,6 +31,7 @@ constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 /// ping-pong is needed. Eigenvector tasks own one row and one column
 /// pair. Barriers separate every round. CUB owns reductions and final sorting.
 /// Each block replicates the small rotation table before any tile changes.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
 __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out, double* eig, int n, int* status,
                                      bool sorted)
 {

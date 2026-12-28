@@ -52,10 +52,10 @@ class FFTPlan3D
     void c2r(const cufftDoubleComplex* d_in, double* d_out);
     /// @brief Full complex → complex, forward, in place. @param d_inout nr
     ///        complex (device).
-    void c2c_fwd(cufftDoubleComplex* d_inout);
+    void c2c_fwd(cufftDoubleComplex* d_inout) const;
     /// @brief Full complex → complex, backward, in place. @param d_inout nr
     ///        complex (device).
-    void c2c_bwd(cufftDoubleComplex* d_inout);
+    void c2c_bwd(cufftDoubleComplex* d_inout) const;
 
     /// @brief Rebind every plan to a new stream.
     void set_stream(cudaStream_t stream);

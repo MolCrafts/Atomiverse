@@ -7,6 +7,7 @@
 ///        the CPU padded XCBuilder energy and virial tensor, all-nine affine
 ///        strain finite differences of both energies, and rotation
 ///        covariance. No SCF, no bands.
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
@@ -48,6 +49,8 @@ struct Resources
     std::vector<void*> p;
     std::size_t bytes = 0;
     Resources() { ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking)); }
+    Resources(const Resources&) = delete;
+    Resources& operator=(const Resources&) = delete;
     ~Resources()
     {
         if (stream)
@@ -74,11 +77,7 @@ struct Resources
         return q;
     }
 };
-struct Fence
-{
-    cudaStream_t stream;
-    ~Fence() { cudaStreamSynchronize(stream); }
-};
+
 Mat3 identity()
 {
     Mat3 F;
@@ -132,7 +131,7 @@ std::array<double, 7> cpu_tensor(cpu::xc::XCType type, const host::GVectorList& 
     w.nr = w.fft->nr();
     w.nc = w.fft->nc();
     w.rho_G.resize({rho.size()});
-    std::copy(rho.begin(), rho.end(), w.rho_G.begin());
+    std::ranges::copy(rho, w.rho_G.begin());
     host::XCBuilder xc;
     xc.prepare(w);
     xc.step(w, type);
@@ -250,6 +249,7 @@ std::array<double, 7> cpu_tensor(cpu::xc::XCType type, const host::GVectorList& 
 } // namespace spin_polarized
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one case: tables, launch and comparison
 TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
 {
     using namespace closed_shell;
@@ -337,7 +337,7 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
     dev::FrozenOperatorVirial result{};
     Resources gpu;
     dev::FFTPlan3D fft(qx, qy, qz, gpu.stream);
-    Fence fence{gpu.stream};
+    const ATV::detail::ScopeExit fence([stream = gpu.stream] { cudaStreamSynchronize(stream); });
     const auto* h = gpu.upload(g.h);
     const auto* k = gpu.upload(g.k);
     const auto* l = gpu.upload(g.l);
@@ -468,6 +468,7 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one case: tables, launch and comparison
 TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
 {
     using namespace spin_polarized;
@@ -562,7 +563,7 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
         dev::FrozenOperatorVirial result{};
         Resources gpu;
         dev::FFTPlan3D fft(qx, qy, qz, gpu.stream);
-        Fence fence{gpu.stream};
+        const ATV::detail::ScopeExit fence([stream = gpu.stream] { cudaStreamSynchronize(stream); });
         const auto* h = gpu.upload(g.h);
         const auto* k = gpu.upload(g.k);
         const auto* l = gpu.upload(g.l);

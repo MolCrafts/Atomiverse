@@ -60,23 +60,23 @@ TEST(XcPade, XcLdaGridMatchesCpuPadeClosedShell)
 
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
     ASSERT_EQ(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice), cudaSuccess);
 
-    xc_lda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lda_grid(d_rho, d_vxc, d_unit_energy, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr);
     std::vector<double> exc(nr);
     ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
-    ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(exc.data(), d_unit_energy, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
 
     double max_vxc_err = 0;
     double max_exc_err = 0;
     for (int i = 0; i < nr; ++i)
     {
-        double ref_vxc;
-        double ref_exc;
+        double ref_vxc = 0.0;
+        double ref_exc = 0.0;
         host_ref_closed(rho[i], ref_vxc, ref_exc);
         // Relative-aware tol: device pow/cbrt vs host — ~1e-12 class.
         const double tv = 1e-12 * std::fmax(1.0, std::abs(ref_vxc));
@@ -91,7 +91,7 @@ TEST(XcPade, XcLdaGridMatchesCpuPadeClosedShell)
 
     cudaFree(d_rho);
     cudaFree(d_vxc);
-    cudaFree(d_exc);
+    cudaFree(d_unit_energy);
 }
 
 // ── Spin-resolved vs pade_lsd(ρ_a, ρ_b) ───────────────────────────────────
@@ -128,11 +128,11 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd)
     auto* d_rb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
+    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_unit_energy, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> va(nr);
@@ -140,7 +140,7 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd)
     std::vector<double> exc(nr);
     cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(exc.data(), d_unit_energy, nr * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < nr; ++i)
     {
@@ -158,7 +158,7 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd)
     cudaFree(d_rb);
     cudaFree(d_va);
     cudaFree(d_vb);
-    cudaFree(d_exc);
+    cudaFree(d_unit_energy);
 }
 
 // ── Energy reduction vs host Kahan sum (xc_grid_pade shape) ───────────────
@@ -174,23 +174,23 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum)
 
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_E = static_cast<double*>(dmalloc(sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_total = static_cast<double*>(dmalloc(sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lda_grid(d_rho, d_vxc, d_exc, nr);
-    xc_energy(d_rho, d_exc, nr, w, d_E);
+    xc_lda_grid(d_rho, d_vxc, d_unit_energy, nr);
+    xc_energy(d_rho, d_unit_energy, nr, w, d_total);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     double E_dev = 0;
-    cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(&E_dev, d_total, sizeof(double), cudaMemcpyDeviceToHost);
 
     double sum = 0;
     double c = 0;
     for (int i = 0; i < nr; ++i)
     {
-        double vxc;
-        double exc;
+        double vxc = 0.0;
+        double exc = 0.0;
         host_ref_closed(rho[i], vxc, exc);
         const double y = rho[i] * exc - c;
         const double t = sum + y;
@@ -204,8 +204,8 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum)
 
     cudaFree(d_rho);
     cudaFree(d_vxc);
-    cudaFree(d_exc);
-    cudaFree(d_E);
+    cudaFree(d_unit_energy);
+    cudaFree(d_total);
 }
 
 TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
@@ -226,17 +226,17 @@ TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
     auto* d_rb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_E = static_cast<double*>(dmalloc(sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_total = static_cast<double*>(dmalloc(sizeof(double)));
     cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
-    xc_energy_lsd(d_ra, d_rb, d_exc, nr, w, d_E);
+    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_unit_energy, nr);
+    xc_energy_lsd(d_ra, d_rb, d_unit_energy, nr, w, d_total);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     double E_dev = 0;
-    cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(&E_dev, d_total, sizeof(double), cudaMemcpyDeviceToHost);
 
     double sum = 0;
     double c = 0;
@@ -255,8 +255,8 @@ TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
     cudaFree(d_rb);
     cudaFree(d_va);
     cudaFree(d_vb);
-    cudaFree(d_exc);
-    cudaFree(d_E);
+    cudaFree(d_unit_energy);
+    cudaFree(d_total);
 }
 
 // Sub-cutoff points must be exactly zero (cutoff branch).
@@ -266,16 +266,16 @@ TEST(XcPade, XcLdaGridReturnsExactZeroBelowCutoff)
     const int nr = static_cast<int>(rho.size());
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lda_grid(d_rho, d_vxc, d_unit_energy, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr);
     std::vector<double> exc(nr);
     cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(exc.data(), d_unit_energy, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i)
     {
         EXPECT_EQ(vxc[i], 0.0);
@@ -283,7 +283,7 @@ TEST(XcPade, XcLdaGridReturnsExactZeroBelowCutoff)
     }
     cudaFree(d_rho);
     cudaFree(d_vxc);
-    cudaFree(d_exc);
+    cudaFree(d_unit_energy);
 }
 
 // Closed-shell unpolarized: vrho_a == vrho_b on device (via lsd path).
@@ -296,11 +296,11 @@ TEST(XcPade, XcLdaGridLsdGivesEqualSpinPotentialsForEqualSpinDensities)
     auto* d_rb = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_va = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vb = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_unit_energy = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_ra, ra.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_rb, rb.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
+    xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_unit_energy, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> va(nr);
@@ -314,5 +314,5 @@ TEST(XcPade, XcLdaGridLsdGivesEqualSpinPotentialsForEqualSpinDensities)
     cudaFree(d_rb);
     cudaFree(d_va);
     cudaFree(d_vb);
-    cudaFree(d_exc);
+    cudaFree(d_unit_energy);
 }

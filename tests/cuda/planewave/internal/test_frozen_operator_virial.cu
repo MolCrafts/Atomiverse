@@ -140,7 +140,7 @@ double value_h(const GList& g, std::span<const C> rho, double volume)
     ws.n_g = g.count();
     ws.rho_G.resize({rho.size()});
     ws.V_H_G.resize({rho.size()});
-    std::copy(rho.begin(), rho.end(), ws.rho_G.begin());
+    std::ranges::copy(rho, ws.rho_G.begin());
     PoissonSolver poisson;
     poisson.step(ws);
     double e = 0;
@@ -184,6 +184,8 @@ struct DeviceResources
             throw std::runtime_error("configure frozen operator BLAS");
         }
     }
+    DeviceResources(const DeviceResources&) = delete;
+    DeviceResources& operator=(const DeviceResources&) = delete;
     ~DeviceResources()
     {
         cudaStreamSynchronize(stream);
@@ -282,7 +284,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g, std::span<co
         {
             for (int m = 0; m < 2 * l + 1; ++m)
             {
-                const int start = columns.size();
+                const int start = static_cast<int>(columns.size());
                 std::vector<int> radial;
                 for (int p = 0; p < d.n_proj(); ++p)
                 {
@@ -347,6 +349,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g, std::span<co
 /// symmetric tensor, all-nine affine strain FD, rotation covariance and the
 /// kernel's negative control. All four kernels are launched; only `term` is
 /// checked.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one path over the four terms
 void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
 {
     auto d = data(amplitude);
@@ -599,7 +602,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g, std::span<const Vec
         {
             for (int m = 0; m < 2 * l + 1; ++m)
             {
-                const int start = columns.size();
+                const int start = static_cast<int>(columns.size());
                 std::vector<int> radial;
                 for (int p = 0; p < d.n_proj(); ++p)
                 {
@@ -709,6 +712,7 @@ void orthonormal(std::vector<C>& c, int ng)
             c[b * ng + i] /= std::sqrt(norm);
     }
 }
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one case: tables, launch and comparison
 void packing_case(bool shifted, double amplitude, int kind, bool small = false)
 {
     auto d = nc_gauge_test::potential(amplitude, true, 3);
@@ -898,7 +902,7 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchCpuBandForces)
         bands.occupations = {1.91, .86, .23};
         bands.coefficients.resize({bands.occupations.size(), grid.g.size()});
         ASSERT_EQ(coefficients.size(), bands.coefficients.size());
-        std::copy(coefficients.begin(), coefficients.end(), bands.coefficients.begin());
+        std::ranges::copy(coefficients, bands.coefficients.begin());
         KBProjectors projectors;
         setup_kb_projectors(projectors, grid, potential, atoms, volume);
         std::vector<Vec3> expected(atoms.size());
@@ -972,7 +976,7 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesIncludeLastBandBeyondG
     // projector overlaps both lie beyond the first 4096 blocks.
     const std::size_t bands = 4096 * 256 / g.count() + 2;
     std::vector<C> coefficients(bands * g.count());
-    std::copy(psi.begin(), psi.end(), coefficients.end() - psi.size());
+    std::ranges::copy(psi, coefficients.end() - static_cast<std::ptrdiff_t>(psi.size()));
     std::vector<double> occupations(bands);
     occupations.back() = f.back();
     const auto actual = packed::run_gpu(potential, g, atoms, density(), {coefficients, occupations, .125}, 125.);
@@ -1091,7 +1095,7 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialRejectsBlasMismatchPreservingOutp
     ASSERT_EQ(cublasSetPointerMode(device.blas, CUBLAS_POINTER_MODE_DEVICE), CUBLAS_STATUS_SUCCESS);
     EXPECT_THROW(dev::nonlocal_frozen_virial(geometry, state, scratch, device.blas, output, device.stream),
                  std::invalid_argument);
-    cublasPointerMode_t mode;
+    cublasPointerMode_t mode = CUBLAS_POINTER_MODE_HOST;
     ASSERT_EQ(cublasGetPointerMode(device.blas, &mode), CUBLAS_STATUS_SUCCESS);
     EXPECT_EQ(mode, CUBLAS_POINTER_MODE_DEVICE);
     ASSERT_EQ(cudaMemcpyAsync(&result, output, sizeof(result), cudaMemcpyDeviceToHost, device.stream), cudaSuccess);
@@ -1116,8 +1120,8 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm)
             axes[a].push_back(mode[a]);
     }
     double* d_axes[3];
-    cufftDoubleComplex* d_potential;
-    cufftDoubleComplex* d_slope;
+    cufftDoubleComplex* d_potential = nullptr;
+    cufftDoubleComplex* d_slope = nullptr;
     dev::FrozenOperatorVirial* d_out = nullptr;
     for (int a = 0; a < 3; ++a)
     {

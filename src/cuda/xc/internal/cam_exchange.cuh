@@ -30,8 +30,8 @@ __device__ inline Exchange exchange(double r, double sigma, cpu::xc::RshExchange
     const double slope = beta * (2 + 6 * beta * x * (h - x / sqrt(1 + x * x))) / (d * d);
     const double e = -r43 * f;
     const double a = cam.mu * sqrt(-e / (18 * units::pi)) / r;
-    double attenuation;
-    double g;
+    double attenuation = 0.0;
+    double g = 0.0;
     if (a >= electronic::internal::kItyhSeriesStart)
     {
         const auto series = electronic::internal::ityh_series(a);

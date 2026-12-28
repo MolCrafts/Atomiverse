@@ -30,6 +30,8 @@ struct Resources
     cudaStream_t stream = nullptr;
     std::vector<void*> p;
     Resources() { ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking)); }
+    Resources(const Resources&) = delete;
+    Resources& operator=(const Resources&) = delete;
     ~Resources()
     {
         cudaStreamSynchronize(stream);
@@ -236,8 +238,8 @@ struct FinalDensityCase
     xt::xarray<AccReal> eigenvalues;
     Resources gpu;
     dev::DeviceBandSolver solver{kN, kN, kN, 2, gpu.stream};
-    double* rho = nullptr;
-    double* veff = nullptr;
+    double* rho = gpu.allocate<double>(kNr);
+    double* veff = gpu.allocate<double>(kNr);
 
     FinalDensityCase()
     {
@@ -252,8 +254,7 @@ struct FinalDensityCase
         mesh.gv_k = {g};
         mesh.kb_proj_k.resize(1);
         mesh.atom_wfc_k.resize(1);
-        rho = gpu.allocate<double>(kNr);
-        veff = gpu.allocate<double>(kNr);
+
         ATV_CUDA_CHECK(cudaMemsetAsync(rho, 0, kNr * sizeof(double), gpu.stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(veff, 0, kNr * sizeof(double), gpu.stream));
         solver.bind_grids(rho, veff);
@@ -325,6 +326,8 @@ struct DeviceGrids
     AccReal* rho = nullptr;
     AccReal* veff = nullptr;
     explicit DeviceGrids(cudaStream_t value) : stream(value) {}
+    DeviceGrids(const DeviceGrids&) = delete;
+    DeviceGrids& operator=(const DeviceGrids&) = delete;
     ~DeviceGrids()
     {
         cudaStreamSynchronize(stream);
@@ -349,7 +352,9 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne)
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
-static void compare_fourier_bands(int count, int extent, double amplitude, int bands = 1, int harmonic = 1)
+namespace
+{
+void compare_fourier_bands(int count, int extent, double amplitude, int bands = 1, int harmonic = 1)
 {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
@@ -406,6 +411,7 @@ static void compare_fourier_bands(int count, int extent, double amplitude, int b
     EXPECT_LT(result.max_residual_ha, 1e-10);
     EXPECT_LT(result.max_normalization_error, 1e-12);
 }
+} // namespace
 
 TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) { compare_fourier_bands(5, 16, 1); }
 
@@ -492,9 +498,9 @@ TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector)
 TEST(DeviceBandSolver, CachedRitzKeepsSpinChannelsApart)
 {
     FinalDensityCase c;
-    EXPECT_THROW(c.solver.cached_ritz(0, 0), std::logic_error);
+    EXPECT_THROW(static_cast<void>(c.solver.cached_ritz(0, 0)), std::logic_error);
     c.solver.ensure_ritz_cache(1);
-    EXPECT_THROW(c.solver.cached_ritz(0, 1), std::logic_error);
+    EXPECT_THROW(static_cast<void>(c.solver.cached_ritz(0, 1)), std::logic_error);
     c.solver.ensure_ritz_cache(2);
     // Two bands of the three-mode sphere per channel.
     EXPECT_EQ(c.solver.cached_ritz(0, 1) - c.solver.cached_ritz(0, 0), 6);
@@ -718,7 +724,7 @@ TEST(DeviceBandSolver, ApplyHHostConvolvesDistinctBandsAcrossBatchBoundaries)
 TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace)
 {
     auto g = nc_gauge_test::modes(false);
-    std::fill(g.ekin.begin(), g.ekin.end(), 0.);
+    std::ranges::fill(g.ekin, 0.);
     Resources gpu;
     dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 1, gpu.stream);
     auto* veff = bind_cosine(solver, gpu, g);
@@ -744,7 +750,7 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace)
 
     // A vector already spanned by the seed pool must not introduce a
     // spurious zero below a positive spectrum.
-    std::fill(potential.begin(), potential.end(), 3.);
+    std::ranges::fill(potential, 3.);
     upload();
     solver.solve(eigenvalues, 1, kBandTolerance, false, 0);
     solver.stash_ritz(0);
@@ -776,7 +782,7 @@ TEST(DeviceBandSolver, BuildKpointsKeepsTablesOfEqualLayout)
     modes.ekin.pop_back();
     solve();
     EXPECT_NEAR(c.eigenvalues[1], M_PI * M_PI / 4, 1e-12);
-    EXPECT_THROW(c.solver.cached_ritz(0, 0), std::logic_error);
+    EXPECT_THROW(static_cast<void>(c.solver.cached_ritz(0, 0)), std::logic_error);
 }
 
 #if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)

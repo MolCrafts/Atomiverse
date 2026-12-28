@@ -178,12 +178,12 @@ __global__ void short_direction_norm(cuDoubleComplex* direction, int count, doub
 
 struct DavidsonState
 {
-    int active, previous, destination, failure, remaining;
-    bool frozen;
+    int active = 0, previous = 0, destination = 0, failure = 0, remaining = 0;
+    bool frozen = false;
     // Per-solve residual threshold [Ha] and the warm-start guess block
     // (columns seeds..seeds+guesses) until the first capacity restart.
-    double tolerance;
-    int seeds, guesses;
+    double tolerance = 0;
+    int seeds = 0, guesses = 0;
     int pending_sweep = 0;
     bool first_sweep = true;
     double seed_bound = 0;
@@ -445,12 +445,12 @@ __global__ void finish_iteration(FermiState* state, const double* terms, double 
     state->converged = (state->failure == 0) && state->iterations > 2 && state->residual < tolerance &&
                        state->band_tolerance <= band_target;
     cudaGraphSetConditional(
-        handle, static_cast<unsigned int>(!state->failure && !state->converged && state->iterations < budget));
+        handle, static_cast<unsigned int>(state->failure == 0 && !state->converged && state->iterations < budget));
 }
 
 __global__ void repeat_sweep(const DavidsonState* state, cudaGraphConditionalHandle handle)
 {
-    cudaGraphSetConditional(handle, static_cast<unsigned int>(!state->failure && !state->frozen));
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(state->failure == 0 && !state->frozen));
 }
 #endif
 
@@ -520,6 +520,7 @@ struct ProjectionTile
     }
 };
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
 __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDoubleComplex* vectors,
                                        cuDoubleComplex* angles, cuDoubleComplex* phases, DavidsonState* state)
 {
@@ -528,8 +529,8 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
         return;
     const int active = state->active;
     const int lane = threadIdx.x;
-    for (int index = cooperative_groups::__v1::grid_group::thread_rank(); index < width * width;
-         index += cooperative_groups::__v1::grid_group::size())
+    for (int index = static_cast<int>(grid.thread_rank()); index < width * width;
+         index = static_cast<int>(index + grid.size()))
     {
         const int row = index % width;
         const int col = index / width;
@@ -540,7 +541,7 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
             matrix[index] = {upper.x, -upper.y};
         }
     }
-    if (!cooperative_groups::__v1::grid_group::thread_rank())
+    if (!grid.thread_rank())
         state->pending_sweep = 0;
     grid.sync();
     // A column has at most active - 1 off-diagonal entries. Bound their
@@ -644,8 +645,8 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
         // grid barriers per round. Check both triangles since the schedule
         // reads either orientation and roundoff can break exact symmetry.
         bool pending = false;
-        for (int index = cooperative_groups::__v1::grid_group::thread_rank(); index < active * active;
-             index += cooperative_groups::__v1::grid_group::size())
+        for (int index = static_cast<int>(grid.thread_rank()); index < active * active;
+             index = static_cast<int>(index + grid.size()))
         {
             const int row = index % active;
             const int col = index / active;
@@ -664,11 +665,10 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
         grid.sync();
         if (state->pending_sweep != sweep)
             break;
-        if (sweep == 48 && !cooperative_groups::__v1::grid_group::thread_rank() && !state->failure)
+        if (sweep == 48 && !grid.thread_rank() && !state->failure)
             state->failure = -2;
     }
-    for (int i = cooperative_groups::__v1::grid_group::thread_rank(); i < active;
-         i += cooperative_groups::__v1::grid_group::size())
+    for (int i = static_cast<int>(grid.thread_rank()); i < active; i = static_cast<int>(i + grid.size()))
     {
         angles[i] = matrix[i * width + i];
         if (!isfinite(angles[i].x))
@@ -1090,6 +1090,7 @@ inline void require_bound(const void* rho_accum, const void* veff_r)
 }
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std::span<const Vec3> positions,
                                      AccReal volume, const xt::xarray<std::complex<AccReal>>& trial)
 {
@@ -1414,9 +1415,9 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap)
     const size_t rotations = 6 * ((cap + 3) / 4);
     d_work_ = device_alloc<cufftDoubleComplex>(std::max(ngs, rotations));
     d_ovlp_ = device_alloc<cufftDoubleComplex>(rotations);
-    int device;
-    int sms;
-    int per_sm;
+    int device = 0;
+    int sms = 0;
+    int per_sm = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, diagonalize_projection, 32, 0));
@@ -1620,7 +1621,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
     const std::size_t spin_levels = static_cast<std::size_t>(n_kpts_) * n_bands_;
     const std::size_t levels = channels * spin_levels;
     const bool read_spectrum = channels == 2 && fixed_alpha < 0;
-    if (level_count_ != levels || read_spectrum != bool(h_spin_occ_))
+    if (level_count_ != levels || read_spectrum != static_cast<bool>(h_spin_occ_))
     {
         free_levels();
         d_levels_ = device_alloc<double>(2 * levels + n_kpts_);
@@ -1690,7 +1691,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
                 ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&inner, body, 0, cudaGraphCondAssignDefault));
                 auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
                 begin_sweep<<<1, 1, 0, stream_>>>(inner, panel, state, scheduled, guarded, guessed, tolerance_);
-                cudaStreamCaptureStatus status;
+                cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
                 const cudaGraphNode_t* tails = nullptr;
                 size_t count = 0;
                 ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream_, &status, nullptr, nullptr, &tails, nullptr, &count));
@@ -2242,7 +2243,7 @@ FinalBandStatus DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenva
                                                     double tolerance, int max_iter)
 {
     if (max_iter < 1 || out.expected_k != bound_k_ || out.ng != ng_ || out.bands != n_bands_ || !out.coefficients ||
-        !out.residual_work || !out.device_norms || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_))
+        !out.residual_work || !out.device_norms || out.host_norms.size() != static_cast<std::size_t>(2) * n_bands_)
         throw std::invalid_argument("final-band fresh solve binding/dimensions/budget");
     // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
     // so the independent Hψ − εψ recheck is not decided by roundoff.
@@ -2254,7 +2255,7 @@ FinalBandStatus DeviceBandSolver::copy_final_bands(FinalBandDestination out, std
 {
     if (!d_ritz_ || bound_k_ < 0 || out.expected_k != bound_k_ || out.ng != ng_ || out.bands != n_bands_ ||
         eigenvalues.size() != static_cast<std::size_t>(n_bands_) ||
-        out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_) || !out.coefficients || !out.residual_work ||
+        out.host_norms.size() != static_cast<std::size_t>(2) * n_bands_ || !out.coefficients || !out.residual_work ||
         !out.device_norms)
         throw std::invalid_argument("final-band destination or bound state mismatch");
     enqueue_norms(out);

@@ -47,8 +47,8 @@ __device__ cpu::xc::XCOutput point(double a, double b, double aa, double ab, dou
     ab = fmin(limit, fmax(-limit, ab));
     const auto ea = exchange(a, aa, cam);
     const auto eb = exchange(b, bb, cam);
-    double va;
-    double vb;
+    double va = 0.0;
+    double vb = 0.0;
     const double vwn = electronic::internal::VwnSpin::correlation<false>(a, b, va, vb);
 
     aa = fmax(aa, kSpinSigmaFloor);

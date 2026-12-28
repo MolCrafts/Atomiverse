@@ -77,8 +77,8 @@ __device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b, doubl
     const double rs = rsfac * pow(rhoab, -f13);
 
     const double x = (rho_a - rho_b) / rhoab;
-    double fx1;
-    double fx2;
+    double fx1 = 0.0;
+    double fx2 = 0.0;
     spin_function(x, fx1, fx2);
 
     const double fa0 = a0 + fx1 * da0;
@@ -113,9 +113,9 @@ __global__ void xc_lda_kernel(const double* __restrict__ rho_r, double* __restri
     if (i >= nr)
         return;
     const double rho = rho_r[i];
-    double exc;
-    double va;
-    double vb;
+    double exc = 0.0;
+    double va = 0.0;
+    double vb = 0.0;
     pade_lsd_point(0.5 * rho, 0.5 * rho, exc, va, vb);
     vxc_r[i] = va;
     exc_r[i] = exc;
@@ -128,9 +128,9 @@ __global__ void xc_lda_lsd_kernel(const double* __restrict__ rho_a, const double
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
-    double exc;
-    double va;
-    double vb;
+    double exc = 0.0;
+    double va = 0.0;
+    double vb = 0.0;
     pade_lsd_point(rho_a[i], rho_b[i], exc, va, vb);
     vxc_a[i] = va;
     vxc_b[i] = vb;

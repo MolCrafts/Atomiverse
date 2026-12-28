@@ -136,9 +136,9 @@ TEST(PeriodicDispersion, PublishAddsOnlyTheRequestedObservables)
     const auto reference = cpu::pw::internal::periodic_d3(frame, model);
     for (int mask = 0; mask < 8; ++mask)
     {
-        const bool forces = mask & 1;
-        const bool stress = mask & 2;
-        const bool energy = mask & 4;
+        const bool forces = (mask & 1) != 0;
+        const bool stress = (mask & 2) != 0;
+        const bool energy = (mask & 4) != 0;
         cpu::Frame host = frame;
         for (int atom = 0; atom < 3; ++atom)
         {

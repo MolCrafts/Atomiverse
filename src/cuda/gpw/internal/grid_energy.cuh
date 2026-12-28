@@ -5,12 +5,13 @@
 namespace ATV::cuda::gpw::internal
 {
 
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 // Each block owns a disjoint group and leaves its sum in the group's
 // first slot. The next launch reads only those slots, with no extra scratch.
 template <int Threads>
-__global__ void sum_grid_groups(double* partial, int count, size_t stride, double weight, double* output)
+__global__ void sum_grid_groups(const double* partial, int count, size_t stride, double weight, double* output)
 {
     using Sum = cub::BlockReduce<double, Threads>;
     __shared__ typename Sum::TempStorage storage;

@@ -246,7 +246,6 @@ void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid, const D
 
 } // namespace ATV::cuda::gpw::internal
 
-#include <algorithm>
 #include <array>
 #include <climits>
 #include <numbers>
@@ -267,7 +266,7 @@ void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc)
 {
     if (grid.npts <= 0 || grid.gidx.size() > INT_MAX || grid.off.size() != grid.gidx.size() + 1 ||
         grid.fu.size() != grid.fv.size() || grid.off.front() != 0 || grid.off.back() != grid.fu.size() ||
-        !std::is_sorted(grid.off.begin(), grid.off.end()))
+        !std::ranges::is_sorted(grid.off))
         throw std::invalid_argument("Inconsistent compact GPW grid");
     for (long point : grid.gidx)
     {
@@ -345,6 +344,8 @@ struct GpwForceWorkspace::Impl
         if (previous && previous->stream == stream)
             std::swap(slots, previous->slots);
     }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
     ~Impl()
     {
         cudaStreamSynchronize(stream);

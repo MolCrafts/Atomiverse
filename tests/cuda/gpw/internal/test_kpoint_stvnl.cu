@@ -36,8 +36,6 @@ namespace
 
 using Cplx = std::complex<double>;
 
-void check_cuda(cudaError_t e, const char* what) { ASSERT_EQ(e, cudaSuccess) << what << ": " << cudaGetErrorString(e); }
-
 std::vector<ATV::cpu::gpw::internal::GpwAtom> h2_atoms()
 {
     const auto basis = GaussianBasis(molrs::Element::H, "DZV-GTH-PADE");

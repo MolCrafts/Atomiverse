@@ -38,9 +38,9 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear)
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     {
         cuda::pw::internal::TsDispersion ts(frame, setup, 1e-9, stream);
-        double* rho;
-        double* forces;
-        double* virial;
+        double* rho = nullptr;
+        double* forces = nullptr;
+        double* virial = nullptr;
         ATV_CUDA_CHECK(cudaMalloc(&rho, (33 * 33 * 33) * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&forces, 6 * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&virial, 9 * sizeof(double)));

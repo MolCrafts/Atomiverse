@@ -72,7 +72,7 @@ __global__ void integrate_products_fullgrid_kernel(const DeviceProduct* __restri
 
 struct PotentialContraction
 {
-    const double* potential;
+    const double* potential = nullptr;
     double value = 0.0;
 
     __device__ void operator()(long i, const ProductAxisPoint& x, const ProductAxisPoint& y, const ProductAxisPoint& z)
@@ -175,7 +175,7 @@ struct ProductSlopeAxis
 
 struct SlopeContraction
 {
-    const double* potential;
+    const double* potential = nullptr;
     double value[3] = {0, 0, 0};
 
     __device__ void operator()(long i, const ProductSlopePoint& x, const ProductSlopePoint& y,

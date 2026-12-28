@@ -124,9 +124,9 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors
                    "malloc H_hist");
         check_cuda(ATV::cuda::device_malloc(&d_e_hist_, static_cast<size_t>(max_vectors_) * mm * sizeof(double)),
                    "malloc e_hist");
-        check_cuda(
-            ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_) + sizeof(double) * max_vectors_ * grid_size(mm)),
-            "allocate Pulay workspace");
+        check_cuda(ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_) +
+                                                       sizeof(double) * max_vectors_ * grid_size(static_cast<int>(mm))),
+                   "allocate Pulay workspace");
         check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_), "initialize Pulay history");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0, static_cast<size_t>(max_vectors_) * nn * sizeof(double), stream_),
                    "zero H_hist");

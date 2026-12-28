@@ -39,7 +39,7 @@ struct FrozenPbeWorkspaceView
 // its nc input with a D2D copy. The six independent entries include isotropic grad·flux.
 void evaluate_pbe_frozen_virial(cpu::xc::XCType /*type*/, FFTPlan3D& /*fft*/, const int* h, const int* k, const int* l,
                                 const double* gx, const double* gy, const double* gz, int ng,
-                                const cufftDoubleComplex* density, double density_scale, double omega,
+                                const cufftDoubleComplex* rho, double density_scale, double omega,
                                 FrozenPbeWorkspaceView /*w*/, cudaStream_t /*stream*/);
 
 struct FrozenSpinWorkspaceView

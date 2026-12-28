@@ -25,9 +25,9 @@ class EigenSolver
 
     // Reserve scratch at setup.
     void build(int n, double* vectors, double* values, cudaStream_t stream);
-    // Read the lower triangle. info holds two per-call device words.
-    // Initialize first_error to zero once per run, separately from info.
-    void launch(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream, int* info,
+    // Read the lower triangle. status holds two per-call device words.
+    // Initialize first_error to zero once per run, separately from status.
+    void launch(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream, int* status,
                 int* first_error = nullptr);
     void destroy();
     [[nodiscard]] std::size_t device_workspace_bytes() const { return device_work_bytes_; }

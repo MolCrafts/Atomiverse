@@ -24,12 +24,9 @@
 #include <xtensor/containers/xarray.hpp>
 #include <xtensor/generators/xbuilder.hpp>
 
-using ATV::cpu::gpw::GaussianBasis;
-using ATV::cpu::gpw::GthPotential;
 using ATV::cpu::gpw::make_uniform_grid;
 using ATV::cpu::gpw::UniformGrid;
 using ATV::cpu::gpw::internal::GpwAtom;
-using ATV::cpu::xc::XCType;
 using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceForceAtom;
 using ATV::cuda::gpw::internal::kMaxCloc;
@@ -221,6 +218,9 @@ namespace
 struct ResidentTestBuffers
 {
     std::vector<double*> pointers;
+    ResidentTestBuffers() = default;
+    ResidentTestBuffers(const ResidentTestBuffers&) = delete;
+    ResidentTestBuffers& operator=(const ResidentTestBuffers&) = delete;
     ~ResidentTestBuffers()
     {
         for (auto* pointer : pointers)
@@ -248,6 +248,8 @@ struct ResidentTestStream
         if (error != cudaSuccess)
             throw std::runtime_error(cudaGetErrorString(error));
     }
+    ResidentTestStream(const ResidentTestStream&) = delete;
+    ResidentTestStream& operator=(const ResidentTestStream&) = delete;
     ~ResidentTestStream()
     {
         cudaStreamSynchronize(stream);
@@ -455,10 +457,10 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
     // force body must consume its immutable cold tables and device P/W/grids.
     const double poison = std::numeric_limits<double>::quiet_NaN();
     for (auto* host : {&P, &W, &veff, &v_es, &cbg.fv, &cbgd.fv})
-        std::fill(host->begin(), host->end(), poison);
+        std::ranges::fill(*host, poison);
     for (auto& entry : entries)
         entry.overlap = entry.one_body = poison;
-    std::fill(owner.begin(), owner.end(), -1);
+    std::ranges::fill(owner, -1);
     workspace.evaluate(d_P, d_W, d_veff, d_v_es, true);
     double actual_force[3];
     std::vector<double> rho(8);

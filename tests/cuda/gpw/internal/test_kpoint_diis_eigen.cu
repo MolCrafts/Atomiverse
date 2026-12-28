@@ -453,8 +453,8 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceTakesLargestErrorOverK)
     EXPECT_NEAR(err_dev, err_host, 1e-12)
         << "residual_from_device vs CPU commutator |derr|=" << std::abs(err_dev - err_host);
 
-    for (int ik = 0; ik < 2; ++ik)
-        cudaFree(d_Hrm[ik]);
+    for (auto* matrix : d_Hrm)
+        cudaFree(matrix);
     cudaStreamDestroy(stream);
 }
 
@@ -469,7 +469,7 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout)
     ASSERT_GE(nb, 2);
 
     const double cell[3] = {12.0, 12.0, 12.0};
-    const MultiGrid mg = make_multigrid(cell, /*cutoff_ry=*/80.0, /*nlev=*/1);
+    const MultiGrid mg = make_multigrid(cell, /*cutoff_ry=*/80.0, /*ngrids=*/1);
     ASSERT_FALSE(mg.levels.empty());
     const UniformGrid& grid = mg.levels[0];
     const long npts = grid.npts();

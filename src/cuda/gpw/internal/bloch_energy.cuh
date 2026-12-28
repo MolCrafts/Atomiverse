@@ -14,6 +14,7 @@ struct BlochTerm
     double weight;
 };
 
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 __global__ void bloch_partials(const BlochTerm* terms, int elements, int tiles, double* partial)

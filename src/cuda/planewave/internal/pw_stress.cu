@@ -76,6 +76,7 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
 }
 
 /// Non-self-consistent free / total energy [Ry] with remapped density.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainReference reference, double ecut_ry,
                       int k_mesh, double mix_beta, int pulay_depth, cpu::xc::XCType xc,
                       ATV::electronic::Smearing smearing, double degauss, int mp_order, int extra_bands,
@@ -223,8 +224,8 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
 
         std::vector<AccReal> all_evals;
         std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(n_kpts * n_bands));
+        all_evals.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
+        all_weights.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
         for (int ik = 0; ik < n_kpts; ++ik)
         {
             const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
@@ -245,10 +246,10 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
             std::vector<AccReal> w_one(ev.size(), w);
             auto fill = ATV::electronic::fill_occupations(ev, w_one, mu_ha, degauss_ha, smearing, mp_order);
             entropy_sum += fill.entropy;
-            for (std::size_t b = 0; b < ev.size(); ++b)
+            for (const AccReal e : ev)
             {
-                const AccReal f_b = ATV::electronic::smear_f_band(ev[b], mu_ha, degauss_ha, smearing, mp_order);
-                e_band += w * ev[b] * f_b;
+                const AccReal f = ATV::electronic::smear_f_band(e, mu_ha, degauss_ha, smearing, mp_order);
+                e_band += w * e * f;
             }
         }
 

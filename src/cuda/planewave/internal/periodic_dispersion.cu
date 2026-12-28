@@ -91,14 +91,11 @@ struct View
     int* error;
 };
 
-__host__ __device__ inline std::size_t key(int left, int right)
-{
-    return static_cast<std::size_t>(right) * (right + 1) / 2 + left;
-}
+__host__ __device__ inline std::size_t key(int i, int j) { return static_cast<std::size_t>(j) * (j + 1) / 2 + i; }
 
-__device__ const math::D3Pair& table(const View& data, int left, int right)
+__device__ const math::D3Pair& table(const View& data, int a, int b)
 {
-    return data.tables[data.sites[left].species * data.species + data.sites[right].species];
+    return data.tables[data.sites[a].species * data.species + data.sites[b].species];
 }
 
 __device__ double3 difference(double3 end, double3 start)
@@ -143,9 +140,9 @@ __global__ void compact(View data, int3 small, int3 large)
         const double norm = squared(delta);
         if (image < data.capacity && norm == 0)
             atomicExch(data.error, 1);
-        const int keep = static_cast<const int>(norm > 0 && norm <= math::kCoordinationCutoff2);
-        int prefix;
-        int total;
+        const int keep = static_cast<int>(norm > 0 && norm <= math::kCoordinationCutoff2);
+        int prefix = 0;
+        int total = 0;
         Scan(scan).ExclusiveSum(keep, prefix, total);
         __syncthreads();
         if (keep)
@@ -341,8 +338,8 @@ __global__ void triangles(View data)
         Sum<3> sum{};
         for (std::size_t tile = blockIdx.x; tile < tiles; tile += gridDim.x)
         {
-            const int row = (tile / stride) * kTile;
-            const int col = (tile % stride) * kTile;
+            const int row = static_cast<int>((tile / stride) * kTile);
+            const int col = static_cast<int>((tile % stride) * kTile);
             if (right == last && col < row)
                 continue;
             if (threadIdx.x < kTile)
@@ -421,6 +418,9 @@ struct DeviceArray
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&data, n * sizeof(T)));
         size = n;
     }
+    DeviceArray() = default;
+    DeviceArray(const DeviceArray&) = delete;
+    DeviceArray& operator=(const DeviceArray&) = delete;
     ~DeviceArray()
     {
         if (data)
@@ -445,6 +445,9 @@ struct PinnedArray
         ATV_CUDA_CHECK(cudaMallocHost(&data, n * sizeof(T)));
         size = n;
     }
+    PinnedArray() = default;
+    PinnedArray(const PinnedArray&) = delete;
+    PinnedArray& operator=(const PinnedArray&) = delete;
     ~PinnedArray()
     {
         if (data)
@@ -474,6 +477,9 @@ struct PeriodicDispersion::Storage
     PinnedArray<london::D2Pair> london_stage;
     PinnedArray<double> host;
     PinnedArray<int> host_error;
+    Storage() = default;
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
     ~Storage()
     {
         if (staged)
@@ -512,16 +518,10 @@ void PeriodicDispersion::enqueue(const cpu::Frame& frame, const ATV::pw::Dispers
     // Host tables first: they validate the species before any allocation.
     std::optional<cpu::pw::internal::D3Species> d3_species;
     std::optional<cpu::pw::internal::D2Species> d2_species;
-    if (d3)
-    {
-        d3_species.emplace(frame);
-    }
-    else
-    {
-        d2_species.emplace(frame, *d2);
-    }
-    const auto& site_species = d3 ? d3_species->species : d2_species->species;
-    const int species_count = d3 ? d3_species->count : d2_species->count;
+    const auto* species3 = d3 ? &d3_species.emplace(frame) : nullptr;
+    const auto* species2 = d3 ? nullptr : &d2_species.emplace(frame, *d2);
+    const auto& site_species = species3 ? species3->species : species2->species;
+    const int species_count = species3 ? species3->count : species2->count;
     const cpu::pw::internal::DispersionGeometry geometry =
         d3 ? cpu::pw::internal::DispersionGeometry(frame, std::sqrt(math::kPairCutoff2), math::kCoordinationCutoff)
            : cpu::pw::internal::DispersionGeometry(frame, d2->cutoff_bohr, 0);
@@ -582,15 +582,15 @@ void PeriodicDispersion::enqueue(const cpu::Frame& frame, const ATV::pw::Dispers
         cudaMemcpyAsync(s.sites.data, s.site_stage.data, count * sizeof(Site), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(s.shifts.data, s.shift_stage.data, images * sizeof(double3), cudaMemcpyHostToDevice, stream));
-    if (d3)
+    if (species3)
     {
-        std::memcpy(s.table_stage.data, d3_species->pairs.data(), table_count * sizeof(math::D3Pair));
+        std::memcpy(s.table_stage.data, species3->pairs.data(), table_count * sizeof(math::D3Pair));
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.tables.data, s.table_stage.data, table_count * sizeof(math::D3Pair),
                                        cudaMemcpyHostToDevice, stream));
     }
     else
     {
-        std::memcpy(s.london_stage.data, d2_species->pairs.data(), table_count * sizeof(london::D2Pair));
+        std::memcpy(s.london_stage.data, species2->pairs.data(), table_count * sizeof(london::D2Pair));
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.london_tables.data, s.london_stage.data, table_count * sizeof(london::D2Pair),
                                        cudaMemcpyHostToDevice, stream));
     }

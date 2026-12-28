@@ -82,7 +82,7 @@ struct EnergyCase
     }
 
     // One `xc_energy` launch on the stored density; returns the device scalar.
-    double energy()
+    [[nodiscard]] double energy() const
     {
         ATV::cuda::xc::xc_energy(d_rho, d_exc, nr, dV, d_E, d_scratch);
         EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
@@ -148,8 +148,8 @@ TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc)
         double max_exc_err = 0;
         for (int i = 0; i < nr; ++i)
         {
-            double ref_vxc;
-            double ref_exc;
+            double ref_vxc = 0.0;
+            double ref_exc = 0.0;
             host_ref(type, rho[i], ref_vxc, ref_exc);
             // Relative-aware tolerance: values range ~1e-3 … few Hartree. The
             // residual spread is libdevice vs libm log/atan2/pow, ≲ 1 ulp each.
@@ -213,8 +213,8 @@ TEST(XcLsda, XcEnergyMatchesHostKahanSum)
     double comp = 0;
     for (int i = 0; i < EnergyCase::nr; ++i)
     {
-        double vxc;
-        double exc;
+        double vxc = 0.0;
+        double exc = 0.0;
         host_ref(XCType::LSDA, c.rho[i], vxc, exc);
         double y = c.rho[i] * exc - comp;
         double t = sum + y;
@@ -238,6 +238,7 @@ TEST(XcLsda, XcEnergyIsBitwiseReproducible)
 }
 
 // Collinear LSDA: device vs evaluate_xc(LSDA, ρ_α, ρ_β) over a (ρ, ζ) grid.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one case: grid, launch and comparison
 TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc)
 {
     std::vector<double> rho_a;

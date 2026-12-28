@@ -37,6 +37,8 @@ struct PrimitiveTables
         check_cuda(cudaMemcpy(contribs, coeffs.data(), contrib_bytes, cudaMemcpyHostToDevice), "H2D contribs");
     }
 
+    PrimitiveTables(const PrimitiveTables&) = delete;
+    PrimitiveTables& operator=(const PrimitiveTables&) = delete;
     ~PrimitiveTables()
     {
         cudaFree(prims);
@@ -53,12 +55,12 @@ double host_weight(const DeviceProductGeom& g, const std::vector<DevicePrimRef>&
     double s = 0.0;
     for (int i = 0; i < A.cn; ++i)
     {
-        const DevicePrimContrib& ca = contribs[static_cast<std::size_t>(A.cbeg + i)];
+        const DevicePrimContrib& ca = contribs[A.cbeg + i];
         double rs = 0.0;
         for (int j = 0; j < B.cn; ++j)
         {
-            const DevicePrimContrib& cb = contribs[static_cast<std::size_t>(B.cbeg + j)];
-            rs += P[static_cast<std::size_t>(ca.mu + cb.mu * nb)] * cb.coeff;
+            const DevicePrimContrib& cb = contribs[B.cbeg + j];
+            rs += P[ca.mu + cb.mu * nb] * cb.coeff;
         }
         s += ca.coeff * rs;
     }
@@ -82,12 +84,12 @@ void host_scatter(const std::vector<DeviceProductGeom>& geom, const std::vector<
         const double sw = g.k * w_grid * ig;
         for (int i = 0; i < A.cn; ++i)
         {
-            const DevicePrimContrib& ca = contribs[static_cast<std::size_t>(A.cbeg + i)];
+            const DevicePrimContrib& ca = contribs[A.cbeg + i];
             const double cas = ca.coeff * sw;
             for (int j = 0; j < B.cn; ++j)
             {
-                const DevicePrimContrib& cb = contribs[static_cast<std::size_t>(B.cbeg + j)];
-                V[static_cast<std::size_t>(ca.mu + cb.mu * nb)] += cas * cb.coeff;
+                const DevicePrimContrib& cb = contribs[B.cbeg + j];
+                V[ca.mu + cb.mu * nb] += cas * cb.coeff;
             }
         }
     }

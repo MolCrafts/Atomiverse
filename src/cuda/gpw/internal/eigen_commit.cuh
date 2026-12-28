@@ -7,6 +7,7 @@
 
 namespace ATV::cuda::gpw::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 
@@ -21,8 +22,8 @@ void reserve_eigen(cusolverDnHandle_t solver, void*& params, cudaDataType type, 
     size_t host = 0;
     if (m > batched_rank_limit)
     {
-        int id;
-        int supported;
+        int id = 0;
+        int supported = 0;
         ATV_CUDA_CHECK(cudaGetDevice(&id));
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(&supported, cudaDevAttrCooperativeLaunch, id));
         if (!supported)

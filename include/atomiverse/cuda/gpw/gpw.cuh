@@ -198,9 +198,9 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, pu
                       cuda::Frame* resident_target = nullptr, std::array<double, 6>* resident_stress = nullptr);
     GpwResult& solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& workspace, cuda::Context& ctx,
                               cuda::Frame& frame, int budget);
-    GpwResult& standalone_(const cpu::Frame& frame, const cpu::linalg::RealMatrix* guess_C,
+    GpwResult& standalone_(const cpu::Frame& geometry, const cpu::linalg::RealMatrix* guess_C,
                            const cpu::linalg::RealMatrix* guess_P, const cpu::linalg::RealMatrix* guess_P_beta,
-                           std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress);
+                           std::vector<std::array<double, 3>>* force, std::array<double, 6>* stress);
     void build_force_workspace_(const GpwGeometry& geometry, const gaussian_core::Model& core_overlap,
                                 cudaStream_t stream, internal::GpwForceWorkspace& workspace) const;
     /// @brief The same parameters for the CPU force and stress assemblies.

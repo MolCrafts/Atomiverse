@@ -14,9 +14,9 @@ struct ScfControl
     int enabled = 1;
     int error = 0;
     BigInt completed = 0;
-    double previous;
-    BigInt trace_count;
-    bool retain, reset;
+    double previous = 0;
+    BigInt trace_count = 0;
+    bool retain = false, reset = false;
     __device__ bool updating() const { return (enabled != 0) && (error == 0) && !retain; }
 };
 

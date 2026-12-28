@@ -24,6 +24,7 @@
 #include "atomiverse/cuda/planewave/pw.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
@@ -119,7 +120,7 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
         throw std::invalid_argument("cuda::pw::PW: incomplete parent geometry");
     cpu::Frame host(n);
     const pos_t* primary[3] = {device.atoms.x, device.atoms.y, device.atoms.z};
-    const pos_t* correction[3] = {device.atoms.x_corr, device.atoms.y_corr, device.atoms.z_corr};
+    [[maybe_unused]] const pos_t* correction[3] = {device.atoms.x_corr, device.atoms.y_corr, device.atoms.z_corr};
     if constexpr (kPositionCorrection)
     {
         for (const auto* column : correction)
@@ -139,16 +140,11 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     geom_t cell[9];
     // Host destinations must outlive queued D2H work, including a later
     // transfer failure. Construct this guard after every destination buffer.
-    struct Transfers
-    {
-        cudaStream_t stream;
-        bool pending = true;
-        ~Transfers()
-        {
-            if (pending)
-                cudaStreamSynchronize(stream);
-        }
-    } transfers{stream};
+    bool pending = true;
+    const ATV::detail::ScopeExit transfers([&pending, stream] {
+        if (pending)
+            cudaStreamSynchronize(stream);
+    });
     for (int d = 0; d < 3; ++d)
     {
         ATV_CUDA_CHECK(cudaMemcpyAsync(hi[d].data(), primary[d], n * sizeof(pos_t), cudaMemcpyDeviceToHost, stream));
@@ -162,7 +158,7 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
         cudaMemcpyAsync(types.data(), device.atoms.atomic_number, n * sizeof(int), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(cell, device.box, sizeof(cell), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    transfers.pending = false;
+    pending = false;
     auto x = host.span(kAtom_x);
     auto y = host.span(kAtom_y);
     auto z = host.span(kAtom_z);
@@ -257,12 +253,14 @@ PW::~PW()
     {
         release_backend_();
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
     {
     }
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 PW::PW(PW&& other) noexcept
-    : cuda::Driver<ATV::pw::Phase>(std::move(other)), cpu::pw::PWParameters(std::move(other)), built_(other.built_),
+    : cuda::Driver<ATV::pw::Phase>(static_cast<cuda::Driver<ATV::pw::Phase>&&>(other)),
+      cpu::pw::PWParameters(static_cast<cpu::pw::PWParameters&&>(other)), built_(other.built_),
       result_(std::move(other.result_)), loop_(std::move(other.loop_)), cached_stress_(std::move(other.cached_stress_)),
       dispersion_device_(std::move(other.dispersion_device_)), device_(std::move(other.device_))
 {
@@ -321,17 +319,10 @@ void PW::release_backend_()
 
 void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
 {
-    struct Restore
-    {
-        cuda::Context& ctx;
-        cuda::LoopServices saved;
-        PwLoopState& loop;
-        ~Restore()
-        {
-            ctx.loop = saved;
-            loop.clear();
-        }
-    } restore{ctx, ctx.loop, *loop_};
+    const ATV::detail::ScopeExit restore([&ctx, saved = ctx.loop, loop = loop_.get()] {
+        ctx.loop = saved;
+        loop->clear();
+    });
     loop_->gate = false;
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
@@ -413,6 +404,7 @@ PW::DerivativePublication PW::evaluate_(const cpu::Frame& frame, const cpu::pw::
     return publication;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one variant of the loop per occupation scheme; they share the state above them
 PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                                    cpu::pw::internal::PWWorkspace& ws,
                                                    const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
@@ -421,11 +413,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                                                    std::array<double, 6>* stress_out, cuda::Frame* force_target,
                                                    bool* stress_kept)
 {
-    struct ClearCallbacks
-    {
-        PwLoopState& loop;
-        ~ClearCallbacks() { loop.clear(); }
-    } clear_callbacks{*loop_};
+    const ATV::detail::ScopeExit clear_callbacks([loop = loop_.get()] { loop->clear(); });
     const bool frozen_slice = frozen_functional_admitted(spin_polarized(), smearing(), xc(), prob);
     // The legacy device force path has no core-charge term; NLCC forces come
     // only from the closed-form slice. Strain-FD stress is energy based and
@@ -637,7 +625,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                     solver.bind_kpoint(ik);
                     solver.solve(ws.eigenvalues, 40, band_target, iter > 0, s);
                     solver.stash_ritz(s);
-                    auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
+                    auto& ev = evals_sk[s * n_kpts + ik];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
                     if (static_cast<int>(ev.size()) > n_bs)
                         ev.resize(static_cast<std::size_t>(n_bs));
@@ -646,14 +634,14 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
 
             std::vector<AccReal> all_evals;
             std::vector<AccReal> all_weights;
-            all_evals.reserve(static_cast<std::size_t>(2 * n_kpts * n_bs));
-            all_weights.reserve(static_cast<std::size_t>(2 * n_kpts * n_bs));
+            all_evals.reserve(static_cast<std::size_t>(2) * n_kpts * n_bs);
+            all_weights.reserve(static_cast<std::size_t>(2) * n_kpts * n_bs);
             for (int s = 0; s < 2; ++s)
             {
                 for (int ik = 0; ik < n_kpts; ++ik)
                 {
                     const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
+                    const auto& ev = evals_sk[s * n_kpts + ik];
                     for (int b = 0; b < n_bs && b < static_cast<int>(ev.size()); ++b)
                     {
                         all_evals.push_back(ev[static_cast<std::size_t>(b)]);
@@ -680,7 +668,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                     // second Davidson solve at the same potential.
                     solver.load_ritz(ik, s);
                     const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
+                    const auto& ev = evals_sk[s * n_kpts + ik];
                     const auto* occ = fill.occ.data() + offset;
                     AccReal n_s = 0;
                     for (std::size_t b = 0; b < ev.size(); ++b)
@@ -924,7 +912,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             throw std::runtime_error("CUDA PW TS requires certified derivatives");
         // A stress only kept for a later stress() call is not worth the
         // fallback's strain solves; that later call computes it on demand.
-        if (stress_kept)
+        if (stress_kept != nullptr)
             stress_out = nullptr;
         if (!prob.ions.core.empty() && (forces_out || force_target))
         {
@@ -1026,7 +1014,7 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry, std::vector<std::array<doubl
         {
             release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;

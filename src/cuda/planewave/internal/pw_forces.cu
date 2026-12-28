@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
@@ -34,12 +35,6 @@ T* device_alloc(std::size_t n)
     return p;
 }
 
-struct StreamFence
-{
-    cudaStream_t stream;
-    ~StreamFence() { cudaStreamSynchronize(stream); }
-};
-
 struct ForceScratch
 {
     void* buffers[8] = {};
@@ -51,6 +46,9 @@ struct ForceScratch
         buffers[count++] = p;
         return p;
     }
+    ForceScratch() = default;
+    ForceScratch(const ForceScratch&) = delete;
+    ForceScratch& operator=(const ForceScratch&) = delete;
     ~ForceScratch()
     {
         for (int i = count - 1; i >= 0; --i)
@@ -116,6 +114,7 @@ void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G, const dou
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     const cpu::Frame& frame, DeviceDensity& den, DeviceBandSolver& solver, const cpu::pw::internal::PWIons& ions,
     const cpu::pw::internal::GVectorList& density_modes, std::span<const AccReal> k_weights,
@@ -154,7 +153,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                             !accumulate_into->atoms.fy || !accumulate_into->atoms.fz))
         throw std::invalid_argument("cuda::pw::forces: incomplete parent force columns");
     ForceScratch scratch;
-    double* d_F = scratch.allocate(static_cast<std::size_t>(3 * n));
+    double* d_F = scratch.allocate(static_cast<std::size_t>(3) * n);
     ATV_CUDA_CHECK(cudaMemsetAsync(d_F, 0, static_cast<std::size_t>(3 * n) * sizeof(double), den.stream()));
 
     // G vectors + local form factor (host → device once).
@@ -177,12 +176,9 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     std::vector<double> h_pos(static_cast<std::size_t>(3 * n));
     for (int ia = 0; ia < n; ++ia)
     {
-        h_pos[static_cast<std::size_t>(3 * ia + 0)] =
-            static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][0]);
-        h_pos[static_cast<std::size_t>(3 * ia + 1)] =
-            static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][1]);
-        h_pos[static_cast<std::size_t>(3 * ia + 2)] =
-            static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][2]);
+        h_pos[3 * ia + 0] = static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][0]);
+        h_pos[3 * ia + 1] = static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][1]);
+        h_pos[3 * ia + 2] = static_cast<double>(ions.positions[static_cast<std::size_t>(ia)][2]);
     }
 
     double* d_gx = scratch.allocate(static_cast<std::size_t>(ng0));
@@ -190,8 +186,8 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     double* d_gz = scratch.allocate(static_cast<std::size_t>(ng0));
     double* d_vg = scratch.allocate(h_vg.size());
     int* d_species = scratch.allocate<int>(atom_species.size());
-    double* d_pos = scratch.allocate(static_cast<std::size_t>(3 * n));
-    StreamFence geometry_fence{den.stream()};
+    double* d_pos = scratch.allocate(static_cast<std::size_t>(3) * n);
+    const ATV::detail::ScopeExit geometry_fence([stream = den.stream()] { cudaStreamSynchronize(stream); });
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_gx, h_gx.data(), static_cast<std::size_t>(ng0) * sizeof(double),
                                    cudaMemcpyHostToDevice, den.stream()));
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_gy, h_gy.data(), static_cast<std::size_t>(ng0) * sizeof(double),
@@ -231,7 +227,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 {
                     solver.bind_kpoint(ik);
                     solver.solve(eigenvalues, 40, band_tolerance, false, 0);
-                    evals_sk[static_cast<std::size_t>(s * n_kpts + ik)].assign(eigenvalues.begin(), eigenvalues.end());
+                    evals_sk[s * n_kpts + ik].assign(eigenvalues.begin(), eigenvalues.end());
                 }
             }
             std::vector<AccReal> all_evals;
@@ -241,7 +237,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 for (int ik = 0; ik < n_kpts; ++ik)
                 {
                     const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                    const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
+                    const auto& ev = evals_sk[s * n_kpts + ik];
                     for (AccReal e : ev)
                     {
                         all_evals.push_back(e);
@@ -259,7 +255,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 {
                     solver.bind_kpoint(ik);
                     solver.solve(eigenvalues, 40, band_tolerance, false, 0);
-                    const auto& ev = evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
+                    const auto& ev = evals_sk[s * n_kpts + ik];
                     const int nb = static_cast<int>(ev.size());
                     std::vector<double> occ(static_cast<std::size_t>(nb));
                     for (int b = 0; b < nb; ++b)
@@ -315,9 +311,9 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
             {
                 const AccReal w = k_weights[static_cast<std::size_t>(ik)];
                 const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-                for (std::size_t b = 0; b < ev.size(); ++b)
+                for (const AccReal e : ev)
                 {
-                    all_evals.push_back(ev[b]);
+                    all_evals.push_back(e);
                     all_weights.push_back(w);
                 }
             }
@@ -382,7 +378,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 h_ewald[3 * i + d] = few[static_cast<std::size_t>(i)][d];
         }
         double* d_ewald = scratch.allocate(h_ewald.size());
-        StreamFence ewald_fence{den.stream()};
+        const ATV::detail::ScopeExit ewald_fence([stream = den.stream()] { cudaStreamSynchronize(stream); });
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_ewald, h_ewald.data(), h_ewald.size() * sizeof(double), cudaMemcpyHostToDevice,
                                        den.stream()));
         publish_force<<<n_blocks(n), kBlock, 0, den.stream()>>>(*accumulate_into, d_F, d_ewald, n,
@@ -404,9 +400,9 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     std::vector<std::array<double, 3>> out(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
     {
-        out[static_cast<std::size_t>(i)] = {h_F[static_cast<std::size_t>(3 * i + 0)] * ha_per_bohr_to_ev_per_ang,
-                                            h_F[static_cast<std::size_t>(3 * i + 1)] * ha_per_bohr_to_ev_per_ang,
-                                            h_F[static_cast<std::size_t>(3 * i + 2)] * ha_per_bohr_to_ev_per_ang};
+        out[static_cast<std::size_t>(i)] = {h_F[3 * i + 0] * ha_per_bohr_to_ev_per_ang,
+                                            h_F[3 * i + 1] * ha_per_bohr_to_ev_per_ang,
+                                            h_F[3 * i + 2] * ha_per_bohr_to_ev_per_ang};
     }
     return out;
 }

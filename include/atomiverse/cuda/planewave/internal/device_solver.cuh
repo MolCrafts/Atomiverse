@@ -372,7 +372,7 @@ class DeviceBandSolver
                                    double weight = 1);
 
   private:
-    void initialize_panel(int rounds, double tolerance, const cufftDoubleComplex* guesses);
+    void initialize_panel(int max_iter, double tolerance, const cufftDoubleComplex* guesses);
     void enqueue_solve(int max_iter, double tolerance, const cufftDoubleComplex* guesses);
     void enqueue_norms(FinalBandDestination out);
     FinalBandStatus retrieve_norms(FinalBandDestination out, double tolerance);
@@ -400,8 +400,8 @@ class DeviceBandSolver
 
     int nx_, ny_, nz_, nr_;
     int n_bands_;
-    void accumulate_fractional_density_(AccReal weight, AccReal omega, const AccReal* occupations, int count,
-                                        bool exact, const cufftDoubleComplex* coefficients);
+    void accumulate_fractional_density_(AccReal weight, AccReal omega, const AccReal* occ, int n_use, bool exact,
+                                        const cufftDoubleComplex* coefficients);
 
     int ng_ = 0;              ///< G-sphere size of the bound k-point.
     int n_proj_ = 0;          ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).

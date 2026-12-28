@@ -31,6 +31,8 @@
 #include <optional>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/frame/precision.cuh"
 
@@ -84,15 +86,9 @@ namespace
 
 using cpu::gpw::basis_function_radius;
 using cpu::gpw::build_compact_basis_grid;
-using cpu::gpw::CompactBasisGrid;
 using cpu::gpw::contracted_ST_periodic;
 using cpu::gpw::GridBasisFunction;
-using cpu::gpw::gth_nonlocal;
-using cpu::gpw::integrate_potential;
-using cpu::gpw::make_uniform_grid;
 using cpu::gpw::pair_image_counts;
-using cpu::gpw::PrimContrib;
-using cpu::gpw::PrimRef;
 using cpu::gpw::UniformGrid;
 using cpu::gpw::internal::GpwAtom;
 using cpu::linalg::build_density_matrix;
@@ -389,7 +385,7 @@ __global__ void compose(ScfControl* state, const Contribution* votes, int count)
         decision.add(i, votes[i].vote, votes[i].required);
     state->decision = decision;
     ++state->completed;
-    state->enabled = static_cast<int>(!state->error && decision.result() == Verdict::Continue);
+    state->enabled = static_cast<int>(state->error == 0 && decision.result() == Verdict::Continue);
 }
 
 // Energy terms of one solve. Complex contractions accumulate in stream order
@@ -445,7 +441,7 @@ class EnergyWorkspace
                 download_grid(fine->d_veff(), workspace.veff);
             }
         }
-        Energy host;
+        Energy host{};
         check_cuda(cudaMemcpyAsync(&host, storage_.p, sizeof(host), cudaMemcpyDeviceToHost, stream_),
                    "retrieve GPW energy");
         check_cuda(cudaStreamSynchronize(stream_), "sync GPW energy");
@@ -714,8 +710,8 @@ void capture_phase(GraphRing& ring, GpwStep& phase, ScfControl* state, bool adva
                 gate.gridDim = gate.blockDim = dim3(1);
                 void* args[] = {&state, &handle};
                 gate.kernelParams = args;
-                cudaGraphNode_t root;
-                cudaGraphNode_t branch;
+                cudaGraphNode_t root = nullptr;
+                cudaGraphNode_t branch = nullptr;
                 check_cuda(cudaGraphAddKernelNode(&root, graph, nullptr, 0, &gate), "GPW phase gate");
                 cudaGraphNodeParams params{};
                 params.type = cudaGraphNodeTypeConditional;
@@ -794,7 +790,7 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     if (n <= 0 || !device.atoms.x || !device.atoms.y || !device.atoms.z || !device.box)
         throw std::invalid_argument("cuda::gpw::GpwDft: incomplete parent geometry");
     const pos_t* primary[3] = {device.atoms.x, device.atoms.y, device.atoms.z};
-    const pos_t* correction[3] = {device.atoms.x_corr, device.atoms.y_corr, device.atoms.z_corr};
+    [[maybe_unused]] const pos_t* correction[3] = {device.atoms.x_corr, device.atoms.y_corr, device.atoms.z_corr};
     if constexpr (kPositionCorrection)
     {
         for (const auto* column : correction)
@@ -813,16 +809,11 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     }
     std::vector<int> types(n);
     geom_t cell[9];
-    struct Transfers
-    {
-        cudaStream_t stream;
-        bool pending = true;
-        ~Transfers()
-        {
-            if (pending)
-                cudaStreamSynchronize(stream);
-        }
-    } transfers{stream};
+    bool pending = true;
+    const ATV::detail::ScopeExit transfers([&pending, stream] {
+        if (pending)
+            cudaStreamSynchronize(stream);
+    });
     for (int d = 0; d < 3; ++d)
     {
         check_cuda(cudaMemcpyAsync(hi[d].data(), primary[d], n * sizeof(pos_t), cudaMemcpyDeviceToHost, stream),
@@ -838,7 +829,7 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
         "D2H parent species");
     check_cuda(cudaMemcpyAsync(cell, device.box, sizeof(cell), cudaMemcpyDeviceToHost, stream), "D2H parent cell");
     check_cuda(cudaStreamSynchronize(stream), "parent geometry fence");
-    transfers.pending = false;
+    pending = false;
     auto x = host.span(kAtom_x);
     auto y = host.span(kAtom_y);
     auto z = host.span(kAtom_z);
@@ -895,22 +886,17 @@ void accumulate_host_forces(const std::vector<std::array<double, 3>>& force, cud
         for (int k = 0; k < 3; ++k)
             packed[3 * i + k] = force[i][k];
     }
-    struct Buffer
-    {
-        double* p = nullptr;
-        cudaStream_t stream;
-        ~Buffer()
-        {
-            cudaStreamSynchronize(stream);
-            if (p)
-                cudaFree(p);
-        }
-    } buffer{nullptr, stream};
-    check_cuda(ATV::cuda::device_malloc(&buffer.p, packed.size() * sizeof(double)), "allocate host force publication");
-    check_cuda(cudaMemcpyAsync(buffer.p, packed.data(), packed.size() * sizeof(double), cudaMemcpyHostToDevice, stream),
+    double* buffer = nullptr;
+    const ATV::detail::ScopeExit release([&buffer, stream] {
+        cudaStreamSynchronize(stream);
+        if (buffer)
+            cudaFree(buffer);
+    });
+    check_cuda(ATV::cuda::device_malloc(&buffer, packed.size() * sizeof(double)), "allocate host force publication");
+    check_cuda(cudaMemcpyAsync(buffer, packed.data(), packed.size() * sizeof(double), cudaMemcpyHostToDevice, stream),
                "upload host force contribution");
     publish_force<<<(force.size() + 255) / 256, 256, 0, stream>>>(
-        target, buffer.p, nullptr, static_cast<int>(force.size()), units::kHartreePerBohrInEvPerAngstrom);
+        target, buffer, nullptr, static_cast<int>(force.size()), units::kHartreePerBohrInEvPerAngstrom);
     check_cuda(cudaGetLastError(), "publish host force contribution");
 }
 } // namespace
@@ -998,14 +984,15 @@ GpwDft::~GpwDft()
     {
         release_backend_();
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
     {
     }
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 GpwDft::GpwDft(GpwDft&& other) noexcept
-    : cuda::Driver<ATV::gpw::Phase>(std::move(other)), GpwParameters(std::move(other)),
-      cell_{other.cell_[0], other.cell_[1], other.cell_[2]}, result_(std::move(other.result_)), built_(other.built_),
-      loop_(std::move(other.loop_))
+    : cuda::Driver<ATV::gpw::Phase>(static_cast<cuda::Driver<ATV::gpw::Phase>&&>(other)),
+      GpwParameters(static_cast<GpwParameters&&>(other)), cell_{other.cell_[0], other.cell_[1], other.cell_[2]},
+      result_(std::move(other.result_)), built_(other.built_), loop_(std::move(other.loop_))
 {
     other.built_ = false;
     other.result_ = GpwResult{};
@@ -1041,17 +1028,10 @@ void GpwDft::release_backend_()
 }
 void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
 {
-    struct Restore
-    {
-        cuda::Context& ctx;
-        cuda::LoopServices saved;
-        GpwLoopState& loop;
-        ~Restore()
-        {
-            ctx.loop = saved;
-            loop.clear();
-        }
-    } restore{ctx, ctx.loop, *loop_};
+    const ATV::detail::ScopeExit restore([&ctx, saved = ctx.loop, loop = loop_.get()] {
+        ctx.loop = saved;
+        loop->clear();
+    });
     status_.reset();
     metrics_ = ConvergenceMetrics{};
     ctx.loop.status = &status_;
@@ -1082,7 +1062,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
         votes.push_back({Verdict::Continue, policy->contributes_to_convergence()});
     }
     loop_->votes.upload(votes, stream, "initialize criterion votes");
-    if (cap > 0 && std::getenv("ATV_GPW_CUDA_TRACE"))
+    if (cap > 0 && ATV::detail::environment("ATV_GPW_CUDA_TRACE"))
     {
         loop_->records.reserve(sizeof(ScfTrace) * ScfWindow::chunk, "allocate SCF trace");
         loop_->trace = loop_->records.as<ScfTrace>();
@@ -1102,7 +1082,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     const bool owned = this->backend_ && &this->backend_->context() == &ctx && &this->backend_->frame() == &frame;
     for (BigInt iter = 0; iter < cap; ++iter)
     {
-        if (iter % ScfWindow::chunk == 0 && !window->acquire())
+        if (window && iter % ScfWindow::chunk == 0 && !window->acquire())
             break;
         mutable_outer_status().reset();
         if (owned)
@@ -1119,7 +1099,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
             policies[i](&device->metrics, iter, &device->enabled, &entries[i].vote, stream);
         compose<<<1, 1, 0, stream>>>(device, entries, static_cast<int>(policies.size()));
         check_cuda(cudaGetLastError(), "GPW compose");
-        if ((iter + 1) % ScfWindow::chunk == 0 || iter + 1 == cap)
+        if (window && ((iter + 1) % ScfWindow::chunk == 0 || iter + 1 == cap))
             window->submit(device, loop_->trace);
     }
     check_cuda(cudaMemcpyAsync(&host, device, sizeof(host), cudaMemcpyDeviceToHost, stream), "retrieve SCF control");
@@ -1134,6 +1114,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     result_.converged = this->converged();
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): set-up, loop and payload in the order they run; the loop's phases borrow every buffer
 GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& workspace, cuda::Context& ctx,
                                   cuda::Frame& frame, int budget)
 {
@@ -1699,7 +1680,7 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry, const RealMatrix* gue
         {
             release_backend_();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;
@@ -1833,16 +1814,13 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget
     return result_.iters;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): set-up, loop and payload in the order they run; the loop's phases borrow every buffer
 GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, const RealMatrix* guess_C,
                           const RealMatrix* guess_P, const RealMatrix* guess_P_beta, cuda::Context& ctx,
                           cuda::Frame& frame, int budget, std::vector<std::array<double, 3>>* resident_force,
                           cuda::Frame* resident_target, std::array<double, 6>* resident_stress)
 {
-    struct ClearCallbacks
-    {
-        GpwLoopState& loop;
-        ~ClearCallbacks() { loop.clear(); }
-    } clear{*loop_};
+    const ATV::detail::ScopeExit clear([loop = loop_.get()] { loop->clear(); });
     auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     result_ = GpwResult{};
     if (!device_)
@@ -2245,11 +2223,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             if (resident_force)
             {
                 std::vector<double> final_force(3 * atoms.size());
-                struct ReadbackFence
-                {
-                    cudaStream_t stream;
-                    ~ReadbackFence() { cudaStreamSynchronize(stream); }
-                } fence{stream};
+                const ATV::detail::ScopeExit fence([stream] { cudaStreamSynchronize(stream); });
                 check_cuda(cudaMemcpyAsync(final_force.data(), force_workspace.d_forces(),
                                            final_force.size() * sizeof(double), cudaMemcpyDeviceToHost, stream),
                            "final Frame force boundary");
@@ -2363,7 +2337,7 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
         workspace.build(to_coll(grid), geometry.cbg, derivatives, owner, force_atoms, entries, core_overlap.pairs(),
                         stream);
     }
-    if (std::getenv("ATV_GPW_CUDA_TRACE"))
+    if (ATV::detail::environment("ATV_GPW_CUDA_TRACE"))
     {
         std::fprintf(stderr,
                      "[cuda gpw force cold] ao_entries=%zu geometry_bytes=%zu "

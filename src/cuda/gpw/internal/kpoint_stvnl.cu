@@ -81,19 +81,13 @@ struct HermiteAxis
 {
     double p, mu, xab, xpa, xpb, sqrt_pi_p;
     double memo[kMaxAng + 1][kMaxAng + 1][2 * kMaxAng + 1];
-    int filled_i, filled_j;
+    int filled_i = -1, filled_j = -1;
 
-    __device__ void init(double a, double b, double Ax, double Bx)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): fill_upto writes the entries of memo that are read
+    __device__ HermiteAxis(double a, double b, double Ax, double Bx)
+        : p(a + b), mu(a * b / p), xab(Ax - Bx), xpa((a * Ax + b * Bx) / p - Ax), xpb((a * Ax + b * Bx) / p - Bx),
+          sqrt_pi_p(sqrt(kPi / p))
     {
-        p = a + b;
-        mu = a * b / p;
-        xab = Ax - Bx;
-        const double Px = (a * Ax + b * Bx) / p;
-        xpa = Px - Ax;
-        xpb = Px - Bx;
-        sqrt_pi_p = sqrt(kPi / p);
-        filled_i = filled_j = -1;
-        // zero only used entries lazily via fill
     }
 
     __device__ void fill_upto(int imax, int jmax)
@@ -145,6 +139,7 @@ struct HermiteAxis
         filled_j = jmax;
     }
 
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the caller fills the table up to i and j
     __device__ double S1d(int i, int j) const { return memo[i][j][0] * sqrt_pi_p; }
 
     /// Match host `kinetic_1d_tab` (Helgaker via E tables).
@@ -157,9 +152,6 @@ struct HermiteAxis
     }
 };
 
-// Confirm host kinetic_1d — we may need the full formula with j(j-1) term.
-// Reading host after writing: if mismatch unit test will catch.
-
 __device__ void prim_ST_dev(const DevPrim& a, double bcx, double bcy, double bcz, double b_alpha, double b_coeff,
                             int blx, int bly, int blz, double& s_out, double& t_out)
 {
@@ -168,12 +160,9 @@ __device__ void prim_ST_dev(const DevPrim& a, double bcx, double bcy, double bcz
         st_ss_dev(a.alpha, b_alpha, a.c0, a.c1, a.c2, bcx, bcy, bcz, a.coeff, b_coeff, s_out, t_out);
         return;
     }
-    HermiteAxis hx;
-    HermiteAxis hy;
-    HermiteAxis hz;
-    hx.init(a.alpha, b_alpha, a.c0, bcx);
-    hy.init(a.alpha, b_alpha, a.c1, bcy);
-    hz.init(a.alpha, b_alpha, a.c2, bcz);
+    HermiteAxis hx(a.alpha, b_alpha, a.c0, bcx);
+    HermiteAxis hy(a.alpha, b_alpha, a.c1, bcy);
+    HermiteAxis hz(a.alpha, b_alpha, a.c2, bcz);
     const int imax = a.lx > a.ly ? (a.lx > a.lz ? a.lx : a.lz) : (a.ly > a.lz ? a.ly : a.lz);
     const int jmax_ang = blx > bly ? (blx > blz ? blx : blz) : (bly > blz ? bly : blz);
     const int jfill = jmax_ang + 2; // kinetic needs j+2
@@ -411,7 +400,7 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
     for (int i = 0; i < nb; ++i)
     {
         const auto& bf = basis[static_cast<std::size_t>(i)];
-        DevBf dbf;
+        DevBf dbf{};
         dbf.off = static_cast<int>(h_prims.size());
         dbf.nprim = 0;
         dbf.radius = radii[static_cast<std::size_t>(i)];
@@ -425,7 +414,7 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
             {
                 if (dbf.nprim >= kMaxPrimsPerBf)
                     throw std::runtime_error("KpointStvnlDevice: too many prims in one BF");
-                DevPrim dp;
+                DevPrim dp{};
                 dp.alpha = p.alpha;
                 dp.coeff = p.coeff;
                 dp.c0 = p.center[0];

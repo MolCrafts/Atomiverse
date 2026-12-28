@@ -7,6 +7,7 @@
 
 namespace ATV::cuda::gpw::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 
@@ -30,13 +31,14 @@ struct Pivot
 // Extend the SCF cyclic Jacobi schedule to a cooperative grid and complex
 // Hermitian tiles. Each pair of pivots owns one 2x2 tile and its adjoint.
 template <class T>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
 __global__ void hermitian_jacobi(int n, T* a, T* vectors, double* levels, int* info, const ScfControl* control)
 {
     if (control && !control->updating())
         return;
     auto grid = cooperative_groups::this_grid();
-    const int tid = grid.thread_rank();
-    const int stride = grid.size();
+    const int tid = static_cast<int>(grid.thread_rank());
+    const int stride = static_cast<int>(grid.size());
     const int pairs = (n + 1) / 2;
     const int ring = 2 * pairs - 1;
     auto* pivots = reinterpret_cast<Pivot<T>*>(vectors + n * n);

@@ -109,7 +109,7 @@ class ScfWindow
     static void publish(void* data)
     {
         auto& window = *static_cast<ScfWindow*>(data);
-        std::lock_guard lock(window.mutex_);
+        std::scoped_lock lock(window.mutex_);
         ++window.published_;
         window.ready_.notify_one();
     }

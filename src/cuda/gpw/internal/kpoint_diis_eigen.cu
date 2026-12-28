@@ -198,8 +198,8 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
         const size_t e_bytes = static_cast<size_t>(max_vectors_) * static_cast<size_t>(nk) * mm * sizeof(Cplx);
         check_cuda(ATV::cuda::device_malloc(&d_H_hist_, h_bytes), "malloc H_hist");
         check_cuda(ATV::cuda::device_malloc(&d_e_hist_, e_bytes), "malloc e_hist");
-        check_cuda(ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_) +
-                                                       sizeof(double) * max_vectors_ * grid_size(2 * mm)),
+        check_cuda(ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_) + sizeof(double) * max_vectors_ *
+                                                                                   grid_size(static_cast<int>(2 * mm))),
                    "allocate Pulay workspace");
         check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_), "initialize Pulay history");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0, h_bytes, stream_), "zero H_hist");
@@ -429,13 +429,14 @@ void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control)
     auto* eh = static_cast<double*>(d_e_hist_);
     for (int k = 0; k < nk_; ++k)
     {
-        mixer.push(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn, static_cast<double*>(d_err_[k]),
-                   eh + k * pad, 2 * m_k_[k] * m_k_[k], nk_ * pad, std::abs(weights_[k]));
+        mixer.push(static_cast<double*>(d_H_[k]), hh + k * nn, static_cast<int>(nn), nk_ * nn,
+                   static_cast<double*>(d_err_[k]), eh + k * pad, 2 * m_k_[k] * m_k_[k], nk_ * pad,
+                   std::abs(weights_[k]));
     }
     // KDiis::step rejects near-dependent histories before extrapolation.
     mixer.solve(1e-14);
     for (int k = 0; k < nk_; ++k)
-        mixer.mix(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn);
+        mixer.mix(static_cast<double*>(d_H_[k]), hh + k * nn, static_cast<int>(nn), nk_ * nn);
 }
 
 void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik, ScfControl* control)

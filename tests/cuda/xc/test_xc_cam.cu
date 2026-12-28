@@ -18,8 +18,8 @@ TEST(XcCam, XcCamGridMatchesScalarAndLibxc)
     constexpr int n = pins + 302;
     cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
-    double* host;
-    double* device;
+    double* host = nullptr;
+    double* device = nullptr;
     ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&host), 11 * n * sizeof(double)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, 11 * n * sizeof(double)));
     for (int i = 0; i < pins; ++i)

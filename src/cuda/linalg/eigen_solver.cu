@@ -58,13 +58,14 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n, int* status
 /// unordered 2x2 tile and its transpose, another updates each vector row.
 /// Grid barriers protect the old diagonal during rotation construction
 /// and separate consecutive rounds. Global scratch holds A and O(n) scalars.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
 __global__ void large_jacobi_kernel(const double* H, double* A, double* C, double* eig, int n, int* status)
 {
     auto grid = cooperative_groups::this_grid();
     using Reduce = cub::BlockReduce<double, kThreads>;
     __shared__ Reduce::TempStorage storage;
-    int tid = grid.thread_rank();
-    int stride = grid.size();
+    int tid = static_cast<int>(grid.thread_rank());
+    int stride = static_cast<int>(grid.size());
     int nn = n * n;
     int leading = n;
     int padded = n + (n & 1);
@@ -324,9 +325,9 @@ void EigenSolver::build(int n, double* vectors, double* values, cudaStream_t str
         }
         else
         {
-            int device;
-            int sms;
-            int resident;
+            int device = 0;
+            int sms = 0;
+            int resident = 0;
             ATV_CUDA_CHECK(cudaGetDevice(&device));
             ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
             ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, large_jacobi_kernel, kThreads, 0));

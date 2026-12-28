@@ -356,7 +356,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForSSProductPade)
 {
     UniformGrid grid = cubic_grid(16, 8.0);
     const double pc[3] = {4.0, 4.0, 4.0};
-    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*w=*/1.3)};
+    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*weight=*/1.3)};
 
     const auto rho = host_collocate(grid, prods);
     const std::size_t n = rho.size();
@@ -502,7 +502,7 @@ TEST_P(KsChainDevice, RunMatchesCpuKsGridForSSProductGga)
     const auto xc = GetParam();
     UniformGrid grid = cubic_grid(16, 8.0);
     const double pc[3] = {4.0, 4.0, 4.0};
-    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*w=*/1.3)};
+    std::vector<DeviceProduct> prods = {make_ss(/*p=*/2.5, pc, /*weight=*/1.3)};
 
     const auto rho = host_collocate_periodic(grid, prods);
     const std::size_t n = rho.size();
@@ -652,6 +652,8 @@ struct SpinTestBuffers
     cudaStream_t stream;
     std::vector<void*> allocations;
     explicit SpinTestBuffers(cudaStream_t stream) : stream(stream) {}
+    SpinTestBuffers(const SpinTestBuffers&) = delete;
+    SpinTestBuffers& operator=(const SpinTestBuffers&) = delete;
     ~SpinTestBuffers()
     {
         cudaStreamSynchronize(stream);
@@ -707,14 +709,17 @@ struct SpinTestChain
             throw;
         }
     }
+    SpinTestChain(const SpinTestChain&) = delete;
+    SpinTestChain& operator=(const SpinTestChain&) = delete;
     ~SpinTestChain()
     {
         cudaStreamSynchronize(stream);
         chain.reset();
         cudaStreamDestroy(stream);
     }
-    SpinChainHost run(const UniformGrid& grid, const std::vector<DeviceProduct>& a, const std::vector<DeviceProduct>& b,
-                      const std::vector<double>& ions, const std::vector<double>& local, XCType xc)
+    [[nodiscard]] SpinChainHost run(const UniformGrid& grid, const std::vector<DeviceProduct>& a,
+                                    const std::vector<DeviceProduct>& b, const std::vector<double>& ions,
+                                    const std::vector<double>& local, XCType xc) const
     {
         chain->prepare_uks(xc);
         SpinTestBuffers buffers(stream);
@@ -922,8 +927,8 @@ TEST_P(KsChainDevice, RunUksMatchesEnergyDerivativeAndReusesBuffersAcrossFunctio
     auto total = [](const SpinChainHost& state) { return state.e.e_hartree + state.e.e_xc + state.e.e_locgrid; };
     // Both spin fields stay strictly positive throughout these perturbations;
     // no density floor/endpoint extension participates in this derivative.
-    EXPECT_GT(*std::min_element(baseline.rho_a.begin(), baseline.rho_a.end()), 1e-6);
-    EXPECT_GT(*std::min_element(baseline.rho_b.begin(), baseline.rho_b.end()), 1e-6);
+    EXPECT_GT(*std::ranges::min_element(baseline.rho_a), 1e-6);
+    EXPECT_GT(*std::ranges::min_element(baseline.rho_b), 1e-6);
     for (int spin = 0; spin < 2; ++spin)
     {
         auto plus_a = a;
@@ -975,8 +980,8 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment)
     // Tight product on fine; diffuse product on coarse.
     const double pc_f[3] = {4.0, 4.0, 4.0};
     const double pc_c[3] = {3.5, 4.2, 4.5};
-    std::vector<DeviceProduct> prods0 = {make_ss(/*p=*/4.0, pc_f, /*w=*/1.1)};
-    std::vector<DeviceProduct> prods1 = {make_ss(/*p=*/0.8, pc_c, /*w=*/0.7)};
+    std::vector<DeviceProduct> prods0 = {make_ss(/*p=*/4.0, pc_f, /*weight=*/1.1)};
+    std::vector<DeviceProduct> prods1 = {make_ss(/*p=*/0.8, pc_c, /*weight=*/0.7)};
 
     // CPU: collocate → prolong → KS → restrict → integrate
     const auto rho0 = host_collocate(fine, prods0);
@@ -1101,7 +1106,7 @@ TEST(KsMultiGridChainDevice, CollocateReturnsFineDensityAndKeepsPotentials)
     const DeviceProduct* levels[2] = {d_products, d_products + 1};
     const int counts[2] = {1, 1};
     double* integrals[2] = {d_integrals, d_integrals + 1};
-    chain.run(levels, counts, nullptr, nullptr, integrals).download();
+    static_cast<void>(chain.run(levels, counts, nullptr, nullptr, integrals).download());
 
     const double* d_rho = chain.collocate(levels, counts);
     std::vector<double> density(rho.size());

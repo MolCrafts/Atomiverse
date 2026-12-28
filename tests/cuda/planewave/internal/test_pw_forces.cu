@@ -32,7 +32,7 @@ void host_local_forces(const std::vector<std::complex<double>>& rho, const std::
                        std::vector<double>& F)
 {
     const int ng = static_cast<int>(rho.size());
-    F.assign(static_cast<std::size_t>(3 * n_atoms), 0.0);
+    F.assign(static_cast<std::size_t>(3) * n_atoms, 0.0);
     for (int ig = 0; ig < ng; ++ig)
     {
         const double Gx = gx[static_cast<std::size_t>(ig)];
@@ -46,14 +46,14 @@ void host_local_forces(const std::vector<std::complex<double>>& rho, const std::
         for (int ia = 0; ia < n_atoms; ++ia)
         {
             const double v = vg[species[ia] * ng + ig];
-            const double ax = pos[static_cast<std::size_t>(3 * ia + 0)];
-            const double ay = pos[static_cast<std::size_t>(3 * ia + 1)];
-            const double az = pos[static_cast<std::size_t>(3 * ia + 2)];
+            const double ax = pos[3 * ia + 0];
+            const double ay = pos[3 * ia + 1];
+            const double az = pos[3 * ia + 2];
             const double phase = Gx * ax + Gy * ay + Gz * az;
             const double scale = omega * v * (rr * std::sin(phase) + ri * std::cos(phase));
-            F[static_cast<std::size_t>(3 * ia + 0)] += scale * Gx;
-            F[static_cast<std::size_t>(3 * ia + 1)] += scale * Gy;
-            F[static_cast<std::size_t>(3 * ia + 2)] += scale * Gz;
+            F[3 * ia + 0] += scale * Gx;
+            F[3 * ia + 1] += scale * Gy;
+            F[3 * ia + 2] += scale * Gz;
         }
     }
 }

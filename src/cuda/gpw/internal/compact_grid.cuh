@@ -6,6 +6,7 @@
 
 namespace ATV::cuda::gpw::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): each file that includes these kernels needs its own
 namespace
 {
 // A warp shares one point. Lanes read adjacent entries of its screened
