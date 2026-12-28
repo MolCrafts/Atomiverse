@@ -47,9 +47,14 @@ struct PythonMECP {
                         "MECP requires forces fx, fy, fz");
             // Reimport the snapshot so native checks also cover Python changes
             // to positions, units, cell and identities.
-            point = cpu::internal::materialize(
+            auto evaluated = cpu::internal::materialize(
                 *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, extra,
                 cpu::internal::FixedAtoms::import_mask);
+            // The generic importer accepts fixed_axes but leaves its native
+            // representation to the search. Keep that prepared block.
+            if (auto axes = point.blocks.extract("fixed_axes"); axes)
+                evaluated.blocks.insert(std::move(axes));
+            point = std::move(evaluated);
             point.meta.get(kEnergy) =
                 nb::cast<double>(copy.attr("meta")["energy"]);
         };
