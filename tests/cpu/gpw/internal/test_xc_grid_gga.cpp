@@ -44,8 +44,8 @@ std::vector<double> gaussian_density(const UniformGrid& grid, const double c[3],
 /// One functional: its closed-shell and spin-resolved entries, and the E_xc
 /// [Ha] of rho(r) = exp(-0.8 r^2) Bohr^-3, closed shell and split 0.55 / 0.45.
 /// 4 pi int_0^6 r^2 f_xc dr on 400 Gauss-Legendre points, f_xc from PySCF
-/// 2.15.1 dft.libxc.eval_xc with libxc 7.1.2 (OptB88VdW: gga_x_b88 with beta =
-/// 0.003368671161034469, gamma = 6.981317007977318, and lda_c_pw_mod).
+/// 2.15.1 dft.libxc.eval_xc with libxc 7.1.2 (OptB88VdW: the published formulas
+/// in 25 digits with the parameters of gga_x_optb88_vdw and lda_c_pw).
 struct Row
 {
     ATV::cpu::xc::XCType type;
@@ -62,7 +62,7 @@ constexpr Row kRows[] = {
     {XCType::RevPBE, gpw::xc_grid_revpbe, gpw::xc_grid_revpbe_spin, -4.3131796006012, -4.3199983556225},
     {XCType::RPBE, gpw::xc_grid_rpbe, gpw::xc_grid_rpbe_spin, -4.3156259768210, -4.3224407795256},
     {XCType::BLYP, gpw::xc_grid_blyp, gpw::xc_grid_blyp_spin, -4.2442179885646, -4.2513083155121},
-    {XCType::OptB88VdW, gpw::xc_grid_optb88_vdw, gpw::xc_grid_optb88_vdw_spin, -4.4183061965953, -4.4248565261007},
+    {XCType::OptB88VdW, gpw::xc_grid_optb88_vdw, gpw::xc_grid_optb88_vdw_spin, -4.4183070965784, -4.4248574228229},
 };
 } // namespace
 

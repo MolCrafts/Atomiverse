@@ -907,15 +907,15 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, do
     out.vsigma_bb = kB2PLYP_cB88 * vsig_b_bb + kB2PLYP_cLYP * vsig_l_bb;
 }
 
-// Molecular optB88 is optB88 exchange with PW92 correlation in the original
-// rounding. Keep the scalar GPW fit and its modified PW92 constants separate
-// from the molecular quadrature. Klimeš, Bowler, Michaelides, J. Phys.:
-// Condens. Matter 22, 022201 (2010).
-template <bool Molecular>
+// optB88 exchange with PW92 correlation in the original rounding. Klimeš,
+// Bowler, Michaelides, J. Phys.: Condens. Matter 22, 022201 (2010) fit
+// F(s) = 1 + μ s² / (1 + β s asinh(c s)), c = 2^(4/3) (3π²)^(1/3), with
+// μ = 0.22 and μ/β = 1.2. In x = |∇ρ_σ| / ρ_σ^(4/3) = 2 (6π²)^(1/3) s, the
+// variable of B88, this is μ (3/2) (3/4π)^(1/3) / (4 (6π²)^(2/3)) for its beta.
 void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb, XCOutput& out)
 {
-    constexpr double beta = Molecular ? 0.00336865923905927 : 0.003368671161034469;
-    constexpr double gamma = Molecular ? 6.98131700797731 : 6.981317007977318;
+    constexpr double beta = 0.00336865923905927;
+    constexpr double gamma = 6.98131700797731;
     double exb_a = 0;
     double vrho_x_a = 0;
     double vsig_x_aa = 0;
@@ -937,7 +937,7 @@ void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb
     double fc = 0;
     double vc_a = 0;
     double vc_b = 0;
-    pw92_correlation<Molecular>(ra, rb, fc, vc_a, vc_b);
+    pw92_correlation</*Original=*/true>(ra, rb, fc, vc_a, vc_b);
 
     out.energy_density = exb_a + exb_b + fc;
     out.vrho_alpha = vrho_x_a + vc_a;
@@ -1111,8 +1111,7 @@ XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double sigma_aa
     }
     else if (type == XCType::OptB88VdW)
     {
-        // Molecular batches use original PW92, periodic points use PW_MOD.
-        optb88_vdw_semilocal<!periodic>(ra, rb, sigma_aa, sigma_bb, out);
+        optb88_vdw_semilocal(ra, rb, sigma_aa, sigma_bb, out);
     }
     else if (type == XCType::B3LYP)
     {

@@ -43,8 +43,7 @@ Fields potential(const xc::BuiltinXc& functional, const Fields& ref, int axis, d
         ab += alpha[d] * beta[d];
         bb += beta[d] * beta[d];
     }
-    // Differentiate the molecular functional used by apply(). The scalar
-    // GPW evaluator uses a different PW92 fit for optB88.
+    // Differentiate the functional used by apply().
     electronic::XcBatch in;
     in.rho_alpha = {alpha.data(), 1};
     in.rho_beta = {beta.data(), 1};
