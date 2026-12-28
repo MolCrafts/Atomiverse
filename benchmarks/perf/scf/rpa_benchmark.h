@@ -28,7 +28,7 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa)
     s.warmup(run);
     s.measure(1, "call", run);
     const auto& roots = last.omega_ha;
-    if (roots.size() != static_cast<std::size_t>(10 * waters * waters) || !std::isfinite(last.e_tot) ||
+    if (roots.size() != (std::size_t{10} * waters * waters) || !std::isfinite(last.e_tot) ||
         !std::ranges::is_sorted(roots) || roots.front() <= 0)
         throw std::runtime_error("invalid direct RPA result");
     // Avoid losing low bits in the reference sum of a large spectrum.

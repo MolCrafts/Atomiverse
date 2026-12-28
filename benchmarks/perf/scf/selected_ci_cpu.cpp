@@ -47,8 +47,8 @@ ATV_PERF_CASE(s, {"scf.selected-ci-cpu",
     s.metric("macrocycles", last.macrocycles, "count");
     s.metric("ci_workspace", last.workspace_bytes, "bytes");
     s.metric("matvecs", last.matvecs, "count");
-    s.metric("alpha_strings", last.alpha().size(), "count");
-    s.metric("beta_strings", last.beta().size(), "count");
+    s.metric("alpha_strings", last.alpha.size(), "count");
+    s.metric("beta_strings", last.beta.size(), "count");
     s.check_oracle("selected_total", last.e_tot, -4.471907995362623, 1e-8, 0., "Ha",
                    "PySCF 2.15.1 selected_ci, H8, select=0.001, prune=0.0001");
 }

@@ -17,6 +17,7 @@
 namespace ATV::cpu::scf
 {
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xtensor<double, 1>& eps,
                                    const CCSDResult& ground)
 {
@@ -119,7 +120,7 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xten
     for (int i = 0; i < no; ++i)
         foo(i, i) = eps_so[static_cast<std::size_t>(i)];
     for (int a = 0; a < nv; ++a)
-        fvv(a, a) = eps_so[static_cast<std::size_t>(no + a)];
+        fvv(a, a) = eps_so[no + a];
 
     // The spatial T₂ is the α→a, β→b amplitude. The same-spin ones follow by
     // antisymmetry.

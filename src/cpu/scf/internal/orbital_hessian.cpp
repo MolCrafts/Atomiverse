@@ -350,12 +350,12 @@ RealMatrix OrbitalHessian::dense_plus(Channel ch, double alpha_hf, std::span<con
     RealMatrix M = xt::zeros<double>({nov, nov});
     for (std::size_t q = 0; q < nov; ++q)
     {
-        const int b = pairs.empty() ? q / no_ : pairs[q].a;
-        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        const int b = pairs.empty() ? static_cast<int>(q / no_) : pairs[q].a;
+        const int j = pairs.empty() ? static_cast<int>(q % no_) : pairs[q].i;
         for (std::size_t p = 0; p < nov; ++p)
         {
-            const int a = pairs.empty() ? p / no_ : pairs[p].a;
-            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            const int a = pairs.empty() ? static_cast<int>(p / no_) : pairs[p].a;
+            const int i = pairs.empty() ? static_cast<int>(p % no_) : pairs[p].i;
             double val = cw * ovov_(a, i, b, j) - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i));
             if (a == b && i == j)
                 val += eps_virt_(a) - eps_occ_(i);
@@ -372,12 +372,12 @@ RealMatrix OrbitalHessian::dense_minus(Channel ch, double alpha_hf, std::span<co
     RealMatrix M = xt::zeros<double>({nov, nov});
     for (std::size_t q = 0; q < nov; ++q)
     {
-        const int b = pairs.empty() ? q / no_ : pairs[q].a;
-        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        const int b = pairs.empty() ? static_cast<int>(q / no_) : pairs[q].a;
+        const int j = pairs.empty() ? static_cast<int>(q % no_) : pairs[q].i;
         for (std::size_t p = 0; p < nov; ++p)
         {
-            const int a = pairs.empty() ? p / no_ : pairs[p].a;
-            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            const int a = pairs.empty() ? static_cast<int>(p / no_) : pairs[p].a;
+            const int i = pairs.empty() ? static_cast<int>(p % no_) : pairs[p].i;
             double val = alpha_hf * (ovov_(a, j, b, i) - oovv_(i, j, a, b));
             if (a == b && i == j)
                 val += eps_virt_(a) - eps_occ_(i);

@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -49,7 +51,7 @@ void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2)
     for (int i = 0; i < no; ++i)
     {
         for (int a = 0; a < nv; ++a)
-            r1(i, a) = v[static_cast<std::size_t>(i * nv + a)];
+            r1(i, a) = v[static_cast<std::size_t>(i) * nv + a];
     }
     int k = nov;
     for (int i = 0; i < no; ++i)
@@ -78,7 +80,7 @@ std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv)
     for (int i = 0; i < no; ++i)
     {
         for (int a = 0; a < nv; ++a)
-            v[static_cast<std::size_t>(i * nv + a)] = r1(i, a);
+            v[static_cast<std::size_t>(i) * nv + a] = r1(i, a);
     }
     int k = nov;
     for (int i = 0; i < no; ++i)
@@ -115,6 +117,7 @@ void antisym_t2(T2& t2, int no, int nv)
 }
 
 /// Right-hand EOM-EE-CCSD σ = H̄ r (Wang/Tu/Wang).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
 {
     const int no = im.no;
@@ -151,7 +154,7 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
         for (int i = 0; i < no; ++i)
         {
             for (int a = 0; a < nv; ++a)
-                r1(i, a) = vec[static_cast<std::size_t>(i * nv + a)];
+                r1(i, a) = vec[static_cast<std::size_t>(i) * nv + a];
         }
         int k = nov;
         for (int i = 0; i < no; ++i)
@@ -503,6 +506,62 @@ double singlet_score(const std::vector<double>& vec, int no, int nv, int n_occ_s
     return same / (same + diff + mixed + 1e-30);
 }
 
+/// Excitation energy [Hartree] and `singlet_score` of one root.
+struct ScoredRoot
+{
+    double w;
+    double score;
+};
+
+/// Roots to report, singlets first. A tiny system can have fewer clear singlets
+/// than `count`: then weaker scores are accepted, and at last every energy.
+std::vector<ScoredRoot> select_singlets(std::vector<ScoredRoot> roots, std::size_t count)
+{
+    std::ranges::sort(roots, {}, &ScoredRoot::w);
+    const auto above = [&](double score) {
+        std::vector<ScoredRoot> kept;
+        std::ranges::copy_if(roots, std::back_inserter(kept), [&](const ScoredRoot& r) { return r.score >= score; });
+        return kept;
+    };
+    const std::vector<ScoredRoot> singlets = above(0.5);
+    const auto same_energy = [](const ScoredRoot& a, const ScoredRoot& b) { return std::abs(a.w - b.w) < 1e-8; };
+    std::vector<ScoredRoot> unique = singlets;
+    const auto repeated = std::ranges::unique(unique, same_energy);
+    unique.erase(repeated.begin(), repeated.end());
+    if (unique.size() >= count)
+        return unique;
+    if (singlets.size() >= count)
+        return singlets;
+    std::vector<ScoredRoot> likely = above(0.3);
+    if (likely.size() >= count)
+        return likely;
+
+    // One root per energy: the best singlet of a degenerate group.
+    unique.clear();
+    for (const ScoredRoot& root : roots)
+    {
+        if (unique.empty() || !same_energy(unique.back(), root))
+        {
+            unique.push_back(root);
+        }
+        else if (root.score > unique.back().score)
+        {
+            unique.back() = root;
+        }
+    }
+    // Best score first. Scores within 0.1 of a group's best count as equal, and
+    // energy orders the group.
+    std::ranges::sort(unique, std::ranges::greater{}, &ScoredRoot::score);
+    for (auto first = unique.begin(); first != unique.end();)
+    {
+        const double best = first->score;
+        const auto last = std::find_if(first, unique.end(), [&](const ScoredRoot& r) { return best - r.score > 0.1; });
+        std::ranges::sort(first, last, {}, &ScoredRoot::w);
+        first = last;
+    }
+    return unique;
+}
+
 /// Dense EOM-EE Jacobian on a converged (CCSD or CC2) amplitude set; return
 /// the lowest `n_states` singlet roots [Hartree]. Shared by EOM-EE-CCSD and
 /// EOM-CC2 (the same σ at the CC2 T₁/T₂ when `cc2=True`).
@@ -535,140 +594,18 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
             H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = sig[static_cast<std::size_t>(i)];
     }
 
-    auto eigs = eig_dense(H, "eom_ee_ccsd", true);
-
-    // Collect real eigenvalues with singlet character.
-    struct Root
+    // Real positive roots; zero and negative ones are null directions.
+    std::vector<ScoredRoot> roots;
+    for (const auto& ep : eig_dense(H, "eom_ee_ccsd", true))
     {
-        double w;
-        double score;
-    };
-    std::vector<Root> singlets;
-    for (const auto& ep : eigs)
-    {
-        if (std::abs(ep.wi) > 1e-8)
-            continue;
-        if (!(ep.wr > 1e-8)) // drop zero / negative / null
-            continue;
-        const double sc = singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
-        if (sc >= 0.5) // predominantly singlet Ms=0
-            singlets.push_back(Root{ep.wr, sc});
+        if (std::abs(ep.wi) <= 1e-8 && ep.wr > 1e-8)
+            roots.push_back({ep.wr, singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp)});
     }
-    std::ranges::sort(singlets, [](const Root& a, const Root& b) { return a.w < b.w; });
-
-    // Fallback: if singlet filter is too strict (tiny systems / pure doubles
-    // singlets), take all positive real roots sorted and rely on the FCI
-    // coincidence for 2e — but still prefer high singlet score.
-    if (static_cast<int>(singlets.size()) < n_states)
-    {
-        singlets.clear();
-        for (const auto& ep : eigs)
-        {
-            if (std::abs(ep.wi) > 1e-8 || !(ep.wr > 1e-8))
-                continue;
-            const double sc = singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
-            singlets.push_back(Root{ep.wr, sc});
-        }
-        // Prefer high singlet score, then energy.
-        std::ranges::sort(singlets, [](const Root& a, const Root& b) {
-            if (std::abs(a.score - b.score) > 0.05)
-                return a.score > b.score;
-            return a.w < b.w;
-        });
-        // Re-sort the top candidates by energy after score filter:
-        // take roots with score ≥ 0.3 first; if still short, fill by energy.
-        std::vector<Root> preferred;
-        for (const auto& r : singlets)
-        {
-            if (r.score >= 0.3)
-                preferred.push_back(r);
-        }
-        if (static_cast<int>(preferred.size()) >= n_states)
-        {
-            std::ranges::sort(preferred, [](const Root& a, const Root& b) { return a.w < b.w; });
-            singlets = preferred;
-        }
-        else
-        {
-            // All positive real roots by energy (includes triplets).
-            std::ranges::sort(singlets, [](const Root& a, const Root& b) { return a.w < b.w; });
-            // Drop near-degenerate triplet clones: keep unique energies.
-            std::vector<Root> uniq;
-            for (const auto& r : singlets)
-            {
-                bool dup = false;
-                for (const auto& u : uniq)
-                {
-                    if (std::abs(u.w - r.w) < 1e-8)
-                    {
-                        // keep the higher singlet score
-                        if (r.score > u.score)
-                            const_cast<Root&>(u) = r;
-                        dup = true;
-                        break;
-                    }
-                }
-                if (!dup)
-                    uniq.push_back(r);
-            }
-            // Prefer unique roots ordered by descending singlet score among
-            // those with score≥0.5, else by energy.
-            std::vector<Root> s_only;
-            for (const auto& r : uniq)
-            {
-                if (r.score >= 0.5)
-                    s_only.push_back(r);
-            }
-            if (static_cast<int>(s_only.size()) >= n_states)
-            {
-                std::ranges::sort(s_only, [](const Root& a, const Root& b) { return a.w < b.w; });
-                singlets = s_only;
-            }
-            else
-            {
-                // For H2, unique energies are T, S, S' — take those with the
-                // best singlet score first.
-                std::ranges::sort(uniq, [](const Root& a, const Root& b) { return a.score > b.score; });
-                singlets = uniq;
-                std::ranges::sort(singlets, [](const Root& a, const Root& b) {
-                    // Primary: score; secondary: energy for ties
-                    if (std::abs(a.score - b.score) > 0.1)
-                        return a.score > b.score;
-                    return a.w < b.w;
-                });
-            }
-        }
-    }
-
+    const std::vector<ScoredRoot> singlets = select_singlets(std::move(roots), static_cast<std::size_t>(n_states));
     if (static_cast<int>(singlets.size()) < n_states)
     {
         throw std::runtime_error(std::string(method_tag) + ": found only " + std::to_string(singlets.size()) +
                                  " usable EE roots; requested n_states=" + std::to_string(n_states));
-    }
-
-    // Final order: ascending ω among the selected singlets.
-    // Re-pick: among roots with score ≥ 0.5, sort by energy; take n_states.
-    {
-        std::vector<Root> good;
-        for (const auto& r : eigs)
-        {
-            if (std::abs(r.wi) > 1e-8 || !(r.wr > 1e-8))
-                continue;
-            const double sc = singlet_score(r.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
-            if (sc >= 0.5)
-                good.push_back(Root{r.wr, sc});
-        }
-        // Dedup energies
-        std::ranges::sort(good, [](const Root& a, const Root& b) { return a.w < b.w; });
-        std::vector<Root> dedup;
-        for (const auto& r : good)
-        {
-            if (!dedup.empty() && std::abs(dedup.back().w - r.w) < 1e-8)
-                continue;
-            dedup.push_back(r);
-        }
-        if (static_cast<int>(dedup.size()) >= n_states)
-            singlets = dedup;
     }
 
     std::vector<double> roots_ha;
@@ -676,6 +613,52 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
     for (int k = 0; k < n_states; ++k)
         roots_ha.push_back(singlets[static_cast<std::size_t>(k)].w);
     return roots_ha;
+}
+
+/// Majority SF subspace (ΔMs = −1 when n_α ≥ n_β): packed basis vectors whose
+/// unit excitation changes 2Ms by −2. The dense Jacobian of this block is much
+/// smaller than the full EE one.
+std::vector<int> majority_flip_indices(const CCSDSolution& sol)
+{
+    const int na = sol.n_alpha;
+    const int nb = sol.n_beta;
+    const int nva = sol.n_vir_a;
+    auto occ_spin = [&](int i) -> int { return (i < na) ? 0 : 1; };
+    auto vir_spin = [&](int a) -> int { return (a < nva) ? 0 : 1; };
+    // 2Ms: α=+1, β=−1. Target Δ(2Ms)=−2 for majority flip when na≥nb.
+    const int dms_target = (na >= nb) ? -2 : +2;
+
+    std::vector<int> sf_idx;
+    // Singles
+    for (int i = 0; i < sol.no; ++i)
+    {
+        for (int a = 0; a < sol.nv; ++a)
+        {
+            const int dms = (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
+            if (dms == dms_target)
+                sf_idx.push_back(i * sol.nv + a);
+        }
+    }
+    // Doubles (packed i>j, a>b)
+    int kpack = sol.no * sol.nv;
+    for (int i = 0; i < sol.no; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+        {
+            for (int a = 0; a < sol.nv; ++a)
+            {
+                for (int b = 0; b < a; ++b)
+                {
+                    const int dms = (vir_spin(a) == 0 ? 1 : -1) + (vir_spin(b) == 0 ? 1 : -1) -
+                                    (occ_spin(i) == 0 ? 1 : -1) - (occ_spin(j) == 0 ? 1 : -1);
+                    if (dms == dms_target)
+                        sf_idx.push_back(kpack);
+                    ++kpack;
+                }
+            }
+        }
+    }
+    return sf_idx;
 }
 
 } // namespace
@@ -732,49 +715,7 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
 
     const EomImds im(sol);
 
-    // Majority SF subspace (ΔMs = −1 when n_α ≥ n_β): packed basis vectors
-    // whose unit excitation changes 2Ms by −2. Cuts the dense Jacobian from
-    // full EE (~784 on O₂/STO-3G) to the SF block.
-    const int na = sol.n_alpha;
-    const int nb = sol.n_beta;
-    const int nva = sol.n_vir_a;
-    auto occ_spin = [&](int i) -> int { return (i < na) ? 0 : 1; };
-    auto vir_spin = [&](int a) -> int { return (a < nva) ? 0 : 1; };
-    // 2Ms: α=+1, β=−1. Target Δ(2Ms)=−2 for majority flip when na≥nb.
-    const int dms_target = (na >= nb) ? -2 : +2;
-
-    std::vector<int> sf_idx;
-    sf_idx.reserve(static_cast<std::size_t>(dim / 2 + 8));
-    // Singles
-    for (int i = 0; i < sol.no; ++i)
-    {
-        for (int a = 0; a < sol.nv; ++a)
-        {
-            const int dms = (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
-            if (dms == dms_target)
-                sf_idx.push_back(i * sol.nv + a);
-        }
-    }
-    // Doubles (packed i>j, a>b)
-    int kpack = sol.no * sol.nv;
-    for (int i = 0; i < sol.no; ++i)
-    {
-        for (int j = 0; j < i; ++j)
-        {
-            for (int a = 0; a < sol.nv; ++a)
-            {
-                for (int b = 0; b < a; ++b)
-                {
-                    const int dms = (vir_spin(a) == 0 ? 1 : -1) + (vir_spin(b) == 0 ? 1 : -1) -
-                                    (occ_spin(i) == 0 ? 1 : -1) - (occ_spin(j) == 0 ? 1 : -1);
-                    if (dms == dms_target)
-                        sf_idx.push_back(kpack);
-                    ++kpack;
-                }
-            }
-        }
-    }
-
+    const std::vector<int> sf_idx = majority_flip_indices(sol);
     const int nsf = static_cast<int>(sf_idx.size());
     if (nsf < 1)
         throw std::invalid_argument("eom_sf_ccsd: empty majority SF subspace.");
@@ -799,22 +740,13 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
         }
     }
 
-    auto eigs = eig_dense(H, "eom_ee_ccsd", true);
-
-    struct Root
+    std::vector<double> sfs;
+    for (const auto& ep : eig_dense(H, "eom_ee_ccsd", true))
     {
-        double w;
-    };
-    std::vector<Root> sfs;
-    for (const auto& ep : eigs)
-    {
-        if (std::abs(ep.wi) > 1e-8)
-            continue;
-        if (ep.wr < -1e-6)
-            continue;
-        sfs.push_back(Root{ep.wr});
+        if (std::abs(ep.wi) <= 1e-8 && ep.wr >= -1e-6)
+            sfs.push_back(ep.wr);
     }
-    std::ranges::sort(sfs, [](const Root& a, const Root& b) { return a.w < b.w; });
+    std::ranges::sort(sfs);
 
     if (static_cast<int>(sfs.size()) < n_states)
     {
@@ -824,7 +756,7 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
 
     out.energy_ev.reserve(static_cast<std::size_t>(n_states));
     for (int k = 0; k < n_states; ++k)
-        out.energy_ev.push_back(sfs[static_cast<std::size_t>(k)].w * units::kHartreeInEv);
+        out.energy_ev.push_back(sfs[static_cast<std::size_t>(k)] * units::kHartreeInEv);
     out.converged = true;
     return out;
 }

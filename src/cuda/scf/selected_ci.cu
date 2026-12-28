@@ -686,13 +686,13 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     case success:
         break;
     }
-    result_.alpha_.resize(host.count[0]);
-    result_.beta_.resize(host.count[1]);
-    result_.coefficients_.resize(host.count[0] * host.count[1]);
+    result_.alpha.resize(host.count[0]);
+    result_.beta.resize(host.count[1]);
+    result_.coefficients.resize(host.count[0] * host.count[1]);
     orbitals_.resize(square);
-    retrieve(result_.alpha_.data(), d.spin[0].masks, result_.alpha_.size());
-    retrieve(result_.beta_.data(), d.spin[1].masks, result_.beta_.size());
-    retrieve(result_.coefficients_.data(), d.coeff, result_.coefficients_.size());
+    retrieve(result_.alpha.data(), d.spin[0].masks, result_.alpha.size());
+    retrieve(result_.beta.data(), d.spin[1].masks, result_.beta.size());
+    retrieve(result_.coefficients.data(), d.coeff, result_.coefficients.size());
     retrieve(orbitals_.data(), ws.C, square);
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     result_.e_tot = host.energy + nuclear;

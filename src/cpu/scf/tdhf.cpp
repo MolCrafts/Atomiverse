@@ -80,12 +80,14 @@ double vdot(const auto& a, const auto& b)
 double orthonormalize_against(RealVector& t, auto&& V)
 {
     for (int pass = 0; pass < 2; ++pass)
+    {
         for (const auto& v : V)
         {
             const double proj = vdot(v, t);
             for (std::size_t r = 0; r < t.size(); ++r)
                 t(r) -= proj * v(r);
         }
+    }
     const double tn = std::sqrt(vdot(t, t));
     if (tn < kNewDirTol)
         return 0.0;
@@ -128,9 +130,54 @@ std::vector<int> seed_indices(const RealVector& diag, int k)
     std::vector<int> order(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
         order[static_cast<std::size_t>(i)] = i;
-    std::stable_sort(order.begin(), order.end(), [&](int p, int q) { return diag(p) < diag(q); });
+    std::ranges::stable_sort(order, [&](int p, int q) { return diag(p) < diag(q); });
     order.resize(static_cast<std::size_t>(k));
     return order;
+}
+
+/// @brief Rotations that seed a Davidson space.
+///
+/// A single coordinate can converge in the wrong symmetry sector, so the whole near-degenerate frontier of the
+/// independent-particle gaps is included. Interactions can push a frontier excitation above an uncoupled state
+/// outside the gap window, so the lowest rotations of the coupled diagonal are included too.
+/// @param gaps Triplet diagonal without exchange: exactly the independent-particle gaps [Ha].
+/// @param diag Coupled diagonal [Ha].
+xt::xtensor<bool, 1> seed_rotations(const RealVector& gaps, const RealVector& diag, int k, const std::string& what)
+{
+    for (std::size_t r = 0; r < gaps.size(); ++r)
+    {
+        if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
+            throw std::runtime_error(what + ": nonfinite diagonal");
+    }
+    const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
+    xt::xtensor<bool, 1> seeds = gaps <= cutoff;
+    for (int r : seed_indices(diag, k))
+        seeds(r) = true;
+    return seeds;
+}
+
+/// @brief Write one unit vector per seed into V and return their number.
+int place_seeds(const xt::xtensor<bool, 1>& seeds, RealMatrix& V)
+{
+    int m = 0;
+    for (std::size_t r = 0; r < seeds.size(); ++r)
+    {
+        if (seeds(r))
+            V(r, m++) = 1.0;
+    }
+    return m;
+}
+
+/// @brief Divide a residual by ω minus the diagonal, kept away from zero.
+void precondition_residual(RealVector& t, double omega, const RealVector& diag)
+{
+    for (std::size_t r = 0; r < t.size(); ++r)
+    {
+        double denom = omega - diag(r);
+        if (std::abs(denom) < 1e-8)
+            denom = denom < 0.0 ? -1e-8 : 1e-8;
+        t(r) /= denom;
+    }
 }
 
 // The Hermitian reduction requires a positive definite A−B even when
@@ -140,12 +187,14 @@ auto checked_modes(const RealMatrix& M, const char* what)
     auto modes = xt::linalg::eigh(M);
     const auto& s = std::get<0>(modes);
     if (s(0) <= kAmBFloor)
+    {
         throw std::runtime_error(std::string(what) +
                                  ": (A - B) is not positive definite "
                                  "(lowest eigenvalue = " +
                                  std::to_string(s(0)) +
                                  " Ha) — the Hermitian RPA reduction is undefined for this "
                                  "reference (no fallback)");
+    }
     return modes;
 }
 
@@ -154,24 +203,29 @@ auto checked_modes(const RealMatrix& M, const char* what)
 void check_omega2(double w2, int root)
 {
     if (w2 < -kOmega2Tol)
+    {
         throw std::runtime_error("TDHFPack::rpa: reduced RPA eigenvalue omega^2 = " + std::to_string(w2) +
                                  " Ha^2 (root " + std::to_string(root) +
                                  ") is negative — the channel's (A + B) block is unstable and "
                                  "the full RPA excitation energy is imaginary; use tda() or "
                                  "reconverge the reference along the instability mode "
                                  "(no fallback)");
+    }
     if (w2 <= kOmega2Tol)
+    {
         throw std::runtime_error("TDHFPack::rpa: reduced RPA eigenvalue omega^2 = " + std::to_string(w2) +
                                  " Ha^2 (root " + std::to_string(root) +
                                  ") is numerically zero — the (X, Y) back-substitution is "
                                  "ill-conditioned (no fallback)");
+    }
 }
 
 } // namespace
 
 bool TdhfResidual::converged(bool singlet, int root, int count) const
 {
-    const double plus = std::sqrt(plus_squared), minus = std::sqrt(minus_squared);
+    const double plus = std::sqrt(plus_squared);
+    const double minus = std::sqrt(minus_squared);
     const double full = std::sqrt(0.5 * (plus_squared + minus_squared));
     const double scaled = full / std::sqrt(norm_squared);
     ATV_SCF_DEBUG("TDHF residual {} {}/{} metric={:.17g} plus={:.17g} "
@@ -190,9 +244,11 @@ void TDHFPack::set_dense_threshold(int n_rotations)
 void TDHFPack::check_n_states_(int n_states) const
 {
     if (n_states < 1 || n_states > hessian_.n_ov())
+    {
         throw std::invalid_argument("TDHFPack: n_states = " + std::to_string(n_states) +
                                     " outside [1, n_ov = " + std::to_string(hessian_.n_ov()) +
                                     "] — the rotation space has only n_ov roots (no fallback)");
+    }
 }
 
 RealVector TDHFPack::plus_(const RealVector& v) const
@@ -246,7 +302,7 @@ TDHFPack::Roots TDHFPack::tda_dense_(int n_states) const
         A += fxc_->dense();
     auto [w, U] = xt::linalg::eigh(A); // ascending
     const std::size_t n = A.shape()[0];
-    const std::size_t k = static_cast<std::size_t>(n_states);
+    const auto k = static_cast<std::size_t>(n_states);
     Roots out;
     out.omega = xt::zeros<double>({k});
     out.X = xt::zeros<double>({k, n});
@@ -270,7 +326,8 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
     using linalg::internal::gemm;
     const int n = static_cast<int>(Mp.shape()[0]);
     const bool diagonal = !pairs.empty() && alpha_hf_ == 0;
-    RealMatrix factor, U;
+    RealMatrix factor;
+    RealMatrix U;
     RealVector scale_gap;
     if (diagonal)
     {
@@ -283,8 +340,10 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
             scale_gap(i) = std::sqrt(pairs[i].gap);
         }
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 Mp(i, j) *= scale_gap(i) * scale_gap(j);
+        }
     }
     else
     {
@@ -305,12 +364,14 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
         gemm('T', 'N', n, n, n, 1., factor.data(), n, M.data(), n, 0., Mp.data(), n);
     }
     for (int r = 0; r < n; ++r)
+    {
         for (int c = r + 1; c < n; ++c)
         {
             const double v = 0.5 * (Mp(r, c) + Mp(c, r));
             Mp(r, c) = v;
             Mp(c, r) = v;
         }
+    }
     auto [w2, Z] = xt::linalg::eigh(Mp); // ascending ω²
 
     Roots out;
@@ -345,40 +406,31 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.tda_diagonal(ch_, alpha_hf_);
-    // A single coordinate can converge in the wrong symmetry sector. Include
-    // the entire near-degenerate frontier. With neither Coulomb nor exchange
-    // the triplet diagonal is exactly the independent-particle gap.
-    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
-    for (int r = 0; r < n; ++r)
-        if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
-            throw std::runtime_error("TDHFPack::tda: nonfinite diagonal");
-    const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
-    // Interactions can push a frontier excitation above an uncoupled
-    // state outside the gap window. Seed both sectors exactly once.
-    xt::xtensor<bool, 1> seeds = gaps <= cutoff;
-    for (int idx : seed_indices(diag, k))
-        seeds(idx) = true;
+    const xt::xtensor<bool, 1> seeds =
+        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.0), diag, k, "TDHFPack::tda");
     const int max_iter = 300;
 
     using linalg::internal::gemm;
-    const int seed_count = std::count(seeds.begin(), seeds.end(), true);
+    const int seed_count = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
     const int cap = std::min(n, std::max(60, seed_count + 11 * k));
     const int guards = cap < n ? std::min(cap - k, std::max(2 * k, cap / 4)) : k;
-    RealMatrix V = xt::zeros<double>({n, cap}), W = xt::empty<double>({n, cap});
+    RealMatrix V = xt::zeros<double>({n, cap});
+    RealMatrix W = xt::empty<double>({n, cap});
     RealMatrix projected = xt::zeros<double>({cap, cap});
-    RealMatrix X = xt::empty<double>({n, guards}), AX = xt::empty<double>({n, guards});
+    RealMatrix X = xt::empty<double>({n, guards});
+    RealMatrix AX = xt::empty<double>({n, guards});
     std::vector<double> norms(k);
-    int m = 0, first = 0;
-    for (int r = 0; r < n; ++r)
-        if (seeds(r))
-            V(r, m++) = 1.0;
+    int m = place_seeds(seeds, V);
+    int first = 0;
 
     for (int iter = 0; iter < max_iter; ++iter)
     {
         hessian_.sigma_A(V, W, first, m, ch_, alpha_hf_);
         if (fxc_)
+        {
             for (int j = first; j < m; ++j)
                 xt::view(W, xt::all(), j) += fxc_->apply(xt::view(V, xt::all(), j));
+        }
 
         // Only the new columns of VᵀW change. Symmetrize explicitly for
         // finite-difference XC, where the two projections can differ.
@@ -386,6 +438,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
         if (fxc_)
             gemm('T', 'N', m - first, first, n, 1., &V(0, first), n, W.data(), n, 0., &projected(first, 0), cap);
         for (int j = first; j < m; ++j)
+        {
             for (int i = 0; i <= j; ++i)
             {
                 double value = projected(i, j);
@@ -395,6 +448,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
                     throw std::runtime_error("TDHFPack::tda: nonfinite projection");
                 projected(i, j) = projected(j, i) = value;
             }
+        }
         RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
         // In a complete basis the symmetric finite-difference XC operator
         // is V H Vᵀ. Test its residual using V H in place of the raw,
@@ -452,13 +506,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
                     continue;
                 RealVector t = xt::view(AX, xt::all(), s) - w(s) * xt::view(X, xt::all(), s);
                 if (precondition)
-                    for (int r = 0; r < n; ++r)
-                    {
-                        double denom = w(s) - diag(r);
-                        if (std::abs(denom) < 1e-8)
-                            denom = denom < 0.0 ? -1e-8 : 1e-8;
-                        t(r) /= denom;
-                    }
+                    precondition_residual(t, w(s), diag);
                 append_direction(V, m, t);
             }
             if (m > first)
@@ -467,14 +515,146 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
         if (fxc_ && m == first && m < cap)
             complete_xc_span(V, m);
         if (m == first)
+        {
             throw std::runtime_error("TDHFPack::tda: Davidson stagnated above "
                                      "residual tolerance at dimension " +
                                      std::to_string(m) + " of " + std::to_string(n));
+        }
     }
     throw std::runtime_error("TDHFPack::tda: Davidson did not converge in 300 iterations "
                              "(n_ov = " +
                              std::to_string(hessian_.n_ov()) + ") — no fallback");
 }
+
+namespace
+{
+
+/// @brief Extend H = VᵀWV by the columns from `border` on and return its symmetric part.
+RealMatrix extend_projection(const RealMatrix& V, const RealMatrix& W, RealMatrix& H, int border, int m)
+{
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(V.shape()[0]);
+    const int cap = static_cast<int>(H.shape()[0]);
+    gemm('T', 'N', m, m - border, n, 1., V.data(), n, &W(0, border), n, 0., &H(0, border), cap);
+    if (border)
+        gemm('T', 'N', m - border, border, n, 1., &V(0, border), n, W.data(), n, 0., &H(border, 0), cap);
+    for (int j = border; j < m; ++j)
+    {
+        for (int i = 0; i <= j; ++i)
+        {
+            const double a = .5 * (H(i, j) + H(j, i));
+            if (!std::isfinite(a))
+                throw std::runtime_error("TDHFPack::rpa: nonfinite projection");
+            H(i, j) = H(j, i) = a;
+        }
+    }
+    return {xt::view(H, xt::range(0, m), xt::range(0, m))};
+}
+
+/// Back-substituted Ritz pairs of one reduced RPA problem and the two residuals of each root:
+///   r₁ = (A+B)(X+Y) − ω(X−Y),  r₂ = (A−B)(X−Y) − ω(X+Y).
+struct RpaRitzPairs
+{
+    RealMatrix C, D;           ///< X+Y and X−Y of every mode in the Davidson basis.
+    std::vector<double> omega; ///< [Ha]
+    std::vector<RealVector> xpy, xmy, r1, r2;
+    int pending = 0;                 ///< Residuals above the tolerance.
+    double worst1 = 0., worst2 = 0.; ///< Largest residual norms of the requested roots.
+
+    /// @brief Form root s from the basis V and its products with A±B.
+    void resolve(int s, double w2, const RealMatrix& V, const RealMatrix& Wp, const RealMatrix& Wm, bool requested)
+    {
+        check_omega2(w2, s);
+        const double om = std::sqrt(w2);
+        if (!(om > 0.) || !std::isfinite(om))
+            throw std::runtime_error("TDHFPack::rpa: invalid frequency");
+        omega.push_back(om);
+        auto c = xt::view(C, xt::all(), s);
+        auto d = xt::view(D, xt::all(), s);
+        c /= std::sqrt(om);
+        d *= std::sqrt(om);
+        const std::size_t n = V.shape()[0];
+        RealVector xp = xt::zeros<double>({n});
+        RealVector xm = xp;
+        RealVector s1 = xp;
+        RealVector s2 = xp;
+        for (std::size_t p = 0; p < C.shape()[0]; ++p)
+        {
+            for (std::size_t r = 0; r < n; ++r)
+            {
+                xp(r) += c(p) * V(r, p);
+                xm(r) += d(p) * V(r, p);
+                s1(r) += c(p) * Wp(r, p);
+                s2(r) += d(p) * Wm(r, p);
+            }
+        }
+        RealVector rr1 = s1 - om * xm;
+        RealVector rr2 = s2 - om * xp;
+        const double norm1 = std::sqrt(vdot(rr1, rr1));
+        const double norm2 = std::sqrt(vdot(rr2, rr2));
+        if (!std::isfinite(norm1) || !std::isfinite(norm2))
+            throw std::runtime_error("TDHFPack::rpa: nonfinite residual");
+        if (requested)
+        {
+            worst1 = std::max(worst1, norm1);
+            worst2 = std::max(worst2, norm2);
+        }
+        pending += static_cast<int>(norm1 >= kDavidsonResTol) + static_cast<int>(norm2 >= kDavidsonResTol);
+        xpy.push_back(std::move(xp));
+        xmy.push_back(std::move(xm));
+        r1.push_back(std::move(rr1));
+        r2.push_back(std::move(rr2));
+    }
+
+    /// @brief X and Y of the k lowest roots.
+    [[nodiscard]] TDHFPack::Roots lowest(int k) const
+    {
+        const std::size_t n = xpy.front().size();
+        TDHFPack::Roots out;
+        out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
+        out.X = xt::zeros<double>({static_cast<std::size_t>(k), n});
+        out.Y = xt::zeros<double>({static_cast<std::size_t>(k), n});
+        for (int s = 0; s < k; ++s)
+        {
+            out.omega(s) = omega[s];
+            for (std::size_t r = 0; r < n; ++r)
+            {
+                out.X(s, r) = 0.5 * (xpy[s](r) + xmy[s](r));
+                out.Y(s, r) = 0.5 * (xpy[s](r) - xmy[s](r));
+            }
+        }
+        return out;
+    }
+
+    /// @brief Orthonormal coefficients of a restarted basis with at most `limit` vectors.
+    ///
+    /// Keeps both Ritz coordinates of the active roots before the guards.
+    [[nodiscard]] RealMatrix restart_basis(int limit) const
+    {
+        const int active = static_cast<int>(omega.size());
+        const int modes = static_cast<int>(C.shape()[1]);
+        std::vector<RealVector> basis;
+        for (int begin : {0, active})
+        {
+            const int end = begin == 0 ? active : modes;
+            for (const RealMatrix* panel : {&C, &D})
+            {
+                for (int j = begin; j < end && static_cast<int>(basis.size()) < limit; ++j)
+                {
+                    RealVector t = xt::view(*panel, xt::all(), j);
+                    if (orthonormalize_against(t, basis) > 0.)
+                        basis.push_back(std::move(t));
+                }
+            }
+        }
+        RealMatrix S = xt::empty<double>({C.shape()[0], basis.size()});
+        for (std::size_t j = 0; j < basis.size(); ++j)
+            xt::view(S, xt::all(), j) = basis[j];
+        return S;
+    }
+};
+
+} // namespace
 
 TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
 {
@@ -492,46 +672,31 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
 
     using linalg::internal::gemm;
     const int cap = max_subspace;
-    RealMatrix V = xt::zeros<double>({n, cap}), Wp = V, Wm = V;
-    RealMatrix projected_p = xt::zeros<double>({cap, cap}), projected_q = projected_p;
-    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.);
-    for (int r = 0; r < n; ++r)
-        if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
-            throw std::runtime_error("TDHFPack::rpa: nonfinite diagonal");
-    const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3;
-    xt::xtensor<bool, 1> seeds = gaps <= cutoff;
-    for (int r : seed_indices(diag, k))
-        seeds(r) = true;
+    RealMatrix V = xt::zeros<double>({n, cap});
+    RealMatrix Wp = V;
+    RealMatrix Wm = V;
+    RealMatrix projected_p = xt::zeros<double>({cap, cap});
+    RealMatrix projected_q = projected_p;
+    const xt::xtensor<bool, 1> seeds =
+        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.), diag, k, "TDHFPack::rpa");
     if (std::count(seeds.begin(), seeds.end(), true) > cap)
         throw std::runtime_error("TDHFPack::rpa: frontier seed block exceeds Davidson capacity");
-    int m = 0, first = 0, restarts = 0;
-    for (int r = 0; r < n; ++r)
-        if (seeds(r))
-            V(r, m++) = 1.;
+    int m = place_seeds(seeds, V);
+    int first = 0;
+    int restarts = 0;
     bool rebuild = false;
     for (int iter = 0; iter < max_iter; ++iter)
     {
         hessian_.sigma_pair(V, Wp, Wm, first, m, ch_, alpha_hf_);
         if (fxc_)
+        {
             for (int j = first; j < m; ++j)
                 xt::view(Wp, xt::all(), j) += 2. * fxc_->apply(xt::view(V, xt::all(), j));
+        }
         const int border = rebuild ? 0 : first;
         rebuild = false;
-        auto project = [&](const RealMatrix& W, RealMatrix& H) {
-            gemm('T', 'N', m, m - border, n, 1., V.data(), n, &W(0, border), n, 0., &H(0, border), cap);
-            if (border)
-                gemm('T', 'N', m - border, border, n, 1., &V(0, border), n, W.data(), n, 0., &H(border, 0), cap);
-            for (int j = border; j < m; ++j)
-                for (int i = 0; i <= j; ++i)
-                {
-                    double a = .5 * (H(i, j) + H(j, i));
-                    if (!std::isfinite(a))
-                        throw std::runtime_error("TDHFPack::rpa: nonfinite projection");
-                    H(i, j) = H(j, i) = a;
-                }
-            return RealMatrix(xt::view(H, xt::range(0, m), xt::range(0, m)));
-        };
-        RealMatrix P = project(Wp, projected_p), Q = project(Wm, projected_q);
+        const RealMatrix P = extend_projection(V, Wp, projected_p, border, m);
+        const RealMatrix Q = extend_projection(V, Wm, projected_q, border, m);
         // As in TDA, the finite-difference XC response is defined by
         // its symmetric part. At full rank V P is its exact action.
         if (fxc_ && m == n)
@@ -541,116 +706,53 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         const RealMatrix Qih = linalg::sym_power(Q, -0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
         RealMatrix M = xt::linalg::dot(Qh, RealMatrix(xt::linalg::dot(P, Qh)));
         for (int r = 0; r < m; ++r)
+        {
             for (int c = r + 1; c < m; ++c)
             {
                 const double v = 0.5 * (M(r, c) + M(c, r));
                 M(r, c) = v;
                 M(c, r) = v;
             }
+        }
         auto [w2, Z] = xt::linalg::eigh(M);
 
-        // Back-substituted Ritz pairs + the two residuals per root:
-        //   r₁ = (A+B)(X+Y) − ω(X−Y),  r₂ = (A−B)(X−Y) − ω(X+Y).
         // A single unconverged sector can descend below an already
         // converged neighbour. Expand a small block around the target.
         // Two corrections per mode leave only six expansions between
         // restarts at eight modes. Expand four for small requests while
         // retaining the wider guard space for clustered roots.
         const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
-        std::vector<double> omega(active);
-        std::vector<RealVector> xpy(active), xmy(active), r1(active), r2(active);
-
         const int modes = std::min(m, std::max(16, 2 * active));
-        RealMatrix C = xt::empty<double>({m, modes}), D = xt::empty<double>({m, modes});
-        gemm('N', 'N', m, modes, m, 1., Qh.data(), m, Z.data(), m, 0., C.data(), m);
-        gemm('N', 'N', m, modes, m, 1., Qih.data(), m, Z.data(), m, 0., D.data(), m);
-        int pending = 0;
-        double worst1 = 0., worst2 = 0.;
+        RpaRitzPairs ritz;
+        ritz.C = xt::empty<double>({m, modes});
+        ritz.D = xt::empty<double>({m, modes});
+        gemm('N', 'N', m, modes, m, 1., Qh.data(), m, Z.data(), m, 0., ritz.C.data(), m);
+        gemm('N', 'N', m, modes, m, 1., Qih.data(), m, Z.data(), m, 0., ritz.D.data(), m);
         for (int s = 0; s < active; ++s)
-        {
-            check_omega2(w2(s), s);
-            const double om = std::sqrt(w2(s));
-            if (!(om > 0.) || !std::isfinite(om))
-                throw std::runtime_error("TDHFPack::rpa: invalid frequency");
-            omega[s] = om;
-            auto c = xt::view(C, xt::all(), s), d = xt::view(D, xt::all(), s);
-            c /= std::sqrt(om);
-            d *= std::sqrt(om);
-            RealVector xp = xt::zeros<double>({static_cast<std::size_t>(n)});
-            RealVector xm = xp, s1 = xp, s2 = xp;
-            for (int p = 0; p < m; ++p)
-                for (int r = 0; r < n; ++r)
-                {
-                    xp(r) += c(p) * V(r, p);
-                    xm(r) += d(p) * V(r, p);
-                    s1(r) += c(p) * Wp(r, p);
-                    s2(r) += d(p) * Wm(r, p);
-                }
-            RealVector rr1 = s1 - om * xm;
-            RealVector rr2 = s2 - om * xp;
+            ritz.resolve(s, w2(s), V, Wp, Wm, s < k);
 
-            const double norm1 = std::sqrt(vdot(rr1, rr1)), norm2 = std::sqrt(vdot(rr2, rr2));
-            if (!std::isfinite(norm1) || !std::isfinite(norm2))
-                throw std::runtime_error("TDHFPack::rpa: nonfinite residual");
-            if (s < k)
-            {
-                worst1 = std::max(worst1, norm1);
-                worst2 = std::max(worst2, norm2);
-            }
-            pending += (norm1 >= kDavidsonResTol) + (norm2 >= kDavidsonResTol);
-            xpy[static_cast<std::size_t>(s)] = std::move(xp);
-            xmy[static_cast<std::size_t>(s)] = std::move(xm);
-            r1[static_cast<std::size_t>(s)] = std::move(rr1);
-            r2[static_cast<std::size_t>(s)] = std::move(rr2);
-        }
+        ATV_SCF_DEBUG("RPA Davidson iter={} size={} pending={} plus={} minus={}", iter + 1, m, ritz.pending,
+                      ritz.worst1, ritz.worst2);
+        if (std::max(ritz.worst1, ritz.worst2) < kDavidsonResTol)
+            return ritz.lowest(k);
 
-        ATV_SCF_DEBUG("RPA Davidson iter={} size={} pending={} plus={} minus={}", iter + 1, m, pending, worst1, worst2);
-        if (std::max(worst1, worst2) < kDavidsonResTol)
+        if (m + ritz.pending > cap && cap < n)
         {
-            Roots out;
-            out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
-            out.X = xt::zeros<double>({static_cast<std::size_t>(k), static_cast<std::size_t>(n)});
-            out.Y = xt::zeros<double>({static_cast<std::size_t>(k), static_cast<std::size_t>(n)});
-            for (int s = 0; s < k; ++s)
-            {
-                out.omega(s) = omega[static_cast<std::size_t>(s)];
-                for (int r = 0; r < n; ++r)
-                {
-                    out.X(s, r) = 0.5 * (xpy[static_cast<std::size_t>(s)](r) + xmy[static_cast<std::size_t>(s)](r));
-                    out.Y(s, r) = 0.5 * (xpy[static_cast<std::size_t>(s)](r) - xmy[static_cast<std::size_t>(s)](r));
-                }
-            }
-            return out;
-        }
-
-        if (m + pending > cap && cap < n)
-        {
-            // Keep both Ritz coordinates before guards. A common rotation
-            // preserves their metric and both cached Hessian actions.
-            std::vector<RealVector> basis;
-            const int limit = std::min({2 * modes, cap - 2 * active, m});
-            for (int begin : {0, active})
-                for (const RealMatrix* panel : {&C, &D})
-                    for (int j = begin; j < (begin == 0 ? active : modes) && int(basis.size()) < limit; ++j)
-                    {
-                        RealVector t = xt::view(*panel, xt::all(), j);
-                        if (orthonormalize_against(t, basis) > 0.)
-                            basis.push_back(std::move(t));
-                    }
-            const int kept = static_cast<int>(basis.size());
+            // A common rotation preserves the metric of both Ritz coordinates
+            // and both cached Hessian actions.
+            const RealMatrix S = ritz.restart_basis(std::min({2 * modes, cap - 2 * active, m}));
+            const int kept = static_cast<int>(S.shape()[1]);
             if (kept < k)
                 throw std::runtime_error("TDHFPack::rpa: lost Ritz rank");
-            RealMatrix S = xt::empty<double>({m, kept}), scratch = xt::empty<double>({n, kept});
-            for (int j = 0; j < kept; ++j)
-                xt::view(S, xt::all(), j) = basis[j];
+            RealMatrix scratch = xt::empty<double>({n, kept});
             for (RealMatrix* panel : {&V, &Wp, &Wm})
             {
                 gemm('N', 'N', n, kept, m, 1., panel->data(), n, S.data(), m, 0., scratch.data(), n);
                 xt::view(*panel, xt::all(), xt::range(0, kept)) = scratch;
             }
             ++restarts;
-            ATV_SCF_DEBUG("RPA restart={} old={} pending={} kept={} plus={} minus={}", restarts, m, pending, kept,
-                          worst1, worst2);
+            ATV_SCF_DEBUG("RPA restart={} old={} pending={} kept={} plus={} minus={}", restarts, m, ritz.pending, kept,
+                          ritz.worst1, ritz.worst2);
             m = kept;
             rebuild = true;
         }
@@ -658,29 +760,27 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         for (bool precondition : {true, false})
         {
             for (int s = 0; s < active && m < cap; ++s)
-                for (const RealVector* rv : {&r1[s], &r2[s]})
+            {
+                for (const RealVector* rv : {&ritz.r1[s], &ritz.r2[s]})
                 {
                     if (m == cap || std::sqrt(vdot(*rv, *rv)) < kDavidsonResTol)
                         continue;
                     RealVector t = *rv;
                     if (precondition)
-                        for (int r = 0; r < n; ++r)
-                        {
-                            double denom = omega[s] - diag(r);
-                            if (std::abs(denom) < 1e-8)
-                                denom = denom < 0. ? -1e-8 : 1e-8;
-                            t(r) /= denom;
-                        }
+                        precondition_residual(t, ritz.omega[s], diag);
                     append_direction(V, m, t);
                 }
+            }
             if (m > first)
                 break;
         }
         if (fxc_ && m == first && m < cap)
             complete_xc_span(V, m);
         if (m == first)
+        {
             throw std::runtime_error("TDHFPack::rpa: unresolved residuals with "
                                      "no independent correction");
+        }
     }
     throw std::runtime_error("TDHFPack::rpa: Davidson did not converge in 300 iterations "
                              "(n_ov = " +
@@ -705,13 +805,17 @@ internal::Channel internal_channel(ExcitationChannel ch)
 xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
 {
     if (mf.xc == xc::XCType::Custom)
+    {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
+    }
     auto rsh = xc::rsh_exchange_params(mf.xc);
     if (rsh.beta != 0.0 && !(tda && mf.xc == xc::XCType::CAMB3LYP))
+    {
         throw std::invalid_argument(std::string(tda ? "TDA<RKS>::solve" : "TDDFT<RKS>::solve") +
                                     ": range-separated exact exchange (erf-attenuated K) has no "
                                     "response kernel; refusing to drop it (no fallback)");
+    }
     if (mf.hybrid_alpha_override >= 0.0)
         rsh.alpha = mf.hybrid_alpha_override;
     return rsh;
@@ -732,6 +836,7 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
     RealMatrix Mp = A + B;
     RealMatrix Mm = A - B;
     for (std::size_t r = 0; r < n; ++r)
+    {
         for (std::size_t c = r + 1; c < n; ++c)
         {
             const double vp = 0.5 * (Mp(r, c) + Mp(c, r));
@@ -741,6 +846,7 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
             Mm(r, c) = vm;
             Mm(c, r) = vm;
         }
+    }
 
     // (A−B)^{p} via the shared linalg::sym_power, guarding positive-
     // definiteness first (the primitive CLAMPS; keep the throw so behavior is
@@ -749,9 +855,11 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
         auto [s, U] = xt::linalg::eigh(M);
         (void)U;
         if (s(0) <= kFloor)
+        {
             throw std::runtime_error("TDDFT<UKS>::solve: (A - B) is not positive definite "
                                      "(lowest eigenvalue = " +
                                      std::to_string(s(0)) + " Ha) — Hermitian RPA reduction undefined (no fallback)");
+        }
         return linalg::sym_power(M, p, kFloor, "TDDFT<UKS>::solve");
     };
 
@@ -759,15 +867,17 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
     const RealMatrix Ti = make_power(Mm, -0.5);
     RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
     for (std::size_t r = 0; r < n; ++r)
+    {
         for (std::size_t c = r + 1; c < n; ++c)
         {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
+    }
     auto [w2, Z] = xt::linalg::eigh(M);
 
-    const std::size_t k = static_cast<std::size_t>(n_states);
+    const auto k = static_cast<std::size_t>(n_states);
     internal::TDHFPack::Roots out;
     out.omega = xt::zeros<double>({k});
     out.X = xt::zeros<double>({k, n});
@@ -775,17 +885,22 @@ internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, 
     for (std::size_t s = 0; s < k; ++s)
     {
         if (w2(s) < -kW2Tol)
+        {
             throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
                                      " Ha^2 (root " + std::to_string(s) +
                                      ") is negative — imaginary excitation energy (no fallback)");
+        }
         if (w2(s) <= kW2Tol)
+        {
             throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
                                      " Ha^2 (root " + std::to_string(s) + ") is numerically zero (no fallback)");
+        }
         const double omega = std::sqrt(w2(s));
         out.omega(s) = omega;
         for (std::size_t r = 0; r < n; ++r)
         {
-            double xpy = 0.0, xmy = 0.0;
+            double xpy = 0.0;
+            double xmy = 0.0;
             for (std::size_t c = 0; c < n; ++c)
             {
                 xpy += T(r, c) * Z(c, s);
@@ -833,7 +948,8 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
     const std::size_t n_ao = C.shape()[0];
     const int n_mo = static_cast<int>(C.shape()[1]);
-    std::vector<int> occ, virt;
+    std::vector<int> occ;
+    std::vector<int> virt;
     for (int p = 0; p < n_mo; ++p)
         (f(p) > 0.0 ? occ : virt).push_back(p);
     const int no = static_cast<int>(occ.size());
@@ -842,11 +958,15 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     RealMatrix Co = xt::zeros<double>({n_ao, static_cast<std::size_t>(no)});
     RealMatrix Cv = xt::zeros<double>({n_ao, static_cast<std::size_t>(nv)});
     for (int i = 0; i < no; ++i)
+    {
         for (std::size_t mu = 0; mu < n_ao; ++mu)
             Co(mu, static_cast<std::size_t>(i)) = C(mu, static_cast<std::size_t>(occ[static_cast<std::size_t>(i)]));
+    }
     for (int a = 0; a < nv; ++a)
+    {
         for (std::size_t mu = 0; mu < n_ao; ++mu)
             Cv(mu, static_cast<std::size_t>(a)) = C(mu, static_cast<std::size_t>(virt[static_cast<std::size_t>(a)]));
+    }
 
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -862,12 +982,14 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
         {
             double mu_s = 0.0;
             for (int a = 0; a < nv; ++a)
+            {
                 for (int i = 0; i < no; ++i)
                 {
-                    const std::size_t p = static_cast<std::size_t>(a * no + i);
+                    const auto p = static_cast<std::size_t>(a) * no + i;
                     mu_s += (roots.X(s, p) + roots.Y(s, p)) * d_mo(i, a);
                 }
-            out.transition_dipole_au(s, axis) = std::sqrt(2.0) * mu_s;
+            }
+            out.transition_dipole_au(s, axis) = std::numbers::sqrt2 * mu_s;
         }
     }
     for (std::size_t s = 0; s < k; ++s)
@@ -1065,9 +1187,11 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
         {
             local.prepare(pack, src.max_memory_mb);
             if (!local.cached())
+            {
                 throw std::runtime_error("TDA::calc_forces needs packed "
                                          "Coulomb integrals. Increase RHF "
                                          "max_memory_mb.");
+            }
             jk = &local;
         }
         return internal::tda_analytic_forces(pack, *jk, probe.determinant(), state);
@@ -1078,7 +1202,7 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
         converge(probe, work);
         return probe.energy() * units::kHartreeInEv + TDA<RHF>{probe}.solve(state + 1).energy_ev.at(state);
     };
-    std::vector<double> forces(3 * frame.nlocal());
+    std::vector<double> forces(std::size_t{3} * frame.nlocal());
     StorageReal* coords[3] = {work.span(kAtom_x), work.span(kAtom_y), work.span(kAtom_z)};
     for (int a = 0; a < frame.nlocal(); ++a)
     {
@@ -1095,6 +1219,19 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
     }
     return forces;
 }
+
+namespace
+{
+/// @brief Make the first component above 1e-8 positive: the sign of an ordered pair of states is free.
+void fix_pair_phase(std::vector<double>& d)
+{
+    const auto first = std::ranges::find_if(d, [](double v) { return std::fabs(v) > 1e-8; });
+    if (first == d.end() || !(*first < 0.0))
+        return;
+    for (double& w : d)
+        w = -w;
+}
+} // namespace
 
 template <>
 std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int state_j) const
@@ -1114,7 +1251,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
     }
     const RHF& src = *mf_;
 
-    const int lo = std::min(state_i, state_j), hi = std::max(state_i, state_j);
+    const int lo = std::min(state_i, state_j);
+    const int hi = std::max(state_i, state_j);
     const bool swap = state_i > state_j;
     if (lo < 0 || lo == hi)
         throw std::invalid_argument("TDA NAC: distinct nonnegative roots required");
@@ -1156,13 +1294,16 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
         const internal::TDHFPack solver{hessian, internal::Channel::singlet};
         const auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
         for (size_t k = 0; k < roots.omega.size(); ++k)
+        {
             if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
                 throw std::runtime_error("TDA NAC: unstable or unresolved roots");
+        }
         const auto spin = SlaterDeterminant::Spin::alpha;
         const auto& f = det.occupations(spin);
         const auto& c = det.coefficients(spin);
         RealMatrix ordered = xt::empty_like(c);
-        int i = 0, a = occupied;
+        int i = 0;
+        int a = occupied;
         for (size_t k = 0; k < f.size(); ++k)
         {
             int col = f(k) > 0 ? i++ : a++;
@@ -1183,14 +1324,16 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
         const auto pack = displaced.integral_view_();
         RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
         for (size_t i = 0; i < central.shells.size(); ++i)
+        {
             for (size_t j = 0; j < pack.shells.size(); ++j)
                 cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
+        }
         const RealMatrix m = xt::linalg::dot(xt::transpose(c), RealMatrix(xt::linalg::dot(cross, other)));
         return internal::aligned_difference(internal::cis_overlap(m, occupied, x, y), lo, hi);
     };
     constexpr double h = 0.002;
     std::vector<double> d;
-    d.reserve(3 * work.nlocal());
+    d.reserve(std::size_t{3} * work.nlocal());
     for (int atom = 0; atom < work.nlocal(); ++atom)
     {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -1203,19 +1346,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
             work.span(key)[atom] = x0;
         }
     }
-    // Phase fix on the ordered pair only.
-    for (double& v : d)
-    {
-        if (std::fabs(v) > 1e-8)
-        {
-            if (v < 0.0)
-            {
-                for (double& w : d)
-                    w = -w;
-            }
-            break;
-        }
-    }
+    fix_pair_phase(d);
     if (swap)
     {
         for (double& w : d)
@@ -1255,6 +1386,7 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
     const internal::StabilityAnalysis analysis{hessian};
     const double lowest = analysis.lowest(ch);
     if (lowest < -1e-8)
+    {
         throw std::runtime_error(std::string("TDHF::solve: the ") +
                                  (channel == ExcitationChannel::triplet ? "triplet" : "singlet") +
                                  " (A + B) block of the reference is unstable (lowest "
@@ -1264,6 +1396,7 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
                                  "use TDA<RHF>::solve or reconverge the reference along the "
                                  "instability mode (Stability<RHF>::run().rotated_C) first "
                                  "(no fallback)");
+    }
 
     const internal::TDHFPack tdhf_pack{hessian, ch};
     const auto roots = tdhf_pack.rpa(n_states);
@@ -1275,12 +1408,14 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
         {
             const auto x = xt::view(roots.X, s, xt::all());
             const auto y = xt::view(roots.Y, s, xt::all());
-            const RealVector p = x + y, q = x - y;
+            const RealVector p = x + y;
+            const RealVector q = x - y;
             const RealVector rp = hessian.sigma_plus(p, ch) - roots.omega(s) * q;
             const RealVector rm = hessian.sigma_minus(q, ch) - roots.omega(s) * p;
             const internal::TdhfResidual residual{internal::vdot(p, q), internal::vdot(rp, rp), internal::vdot(rm, rm),
                                                   0.5 * (internal::vdot(p, p) + internal::vdot(q, q))};
-            residual.converged(channel == ExcitationChannel::singlet, s + 1, n_states);
+            // Only the line that it logs is wanted here.
+            static_cast<void>(residual.converged(channel == ExcitationChannel::singlet, s + 1, n_states));
         }
     }
     return excited_states_result(det, pack, roots, channel,
@@ -1323,12 +1458,18 @@ void split_occ_virt(const RealVector& f, std::vector<int>& occ, std::vector<int>
     {
         const double fp = f(static_cast<std::size_t>(p));
         if (fp == 1.0)
+        {
             occ.push_back(p);
+        }
         else if (fp == 0.0)
+        {
             virt.push_back(p);
+        }
         else
+        {
             throw std::invalid_argument("TDA::solve: fractional occupation f[" + std::to_string(p) +
                                         "] = " + std::to_string(fp) + " — open-shell TDA requires integer occupations");
+        }
     }
 }
 
@@ -1342,11 +1483,15 @@ void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::v
     Co = xt::zeros<double>({n_ao, static_cast<std::size_t>(no)});
     Cv = xt::zeros<double>({n_ao, static_cast<std::size_t>(nv)});
     for (int i = 0; i < no; ++i)
+    {
         for (std::size_t mu = 0; mu < n_ao; ++mu)
             Co(mu, static_cast<std::size_t>(i)) = C(mu, static_cast<std::size_t>(occ[static_cast<std::size_t>(i)]));
+    }
     for (int a = 0; a < nv; ++a)
+    {
         for (std::size_t mu = 0; mu < n_ao; ++mu)
             Cv(mu, static_cast<std::size_t>(a)) = C(mu, static_cast<std::size_t>(virt[static_cast<std::size_t>(a)]));
+    }
 }
 
 /// @brief Spin-resolved ALDA \(f^{\mathrm{xc}}\) second derivatives of LSDA
@@ -1446,9 +1591,11 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     const auto contract = [](const Tensor& t, const RealMatrix& c) {
         const auto& sh = t.shape();
         const auto cols = c.shape()[1];
-        const auto rows = sh[0] * sh[1] * sh[2];
+        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
+        const int inner = static_cast<int>(sh[3]);
         auto out = Tensor::from_shape({cols, sh[0], sh[1], sh[2]});
-        linalg::internal::gemm('T', 'N', rows, cols, sh[3], 1., t.data(), sh[3], c.data(), sh[3], 0., out.data(), rows);
+        linalg::internal::gemm('T', 'N', rows, static_cast<int>(cols), inner, 1., t.data(), inner, c.data(), inner, 0.,
+                               out.data(), rows);
         return out;
     };
 
@@ -1461,7 +1608,8 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
         if (!size)
             return;
         const auto v_last = contract(eri, Cv);
-        Tensor J, K;
+        Tensor J;
+        Tensor K;
         {
             const auto ov = contract(v_last, Co);
             // The beta half also supplies (ia_alpha | jb_beta). Keep
@@ -1470,8 +1618,10 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
             {
                 const auto mixed = contract(contract(ov, Cva), Coa);
                 for (int p = 0; p < na; ++p)
+                {
                     for (int q = 0; q < nb; ++q)
                         A(p, na + q) = A(na + q, p) = mixed(p / nva, p % nva, q / nvb, q % nvb);
+                }
             }
             J = contract(contract(ov, Cv), Co);
         }
@@ -1479,10 +1629,14 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
             K = contract(contract(contract(v_last, Cv), Co), Co);
         for (std::size_t p = 0; p < size; ++p)
         {
-            const auto i = p / nv, a = p % nv, row = offset + p;
+            const auto i = p / nv;
+            const auto a = p % nv;
+            const auto row = offset + p;
             for (std::size_t q = 0; q <= p; ++q)
             {
-                const auto j = q / nv, b = q % nv, col = offset + q;
+                const auto j = q / nv;
+                const auto b = q % nv;
+                const auto col = offset + q;
                 double v = J(i, a, j, b);
                 if (kernel == Kernel::HartreeFock)
                     v -= K(i, j, a, b);
@@ -1498,13 +1652,15 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
 
 TDHFPack::Roots UnrestrictedCasida::tda() const
 {
-    if (!std::all_of(A.begin(), A.end(), [](double x) { return std::isfinite(x); }))
+    if (!std::ranges::all_of(A, [](double x) { return std::isfinite(x); }))
         throw std::runtime_error("Nonfinite unrestricted response matrix");
     auto [evals, U] = xt::linalg::eigh(A);
     int first = 0;
     if (kernel == Kernel::HartreeFock)
+    {
         while (first < nov && evals(first) <= 1e-3)
             ++first;
+    }
     if (first + count > nov)
         throw std::runtime_error("UHF-TDA: insufficient positive roots above 0.001 Ha");
     TDHFPack::Roots roots;
@@ -1523,6 +1679,23 @@ RealMatrix UnrestrictedCasida::transition_dipoles(const TDHFPack::Roots& roots, 
 
 namespace
 {
+
+/// @brief Spin density [a.u.⁻³] of P at one point from its basis values; never negative.
+double density_at(const RealMatrix& P, const double* chi)
+{
+    const std::size_t n = P.shape()[0];
+    double rho = 0.0;
+    for (std::size_t mu = 0; mu < n; ++mu)
+    {
+        if (!(std::fabs(chi[mu]) > 1e-20))
+            continue;
+        double row = 0.0;
+        for (std::size_t nu = 0; nu < n; ++nu)
+            row += P(mu, nu) * chi[nu];
+        rho += chi[mu] * row;
+    }
+    return rho < 0.0 ? 0.0 : rho;
+}
 
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
@@ -1567,39 +1740,31 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     RealMatrix alpha = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.na)});
     RealMatrix beta = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nb)});
     RealMatrix weighted = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.na, w.nb))});
-    double aa[tile], ab[tile], bb[tile];
+    double aa[tile];
+    double ab[tile];
+    double bb[tile];
 
     for (int g = 0; g < G;)
     {
         int rows = 0;
         while (g < G && rows < tile)
         {
-            double* chi = ao.data() + rows * n_basis;
+            double* chi = ao.data() + static_cast<std::ptrdiff_t>(rows) * n_basis;
             const auto& pt = grid.points[static_cast<std::size_t>(g++)];
             const double weight = pt.weight;
             if (!(std::fabs(weight) > 0.0))
                 continue;
             for (int mu = 0; mu < n_basis; ++mu)
+            {
                 chi[static_cast<std::size_t>(mu)] =
                     eval_basis(pack.shells[static_cast<std::size_t>(mu)], pt.x, pt.y, pt.z);
+            }
 
-            auto dens = [&](const RealMatrix& P) {
-                double rho = 0.0;
-                for (int mu = 0; mu < n_basis; ++mu)
-                {
-                    const double cmu = chi[static_cast<std::size_t>(mu)];
-                    if (!(std::fabs(cmu) > 1e-20))
-                        continue;
-                    double row = 0.0;
-                    for (int nu = 0; nu < n_basis; ++nu)
-                        row += P(mu, nu) * chi[static_cast<std::size_t>(nu)];
-                    rho += cmu * row;
-                }
-                return rho < 0.0 ? 0.0 : rho;
-            };
-            const double ra = dens(Pa);
-            const double rb = dens(Pb);
-            double faa = 0.0, fab = 0.0, fbb = 0.0;
+            const double ra = density_at(Pa, chi);
+            const double rb = density_at(Pb, chi);
+            double faa = 0.0;
+            double fab = 0.0;
+            double fbb = 0.0;
             lsda_fxc_fd(ra, rb, faa, fab, fbb);
             if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
                 continue;
@@ -1619,9 +1784,13 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
             gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, Co.data(), n_basis, 0, occupied.data(), tile);
             gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(), tile);
             for (int i = 0; i < no; ++i)
+            {
                 for (int a = 0; a < nv; ++a)
+                {
                     for (int r = 0; r < rows; ++r)
                         P(r, i * nv + a) = occupied(r, i) * virt(r, a);
+                }
+            }
         };
         project(Coa, Cva, w.noa, w.nva, alpha);
         project(Cob, Cvb, w.nob, w.nvb, beta);
@@ -1633,8 +1802,10 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
             if (!m || !n)
                 return;
             for (int j = 0; j < n; ++j)
+            {
                 for (int r = 0; r < rows; ++r)
                     weighted(r, j) = weights[r] * right(r, j);
+            }
             gemm('T', 'N', m, n, rows, 1, left.data(), tile, weighted.data(), tile, 1, w.A.data() + offset, w.nov);
         };
         accumulate(alpha, alpha, aa, 0);
@@ -1644,8 +1815,10 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
 
     // The Coulomb term is already symmetric. Copy the lower triangle once.
     for (int p = 0; p < w.nov; ++p)
+    {
         for (int q = p + 1; q < w.nov; ++q)
             w.A(p, q) = w.A(q, p);
+    }
     return w;
 }
 
@@ -1709,8 +1882,10 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
     const auto roots = w.tda();
     auto result = package_unrestricted(pack, w, roots, true);
     for (double f : result.oscillator_strength)
+    {
         if (!std::isfinite(f))
             throw std::runtime_error("UHF-TDA: nonfinite transition strength");
+    }
     x_[0] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(0, w.na)), {n_states, w.noa, w.nva});
     x_[1] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(w.na, w.nov)), {n_states, w.nob, w.nvb});
     return result;
@@ -1721,8 +1896,10 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
 {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
+    {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
+    }
 
     if (!mf.has_result())
         throw std::runtime_error("TDA::solve: no SCF result — call calc_energy(frame) first");
@@ -1730,8 +1907,10 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
     if (det.restricted() || det.generalized())
         throw std::runtime_error("TDA::solve: requires an unrestricted (UKS) determinant");
     if (mf.xc != xc::XCType::LSDA)
+    {
         throw std::runtime_error("TDA::solve: only LSDA is implemented (pure open-shell ALDA); "
                                  "requested functional is not LSDA (no fallback)");
+    }
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
@@ -1746,8 +1925,10 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
 {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
+    {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
+    }
 
     if (!mf.has_result())
         throw std::runtime_error("TDDFT::solve: no SCF result — call calc_energy(frame) first");
@@ -1755,8 +1936,10 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     if (det.restricted() || det.generalized())
         throw std::runtime_error("TDDFT::solve: requires an unrestricted (UKS) determinant");
     if (mf.xc != xc::XCType::LSDA)
+    {
         throw std::runtime_error("TDDFT::solve: only LSDA is implemented (pure open-shell ALDA); "
                                  "requested functional is not LSDA (no fallback)");
+    }
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
@@ -1810,12 +1993,16 @@ SfIdx sf_indices(const Method& mf, int n_states, int nov_cap, const char* entry,
     s.no = s.alpha_to_beta ? noa : nob;
     s.nv = s.alpha_to_beta ? nvb : nva;
     if (s.no == 0 || s.nv == 0)
+    {
         throw std::runtime_error(std::string(entry) + ": empty SF manifold (need majority occupied and "
                                                       "minority virtual orbitals — no fallback)");
+    }
     s.nov = s.no * s.nv;
     if (n_states < 1 || n_states > s.nov)
+    {
         throw std::invalid_argument(std::string(entry) + ": n_states = " + std::to_string(n_states) +
                                     " outside [1, n_ov = " + std::to_string(s.nov) + "]");
+    }
     if (s.nov > nov_cap)
         throw std::runtime_error(std::string(entry) + ": n_ov = " + std::to_string(s.nov) + cap_tail);
     return s;
@@ -1825,13 +2012,15 @@ void sf_mo_blocks(const SfIdx& s, RealMatrix& Co, RealMatrix& Cv)
 {
     if (s.alpha_to_beta)
     {
-        RealMatrix dummy_v, dummy_o;
+        RealMatrix dummy_v;
+        RealMatrix dummy_o;
         coeff_blocks(s.Ca, s.occ_a, s.virt_a, Co, dummy_v);
         coeff_blocks(s.Cb, s.occ_b, s.virt_b, dummy_o, Cv);
     }
     else
     {
-        RealMatrix dummy_v, dummy_o;
+        RealMatrix dummy_v;
+        RealMatrix dummy_o;
         coeff_blocks(s.Cb, s.occ_b, s.virt_b, Co, dummy_v);
         coeff_blocks(s.Ca, s.occ_a, s.virt_a, dummy_o, Cv);
     }
@@ -1841,6 +2030,7 @@ void symmetrize_matrix(RealMatrix& M)
 {
     const int n = static_cast<int>(M.shape()[0]);
     for (int p = 0; p < n; ++p)
+    {
         for (int q = p + 1; q < n; ++q)
         {
             const double avg = 0.5 * (M(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) +
@@ -1848,6 +2038,7 @@ void symmetrize_matrix(RealMatrix& M)
             M(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) = avg;
             M(static_cast<std::size_t>(q), static_cast<std::size_t>(p)) = avg;
         }
+    }
 }
 
 RealMatrix sf_cis_A(const SfIdx& s, const xt::xtensor<double, 4>& ijab)
@@ -1924,13 +2115,14 @@ ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
         sf_indices(mf, n_states, /*nov_cap=*/512, "SfTDA::solve", " exceeds dense threshold 512 (no fallback)");
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    RealMatrix Co, Cv;
+    RealMatrix Co;
+    RealMatrix Cv;
     sf_mo_blocks(ix, Co, Cv);
     const RealMatrix A = sf_cis_A(ix, mo_transform_eri(eri, Co, Co, Cv, Cv));
 
     auto [w, U] = xt::linalg::eigh(A);
     (void)U;
-    const std::size_t k = static_cast<std::size_t>(n_states);
+    const auto k = static_cast<std::size_t>(n_states);
     ExcitedStatesResult out;
     // No closed-shell S/T split; SF roots are Ms-changing. Reuse `triplet` as
     // the spin-forbidden channel tag (μ = 0).
@@ -1961,7 +2153,7 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A, const RealMatrix
     // Hermitian Casida reduction is not used. RealMatrix is column-major, so
     // the logical block layout below matches the old hand-rolled column-major
     // buffer bit-for-bit under dgeev.
-    const std::size_t n = static_cast<std::size_t>(2 * nov);
+    const auto n = std::size_t{2} * nov;
     RealMatrix M = xt::zeros<double>({n, n});
     for (int i = 0; i < nov; ++i)
     {
@@ -1970,12 +2162,13 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A, const RealMatrix
             const double aij = A(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
             const double bij = B(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
             M(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) = aij;
-            M(static_cast<std::size_t>(i), static_cast<std::size_t>(j + nov)) = bij;
-            M(static_cast<std::size_t>(i + nov), static_cast<std::size_t>(j)) = -bij;
-            M(static_cast<std::size_t>(i + nov), static_cast<std::size_t>(j + nov)) = -aij;
+            M(i, j + nov) = bij;
+            M(i + nov, j) = -bij;
+            M(i + nov, j + nov) = -aij;
         }
     }
-    RealVector wr, wi;
+    RealVector wr;
+    RealVector wi;
     linalg::eig_nonsymmetric(M, wr, wi, nullptr, "SfTDHF::solve");
     std::vector<double> pos;
     pos.reserve(static_cast<std::size_t>(nov));
@@ -1984,7 +2177,7 @@ std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A, const RealMatrix
         if (std::abs(wi(i)) <= imag_tol && wr(i) > 1e-8)
             pos.push_back(wr(i));
     }
-    std::sort(pos.begin(), pos.end());
+    std::ranges::sort(pos);
     return pos;
 }
 
@@ -1998,19 +2191,22 @@ ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
         sf_indices(mf, n_states, /*nov_cap=*/256, "SfTDHF::solve", " exceeds dense SF-RPA threshold 256 (no fallback)");
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    RealMatrix Co, Cv;
+    RealMatrix Co;
+    RealMatrix Cv;
     sf_mo_blocks(ix, Co, Cv);
     const RealMatrix A = sf_cis_A(ix, mo_transform_eri(eri, Co, Co, Cv, Cv));
     const RealMatrix B = sf_cis_B(ix, mo_transform_eri(eri, Co, Cv, Cv, Co));
 
     const std::vector<double> pos = sf_rpa_positive_roots_(A, B);
     if (static_cast<int>(pos.size()) < n_states)
+    {
         throw std::runtime_error("SfTDHF::solve: only " + std::to_string(pos.size()) +
                                  " positive real RPA roots (need " + std::to_string(n_states) +
                                  ") — possible SF-RPA instability or complex spectrum "
                                  "(no fallback)");
+    }
 
-    const std::size_t k = static_cast<std::size_t>(n_states);
+    const auto k = static_cast<std::size_t>(n_states);
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::triplet;
     out.tda = false;

@@ -90,26 +90,13 @@ void remove_uncoupled(RealVector& e, RealMatrix& c, double tol)
     c = std::move(c2);
 }
 
-/// Build 2h1p (or 2p1h if occ/vir swapped) SE auxiliaries, with unit
-/// opposite-spin and same-spin factors.
-///
-/// gf_occ: energies [n_occ_aux], coupling [n_mo × n_occ_aux]
-/// gf_vir: energies [n_vir_aux], coupling [n_mo × n_vir_aux]
-/// eri: full MO (pq|rs) chemist notation [n_mo^4]
-AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c, const RealVector& gf_vir_e,
-                         const RealMatrix& gf_vir_c, const xt::xtensor<double, 4>& eri)
+/// qeri[x,i,j,a] = Σ_{pqr} (x p | q r) C_i[p] C_j[q] C_a[r]
+xt::xtensor<double, 4> half_transform(const xt::xtensor<double, 4>& eri, const RealMatrix& gf_occ_c,
+                                      const RealMatrix& gf_vir_c)
 {
     const int nmo = static_cast<int>(gf_occ_c.shape()[0]);
-    const int nocc_a = static_cast<int>(gf_occ_e.size());
-    const int nvir_a = static_cast<int>(gf_vir_e.size());
-    if (nocc_a < 1 || nvir_a < 1)
-    {
-        RealVector e0 = xt::zeros<double>({static_cast<std::size_t>(0)});
-        RealMatrix c0 = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(0)});
-        return AuxSlice{std::move(e0), std::move(c0)};
-    }
-
-    // qeri[x,i,j,a] = Σ_{pqr} (x p | q r) C_i[p] C_j[q] C_a[r]
+    const int nocc_a = static_cast<int>(gf_occ_c.shape()[1]);
+    const int nvir_a = static_cast<int>(gf_vir_c.shape()[1]);
     xt::xtensor<double, 4> qeri =
         xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(nocc_a),
                            static_cast<std::size_t>(nocc_a), static_cast<std::size_t>(nvir_a)});
@@ -147,76 +134,60 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
             }
         }
     }
+    return qeri;
+}
+
+/// Build 2h1p (or 2p1h if occ/vir swapped) SE auxiliaries, with unit
+/// opposite-spin and same-spin factors.
+///
+/// gf_occ: energies [n_occ_aux], coupling [n_mo × n_occ_aux]
+/// gf_vir: energies [n_vir_aux], coupling [n_mo × n_vir_aux]
+/// eri: full MO (pq|rs) chemist notation [n_mo^4]
+AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c, const RealVector& gf_vir_e,
+                         const RealMatrix& gf_vir_c, const xt::xtensor<double, 4>& eri)
+{
+    const int nmo = static_cast<int>(gf_occ_c.shape()[0]);
+    const int nocc_a = static_cast<int>(gf_occ_e.size());
+    const int nvir_a = static_cast<int>(gf_vir_e.size());
+    if (nocc_a < 1 || nvir_a < 1)
+    {
+        RealVector e0 = xt::zeros<double>({static_cast<std::size_t>(0)});
+        RealMatrix c0 = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(0)});
+        return AuxSlice{std::move(e0), std::move(c0)};
+    }
+
+    const xt::xtensor<double, 4> qeri = half_transform(eri, gf_occ_c, gf_vir_c);
 
     // Max auxiliaries: nocc*(nocc-1)*nvir * 2 (ss/os) + nocc*nvir (diag)
     const int naux_max = nocc_a * (nocc_a - 1) * nvir_a * 2 + nocc_a * nvir_a;
     RealVector e = xt::zeros<double>({static_cast<std::size_t>(naux_max)});
     RealMatrix v = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(naux_max)});
-    const double fpos = std::sqrt(0.5);
-    const double fneg = std::sqrt(0.5);
-    const double fdia = 1.0;
     int p1 = 0;
+    // e_ija = e_i + e_j - e_a for j < i, coupled by √½ (qeri_ija ± qeri_jia).
+    const auto pair_poles = [&](int i, double sign) {
+        for (int j = 0; j < i; ++j)
+        {
+            for (int a = 0; a < nvir_a; ++a)
+            {
+                e(p1) = gf_occ_e(i) + gf_occ_e(j) - gf_vir_e(a);
+                for (int x = 0; x < nmo; ++x)
+                    v(x, p1) = std::sqrt(0.5) * (qeri(x, i, j, a) + sign * qeri(x, j, i, a));
+                ++p1;
+            }
+        }
+    };
     for (int i = 0; i < nocc_a; ++i)
     {
-        // j < i blocks
-        if (i > 0)
-        {
-            const int blk = i * nvir_a;
-            // e_ija = e_i + e_j - e_a
-            for (int j = 0; j < i; ++j)
-            {
-                for (int a = 0; a < nvir_a; ++a)
-                {
-                    const int col = p1 + j * nvir_a + a;
-                    e(static_cast<std::size_t>(col)) = gf_occ_e(static_cast<std::size_t>(i)) +
-                                                       gf_occ_e(static_cast<std::size_t>(j)) -
-                                                       gf_vir_e(static_cast<std::size_t>(a));
-                    for (int x = 0; x < nmo; ++x)
-                    {
-                        const double xija = qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i),
-                                                 static_cast<std::size_t>(j), static_cast<std::size_t>(a));
-                        const double xjia = qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(j),
-                                                 static_cast<std::size_t>(i), static_cast<std::size_t>(a));
-                        v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) = fneg * (xija - xjia);
-                    }
-                }
-            }
-            p1 += blk;
-            for (int j = 0; j < i; ++j)
-            {
-                for (int a = 0; a < nvir_a; ++a)
-                {
-                    const int col = p1 + j * nvir_a + a;
-                    e(static_cast<std::size_t>(col)) = gf_occ_e(static_cast<std::size_t>(i)) +
-                                                       gf_occ_e(static_cast<std::size_t>(j)) -
-                                                       gf_vir_e(static_cast<std::size_t>(a));
-                    for (int x = 0; x < nmo; ++x)
-                    {
-                        const double xija = qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i),
-                                                 static_cast<std::size_t>(j), static_cast<std::size_t>(a));
-                        const double xjia = qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(j),
-                                                 static_cast<std::size_t>(i), static_cast<std::size_t>(a));
-                        v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) = fpos * (xija + xjia);
-                    }
-                }
-            }
-            p1 += blk;
-        }
-        // j = i diagonal (opposite-spin only, fdia)
+        pair_poles(i, -1.0);
+        pair_poles(i, 1.0);
+        // j = i has opposite spin only.
         for (int a = 0; a < nvir_a; ++a)
         {
-            const int col = p1 + a;
-            e(static_cast<std::size_t>(col)) = gf_occ_e(static_cast<std::size_t>(i)) +
-                                               gf_occ_e(static_cast<std::size_t>(i)) -
-                                               gf_vir_e(static_cast<std::size_t>(a));
+            e(p1) = gf_occ_e(i) + gf_occ_e(i) - gf_vir_e(a);
             for (int x = 0; x < nmo; ++x)
-            {
-                v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) =
-                    fdia * qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i), static_cast<std::size_t>(i),
-                                static_cast<std::size_t>(a));
-            }
+                v(x, p1) = qeri(x, i, i, a);
+            ++p1;
         }
-        p1 += nvir_a;
     }
     // Shrink to used width
     RealVector e_use = xt::zeros<double>({static_cast<std::size_t>(p1)});
@@ -407,16 +378,16 @@ GF2Result GF2<Method>::run() const
     }
     for (int a = 0; a < n_vir; ++a)
     {
-        e_vir(static_cast<std::size_t>(a)) = gf_e(static_cast<std::size_t>(n_occ + a));
+        e_vir(a) = gf_e(n_occ + a);
         for (int p = 0; p < n_mo; ++p)
         {
-            c_vir(static_cast<std::size_t>(p), static_cast<std::size_t>(a)) =
-                gf_c(static_cast<std::size_t>(p), static_cast<std::size_t>(n_occ + a));
+            c_vir(static_cast<std::size_t>(p), static_cast<std::size_t>(a)) = gf_c(p, n_occ + a);
         }
     }
 
     // SE = se_part(occ,vir) ⊕ se_part(vir,occ)
     const AuxSlice se_occ = compute_se_part(e_occ, c_occ, e_vir, c_vir, eri);
+    // NOLINTNEXTLINE(readability-suspicious-call-argument): the 2p1h part exchanges occupied and virtual poles
     const AuxSlice se_vir = compute_se_part(e_vir, c_vir, e_occ, c_occ, eri);
     AuxSlice se = combine(se_occ, se_vir);
 
@@ -431,14 +402,13 @@ GF2Result GF2<Method>::run() const
         for (int k = 0; k < naux; ++k)
         {
             const double vij = se.coupling(static_cast<std::size_t>(p), static_cast<std::size_t>(k));
-            H(static_cast<std::size_t>(p), static_cast<std::size_t>(n_mo + k)) = vij;
-            H(static_cast<std::size_t>(n_mo + k), static_cast<std::size_t>(p)) = vij;
+            H(p, n_mo + k) = vij;
+            H(n_mo + k, p) = vij;
         }
     }
     for (int k = 0; k < naux; ++k)
     {
-        H(static_cast<std::size_t>(n_mo + k), static_cast<std::size_t>(n_mo + k)) =
-            se.energy(static_cast<std::size_t>(k));
+        H(n_mo + k, n_mo + k) = se.energy(static_cast<std::size_t>(k));
     }
 
     auto [w, V] = xt::linalg::eigh(H);

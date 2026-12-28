@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -28,15 +27,9 @@ struct SelectedCIResult
     int matvecs{};                 ///< Hamiltonian applications across all solves.
     std::size_t workspace_bytes{}; ///< Reserved CI scratch and state [bytes].
     bool converged{};              ///< Final Davidson convergence.
-    /// @brief Sorted alpha occupations, bit zero denotes the lowest MO.
-    /// @return Alpha masks (dimensionless).
-    [[nodiscard]] std::span<const std::uint64_t> alpha() const { return alpha_; }
-    /// @brief Sorted beta occupations in the same orbital order.
-    /// @return Beta masks (dimensionless).
-    [[nodiscard]] std::span<const std::uint64_t> beta() const { return beta_; }
-    /// @brief Normalized real amplitudes with contiguous beta indices.
-    /// @return Coefficients (dimensionless).
-    [[nodiscard]] std::span<const double> coefficients() const { return coefficients_; }
+    std::vector<std::uint64_t> alpha; ///< Sorted alpha occupations, bit zero denotes the lowest MO.
+    std::vector<std::uint64_t> beta;  ///< Sorted beta occupations in the same orbital order.
+    std::vector<double> coefficients; ///< Normalized real amplitudes with contiguous beta indices.
 
   private:
     friend class SelectedCI;
@@ -44,8 +37,6 @@ struct SelectedCIResult
     friend class ATV::cuda::scf::SelectedCI;
     /// @endcond
     void publish(Frame& frame, double reference_energy);
-    std::vector<std::uint64_t> alpha_, beta_;
-    std::vector<double> coefficients_;
 };
 
 namespace internal

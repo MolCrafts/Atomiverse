@@ -133,7 +133,7 @@ class CphfPack
   private:
     /// @brief Fock response for one perturbation: F^{(x)} + G[P^x]
     ///        [Hartree/Bohr] (G = Coulomb − ½ exchange over `eri_`).
-    [[nodiscard]] RealMatrix fock_response_(int x, const RealMatrix& Py) const;
+    [[nodiscard]] RealMatrix fock_response_(int x, const RealMatrix& Px) const;
 
     const SlaterDeterminant& det_;        ///< Converged reference (borrowed).
     const OrbitalHessian& oh_;            ///< Shared σ-vector kernel (borrowed).

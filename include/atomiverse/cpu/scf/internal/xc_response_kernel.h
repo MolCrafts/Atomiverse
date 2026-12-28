@@ -40,7 +40,7 @@ class XcResponseKernel
     /// @param ch   Singlet or triplet spin adaptation.
     /// @throws std::invalid_argument on an unrestricted determinant, an
     ///         empty shell list or a custom functional (no fallback).
-    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack, xc::XCType xc, const MolecularGrid& grid,
+    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack, xc::XCType xc, MolecularGrid grid,
                      Channel ch);
 
     /// @brief Rotation-space dimension n_occ·n_virt.

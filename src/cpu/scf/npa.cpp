@@ -112,8 +112,7 @@ NpaGroup& NpaBasis::group(GroupIndex& index, int atom, int l)
     auto& id = index.at(atom)[l];
     if (id)
         return groups[id - 1];
-    const auto* row =
-        std::ranges::lower_bound(counts, z, {}, &ShellCounts::last);
+    const auto* row = std::ranges::lower_bound(counts, z, {}, &ShellCounts::last);
     groups.push_back({atom, l, row->core[l], row->minimal[l], {}});
     id = static_cast<int>(groups.size());
     return groups.back();

@@ -510,14 +510,14 @@ SelectedCIResult SelectedCI::calc_energy(Frame& frame)
     internal::SelectedSpace space(*this, h, g, det.n_electrons(Spin::alpha));
     space.adapt(frame);
     SelectedCIResult result{};
-    result.e_tot = space.energy + ints.V_nuc + rhf_.energy_disp();
-    result.residual = space.norm;
-    result.macrocycles = space.cycles;
+    result.e_tot = space.energy() + ints.V_nuc + rhf_.energy_disp();
+    result.residual = space.residual_norm();
+    result.macrocycles = space.cycles();
     result.workspace_bytes = space.workspace_bytes();
-    result.matvecs = space.matvecs;
-    result.alpha_ = space.alphas();
-    result.beta_ = space.betas();
-    result.coefficients_ = std::move(space.coefficients);
+    result.matvecs = space.matvecs();
+    result.alpha = space.alphas();
+    result.beta = space.betas();
+    result.coefficients = std::move(space.coefficients());
     result.publish(frame, rhf_.energy());
     return result;
 }

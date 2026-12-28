@@ -14,12 +14,12 @@ namespace ATV::cpu::scf::internal
 {
 SelectedSpace::SelectedSpace(const SelectedCI& method, const xt::xtensor<double, 2>& one,
                              const xt::xtensor<double, 4>& two, int electrons_per_spin)
-    : options(method), h(one), g(two), n(one.shape(0)), occ(electrons_per_spin)
+    : options(method), h(one), g(two), n(static_cast<int>(one.shape(0))), occ(electrons_per_spin)
 {
     if (n < 1 || n > selected_ci_max_orbitals || occ < 1 || occ > n || h.shape(1) != h.shape(0) ||
         !std::all_of(g.shape().begin(), g.shape().end(), [&](auto d) { return d == h.shape(0); }))
         throw std::invalid_argument("SelectedCI: invalid orbital or electron dimensions");
-    capacity = std::min<long long>(options.max_strings(), choose(n, occ));
+    capacity = static_cast<int>(std::min<long long>(options.max_strings(), choose(n, occ)));
     const int size = capacity * capacity;
     width = std::min(options.max_space(), size);
     for (auto* spin : {&alpha, &beta})
@@ -31,23 +31,24 @@ SelectedSpace::SelectedSpace(const SelectedCI& method, const xt::xtensor<double,
         spin->first.resize(capacity + 1);
         spin->second.resize(capacity + 1);
         const int holes = occ * (n - occ);
-        spin->singles.reserve(capacity * std::min(capacity - 1, holes));
-        spin->doubles.reserve(capacity * std::min(capacity - 1, holes * (occ - 1) * (n - occ - 1) / 4));
+        spin->singles.reserve(static_cast<std::size_t>(capacity) * std::min(capacity - 1, holes));
+        spin->doubles.reserve(static_cast<std::size_t>(capacity) *
+                              std::min(capacity - 1, holes * (occ - 1) * (n - occ - 1) / 4));
     }
-    candidates.reserve(2 * capacity);
-    coefficients.reserve(size);
-    coefficients.push_back(1);
+    candidates.reserve(std::size_t{2} * capacity);
+    coefficients_.reserve(size);
+    coefficients_.push_back(1);
     residual.resize(size);
     diag.resize(size);
     basis.resize(static_cast<std::size_t>(size) * width);
     images.resize(basis.size());
-    projected.resize(width * width);
-    ritz.resize(width * width);
+    projected.resize(static_cast<std::size_t>(width) * width);
+    ritz.resize(static_cast<std::size_t>(width) * width);
     eigenvalues.resize(width);
-    work.resize(4 * width);
+    work.resize(std::size_t{4} * width);
 
     // Selection always uses a != i, so only the delta_rs correction survives.
-    maxima.resize(n * n);
+    maxima.resize(static_cast<std::size_t>(n) * n);
     for (int a = 0; a < n; ++a)
     {
         for (int i = 0; i < n; ++i)
@@ -75,13 +76,13 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
             throw std::length_error("SelectedCI: increase max_strings");
     };
     auto add = [&](Mask s) {
-        if (candidates.size() == static_cast<std::size_t>(2 * capacity))
+        if (candidates.size() == std::size_t{2} * capacity)
             compact();
         candidates.push_back(s);
     };
     for (int k = 0; k < static_cast<int>(spin.strings.size()); ++k)
     {
-        const double weight = cblas_dnrm2(count, coefficients.data() + k * stride, step);
+        const double weight = cblas_dnrm2(count, coefficients_.data() + static_cast<std::ptrdiff_t>(k) * stride, step);
         spin.remap[k] = -1;
         if (weight <= options.ci_coeff_cutoff())
             continue;
@@ -120,7 +121,8 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
     {
         if (spin.remap[k] >= 0)
         {
-            spin.remap[k] = std::ranges::lower_bound(candidates, spin.strings[k]) - candidates.begin();
+            spin.remap[k] =
+                static_cast<int>(std::ranges::lower_bound(candidates, spin.strings[k]) - candidates.begin());
         }
     }
     spin.strings.assign(candidates.begin(), candidates.end());
@@ -128,12 +130,12 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
 
 void SelectedSpace::enlarge()
 {
-    const int na = alpha.strings.size();
-    const int nb = beta.strings.size();
+    const int na = static_cast<int>(alpha.strings.size());
+    const int nb = static_cast<int>(beta.strings.size());
     select(alpha, nb, nb, 1);
     select(beta, 1, na, nb);
-    const int rows = alpha.strings.size();
-    const int cols = beta.strings.size();
+    const int rows = static_cast<int>(alpha.strings.size());
+    const int cols = static_cast<int>(beta.strings.size());
     std::fill_n(residual.begin(), rows * cols, 0.);
     for (int i = 0; i < na; ++i)
     {
@@ -142,11 +144,11 @@ void SelectedSpace::enlarge()
             for (int j = 0; j < nb; ++j)
             {
                 if (beta.remap[j] >= 0)
-                    residual[alpha.remap[i] * cols + beta.remap[j]] = coefficients[i * nb + j];
+                    residual[alpha.remap[i] * cols + beta.remap[j]] = coefficients_[i * nb + j];
             }
         }
     }
-    coefficients.assign(residual.begin(), residual.begin() + rows * cols);
+    coefficients_.assign(residual.begin(), residual.begin() + static_cast<std::ptrdiff_t>(rows) * cols);
     connect(alpha);
     connect(beta);
     for (int i = 0; i < rows; ++i)
@@ -174,7 +176,7 @@ void SelectedSpace::connect(Spin& spin)
 {
     spin.singles.clear();
     spin.doubles.clear();
-    const int m = spin.strings.size();
+    const int m = static_cast<int>(spin.strings.size());
     for (int k = 0; k < m; ++k)
     {
         const Mask s = spin.strings[k];
@@ -190,8 +192,8 @@ void SelectedSpace::connect(Spin& spin)
             }
         }
         spin.energy[k] = energy;
-        spin.first[k] = spin.singles.size();
-        spin.second[k] = spin.doubles.size();
+        spin.first[k] = static_cast<int>(spin.singles.size());
+        spin.second[k] = static_cast<int>(spin.doubles.size());
         for (int l = 0; l < m; ++l)
         {
             const Mask t = spin.strings[l];
@@ -212,13 +214,14 @@ void SelectedSpace::connect(Spin& spin)
             spin.singles.push_back({l, i, a, jw_single_sign(s, i, a), v});
         }
     }
-    spin.first[m] = spin.singles.size();
-    spin.second[m] = spin.doubles.size();
+    spin.first[m] = static_cast<int>(spin.singles.size());
+    spin.second[m] = static_cast<int>(spin.doubles.size());
 }
 
 void SelectedSpace::apply(const double* x, double* y) const
 {
-    const int rows = alpha.strings.size(), cols = beta.strings.size();
+    const int rows = static_cast<int>(alpha.strings.size());
+    const int cols = static_cast<int>(beta.strings.size());
 #pragma omp parallel for schedule(static) if (rows * cols >= 1024)
     for (int i = 0; i < rows; ++i)
     {
@@ -248,7 +251,7 @@ void SelectedSpace::apply(const double* x, double* y) const
             for (int k = alpha.first[i]; k < alpha.first[i + 1]; ++k)
             {
                 const auto& a = alpha.singles[k];
-                const double* row = x + a.target * cols;
+                const double* row = x + static_cast<std::ptrdiff_t>(a.target) * cols;
                 for (int l = beta.first[j]; l < beta.first[j + 1]; ++l)
                 {
                     const auto& b = beta.singles[l];
@@ -268,7 +271,7 @@ std::size_t SelectedSpace::workspace_bytes() const
                bytes(s.doubles) + bytes(s.energy);
     };
     return links(alpha) + links(beta) + bytes(candidates) + bytes(maxima) + bytes(diag) + bytes(basis) + bytes(images) +
-           bytes(projected) + bytes(ritz) + bytes(eigenvalues) + bytes(work) + bytes(residual) + bytes(coefficients);
+           bytes(projected) + bytes(ritz) + bytes(eigenvalues) + bytes(work) + bytes(residual) + bytes(coefficients_);
 }
 
 void SelectedSpace::precondition(std::span<double> direction, double eigenvalue) const
@@ -284,9 +287,9 @@ void SelectedSpace::precondition(std::span<double> direction, double eigenvalue)
 // The small symmetric projection is column-major with leading dimension width.
 void SelectedSpace::solve(double tolerance)
 {
-    const int size = coefficients.size();
+    const int size = static_cast<int>(coefficients_.size());
     const int limit = std::min(width, size);
-    const int lwork = work.size();
+    const int lwork = static_cast<int>(work.size());
     int k = 0;
     double previous = 0;
     for (int iteration = 0; iteration < options.max_iter(); ++iteration)
@@ -294,37 +297,37 @@ void SelectedSpace::solve(double tolerance)
         double* v = basis.data() + static_cast<std::size_t>(k) * size;
         double* hv = images.data() + static_cast<std::size_t>(k) * size;
         if (k == 0)
-            std::ranges::copy(coefficients, v);
+            std::ranges::copy(coefficients_, v);
         const double length = cblas_dnrm2(size, v, 1);
         if (!(length > 0))
             throw std::runtime_error("SelectedCI: empty Davidson direction");
         cblas_dscal(size, 1 / length, v, 1);
         apply(v, hv);
-        ++matvecs;
+        ++matvecs_;
         const int m = k + 1;
-        cblas_dgemv(CblasColMajor, CblasTrans, size, m, 1., basis.data(), size, hv, 1, 0., projected.data() + k * width,
-                    1);
+        cblas_dgemv(CblasColMajor, CblasTrans, size, m, 1., basis.data(), size, hv, 1, 0.,
+                    projected.data() + static_cast<std::ptrdiff_t>(k) * width, 1);
         std::copy_n(projected.begin(), width * m, ritz.begin());
         int info = 0;
         dsyev_("V", "U", &m, ritz.data(), &width, eigenvalues.data(), work.data(), &lwork, &info);
         if (info)
             throw std::runtime_error("SelectedCI: projected eigensolve failed");
-        energy = eigenvalues[0];
+        energy_ = eigenvalues[0];
         cblas_dgemv(CblasColMajor, CblasNoTrans, size, m, 1., basis.data(), size, ritz.data(), 1, 0.,
-                    coefficients.data(), 1);
+                    coefficients_.data(), 1);
         cblas_dgemv(CblasColMajor, CblasNoTrans, size, m, 1., images.data(), size, ritz.data(), 1, 0., residual.data(),
                     1);
-        cblas_daxpy(size, -energy, coefficients.data(), 1, residual.data(), 1);
-        norm = cblas_dnrm2(size, residual.data(), 1);
-        if (norm < std::sqrt(tolerance) && (std::abs(energy - previous) < tolerance || norm < tolerance))
+        cblas_daxpy(size, -energy_, coefficients_.data(), 1, residual.data(), 1);
+        norm_ = cblas_dnrm2(size, residual.data(), 1);
+        if (norm_ < std::sqrt(tolerance) && (std::abs(energy_ - previous) < tolerance || norm_ < tolerance))
             return;
-        previous = energy;
+        previous = energy_;
         if (m == limit)
         {
             k = 0;
             continue;
         }
-        precondition({residual.data(), coefficients.size()}, energy);
+        precondition({residual.data(), coefficients_.size()}, energy_);
         for (int pass = 0; pass < 2; ++pass)
         {
             for (int j = 0; j < m; ++j)
@@ -335,7 +338,7 @@ void SelectedSpace::solve(double tolerance)
         }
         if (cblas_dnrm2(size, residual.data(), 1) < 1e-14)
         {
-            if (norm < std::sqrt(tolerance))
+            if (norm_ < std::sqrt(tolerance))
                 return;
             throw std::runtime_error("SelectedCI: dependent Davidson direction");
         }
@@ -343,6 +346,14 @@ void SelectedSpace::solve(double tolerance)
         ++k;
     }
     throw std::runtime_error("SelectedCI: Davidson iteration limit reached");
+}
+
+double SelectedSpace::macrocycle(double tolerance)
+{
+    const double previous = energy_;
+    solve(tolerance);
+    ++cycles_;
+    return std::abs(energy_ - previous);
 }
 
 namespace
@@ -364,11 +375,8 @@ class SelectionStep : public Component
     [[nodiscard]] std::string name() const override { return "ci_solve"; }
     void launch(const LaunchContext& /*ctx*/) override
     {
-        const double previous = space.energy;
         tolerance = std::max(tolerance * options.tol_decay_rate(), 100 * options.tol());
-        space.solve(tolerance);
-        ++space.cycles;
-        change = std::abs(space.energy - previous);
+        change = space.macrocycle(tolerance);
     }
 };
 
@@ -411,7 +419,7 @@ class SelectionLoop : public Driver<Phase>
         set_serial_on_replica();
         build();
     }
-    void run(Frame& frame, int cap)
+    void run_selection(Frame& frame, int cap)
     {
         setup_pass(frame);
         try
@@ -437,14 +445,15 @@ class SelectionLoop : public Driver<Phase>
 void SelectedSpace::adapt(Frame& frame)
 {
     enlarge();
-    std::ranges::fill(coefficients, 0.);
-    coefficients[std::min_element(diag.begin(), diag.begin() + coefficients.size()) - diag.begin()] = 1.;
-    coefficients.front() += 1e-5;
-    coefficients.back() -= 1e-5;
+    std::ranges::fill(coefficients_, 0.);
+    const auto size = static_cast<std::ptrdiff_t>(coefficients_.size());
+    coefficients_[std::min_element(diag.begin(), diag.begin() + size) - diag.begin()] = 1.;
+    coefficients_.front() += 1e-5;
+    coefficients_.back() -= 1e-5;
     SelectionStep step(*this, options, choose(n, occ));
     SelectionCheck check(step);
     SelectionLoop loop(step, check);
-    loop.run(frame, n);
+    loop.run_selection(frame, n);
     solve(options.tol());
 }
 } // namespace ATV::cpu::scf::internal

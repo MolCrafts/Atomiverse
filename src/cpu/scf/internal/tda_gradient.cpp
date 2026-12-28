@@ -43,8 +43,8 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs)
 
 RealMatrix cis_difference(const RealMatrix& u)
 {
-    const int nv = u.shape()[0];
-    const int no = u.shape()[1];
+    const int nv = static_cast<int>(u.shape()[0]);
+    const int no = static_cast<int>(u.shape()[1]);
     const int n = no + nv;
     RealMatrix dm = xt::zeros<double>({n, n});
     auto o = xt::range(0, no);
@@ -67,7 +67,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
     const auto spin = SlaterDeterminant::Spin::alpha;
     const auto& c = det.coefficients(spin);
     const auto& eps = det.orbital_energies(spin);
-    const int n = c.shape()[0];
+    const int n = static_cast<int>(c.shape()[0]);
     auto o = xt::range(0, no);
     auto v = xt::range(no, nm);
     const RealMatrix co = xt::view(c, xt::all(), o);

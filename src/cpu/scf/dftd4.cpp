@@ -86,8 +86,8 @@ std::array<double, kD4NFreq> trapzd_weights()
     for (int i = 1; i < kD4NFreq - 1; ++i)
     {
         w[static_cast<std::size_t>(i)] =
-            0.5 * ((kFreq[static_cast<std::size_t>(i)] - kFreq[static_cast<std::size_t>(i - 1)]) +
-                   (kFreq[static_cast<std::size_t>(i + 1)] - kFreq[static_cast<std::size_t>(i)]));
+            0.5 *
+            ((kFreq[static_cast<std::size_t>(i)] - kFreq[static_cast<std::size_t>(i - 1)]) + (kFreq[i + 1] - kFreq[i]));
     }
     w[kD4NFreq - 1] = 0.5 * (kFreq[kD4NFreq - 1] - kFreq[kD4NFreq - 2]);
     return w;
@@ -620,9 +620,9 @@ void build_eeq_system(const std::vector<int>& Z, const std::vector<std::array<do
     cn_eeq(Z, pos, cell, periodic, kEeqCnCut, cn, dcn_eeq);
 
     const int ndim = n + 1;
-    A.assign(static_cast<std::size_t>(ndim * ndim), 0.0);
+    A.assign(static_cast<std::size_t>(ndim) * ndim, 0.0);
     rhs.assign(static_cast<std::size_t>(ndim), 0.0);
-    auto at = [&](int i, int j) -> double& { return A[static_cast<std::size_t>(i * ndim + j)]; };
+    auto at = [&](int i, int j) -> double& { return A[static_cast<std::size_t>(i) * ndim + j]; };
 
     if (!periodic)
     {
@@ -747,7 +747,7 @@ struct ReferenceStates
             if (offset[z] >= 0)
                 set_refalpha(model, z, ga, gc, std::span(states).subspan(offset[z], nref_of(z)));
         }
-        coefficients.resize(stride * stride);
+        coefficients.resize(static_cast<std::size_t>(stride) * stride);
         for (int i = 0; i < stride; ++i)
         {
             for (int j = 0; j <= i; ++j)
@@ -946,6 +946,7 @@ DispersionSwitch dispersion_switch(double r2, double cutoff, double width)
 /// `forces` receives the explicit triple-geometry part of F = −∇E (fixed C6);
 /// `dEdc6` receives ∂E/∂C6 per unordered pair on the **lower triangle**
 /// (`dEdc6[max][min]`, C9 chain ½·E_triple/C6), for the caller's CN chain.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the atom triple and the images of its second and third atom
 double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
                  bool periodic, const std::vector<std::vector<double>>& c6, double s9, double a1, double a2, double alp,
                  double disp3_cut, std::vector<std::array<double, 3>>* forces = nullptr,
@@ -1177,64 +1178,26 @@ double dftd4_energy(const std::vector<int>& Z, const std::vector<std::array<doub
 namespace
 {
 
-/// @brief Analytic D4 energy + forces: two-body (BJ + CN_d4 chain + EEQ
-///        charge adjoint) plus optional ATM (`s9 ≠ 0`: explicit triple
-///        geometry + neutral-C6 CN chain; q = 0 ⇒ no EEQ adjoint on that leg).
-///        With `q_fixed` the atomic charges are taken as given (no EEQ, no
-///        adjoint): forces are then −∂E/∂R at fixed q and `dEdq_out`
-///        receives ∂E/∂q_A.
-void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
-                bool periodic, double s6, double s8, double a1, double a2, double ga, double gc, double wf,
-                double charge, double cn_cut, double disp2_cut, double s9, double disp3_cut, double& energy,
-                std::vector<std::array<double, 3>>& forces, const std::vector<double>* q_fixed = nullptr,
-                std::vector<double>* dEdq_out = nullptr, D4Reference model = D4Reference::EEQ, double width = 0)
+/// Weights gw = gwk ζ of the reference states, one row per atom, and the
+/// derivatives of gwk by coordination number and of ζ (`charge_scale`) by charge.
+struct ReferenceWeights
+{
+    ReferenceWeights(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
+                     const std::vector<double>& q, double ga, double gc, double wf);
+
+    std::vector<std::vector<double>> gw, gwk, charge_scale, dgwk_dcn, dscale_dq;
+};
+
+ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vector<int>& Z,
+                                   const std::vector<double>& cn_d, const std::vector<double>& q, double ga, double gc,
+                                   double wf)
 {
     const int n = static_cast<int>(Z.size());
-    forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
-    energy = 0.0;
-    if (n <= 0)
-        return;
-
-    // ---- CN_d4 + neighbour derivatives ----
-    std::vector<double> cn_d;
-    std::vector<std::vector<DCN>> dcn_d4;
-    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
-
-    // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
-    std::vector<double> A;
-    std::vector<double> cn_eeq_v;
-    std::vector<std::vector<DCN>> dcn_eeq;
-    std::vector<int> pivots;
-    std::vector<double> q;
-    if (q_fixed)
-    {
-        if (static_cast<int>(q_fixed->size()) != n)
-            throw std::runtime_error("D4: fixed charges size mismatch");
-        q = *q_fixed;
-    }
-    else
-    {
-        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v, &dcn_eeq);
-        solve_eeq(A, q, pivots);
-    }
-
-    const ReferenceStates refs(Z, ga, gc, model);
-
-    // ---- CN / charge weights and intermediates for ∂gw/∂CN, ∂gw/∂q ----
     int mref = 0;
     for (int zi : Z)
         mref = std::max(mref, nref_of(zi));
-    std::vector<std::vector<double>> gw(static_cast<std::size_t>(n),
-                                        std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-    // gwk_cn part and zeta part; dgwk_cn/dCN, dzeta/dq
-    std::vector<std::vector<double>> gwk(static_cast<std::size_t>(n),
-                                         std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-    std::vector<std::vector<double>> zet(static_cast<std::size_t>(n),
-                                         std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-    std::vector<std::vector<double>> dgwk_dcn(static_cast<std::size_t>(n),
-                                              std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-    std::vector<std::vector<double>> dzet_dq(static_cast<std::size_t>(n),
-                                             std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
+    for (auto* rows : {&gw, &gwk, &charge_scale, &dgwk_dcn, &dscale_dq})
+        rows->assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(mref) + 1, 0.0));
 
     constexpr double eps_norm = 1.0e-150;
     for (int iat = 0; iat < n; ++iat)
@@ -1296,20 +1259,46 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
             const double zval = zeta(ga, gi, qreff, qmod);
             const double dz = dzeta_dqmod(ga, gi, qreff, qmod);
             gwk[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = gwk_ir;
-            zet[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = zval;
+            charge_scale[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = zval;
             dgwk_dcn[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = dgwk_ir;
-            dzet_dq[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = dz;
+            dscale_dq[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = dz;
             gw[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = gwk_ir * zval;
         }
     }
+}
 
-    std::vector<std::vector<double>> c6;
-    atomic_c6(refs, Z, gw, c6);
+/// Adds w ∂C6_ij/∂gw to the reference-weight adjoints of both atoms. For i == j
+/// C6 is quadratic in gw, and the two sums give the factor of two.
+void add_c6_adjoint(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::vector<double>>& gw,
+                    std::size_t i, std::size_t j, double w, std::vector<std::vector<double>>& dEdgw)
+{
+    const int nrefi = nref_of(Z[i]);
+    const int nrefj = nref_of(Z[j]);
+    for (int ir = 1; ir <= nrefi; ++ir)
+    {
+        double s = 0.0;
+        for (int jr = 1; jr <= nrefj; ++jr)
+            s += gw[j][jr] * refs.c6(Z[i], Z[j], ir, jr);
+        dEdgw[i][ir] += w * s;
+    }
+    for (int jr = 1; jr <= nrefj; ++jr)
+    {
+        double s = 0.0;
+        for (int ir = 1; ir <= nrefi; ++ir)
+            s += gw[i][ir] * refs.c6(Z[i], Z[j], ir, jr);
+        dEdgw[j][jr] += w * s;
+    }
+}
 
-    // ---- Two-body BJ energy + explicit R forces + dE/dgw ----
-    std::vector<std::vector<double>> dEdgw(static_cast<std::size_t>(n),
-                                           std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-
+/// Two-body BJ energy, its explicit forces and the adjoints dE/dgw.
+double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
+                  const double cell[3], bool periodic, const std::vector<std::vector<double>>& gw,
+                  const std::vector<std::vector<double>>& c6, double s6, double s8, double a1, double a2,
+                  double disp2_cut, double width, std::vector<std::array<double, 3>>& forces,
+                  std::vector<std::vector<double>>& dEdgw)
+{
+    const int n = static_cast<int>(Z.size());
+    double energy = 0.0;
     std::vector<std::array<double, 3>> trans;
     lattice_points(cell, disp2_cut, periodic, trans);
     const double cut2 = disp2_cut * disp2_cut;
@@ -1326,8 +1315,6 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
             const double r0_8 = std::pow(r0ij, 8);
             const double c6ij = c6[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
             const double fac = (i == j) ? 0.5 : 1.0;
-            const int nrefi = nref_of(zi);
-            const int nrefj = nref_of(zj);
 
             double pair_dedc6 = 0.0; // sum_T −fac · edisp
             for (const auto& t : trans)
@@ -1369,124 +1356,243 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
             }
 
             // Skip reference-state contractions for screened pairs.
-            if (pair_dedc6 == 0)
-                continue;
-            // ∂c6_ij / ∂gw_i[ir] at fixed gw_j
-            std::vector<double> dc6_dgwi(static_cast<std::size_t>(nrefi + 1), 0.0);
-            std::vector<double> dc6_dgwj(static_cast<std::size_t>(nrefj + 1), 0.0);
-            for (int ir = 1; ir <= nrefi; ++ir)
-            {
-                double s = 0.0;
-                for (int jr = 1; jr <= nrefj; ++jr)
-                    s += gw[static_cast<std::size_t>(j)][static_cast<std::size_t>(jr)] * refs.c6(zi, zj, ir, jr);
-                dc6_dgwi[static_cast<std::size_t>(ir)] = s;
-            }
-            for (int jr = 1; jr <= nrefj; ++jr)
-            {
-                double s = 0.0;
-                for (int ir = 1; ir <= nrefi; ++ir)
-                    s += gw[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] * refs.c6(zi, zj, ir, jr);
-                dc6_dgwj[static_cast<std::size_t>(jr)] = s;
-            }
-
-            // dE/dgw through this pair's c6
-            for (int ir = 1; ir <= nrefi; ++ir)
-            {
-                dEdgw[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] +=
-                    pair_dedc6 * dc6_dgwi[static_cast<std::size_t>(ir)];
-            }
-            for (int jr = 1; jr <= nrefj; ++jr)
-            {
-                dEdgw[static_cast<std::size_t>(j)][static_cast<std::size_t>(jr)] +=
-                    pair_dedc6 * dc6_dgwj[static_cast<std::size_t>(jr)];
-            }
+            if (pair_dedc6 != 0)
+                add_c6_adjoint(refs, Z, gw, i, j, pair_dedc6, dEdgw);
         }
     }
+    return energy;
+}
 
-    // ---- dE/dCN_d4 and dE/dq from weight chain ----
+/// Three-body energy with the neutral C6, its explicit forces and the dE/dCN_d4
+/// of the C6 weights.
+double atm_grad(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
+                const double cell[3], bool periodic, const ReferenceWeights& weights, double s9, double a1, double a2,
+                double disp3_cut, double width, std::vector<std::array<double, 3>>& forces, std::vector<double>& dEdCN)
+{
+    // ζ at q = 0 is a constant per (Z, reference), so gw0 = gwk·ζ0 moves only
+    // through CN_d4.
+    const std::size_t n = Z.size();
+    std::vector<std::vector<double>> gw0(n, std::vector<double>(weights.gw.front().size(), 0.0));
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
+            gw0[i][ir] = weights.gwk[i][ir] * refs.reference(Z[i], ir).neutral;
+    }
+    std::vector<std::vector<double>> c6;
+    atomic_c6(refs, Z, gw0, c6);
+
+    std::vector<std::vector<double>> dEdc6(n, std::vector<double>(n, 0.0));
+    constexpr double kAlpAtm = 16.0;
+    const double energy = disp3_atm(Z, pos, cell, periodic, c6, s9, a1, a2, kAlpAtm, disp3_cut, &forces, &dEdc6, width);
+
+    // C6 → gw0 → CN_d4 chain.
+    std::vector<std::vector<double>> dEdgw0(n, std::vector<double>(weights.gw.front().size(), 0.0));
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            if (dEdc6[i][j] != 0.0)
+                add_c6_adjoint(refs, Z, gw0, i, j, dEdc6[i][j], dEdgw0);
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
+            dEdCN[i] += dEdgw0[i][ir] * refs.reference(Z[i], ir).neutral * weights.dgwk_dcn[i][ir];
+    }
+    return energy;
+}
+
+/// Forces of the EEQ matrix, dE = − Σ_{ij} λ_i q_j dA_ij, for a molecule:
+/// A_ij = erf(√gam r)/r.
+void molecular_charge_forces(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
+                             const std::vector<double>& lambda, const std::vector<double>& q,
+                             std::vector<std::array<double, 3>>& forces)
+{
+    const int n = static_cast<int>(Z.size());
+    for (int i = 0; i < n; ++i)
+    {
+        const int zi = Z[static_cast<std::size_t>(i)];
+        for (int j = 0; j < i; ++j)
+        {
+            const int zj = Z[static_cast<std::size_t>(j)];
+            // same gam as energy path (1/(rad_i²+rad_j²) as product form)
+            const double gam =
+                1.0 / (kD4EeqRad[static_cast<std::size_t>(zi)] * kD4EeqRad[static_cast<std::size_t>(zi)] +
+                       kD4EeqRad[static_cast<std::size_t>(zj)] * kD4EeqRad[static_cast<std::size_t>(zj)]);
+            // Use r_vec = R_i − R_j for force direction (consistent F_i −=)
+            const double rx = pos[static_cast<std::size_t>(i)][0] - pos[static_cast<std::size_t>(j)][0];
+            const double ry = pos[static_cast<std::size_t>(i)][1] - pos[static_cast<std::size_t>(j)][1];
+            const double rz = pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2];
+            const double r2 = rx * rx + ry * ry + rz * rz;
+            if (r2 < 1.0e-24)
+                continue;
+            const double r = std::sqrt(r2);
+            const double b = std::sqrt(gam);
+            const double dAdr = derf_over_r(r, b);
+            // dE = −(λ_i q_j + λ_j q_i) dA
+            // ∇_i A = (dA/dr)(R_i−R_j)/r  (A depends on |R_i−R_j|)
+            const double coeff = -(lambda[static_cast<std::size_t>(i)] * q[static_cast<std::size_t>(j)] +
+                                   lambda[static_cast<std::size_t>(j)] * q[static_cast<std::size_t>(i)]);
+            // dE/dR_i = coeff · ∇_i A
+            // F_i = −dE/dR_i = −coeff · (dA/dr) r̂
+            const double pref = -coeff * dAdr / r;
+            const double fx = pref * rx;
+            const double fy = pref * ry;
+            const double fz = pref * rz;
+            forces[static_cast<std::size_t>(i)][0] += fx;
+            forces[static_cast<std::size_t>(i)][1] += fy;
+            forces[static_cast<std::size_t>(i)][2] += fz;
+            forces[static_cast<std::size_t>(j)][0] -= fx;
+            forces[static_cast<std::size_t>(j)][1] -= fy;
+            forces[static_cast<std::size_t>(j)][2] -= fz;
+        }
+    }
+}
+
+/// The same for an orthorhombic cell: A_ij is the sum of the direct and the
+/// reciprocal Ewald parts.
+void periodic_charge_forces(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
+                            const double cell[3], const std::vector<double>& lambda, const std::vector<double>& q,
+                            std::vector<std::array<double, 3>>& forces)
+{
+    const int n = static_cast<int>(Z.size());
+    std::vector<std::array<double, 3>> dtrans;
+    std::vector<std::array<double, 3>> gtrans;
+    ewald_dir_trans(cell, dtrans);
+    ewald_rec_trans(cell, gtrans);
+    const double alp = ewald_alpha(cell);
+    const double vol = cell[0] * cell[1] * cell[2];
+    const double fac_rec = 4.0 * units::pi / vol;
+
+    for (int i = 0; i < n; ++i)
+    {
+        const int zi = Z[static_cast<std::size_t>(i)];
+        for (int j = 0; j < i; ++j)
+        {
+            const int zj = Z[static_cast<std::size_t>(j)];
+            const double gam =
+                1.0 / std::sqrt(kD4EeqRad[static_cast<std::size_t>(zi)] * kD4EeqRad[static_cast<std::size_t>(zi)] +
+                                kD4EeqRad[static_cast<std::size_t>(zj)] * kD4EeqRad[static_cast<std::size_t>(zj)]);
+            // Base displacement R_i − R_j (matches amat build)
+            const double r0x = pos[static_cast<std::size_t>(i)][0] - pos[static_cast<std::size_t>(j)][0];
+            const double r0y = pos[static_cast<std::size_t>(i)][1] - pos[static_cast<std::size_t>(j)][1];
+            const double r0z = pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2];
+
+            // ∇_i A from real-space images of erf(gam r)/r − erf(alp r)/r
+            double gAx = 0.0;
+            double gAy = 0.0;
+            double gAz = 0.0;
+            constexpr double eps = 1.0e-12;
+            for (const auto& t : dtrans)
+            {
+                const double vx = r0x + t[0];
+                const double vy = r0y + t[1];
+                const double vz = r0z + t[2];
+                const double r1 = std::sqrt(vx * vx + vy * vy + vz * vz);
+                if (r1 < eps)
+                    continue;
+                const double dAdr = derf_over_r(r1, gam) - derf_over_r(r1, alp);
+                gAx += dAdr * vx / r1;
+                gAy += dAdr * vy / r1;
+                gAz += dAdr * vz / r1;
+            }
+            // Reciprocal: A += cos(G·r) · fac · exp(−g²/4α²)/g²
+            // ∇_i A += −sin(G·r) G · …
+            for (const auto& gvec : gtrans)
+            {
+                const double g2 = gvec[0] * gvec[0] + gvec[1] * gvec[1] + gvec[2] * gvec[2];
+                if (g2 < eps)
+                    continue;
+                const double phase = gvec[0] * r0x + gvec[1] * r0y + gvec[2] * r0z;
+                const double pref = -std::sin(phase) * fac_rec * std::exp(-0.25 * g2 / (alp * alp)) / g2;
+                gAx += pref * gvec[0];
+                gAy += pref * gvec[1];
+                gAz += pref * gvec[2];
+            }
+
+            const double coeff = -(lambda[static_cast<std::size_t>(i)] * q[static_cast<std::size_t>(j)] +
+                                   lambda[static_cast<std::size_t>(j)] * q[static_cast<std::size_t>(i)]);
+            // F_i = −coeff · ∇_i A
+            const double fx = -coeff * gAx;
+            const double fy = -coeff * gAy;
+            const double fz = -coeff * gAz;
+            forces[static_cast<std::size_t>(i)][0] += fx;
+            forces[static_cast<std::size_t>(i)][1] += fy;
+            forces[static_cast<std::size_t>(i)][2] += fz;
+            forces[static_cast<std::size_t>(j)][0] -= fx;
+            forces[static_cast<std::size_t>(j)][1] -= fy;
+            forces[static_cast<std::size_t>(j)][2] -= fz;
+        }
+    }
+}
+
+/// @brief Analytic D4 energy + forces: two-body (BJ + CN_d4 chain + EEQ
+///        charge adjoint) plus optional ATM (`s9 ≠ 0`: explicit triple
+///        geometry + neutral-C6 CN chain; q = 0 ⇒ no EEQ adjoint on that leg).
+///        With `q_fixed` the atomic charges are taken as given (no EEQ, no
+///        adjoint): forces are then −∂E/∂R at fixed q and `dEdq_out`
+///        receives ∂E/∂q_A.
+void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
+                bool periodic, double s6, double s8, double a1, double a2, double ga, double gc, double wf,
+                double charge, double cn_cut, double disp2_cut, double s9, double disp3_cut, double& energy,
+                std::vector<std::array<double, 3>>& forces, const std::vector<double>* q_fixed = nullptr,
+                std::vector<double>* dEdq_out = nullptr, D4Reference model = D4Reference::EEQ, double width = 0)
+{
+    const int n = static_cast<int>(Z.size());
+    forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
+    energy = 0.0;
+    if (n <= 0)
+        return;
+
+    // ---- CN_d4 + neighbour derivatives ----
+    std::vector<double> cn_d;
+    std::vector<std::vector<DCN>> dcn_d4;
+    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
+
+    // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
+    std::vector<double> A;
+    std::vector<double> cn_eeq_v;
+    std::vector<std::vector<DCN>> dcn_eeq;
+    std::vector<int> pivots;
+    std::vector<double> q;
+    if (q_fixed)
+    {
+        if (static_cast<int>(q_fixed->size()) != n)
+            throw std::runtime_error("D4: fixed charges size mismatch");
+        q = *q_fixed;
+    }
+    else
+    {
+        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v, &dcn_eeq);
+        solve_eeq(A, q, pivots);
+    }
+
+    const ReferenceStates refs(Z, ga, gc, model);
+
+    const ReferenceWeights weights(refs, Z, cn_d, q, ga, gc, wf);
+    const auto rows = weights.gw.front().size();
+
+    std::vector<std::vector<double>> c6;
+    atomic_c6(refs, Z, weights.gw, c6);
+
+    std::vector<std::vector<double>> dEdgw(n, std::vector<double>(rows, 0.0));
+    energy = disp2_grad(refs, Z, pos, cell, periodic, weights.gw, c6, s6, s8, a1, a2, disp2_cut, width, forces, dEdgw);
+
+    // ---- dE/dCN_d4 and dE/dq from the weight chain gw = gwk * charge_scale ----
     std::vector<double> dEdCN_d4(static_cast<std::size_t>(n), 0.0);
     std::vector<double> dEdq(static_cast<std::size_t>(n), 0.0);
     for (int i = 0; i < n; ++i)
     {
-        const int nref = nref_of(Z[static_cast<std::size_t>(i)]);
-        for (int ir = 1; ir <= nref; ++ir)
+        for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
         {
-            const double degw = dEdgw[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)];
-            // gw = gwk * zeta
-            dEdCN_d4[static_cast<std::size_t>(i)] +=
-                degw * zet[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] *
-                dgwk_dcn[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)];
-            dEdq[static_cast<std::size_t>(i)] += degw * gwk[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] *
-                                                 dzet_dq[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)];
+            dEdCN_d4[i] += dEdgw[i][ir] * weights.charge_scale[i][ir] * weights.dgwk_dcn[i][ir];
+            dEdq[i] += dEdgw[i][ir] * weights.gwk[i][ir] * weights.dscale_dq[i][ir];
         }
     }
 
-    // ---- ATM three-body (s9 ≠ 0): explicit triples + neutral-C6 CN chain ----
     if (std::abs(s9) > 1.0e-30)
-    {
-        // Neutral-charge reweight: ζ at q = 0 is a constant per (Z, reference),
-        // so gw0 = gwk·ζ0 moves only through CN_d4.
-        std::vector<std::vector<double>> gw0(static_cast<std::size_t>(n),
-                                             std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-        for (int i = 0; i < n; ++i)
-        {
-            for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
-                gw0[i][ir] = gwk[i][ir] * refs.reference(Z[i], ir).neutral;
-        }
-
-        std::vector<std::vector<double>> c6a;
-        atomic_c6(refs, Z, gw0, c6a);
-
-        // Triple kernel: energy, explicit −∇E at fixed C6, and ∂E/∂C6.
-        std::vector<std::vector<double>> dEdc6a(static_cast<std::size_t>(n),
-                                                std::vector<double>(static_cast<std::size_t>(n), 0.0));
-        constexpr double kAlpAtm = 16.0;
-        energy += disp3_atm(Z, pos, cell, periodic, c6a, s9, a1, a2, kAlpAtm, disp3_cut, &forces, &dEdc6a, width);
-
-        // C6 → gw0 → CN_d4 chain (folds into the shared CN force pass below).
-        std::vector<std::vector<double>> dEdgw0(static_cast<std::size_t>(n),
-                                                std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-        for (int i = 0; i < n; ++i)
-        {
-            const int zi = Z[static_cast<std::size_t>(i)];
-            const int nrefi = nref_of(zi);
-            for (int j = 0; j <= i; ++j)
-            {
-                const double w = dEdc6a[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
-                if (w == 0.0)
-                    continue;
-                const int zj = Z[static_cast<std::size_t>(j)];
-                const int nrefj = nref_of(zj);
-                for (int ir = 1; ir <= nrefi; ++ir)
-                {
-                    double s = 0.0;
-                    for (int jr = 1; jr <= nrefj; ++jr)
-                        s += gw0[static_cast<std::size_t>(j)][static_cast<std::size_t>(jr)] * refs.c6(zi, zj, ir, jr);
-                    dEdgw0[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] += w * s;
-                }
-                // i == j: c6_ii is quadratic in gw0_i — this second pass adds
-                // the other factor, giving the required factor of two.
-                for (int jr = 1; jr <= nrefj; ++jr)
-                {
-                    double s = 0.0;
-                    for (int ir = 1; ir <= nrefi; ++ir)
-                        s += gw0[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] * refs.c6(zi, zj, ir, jr);
-                    dEdgw0[static_cast<std::size_t>(j)][static_cast<std::size_t>(jr)] += w * s;
-                }
-            }
-        }
-        for (int i = 0; i < n; ++i)
-        {
-            const int nref = nref_of(Z[static_cast<std::size_t>(i)]);
-            for (int ir = 1; ir <= nref; ++ir)
-            {
-                dEdCN_d4[static_cast<std::size_t>(i)] +=
-                    dEdgw0[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] *
-                    refs.reference(Z[i], ir).neutral *
-                    dgwk_dcn[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)];
-            }
-        }
-    }
+        energy += atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4);
 
     // CN_d4 forces (two-body chain + ATM neutral-C6 chain)
     apply_cn_forces(dEdCN_d4, dcn_d4, forces);
@@ -1519,120 +1625,13 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
     apply_cn_forces(dEdCN_eeq, dcn_eeq, forces);
 
-    // (b) A(R) geometry: dE = − Σ_{ij} λ_i q_j dA_ij
-    // Molecular: A_ij = erf(√gam r)/r with r = |R_j − R_i| in build (sign ok).
-    // Periodic: A_ij = amat_dir + amat_rec.
-    if (!periodic)
+    if (periodic)
     {
-        for (int i = 0; i < n; ++i)
-        {
-            const int zi = Z[static_cast<std::size_t>(i)];
-            for (int j = 0; j < i; ++j)
-            {
-                const int zj = Z[static_cast<std::size_t>(j)];
-                // same gam as energy path (1/(rad_i²+rad_j²) as product form)
-                const double gam =
-                    1.0 / (kD4EeqRad[static_cast<std::size_t>(zi)] * kD4EeqRad[static_cast<std::size_t>(zi)] +
-                           kD4EeqRad[static_cast<std::size_t>(zj)] * kD4EeqRad[static_cast<std::size_t>(zj)]);
-                // Use r_vec = R_i − R_j for force direction (consistent F_i −=)
-                const double rx = pos[static_cast<std::size_t>(i)][0] - pos[static_cast<std::size_t>(j)][0];
-                const double ry = pos[static_cast<std::size_t>(i)][1] - pos[static_cast<std::size_t>(j)][1];
-                const double rz = pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2];
-                const double r2 = rx * rx + ry * ry + rz * rz;
-                if (r2 < 1.0e-24)
-                    continue;
-                const double r = std::sqrt(r2);
-                const double b = std::sqrt(gam);
-                const double dAdr = derf_over_r(r, b);
-                // dE = −(λ_i q_j + λ_j q_i) dA
-                // ∇_i A = (dA/dr)(R_i−R_j)/r  (A depends on |R_i−R_j|)
-                const double coeff = -(lambda[static_cast<std::size_t>(i)] * q[static_cast<std::size_t>(j)] +
-                                       lambda[static_cast<std::size_t>(j)] * q[static_cast<std::size_t>(i)]);
-                // dE/dR_i = coeff · ∇_i A
-                // F_i = −dE/dR_i = −coeff · (dA/dr) r̂
-                const double pref = -coeff * dAdr / r;
-                const double fx = pref * rx;
-                const double fy = pref * ry;
-                const double fz = pref * rz;
-                forces[static_cast<std::size_t>(i)][0] += fx;
-                forces[static_cast<std::size_t>(i)][1] += fy;
-                forces[static_cast<std::size_t>(i)][2] += fz;
-                forces[static_cast<std::size_t>(j)][0] -= fx;
-                forces[static_cast<std::size_t>(j)][1] -= fy;
-                forces[static_cast<std::size_t>(j)][2] -= fz;
-            }
-        }
+        periodic_charge_forces(Z, pos, cell, lambda, q, forces);
     }
     else
     {
-        std::vector<std::array<double, 3>> dtrans;
-        std::vector<std::array<double, 3>> gtrans;
-        ewald_dir_trans(cell, dtrans);
-        ewald_rec_trans(cell, gtrans);
-        const double alp = ewald_alpha(cell);
-        const double vol = cell[0] * cell[1] * cell[2];
-        const double fac_rec = 4.0 * units::pi / vol;
-
-        for (int i = 0; i < n; ++i)
-        {
-            const int zi = Z[static_cast<std::size_t>(i)];
-            for (int j = 0; j < i; ++j)
-            {
-                const int zj = Z[static_cast<std::size_t>(j)];
-                const double gam =
-                    1.0 / std::sqrt(kD4EeqRad[static_cast<std::size_t>(zi)] * kD4EeqRad[static_cast<std::size_t>(zi)] +
-                                    kD4EeqRad[static_cast<std::size_t>(zj)] * kD4EeqRad[static_cast<std::size_t>(zj)]);
-                // Base displacement R_i − R_j (matches amat build)
-                const double r0x = pos[static_cast<std::size_t>(i)][0] - pos[static_cast<std::size_t>(j)][0];
-                const double r0y = pos[static_cast<std::size_t>(i)][1] - pos[static_cast<std::size_t>(j)][1];
-                const double r0z = pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2];
-
-                // ∇_i A from real-space images of erf(gam r)/r − erf(alp r)/r
-                double gAx = 0.0;
-                double gAy = 0.0;
-                double gAz = 0.0;
-                constexpr double eps = 1.0e-12;
-                for (const auto& t : dtrans)
-                {
-                    const double vx = r0x + t[0];
-                    const double vy = r0y + t[1];
-                    const double vz = r0z + t[2];
-                    const double r1 = std::sqrt(vx * vx + vy * vy + vz * vz);
-                    if (r1 < eps)
-                        continue;
-                    const double dAdr = derf_over_r(r1, gam) - derf_over_r(r1, alp);
-                    gAx += dAdr * vx / r1;
-                    gAy += dAdr * vy / r1;
-                    gAz += dAdr * vz / r1;
-                }
-                // Reciprocal: A += cos(G·r) · fac · exp(−g²/4α²)/g²
-                // ∇_i A += −sin(G·r) G · …
-                for (const auto& gvec : gtrans)
-                {
-                    const double g2 = gvec[0] * gvec[0] + gvec[1] * gvec[1] + gvec[2] * gvec[2];
-                    if (g2 < eps)
-                        continue;
-                    const double phase = gvec[0] * r0x + gvec[1] * r0y + gvec[2] * r0z;
-                    const double pref = -std::sin(phase) * fac_rec * std::exp(-0.25 * g2 / (alp * alp)) / g2;
-                    gAx += pref * gvec[0];
-                    gAy += pref * gvec[1];
-                    gAz += pref * gvec[2];
-                }
-
-                const double coeff = -(lambda[static_cast<std::size_t>(i)] * q[static_cast<std::size_t>(j)] +
-                                       lambda[static_cast<std::size_t>(j)] * q[static_cast<std::size_t>(i)]);
-                // F_i = −coeff · ∇_i A
-                const double fx = -coeff * gAx;
-                const double fy = -coeff * gAy;
-                const double fz = -coeff * gAz;
-                forces[static_cast<std::size_t>(i)][0] += fx;
-                forces[static_cast<std::size_t>(i)][1] += fy;
-                forces[static_cast<std::size_t>(i)][2] += fz;
-                forces[static_cast<std::size_t>(j)][0] -= fx;
-                forces[static_cast<std::size_t>(j)][1] -= fy;
-                forces[static_cast<std::size_t>(j)][2] -= fz;
-            }
-        }
+        molecular_charge_forces(Z, pos, lambda, q, forces);
     }
 }
 

@@ -23,20 +23,20 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients)
     for (std::size_t i = 0; i < g.size(); ++i)
         g.data()[i] = i < 25 ? 0.0 : std::cos(i + 0.3);
     internal::CasscfIntegrals mo(g, 4, 2);
-    const auto* inactive = mo.inactive.data();
+    const auto* inactive = mo.inactive().data();
     ASSERT_NE(inactive, nullptr);
     for (int core : {0, 1, 2, 0})
     {
         for (std::size_t i = 0; i < C.size(); ++i)
             C.data()[i] = std::sin(i + 0.7 * core);
         mo.transform(h, C, core);
-        EXPECT_EQ(mo.inactive.data(), inactive);
+        EXPECT_EQ(mo.inactive().data(), inactive);
         const auto full = ao2mo_full(g, C, 4);
         const auto bare = mo_hcore(h, C, 4);
         double trace = 0;
         for (int i = 0; i < core; ++i)
             trace += bare(i, i);
-        EXPECT_NEAR(mo.bare_core_trace, trace, 1e-12);
+        EXPECT_NEAR(mo.bare_core_trace(), trace, 1e-12);
         for (int p = 0; p < 4; ++p)
         {
             for (int q = 0; q < 4; ++q)
@@ -44,13 +44,13 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients)
                 double expected = bare(p, q);
                 for (int i = 0; i < core; ++i)
                     expected += 2 * full(p, q, i, i) - full(p, i, q, i);
-                EXPECT_NEAR(mo.inactive(p, q), expected, 1e-12);
+                EXPECT_NEAR(mo.inactive()(p, q), expected, 1e-12);
                 for (int u = 0; u < 2; ++u)
                 {
                     for (int v = 0; v < 2; ++v)
                     {
-                        EXPECT_NEAR(mo.coulomb(p, q, u, v), full(p, q, core + u, core + v), 1e-12);
-                        EXPECT_NEAR(mo.exchange(p, q, u, v), full(p, core + u, q, core + v), 1e-12);
+                        EXPECT_NEAR(mo.coulomb()(p, q, u, v), full(p, q, core + u, core + v), 1e-12);
+                        EXPECT_NEAR(mo.exchange()(p, q, u, v), full(p, core + u, q, core + v), 1e-12);
                     }
                 }
             }
@@ -79,9 +79,9 @@ TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders)
     xt::xtensor<double, 2> C = {{0.6, -0.8, 0.}, {0.8, 0.6, 0.}, {0., 0., 1.}};
     dense.transform(h, C, 1);
     packed.transform(h, C, 1);
-    EXPECT_TRUE(packed.inactive == dense.inactive);
-    EXPECT_TRUE(packed.coulomb == dense.coulomb);
-    EXPECT_TRUE(packed.exchange == dense.exchange);
+    EXPECT_TRUE(packed.inactive() == dense.inactive());
+    EXPECT_TRUE(packed.coulomb() == dense.coulomb());
+    EXPECT_TRUE(packed.exchange() == dense.exchange());
 }
 
 TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState)
@@ -437,8 +437,7 @@ TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit)
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
-    cycle.mo->inactive = input.ints.Hcore;
-    cycle.mo->coulomb.fill(0);
+    cycle.mo->transform(input.ints.Hcore, xt::eye<double>(3), 0);
     cycle.have_accepted = true;
     cycle.K(2, 0) = 0.01;
     cycle.K(0, 2) = -0.01;
@@ -458,8 +457,7 @@ TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual)
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
-    cycle.mo->inactive.fill(0);
-    cycle.mo->coulomb.fill(0);
+    cycle.mo->transform(xt::zeros<double>({3, 3}), xt::eye<double>(3), 0);
     cycle.have_accepted = true;
     cycle.accepted_energy = -4;
     cycle.e_cas = -3;

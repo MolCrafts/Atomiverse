@@ -68,8 +68,8 @@ double neutral(const XDM::Reference& ref, double scale, double r)
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
 
-XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> refs)
-    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(refs))
+XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
+    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
 {
     internal::validate_xdm(basis, a1, a2, references_);
 }
@@ -145,7 +145,7 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
             continue;
         if (occ(j) != 1 || col >= no)
             throw std::invalid_argument("XDM requires integer occupations");
-        columns.push_back(j);
+        columns.push_back(static_cast<int>(j));
         ++col;
     }
     if (col != no)
@@ -155,7 +155,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
 {
     const auto& [mol, shells, refs, columns, no] = input;
     const auto& centers = mol.atoms;
-    const int n = centers.size();
+    const int n = static_cast<int>(centers.size());
     const int nao = shells.n_basis;
     scale.resize(n);
     sep.resize(static_cast<std::size_t>(n) * n);
@@ -173,7 +173,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
         const int nr = a.Z == 1 ? 40 : 60;
         for (int j = 1; j <= nr; ++j)
         {
-            const double q = double(j) / (nr + 1);
+            const double q = static_cast<double>(j) / (nr + 1);
             const double r = scale[i] * q / (1 - q);
             nodes.push_back({i, r, 4 * std::numbers::pi * r * r * scale[i] / ((nr + 1) * (1 - q) * (1 - q))});
         }
@@ -221,8 +221,8 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     std::vector<Atom> partial(groups * n);
 #pragma omp parallel
     {
-        std::vector<double> ao(angular * 5 * nao);
-        std::vector<double> mo(angular * 5 * no);
+        std::vector<double> ao(static_cast<std::size_t>(angular) * 5 * nao);
+        std::vector<double> mo(static_cast<std::size_t>(angular) * 5 * no);
         std::vector<double> r(n);
         std::vector<double> partition(n);
         std::vector<double> density(n);
@@ -239,13 +239,14 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                     const auto& p = lebedev::grid_194[g];
                     points[g] = {origin[0] + radius * p.x, origin[1] + radius * p.y, origin[2] + radius * p.z};
                     for (int i = 0; i < nao; ++i)
-                        panels(shells.shells[i], points[g], max_c[i], ao.data() + 5 * (i * angular + g));
+                        panels(shells.shells[i], points[g], max_c[i],
+                               ao.data() + std::ptrdiff_t{5} * (i * angular + g));
                 }
                 linalg::internal::gemm('N', 'T', no, 5 * angular, nao, 1, occupied.data(), no, ao.data(), 5 * angular,
                                        0, mo.data(), no);
                 for (int g = 0; g < angular; ++g)
                 {
-                    const double* psi = mo.data() + 5 * g * no;
+                    const double* psi = mo.data() + std::ptrdiff_t{5} * g * no;
                     double rho = 0;
                     double lap = 0;
                     Vec half_grad{};

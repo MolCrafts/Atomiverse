@@ -62,6 +62,6 @@ TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation)
     {
         const auto lhs = cp.apply_lhs({cp.response()(x, 0), cp.response()(x, 1)});
         for (int p = 0; p < 2; ++p)
-            EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), CphfPack::cg_tol);
+            EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), internal::CphfPack::cg_tol);
     }
 }

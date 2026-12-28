@@ -144,7 +144,7 @@ namespace internal
 /// Fixed determinant sector and LAPACK storage for repeated CI solves.
 struct DenseCiWorkspace
 {
-    void prepare(int orbitals, int alpha, int beta);
+    void prepare(int n_mo, int n_alpha, int n_beta);
     void assemble(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double shift);
     void diagonalize();
     CiSolution ground;

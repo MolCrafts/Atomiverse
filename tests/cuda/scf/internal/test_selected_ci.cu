@@ -61,7 +61,7 @@ TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff)
         SCOPED_TRACE(integral);
         g(2, 1, 3, 0) = integral;
         internal::SelectedSpace cpu(method, h, g, 2);
-        cpu.coefficients[0] = weight;
+        cpu.coefficients()[0] = weight;
         cpu.enlarge();
 
         thrust::device_vector<double> eri(g.data(), g.data() + g.size());

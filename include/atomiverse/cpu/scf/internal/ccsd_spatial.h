@@ -95,13 +95,16 @@ struct CcsdSpatialCycle
     /// @brief True when the reference has no virtual orbitals.
     bool trivial = false;
 
-  private:
-    void update_cc2_doubles();
-    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
+    // Spin-adapted integrals and scratch of the residuals.
     xt::xtensor<double, 4> direct_exchange_kcd, direct_exchange_kld;
     xt::xtensor<double, 2> occupied_product, virtual_product;
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
+
+  private:
+    void allocate_residuals();
+    void update_cc2_doubles();
+    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
 
     [[nodiscard]] double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
     [[nodiscard]] double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }
