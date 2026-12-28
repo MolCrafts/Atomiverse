@@ -17,13 +17,15 @@ def dot(x, y):
     return sum(a * b for a, b in zip(x, y, strict=True))
 
 
-def pin(deck, beta):
+def pin(deck, beta, displacement=0, shear=0):
     c = mp.mpf("8.9875517923e9") * mp.mpf("1.602176634e-9")
     xyz = [(0, 0, 8), (0, 0, 12), (0, 0, 2), (0, 0, 18)]
     if deck == "offset":
         xyz = [(2, 3, 8), (3, 4, 10), (1, 2, 2), (4, 1, 18)]
     if deck == "image":
         xyz[1] = (10, 0, 12)
+    # Optional displacement of ion 0 or volume-preserving xy shear.
+    xyz[0] = (xyz[0][0] + displacement, *xyz[0][1:])
     alpha = [1, mp.mpf("1.5")] if deck != "bare" else []
     n = 2 + 3 * len(alpha)
     perm = [1, mp.mpf("-0.5") if deck == "offset" else -1]
@@ -32,6 +34,7 @@ def pin(deck, beta):
         if h[::-1] <= (0, 0, 0):
             continue
         k = [2 * mp.pi * h[a] / length[a] for a in axes]
+        k[1] -= shear * k[0]
         s = dot(k, k)
         if s < 200 * beta**2:
             modes.append((k, mp.pi / 250 * mp.exp(-s / (4 * beta**2)) / s))
@@ -50,6 +53,7 @@ def pin(deck, beta):
         images = []
         for t in itertools.product(range(-4, 5), repeat=3):
             d = [r[a] + t[a] * length[a] for a in axes]
+            d[0] += shear * d[1]
             u = dot(d, d)
             if not u or u > 625:
                 continue
@@ -70,7 +74,7 @@ def pin(deck, beta):
             hess += mp.eye(3) * p + v * v.T * q
             images.append(d)
         for k, w in modes:
-            co, si = mp.cos_sin(dot(r, k))
+            co, si = mp.cos_sin(dot(r, k) + shear * r[1] * k[0])
             g += w * co
             for a in axes:
                 grad[a] -= w * si * k[a]
@@ -116,13 +120,15 @@ def pin(deck, beta):
         matrix[n, i] = matrix[i, n] = 1
     rhs[n] = -sum(perm)
     x = mp.lu_solve(matrix, rhs)
+    if displacement or shear:
+        return omega(x)
     charges, mu = unpack(x)
     force = mp.matrix(4, 3)
     virial = mp.matrix(6, 1)
     for i, j, e, pol, (_, _, _, images) in pairs:
         gamma = 2 / mp.sqrt(e) if e else 0
 
-        def energy(d):
+        def energy(d, gamma=gamma, pol=pol, i=i, j=j):
             u = dot(d, d)
 
             def scalar(v):
@@ -168,21 +174,21 @@ def pin(deck, beta):
             virial[l] += (
                 c * w * (scale * abs(s) ** 2 / 2 - k[a] * mp.im(ds * mp.conj(s)))
             )
-    return dict(
-        deck=deck,
-        beta=float(beta),
-        python=sys.version.split()[0],
-        mpmath=mp.__version__,
-        dps=mp.mp.dps,
-        residual=float(mp.norm(matrix * x - rhs)),
-        q=list(map(float, charges)),
-        mu=[list(map(float, v)) for v in mu],
-        force=[[float(force[i, a]) for a in axes] for i in range(4)],
-        virial=list(map(float, virial)),
-        omega=float(omega(x)),
-        work=float(-x[1]),
-        electrostatic=float(omega(x) + x[1]),
-    )
+    return {
+        "deck": deck,
+        "beta": float(beta),
+        "python": sys.version.split()[0],
+        "mpmath": mp.__version__,
+        "dps": mp.mp.dps,
+        "residual": float(mp.norm(matrix * x - rhs)),
+        "q": list(map(float, charges)),
+        "mu": [list(map(float, v)) for v in mu],
+        "force": [[float(force[i, a]) for a in axes] for i in range(4)],
+        "virial": list(map(float, virial)),
+        "omega": float(omega(x)),
+        "work": float(-x[1]),
+        "electrostatic": float(omega(x) + x[1]),
+    }
 
 
 if __name__ == "__main__":
@@ -194,4 +200,13 @@ if __name__ == "__main__":
     mp.mp.dps = args.dps
     for case in args.deck:
         for split in args.splits:
-            print(json.dumps(pin(case, mp.mpf(split))), flush=True)
+            beta = mp.mpf(split)
+            record = pin(case, beta)
+            if case == "offset":
+                h = mp.mpf("1e-7")
+                for key in ("displacement", "shear"):
+                    record[key] = float(
+                        (pin(case, beta, **{key: -h}) - pin(case, beta, **{key: h}))
+                        / (2 * h)
+                    )
+            print(json.dumps(record), flush=True)
