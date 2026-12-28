@@ -72,6 +72,15 @@ TEST(GaussianBasis, ConstructorLoadsHydrogenMoloptSrContraction) {
     EXPECT_NEAR(s.coef_at(4, 2), 0.869031854000, kTol);
 }
 
+TEST(GaussianBasis, ConstructorLoadsAluminiumMoloptSr) {
+    const GaussianBasis b(molrs::Element::Al, "DZVP-MOLOPT-SR-GTH");
+    ASSERT_EQ(b.sets.size(), 1u);
+    ASSERT_EQ(b.sets[0].nexp(), 4);
+    ASSERT_EQ(b.sets[0].ncoef, 5);
+    EXPECT_EQ(basis_nshell_l(b, 2), 1);
+    EXPECT_DOUBLE_EQ(b.sets[0].coef_at(3, 4), 0.735529744423);
+}
+
 // Si DZVP-MOLOPT-GTH (gpw-pbesol-si table row).
 TEST(GaussianBasis, ConstructorLoadsSiliconMoloptDzvp) {
     const GaussianBasis b =
