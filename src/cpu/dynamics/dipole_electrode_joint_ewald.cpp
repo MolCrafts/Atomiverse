@@ -76,6 +76,10 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx) {
     state_.resize(d);
     b_.resize(d);
     batch_.resize(std::max(width * d, size_t(2) * n));
+    // Reuse unit phases across the solve, bounding extra storage even for
+    // many fixed charges. Recompute modes beyond the 8 MiB workspace.
+    constexpr size_t capacity = (8 << 20) / sizeof(std::complex<double>);
+    phases_.resize(n ? n * std::min(waves_->size(), capacity / n) : 0);
 }
 void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx) {
     auto& f = ctx.frame;
@@ -239,7 +243,10 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx) {
         double *re = batch_.data() + used * d, *im = re + d;
         re[fixed] = im[fixed] = 0;
         for (int i = 0; i < n; ++i) {
-            auto phase = std::polar(weight, dot(k, position(i)));
+            auto phase = std::polar(1., dot(k, position(i)));
+            if (l * n + i < phases_.size())
+                phases_[l * n + i] = phase;
+            phase *= weight;
             if (qi_[i] != fixed) {
                 re[qi_[i]] = phase.real();
                 im[qi_[i]] = phase.imag();
@@ -324,7 +331,9 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx) {
         double w = qqrd2e_ * scale * waves.kw()[l];
         Complex sum{}, dip[3]{};
         for (int i = 0; i < n; ++i) {
-            auto phase = std::polar(1., dot(k, position(i)));
+            auto phase = l * n + i < phases_.size()
+                             ? phases_[l * n + i]
+                             : std::polar(1., dot(k, position(i)));
             Vec mu = moment(i);
             auto term = phase * Complex(charge[i], dot(k, mu));
             batch_[2 * i] = term.real();

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "atomiverse/cpu/longrange/ewald_sum.h"
+#include <complex>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -131,6 +132,7 @@ class DipoleElectrodeJoint : public cpu::Component {
     std::array<double, 3> cell_{};
     std::vector<int> qi_, mi_;
     std::vector<double> state_, batch_;
+    std::vector<std::complex<double>> phases_;
     int dimension_ = 0;
     void prepare_periodic_(const BuildContext&);
     void periodic_(const LaunchContext&);
