@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/pulay.h"
 #include <algorithm>
 #include <cblas.h>
@@ -12,13 +13,6 @@
 #include <string>
 #include <tuple>
 #include <xtensor-blas/xlinalg.hpp>
-
-// Real symmetric eigensolver (lower triangle).
-extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
-                        double*, const int*, const double*, const double*,
-                        const int*, const int*, const double*, int*, double*,
-                        double*, const int*, int*, double*, const int*, int*,
-                        const int*, int*);
 
 namespace ATV::cpu::linalg::internal {
 namespace {
