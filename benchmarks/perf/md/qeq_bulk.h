@@ -2,10 +2,10 @@
 #pragma once
 #include <cmath>
 
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 
 ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk-cuda",
                   qeq_backend,
@@ -56,4 +56,4 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk
     s.metric("pair", f.meta.get(kEnergy), "lj");
     s.metric("atoms", n, "atoms");
 }
-} // namespace
+} // namespace atv_perf

@@ -26,6 +26,7 @@ ATV_PERF_CASE(
     for (int m = 0; m < n; ++m)
     {
         const int p = 4 * m;
+        const int layer = m / side / side;
         for (int j = 0; j < 4; ++j)
         {
             int i = p + j;
@@ -34,7 +35,7 @@ ATV_PERF_CASE(
             f.span(kAtom_type)[i] = j == 3 ? 1 : 0;
             f.span(kAtom_x)[i] = (.25 + m % side) * spacing + (j == 1 ? .3 : 0);
             f.span(kAtom_y)[i] = (.25 + m / side % side) * spacing + (j == 2 ? .3 : 0);
-            f.span(kAtom_z)[i] = (.25 + m / side / side) * spacing;
+            f.span(kAtom_z)[i] = (.25 + layer) * spacing;
             f.span(kAtom_vx)[i] = j == 3 ? 0 : .05 * std::sin(m);
             f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
         }

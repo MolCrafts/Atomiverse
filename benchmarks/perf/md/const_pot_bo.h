@@ -1,8 +1,8 @@
 #pragma once
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.const-pot-bo-cuda",
                   plate_backend,
                   Scope::steady_loop,
@@ -69,4 +69,4 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.co
     s.metric("skin", skin, "angstrom");
     s.check_invariant("neutrality", bo.neutrality_residual(), 1e-12, "e", "Projected plate charge");
 }
-} // namespace
+} // namespace atv_perf

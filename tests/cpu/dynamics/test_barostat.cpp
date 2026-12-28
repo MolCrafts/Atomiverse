@@ -15,7 +15,7 @@
 
 TEST(Barostat, RequiresSystemStressIsTrue)
 {
-    ATV::cpu::md::Barostat baro(/*P=*/0.0, 1000.0, /*dt=*/1.0);
+    ATV::cpu::md::Barostat baro(/*P_target=*/0.0, 1000.0, /*dt=*/1.0);
     EXPECT_TRUE(baro.requires_system_stress());
 }
 

@@ -443,9 +443,10 @@ TEST(FixSettle, LaunchFinalIntegrateIsExactForEveryWaterOfBatch)
         for (int a = 0; a < 3; ++a)
         {
             const int r = 3 * k + a;
+            const int layer = k / 16;
             f.span(kAtom_x)[r] = one.span(kAtom_x)[a] + 3.0 * (k % 4);
             f.span(kAtom_y)[r] = one.span(kAtom_y)[a] + 3.0 * ((k / 4) % 4);
-            f.span(kAtom_z)[r] = one.span(kAtom_z)[a] + 3.0 * (k / 16);
+            f.span(kAtom_z)[r] = one.span(kAtom_z)[a] + 3.0 * layer;
             f.span(kAtom_mass)[r] = one.span(kAtom_mass)[a];
             f.span(kAtom_tag)[r] = r + 1;
             f.span(kAtom_vx)[r] = 0.01 * std::sin(1.3 * r);

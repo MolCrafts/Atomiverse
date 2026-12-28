@@ -68,7 +68,7 @@ TEST(PistonElectrode, LaunchPostForceMeasuresUpperWallPressure)
     f.span(kAtom_fz)[2] = 99.0; // fluid ignored
 
     cpu::md::PistonElectrode piston(
-        /*type=*/3, /*P=*/0.0, cpu::md::PistonElectrode::Side::Upper);
+        /*type_id=*/3, /*P_target=*/0.0, cpu::md::PistonElectrode::Side::Upper);
     cpu::Context ctx;
     piston.build({ctx, f});
     piston.launch({ctx, f, ATV::slot_of(md::Phase::post_force), 0});

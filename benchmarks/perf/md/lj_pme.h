@@ -3,10 +3,10 @@
 #include <cmath>
 #include <random>
 
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 
 ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-cuda",
                   lj_pme_backend,
@@ -26,12 +26,13 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-
     std::uniform_real_distribution<double> jitter(-.05, .05);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = i % 2;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = (i % side + .5) * spacing + jitter(rng);
         frame.span(kAtom_y)[i] = (i / side % side + .5) * spacing + jitter(rng);
-        frame.span(kAtom_z)[i] = (i / side / side + .5) * spacing + jitter(rng);
+        frame.span(kAtom_z)[i] = (layer + .5) * spacing + jitter(rng);
         frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
     }
     backend::md::MD md;
@@ -62,4 +63,4 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-
     s.check_invariant("momentum", std::sqrt(residual) / n, 1e-10, "lj/atom",
                       "Unit masses, zero initial momentum and internal forces only");
 }
-} // namespace
+} // namespace atv_perf

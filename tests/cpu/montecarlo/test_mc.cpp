@@ -92,23 +92,24 @@ class ForcesFlagProbe final : public cpu::Component
 
     void launch(const cpu::LaunchContext& ctx) override
     {
-        ++launches;
         if (ctx.forces_requested)
         {
-            ++true_launches;
+            ++true_launches_;
         }
         else
         {
-            ++false_launches;
+            ++false_launches_;
         }
     }
 
-    int launches = 0;       ///< Total launches seen.
-    int true_launches = 0;  ///< Launches that requested forces.
-    int false_launches = 0; ///< Launches that were energy-only.
+    [[nodiscard]] int launches() const { return true_launches_ + false_launches_; }
+    [[nodiscard]] int true_launches() const { return true_launches_; }   ///< Launches that requested forces.
+    [[nodiscard]] int false_launches() const { return false_launches_; } ///< Launches that were energy-only.
 
   private:
     std::string tag_;
+    int true_launches_ = 0;
+    int false_launches_ = 0;
 };
 
 /// @brief Component-name sequence of one compiled Plan phase slot.
@@ -308,15 +309,15 @@ TEST(MC, PhaseWantsForcesVetoesEnergyPhase)
     d.on(sampling::Phase::energy).add(StubEnergy{}, /*order=*/0);
     d.on(sampling::Phase::energy).add_ref(probe, /*order=*/10);
     d.build();
-    d.run(frame, /*n_sweeps=*/1);
+    d.run(frame, /*budget=*/1);
 
     // Bootstrap pass (step kBootstrapStep) + one sweep — the slot ran.
-    ASSERT_GE(probe.launches, 2);
-    EXPECT_EQ(probe.true_launches, 0) << "MC's energy phase requested forces on " << probe.true_launches << " of "
-                                      << probe.launches
-                                      << " launches — the trial energy pipeline is still paying for "
-                                         "gradients the Metropolis test throws away";
-    EXPECT_EQ(probe.false_launches, probe.launches);
+    ASSERT_GE(probe.launches(), 2);
+    EXPECT_EQ(probe.true_launches(), 0) << "MC's energy phase requested forces on " << probe.true_launches() << " of "
+                                        << probe.launches()
+                                        << " launches — the trial energy pipeline is still paying for "
+                                           "gradients the Metropolis test throws away";
+    EXPECT_EQ(probe.false_launches(), probe.launches());
 }
 
 TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep)
@@ -331,13 +332,13 @@ TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep)
     d.on(sampling::Phase::energy).add(StubEnergy{}, /*order=*/0);
     d.on(sampling::Phase::end_of_step).add_ref(end_probe, /*order=*/10);
     d.build();
-    d.run(frame, /*n_sweeps=*/1);
+    d.run(frame, /*budget=*/1);
 
-    ASSERT_GT(propose_probe.launches, 0);
-    ASSERT_GT(end_probe.launches, 0);
-    EXPECT_EQ(propose_probe.false_launches, 0) << "the energy-only veto leaked out of the energy slot into `propose`";
-    EXPECT_EQ(end_probe.false_launches, 0) << "the energy-only veto leaked out of the energy slot into "
-                                              "`end_of_step` — a slot flag was applied per driver";
+    ASSERT_GT(propose_probe.launches(), 0);
+    ASSERT_GT(end_probe.launches(), 0);
+    EXPECT_EQ(propose_probe.false_launches(), 0) << "the energy-only veto leaked out of the energy slot into `propose`";
+    EXPECT_EQ(end_probe.false_launches(), 0) << "the energy-only veto leaked out of the energy slot into "
+                                                "`end_of_step` — a slot flag was applied per driver";
 }
 
 // Orchestration unit: mocks exercise MC::run's decision/observation boundary,

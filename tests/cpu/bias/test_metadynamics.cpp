@@ -33,7 +33,7 @@ cpu::Frame make_dimer()
     f.span(kAtom_z)[2] = 0;
     for (int i = 0; i < 3; ++i)
     {
-        f.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
@@ -50,7 +50,7 @@ TEST(Metadynamics, LaunchDepositsHillsAndAppliesForcesForTwoCvs)
     std::vector<std::unique_ptr<cpu::bias::CollectiveVariable>> cvs;
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 2));
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 3));
-    cpu::bias::Metadynamics meta(std::move(cvs), /*h0=*/0.1, {0.2, 0.2}, 300.0, 10.0, /*pace=*/1);
+    cpu::bias::Metadynamics meta(std::move(cvs), /*height=*/0.1, {0.2, 0.2}, 300.0, 10.0, /*pace=*/1);
     meta.build({ctx, f});
     for (int i = 0; i < 6; ++i)
     {

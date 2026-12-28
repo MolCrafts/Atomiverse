@@ -144,8 +144,8 @@ Thermostatted configurational_reference(const cpu::Frame& start, double k, doubl
     const int n = start.nlocal();
     const StorageReal* pos[3] = {start.span(kAtom_x).data(), start.span(kAtom_y).data(), start.span(kAtom_z).data()};
     const StorageReal* vel[3] = {start.span(kAtom_vx).data(), start.span(kAtom_vy).data(), start.span(kAtom_vz).data()};
-    std::vector<std::array<double, 6>> zx(3 * n);
-    std::vector<std::array<double, 6>> zv(3 * n);
+    std::vector<std::array<double, 6>> zx(3 * static_cast<std::size_t>(n));
+    std::vector<std::array<double, 6>> zv(3 * static_cast<std::size_t>(n));
     std::array<double, 6> zxi{};
     std::vector<double> mass(n);
     for (int i = 0; i < n; ++i)
@@ -189,8 +189,8 @@ Thermostatted configurational_reference(const cpu::Frame& start, double k, doubl
         md::gear_correct(zxi.data(), h * rate_xi);
     }
     Thermostatted out;
-    out.x.resize(3 * n);
-    out.v.resize(3 * n);
+    out.x.resize(3 * static_cast<std::size_t>(n));
+    out.v.resize(3 * static_cast<std::size_t>(n));
     for (int r = 0; r < 3 * n; ++r)
     {
         out.x[r] = zx[r][0];

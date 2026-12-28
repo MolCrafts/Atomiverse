@@ -334,7 +334,7 @@ TEST(MD, RunStopsAfterStepThatRequestsStop)
     using namespace ATV;
     StubIntegrator integ;
     StubForceEvaluator force;
-    StopAtStep stopper{/*stop_at=*/3};
+    StopAtStep stopper{3};
     cpu::md::MD d;
 
     d.on(md::Phase::initial_integrate).add_ref(integ);
@@ -576,8 +576,9 @@ TEST(MD, RunLeavesPerStepVirialInUnconsumedStress)
         ATV::cpu::Frame frame(10);
         for (int i = 0; i < 10; ++i)
         {
+            const int row = i / 5;
             frame.span(ATV::kAtom_x)[i] = 8.0 + 3.8 * (i % 5);
-            frame.span(ATV::kAtom_y)[i] = 10.0 + 3.8 * (i / 5);
+            frame.span(ATV::kAtom_y)[i] = 10.0 + 3.8 * row;
             frame.span(ATV::kAtom_z)[i] = 15.0;
             frame.span(ATV::kAtom_mass)[i] = 39.948;
             frame.span(ATV::kAtom_type)[i] = 18;
@@ -685,6 +686,8 @@ TEST(MD, SetRespaIsRefusedAfterTheFirstRun)
     EXPECT_THROW(d.set_respa(md::Respa({2})), std::logic_error);
 }
 
+namespace
+{
 /// Constant force of the pair term, spring -x of any other term.
 struct RespaForce : ATV::cpu::Potential
 {
@@ -699,6 +702,7 @@ struct RespaForce : ATV::cpu::Potential
         ctx.frame.span(ATV::kAtom_fx)[0] += term == ATV::md::RespaTerm::pair ? 0.5 : -ctx.frame.span(ATV::kAtom_x)[0];
     }
 };
+} // namespace
 
 TEST(MD, RunRefusesComponentsWithoutRespaHooks)
 {
@@ -776,6 +780,8 @@ TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep)
     EXPECT_EQ(pair.launches, 2);
 }
 
+namespace
+{
 #ifdef ATV_HAS_IO
 /// `run 0` of tests/data/unit_styles/<style>/in.single.lmp in LAMMPS
 /// 22 Jul 2025 - Update 5, printed with %.17g. The forces (atom by atom, one
@@ -877,6 +883,8 @@ const UnitStyleRow kUnitStyles[] = {
 
 /// Energy terms, forces, temperature and pressure of a run at step 0. They
 /// agree only if every factor the engine multiplies is the selected style's.
+} // namespace
+
 TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
 {
     using namespace ATV;

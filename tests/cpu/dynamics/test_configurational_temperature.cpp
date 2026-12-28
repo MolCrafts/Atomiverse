@@ -110,7 +110,7 @@ Result evaluate_terms(const std::vector<double>& pos, Terms terms, int side = kS
 
     Result r;
     r.n = n;
-    r.force.resize(3 * n);
+    r.force.resize(3 * static_cast<std::size_t>(n));
     r.charge.resize(n);
     for (int i = 0; i < n; ++i)
     {
@@ -132,7 +132,7 @@ std::vector<double> positions(int side = kSide)
 {
     const cpu::Frame f = nacl(1500.0, 3, 0.25, side);
     const int n = f.nlocal();
-    std::vector<double> pos(3 * n);
+    std::vector<double> pos(3 * static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
     {
         pos[i] = f.span(kAtom_x)[i];
@@ -173,7 +173,7 @@ void check_against_differences(Terms terms)
     }
     const Result fp = evaluate_terms(plus, terms);
     const Result fm = evaluate_terms(minus, terms);
-    std::vector<double> hf(3 * n);
+    std::vector<double> hf(3 * static_cast<std::size_t>(n));
     for (int k = 0; k < 3 * n; ++k)
         hf[k] = -(fp.force[k] - fm.force[k]) / (2 * eps);
     const double h_scale = max_abs(hf);
@@ -213,16 +213,22 @@ class SampleSums final : public cpu::Component
     }
     void launch(const cpu::LaunchContext& /*ctx*/) override
     {
-        n += observer_.last().force_sq;
-        d += observer_.last().laplacian;
-        t += observer_.last().temperature;
-        ++count;
+        sum_.force_sq += observer_.last().force_sq;
+        sum_.laplacian += observer_.last().laplacian;
+        sum_.temperature += observer_.last().temperature;
+        ++count_;
     }
-    void reset() { n = d = t = 0.0, count = 0; }
-    double n = 0.0, d = 0.0, t = 0.0;
-    int count = 0;
+    void reset()
+    {
+        sum_ = {};
+        count_ = 0;
+    }
+    [[nodiscard]] const cpu::ConfigurationalSample& sum() const { return sum_; }
+    [[nodiscard]] int count() const { return count_; }
 
   private:
+    cpu::ConfigurationalSample sum_;
+    int count_ = 0;
     const cpu::ConfigurationalTemperature& observer_;
 };
 
@@ -341,16 +347,16 @@ TEST(ConfigurationalTemperature, LaunchAveragesRatioOfMeansOverEachRun)
         SCOPED_TRACE("run of " + std::to_string(steps) + " steps");
         sums.reset();
         sim.run(frame, steps);
-        ASSERT_EQ(sums.count, steps);
+        ASSERT_EQ(sums.count(), steps);
         ASSERT_EQ(observer.samples(), steps);
-        EXPECT_NEAR(observer.mean().force_sq, sums.n / steps, 1e-13 * sums.n / steps);
-        EXPECT_NEAR(observer.mean().laplacian, sums.d / steps, 1e-13 * sums.d / steps);
-        const double t_conf = sums.n / (kB * sums.d);
+        EXPECT_NEAR(observer.mean().force_sq, sums.sum().force_sq / steps, 1e-13 * sums.sum().force_sq / steps);
+        EXPECT_NEAR(observer.mean().laplacian, sums.sum().laplacian / steps, 1e-13 * sums.sum().laplacian / steps);
+        const double t_conf = sums.sum().force_sq / (kB * sums.sum().laplacian);
         EXPECT_NEAR(observer.mean().temperature, t_conf, 1e-12 * t_conf);
         // Over the first run the melt's T_C1 moves enough that the two
         // averages differ, so the check above tells them apart; the second
         // run continues it and averages only its own steps.
         if (steps == 30)
-            EXPECT_GT(std::fabs(sums.t / steps - t_conf), 1e-3 * t_conf);
+            EXPECT_GT(std::fabs(sums.sum().temperature / steps - t_conf), 1e-3 * t_conf);
     }
 }

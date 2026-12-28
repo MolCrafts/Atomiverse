@@ -319,7 +319,7 @@ TEST(Transaction, RollbackResolvesNoColumnPlanAfterFrameGrows)
 
 TEST(Transaction, SettersRejectInvalidRatioAndMass)
 {
-    cpu::Frame frame = make_frame(2);
+    cpu::Frame frame = make_frame(3);
     cpu::mc::Transaction t;
     t.begin(Verb::Insert, frame);
     EXPECT_THROW(t.set_log_proposal_ratio(std::nan("")), std::invalid_argument);
@@ -333,7 +333,7 @@ TEST(Transaction, SettersRejectInvalidRatioAndMass)
 
 TEST(Transaction, BeginClearsWhatThePreviousTrialDeclared)
 {
-    cpu::Frame frame = make_frame(2);
+    cpu::Frame frame = make_frame(3);
     cpu::mc::Transaction t;
     t.begin(Verb::Insert, frame);
     t.set_log_proposal_ratio(1.0);

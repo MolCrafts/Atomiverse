@@ -28,7 +28,9 @@
 #include "polymer_helpers.h"
 
 using namespace ATV;
+using atv_test::montecarlo::check_closure;
 using atv_test::montecarlo::initialize_polymer;
+using atv_test::montecarlo::polymer_point;
 
 namespace
 {
@@ -87,7 +89,10 @@ TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths)
 {
     struct CustomClosure : cpu::mc::PolymerClosureMove
     {
-        CustomClosure(std::vector<TagInt> path, bool parallel) : PolymerClosureMove({path}, 0.2, parallel, true) {}
+        CustomClosure(std::vector<TagInt> path, bool parallel)
+            : PolymerClosureMove({std::move(path)}, 0.2, parallel, true)
+        {
+        }
     };
 
     EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false), std::invalid_argument);

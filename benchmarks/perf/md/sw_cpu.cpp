@@ -25,12 +25,13 @@ ATV_PERF_CASE(s,
     std::uniform_real_distribution<double> jitter(.28, .72);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_mass)[i] = 28.0855;
         f.span(kAtom_x)[i] = spacing * (i % side + jitter(random));
         f.span(kAtom_y)[i] = spacing * (i / side % side + jitter(random));
-        f.span(kAtom_z)[i] = spacing * (i / side / side + jitter(random));
+        f.span(kAtom_z)[i] = spacing * (layer + jitter(random));
     }
     cpu::SWPotential p{molrs::Element::Si, "stillinger-weber"};
     cpu::Evaluate eval;

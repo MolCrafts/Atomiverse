@@ -34,11 +34,14 @@ thread_local std::size_t allocations = 0;
 void* operator new(std::size_t bytes)
 {
     ++allocations;
-    if (void* ptr = std::malloc(bytes ? bytes : 1))
+    // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
+    if (void* ptr = std::malloc(bytes != 0 ? bytes : 1))
         return ptr;
     throw std::bad_alloc();
 }
+// NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
 void operator delete(void* ptr) noexcept { std::free(ptr); }
+// NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
 void operator delete(void* ptr, std::size_t /*unused*/) noexcept { std::free(ptr); }
 
 using namespace ATV;
@@ -234,8 +237,9 @@ cpu::Frame multi_site_walls(int n_side)
     for (int i = 0; i < n_ions; ++i)
     {
         const bool pos = (i % 2 == 0);
+        const int row = i / 2;
         f.span(kAtom_x)[idx] = (0.5 + (i % 2) * 0.4) * Lxy;
-        f.span(kAtom_y)[idx] = (0.3 + (i / 2) * 0.4) * Lxy;
+        f.span(kAtom_y)[idx] = (0.3 + row * 0.4) * Lxy;
         f.span(kAtom_z)[idx] = pos ? 8.0 : 12.0;
         f.span(kAtom_type)[idx] = 3;
         f.span(kAtom_charge)[idx] = pos ? 0.5 : -0.5;

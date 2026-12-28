@@ -3,11 +3,23 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <string_view>
 
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
+
+inline cpu::md::GaussKind gauss_kind(std::string_view name)
+{
+    if (name == "flow")
+        return cpu::md::GaussKind::Flow;
+    if (name == "transverse")
+        return cpu::md::GaussKind::Transverse;
+    if (name == "kinetic")
+        return cpu::md::GaussKind::Kinetic;
+    throw UsageError("unknown Gear thermostat");
+}
 
 ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
                   gear_backend,
@@ -39,7 +51,6 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
         frame.span(kAtom_vz)[i] = .15 * (2 * (y % 2) - 1);
     }
     using backend::md::GearPC;
-    using cpu::md::GaussKind;
     constexpr double dt = 1e-4;
     constexpr double target = .04;
     const auto kind = s.variant();
@@ -54,24 +65,7 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     }
     else
     {
-        GaussKind g;
-        if (kind == "flow")
-        {
-            g = GaussKind::Flow;
-        }
-        else if (kind == "transverse")
-        {
-            g = GaussKind::Transverse;
-        }
-        else if (kind == "kinetic")
-        {
-            g = GaussKind::Kinetic;
-        }
-        else
-        {
-            throw UsageError("unknown Gear thermostat");
-        }
-        gear.emplace(dt, cpu::md::GaussThermostat{g, target, 0});
+        gear.emplace(dt, cpu::md::GaussThermostat{gauss_kind(kind), target, 0});
     }
     backend::md::MD md;
     md.set_units("lj");
@@ -136,4 +130,4 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
                           "Constrained kinetic temperature equals the Gaussian target");
     }
 }
-} // namespace
+} // namespace atv_perf

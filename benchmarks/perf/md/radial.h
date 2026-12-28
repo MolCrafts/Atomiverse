@@ -5,13 +5,14 @@
 #include <optional>
 #include <utility>
 
-namespace
+// Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
+namespace atv_perf
 {
 using namespace ATV;
-using namespace atv_perf;
 
-const std::vector<std::string> radial_styles{"wca",  "yukawa",  "buck",      "morse",        "fene-wca",   "dsf",
-                                             "wolf", "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
+inline const std::vector<std::string> radial_styles{"wca",       "yukawa",       "buck",       "morse",
+                                                    "fene-wca",  "dsf",          "wolf",       "lj-soft",
+                                                    "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
 
 ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-cuda", radial_backend,
                   Scope::steady_loop, "Radial pair styles on a distorted lattice", radial_styles})
@@ -29,13 +30,14 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     frame.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / side / side;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_charge)[i] = 0.75;
         frame.span(kAtom_x)[i] = 0.25 + (i % side) * spacing + 0.01 * (i % 2);
         frame.span(kAtom_y)[i] = 0.25 + (i / side % side) * spacing;
-        frame.span(kAtom_z)[i] = 0.25 + (i / side / side) * spacing;
+        frame.span(kAtom_z)[i] = 0.25 + layer * spacing;
         frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
     }
 
@@ -141,4 +143,4 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
                       "Velocity Verlet at dt=1e-5 with unit masses and zero "
                       "initial velocity");
 }
-} // namespace
+} // namespace atv_perf
