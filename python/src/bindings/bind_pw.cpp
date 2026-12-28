@@ -617,6 +617,12 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_dn", &PWResult::n_dn,
                 "Spin-down electrons, fixed beta count for fixed spin, half "
                 "the total if restricted.")
+        .def_ro("final_eigenvalues_ha", &PWResult::final_eigenvalues_ha,
+                "Certified smeared collinear levels [Ha] in spin/k/band order. "
+                "Empty until derivative band extraction or for other fillings.")
+        .def_ro(
+            "final_occupations", &PWResult::final_occupations,
+            "Signed unweighted occupations aligned with final_eigenvalues_ha.")
         .def_ro("scf_occupations", &PWResult::scf_occupations,
                 "Unweighted last SCF occupations in spin, k, band order for "
                 "smeared collinear runs. Empty otherwise.")

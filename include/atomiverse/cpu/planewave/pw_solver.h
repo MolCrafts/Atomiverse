@@ -82,6 +82,11 @@ struct PWResult {
     double n_dn = 0; ///< Spin-down electrons (half the count if restricted).
     std::vector<double>
         scf_occupations; ///< Last smeared collinear SCF, spin/k/band order, unweighted. Empty otherwise.
+    /// @brief Certified smeared collinear levels [Ha] in spin/k/band order.
+    /// Empty until derivative band extraction, or for other fillings.
+    std::vector<double> final_eigenvalues_ha;
+    /// @brief Unweighted signed occupations aligned with final_eigenvalues_ha.
+    std::vector<double> final_occupations;
     double e_entropy = 0; ///< \(-TS\) contribution included in energy [Ry].
     /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
     int n_kpts = 0;

@@ -756,6 +756,14 @@ class TestPwSpinPolarized:
         if width == .002:
             assert np.all(minority < 0)
             assert 0 < result.e_entropy < 1e-80
+        assert not result.final_occupations and not result.final_eigenvalues_ha
+        if model == "PBE":
+            pw.forces(frame)
+            final = pw.last_result
+            assert len(final.final_eigenvalues_ha) == len(final.final_occupations) == 64
+            assert np.all(np.asarray(final.final_occupations)[32:] < 0)
+            pw.forces(frame)
+            assert pw.last_result.final_eigenvalues_ha == final.final_eigenvalues_ha
         assert beta < 0
         assert beta == pytest.approx(pin["populations"][1], abs=5e-5)
 
