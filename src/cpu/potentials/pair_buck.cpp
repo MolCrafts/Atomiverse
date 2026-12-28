@@ -6,6 +6,6 @@ namespace ATV::cpu
 
 PairBuck::PairBuck(double A, double rho, double C, double cutoff) : Pair(cutoff), law_(A, rho, C, cutoff) {}
 
-void PairBuck::compute(const LaunchContext& ctx) { loop_.run_radial(ctx, cutoff_, law_, "PairBuck"); }
+void PairBuck::compute(const LaunchContext& ctx) { loop_.run_radial(ctx, pair_cutoff(), law_, "PairBuck"); }
 
 } // namespace ATV::cpu

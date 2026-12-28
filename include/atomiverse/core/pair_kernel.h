@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
@@ -284,6 +285,21 @@ struct CoulSoftCoefficients
         inv_rc = 1 / cutoff;
     }
 };
+
+/// @brief Check the coupling of a soft-core pair.
+/// @param who Class name for the message.
+/// @param lambda Dimensionless coupling.
+/// @param power Soft-core power p: below 1 the derivative diverges at lambda = 1.
+/// @return lambda.
+/// @throws std::invalid_argument outside [0, 1], and at 1 when `power < 1`.
+inline double checked_coupling(const char* who, double lambda, double power)
+{
+    if (!(lambda >= 0 && lambda <= 1))
+        throw std::invalid_argument(std::string(who) + ": lambda must be in [0, 1]");
+    if (lambda == 1 && power < 1)
+        throw std::invalid_argument(std::string(who) + ": lambda = 1 needs p >= 1 for a finite derivative");
+    return lambda;
+}
 
 template <class T>
 struct SoftContribution

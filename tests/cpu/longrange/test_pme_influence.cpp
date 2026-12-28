@@ -62,7 +62,7 @@ TEST(PmeInfluence, PmeInterpolateForcesAppliesInverseTransposeInSkewCell)
     double dtheta_ref[12];
     longrange::pme_fill_atom_splines(x, y, z, 1, inv, K, order, base, theta, dtheta);
     longrange::pme_fill_atom_splines(sx, sy, sz, 1, identity, K, order, base_ref, theta_ref, dtheta_ref);
-    std::vector<std::complex<double>> grid(K[0] * K[1] * K[2]);
+    std::vector<std::complex<double>> grid(static_cast<std::size_t>(K[0]) * K[1] * K[2]);
     for (std::size_t i = 0; i < grid.size(); ++i)
         grid[i] = std::sin(0.37 * static_cast<double>(i));
     const StorageReal q[] = {0.7};

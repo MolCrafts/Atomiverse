@@ -107,14 +107,15 @@ TEST(Tersoff, LaunchReducesIsolatedBondsAcrossChunksAtCutoff)
             f.span(kAtom_atomic_number)[i] = 14;
             f.span(kAtom_x)[i] = 3 + 8 * ((i / 2) % 16) + r * (i % 2);
             f.span(kAtom_y)[i] = 4 + 8 * ((i / 32) % 16);
-            f.span(kAtom_z)[i] = 4 + 8 * (i / 512);
+            const int layer = i / 512;
+            f.span(kAtom_z)[i] = 4 + 8 * layer;
         }
         launch(term, f);
         if (r == 2)
         {
             const double rep = 30 * std::exp(-2 * r);
             const double attr = 5 * std::exp(-r);
-            EXPECT_NEAR(f.meta.get(kEnergy), n / 2 * (rep - attr), 1e-9);
+            EXPECT_NEAR(f.meta.get(kEnergy), 0.5 * n * (rep - attr), 1e-9);
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(f.span(kAtom_fx)[i], (i % 2 ? 1 : -1) * (2 * rep - attr), 1e-12);
         }

@@ -97,6 +97,7 @@ class ComponentLifetime
     ComponentLifetime() = default;
     ComponentLifetime(const ComponentLifetime& /*unused*/) {}
     ComponentLifetime(ComponentLifetime&& /*unused*/) noexcept {}
+    // NOLINTNEXTLINE(bugprone-unhandled-self-assignment): assignment keeps the own flag, so there is nothing to handle
     ComponentLifetime& operator=(const ComponentLifetime& /*unused*/) { return *this; }
     ComponentLifetime& operator=(ComponentLifetime&& /*unused*/) noexcept { return *this; }
     ~ComponentLifetime() { *alive_ = false; }

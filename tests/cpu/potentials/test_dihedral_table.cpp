@@ -8,9 +8,8 @@ namespace
 {
 constexpr double pi = std::numbers::pi;
 
-class DihedralTable : public testing::Test
+struct DihedralTable : testing::Test
 {
-  protected:
     cpu::Frame frame{4};
     cpu::Context ctx;
     cpu::DihedralTable table{{{0, pi}, {0, pi}}, {{2, 0}, {2, 0}}, {{2, 2}, {}}, 4};

@@ -2509,7 +2509,7 @@ Components register through **categorical setters**, mirroring the C++
 - `sim.set_observer(InitVelocity(T, seed))` — draws once when a trajectory
   starts; a seed gives the same velocities on the CPU and on CUDA (the draw
   follows the atom tags, not the row order)
-- `sim.set_neighbor(NeighborList(cutoff, skin=-1))`
+- `sim.set_neighbor(NeighborList(cutoff, skin=None))`
 - `sim.set_evaluator(atv.potentials.pair.LJCut / atv.potentials.bond.Harmonic / …)` — plural energy sources
 - `sim.set_thermo(N)` — LAMMPS-style print cadence
 - `sim.set_record(XYZ(path, freq))` — trajectory output (LAMMPS `dump`):
@@ -2641,7 +2641,7 @@ own.
 | `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |
 | `set_thermostat` | `CSVR(T, tau, dt, seed, types=[], bias="none")` | Bussi velocity rescale (`fix temp/csvr`), CPU and CUDA; `types` = thermostatted force-field types (empty: all), `bias="com"` = `compute temp/com`; plural (one per group) |
 | `set_barostat` | `BerendsenBarostat(P, tau_P, dt, bulk_modulus=10.0)` | Berendsen isotropic barostat (`fix press/berendsen iso`) — installed *alongside* `VelocityVerlet` + a thermostat |
-| `set_neighbor` | `NeighborList(cutoff, skin=-1)` | Cell-list pair builder |
+| `set_neighbor` | `NeighborList(cutoff, skin=None)` | Cell-list pair builder |
 | `set_evaluator` | `atv.potentials.pair.LJCut(ε, σ, cutoff, s12=1, s13=1, s14=1, energy_shift=True)` or `atv.potentials.pair.LJCut([LJTypeCoeff(type_i, type_j, ε, σ, cutoff=None), …], cutoff, s12=1, s13=1, s14=1, energy_shift=True)` | Lennard-Jones 12-6, single-type or per-type table |
 | `set_evaluator` | `PairCoulDSF(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Damped shifted force Coulomb with self energy and per-atom charges |
 | `set_evaluator` | `PairCoulWolf(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Wolf Coulomb with self energy and per-atom charges |

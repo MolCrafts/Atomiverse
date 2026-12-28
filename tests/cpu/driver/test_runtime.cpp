@@ -120,7 +120,6 @@ class LifecycleProbe : public cpu::Component
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0, cadence = 0;
 
-  private:
     std::string label_;
 };
 
@@ -1841,7 +1840,7 @@ TEST(Runtime, RunStageReentersNestedDriverNode)
     outer.one_step(0);
     const int after_step = counter.n_launch;
 
-    outer.replay(md::Phase::force, /*step=*/0);
+    outer.replay(md::Phase::force, /*s=*/0);
     const int after_replay = counter.n_launch;
     outer.finish();
 

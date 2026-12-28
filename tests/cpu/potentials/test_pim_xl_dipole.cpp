@@ -1,6 +1,6 @@
 /// @file tests/cpu/potentials/test_pim_xl_dipole.cpp
 /// @brief Unit tests of `cpu::PimXlDipole` (cpu/potentials/pim_xl_dipole.h):
-///        iEL/SCF extended-Lagrangian dipoles. The `PimInducedDipole::mu_guess`
+///        iEL/SCF extended-Lagrangian dipoles. The `PimInducedDipole` initial-dipole
 ///        primitive is tested in test_pim_induced_dipole.cpp.
 #include <gtest/gtest.h>
 
@@ -57,12 +57,20 @@ void zero_forces(cpu::Frame& f)
 
 const std::vector<double> kAlpha{0.0, 1.0, 1.5};
 
+cpu::PimXlDipole tight_xl()
+{
+    cpu::PimXlDipole xl(20.0, kAlpha);
+    xl.solver().set_convergence(1e-12);
+    xl.solver().set_max_iter(200);
+    return xl;
+}
+
 } // namespace
 
 TEST(PimXlDipole, ConstructorRejectsBadXlOrder)
 {
-    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/2), std::invalid_argument);
-    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/10), std::invalid_argument);
+    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, /*xl_order=*/2), std::invalid_argument);
+    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, /*xl_order=*/10), std::invalid_argument);
 }
 
 TEST(PimXlDipole, ConstructorRejectsBadPimParameters)
@@ -73,13 +81,13 @@ TEST(PimXlDipole, ConstructorRejectsBadPimParameters)
 
 TEST(PimXlDipole, NameIsPimXlDipole)
 {
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, /*xl_order=*/7);
+    cpu::PimXlDipole xl(20.0, kAlpha, /*xl_order=*/7);
     EXPECT_EQ(xl.name(), "pim_xl_dipole");
 }
 
 TEST(PimXlDipole, PropagatorHasConstructedOrder)
 {
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, /*xl_order=*/7);
+    cpu::PimXlDipole xl(20.0, kAlpha, /*xl_order=*/7);
     EXPECT_EQ(xl.propagator().order(), 7);
     EXPECT_DOUBLE_EQ(xl.propagator().kappa(), cpu::electronic::XlBomd(7).kappa());
 }
@@ -90,11 +98,13 @@ TEST(PimXlDipole, LaunchColdMatchesPimInducedDipole)
     auto fb = ion_pair(3.0);
     cpu::Context ctx;
 
-    cpu::PimInducedDipole pim(20.0, kAlpha, 0.39, 1e-12, 200);
+    cpu::PimInducedDipole pim(20.0, kAlpha);
+    pim.set_convergence(1e-12);
+    pim.set_max_iter(200);
     pim.build({ctx, fa});
     pim.launch({ctx, fa, 0, 0});
 
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, fb});
     xl.launch({ctx, fb, 0, 0});
 
@@ -117,7 +127,7 @@ TEST(PimXlDipole, LaunchWarmStartConvergesFasterAtFixedGeometry)
 {
     auto f = ion_pair(3.0);
     cpu::Context ctx;
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f});
 
     xl.launch({ctx, f, 0, 0});
@@ -139,7 +149,7 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
 {
     auto f2 = ion_pair(3.0);
     cpu::Context ctx;
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f2});
     xl.launch({ctx, f2, 0, 0});
     zero_forces(f2);
@@ -173,7 +183,7 @@ TEST(PimXlDipole, ResetDropsAuxHistory)
 {
     auto f = ion_pair(3.0);
     cpu::Context ctx;
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({ctx, f});
     xl.launch({ctx, f, 0, 0});
     zero_forces(f);
@@ -192,7 +202,7 @@ TEST(PimXlDipole, LaunchDuringForceInitializationPreservesAuxHistory)
 {
     auto frame = ion_pair(3.0);
     cpu::Context context;
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({context, frame});
     context.exec.initializing_forces = true;
     xl.launch({context, frame, 0, 0});
@@ -221,7 +231,7 @@ TEST(PimXlDipole, LaunchDuringTrialEvaluationPreservesAuxHistory)
 {
     auto frame = ion_pair(3.0);
     cpu::Context context;
-    cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
+    cpu::PimXlDipole xl = tight_xl();
     xl.build({context, frame});
     context.exec.trial_evaluation = true;
     xl.launch({context, frame, 0, 0});

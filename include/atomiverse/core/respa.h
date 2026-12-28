@@ -73,14 +73,12 @@ class Respa
 
     /// @brief Assign a force kind to a level.
     /// @param term Force kind to assign.
-    /// @return This schedule.
     /// @param level 1 (innermost) to N (outermost).
-    Respa& set_level(RespaTerm term, int level)
+    void set_level(RespaTerm term, int level)
     {
         if (level < 1 || level > levels())
             throw std::invalid_argument("run_style respa level must lie between 1 and " + std::to_string(levels()));
         requested_[index(term)] = level - 1;
-        return *this;
     }
 
     /// @brief Read the number of integration levels.

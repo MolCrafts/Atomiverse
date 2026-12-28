@@ -71,6 +71,8 @@ TaskSpec make_md_spec()
     // `KSpacePmeParams`: an unmatched α is a driver-level build error, so
     // the wire mirror has to carry the number twice, exactly.
     entries.push_back(MDComponentEntry{PairCoulCutParams{6.0, 0.0, 0.0, 0.8333333333333334, 14.39914}, std::nullopt});
+    entries.push_back(MDComponentEntry{PairCoulCutParams{6.0}, std::nullopt});
+    entries.push_back(MDComponentEntry{NeighborListParams{6.0, std::nullopt}, std::nullopt});
     entries.push_back(
         MDComponentEntry{PairLJCutParams{0.0104, 3.4, 6.0, 0.5, 1, 1, {}, {}, true, false}, std::nullopt});
     // The per-type LJ table form, special weights and shift flag.
@@ -367,8 +369,9 @@ TEST(TaskCodec, UnpackInvertsPackForMinimizeTaskWithTypedPhase)
     const TaskSpec back = unpack(bytes.data(), bytes.size());
     ASSERT_EQ(back.kind(), TaskKind::Minimize);
     EXPECT_TRUE(back.minimize() == spec.minimize());
-    ASSERT_TRUE(back.minimize().entries[0].binding);
-    EXPECT_EQ(back.minimize().entries[0].binding->phase, ATV::minimizer::Phase::force);
+    const auto& binding = back.minimize().entries[0].binding;
+    ASSERT_TRUE(binding);
+    EXPECT_EQ(binding->phase, ATV::minimizer::Phase::force);
 }
 
 // The criterion is the LAST thing the Minimize packer writes (entries, then

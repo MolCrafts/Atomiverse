@@ -100,6 +100,10 @@ class DIISMixer
     void reset();
 
   private:
+    /// The step of a mixer without a CDIIS source: histories in time order,
+    /// and the latest matrix when the equations have no solution.
+    std::pair<RealMatrix, RealMatrix> update_chronological_(const RealMatrix& f, const RealMatrix& e,
+                                                            const RealMatrix* b, const RealMatrix* eb);
     std::pair<RealMatrix, RealMatrix> update(const RealMatrix& /*f*/, const RealMatrix& /*e*/, const RealMatrix* /*b*/,
                                              const RealMatrix* /*eb*/, const RealMatrix* /*prev*/,
                                              const RealMatrix* /*prevb*/);

@@ -127,6 +127,6 @@ TEST(AngleHarmonic, LaunchRejectsCountsOutsideFrameSlots)
     cpu::Context ctx;
     cpu::AngleHarmonic angle({1}, {2});
     angle.build({ctx, f});
-    f.span(kAtom_num_angle)[1] = f.meta.get(kAnglePerAtom) + 1;
+    f.span(kAtom_num_angle)[1] = static_cast<int>(f.meta.get(kAnglePerAtom)) + 1;
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }

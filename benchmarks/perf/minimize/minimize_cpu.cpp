@@ -541,7 +541,9 @@ ATV_PERF_CASE(s, {"minimize.cell-cpu",
         }
         opt.add_criterion(cpu::PressureConverged{0, 1e-10});
     }
-    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff}.set_energy_shift(false));
+    auto shifted = cpu::PairLJCut{1, 1, kLjCutoff};
+    shifted.set_energy_shift(false);
+    opt.set_evaluator(std::move(shifted));
     opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
     opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
     opt.build();

@@ -29,9 +29,9 @@ TEST(Quantity, NumericalValueInRejectsOtherDimensionOrDomain)
 {
     constexpr auto u = units::UnitContext::from_style("real");
     constexpr auto f = u.quantity(2., u.charge()) * u.quantity(.03, u.electric_field());
-    EXPECT_THROW(f.numerical_value_in(u.length()), std::invalid_argument);
+    EXPECT_THROW((void)f.numerical_value_in(u.length()), std::invalid_argument);
     const units::Unit reduced_force{u.force().dimension, 1., 1};
-    EXPECT_THROW(f.numerical_value_in(reduced_force), std::invalid_argument);
+    EXPECT_THROW((void)f.numerical_value_in(reduced_force), std::invalid_argument);
 }
 
 TEST(Quantity, ConvertBetweenStaticUnitsIsCheckedAtCompileTime)

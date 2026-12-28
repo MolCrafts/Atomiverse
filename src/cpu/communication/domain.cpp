@@ -7,6 +7,7 @@
 /// A single rank reuses its tag map across rebuilds.
 
 #include "atomiverse/cpu/communication/domain.h"
+#include "atomiverse/core/internal/environment.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,7 +68,7 @@ void DomainDecomposition::compute_sublo_subhi(const ATV::cpu::Box& /*box*/)
             // box-length fractions, so the partition survives NPT/Deform box
             // rescaling without recomputation.
             sublo[d] = cuts[d][static_cast<std::size_t>(coords[d])] * L;
-            subhi[d] = cuts[d][static_cast<std::size_t>(coords[d] + 1)] * L;
+            subhi[d] = cuts[d][static_cast<std::size_t>(coords[d]) + 1] * L;
         }
         else
         {
@@ -92,7 +93,7 @@ void DomainDecomposition::choose_dims(int world_size, double lx, double ly, doub
     // Env override first — shared by every caller (DD and builder-side
     // pre-filtering must agree on the grid or atoms get dropped at the
     // initial partition).
-    if (const char* env = std::getenv("ATV_FORCE_DIMS"))
+    if (const char* env = ATV::detail::environment("ATV_FORCE_DIMS"))
     {
         int dx, dy, dz;
         if (std::sscanf(env, "%d,%d,%d", &dx, &dy, &dz) == 3 && dx * dy * dz == world_size)

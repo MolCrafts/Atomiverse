@@ -35,8 +35,11 @@ void compare(HostPair host, DevicePair device, void (*prepare)(cpu::Frame&) = nu
     // clear the derivative even with no interactions.
     for (double coupling : {0.25, 1., 0.5})
     {
-        if constexpr (requires { host.lambda; })
-            host.lambda = device.lambda = coupling;
+        if constexpr (requires { host.set_lambda(coupling); })
+        {
+            host.set_lambda(coupling);
+            device.set_lambda(coupling);
+        }
         cpu::Frame a(2), b(2);
         for (auto* f : {&a, &b})
         {
@@ -88,11 +91,11 @@ void overlap(Pair pair, bool coulomb)
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i] = 2;
     }
-    pair.lambda = 0.5;
+    pair.set_lambda(0.5);
     eval.run(frame);
     EXPECT_GT(frame.meta.get(kEnergy), 0);
     EXPECT_GT(pair.dU_dlambda(), 0);
-    pair.lambda = 1;
+    pair.set_lambda(1);
     EXPECT_THROW(eval.run(frame), std::runtime_error);
     if (coulomb)
     {

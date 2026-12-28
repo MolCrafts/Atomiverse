@@ -65,9 +65,6 @@ class ProfileScope
 /// @param profile Runtime profile, may be null.
 /// @param site Interned scope literal.
 /// @return The RAII guard.
-inline cpu::ProfileScope profile_scope(Profile* profile, const ProfileSite& site) noexcept
-{
-    return cpu::ProfileScope(profile, site);
-}
+inline cpu::ProfileScope profile_scope(Profile* profile, const ProfileSite& site) noexcept { return {profile, site}; }
 
 } // namespace ATV

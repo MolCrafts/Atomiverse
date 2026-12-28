@@ -160,7 +160,8 @@ void sort_by_tag(GatheredFrame& gathered)
     for (int i = 0; i < n; ++i)
     {
         const int source = permutation[i];
-        std::memcpy(reordered_image.data() + 3 * i, gathered.image.data() + 3 * source, 3 * sizeof(ImageInt));
+        std::memcpy(reordered_image.data() + 3 * std::ptrdiff_t{i}, gathered.image.data() + 3 * std::ptrdiff_t{source},
+                    3 * sizeof(ImageInt));
     }
     gathered.image.swap(reordered_image);
 

@@ -1,5 +1,7 @@
 #include "bond_angle_helpers.h"
 
+using namespace ATV::test;
+
 TEST(AngleClass2, LaunchSeparateBBandBAReferences)
 {
     // Primary, each coupling alone, and their sum. All four reference lengths differ.

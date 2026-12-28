@@ -15,8 +15,9 @@
 namespace ATV::cpu
 {
 
-BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0, std::vector<double> epsilon,
-                               std::vector<double> sigma, std::vector<double> delta)
+BondFeneExpand::BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0,
+                               const std::vector<double>& epsilon, const std::vector<double>& sigma,
+                               const std::vector<double>& delta)
 {
     ATV::internal::prepare_fene_expand(coeffs_, K, R0, epsilon, sigma, delta);
 }
@@ -28,6 +29,7 @@ void BondFeneExpand::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bonds
 void BondFeneExpand::compute(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -96,7 +98,7 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
             auto try_batch = [&](int t, int i, int j, int type) {
                 for (int lane = 1; lane < width; ++lane)
                 {
-                    const int* next = tup + 3 * (t + lane);
+                    const int* next = tup + 3 * (std::ptrdiff_t{t} + lane);
                     if (next[0] != i + lane || next[1] != j + lane || next[2] != type)
                         return false;
                 }

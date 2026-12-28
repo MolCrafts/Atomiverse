@@ -39,9 +39,11 @@ constexpr int kBinRowsPerThread = 8192;
 
 // ── CellList ─────────────────────────────────────────────────────
 
-CellList::CellList(double cutoff, double skin)
-    : cutoff_(cutoff), skin_(skin < 0 ? units::UnitSystem::lj().skin : skin), cutoff_skin_(cutoff + skin_)
+CellList::CellList(double cutoff, std::optional<double> skin)
+    : cutoff_(cutoff), skin_(skin.value_or(units::UnitSystem::lj().skin)), cutoff_skin_(cutoff + skin_)
 {
+    if (!(skin_ >= 0 && std::isfinite(skin_)))
+        throw std::invalid_argument("CellList: the skin must be finite and at least 0");
 }
 
 void CellList::set_skin(double skin)
@@ -455,6 +457,7 @@ int list_team(int rows, std::size_t stencil_cells, int n_binned, std::size_t n_c
 
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one row traversal used by the serial and the threaded fill
 void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& result, int n_local) const
 {
     const int n = (n_active < 0) ? frame.n_total() : n_active;
@@ -493,6 +496,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
     // One row traversal for serial CSR and thread-private buffers. The
     // half/Newton stencil selects forward cells; only the home cell requires
     // the symmetric coordinate/index tie-break.
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): the hot loop over the stencil cells of a row
     const auto enumerate_row = [&](int i, const auto& append) {
         const int ci = atom_cell_ptr[i];
         const int cz0 = ci % ncz_;
@@ -639,7 +643,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
     // (capacity preserved), and reuse them across rebuilds.
     if (static_cast<int>(thread_neighbors_.size()) < n_threads)
         thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
     // Reserve each thread's index arena to a per-thread share of the
     // 32-per-atom half-list budget (the same heuristic the serial path uses
     // for `neighbors`). Without this the buffers grow lazily as pair counts
@@ -657,7 +661,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
 
 #pragma omp parallel num_threads(n_threads)
     {
-        int tid = 0, team_size = 1;
+        int tid = 0;
+        int team_size = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team_size = omp_get_num_threads();
@@ -736,7 +741,7 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
     // launch()" rationale.
     if (static_cast<int>(thread_neighbors_.size()) < n_threads)
         thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
     // Reserve each thread's index arena to a per-thread share of the
     // 32-per-atom half-list budget (the same heuristic the serial path uses
     // for `neighbors`). Without this the buffers grow lazily as pair counts
@@ -752,7 +757,8 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
 
 #pragma omp parallel num_threads(n_threads)
     {
-        int tid = 0, team_size = 1;
+        int tid = 0;
+        int team_size = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team_size = omp_get_num_threads();
@@ -834,6 +840,7 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
         result.firstneigh[i] = result.total_pairs;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel region that counts, sums and fills the rows
 void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList& full, PairList& result,
                            int n_local) const
 {
@@ -927,12 +934,13 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList
     {
         if (static_cast<int>(thread_neighbors_.size()) < n_threads)
             thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-        ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+        ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
         for (auto& neighbors : thread_neighbors_)
             neighbors.clear();
 #pragma omp parallel num_threads(n_threads)
         {
-            int tid = 0, team_size = 1;
+            int tid = 0;
+            int team_size = 1;
 #ifdef _OPENMP
             tid = omp_get_thread_num();
             team_size = omp_get_num_threads();

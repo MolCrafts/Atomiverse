@@ -169,7 +169,7 @@ PairLJCut::~PairLJCut() = default;
 PairLJCut::PairLJCut(PairLJCut&&) noexcept = default;
 PairLJCut& PairLJCut::operator=(PairLJCut&&) noexcept = default;
 
-PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) &
+void PairLJCut::set_type_coeff(const LJTypeCoeff& row)
 {
     if (!table_)
         throw std::logic_error("cuda::PairLJCut::set_type_coeff: this PairLJCut was built with a "
@@ -177,40 +177,13 @@ PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) &
                                "coefficient list instead.");
     table_->set_coeff(row);
     cutoff_ = table_->max_cutoff();
-    return *this;
 }
 
-PairLJCut PairLJCut::set_type_coeff(const LJTypeCoeff& row) &&
-{
-    set_type_coeff(row);
-    return std::move(*this);
-}
+void PairLJCut::set_energy_shift(bool on) { energy_shift_ = on; }
 
-PairLJCut& PairLJCut::set_energy_shift(bool on) &
-{
-    energy_shift_ = on;
-    return *this;
-}
+void PairLJCut::set_tail_correction(bool on) { tail_ = on; }
 
-PairLJCut PairLJCut::set_energy_shift(bool on) &&
-{
-    energy_shift_ = on;
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_tail_correction(bool on) &
-{
-    tail_ = on;
-    return *this;
-}
-
-PairLJCut PairLJCut::set_tail_correction(bool on) &&
-{
-    tail_ = on;
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
+void PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows)
 {
     if (!table_)
         throw std::logic_error("cuda::PairLJCut::set_r4_attraction: this PairLJCut was built "
@@ -218,16 +191,9 @@ PairLJCut& PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
                                "is per type pair. Construct it from a coefficient list instead.");
     table_->set_r4(std::move(rows));
     cutoff_ = table_->max_cutoff();
-    return *this;
 }
 
-PairLJCut PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &&
-{
-    set_r4_attraction(std::move(rows));
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_special_bonds(double s12, double s13, double s14) &
+void PairLJCut::set_special_bonds(double s12, double s13, double s14)
 {
     for (double w : {s12, s13, s14})
         if (!std::isfinite(w))
@@ -239,7 +205,6 @@ PairLJCut& PairLJCut::set_special_bonds(double s12, double s13, double s14) &
     {
         s_excl_ = 1.0;
         has_exclusions_ = false;
-        return *this;
     }
     // The CSR holds every partner whose shell weight is not 1, so the baker
     // drops them all from the tiles (scale 0) even when a nearer shell
@@ -247,17 +212,6 @@ PairLJCut& PairLJCut::set_special_bonds(double s12, double s13, double s14) &
     // the exception pass.
     s_excl_ = 0.0;
     has_exclusions_ = true;
-    return *this;
-}
-
-PairLJCut PairLJCut::set_special_bonds(double s12, double s13, double s14) &&
-{
-    // Rvalue overload: delegate to the lvalue body, then move-return so
-    // the chained `cuda::PairLJCut{…}.set_special_bonds(…)` expression
-    // yields a movable rvalue (not a dangling lvalue reference to a
-    // temporary). cf. `cpu::PairLJCut::set_special_bonds(…) &&`.
-    this->set_special_bonds(s12, s13, s14);
-    return std::move(*this);
 }
 
 void PairLJCut::enable_full_exclusions()
@@ -266,17 +220,7 @@ void PairLJCut::enable_full_exclusions()
     set_special_bonds(0.0, 0.0, 0.0);
 }
 
-PairLJCut& PairLJCut::set_compute_stress(bool on) &
-{
-    compute_stress_ = on;
-    return *this;
-}
-
-PairLJCut PairLJCut::set_compute_stress(bool on) &&
-{
-    compute_stress_ = on;
-    return std::move(*this);
-}
+void PairLJCut::set_compute_stress(bool on) { compute_stress_ = on; }
 
 void PairLJCut::build(const BuildContext& ctx)
 {

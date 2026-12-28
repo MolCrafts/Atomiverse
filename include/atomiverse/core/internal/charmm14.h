@@ -85,12 +85,13 @@ struct Charmm14
             else if (auto* coul = dynamic_cast<PairCoulCut*>(component))
             {
                 const auto [excluded, k] = coulomb(*coul);
-                if (!excluded || (k > 0 && k != units.coulomb_constant()))
+                if (!excluded || (k && *k != units.coulomb_constant()))
                 {
                     throw std::invalid_argument("DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
                                                 "the run Coulomb constant");
                 }
             }
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a plan lists no null component
             else if (dynamic_cast<Pair*>(component) || component->respa_term() == ATV::md::RespaTerm::pair)
             {
                 throw std::invalid_argument("DihedralCharmm: cannot establish 1-4 exclusions for " + component->name());
@@ -137,8 +138,8 @@ struct CharmmGraph
     void check(const Charmm14& params, int t, int i, int j, int k, int l, const int* types, const Tag* tags,
                const int* counts, const Tag* partners, int width)
     {
-        double w = params.weight.at(t);
-        if (!w)
+        const double w = params.weight.at(t);
+        if (w == 0)
             return;
         int a = types[i];
         int b = types[l];
@@ -149,7 +150,7 @@ struct CharmmGraph
             std::any_of(edges[i].begin(), edges[i].end(), [&](int n) { return linked(n, l); }))
             throw std::invalid_argument("DihedralCharmm: expected a shortest three-bond path");
         auto shell = [&](int from, int to) {
-            const auto* ns = counts + 3 * from;
+            const auto* ns = counts + 3 * std::ptrdiff_t{from};
             if (ns[0] < 0 || ns[0] > ns[1] || ns[1] > ns[2] || ns[2] > width)
                 return false;
             const auto* row = partners + static_cast<size_t>(from) * width;

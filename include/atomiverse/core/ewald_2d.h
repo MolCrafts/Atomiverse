@@ -93,8 +93,8 @@ struct SlabQuadrature
               std::isfinite(gx + gy) && std::isfinite(span) && span >= 0 &&
               limit / std::min(gx, gy) < std::numeric_limits<int>::max()))
             throw std::invalid_argument("Ewald2D: invalid reciprocal grid");
-        const int nx = limit / gx;
-        const int ny = limit / gy;
+        const int nx = static_cast<int>(limit / gx);
+        const int ny = static_cast<int>(limit / gy);
         for (int h = -nx; h <= nx; ++h)
         {
             for (int k = -ny; k <= ny; ++k)

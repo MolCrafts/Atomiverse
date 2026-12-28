@@ -6,13 +6,13 @@
 #include <gtest/gtest.h>
 
 using namespace ATV;
-namespace
+namespace ATV::test
 {
 using Positions = std::array<Vec3, 3>;
 const Positions points{Vec3{-0.7, 0.2, 0.9}, Vec3{0.1, 0.5, -0.2}, Vec3{1.3, 1.1, 0.5}};
 const std::array<TagInt, 3> tags{91, 17, 48};
 
-cpu::Frame molecule()
+inline cpu::Frame molecule()
 {
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(12);
@@ -29,4 +29,4 @@ cpu::Frame molecule()
     return f;
 }
 
-} // namespace
+} // namespace ATV::test

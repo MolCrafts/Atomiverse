@@ -57,8 +57,10 @@ double eps_ev() { return cpu::kcal_per_mol_to_ev(kEpsKcal); }
 
 cpu::PairLJCutTip4pCut make_tip4p()
 {
-    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, kCut)
-        .set_special_bonds(0.0, 0.0, 0.0);
+    auto scaled =
+        cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, kCut);
+    scaled.set_special_bonds(0.0, 0.0, 0.0);
+    return scaled;
 }
 
 /// Two waters matching oracle data.tip4p_dimer_metal (types 0=O, 1=H).
@@ -144,9 +146,9 @@ TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist)
     auto p = make_tip4p();
     const double half = 0.5 * theta_rad();
     // Symmetric water: M at (0,0,qdist) when O at origin, H's at ±x, +z
-    double xM;
-    double yM;
-    double zM;
+    double xM = 0;
+    double yM = 0;
+    double zM = 0;
     const double s = std::sin(half);
     const double c = std::cos(half);
     p.compute_newsite(0, 0, 0, kROH * s, 0, kROH * c, -kROH * s, 0, kROH * c, xM, yM, zM);
@@ -279,6 +281,11 @@ TEST(PairLJCutTip4pCut, ConstructorRejectsBadTheta)
     EXPECT_THROW(cpu::PairLJCutTip4pCut(0, 1, 0.15, 0.9572, 0.0, 0.01, 3.0, 10.0), std::invalid_argument);
 }
 
+TEST(PairLJCutTip4pCut, ConstructorRejectsNonpositiveCoulombCutoff)
+{
+    EXPECT_THROW(cpu::PairLJCutTip4pCut(0, 1, kQDist, kROH, theta_rad(), 0.01, 3.0, 10.0, 0.0), std::invalid_argument);
+}
+
 TEST(PairLJCutTip4pCut, DeclareGhostsReadsChargeAtStableFreshness)
 {
     const cpu::PairLJCutTip4pCut tip4p{/*type_O=*/0,          /*type_H=*/1,
@@ -335,12 +342,12 @@ cpu::Frame water_cluster(double lambda)
             ry = std::cos(psi) * y1 - std::sin(psi) * vz;
             rz = std::sin(psi) * y1 + std::cos(psi) * vz;
         };
-        double h1x;
-        double h1y;
-        double h1z;
-        double h2x;
-        double h2y;
-        double h2z;
+        double h1x = 0;
+        double h1y = 0;
+        double h1z = 0;
+        double h2x = 0;
+        double h2y = 0;
+        double h2z = 0;
         rot(kROH * sh, 0.0, kROH * ch, h1x, h1y, h1z);
         rot(-kROH * sh, 0.0, kROH * ch, h2x, h2y, h2z);
 
@@ -378,9 +385,10 @@ cpu::Frame water_cluster(double lambda)
 
 cpu::PairLJCutTip4pCut make_virial_tip4p()
 {
-    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, kVirThetaHOH, kVirEps, kVirSigma, kVirCut,
-                                  kVirCut)
-        .set_special_bonds(0.0, 0.0, 0.0);
+    auto scaled = cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, kVirThetaHOH, kVirEps, kVirSigma,
+                                         kVirCut, kVirCut);
+    scaled.set_special_bonds(0.0, 0.0, 0.0);
+    return scaled;
 }
 } // namespace
 

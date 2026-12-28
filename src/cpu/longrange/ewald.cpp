@@ -31,26 +31,30 @@ double KSpaceEwald::recommend_alpha(double cutoff, double accuracy)
     return longrange::EwaldSum::recommend_alpha(cutoff, accuracy);
 }
 
+void KSpaceEwald::set_slab_factor(std::optional<double> factor)
+{
+    if (factor && !(std::isfinite(*factor) && *factor > 1))
+        throw std::invalid_argument("KSpaceEwald: slab factor must be finite and > 1, or std::nullopt for a 3D cell");
+    // The wave vectors along z depend on the factor.
+    if (factor != slab_factor_)
+        have_kvectors_ = false;
+    slab_factor_ = factor;
+}
+
 void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build)
 {
     const auto& box = frame.box;
-    if (have_kvectors_ && box_identity_ == &box && box.revision() == cell_revision_ &&
-        cached_slab_factor_ == slab_factor)
+    if (have_kvectors_ && box_identity_ == &box && box.revision() == cell_revision_)
         return;
 
-    if (slab_factor < 0.0)
-        throw std::invalid_argument("KSpaceEwald: slab_factor must be >= 0");
-    if (slab_factor > 0.0 && slab_factor <= 1.0)
-        throw std::invalid_argument("KSpaceEwald: slab_factor must be 0 (off) or > 1");
-
     Mat3 inv = box.inv_cell();
-    if (slab_active())
+    if (slab_factor_)
     {
         if (!box.is_orthorhombic())
             throw std::invalid_argument("KSpaceEwald: slab correction requires an orthorhombic box");
         // unitk_z = 2π / (Lz * f)  ⇔  scale row 2 of inv_cell by 1/f
         // (EwaldSum::rebuild forms b_i from row i of inv_cell).
-        const double inv_f = 1.0 / slab_factor;
+        const double inv_f = 1.0 / *slab_factor_;
         for (int r = 0; r < 3; ++r)
             inv(2, r) *= inv_f;
     }
@@ -80,7 +84,6 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build)
     std::ranges::fill(si_, 0.0);
     box_identity_ = &box;
     cell_revision_ = box.revision();
-    cached_slab_factor_ = slab_factor;
     have_kvectors_ = true;
 }
 
@@ -114,8 +117,8 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
 
     // Physical volume vs extended slab volume for k-space.
     const double vol_phys = f.box.volume();
-    const double vol = slab_active() ? vol_phys * slab_factor : vol_phys;
-    const double zprd_slab = slab_active() ? f.box.length(2) * slab_factor : f.box.length(2);
+    const double vol = vol_phys * slab_factor_.value_or(1);
+    const double zprd_slab = f.box.length(2) * slab_factor_.value_or(1);
 
     // ── Partial structure factor S(k) over owned atoms ─────────────────
     sum_.phases(x, y, z, n_local, phases_);
@@ -268,7 +271,6 @@ void KSpaceEwald::destroy(const DestroyContext& /*ctx*/)
     std::vector<double>().swap(ti_);
     box_identity_ = nullptr;
     cell_revision_ = 0;
-    cached_slab_factor_ = 0.0;
     have_kvectors_ = false;
 }
 

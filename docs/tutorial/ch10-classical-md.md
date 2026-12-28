@@ -497,12 +497,12 @@ weight the LJ pair on 1–2 (bonded), 1–3 (across an angle vertex), or 1–4
 
 ```cpp
 // Water-style full exclusions:
-auto lj = cpu::PairLJCut{eps, sigma, cutoff}
-            .set_special_bonds(/*s12=*/0.0, /*s13=*/0.0, /*s14=*/0.0);
+auto lj = cpu::PairLJCut{eps, sigma, cutoff};
+lj.set_special_bonds(/*s12=*/0.0, /*s13=*/0.0, /*s14=*/0.0);
 
 // Amber / GAFF: 1–2 and 1–3 off, 1–4 at half weight (scales energy *and* force):
-auto lj_gaff = cpu::PairLJCut{eps, sigma, cutoff}
-            .set_special_bonds(/*s12=*/0.0, /*s13=*/0.0, /*s14=*/0.5);
+auto lj_gaff = cpu::PairLJCut{eps, sigma, cutoff};
+lj_gaff.set_special_bonds(/*s12=*/0.0, /*s13=*/0.0, /*s14=*/0.5);
 // Mirror the same triple on PairCoulCut / CoulLong for charged molecules.
 ```
 

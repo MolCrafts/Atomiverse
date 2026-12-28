@@ -7,12 +7,12 @@
 ///
 /// | Argument | Default | Meaning |
 /// |---|---|---|
-/// | `skin` | negative | Verlet skin [length] |
+/// | `skin` | unset | Verlet skin [length] |
 /// | `every` | `1` | rebuild only when `ago % every == 0` |
 /// | `delay` | `0` | rebuild only when `ago >= delay` |
 /// | `check` | `true` | also require the displacement test |
 ///
-/// A negative skin takes the default of the run's unit style: lj 0.3,
+/// An unset skin takes the default of the run's unit style: lj 0.3,
 /// real/metal/electron 2.0, si 0.001, cgs/micro/nano 0.1. With `check` false
 /// the list is rebuilt on every step that `every` and `delay` allow.
 ///
@@ -40,6 +40,9 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <optional>
+#include <stdexcept>
 #include <string>
 
 #include "atomiverse/core/neighbor_check.h"
@@ -75,8 +78,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @param cutoff Interaction cutoff [Angstrom].
-    /// @param skin Verlet skin width [length]. Negative = the default of the
-    ///        run's unit style (lj 0.3, real/metal 2.0, ...;
+    /// @param skin Verlet skin width [length]; unset, the default of the run's
+    ///        unit style (lj 0.3, real/metal 2.0, ...;
     ///        `units::UnitSystem::skin`), applied by the driver.
     /// @param every Attempt rebuild at most every N steps (default 1).
     /// @param delay Skip displacement check for this many steps after a rebuild
@@ -84,11 +87,15 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// @param check Displacement-gated rebuild (default `true`). `false` skips
     ///        the skin displacement test, so the list rebuilds on every
     ///        `every`/`delay`-eligible step.
-    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1, int delay = 0, bool check = true)
-        : strategy_(cutoff, skin), cutoff_(cutoff), every_(every < 1 ? 1 : every), delay_(delay < 0 ? 0 : delay),
-          check_(check)
+    /// @throws std::invalid_argument for a skin that is negative or not finite,
+    ///         `every` below 1 or a negative `delay`.
+    explicit NeighborList(double cutoff, std::optional<double> skin = std::nullopt, int every = 1, int delay = 0,
+                          bool check = true)
+        : strategy_(cutoff, skin), cutoff_(cutoff), every_(every), delay_(delay), check_(check),
+          skin_explicit_(skin.has_value())
     {
-        skin_explicit_ = skin >= 0;
+        if (every < 1 || delay < 0)
+            throw std::invalid_argument("NeighborList: `every` must be at least 1 and `delay` at least 0");
         pairs_.cutoff = cutoff;
         full_pairs_.cutoff = cutoff;
     }
@@ -96,24 +103,18 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// @brief Spatial reorder of owned atoms. Runtime applies it after exchange
     ///        and before borders. Default: enabled, nfreq=1000.
     /// @param nfreq Sort at the first reneighbor after this many MD steps.
-    /// @param binsize Bin edge [Å]; `≤ 0` → `0.5 * (cutoff + skin)`.
+    /// @param binsize Bin edge [Å]; unset, `0.5 * (cutoff + skin)`.
     /// @param enabled Master enable.
-    NeighborList& set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &
+    void set_atom_sort(int nfreq, std::optional<double> binsize = std::nullopt, bool enabled = true)
     {
         if (enabled)
         {
-            sort_state_.configure(nfreq, binsize > 0.0 ? std::optional(binsize) : std::nullopt);
+            sort_state_.configure(nfreq, binsize);
         }
         else
         {
             sort_state_.disable();
         }
-        return *this;
-    }
-    NeighborList set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &&
-    {
-        set_atom_sort(nfreq, binsize, enabled);
-        return std::move(*this);
     }
 
     [[nodiscard]] std::string name() const override { return "neighbor_list"; }
@@ -269,7 +270,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// @brief Displacement-check flag.
     [[nodiscard]] bool check() const { return check_; }
 
-    /// @brief Verlet skin width [length] (a negative input resolves to the run
+    /// @brief Verlet skin width [length] (unset, it resolves to the run
     /// style's default when the driver builds). Surfaced for the MD/Evaluate
     /// auto-injection path that extends the halo cutoff by the skin to keep
     /// ghosts stable across full-rebuild boundaries.

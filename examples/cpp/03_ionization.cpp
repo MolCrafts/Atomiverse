@@ -9,6 +9,8 @@
 ///
 /// Build:  -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON, target `03_ionization`
 
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 
@@ -19,6 +21,7 @@
 using namespace ATV;
 
 int main()
+try
 {
     cpu::Frame frame = examples::water();
 
@@ -32,8 +35,8 @@ int main()
     const double koopmans_ev = -det.orbital_energies(Spin::alpha)(homo) * units::kHartreeInEv;
 
     // H2O+ has 9 electrons: 5 alpha, 4 beta.
-    cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta=*/4,
-                         /*charge=*/1};
+    cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta_in=*/4,
+                         /*charge_in=*/1};
     cation.tol = 1e-10;
     cation.calc_energy(frame);
     const double delta_scf_ev = (cation.energy() - neutral.energy()) * units::kHartreeInEv;
@@ -42,4 +45,9 @@ int main()
               << "Koopmans (-e_HOMO) : " << koopmans_ev << " eV\n"
               << "Delta-SCF          : " << delta_scf_ev << " eV\n";
     return (neutral.converged() && cation.converged()) ? 0 : 1;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

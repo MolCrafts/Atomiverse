@@ -35,6 +35,7 @@ void BondMorse::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bonds
 void BondMorse::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -101,8 +102,8 @@ void BondMorse::launch(const LaunchContext& ctx)
             if (begin == end)
                 return std::pair{0, 0};
             // Owners are ordered by row. Partners can lie on either side.
-            int lo = tuples[3 * begin];
-            int hi = tuples[3 * (end - 1)];
+            int lo = tuples[3 * std::ptrdiff_t{begin}];
+            int hi = tuples[3 * (std::ptrdiff_t{end} - 1)];
             for (int t = begin; t < end; ++t)
             {
                 lo = std::min(lo, tuples[3 * t + 1]);
@@ -148,7 +149,7 @@ void BondMorse::launch(const LaunchContext& ctx)
                 alignas(64) double scale[W];
                 for (int k = 0; k < W; ++k)
                 {
-                    const auto* bond = tuples + 3 * (t + k);
+                    const auto* bond = tuples + 3 * (std::ptrdiff_t{t} + k);
                     const int i = bond[0];
                     const int j = bond[1];
                     const auto& p = coeffs_[bond[2]];
@@ -175,19 +176,19 @@ void BondMorse::launch(const LaunchContext& ctx)
                 xsimd::select(overlap, B(0.), B::load_aligned(prefactor) * u * q / denom).store_aligned(scale);
                 for (int k = 0; k < W; ++k)
                 {
-                    const auto* bond = tuples + 3 * (t + k);
+                    const auto* bond = tuples + 3 * (std::ptrdiff_t{t} + k);
                     scatter(bond[0], bond[1], dx[k], dy[k], dz[k], scale[k]);
                 }
             }
             double energy = xsimd::reduce_add(sum);
             for (; t < end; ++t)
             {
-                const int i = tuples[3 * t];
+                const int i = tuples[3 * std::ptrdiff_t{t}];
                 const int j = tuples[3 * t + 1];
                 const auto& p = coeffs_[tuples[3 * t + 2]];
-                double dx = double(x[i]) - x[j];
-                double dy = double(y[i]) - y[j];
-                double dz = double(z[i]) - z[j];
+                double dx = static_cast<double>(x[i]) - x[j];
+                double dy = static_cast<double>(y[i]) - y[j];
+                double dz = static_cast<double>(z[i]) - z[j];
                 f.box.min_image(dx, dy, dz);
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 const double q = std::exp(-p.alpha * (r - p.r0));

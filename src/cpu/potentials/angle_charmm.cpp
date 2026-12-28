@@ -30,6 +30,7 @@ void AngleCharmm::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
 void AngleCharmm::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

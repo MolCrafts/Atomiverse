@@ -48,9 +48,10 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
     }
 }
 
-PairTable::Grid PairTable::append(const Samples& samples)
+namespace
 {
-    const int length = bins_ + 1;
+void check_samples(const PairTable::Samples& samples)
+{
     const auto& [radii, e, f, cut, slope, rsq] = samples;
     const auto n = radii.size();
     if (n < 2 || e.size() != n || f.size() != n)
@@ -63,6 +64,50 @@ PairTable::Grid PairTable::append(const Samples& samples)
     }
     if (slope && (!std::isfinite((*slope)[0]) || !std::isfinite((*slope)[1])))
         throw std::invalid_argument("PairTable requires finite endpoint slopes");
+}
+
+using Values = std::array<double, 2>;
+
+/// Second derivatives of the energy and the force at the knots.
+/// @param slope End slopes of the force; unset, those of the end intervals.
+std::vector<Values> second_derivatives(const std::vector<double>& x, const std::vector<double>& e,
+                                       const std::vector<double>& f, const std::optional<Values>& slope)
+{
+    // Clamped cubic spline equations for second derivatives. Eliminate
+    // the common tridiagonal matrix once for both right-hand sides.
+    const auto n = x.size();
+    std::vector<Values> second(n);
+    std::vector<double> upper(n);
+    Values left{-f.front(), slope ? (*slope)[0] : (f[1] - f[0]) / (x[1] - x[0])};
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double a = i ? x[i] - x[i - 1] : 0;
+        const double b = i + 1 < n ? x[i + 1] - x[i] : 0;
+        if (i + 1 < n && !(b > 0))
+            throw std::invalid_argument("PairTable RSQ radii must be distinct");
+        const Values right = i + 1 < n ? Values{(e[i + 1] - e[i]) / b, (f[i + 1] - f[i]) / b}
+                                       : Values{-f.back(), slope ? (*slope)[1] : left[1]};
+        const double pivot = 2 * (a + b) - (i ? a * upper[i - 1] : 0);
+        upper[i] = b / pivot;
+        for (int c = 0; c < 2; ++c)
+            second[i][c] = (6 * (right[c] - left[c]) - (i ? a * second[i - 1][c] : 0)) / pivot;
+        left = right;
+    }
+    for (std::size_t i = n - 1; i > 0; --i)
+    {
+        for (int c = 0; c < 2; ++c)
+            second[i - 1][c] -= upper[i - 1] * second[i][c];
+    }
+    return second;
+}
+} // namespace
+
+PairTable::Grid PairTable::append(const Samples& samples)
+{
+    const int length = bins_ + 1;
+    const auto& [radii, e, f, cut, slope, rsq] = samples;
+    const auto n = radii.size();
+    check_samples(samples);
     const double rc = cut.value_or(radii.back());
     const double lo = radii.front() * radii.front();
     const double hi = rc * rc;
@@ -77,7 +122,6 @@ PairTable::Grid PairTable::append(const Samples& samples)
     cutoff_ = std::max(cutoff_, rc);
     const Grid grid{lo, hi, step, 1 / step, intervals_.size()};
     const bool matched = rsq && n == static_cast<std::size_t>(length) && rc == radii.back();
-    using Values = std::array<double, 2>;
     std::vector<Values> second;
     std::vector<double> x;
     if (!matched)
@@ -88,30 +132,7 @@ PairTable::Grid PairTable::append(const Samples& samples)
             for (std::size_t i = 1; i + 1 < n; ++i)
                 x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
         }
-        // Clamped cubic spline equations for second derivatives. Eliminate
-        // the common tridiagonal matrix once for both right-hand sides.
-        second.resize(n);
-        std::vector<double> upper(n);
-        Values left{-f.front(), slope ? (*slope)[0] : (f[1] - f[0]) / (x[1] - x[0])};
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            const double a = i ? x[i] - x[i - 1] : 0;
-            const double b = i + 1 < n ? x[i + 1] - x[i] : 0;
-            if (i + 1 < n && !(b > 0))
-                throw std::invalid_argument("PairTable RSQ radii must be distinct");
-            const Values right = i + 1 < n ? Values{(e[i + 1] - e[i]) / b, (f[i + 1] - f[i]) / b}
-                                           : Values{-f.back(), slope ? (*slope)[1] : left[1]};
-            const double pivot = 2 * (a + b) - (i ? a * upper[i - 1] : 0);
-            upper[i] = b / pivot;
-            for (int c = 0; c < 2; ++c)
-                second[i][c] = (6 * (right[c] - left[c]) - (i ? a * second[i - 1][c] : 0)) / pivot;
-            left = right;
-        }
-        for (std::size_t i = n - 1; i > 0; --i)
-        {
-            for (int c = 0; c < 2; ++c)
-                second[i - 1][c] -= upper[i - 1] * second[i][c];
-        }
+        second = second_derivatives(x, e, f, slope);
     }
     std::size_t j = 0;
     double prev_e = 0;
@@ -121,8 +142,8 @@ PairTable::Grid PairTable::append(const Samples& samples)
     {
         const double q = lo + k * step;
         const double r = std::sqrt(q);
-        double energy;
-        double force;
+        double energy = 0;
+        double force = 0;
         if (matched)
         {
             energy = e[k];

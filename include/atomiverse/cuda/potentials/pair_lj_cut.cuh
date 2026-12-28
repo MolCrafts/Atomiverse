@@ -62,18 +62,14 @@ class PairLJCut : public Pair
     /// `build()`; a larger per-pair cutoff raises the reported neighbor
     /// cutoff.
     /// @param row Type pair, ε [eV], σ [Å] and optional cutoff [Å].
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error on a single-type PairLJCut (no type table).
     /// @throws std::invalid_argument on a negative type, ε < 0, or a
     ///         σ / cutoff <= 0.
-    PairLJCut& set_type_coeff(const LJTypeCoeff& row) &;
-    PairLJCut set_type_coeff(const LJTypeCoeff& row) &&;
+    void set_type_coeff(const LJTypeCoeff& row);
 
     /// @brief Select the energy shift at the next build.
     /// @param on Subtract V(r_c) before special-bond weighting (default true).
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairLJCut& set_energy_shift(bool on) &;
-    PairLJCut set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
     /// @brief Analytic tail correction, the CUDA twin of
     ///        `cpu::PairLJCut::set_tail_correction`.
@@ -83,9 +79,7 @@ class PairLJCut : public Pair
     /// E = etail/V and ptail/V on each diagonal virial component, with V
     /// read on the device from the live cell. Single GPU only. Default off.
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairLJCut& set_tail_correction(bool on) &;
-    PairLJCut set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     /// @brief Add a force-shifted r⁻⁴ attraction on listed type pairs.
     ///
@@ -95,12 +89,10 @@ class PairLJCut : public Pair
     /// virial. Replaces earlier rows; the neighbor cutoff grows to cover the
     /// largest r_c.
     /// @param rows Rows {type_i, type_j, S [eV], σ [Å], r_c [Å]}.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error on a single-type PairLJCut (no type table).
     /// @throws std::invalid_argument on a negative type, non-finite S, or
     ///         σ / r_c <= 0.
-    PairLJCut& set_r4_attraction(std::vector<R4TypeCoeff> rows) &;
-    PairLJCut set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
+    void set_r4_attraction(std::vector<R4TypeCoeff> rows);
 
     std::string name() const override { return "lj"; }
     bool graph_capturable() const override { return true; }
@@ -124,20 +116,8 @@ class PairLJCut : public Pair
     /// @param s12 Scale for 1-2 (bonded) pairs.
     /// @param s13 Scale for 1-3 (across-angle) pairs.
     /// @param s14 Scale for 1-4 (across-dihedral) pairs.
-    /// @return `*this`, chainable.
     /// @throws std::invalid_argument on a non-finite weight.
-    ///
-    /// @note Two ref-qualified overloads (mirrors `cpu::PairLJCut`): the
-    /// lvalue form returns `PairLJCut&` for `obj.set_special_bonds(…)`
-    /// usage; the rvalue form returns `PairLJCut` BY VALUE so a chained
-    /// `cuda::PairLJCut{…}.set_special_bonds(…)` expression yields an
-    /// rvalue (not a dangling lvalue reference to a temporary). Passing
-    /// the latter into `sim.set_evaluator(…)` moves the configured component
-    /// into the driver's `unique_ptr`, instead of storing a dangling
-    /// `&temporary` that would later trigger a "pure virtual method
-    /// called" abort when the driver invokes `compute()` / `build()`.
-    PairLJCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     /// @brief Enable/disable per-pair virial (stress) accumulation.
     ///
@@ -149,8 +129,7 @@ class PairLJCut : public Pair
     /// per-block stress reduction. A veto on top of the per-step demand: the
     /// virial is computed only on steps whose consumers ask for it. Forces are
     /// unaffected. Default: enabled.
-    PairLJCut& set_compute_stress(bool on) &;
-    PairLJCut set_compute_stress(bool on) &&;
+    void set_compute_stress(bool on);
 
     /// @brief `cuda::Pair` hook — enables full (0,0,0) special-bonds
     ///        exclusions, equivalent to `set_special_bonds(0,0,0)`. Lets the

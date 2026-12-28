@@ -2,6 +2,8 @@
 /// @brief Interpreter resolution (contract in interpreter_locator.h).
 
 #include "interpreter_locator.h"
+#include "atomiverse/core/internal/environment.h"
+#include <format>
 
 // POSIX access(X_OK): the launcher process model is Linux-only by charter.
 #include <unistd.h>
@@ -29,7 +31,7 @@ std::string search_path(const std::string& path_env, const std::string& name)
         const std::string dir = path_env.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
         if (!dir.empty())
         {
-            const std::string candidate = dir + "/" + name;
+            const std::string candidate = std::format("{}/{}", dir, name);
             if (is_executable(candidate))
                 return candidate;
         }
@@ -42,7 +44,10 @@ std::string search_path(const std::string& path_env, const std::string& name)
 
 } // namespace
 
-InterpreterLocator::InterpreterLocator() : InterpreterLocator(std::getenv("ATV_PYTHON"), std::getenv("PATH")) {}
+InterpreterLocator::InterpreterLocator()
+    : InterpreterLocator(ATV::detail::environment("ATV_PYTHON"), ATV::detail::environment("PATH"))
+{
+}
 
 InterpreterLocator::InterpreterLocator(const char* atv_python_override, const char* path_env)
 {

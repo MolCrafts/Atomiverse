@@ -38,6 +38,7 @@
 /// Requires ATV_BUILD_KSPACE.
 
 #include <gtest/gtest.h>
+#include <optional>
 
 #include <mpi.h>
 
@@ -197,9 +198,9 @@ struct ArmRun
 };
 
 /// @brief Build CoulLong + KSpacePPPM, run exactly one static step, report.
-/// @param fft_ranks 0 = derive from the mesh (default arm), else pinned.
+/// @param fft_ranks Unset: every rank (the default arm).
 /// @param order Charge-assignment order.
-ArmRun run_arm(int fft_ranks, int order = kOrder)
+ArmRun run_arm(std::optional<int> fft_ranks, int order = kOrder)
 {
     cpu::Frame frame = make_charges();
     // Held by reference so the accessors can be read after the run: a moved-in
@@ -292,7 +293,7 @@ TEST(KSpacePPPM, ComputeSelectsReplicatedArmOnOneRank)
 {
     ASSERT_TRUE(atv_test::world_size_is({1}));
 
-    const ArmRun run = run_arm(/*fft_ranks=*/0);
+    const ArmRun run = run_arm(/*fft_ranks=*/std::nullopt);
     EXPECT_EQ(run.arm, cpu::PppmMeshArm::Replicated)
         << "serial PPPM must report the replicated arm, got " << arm_label(run.arm);
     // `fft_ranks()` is documented as 0 only *before* the first compute(); after
@@ -306,7 +307,7 @@ TEST(KSpacePPPM, ComputeWithExplicitFftRanksOneIsBitwiseIdenticalOnOneRank)
 {
     ASSERT_TRUE(atv_test::world_size_is({1}));
 
-    const ArmRun derived = run_arm(/*fft_ranks=*/0);
+    const ArmRun derived = run_arm(/*fft_ranks=*/std::nullopt);
     const ArmRun pinned = run_arm(/*fft_ranks=*/1);
     EXPECT_EQ(pinned.arm, cpu::PppmMeshArm::Replicated)
         << "pinning fft_ranks=1 must not leave the replicated arm, got " << arm_label(pinned.arm);
@@ -322,7 +323,7 @@ TEST(KSpacePPPM, ComputeDefaultsToBrickWorldArmOnTwoOrFourRanks)
     ASSERT_TRUE(atv_test::world_size_is({2, 4}));
     ASSERT_EQ(resolved_k0(), kExpectedK0) << "geometry premise broken: L/spacing must resolve to K0=6";
 
-    const ArmRun run = run_arm(/*fft_ranks=*/0);
+    const ArmRun run = run_arm(/*fft_ranks=*/std::nullopt);
     EXPECT_EQ(run.fft_ranks, world_size()) << "every rank holds pencils by default";
     EXPECT_EQ(run.arm, cpu::PppmMeshArm::BrickWorld) << "the default group is every rank, got " << arm_label(run.arm);
 }
@@ -347,7 +348,7 @@ TEST(KSpacePPPM, ComputeLeavesSameReducedEnergyEverywhereOnTwoOrFourRanks)
     ASSERT_TRUE(atv_test::world_size_is({2, 4}));
 
     const bool subgroup = world_size() == 4;
-    const ArmRun run = run_arm(/*fft_ranks=*/subgroup ? 3 : 0);
+    const ArmRun run = run_arm(/*fft_ranks=*/subgroup ? std::optional(3) : std::nullopt);
     double e_min = run.energy, e_max = run.energy;
     MPI_Allreduce(MPI_IN_PLACE, &e_min, 1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
     MPI_Allreduce(MPI_IN_PLACE, &e_max, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
@@ -434,9 +435,9 @@ TEST(KSpacePPPM, ComputeBrickArmsMatchReplicatedForOddAndEvenOrdersOnTwoOrFourRa
     {
         SCOPED_TRACE("order " + std::to_string(order));
         unsetenv("ATV_PPPM_ALLREDUCE");
-        const ArmRun brick = run_arm(/*fft_ranks=*/0, order);
+        const ArmRun brick = run_arm(/*fft_ranks=*/std::nullopt, order);
         setenv("ATV_PPPM_ALLREDUCE", "1", 1);
-        const ArmRun replicated = run_arm(/*fft_ranks=*/0, order);
+        const ArmRun replicated = run_arm(/*fft_ranks=*/std::nullopt, order);
         unsetenv("ATV_PPPM_ALLREDUCE");
         EXPECT_NE(brick.arm, cpu::PppmMeshArm::Replicated) << "the default multi-rank arm must be a brick arm";
         EXPECT_EQ(replicated.arm, cpu::PppmMeshArm::Replicated);

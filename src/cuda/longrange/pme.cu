@@ -20,6 +20,7 @@
 /// centred stencil of `core/pppm_ik.h`; smooth PME keeps the one-sided Essmann
 /// stencil.
 #include "atomiverse/cuda/device/allocation.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 #include <cmath>
@@ -650,15 +651,12 @@ KSpacePME::KSpacePME(double alpha, double grid_spacing, int order, ReciprocalKin
 
 KSpacePME::~KSpacePME() {}
 
-KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order)
-    : KSpacePPPM(alpha, /*grid_spacing=*/1.0, order)
+KSpacePME::KSpacePME(double alpha, std::array<int, 3> mesh, int order)
+    : KSpacePME(alpha, /*grid_spacing=*/1.0, order, ReciprocalKind::PppmIk)
 {
-    for (int d = 0; d < 3; ++d)
-    {
-        if (mesh[d] <= 0)
-            throw std::invalid_argument("KSpacePPPM: every mesh entry must be > 0");
-        fixed_K_[d] = mesh[d];
-    }
+    if (std::ranges::any_of(mesh, [](int points) { return points <= 0; }))
+        throw std::invalid_argument("KSpacePPPM: every mesh entry must be > 0");
+    fixed_mesh_ = mesh;
 }
 
 void KSpacePME::build(const BuildContext& ctx)
@@ -685,7 +683,7 @@ void KSpacePME::build(const BuildContext& ctx)
             const double z = box.cell[6 + d];
             len = std::sqrt(x * x + y * y + z * z);
         }
-        const double requested = fixed_K_[d] > 0 ? double(fixed_K_[d]) : std::ceil(len / spacing_);
+        const double requested = fixed_mesh_ ? double((*fixed_mesh_)[d]) : std::ceil(len / spacing_);
         if (!std::isfinite(requested) || requested <= 0 || requested > std::numeric_limits<int>::max())
             throw std::overflow_error(pppm ? "KSpacePPPM: FFT dimension outside int indexing"
                                            : "KSpacePME: FFT dimension outside int indexing");

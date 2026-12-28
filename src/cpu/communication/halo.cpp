@@ -175,10 +175,10 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd, const Bo
 
         // A periodic chain can traverse an entire ring and reach its own
         // images. A full ring covers one face height even for nonuniform cuts.
+        constexpr double kMaxReach = std::numeric_limits<int>::max() / 6.0;
         const double layers = shell_width * static_cast<double>(dd.dims[d]) / axis_length;
         const double periodic_reach = (std::floor(shell_width / axis_length) + 1.0) * dd.dims[d];
-        if (!std::isfinite(layers) || !std::isfinite(periodic_reach) ||
-            std::max(layers, periodic_reach) >= static_cast<double>(std::numeric_limits<int>::max() / 6))
+        if (!std::isfinite(layers) || !std::isfinite(periodic_reach) || std::max(layers, periodic_reach) >= kMaxReach)
             throw std::length_error("Halo: periodic shell exceeds addressable swap count");
         const int reach = static_cast<int>(periodic_reach);
 
@@ -328,8 +328,8 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box, double
             { // lo, hi
                 Swap& swap = swaps_[iswap++];
                 const bool hi = (face_side == 1);
-                const int send_nbr = dd.face_neighbors[static_cast<std::size_t>(2 * d + face_side)];
-                const int recv_nbr = dd.face_neighbors[static_cast<std::size_t>(2 * d + 1 - face_side)];
+                const int send_nbr = dd.face_neighbors[2 * static_cast<std::size_t>(d) + face_side];
+                const int recv_nbr = dd.face_neighbors[2 * static_cast<std::size_t>(d) + 1 - face_side];
 
                 swap.dim = d;
                 swap.sign = hi ? +1 : -1;

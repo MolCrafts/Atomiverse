@@ -54,29 +54,12 @@ BornTail born_tail(double A, double inv_rho, double sigma, double C, double D, d
 
 } // namespace
 
-PairBorn& PairBorn::set_energy_shift(bool on) &
-{
-    energy_shift_ = on;
-    return *this;
-}
+void PairBorn::set_energy_shift(bool on) { energy_shift_ = on; }
 
-PairBorn PairBorn::set_energy_shift(bool on) &&
-{
-    energy_shift_ = on;
-    return std::move(*this);
-}
-
-PairBorn& PairBorn::set_tail_correction(bool on) &
+void PairBorn::set_tail_correction(bool on)
 {
     tail_ = on;
     tail_ready_ = false;
-    return *this;
-}
-
-PairBorn PairBorn::set_tail_correction(bool on) &&
-{
-    set_tail_correction(on);
-    return std::move(*this);
 }
 
 // Tail sum over ordered type pairs with the global type counts. PairBorn
@@ -137,7 +120,7 @@ PairBorn::PairBorn(double A, double rho, double sigma, double C, double D, doubl
     v_shift_ = shift_of(A, inv_rho_, sigma, C, D, cutoff);
 }
 
-PairBorn::PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff) : Pair(cutoff), multi_(true)
+PairBorn::PairBorn(const std::vector<BornTypeCoeff>& coeffs, double cutoff) : Pair(cutoff), multi_(true)
 {
     if (!(cutoff > 0.0))
         throw std::invalid_argument("PairBorn: cutoff must be > 0");

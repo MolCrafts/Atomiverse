@@ -180,7 +180,7 @@ inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLong
 struct NeighborListParams
 {
     double cutoff;
-    double skin;
+    std::optional<double> skin; ///< Unset: the default of the run's unit style.
 };
 inline bool operator==(const NeighborListParams& a, const NeighborListParams& b)
 {
@@ -503,8 +503,8 @@ struct PairCoulCutParams
     double s13 = 1.0; ///< 1-3 Coulomb weight.
     double s14 = 1.0; ///< 1-4 Coulomb weight.
     /// Coulomb constant k [energy·length/charge² of the run's units]
-    /// (`cpu::PairCoulCut::set_coulomb_constant`); 0 = the run's qqrd2e.
-    double coulomb = 0.0;
+    /// (`cpu::PairCoulCut::set_coulomb_constant`); unset, the run's qqrd2e.
+    std::optional<double> coulomb;
 };
 inline bool operator==(const PairCoulCutParams& a, const PairCoulCutParams& b)
 {
@@ -1612,7 +1612,7 @@ inline const char* component_name(ComponentId id) noexcept
 /// @brief Map a criterion alternative to its stable wire id.
 /// @param criterion The typed stop policy of a `MinimizeTask`.
 /// @return The `MinimizeCriterionId` written ahead of its payload.
-inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion) noexcept
+inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion)
 {
     return std::visit(
         [](const auto& c) -> MinimizeCriterionId {
@@ -1670,7 +1670,7 @@ template <typename>
 inline constexpr bool unsupported_component_v = false;
 } // namespace detail
 
-inline ComponentId component_id(const MDComponentParams& params) noexcept
+inline ComponentId component_id(const MDComponentParams& params)
 {
     return std::visit(
         [](const auto& p) -> ComponentId {
@@ -1835,7 +1835,7 @@ inline ComponentId component_id(const MDComponentParams& params) noexcept
         params);
 }
 
-inline ComponentId component_id(const MinimizeComponentParams& params) noexcept
+inline ComponentId component_id(const MinimizeComponentParams& params)
 {
     return std::visit(
         [](const auto& p) -> ComponentId {

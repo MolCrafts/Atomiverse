@@ -22,7 +22,7 @@ PairLJClass2CoulLong::PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double
                 throw std::invalid_argument("PairLJClass2CoulLong: special weights must be in [0,1]");
         }
     }
-    cutoff_ = std::max(cutoff, table_.max_cutoff());
+    set_pair_cutoff_(std::max(cutoff, table_.max_cutoff()));
 }
 void PairLJClass2CoulLong::build(const BuildContext& ctx)
 {
@@ -41,7 +41,7 @@ void PairLJClass2CoulLong::build(const BuildContext& ctx)
 }
 void PairLJClass2CoulLong::compute(const LaunchContext& ctx)
 {
-    walk_.compute(ctx, table_, alpha_, coul_cutoff_ * coul_cutoff_, cutoff_ * cutoff_, true, tail_,
+    walk_.compute(ctx, table_, alpha_, coul_cutoff_ * coul_cutoff_, pair_cutoff() * pair_cutoff(), true, tail_,
                   potentials::class2::Repulsion{});
 }
 } // namespace ATV::cpu

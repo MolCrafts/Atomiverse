@@ -84,7 +84,8 @@ ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords)
             std::string known;
             for (const auto& e : kEntries)
                 known += std::string(known.empty() ? "" : " ") + e.keyword;
-            throw std::invalid_argument("thermo_style: unknown keyword '" + keyword + "' (supported: " + known + ")");
+            throw std::invalid_argument(
+                fmt::format("thermo_style: unknown keyword '{}' (supported: {})", keyword, known));
         }
         if (std::ranges::find(columns_, found->column) != columns_.end())
             throw std::invalid_argument("thermo_style: repeated keyword '" + keyword + "'");

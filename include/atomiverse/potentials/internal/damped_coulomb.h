@@ -3,6 +3,7 @@
 #include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/core/unit_system.h"
 #include <numbers>
+#include <optional>
 
 namespace ATV::potentials::internal
 {
@@ -13,6 +14,7 @@ template <bool DSF>
 struct DampedCoulomb
 {
     double alpha, cutoff_sq, b, force_shift, energy_shift, self;
+    std::optional<double> fixed_constant; ///< Coulomb constant; unset, the one of the run units.
 
     DampedCoulomb(double a, double rc) : alpha(a), cutoff_sq(rc * rc)
     {
@@ -39,12 +41,12 @@ struct DampedCoulomb
     {
         if (!(k > 0) || !std::isfinite(k))
             throw std::invalid_argument("Coulomb constant must be finite and positive");
-        constant_ = k;
+        fixed_constant = k;
     }
 
     [[nodiscard]] double constant(const units::UnitSystem& units) const
     {
-        return constant_ > 0 ? constant_ : units.coulomb_constant();
+        return fixed_constant ? *fixed_constant : units.coulomb_constant();
     }
 
     // ewald_const.h, evaluated in the work precision.
@@ -70,8 +72,5 @@ struct DampedCoulomb
             energy -= shift;
         return {(screened + T(b) * r * gaussian + shift) * (inv * inv * inv), energy * inv};
     }
-
-  private:
-    double constant_ = 0;
 };
 } // namespace ATV::potentials::internal

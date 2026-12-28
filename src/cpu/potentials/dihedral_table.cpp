@@ -58,6 +58,56 @@ std::vector<double> curvatures(const std::vector<double>& h, const std::vector<d
     }
     return rhs;
 }
+
+void check_samples(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f)
+{
+    const auto n = x.size();
+    if (n < 2 || n != e.size() || (!f.empty() && n != f.size()))
+    {
+        throw std::invalid_argument("DihedralTable: supply at least two matching samples per type "
+                                    "or an empty torque row");
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (!std::isfinite(x[i]) || !std::isfinite(e[i]) || (!f.empty() && !std::isfinite(f[i])) ||
+            (i && x[i] <= x[i - 1]) || x[i] - x.front() >= turn)
+        {
+            throw std::invalid_argument("DihedralTable: supply finite samples at increasing angles "
+                                        "spanning less than one turn");
+        }
+    }
+}
+
+/// Distance from every knot to the next one around the circle.
+/// @param x Knots in (-pi, pi]; `first` is the smallest.
+/// @throws std::invalid_argument when the torques contradict the energies.
+std::vector<double> knot_widths(const std::vector<double>& x, const std::vector<double>& e,
+                                const std::vector<double>& f, std::size_t first)
+{
+    const auto n = x.size();
+    std::vector<double> widths(n);
+    std::size_t bad = 0;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const auto prev = (i + n - 1) % n;
+        const auto next = (i + 1) % n;
+        const double left = x[i] - (x[prev] - (i == first ? turn : 0));
+        const double right = (x[next] + (next == first ? turn : 0)) - x[i];
+        if (left <= 0 || right <= 0)
+            throw std::invalid_argument("DihedralTable: indistinguishable periodic knots");
+        widths[i] = right;
+        if (f.empty() || f[i] == 0)
+            continue;
+        // Each adjacent slope is weighted by its own interval.
+        const double estimate = (e[prev] - e[next]) / (left + right);
+        const double ratio = estimate / f[i];
+        if (estimate != 0 && (ratio < 0.5 || ratio > 2))
+            ++bad;
+    }
+    if (bad > 2 && bad > n / 2)
+        throw std::invalid_argument("DihedralTable: inconsistent torques and energies");
+    return widths;
+}
 } // namespace
 
 DihedralTable::DihedralTable(Samples angles, const Samples& energies, const Samples& torques, int points, bool spline)
@@ -83,146 +133,121 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies, const Samp
         auto& x = angles[t];
         const auto& e = energies[t];
         const auto& f = torques[t];
-        const auto n = x.size();
-        if (n < 2 || n != e.size() || (!f.empty() && n != f.size()))
-        {
-            throw std::invalid_argument("DihedralTable: supply at least two matching samples per type "
-                                        "or an empty torque row");
-        }
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            if (!std::isfinite(x[i]) || !std::isfinite(e[i]) || (!f.empty() && !std::isfinite(f[i])) ||
-                (i && x[i] <= x[i - 1]) || x[i] - x.front() >= turn)
-            {
-                throw std::invalid_argument("DihedralTable: supply finite samples at increasing angles "
-                                            "spanning less than one turn");
-            }
-        }
-
+        check_samples(x, e, f);
         // Center knots and grid on zero. Shifting a tiny negative knot
         // by a full turn can round it to the same value as zero.
         for (auto& a : x)
             a = std::remainder(a, turn);
-        const std::size_t first = std::ranges::min_element(x) - x.begin();
-        std::vector<double> widths(spline ? n : 0);
-        std::size_t bad = 0;
-        for (std::size_t i = 0; i < n; ++i)
+        sample_grid_(x, e, f, spline, row);
+        if (spline)
         {
-            const auto prev = (i + n - 1) % n;
-            const auto next = (i + 1) % n;
-            const double left = x[i] - (x[prev] - (i == first ? turn : 0));
-            const double right = (x[next] + (next == first ? turn : 0)) - x[i];
-            if (left <= 0 || right <= 0)
-                throw std::invalid_argument("DihedralTable: indistinguishable periodic knots");
-            if (spline)
-                widths[i] = right;
-            if (f.empty() || f[i] == 0)
-                continue;
-            // Each adjacent slope is weighted by its own interval.
-            const double estimate = (e[prev] - e[next]) / (left + right);
-            const double ratio = estimate / f[i];
-            if (estimate != 0 && (ratio < 0.5 || ratio > 2))
-                ++bad;
+            append_cubic_(row, !f.empty());
         }
-        if (bad > 2 && bad > n / 2)
-            throw std::invalid_argument("DihedralTable: inconsistent torques and energies");
+        else
+        {
+            append_linear_(row, !f.empty());
+        }
+    }
+}
 
-        std::vector<double> ec;
-        std::vector<double> tc;
+void DihedralTable::sample_grid_(const std::vector<double>& x, const std::vector<double>& e,
+                                 const std::vector<double>& f, bool spline, std::vector<Entry>& row) const
+{
+    const auto n = x.size();
+    const std::size_t first = std::ranges::min_element(x) - x.begin();
+    const auto widths = knot_widths(x, e, f, first);
+    const bool torques = !f.empty();
+    const auto ec = spline ? curvatures(widths, e) : std::vector<double>{};
+    const auto tc = spline && torques ? curvatures(widths, f) : std::vector<double>{};
+    const int points = static_cast<int>(points_);
+    // Walk the sorted knots once, retaining the original column indices.
+    std::size_t cursor = first;
+    for (int j = -points / 2; j < points - points / 2; ++j)
+    {
+        const double phi = j / inv_step_;
+        while (cursor < first + n && x[cursor % n] <= phi)
+            ++cursor;
+        const auto hi = cursor % n;
+        const auto lo = (hi + n - 1) % n;
+        const double a = x[lo] - (cursor == first ? turn : 0);
+        const double b = x[hi] + (cursor == first + n ? turn : 0);
+        const double fraction = (phi - a) / (b - a);
+        auto& entry = row[j < 0 ? j + points : j];
+        entry.energy = std::lerp(e[lo], e[hi], fraction);
+        if (torques)
+            entry.torque = std::lerp(f[lo], f[hi], fraction);
         if (spline)
         {
-            ec = curvatures(widths, e);
-            if (!f.empty())
-                tc = curvatures(widths, f);
+            const double r = fraction;
+            const double l = 1 - r;
+            const double scale = (b - a) * (b - a) / 6;
+            const double left = (l * l * l - l) * scale;
+            const double right = (r * r * r - r) * scale;
+            entry.energy += left * ec[lo] + right * ec[hi];
+            if (torques)
+                entry.torque += left * tc[lo] + right * tc[hi];
         }
-        // Walk the sorted knots once, retaining the original column indices.
-        std::size_t cursor = first;
-        for (int j = -points / 2; j < points - points / 2; ++j)
+    }
+}
+
+void DihedralTable::append_linear_(std::vector<Entry>& row, bool torques)
+{
+    for (std::size_t j = 0; !torques && j < points_; ++j)
+    {
+        row[j].torque = (row[(j + points_ - 1) % points_].energy - row[(j + 1) % points_].energy) * (0.5 * inv_step_);
+    }
+    for (std::size_t j = 0; j < points_; ++j)
+    {
+        const auto& next = row[(j + 1) % points_];
+        row[j].de = next.energy - row[j].energy;
+        row[j].dt = next.torque - row[j].torque;
+        if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
+            throw std::invalid_argument("DihedralTable: grid difference overflow");
+        grid_.push_back(row[j]);
+    }
+}
+
+void DihedralTable::append_cubic_(std::vector<Entry>& row, bool torques)
+{
+    // Unit grid spacing makes curvatures derivatives in bin coordinates.
+    const std::vector<double> widths(points_, 1);
+    std::vector<double> values(points_);
+    std::ranges::transform(row, values.begin(), &Entry::energy);
+    const auto ec = curvatures(widths, values);
+    std::vector<double> tc;
+    if (torques)
+    {
+        std::ranges::transform(row, values.begin(), &Entry::torque);
+        tc = curvatures(widths, values);
+    }
+    for (std::size_t j = 0; j < points_; ++j)
+    {
+        const auto k = (j + 1) % points_;
+        auto& c = cubic_.emplace_back();
+        c.e2 = ec[j] / 2;
+        c.e3 = (ec[k] - ec[j]) / 6;
+        row[j].de = row[k].energy - row[j].energy;
+        row[j].de -= c.e2 + c.e3;
+        if (torques)
         {
-            const double phi = j / inv_step_;
-            while (cursor < first + n && x[cursor % n] <= phi)
-                ++cursor;
-            const auto hi = cursor % n;
-            const auto lo = (hi + n - 1) % n;
-            const double a = x[lo] - (cursor == first ? turn : 0);
-            const double b = x[hi] + (cursor == first + n ? turn : 0);
-            const double fraction = (phi - a) / (b - a);
-            auto& entry = row[j < 0 ? j + points : j];
-            entry.energy = std::lerp(e[lo], e[hi], fraction);
-            if (!f.empty())
-                entry.torque = std::lerp(f[lo], f[hi], fraction);
-            if (spline)
-            {
-                const double r = fraction;
-                const double l = 1 - r;
-                const double scale = (b - a) * (b - a) / 6;
-                const double left = (l * l * l - l) * scale;
-                const double right = (r * r * r - r) * scale;
-                entry.energy += left * ec[lo] + right * ec[hi];
-                if (!f.empty())
-                    entry.torque += left * tc[lo] + right * tc[hi];
-            }
+            c.t2 = tc[j] / 2;
+            c.t3 = (tc[k] - tc[j]) / 6;
+            row[j].dt = row[k].torque - row[j].torque;
+            row[j].dt -= c.t2 + c.t3;
         }
-        if (spline)
+        else
         {
-            // Unit grid spacing makes curvatures derivatives in bin coordinates.
-            widths.assign(points_, 1);
-            std::vector<double> values(points_);
-            for (std::size_t j = 0; j < points_; ++j)
-                values[j] = row[j].energy;
-            ec = curvatures(widths, values);
-            if (!f.empty())
-            {
-                for (std::size_t j = 0; j < points_; ++j)
-                    values[j] = row[j].torque;
-                tc = curvatures(widths, values);
-            }
+            row[j].torque = -inv_step_ * row[j].de;
+            row[j].dt = -2 * inv_step_ * c.e2;
+            c.t2 = -3 * inv_step_ * c.e3;
+            c.t3 = 0;
         }
-        if (!spline && f.empty())
+        for (double v : {c.e2, c.e3, c.t2, c.t3, row[j].torque, row[j].de, row[j].dt})
         {
-            for (std::size_t j = 0; j < points_; ++j)
-            {
-                row[j].torque =
-                    (row[(j + points_ - 1) % points_].energy - row[(j + 1) % points_].energy) * (0.5 * inv_step_);
-            }
+            if (!std::isfinite(v))
+                throw std::invalid_argument("DihedralTable: cubic coefficient overflow");
         }
-        for (std::size_t j = 0; j < points_; ++j)
-        {
-            const auto& next = row[(j + 1) % points_];
-            row[j].de = next.energy - row[j].energy;
-            row[j].dt = next.torque - row[j].torque;
-            if (spline)
-            {
-                const auto k = (j + 1) % points_;
-                auto& c = cubic_.emplace_back();
-                c.e2 = ec[j] / 2;
-                c.e3 = (ec[k] - ec[j]) / 6;
-                row[j].de -= c.e2 + c.e3;
-                if (f.empty())
-                {
-                    row[j].torque = -inv_step_ * row[j].de;
-                    row[j].dt = -2 * inv_step_ * c.e2;
-                    c.t2 = -3 * inv_step_ * c.e3;
-                    c.t3 = 0;
-                }
-                else
-                {
-                    c.t2 = tc[j] / 2;
-                    c.t3 = (tc[k] - tc[j]) / 6;
-                    row[j].dt -= c.t2 + c.t3;
-                }
-                if (!std::isfinite(c.e2) || !std::isfinite(c.e3) || !std::isfinite(c.t2) || !std::isfinite(c.t3) ||
-                    !std::isfinite(row[j].torque))
-                    throw std::invalid_argument("DihedralTable: cubic coefficient overflow");
-                c.entry = row[j];
-            }
-            else
-            {
-                grid_.push_back(row[j]);
-            }
-            if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
-                throw std::invalid_argument("DihedralTable: grid difference overflow");
-        }
+        c.entry = row[j];
     }
 }
 
@@ -250,6 +275,7 @@ void DihedralTable::launch(const LaunchContext& ctx)
 }
 
 template <bool Spline>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the dihedrals
 void DihedralTable::accumulate(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -357,18 +383,18 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
                 const double torque = entry.torque + fraction * dt;
-                double f1x;
-                double f1y;
-                double f1z;
-                double f2x;
-                double f2y;
-                double f2z;
-                double f3x;
-                double f3y;
-                double f3z;
-                double f4x;
-                double f4y;
-                double f4z;
+                double f1x = 0;
+                double f1y = 0;
+                double f1z = 0;
+                double f2x = 0;
+                double f2y = 0;
+                double f2z = 0;
+                double f3x = 0;
+                double f3y = 0;
+                double f3z = 0;
+                double f4x = 0;
+                double f4y = 0;
+                double f4z = 0;
                 dihedral_geom::forces_from_dE_dphi(g, -torque, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
                                                    f4z);
 

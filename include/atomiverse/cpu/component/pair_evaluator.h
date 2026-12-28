@@ -27,7 +27,12 @@ class PairPotential : public Potential, public NeighborConsumer
 
     virtual void compute(const LaunchContext& ctx) = 0;
 
-    AccReal cutoff_ = 0.0;
+    /// @brief Set the reach that the neighbor list has to cover.
+    /// @param cutoff Largest cutoff of the style [length].
+    void set_pair_cutoff_(AccReal cutoff) { cutoff_ = cutoff; }
+
+  private:
+    AccReal cutoff_;
 };
 
 using PairEvaluator = PairPotential;

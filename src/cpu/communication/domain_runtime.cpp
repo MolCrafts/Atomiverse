@@ -84,6 +84,7 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx, bool tag_index_r
                                      "contains only this rank's owned shard");
         comm_.reset();
         dd_ = std::make_unique<md::mpi::DomainDecomposition>();
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,modernize-make-unique): only this class may build a CommBrick
         comm_.reset(new comm::CommBrick(*dd_));
         ctx.md.dd = dd_.get();
         ctx.md.comm = comm_.get();
@@ -92,6 +93,7 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx, bool tag_index_r
 #endif
     if (bound_frame_ && bound_frame_ != &frame)
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,modernize-make-unique): only this class may build a CommBrick
         comm_.reset(new comm::CommBrick(*dd_));
         ctx.md.comm = comm_.get();
     }

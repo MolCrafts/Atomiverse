@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <numbers>
@@ -91,6 +93,7 @@ cpu::Frame make_frame(double q)
 } // namespace
 
 int main()
+try
 {
     const double q = std::numbers::pi / (2 * (kAtoms + 1));
     const double omega = 2 * std::sin(q / 2);
@@ -131,4 +134,9 @@ int main()
     std::cout << "largest error / amplitude over " << kSteps * kSamples * dt * omega / (2 * std::numbers::pi)
               << " periods: " << error / kAmplitude << '\n';
     return error < 1e-9 * kAmplitude ? 0 : 1;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

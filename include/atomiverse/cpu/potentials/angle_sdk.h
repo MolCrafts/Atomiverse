@@ -54,7 +54,7 @@ class AngleSDK final : public Potential
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    enum Power
+    enum class Power
     {
         off,
         lj96,
@@ -71,7 +71,7 @@ class AngleSDK final : public Potential
     std::vector<double> K_, theta0_;
     std::vector<Entry> table_;
     std::size_t width_ = 0;
-    Power power_ = off;
+    Power power_ = Power::off;
     md::BondedTupleCache cache_;
 };
 } // namespace ATV::cpu

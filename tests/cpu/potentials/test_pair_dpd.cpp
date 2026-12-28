@@ -351,7 +351,7 @@ TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount)
 TEST(PairDpd, DeclareGhostsReadsVelocitiesAtStepFreshness)
 {
     cpu::PairDpd dpd{/*a=*/25.0, /*gamma=*/4.5, /*temperature=*/1.0,
-                     /*cutoff=*/1.0, /*seed=*/12345};
+                     /*cutoff=*/1.0, /*dt=*/0.01};
     GhostContract c;
     c.declare(dpd.declare_ghosts());
     for (std::string_view v : {"vx", "vy", "vz"})

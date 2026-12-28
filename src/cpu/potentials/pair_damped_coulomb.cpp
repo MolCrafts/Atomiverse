@@ -79,17 +79,15 @@ struct DampedKernel
 namespace internal
 {
 template <bool DSF>
-DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13, double s14) &
+void DampedPair<DSF>::set_special_bonds(double s12, double s13, double s14)
 {
     potentials::internal::DampedCoulomb<DSF>::validate_weights(s12, s13, s14);
     excluded_ = {1 - s12, 1 - s13, 1 - s14};
-    return *this;
 }
 template <bool DSF>
-DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) &
+void DampedPair<DSF>::set_coulomb_constant(double k)
 {
     law_.set_constant(k);
-    return *this;
 }
 
 template <bool DSF>

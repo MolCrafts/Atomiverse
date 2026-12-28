@@ -12,14 +12,14 @@ PairMieCut::PairMieCut(double epsilon, double sigma, double n, double m, double 
                        std::array<double, 3> special)
     : PairPotential(0), table_(epsilon, sigma, n, m, cutoff, shift, special)
 {
-    cutoff_ = table_.max_cutoff;
+    set_pair_cutoff_(table_.max_cutoff);
 }
 
 PairMieCut::PairMieCut(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
                        const std::string& mix, bool shift, std::array<double, 3> special)
     : PairPotential(0), table_(coeffs, cutoff, mix, shift, special)
 {
-    cutoff_ = table_.max_cutoff;
+    set_pair_cutoff_(table_.max_cutoff);
 }
 
 std::span<const GhostField> PairMieCut::declare_ghosts() const
@@ -36,6 +36,7 @@ void PairMieCut::build(const BuildContext& ctx)
     special_.build(ctx.frame, table_.weights[0], table_.weights[1], table_.weights[2]);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
 void PairMieCut::compute(const LaunchContext& ctx)
 {
     const auto& f = ctx.frame;
@@ -51,7 +52,7 @@ void PairMieCut::compute(const LaunchContext& ctx)
                 throw std::invalid_argument("mie/cut needs coefficients for every atoms.type_id");
         }
     }
-    const double rc2 = cutoff_ * cutoff_;
+    const double rc2 = pair_cutoff() * pair_cutoff();
     const auto* list = md::PairLoop::covering_list(ctx, rc2);
     if (!list)
         throw std::runtime_error("mie/cut requires a NeighborList covering every pair cutoff");

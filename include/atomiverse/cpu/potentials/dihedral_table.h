@@ -56,6 +56,12 @@ class DihedralTable final : public Potential
         double e2, e3, t2, t3;
     };
     std::vector<Cubic> cubic_;
+    /// Interpolate the samples of one type at the grid points.
+    void sample_grid_(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f,
+                      bool spline, std::vector<Entry>& row) const;
+    /// Append one type; without tabulated `torques` they are the slopes of the energy.
+    void append_linear_(std::vector<Entry>& row, bool torques);
+    void append_cubic_(std::vector<Entry>& row, bool torques);
     template <bool Spline>
     void accumulate(const LaunchContext& ctx);
     std::size_t points_;

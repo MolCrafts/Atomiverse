@@ -1,6 +1,7 @@
 /// @file cpu/driver/backend_traits.h
 /// @brief CPU backend_traits specialization. CUDA-free header.
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include "atomiverse/core/plan.h"
@@ -87,10 +88,10 @@ struct backend_traits<cpu::device_tag>
 
         struct Slot : component_type
         {
-            std::unique_ptr<cpu::DriverNode> owned_node;
-            Node* node = nullptr;
-            cpu::TimestepConsumer* step = nullptr;
-            int budget = 0;
+            Slot(std::unique_ptr<Node> owned, Node* borrowed, cpu::TimestepConsumer* consumer, int cap)
+                : owned_node_(std::move(owned)), node_(borrowed), step_(consumer), budget_(cap)
+            {
+            }
 
             [[nodiscard]] std::string name() const override { return "nested_driver"; }
             [[nodiscard]] ProfileCategory profile_category() const override
@@ -101,44 +102,39 @@ struct backend_traits<cpu::device_tag>
                     return ProfileCategory::electronic;
                 return ProfileCategory::other;
             }
-            [[nodiscard]] cpu::DriverNode* nested_node() const override { return node; }
-            [[nodiscard]] bool provides_energy() const override { return backend_traits::node_outputs(*node).first; }
-            [[nodiscard]] bool provides_force() const override { return backend_traits::node_outputs(*node).second; }
-            [[nodiscard]] bool requires_full_frame() const override { return node->requires_full_frame(); }
-            [[nodiscard]] bool requires_tag_index() const override { return node && node->requires_tag_index(); }
-            [[nodiscard]] bool trial_invariant() const override { return node && node->trial_invariant(); }
-            cpu::TimestepConsumer* as_timestep_consumer() override { return step; }
+            [[nodiscard]] cpu::DriverNode* nested_node() const override { return node_; }
+            [[nodiscard]] bool provides_energy() const override { return backend_traits::node_outputs(*node_).first; }
+            [[nodiscard]] bool provides_force() const override { return backend_traits::node_outputs(*node_).second; }
+            [[nodiscard]] bool requires_full_frame() const override { return node_->requires_full_frame(); }
+            [[nodiscard]] bool requires_tag_index() const override { return node_ && node_->requires_tag_index(); }
+            [[nodiscard]] bool trial_invariant() const override { return node_ && node_->trial_invariant(); }
+            cpu::TimestepConsumer* as_timestep_consumer() override { return step_; }
             [[nodiscard]] bool supports_input_changes(InputChange changes) const override
             {
-                return node->supports_input_changes(changes);
+                return node_->supports_input_changes(changes);
             }
             void invalidate_inputs(InputChange changes, const cpu::BuildContext& ctx) override
             {
-                node->invalidate_inputs(changes, require_runtime(ctx.runtime, "input update"));
+                node_->invalidate_inputs(changes, require_runtime(ctx.runtime, "input update"));
             }
-            void build(const cpu::BuildContext& ctx) override { node->build_on(require_runtime(ctx.runtime, "build")); }
+            void build(const cpu::BuildContext& ctx) override
+            {
+                node_->build_on(require_runtime(ctx.runtime, "build"));
+            }
             void launch(const cpu::LaunchContext& ctx) override
             {
-                const auto saved_window = ctx.frame.resolution_window();
                 const bool saved_forces = ctx.runtime.exec.forces_requested;
                 const bool saved_stress = ctx.runtime.exec.stress_requested;
-                struct Restore
-                {
-                    const cpu::LaunchContext& ctx;
-                    cpu::ResolutionWindow window;
-                    bool forces{};
-                    bool stress{};
-                    ~Restore()
-                    {
-                        ctx.runtime.exec.forces_requested = forces;
-                        ctx.runtime.exec.stress_requested = stress;
+                const ATV::detail::ScopeExit restore(
+                    [&ctx, saved_forces, saved_stress, window = ctx.frame.resolution_window()] {
+                        ctx.runtime.exec.forces_requested = saved_forces;
+                        ctx.runtime.exec.stress_requested = saved_stress;
                         ctx.frame.restore_resolution_window(window);
-                    }
-                } restore{ctx, saved_window, saved_forces, saved_stress};
+                    });
                 ctx.frame.restore_resolution_window(cpu::ResolutionWindow{});
                 ctx.runtime.exec.forces_requested = saved_forces && ctx.forces_requested;
                 ctx.runtime.exec.stress_requested = saved_stress && ctx.stress_requested;
-                const int iterations = node->run_nested_erased(ctx.runtime, ctx.frame, budget);
+                const int iterations = node_->run_nested_erased(ctx.runtime, ctx.frame, budget_);
                 // The nested loop's iterations (SCF cycles of an electronic
                 // node) on this slot's site, the one running now.
                 if (Profile* profile = ctx.runtime.profile)
@@ -146,7 +142,7 @@ struct backend_traits<cpu::device_tag>
             }
             void destroy(const cpu::DestroyContext& ctx) override
             {
-                node->destroy_on(require_runtime(ctx.runtime, "destroy"));
+                node_->destroy_on(require_runtime(ctx.runtime, "destroy"));
             }
 
             static cpu::Runtime& require_runtime(cpu::Context& ctx, const char* where)
@@ -159,14 +155,15 @@ struct backend_traits<cpu::device_tag>
                 }
                 return *ctx.exec.runtime;
             }
+
+          private:
+            std::unique_ptr<cpu::DriverNode> owned_node_;
+            Node* node_;
+            cpu::TimestepConsumer* step_;
+            int budget_;
         };
 
-        auto slot = std::make_unique<Slot>();
-        slot->owned_node = std::move(owned);
-        slot->node = node;
-        slot->step = step;
-        slot->budget = cap;
-        return slot;
+        return std::make_unique<Slot>(std::move(owned), node, step, cap);
     }
 };
 

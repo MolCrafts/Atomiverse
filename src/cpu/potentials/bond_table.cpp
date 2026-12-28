@@ -43,9 +43,9 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
         double step = (x.back() - x.front()) / (points - 1);
         if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
             throw std::invalid_argument("BondTable: invalid grid spacing");
-        const auto slopes = !fp.empty() && fp[t] ? *fp[t]
-                                                 : std::array{(f[1] - f[0]) / (x[1] - x[0]),
-                                                              (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
+        const auto ends = fp.empty() ? std::nullopt : fp[t];
+        const auto slopes =
+            ends ? *ends : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
         if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
             throw std::invalid_argument("BondTable: use finite endpoint derivatives");
         auto de = internal::curvature(x, e, -f.front(), -f.back());
@@ -81,6 +81,7 @@ void BondTable::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bonds
 void BondTable::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -164,8 +165,8 @@ void BondTable::launch(const LaunchContext& ctx)
             // across a chunk boundary or in the ghost shell.
             if (begin == end || !ctx.forces_requested)
                 return std::pair{0, 0};
-            int lo = tup[3 * begin];
-            int hi = tup[3 * (end - 1)];
+            int lo = tup[3 * std::ptrdiff_t{begin}];
+            int hi = tup[3 * (std::ptrdiff_t{end} - 1)];
             for (int t = begin; t < end; ++t)
             {
                 lo = std::min(lo, tup[3 * t + 1]);

@@ -152,8 +152,9 @@ TEST(Frame, ConvertToLjUsesAndStoresReducedReference)
     auto physical = physical_frame();
     units::ReducedReference argon{"argon", 6.6335209e-26, 3.4e-10, 1.654017e-21};
     auto reduced = ATV::units::convert(physical, "lj", argon);
-    ASSERT_TRUE(ATV::units::reduced_reference(reduced));
-    EXPECT_EQ(ATV::units::reduced_reference(reduced)->identity, "argon");
+    const auto stored = ATV::units::reduced_reference(reduced);
+    ASSERT_TRUE(stored);
+    EXPECT_EQ(stored->identity, "argon");
     auto restored = ATV::units::convert(reduced, "real");
     EXPECT_NEAR(restored.span(kAtom_vx)[0], .5, 1e-13);
     EXPECT_NEAR(restored.span(kAtom_charge)[0], -1., 1e-13);
@@ -162,7 +163,9 @@ TEST(Frame, ConvertToLjUsesAndStoresReducedReference)
     other.length_m *= 2;
     auto changed = ATV::units::convert(reduced, "lj", other);
     EXPECT_NEAR(changed.span(kAtom_x)[0], reduced.span(kAtom_x)[0] / 2, 1e-14);
-    EXPECT_EQ(ATV::units::reduced_reference(changed)->identity, "other");
+    const auto replaced = ATV::units::reduced_reference(changed);
+    ASSERT_TRUE(replaced);
+    EXPECT_EQ(replaced->identity, "other");
     auto invalid = argon;
     invalid.mass_kg = -1;
     EXPECT_THROW(ATV::units::convert(physical, "lj", invalid), std::invalid_argument);

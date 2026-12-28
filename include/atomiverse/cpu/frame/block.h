@@ -27,6 +27,7 @@ class Block
     Block& operator=(const Block& other);
     Block(Block&& other) noexcept;
     Block& operator=(Block&& other) noexcept;
+    ~Block() = default;
 
     int rows() const noexcept { return rows_; }
     std::uint64_t generation() const noexcept { return generation_; }
@@ -80,7 +81,7 @@ class Block
     ///         over the `kColMigrate` set.
     void copy_row_from(const Block& source, int dst, int src);
 
-    std::size_t memory_bytes() const noexcept;
+    std::size_t memory_bytes() const;
     Block clone_structure(int rows) const;
 
     template <typename T>
@@ -150,6 +151,7 @@ class Block
         std::string what = "Frame block has no column '" + std::string(key) + "'";
         if (const char* how = atom_field_how_to(key))
             what += ": " + std::string(how);
+        // NOLINTNEXTLINE(modernize-return-braced-init-list): the constructor is explicit
         return column_error(what);
     }
 

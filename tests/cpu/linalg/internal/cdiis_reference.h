@@ -53,9 +53,10 @@ struct Errors
 {
     double physical = 0, fock = 0, gram = 0, coefficients = 0, spectrum = 0;
 };
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a reference written as one plain sequence of steps
 inline Errors run(const Record& r)
 {
-    DIISMixer d(r.depth, r.rollback, r.damp);
+    DIISMixer d(static_cast<int>(r.depth), static_cast<int>(r.rollback), r.damp);
     Errors maximum;
     d.prepare(r.s.shape(0), r.x.size() ? r.x.shape(1) : r.s.shape(0));
     RealMatrix shift_product;

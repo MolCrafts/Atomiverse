@@ -184,19 +184,24 @@ class Driver
 
   public:
     Driver() = default;
-    virtual ~Driver() { shutdown(); }
+    // NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
+    virtual ~Driver() { Driver::shutdown(); }
     Driver(const Driver&) = delete;
     Driver& operator=(const Driver&) = delete;
 
+    /// @throws std::logic_error when either driver is bound to a Runtime.
+    // NOLINTNEXTLINE(bugprone-exception-escape,*-noexcept-move-operations,performance-noexcept-move-constructor): see above
     Driver(Driver&& o) { *this = std::move(o); }
 
+    /// @throws std::logic_error when either driver is bound to a Runtime.
+    // NOLINTNEXTLINE(bugprone-exception-escape,*-noexcept-move-operations,performance-noexcept-move-constructor): see above
     Driver& operator=(Driver&& o)
     {
         if (this != &o)
         {
             if (mutation_lock_ != nullptr || o.mutation_lock_ != nullptr)
                 throw std::logic_error("cannot move a driver bound to a Runtime");
-            shutdown();
+            Driver::shutdown();
             pending_ = std::move(o.pending_);
             owned_components_ = std::move(o.owned_components_);
             plan_ = std::move(o.plan_);
@@ -314,12 +319,7 @@ class Driver
     /// @brief True if `id` is currently mounted (instance pointer, not name).
     [[nodiscard]] bool is_mounted(PluginIdentity id) const
     {
-        for (const auto& pb : pending_)
-        {
-            if (pb.identity() == id)
-                return true;
-        }
-        return false;
+        return std::ranges::any_of(pending_, [&](const auto& pb) { return pb.identity() == id; });
     }
 
     /// @brief Select what this loop's runs record into its `Profile`.
@@ -460,6 +460,7 @@ class Driver
         erase_mounted_(mounted_named_(name, extra), std::forward<Release>(release));
     }
 
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     const bool* mutation_lock_ = nullptr;
     void require_mutable_() const
     {
@@ -467,18 +468,20 @@ class Driver
             throw std::logic_error("cannot change driver bindings during dispatch");
     }
 
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::vector<detail::PendingBinding<Component>> pending_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::vector<std::unique_ptr<Component>> owned_components_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     Plan<Component> plan_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::unique_ptr<BackendT> backend_;
-    std::uint64_t capture_buffer_bytes_ = kCaptureBufferBytes;
     /// The run's unit style, published on the Context by `setup_pass`.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     units::UnitSystem units_ = units::UnitSystem::lj();
-    /// True once a run published `units_` with a bound system.
-    bool units_bound_ = false;
-    /// True once `set_units` chose the style (a nested driver must agree
-    /// with its parent's run).
-    bool units_explicit_ = false;
+
+    /// @brief Keep the unit style from here on: a run published it with a bound system.
+    void mark_units_bound_() { units_bound_ = true; }
 
     /// @brief A nested driver runs in its parent's style (one Context).
     /// @throws std::invalid_argument when this driver chose another style.
@@ -491,10 +494,17 @@ class Driver
                                         "'; one run has one units style");
         }
         units_ = parent;
-        units_bound_ = true;
+        mark_units_bound_();
     }
 
   private:
+    std::uint64_t capture_buffer_bytes_ = kCaptureBufferBytes;
+    /// True once a run published `units_` with a bound system.
+    bool units_bound_ = false;
+    /// True once `set_units` chose the style (a nested driver must agree
+    /// with its parent's run).
+    bool units_explicit_ = false;
+
     /// @brief Registration-time gate: reject default bindings built from
     ///        another workflow's Phase enum.
     void validate_binding_kinds_(const std::string& name, const std::vector<DefaultBinding>& bindings) const

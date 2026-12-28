@@ -51,11 +51,14 @@
 namespace nb = nanobind;
 using namespace ATV;
 
-static void validate_coulomb_weights(double s12, double s13, double s14)
+namespace
+{
+void validate_coulomb_weights(double s12, double s13, double s14)
 {
     if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
         throw nb::value_error("Coulomb shell weights must be finite");
 }
+} // namespace
 
 namespace ATV::python
 {
@@ -351,40 +354,30 @@ void bind_potentials(nb::module_& m)
             "shifted at its own cutoff.")
         .def(
             "set_r4_attraction",
-            [](nb::object self, std::vector<R4TypeCoeff> rows) {
-                nb::cast<cpu::task::PairLJCutParams&>(self).r4 = std::move(rows);
-                return self;
-            },
+            [](cpu::task::PairLJCutParams& self, std::vector<R4TypeCoeff> rows) { self.r4 = std::move(rows); },
             nb::arg("rows"),
-            "Replace the force-shifted r^-4 attraction rows (R4TypeCoeff) "
-            "and return self. Needs the per-type form; the term is scaled by "
+            "Replace the force-shifted r^-4 attraction rows (R4TypeCoeff). "
+            "Needs the per-type form; the term is scaled by "
             "the same special-bond weight as LJ.")
         .def(
             "set_type_coeff",
-            [](nb::object self, const LJTypeCoeff& row) {
-                auto& p = nb::cast<cpu::task::PairLJCutParams&>(self);
-                if (!p.typed())
+            [](cpu::task::PairLJCutParams& self, const LJTypeCoeff& row) {
+                if (!self.typed())
                 {
                     throw std::logic_error("PairLJCut.set_type_coeff: this PairLJCut was built "
                                            "with a single epsilon/sigma and has no type table; "
                                            "construct it from a coefficient list instead");
                 }
-                p.coeffs.push_back(row);
-                return self;
+                self.coeffs.push_back(row);
             },
             nb::arg("row"),
             "Add or override one LJTypeCoeff row (a later row wins; a new "
-            "type pair extends the table) and return self. Per-type form "
+            "type pair extends the table). Per-type form "
             "only, as cpu/cuda PairLJCut::set_type_coeff.")
         .def(
-            "set_tail_correction",
-            [](nb::object self, bool on) {
-                nb::cast<cpu::task::PairLJCutParams&>(self).tail = on;
-                return self;
-            },
-            nb::arg("on"),
+            "set_tail_correction", [](cpu::task::PairLJCutParams& self, bool on) { self.tail = on; }, nb::arg("on"),
             "Add the analytic LJ tail energy etail/V and pressure beyond "
-            "each pair's cutoff (default off); returns self.");
+            "each pair's cutoff (default off).");
 
     nb::class_<cpu::PairLJExpand, cpu::Component>(
         m, "PairLJExpand",
@@ -438,17 +431,12 @@ void bind_potentials(nb::module_& m)
     nb::class_<Tip4p>(m, "PairLJCutTip4pCut",
                       "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
                       "and charges, and theta_hoh in radians. An oxygen with tag t needs "
-                      "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
-        .def(nb::init<int, int, double, double, double, double, double, double, double>(), nb::arg("type_O"),
-             nb::arg("type_H"), nb::arg("qdist"), nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
-             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
-        .def(
-            "set_special_bonds",
-            [](Tip4p& pair, double s12, double s13, double s14) -> Tip4p& {
-                return pair.set_special_bonds(s12, s13, s14);
-            },
-            nb::arg("s12"), nb::arg("s13"), nb::arg("s14"), nb::rv_policy::reference_internal,
-            "Set shared LJ and Coulomb shell weights and return self.")
+                      "hydrogens tagged t+1 and t+2. Without cut_coul the Coulomb cutoff is cut_lj.")
+        .def(nb::init<int, int, double, double, double, double, double, double, std::optional<double>>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"), nb::arg("r_oh"), nb::arg("theta_hoh"),
+             nb::arg("epsilon_OO"), nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = nb::none())
+        .def("set_special_bonds", &Tip4p::set_special_bonds, nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+             "Set shared LJ and Coulomb shell weights.")
         .def("neighbor_cutoff", &Tip4p::neighbor_cutoff, "Required neighbor reach before skin.")
         .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
         .def("qdist", &Tip4p::qdist, "Equilibrium O to M distance in run length units.");
@@ -472,76 +460,55 @@ void bind_potentials(nb::module_& m)
             "Lorentz-Berthelot with arithmetic cutoffs.")
         .def(
             "set_special_bonds",
-            [](nb::object self, double lj12, double lj13, double lj14, double c12, double c13, double c14) {
-                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
-                p.lj12 = lj12;
-                p.lj13 = lj13;
-                p.lj14 = lj14;
-                p.c12 = c12;
-                p.c13 = c13;
-                p.c14 = c14;
-                return self;
+            [](cpu::task::PairLJCutCoulLongParams& self, double lj12, double lj13, double lj14, double c12, double c13,
+               double c14) {
+                self.lj12 = lj12;
+                self.lj13 = lj13;
+                self.lj14 = lj14;
+                self.c12 = c12;
+                self.c13 = c13;
+                self.c14 = c14;
             },
             nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"), nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
-            "Set the 1-2 / 1-3 / 1-4 LJ and Coulomb weights; returns self.")
+            "Set the 1-2 / 1-3 / 1-4 LJ and Coulomb weights.")
         .def(
             "set_special_bonds_amber",
-            [](nb::object self) {
-                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
-                p.lj12 = p.lj13 = 0.0;
-                p.lj14 = 0.5;
-                p.c12 = p.c13 = 0.0;
-                p.c14 = 5.0 / 6.0;
-                return self;
+            [](cpu::task::PairLJCutCoulLongParams& self) {
+                self.lj12 = self.lj13 = 0.0;
+                self.lj14 = 0.5;
+                self.c12 = self.c13 = 0.0;
+                self.c14 = 5.0 / 6.0;
             },
-            "Set the Amber 1-4 weights (the default); returns self.")
+            "Set the Amber 1-4 weights (the default).")
         .def(
             "set_force_switch",
-            [](nb::object self, double inner) {
-                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
-                p.switch_inner = ATV::internal::LJForceSwitch::checked_inner(inner);
-                return self;
+            [](cpu::task::PairLJCutCoulLongParams& self, double inner) {
+                self.switch_inner = ATV::internal::LJForceSwitch::checked_inner(inner);
             },
             nb::arg("inner"),
             "Force switch of the LJ term from inner [length] to each pair's "
             "LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
-            "Incompatible with set_tail_correction. Returns self.")
+            "Incompatible with set_tail_correction.")
         .def(
-            "set_energy_shift",
-            [](nb::object self, bool on) {
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self).energy_shift = on;
-                return self;
-            },
-            nb::arg("on"),
-            "Shift the LJ energy to zero at the cutoff (default on); returns "
-            "self.")
+            "set_energy_shift", [](cpu::task::PairLJCutCoulLongParams& self, bool on) { self.energy_shift = on; },
+            nb::arg("on"), "Shift the LJ energy to zero at the cutoff (default on).")
         .def(
             "set_r4_attraction",
-            [](nb::object self, std::vector<R4TypeCoeff> rows) {
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self).r4 = std::move(rows);
-                return self;
-            },
+            [](cpu::task::PairLJCutCoulLongParams& self, std::vector<R4TypeCoeff> rows) { self.r4 = std::move(rows); },
             nb::arg("rows"),
-            "Replace the force-shifted r^-4 attraction rows (R4TypeCoeff) "
-            "and return self; scaled by the LJ special weight.")
+            "Replace the force-shifted r^-4 attraction rows (R4TypeCoeff); "
+            "scaled by the LJ special weight.")
         .def(
             "set_type_coeff",
-            [](nb::object self, const LJTypeCoeff& row) {
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self).coeffs.push_back(row);
-                return self;
-            },
+            [](cpu::task::PairLJCutCoulLongParams& self, const LJTypeCoeff& row) { self.coeffs.push_back(row); },
             nb::arg("row"),
             "Add or override one LJTypeCoeff row (a later row wins; a new "
-            "type pair extends the table) and return self.")
+            "type pair extends the table).")
         .def(
-            "set_tail_correction",
-            [](nb::object self, bool on) {
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self).tail = on;
-                return self;
-            },
+            "set_tail_correction", [](cpu::task::PairLJCutCoulLongParams& self, bool on) { self.tail = on; },
             nb::arg("on"),
             "Add the analytic LJ tail energy etail/V and pressure beyond "
-            "each pair's own LJ cutoff (default off); returns self.");
+            "each pair's own LJ cutoff (default off).");
 
     auto soft_properties = [](auto& cls) {
         using Params = std::decay_t<decltype(cls)>::Type;
@@ -549,10 +516,10 @@ void bind_potentials(nb::module_& m)
             p.mounted.reset();
             return p;
         });
-        cls.def_prop_rw(
-               "lambda_", [](const Params& p) { return p.coupling; },
-               [](Params& p, double value) { p.set_lambda(value); },
-               "Dimensionless coupling in [0, 1]. Change between runs.")
+        cls.def_prop_ro(
+               "lambda_", [](const Params& p) { return p.coupling; }, "Dimensionless coupling in [0, 1].")
+            .def("set_lambda", &Params::set_lambda, nb::arg("lambda_"),
+                 "Set the dimensionless coupling, in [0, 1] and below 1 when p < 1, between runs.")
             .def(
                 "dU_dlambda", [](const Params& p) { return p.derivative(); },
                 "Extensive derivative in run energy units after a successful "
@@ -653,15 +620,9 @@ void bind_potentials(nb::module_& m)
             "energy_shift: subtract U(r_c) per pair (default True; forces are "
             "unaffected).")
         .def(
-            "set_tail_correction",
-            [](nb::object self, bool on) {
-                nb::cast<cpu::task::PairBornParams&>(self).tail = on;
-                return self;
-            },
-            nb::arg("on"),
+            "set_tail_correction", [](cpu::task::PairBornParams& self, bool on) { self.tail = on; }, nb::arg("on"),
             "Add the analytic homogeneous-fluid tail energy and pressure "
-            "beyond the cutoff for every type pair (default off); returns "
-            "self.");
+            "beyond the cutoff for every type pair (default off).");
 
     nb::class_<cpu::task::PairYukawaParams>(m, "PairYukawa",
                                             "Screened-Coulomb (Yukawa) pair potential U = A exp(-kappa r)/r, "
@@ -874,7 +835,7 @@ void bind_potentials(nb::module_& m)
                 if (coulomb && !(*coulomb > 0.0))
                     throw nb::value_error("PairCoulCut: coulomb must be finite and > 0");
                 validate_coulomb_weights(s12, s13, s14);
-                new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14, coulomb.value_or(0.0)};
+                new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14, coulomb};
             },
             nb::arg("cutoff"), nb::arg("s12") = 1.0, nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
             nb::arg("coulomb") = nb::none(),
@@ -1015,8 +976,8 @@ void bind_potentials(nb::module_& m)
             "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
         .def_static(
             "from_accuracy",
-            [](nb::object frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, std::optional<std::string> units_style) {
+            [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
+               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style) {
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
@@ -1125,10 +1086,10 @@ void bind_potentials(nb::module_& m)
     nb::class_<cpu::task::NeighborListParams>(m, "NeighborList", "Cell-list based neighbor list component.")
         .def(
             "__init__",
-            [](cpu::task::NeighborListParams* p, double cutoff, double skin) {
+            [](cpu::task::NeighborListParams* p, double cutoff, std::optional<double> skin) {
                 new (p) cpu::task::NeighborListParams{cutoff, skin};
             },
-            nb::arg("cutoff"), nb::arg("skin") = static_cast<double>(-1),
+            nb::arg("cutoff"), nb::arg("skin") = nb::none(),
             "Construct with cutoff and optional skin distance, in the run's "
             "length unit. Without a skin the default of the run's unit style "
             "applies (lj 0.3, real/metal/electron 2.0, si 0.001, "

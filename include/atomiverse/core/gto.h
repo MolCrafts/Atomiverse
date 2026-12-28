@@ -77,6 +77,7 @@ inline double phys_norm_g(double alpha) { return std::pow(2.0 * alpha / M_PI, 0.
 inline double gto_norm(int l, double alpha)
 {
     double n1 = (2 * l + 2 + 1) * 0.5;
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): only signgam is shared, and nothing reads it
     double gi = std::exp(std::lgamma(n1)) / (2.0 * std::pow(2.0 * alpha, n1));
     return 1.0 / std::sqrt(gi);
 }

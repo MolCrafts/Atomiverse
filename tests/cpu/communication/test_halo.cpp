@@ -415,7 +415,7 @@ TEST(Halo, DeriveUniformRoundsMatchesMaxOfDeriveHops)
             if (!cuts_d.empty())
             {
                 dd.sublo[d] = cuts_d[static_cast<std::size_t>(dd.coords[d])] * L;
-                dd.subhi[d] = cuts_d[static_cast<std::size_t>(dd.coords[d] + 1)] * L;
+                dd.subhi[d] = cuts_d[static_cast<std::size_t>(dd.coords[d]) + 1] * L;
             }
             else
             {
@@ -440,7 +440,7 @@ TEST(Halo, DeriveUniformRoundsGivesUndecomposedAxisPeriodicRings)
     const cpu::Box box = cpu::Box::orthorhombic(30.0, 8.0, 16.0);
     const DomainDecomposition dd = uniform_dd(/*dims=*/{2, 1, 1}, /*coords=*/{0, 0, 0}, box);
 
-    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/12.0);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell_width=*/12.0);
 
     EXPECT_EQ(rounds[0], 1); // ceil(12 * 2 / 30)
     EXPECT_EQ(rounds[1], 2);
@@ -466,7 +466,7 @@ TEST(Halo, DeriveUniformRoundsKeepsBoundaryRoundForZeroShell)
     const cpu::Box box = cpu::Box::cubic(kBoxEdge);
     const DomainDecomposition dd = uniform_dd(/*dims=*/{8, 8, 4}, /*coords=*/{0, 0, 0}, box);
 
-    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/0.0);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell_width=*/0.0);
 
     EXPECT_EQ(rounds[0], 1);
     EXPECT_EQ(rounds[1], 1);
@@ -791,8 +791,8 @@ TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces)
     {
         const cpu::comm::Swap& swap = h[s];
         SCOPED_TRACE("swap " + std::to_string(s));
-        const auto own = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 1 : 0));
-        const auto other = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 0 : 1));
+        const auto own = 2 * static_cast<std::size_t>(swap.dim) + (swap.sign > 0 ? 1 : 0);
+        const auto other = 2 * static_cast<std::size_t>(swap.dim) + (swap.sign > 0 ? 0 : 1);
         EXPECT_EQ(swap.sendproc, dd.face_neighbors[own]);
         EXPECT_EQ(swap.recvproc, dd.face_neighbors[other]);
         EXPECT_NE(swap.sendproc, swap.recvproc);
@@ -1081,9 +1081,8 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry)
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
     list.rebuild_sendlist(/*iswap=*/0, frame, /*sources_end=*/10);
     list.rebuild_sendlist(/*iswap=*/1, frame, /*sources_end=*/10);
-    int next_slot = 10;
-    next_slot = list.commit_recv(0, 3, next_slot);
-    next_slot = list.commit_recv(1, 2, next_slot);
+    const int next_slot = list.commit_recv(0, 3, 10);
+    (void)list.commit_recv(1, 2, next_slot);
     ASSERT_FALSE(list[0].sendlist.empty());
     ASSERT_EQ(list.total_recv(), 5);
 

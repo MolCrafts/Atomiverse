@@ -3,14 +3,14 @@
 Classical polarization and charge-response models for electrolytes, molten
 salts and electrode cells. Each is a Component on `cpu::md::MD` (or
 `cpu::Evaluate` for a single point) — never a new Driver category and never a
-charge solve inside `KSpace*`. Parameters are constructor arguments and public
-members; there is no `*Config` bag and no factory. Frame is the only I/O token.
+charge solve inside `KSpace*`. A constructor takes the model; `set_*`
+calls tune it. Frame is the only I/O token.
 
-- `cpu::PimInducedDipole{cutoff, alpha_by_type, thole_a, pol_tol, pol_max_iter}`
+- `cpu::PimInducedDipole{cutoff, alpha_by_type}` with `set_damping(thole_a, tt_b)`,
+  `set_convergence(tol)` and `set_max_iter(n)`
   — `Potential`: Polarizable Ion Model (PIM) self-consistent induced dipoles,
   polarization energy, Hellmann–Feynman forces and virial (into `kStress`).
-- `cpu::PimXlDipole{cutoff, alpha_by_type, thole_a, xl_order, pol_tol,
-  pol_max_iter}` — `Potential`: the same PIM with an extended-Lagrangian
+- `cpu::PimXlDipole{cutoff, alpha_by_type, xl_order}` — `Potential`: the same PIM with an extended-Lagrangian
   (iEL/SCF) warm start for the SCC.
 - `cpu::md::QEq(cutoff)` + `set_type(type, chi, eta)` — charge equilibration,
   default `pre_force` order −50 (LAMMPS `fix qeq/point`).
@@ -75,8 +75,10 @@ int main() {
         frame.span(kAtom_y)[i] = 10 - 2 * i;
         frame.span(kAtom_z)[i] = 10 + 2 * i;
     }
-    ATV::cuda::PimInducedDipole pim(20, {0, 1, 1.5}, 0.39, 1e-12, 500);
-    pim.tt_b = 1.5;
+    ATV::cuda::PimInducedDipole pim(20, {0, 1, 1.5});
+    pim.set_damping(/*thole_a=*/0.39, /*tt_b [1/Å]=*/1.5);
+    pim.set_convergence(1e-12);  // [e·Å]
+    pim.set_max_iter(500);
     ATV::cuda::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(ATV::cuda::NeighborList{20, 0.5});
@@ -89,7 +91,7 @@ int main() {
 
 After the run, match the xyz triples in `last_mu()` to `dipole_tags()`.
 The solver stops at the first update whose largest absolute component
-change is below `pol_tol` in e·Å. A nonfinite update or exhausted
+change is below `tol()` in e·Å. A nonfinite update or exhausted
 iteration budget raises an error at retrieval.
 
 ### PIM physics (shared by the three PIM sections)
@@ -115,7 +117,7 @@ point charges (min-image, real-space cutoff). Mutual induction uses the dipole
 interaction tensor with optional **Thole** exponential screening
 (\(u = a\,r/(\alpha_i\alpha_j)^{1/6}\), factors \(\lambda_3,\lambda_5,\lambda_7\);
 Thole 1981, van Duijnen–Swart form). Optional **Tang–Toennies** damping
-\(f_n(br)\) multiplies the same kernels when `tt_b > 0`. Forces are
+\(f_n(br)\) multiplies the same kernels when `tt_b` is set. Forces are
 Hellmann–Feynman at converged SCC (charge–dipole + dipole–dipole). Permanent
 charge–charge Coulomb is **not** included — pair it with `PairCoulCut` / PME;
 double-counting is a user composition error. The SCC throws on any unconverged
@@ -129,8 +131,8 @@ What MetalWalls cannot express: it has **no Thole damping** (`grep -ri thole`
 over the c8ad175d tree returns zero hits; its only multipole screening is
 Tang–Toennies on the charge→dipole field with a per-pair intensity, a different
 form from `tt_b`), and it is always Ewald-periodic (no truncated-Coulomb mode).
-MetalWalls-comparable configurations therefore use `thole_a = 0`, `tt_b = 0`
-and an isolated-limit extrapolation.
+MetalWalls-comparable configurations therefore use no damping
+(`set_damping(std::nullopt)`) and an isolated-limit extrapolation.
 
 **Cost per SCC iteration.** The CPU solver scans all atom pairs, so the
 work grows as \(O(N^2)\) even with a cutoff. The CUDA solver visits the
@@ -159,7 +161,7 @@ only — there is no long-range path for the induced-dipole field (pairing with
 The base PIM pin: a two-site charged ion pair evaluated by
 `cpu::PimInducedDipole` on `cpu::Evaluate` (`add_ref` at
 `evaluate::Phase::evaluate`). Gate A compares the undamped model
-(`thole_a = 0`) against the real MetalWalls binary extrapolated to the isolated
+(no Thole damping) against the real MetalWalls binary extrapolated to the isolated
 limit; Gate B pins the Thole-damped model (`thole_a = 0.39`) against the
 closed-form Applequist/Thole solution (a literature pin, not a MetalWalls
 number). Fair wall vs MetalWalls on a 512-ion melt: ratio 0.77.
@@ -173,8 +175,8 @@ number). Fair wall vs MetalWalls on a 512-ion melt: ratio 0.77.
 | Types / \(\alpha\) | type 1 → \(\alpha=1.0\) Å³; type 2 → \(\alpha=1.5\) Å³ (`alpha_by_type={0,1.0,1.5}`) |
 | Box | cubic \(L=50\) Å (min-image ≡ free space at this spacing) |
 | Cutoff | 20 Å |
-| Gate A | `thole_a = 0`, `tt_b = 0`, `pol_tol = 1e-14` e·Å, `pol_max_iter = 500` |
-| Gate B | Thole \(a = 0.39\), Tang–Toennies \(b = 0\) (off), `pol_tol = 10^{-12}` e·Å, `pol_max_iter = 200`; converges in 8 iterations |
+| Gate A | no damping, tolerance 1e-14 e·Å, at most 500 iterations |
+| Gate B | Thole \(a = 0.39\), no Tang–Toennies damping, tolerance \(10^{-12}\) e·Å, at most 200 iterations; converges in 8 iterations |
 
 MetalWalls twin (atomic units): r = 5.669178373877311 a₀, L =
 94.486306231288509 a₀, α(A) = 6.748334494600375 a₀³, α(B) =
@@ -208,11 +210,10 @@ frame.box = cpu::Box::cubic(50.0);
 frame.meta.get(kEnergy) = 0;
 
 cpu::PimInducedDipole pim(/*cutoff [Å]=*/20.0,
-                          /*alpha_by_type=*/{0.0, 1.0, 1.5},
-                          /*thole_a=*/0.39,
-                          /*pol_tol [e·Å]=*/1e-12,
-                          /*pol_max_iter=*/200);
-// optional: pim.tt_b = 0.0;  // Tang–Toennies off by default
+                          /*alpha_by_type=*/{0.0, 1.0, 1.5});
+pim.set_convergence(1e-12);  // [e·Å]
+pim.set_max_iter(200);
+// Thole damping with a = 0.39 is the default; set_damping(0.39, b) adds Tang–Toennies.
 
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
@@ -234,7 +235,7 @@ analytic \(F\) within \(5\times 10^{-6}\) eV/Å, Thole).
 
 ### Validation
 
-**Gate A — MetalWalls c8ad175d, `thole_a = 0`, isolated limit.** The section
+**Gate A — MetalWalls c8ad175d, no Thole damping, isolated limit.** The section
 converts Atomiverse output to atomic units and compares there, so the pinned
 digits are MetalWalls' own output.
 
@@ -266,7 +267,7 @@ the paper formulae.
 | \(F_{*,y}\), \(F_{*,z}\) [eV/Å] | 0 | \(\lvert F\rvert < 10^{-12}\) | collinear geometry |
 | \(\mu_{A,x}\) [e·Å] | 0.082882545215708481 | diagnostic | packed in `last_mu()` |
 | \(\mu_{B,x}\) [e·Å] | 0.12342697961661356 | diagnostic | packed in `last_mu()` |
-| SCC iterations | 8 | converged | `pol_tol = 10^{-12}` e·Å |
+| SCC iterations | 8 | converged | tolerance \(10^{-12}\) e·Å |
 | \(E_{\mathrm{pol}} < 0\) | true | exact | polarization stabilizes for \(\alpha\ge 0\) |
 
 ### Performance
@@ -319,7 +320,7 @@ Components. Three legs:
 | Geometry | 4×4×4 simple-cubic rock-salt toy IL, \(d=2.35\) Å (compressed start), cubic \(L=9.4\) Å, \(N=64\) |
 | Charges / types | \((-1)^{i_x+i_y+i_z}\): +1 cation (type 0, \(\alpha=0\)), −1 anion (type 1, \(\alpha=3.0\) Å³) |
 | Symmetry breaking | `disp[a] = 0.15·sin(1.7·(i+1) + 2.3·a)` Å (a perfect rock-salt lattice has \(E_{\mathrm{pol}}\equiv 0\)) |
-| PIM | cutoff 4.0 Å (min-image), `thole_a = 0.39`, `tt_b = 0`, `pol_tol = 10^{-13}` e·Å, `pol_max_iter = 1000` (pin converges in 25 Jacobi iterations); \(k = 14.399645\) eV·Å/e² |
+| PIM | cutoff 4.0 Å (min-image), `thole_a = 0.39`, no Tang–Toennies damping, tolerance \(10^{-13}\) e·Å, at most 1000 iterations (pin converges in 25 Jacobi iterations); \(k = 14.399645\) eV·Å/e² |
 | NPT leg | lattice **stretched** to \(d=2.9\) Å (\(L = 11.6\) Å, start tension \(P_0\approx-0.12\) eV/Å³); `PairLJCut{0.01 eV, 3.0 Å}` + `PairCoulCut` + PIM (`pol_tol` 1e-10, 500 iterations); `NoseHooverNH{T=800 K, τ_T=100 fs, P=0, τ_P=500 fs, dt=1 fs}` + `InitVelocity`, 250 steps |
 
 The NPT leg starts stretched: a stretched ionic melt contracts onto the stiff
@@ -333,10 +334,9 @@ Pin leg — PIM alone, virial read from `kStress`:
 
 ```cpp
 cpu::PimInducedDipole pim(/*cutoff [Å]=*/4.0,
-                          /*alpha_by_type [Å³]=*/{0.0, 3.0},
-                          /*thole_a=*/0.39,
-                          /*pol_tol [e·Å]=*/1e-13,
-                          /*pol_max_iter=*/1000);
+                          /*alpha_by_type [Å³]=*/{0.0, 3.0});
+pim.set_convergence(1e-13);  // [e·Å]
+pim.set_max_iter(1000);
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
 eval.build();
@@ -351,8 +351,8 @@ NPT product composition (the section adds an out-of-library `TrackVolume`
 Criterion via `add_criterion_ref`):
 
 ```cpp
-cpu::PimInducedDipole pim2(4.0, {0.0, 3.0}, 0.39,
-                           /*pol_tol=*/1e-10, /*max_iter=*/500);
+cpu::PimInducedDipole pim2(4.0, {0.0, 3.0});
+pim2.set_max_iter(500);
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{0.01, 3.0, 4.0});
 sim.set_evaluator(cpu::PairCoulCut{4.0});
@@ -387,7 +387,7 @@ configuration — not a golden dump of Atomiverse output.
 | \(W_{yz}\) [eV] | **+1.375774440282161** | \(\le 10^{-7}\) | |
 | \(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) [eV/Å³] | **−0.013021203851134545** | \(\lvert\Delta P\rvert \le 10^{-10}\) | the pressure the barostat sees |
 | Stress additivity [eV] | pinned PIM trace | \(\le 10^{-6}\) | PIM shares the barostat's `kStress` |
-| SCC | converged (25 iters) | `pol_tol = 10^{-13}` e·Å | throws on non-convergence |
+| SCC | converged (25 iters) | tolerance \(10^{-13}\) e·Å | throws on non-convergence |
 
 Tolerances cover `std::sin` vs `np.sin` position ulps, summation order, and the
 \(10^{-13}\) SCC tail; Atomiverse reproduces the pins to < 1e-14 eV.
@@ -473,7 +473,7 @@ coefficients, default order K = 5):
 \]
 
 Each MD step: (1) the SCC of the owned `PimInducedDipole` is warm-started from
-\(\boldsymbol{\mu}^{aux}\) and converged to `pol_tol`; (2) \(E_{\mathrm{pol}}\)
+\(\boldsymbol{\mu}^{aux}\) and converged to its tolerance; (2) \(E_{\mathrm{pol}}\)
 [eV] and Hellmann–Feynman forces land on the Frame; (3) the auxiliary dynamics
 advances with the converged \(\boldsymbol{\mu}^{SCC}\). The implementation
 composes `cpu::PimInducedDipole` (SCC + forces) and `cpu::electronic::XlBomd`
@@ -485,7 +485,7 @@ the SCF twin.
 
 ### Usage
 
-`solver()` reaches the owned SCC solver (`thole_a`, `tt_b`, `pol_tol`, …);
+`solver()` reaches the owned SCC solver, to set its damping, tolerance and iteration cap;
 `propagator()` the Niklasson propagator; `reset()` drops the auxiliary history
 at a geometry discontinuity. If the local atom count changes, XL automatically
 discards its history on the next regular MD step and uses a cold start.
@@ -499,10 +499,9 @@ the driver rebuilds the workspace.
 ```cpp
 cpu::PimXlDipole xl(/*cutoff [Å]=*/10.0,
                     /*alpha_by_type=*/{0.0, 1.0, 1.5},
-                    /*thole_a=*/0.39,
-                    /*xl_order=*/5,          // Niklasson K ∈ [3, 9]
-                    /*pol_tol [e·Å]=*/1e-12,
-                    /*pol_max_iter=*/200);
+                    /*xl_order=*/5);         // Niklasson K ∈ [3, 9]
+xl.solver().set_convergence(1e-12);  // [e·Å]
+xl.solver().set_max_iter(200);
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
@@ -518,7 +517,7 @@ xl.last_mu();            // converged dipoles, packed xyz [e·Å]
 ```
 
 The section runs the XL twin and the cold-SCF Born–Oppenheimer twin
-(`PimInducedDipole{10.0, {0,1.0,1.5}, 0.39, 1e-12, 200}`) on identical
+(`PimInducedDipole{10.0, {0,1.0,1.5}}` with the same tolerance) on identical
 trajectories through `cpu::md::MD` (`VelocityVerlet`, `set_evaluator_ref`),
 seeding \(F(t=0)\) with a single-point `cpu::Evaluate` before the first
 half-kick, and differences them step by step. Files: `pim_xl_dipole.h`,
@@ -528,7 +527,7 @@ half-kick, and differences them step by step. Files: `pim_xl_dipole.h`,
 ### Validation
 
 **Gate A — stationary two-site fixed point, MetalWalls c8ad175d
-(`thole_a = 0`).** Geometry of
+(no Thole damping).** Geometry of
 [`pim-induced-dipole-bulk`](#pim-induced-dipole-bulk) (q = ±1 e,
 α = 1.0/1.5 Å³, r = 3 Å, L = 50 Å), driven by `cpu::md::MD` with
 `VelocityVerlet{0.0}` so the auxiliary state persists between launches:

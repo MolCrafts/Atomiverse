@@ -16,6 +16,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <format>
 
 #include <cctype>
 #include <cmath>
@@ -146,7 +147,6 @@ Header read_header(DataReader& in, const std::string& path, std::string& line)
         std::vector<std::string> tok;
         for (std::string t; iss >> t;)
             tok.push_back(t);
-        const std::string keyword = tok.size() >= 2 ? tok[tok.size() - 2] + " " + tok.back() : std::string();
         const std::string last = tok.back();
         if (tok.size() == 2 && last == "atoms")
         {
@@ -279,9 +279,55 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
     }
 }
 
-} // namespace
+/// Row of the atom with this id.
+int row_of(const std::unordered_map<long long, int>& id_to_idx, const std::string& path, long long id, const char* what)
+{
+    const auto it = id_to_idx.find(id);
+    if (it == id_to_idx.end())
+        die(path, std::string(what) + " row names unknown atom id " + std::to_string(id));
+    return it->second;
+}
 
-static Frame read_lammps_data(const std::string& path)
+/// `type mass` rows up to the next section header, which stays in `line`.
+void read_masses(DataReader& in, const std::string& path, std::string& line,
+                 std::unordered_map<int, double>& type_to_mass)
+{
+    while (in.next(line) && is_numeric_row(line))
+    {
+        std::istringstream iss(line);
+        int t = 0;
+        double m = 0.0;
+        if (!(iss >> t >> m) || !(m > 0.0))
+            die(path, "malformed Masses row: " + line);
+        type_to_mass[t] = m;
+    }
+}
+
+void read_velocities(DataReader& in, const std::string& path, Frame& frame, const Header& h,
+                     const std::unordered_map<long long, int>& id_to_idx)
+{
+    // LAMMPS `units real` velocity is Å/fs, identical to ATV units.
+    StorageReal* __restrict vx = frame.span(kAtom_vx);
+    StorageReal* __restrict vy = frame.span(kAtom_vy);
+    StorageReal* __restrict vz = frame.span(kAtom_vz);
+    for (long long n = 0; n < h.atoms; ++n)
+    {
+        const std::string l = in.row("Velocities");
+        std::istringstream iss(l);
+        long long id = 0;
+        double a = 0;
+        double b = 0;
+        double c = 0;
+        if (!(iss >> id >> a >> b >> c))
+            die(path, "malformed Velocities row: " + l);
+        const int row = row_of(id_to_idx, path, id, "Velocities");
+        vx[row] = static_cast<StorageReal>(a);
+        vy[row] = static_cast<StorageReal>(b);
+        vz[row] = static_cast<StorageReal>(c);
+    }
+}
+
+Frame read_lammps_data(const std::string& path)
 {
     DataReader in(path);
     std::string line;
@@ -305,10 +351,7 @@ static Frame read_lammps_data(const std::string& path)
     auto tag_of = [&](long long id, const char* what) -> TagInt {
         if (!have_atoms)
             die(path, std::string(what) + " section before Atoms");
-        const auto it = id_to_idx.find(id);
-        if (it == id_to_idx.end())
-            die(path, std::string(what) + " row names unknown atom id " + std::to_string(id));
-        return static_cast<TagInt>(it->second);
+        return static_cast<TagInt>(row_of(id_to_idx, path, id, what));
     };
     auto read_tuples = [&](const char* what, long long count, int arity, auto add) {
         for (long long n = 0; n < count; ++n)
@@ -337,16 +380,7 @@ static Frame read_lammps_data(const std::string& path)
         const std::string section = line;
         if (section == "Masses")
         {
-            // `type mass` rows up to the next section header.
-            while (in.next(line) && is_numeric_row(line))
-            {
-                std::istringstream iss(line);
-                int t = 0;
-                double m = 0.0;
-                if (!(iss >> t >> m) || !(m > 0.0))
-                    die(path, "malformed Masses row: " + line);
-                type_to_mass[t] = m;
-            }
+            read_masses(in, path, line, type_to_mass);
             if (in.stream().eof() && is_numeric_row(line))
                 line.clear();
             continue;
@@ -362,25 +396,7 @@ static Frame read_lammps_data(const std::string& path)
         {
             if (!have_atoms)
                 die(path, "Velocities section before Atoms");
-            // LAMMPS `units real` velocity is Å/fs, identical to ATV units.
-            StorageReal* __restrict vx = frame.span(kAtom_vx);
-            StorageReal* __restrict vy = frame.span(kAtom_vy);
-            StorageReal* __restrict vz = frame.span(kAtom_vz);
-            for (long long n = 0; n < h.atoms; ++n)
-            {
-                const std::string l = in.row("Velocities");
-                std::istringstream iss(l);
-                long long id = 0;
-                double a = 0;
-                double b = 0;
-                double c = 0;
-                if (!(iss >> id >> a >> b >> c))
-                    die(path, "malformed Velocities row: " + l);
-                const int row = static_cast<int>(tag_of(id, "Velocities"));
-                vx[row] = static_cast<StorageReal>(a);
-                vy[row] = static_cast<StorageReal>(b);
-                vz[row] = static_cast<StorageReal>(c);
-            }
+            read_velocities(in, path, frame, h, id_to_idx);
         }
         else if (section == "Bonds")
         {
@@ -419,7 +435,7 @@ static Frame read_lammps_data(const std::string& path)
         }
         else if (is_numeric_row(line))
         {
-            die(path, "more rows than the header declares after '" + section + "': " + line);
+            die(path, std::format("more rows than the header declares after '{}': {}", section, line));
         }
     }
     if (!have_atoms)
@@ -436,9 +452,11 @@ static Frame read_lammps_data(const std::string& path)
     return frame;
 }
 
+} // namespace
+
 Frame load_lammps_data(const std::string& path)
 {
-    auto frame = read_lammps_data(path);
+    (void)read_lammps_data(path); // a broken file is the first thing to report
     throw std::runtime_error("load_lammps_data: a data file has no units; pass "
                              "the source style explicitly");
 }

@@ -11,14 +11,16 @@
 
 namespace ATV::cpu
 {
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta,
-                               std::vector<double> weights, std::vector<LJTypeCoeff> lj14)
-    : DihedralCharmm(K, std::move(n), std::move(delta))
+DihedralCharmm::DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n,
+                               const std::vector<double>& delta, std::vector<double> weights,
+                               const std::vector<LJTypeCoeff>& lj14)
+    : DihedralCharmm(K, n, delta)
 {
     set_.endpoint_ = ATV::internal::Charmm14(K.size(), std::move(weights), lj14);
 }
 
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta)
+DihedralCharmm::DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n,
+                               const std::vector<double>& delta)
     : set_(charmm_torsion_terms(K, n, delta), md::PeriodicTorsionSet::Topology::Dihedral, "DihedralCharmm")
 {
 }
@@ -59,7 +61,7 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
     const auto atom_types = f.span(kAtom_type);
     const auto counts = f.span(kAtom_nspecial);
     const auto partners = f.span(kAtom_special);
-    const int width = f.meta.get(kMaxSpecial);
+    const int width = static_cast<int>(f.meta.get(kMaxSpecial));
     for (int j = 0; j < n; ++j)
     {
         for (int m = 0; m < nd[j]; ++m)

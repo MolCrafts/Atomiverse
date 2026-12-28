@@ -318,7 +318,9 @@ void bind_cuda_lj_cut(nb::class_<Handle>& cls)
             auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff} : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
             if (!p.r4.empty())
                 lj.set_r4_attraction(p.r4);
-            lj.set_special_bonds(p.s12, p.s13, p.s14).set_energy_shift(p.energy_shift).set_tail_correction(p.tail);
+            lj.set_special_bonds(p.s12, p.s13, p.s14);
+            lj.set_energy_shift(p.energy_shift);
+            lj.set_tail_correction(p.tail);
             self.driver.set_evaluator(std::move(lj));
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_pair = true;
@@ -368,10 +370,10 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.require_configurable();
             // Fused typed LJ + Ewald real space; pairs with KSpacePME.
             auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
-            pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
-                .set_energy_shift(p.energy_shift)
-                .set_force_switch(p.switch_inner)
-                .set_tail_correction(p.tail);
+            pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
+            pair.set_energy_shift(p.energy_shift);
+            pair.set_force_switch(p.switch_inner);
+            pair.set_tail_correction(p.tail);
             if (!p.r4.empty())
                 pair.set_r4_attraction(p.r4);
             self.driver.set_evaluator(std::move(pair));
@@ -416,8 +418,10 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             std::vector<cuda::BornTypeCoeff> rows;
             for (const cpu::BornTypeCoeff& c : cpu::task::internal::born_table(p))
                 rows.push_back({c.type_i, c.type_j, c.A, c.rho, c.sigma, c.C, c.D});
-            self.driver.set_evaluator(
-                cuda::PairBorn{std::move(rows), p.cutoff}.set_energy_shift(p.energy_shift).set_tail_correction(p.tail));
+            auto with_tail = cuda::PairBorn{std::move(rows), p.cutoff};
+            with_tail.set_energy_shift(p.energy_shift);
+            with_tail.set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(with_tail));
         },
         nb::arg("evaluator"));
     cls.def(

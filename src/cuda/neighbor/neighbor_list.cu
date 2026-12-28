@@ -678,26 +678,21 @@ void NeighborList::destroy(const DestroyContext& ctx)
 // Constructor / move / introspection
 // ============================================================================
 
-NeighborList::NeighborList(double cutoff, double skin, int every, int delay, bool check)
-    : cutoff_(cutoff), skin_(skin), skin_explicit_(skin >= 0.0), every_(every), delay_(delay), check_(check)
+NeighborList::NeighborList(double cutoff, std::optional<double> skin, int every, int delay, bool check)
+    : cutoff_(cutoff), skin_(skin.value_or(units::UnitSystem::lj().skin)), skin_explicit_(skin.has_value()),
+      every_(every), delay_(delay), check_(check)
 {
-    if (!std::isfinite(cutoff_) || cutoff_ <= 0 || !std::isfinite(skin_))
-        throw std::invalid_argument("NeighborList: give a positive finite cutoff and a finite skin");
+    if (!std::isfinite(cutoff_) || cutoff_ <= 0 || !std::isfinite(skin_) || skin_ < 0)
+        throw std::invalid_argument("NeighborList: give a positive finite cutoff and a finite skin of at least 0");
     if (every_ < 1 || delay_ < 0)
         throw std::invalid_argument("NeighborList: `every` must be at least 1 and `delay` at least 0");
 }
 
-NeighborList& NeighborList::set_cluster_pair_capacity(int entries) &
+void NeighborList::set_cluster_pair_capacity(int entries)
 {
     if (entries < 0)
         throw std::invalid_argument("NeighborList: the cluster pair capacity must not be negative");
     cluster_pair_capacity_ = entries;
-    return *this;
-}
-
-NeighborList&& NeighborList::set_cluster_pair_capacity(int entries) &&
-{
-    return std::move(set_cluster_pair_capacity(entries));
 }
 
 NeighborList::~NeighborList() = default;

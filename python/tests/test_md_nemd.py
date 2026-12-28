@@ -302,7 +302,9 @@ class TestPairBornCutoffTreatment:
         )
         tail = 2.0 * math.pi * 2**2 / self._BOX**3 * integral
         plain = self._energy(self._born())
-        with_tail = self._energy(self._born().set_tail_correction(True))
+        born = self._born()
+        born.set_tail_correction(True)
+        with_tail = self._energy(born)
         assert with_tail - plain == pytest.approx(tail, rel=1e-12)
 
 

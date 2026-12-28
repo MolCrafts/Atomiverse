@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <exception>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -60,6 +61,7 @@ double max_force(const ATV::cpu::Frame& f)
 } // namespace
 
 int main()
+try
 {
     using namespace ATV;
     log_init(LogConfig{.level = spdlog::level::info});
@@ -116,4 +118,9 @@ int main()
 
     ATV_INFO("Done. Tutorial: docs/tutorial/ch17-semiempirical-am1.md");
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

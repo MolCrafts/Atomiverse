@@ -35,6 +35,7 @@ struct ObcWalk
     }
 
     template <bool obc1>
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one model, each reading the radii the last one made
     static void launch(auto& self, const LaunchContext& ctx)
     {
         using namespace potentials::internal;
@@ -86,12 +87,12 @@ struct ObcWalk
         const int team = pass.team(list ? list->total_pairs : n, list ? 256 : 16);
         if (self.tags_.size() != static_cast<size_t>(n) || self.partials_.size() < static_cast<size_t>(team) * n)
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom or thread count");
-        const auto type = f.span(kAtom_type);
-        const auto tag = std::as_const(f).span(kAtom_tag);
-        const auto q = std::as_const(f).span(kAtom_charge);
-        const auto x = f.span(kAtom_x);
-        const auto y = f.span(kAtom_y);
-        const auto z = f.span(kAtom_z);
+        const auto* type = f.span(kAtom_type).data();
+        const auto* tag = std::as_const(f).span(kAtom_tag).data();
+        const auto* q = std::as_const(f).span(kAtom_charge).data();
+        const auto* x = f.span(kAtom_x).data();
+        const auto* y = f.span(kAtom_y).data();
+        const auto* z = f.span(kAtom_z).data();
         for (int i = 0; i < n; ++i)
         {
             if (static_cast<size_t>(type[i]) >= self.types_.size() || !std::isfinite(q[i]))
@@ -121,7 +122,8 @@ struct ObcWalk
         pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident)
         {
-            int tid = 0, workers = 1;
+            int tid = 0;
+            int workers = 1;
 #ifdef _OPENMP
             tid = omp_get_thread_num();
             workers = omp_get_num_threads();

@@ -84,11 +84,9 @@ def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     alpha = 3.5 / _CUTOFF
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
-    sim.set_evaluator(
-        atv.potentials.pair.LJCutCoulLong(
-            [atv.potentials.pair.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF
-        ).set_force_switch(inner)
-    )
+    pair = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
+    pair.set_force_switch(inner)
+    sim.set_evaluator(pair)
     sim.set_evaluator(atv.longrange.KSpacePPPM(alpha, 1.0, 5))
     sim.set_evaluator(atv.potentials.bond.Harmonic([1e3, 13.0], [9.0, 1.53]))
     sim.set_evaluator(atv.potentials.angle.Harmonic([1e3, 2.6], [0.1, math.radians(112.0)]))

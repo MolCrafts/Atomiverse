@@ -51,6 +51,7 @@ class OuterLoop : public cpu::Driver<md::Phase>
 };
 
 /// Minimal loop over minimizer::Phase — a nested child with its own enum.
+// NOLINTNEXTLINE(bugprone-exception-escape): the move constructor of the driver may throw
 class InnerLoop : public cpu::Driver<minimizer::Phase>
 {
   public:
@@ -115,7 +116,6 @@ class ForcesFlagProbe final : public cpu::Component
     int true_launches = 0;  ///< Launches that requested forces.
     int false_launches = 0; ///< Launches that were energy-only.
 
-  private:
     std::string tag_;
 };
 
@@ -128,7 +128,6 @@ class LaunchCounter : public cpu::Component
     void launch(const cpu::LaunchContext& /*ctx*/) override { ++n_launch; }
     int n_launch = 0;
 
-  private:
     std::string label_;
 };
 
@@ -322,7 +321,7 @@ TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan)
     d.on(sampling::Phase::energy).add_ref(outer_probe, /*order=*/10);
     d.on(sampling::Phase::end_of_step).add_ref(end_probe, /*order=*/10);
     d.build();
-    d.run(frame, /*n_sweeps=*/1);
+    d.run(frame, /*budget=*/1);
 
     ASSERT_GT(inner_probe.launches, 0) << "the nested node never ran its own plan — budget wiring, not the "
                                           "flag, is what this case would be measuring";

@@ -50,10 +50,12 @@ void measure_lj(Session& s, auto& hessian)
     s.metric("atoms", n, "count");
     auto measure = [&](auto& driver) {
         Neighbor neighbors{cutoff, 0.3 * sigma};
-        if constexpr (requires { neighbors.set_atom_sort(0, 0, false); })
-            neighbors.set_atom_sort(0, 0, false);
+        if constexpr (requires { neighbors.set_atom_sort(0, std::nullopt, false); })
+            neighbors.set_atom_sort(0, std::nullopt, false);
         driver.set_neighbor(std::move(neighbors));
-        driver.set_evaluator(Pair{0.0104, sigma, cutoff}.set_energy_shift(false));
+        auto shifted = Pair{0.0104, sigma, cutoff};
+        shifted.set_energy_shift(false);
+        driver.set_evaluator(std::move(shifted));
         if constexpr (requires { driver.set_threads(s.threads()); })
             driver.set_threads(s.threads());
         driver.build();

@@ -100,10 +100,8 @@ class PairLJCut : public Pair
     /// raises the reported neighbor cutoff.
     ///
     /// @param row Type pair, epsilon [eV], sigma [Å] and optional cutoff [Å].
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error if this PairLJCut is single-type (there is no table).
-    PairLJCut& set_type_coeff(const LJTypeCoeff& row) &;
-    PairLJCut set_type_coeff(const LJTypeCoeff& row) &&;
+    void set_type_coeff(const LJTypeCoeff& row);
 
     /// @brief Add a force-shifted r⁻⁴ attraction on listed type pairs.
     ///
@@ -115,12 +113,10 @@ class PairLJCut : public Pair
     /// the largest r_c.
     ///
     /// @param rows Rows {type_i, type_j, S [eV], σ [Å], r_c [Å]}.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error on a single-type PairLJCut (no type table).
     /// @throws std::invalid_argument on a negative type, non-finite S, or
     ///         σ / r_c <= 0.
-    PairLJCut& set_r4_attraction(std::vector<R4TypeCoeff> rows) &;
-    PairLJCut set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
+    void set_r4_attraction(std::vector<R4TypeCoeff> rows);
 
     /// @brief True when a per-type coefficient table is active (scalar path).
     [[nodiscard]] bool is_multi_type() const { return table_.has_value(); }
@@ -131,8 +127,7 @@ class PairLJCut : public Pair
 
     /// @brief Enable/disable "special bonds" exclusions. See the class-level
     /// special-bonds description for full semantics.
-    PairLJCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     /// @brief Analytic LJ tail energy and pressure beyond each pair's own
     ///        cutoff (homogeneous g(r) = 1, `ATV::lj_tail_pair`; the r⁻⁴ term
@@ -144,9 +139,7 @@ class PairLJCut : public Pair
     /// component at the current box volume. Independent of the energy shift.
     /// Default off (same on `cuda::PairLJCut`).
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairLJCut& set_tail_correction(bool on) &;
-    PairLJCut set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     /// @brief Enable/disable per-pair virial (stress) accumulation.
     ///
@@ -154,16 +147,14 @@ class PairLJCut : public Pair
     /// path only; a plain NVE run never consumes it. Disabling it when no
     /// stress consumer is active skips both SIMD and scalar virial products.
     /// Forces and energy are unaffected. Enabled by default.
-    PairLJCut& set_compute_stress(bool on) &;
-    PairLJCut set_compute_stress(bool on) &&;
+    void set_compute_stress(bool on);
 
     /// @brief Energy shift: subtract V(r_c) from every counted pair (per-type
     ///        form: at that pair's own cutoff) so the energy is continuous at
     ///        the cutoff. Read at `build()`. Forces are unaffected. Default on
     ///        (the historical behaviour of this style); a force field that
     ///        states no shift runs it off.
-    PairLJCut& set_energy_shift(bool on) &;
-    PairLJCut set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
     /// @brief The per-type table reads the neighbour's force-field type
     /// (`k_type[j]`); the single-pair form reads no type at all.
@@ -191,7 +182,7 @@ class PairLJCut : public Pair
   private:
     friend struct ATV::internal::Charmm14;
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
-    void refresh_cutoff_();
+    void refresh_cutoff_(const LJTypeTable& table);
 
     double epsilon_, sigma_;
 

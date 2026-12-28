@@ -621,6 +621,7 @@ std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
 
 TEST(NeighborList, ConstructorRejectsInvalidCadence)
 {
+    EXPECT_THROW((cuda::NeighborList{3.0, -1.0}), std::invalid_argument);
     EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 0}), std::invalid_argument);
     EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 1, -1}), std::invalid_argument);
 }

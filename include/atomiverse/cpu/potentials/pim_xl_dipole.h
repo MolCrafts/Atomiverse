@@ -43,22 +43,16 @@ class PimXlDipole : public Potential
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
     /// @param alpha_by_type Isotropic polarizability [Å³] per atom type index
     ///        (`kAtom_type`); types outside the vector → α = 0.
-    /// @param thole_a Thole exponential damping factor (dimensionless; 0 =
-    ///        off; typical 0.39).
     /// @param xl_order Niklasson dissipation order K ∈ [3, 9] (Table I of
     ///        JCP 130, 214109 (2009); history depth K+1).
-    /// @param pol_tol Induced-dipole SCC threshold on max |Δμ| [e·Å].
-    /// @param pol_max_iter Maximum SCC iterations per step.
-    PimXlDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a = 0.39, int xl_order = 5,
-                double pol_tol = 1e-10, int pol_max_iter = 100);
+    PimXlDipole(double cutoff, std::vector<double> alpha_by_type, int xl_order = 5);
 
     [[nodiscard]] std::string name() const override { return "pim_xl_dipole"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Owned PIM SCC solver — mutate its public members
-    ///        (`thole_a`, `tt_b`, `pol_tol`, …) after construction.
+    /// @brief Owned PIM solver; set its damping, threshold and iteration cap here.
     /// @return The composed `PimInducedDipole`.
     PimInducedDipole& solver() { return pim_; }
     /// @copydoc solver()

@@ -15,9 +15,11 @@
 /// so the reported total-energy drift over the run should be tiny.
 
 #include <cmath>
-#include <cstdlib>
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
+#include <random>
 
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -57,15 +59,16 @@ cpu::Frame make_argon(int n_side, double density_per_A3)
     }
     frame.box = ATV::cpu::Box::cubic(box_len);
 
-    std::srand(42);
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<double> velocity(-1.0, 1.0);
     double mvx = 0;
     double mvy = 0;
     double mvz = 0;
     for (int i = 0; i < n; ++i)
     {
-        frame.span(ATV::kAtom_vx)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vy)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vz)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vx)[i] = velocity(rng);
+        frame.span(ATV::kAtom_vy)[i] = velocity(rng);
+        frame.span(ATV::kAtom_vz)[i] = velocity(rng);
         mvx += frame.span(ATV::kAtom_vx)[i];
         mvy += frame.span(ATV::kAtom_vy)[i];
         mvz += frame.span(ATV::kAtom_vz)[i];
@@ -87,6 +90,7 @@ double total_energy(const cpu::Frame& f)
 } // namespace
 
 int main()
+try
 {
     // Argon LJ: epsilon = 0.0104 eV, sigma = 3.4 Å, cutoff = 8.5 Å.
     const double eps = 0.0104;
@@ -95,7 +99,7 @@ int main()
     const double skin = 0.5;
     const double dt = 0.001;
 
-    cpu::Frame frame = make_argon(/*n_side=*/6, /*density=*/0.0177); // 216 atoms
+    cpu::Frame frame = make_argon(/*n_side=*/6, /*density_per_A3=*/0.0177); // 216 atoms
     std::cout << "=== CPU NVE MD: " << frame.nlocal() << " LJ argon atoms ===\n";
 
     // Build the driver from components via the categorical setters.
@@ -119,4 +123,9 @@ int main()
               << "drift:          " << std::scientific << std::setprecision(2) << std::abs(e1 - e0)
               << " eV  (NVE should conserve energy)\n";
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

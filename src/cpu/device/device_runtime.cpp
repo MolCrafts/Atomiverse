@@ -3,6 +3,7 @@
 ///        CPU execution engine by backend-mirror-05-dissolve).
 
 #include "atomiverse/cpu/device/device_runtime.h"
+#include "atomiverse/core/internal/environment.h"
 
 #include "atomiverse/cpu/component/context.h"
 
@@ -92,8 +93,8 @@ void DeviceRuntime::configure_threads(Context& ctx)
 #endif
             if (my_rank == 0)
             {
-                const char* bind = std::getenv("OMP_PROC_BIND");
-                const char* places = std::getenv("OMP_PLACES");
+                const char* bind = ATV::detail::environment("OMP_PROC_BIND");
+                const char* places = ATV::detail::environment("OMP_PLACES");
                 std::fprintf(stderr,
                              "[atv] warning: n_threads=%d but BLAS reports 1 thread "
                              "(OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity "

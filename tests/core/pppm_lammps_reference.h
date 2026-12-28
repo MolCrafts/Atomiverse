@@ -39,7 +39,7 @@ inline std::vector<double> rho_coeff(int order)
 {
     const int width = 2 * order + 1;
     std::vector<double> a(static_cast<std::size_t>(order * width), 0.0);
-    auto A = [&](int l, int k) -> double& { return a[static_cast<std::size_t>(l * width + k + order)]; };
+    auto A = [&](int l, int k) -> double& { return a[static_cast<std::size_t>(l) * width + k + order]; };
     A(0, 0) = 1.0;
     for (int j = 1; j < order; j++)
     {
@@ -60,7 +60,7 @@ inline std::vector<double> rho_coeff(int order)
     for (int k = -(order - 1); k < order; k += 2)
     {
         for (int l = 0; l < order; l++)
-            coeff[static_cast<std::size_t>(l * order + m)] = A(l, k);
+            coeff[static_cast<std::size_t>(l) * order + m] = A(l, k);
         m++;
     }
     return coeff;
@@ -73,7 +73,7 @@ inline void rho1d(const std::vector<double>& coeff, int order, double dx, double
     {
         double r = 0.0;
         for (int l = order - 1; l >= 0; l--)
-            r = coeff[static_cast<std::size_t>(l * order + m)] + r * dx;
+            r = coeff[static_cast<std::size_t>(l) * order + m] + r * dx;
         out[m] = r;
     }
 }
@@ -287,6 +287,7 @@ struct Result
 /// @param stencil_shift Grid units subtracted from every u = s·K before the
 ///        map: 0 is LAMMPS; order/2 reproduces the one-sided smooth-PME
 ///        stencil, the placement the engines used before the port.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a reference written as one plain sequence of loops
 inline Result solve(const double* cell, const std::vector<double>& frac, const std::vector<double>& q, const int K[3],
                     double g_ewald, int order, double stencil_shift = 0.0)
 {
@@ -311,7 +312,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
             u -= std::floor(u / K[d]) * K[d];
             double dx = 0.0;
             const int nx = particle_map(u, order, dx);
-            rho1d(coeff, order, dx, &w[static_cast<std::size_t>((3 * i + d) * order)]);
+            rho1d(coeff, order, dx, &w[(3 * static_cast<std::size_t>(i) + d) * order]);
             start[3 * i + d] = nx + lo;
         }
         for (int a = 0; a < order; ++a)
@@ -320,7 +321,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
             {
                 for (int c = 0; c < order; ++c)
                 {
-                    rho[idx(start[3 * i] + a, start[3 * i + 1] + b, start[3 * i + 2] + c)] +=
+                    rho[idx(start[3 * std::ptrdiff_t{i}] + a, start[3 * i + 1] + b, start[3 * i + 2] + c)] +=
                         q[i] * w[(3 * i + 0) * order + a] * w[(3 * i + 1) * order + b] * w[(3 * i + 2) * order + c];
                 }
             }
@@ -374,7 +375,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
         std::abs(cell[0] * (cell[4] * cell[8] - cell[5] * cell[7]) - cell[1] * (cell[3] * cell[8] - cell[5] * cell[6]) +
                  cell[2] * (cell[3] * cell[7] - cell[4] * cell[6]));
     Result r;
-    r.force.assign(static_cast<std::size_t>(3 * n), 0.0);
+    r.force.assign(3 * static_cast<std::size_t>(n), 0.0);
     std::vector<std::complex<double>> field[3];
     for (auto& f : field)
         f.assign(static_cast<std::size_t>(N), 0.0);
@@ -426,7 +427,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
             {
                 for (int c = 0; c < order; ++c)
                 {
-                    const int g = idx(start[3 * i] + a, start[3 * i + 1] + b, start[3 * i + 2] + c);
+                    const int g = idx(start[3 * std::ptrdiff_t{i}] + a, start[3 * i + 1] + b, start[3 * i + 2] + c);
                     const double wt =
                         w[(3 * i + 0) * order + a] * w[(3 * i + 1) * order + b] * w[(3 * i + 2) * order + c];
                     for (int d = 0; d < 3; ++d)

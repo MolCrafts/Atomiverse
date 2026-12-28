@@ -38,10 +38,12 @@ struct Writer
     void u64(std::uint64_t v) { raw(v); }
     void i64(std::int64_t v) { raw(v); }
     void f64(double v) { raw(v); }
-    void opt_f64(std::optional<double> v)
+    /// A flag, then the value when there is one.
+    void opt(const std::optional<double>& v)
     {
         u8(v ? 1 : 0);
-        f64(v.value_or(0));
+        if (v)
+            f64(*v);
     }
     void vec(const std::vector<double>& values)
     {
@@ -126,11 +128,11 @@ struct Reader
     std::uint64_t u64() { return raw<std::uint64_t>(); }
     std::int64_t i64() { return raw<std::int64_t>(); }
     double f64() { return raw<double>(); }
-    std::optional<double> opt_f64()
+    std::optional<double> opt()
     {
-        const bool given = u8() != 0;
-        const double value = f64();
-        return given ? std::optional(value) : std::nullopt;
+        if (u8() == 0)
+            return std::nullopt;
+        return f64();
     }
     std::vector<double> vec()
     {
@@ -258,7 +260,7 @@ PairLJCutParams read_pair_lj(Reader& r)
 void write(Writer& w, const NeighborListParams& p)
 {
     w.f64(p.cutoff);
-    w.f64(p.skin);
+    w.opt(p.skin);
 }
 void write(Writer& w, const BondHarmonicParams& p)
 {
@@ -411,7 +413,7 @@ void write(Writer& w, const PairCoulCutParams& p)
     w.f64(p.s12);
     w.f64(p.s13);
     w.f64(p.s14);
-    w.f64(p.coulomb);
+    w.opt(p.coulomb);
 }
 void write(Writer& w, const CoulLongParams& p)
 {
@@ -601,21 +603,21 @@ void write(Writer& w, const FIREParams& p)
     w.f64(p.f_dec);
     w.f64(p.alpha0);
     w.f64(p.f_alpha);
-    w.opt_f64(p.max_step);
+    w.opt(p.max_step);
 }
 void write(Writer& w, const IsotropicCellRelaxParams& p)
 {
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.opt_f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
 void write(Writer& w, const AnisotropicCellRelaxParams& p)
 {
     w.f64(p.P_target);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.opt_f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
     // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
     // mask precedent. A single byte for all three would survive a symmetric
     // payload and silently mangle an asymmetric one.
@@ -627,7 +629,7 @@ void write(Writer& w, const TriclinicCellRelaxParams& p)
 {
     w.f64(p.alpha0);
     w.f64(p.max_strain);
-    w.opt_f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
 void write(Writer& w, const JointIsotropicRelaxParams& p)
 {
@@ -635,7 +637,7 @@ void write(Writer& w, const JointIsotropicRelaxParams& p)
     w.f64(p.atom_step);
     w.f64(p.alpha0);
     w.f64(p.max_scale);
-    w.opt_f64(p.bulk_mod);
+    w.opt(p.bulk_mod);
 }
 void write(Writer& w, const ForceConvergedParams& p)
 {
@@ -930,7 +932,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::BondHarmonic:
         return BondHarmonicParams{r.vec(), r.vec()};
     case ComponentId::AngleHarmonic:
@@ -984,7 +986,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::BerendsenBarostat:
         return BerendsenBarostatParams{r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::PairCoulCut:
-        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
+        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::CoulLong:
         return CoulLongParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::KSpacePME:
@@ -1044,22 +1046,22 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::LBFGS:
         return LBFGSParams{r.i32(), r.f64(), r.i32()};
     case ComponentId::CG:
         return CGParams{r.f64()};
     case ComponentId::FIRE:
-        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(), r.f64(), r.f64(), r.f64(), r.opt_f64()};
+        return FIREParams{r.f64(), r.f64(), r.i32(), r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::IsotropicCellRelax:
-        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt_f64()};
+        return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(),     r.f64(),     r.f64(),    r.opt_f64(),
+        return AnisotropicCellRelaxParams{r.f64(),     r.f64(),     r.f64(),    r.opt(),
                                           r.u8() != 0, r.u8() != 0, r.u8() != 0};
     case ComponentId::TriclinicCellRelax:
-        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt_f64()};
+        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt()};
     case ComponentId::JointIsotropicRelax:
-        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt_f64()};
+        return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     default:
         wrong_task(id, TaskKind::Minimize);
     }

@@ -410,9 +410,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
         // builds.
         this->backend_->context().units =
             uses_electronic_frame() ? units::UnitSystem::electronic() : units::for_frame(this->units_, frame);
-        this->units_bound_ = true;
+        this->mark_units_bound_();
         prepare_clocks_(this->backend_->context().units);
-        this->backend_->capture().set_budget(this->capture_buffer_bytes_);
+        this->backend_->capture().set_budget(this->capture_buffer_bytes());
         this->backend_->load(this->plan_);
         this->backend_->materialize(frame);
         // Point the Context at THIS loop's status + metrics. The loop owns them; the

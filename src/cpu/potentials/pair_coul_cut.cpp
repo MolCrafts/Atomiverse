@@ -32,40 +32,24 @@ PairCoulCut::PairCoulCut(double cutoff) : PairPotential(cutoff), cutoff_sq_(cuto
         throw std::invalid_argument("PairCoulCut: cutoff must be > 0");
 }
 
-PairCoulCut& PairCoulCut::set_coulomb_constant(double k) &
+void PairCoulCut::set_coulomb_constant(double k)
 {
     if (!(k > 0.0) || !std::isfinite(k))
         throw std::invalid_argument("PairCoulCut: the Coulomb constant must be finite and > 0");
     coulomb_ = k;
-    return *this;
 }
 
-PairCoulCut PairCoulCut::set_coulomb_constant(double k) &&
-{
-    set_coulomb_constant(k);
-    return std::move(*this);
-}
-
-PairCoulCut& PairCoulCut::set_special_bonds(double s12, double s13, double s14) &
+void PairCoulCut::set_special_bonds(double s12, double s13, double s14)
 {
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
-    return *this;
-}
-
-PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13, double s14) &&
-{
-    s12_ = s12;
-    s13_ = s13;
-    s14_ = s14;
-    return std::move(*this);
 }
 
 void PairCoulCut::build(const BuildContext& ctx)
 {
     // The Coulomb constant of the run's units unless the model states its own.
-    qqr2e_ = coulomb_ > 0.0 ? coulomb_ : ctx.runtime.units.coulomb_constant();
+    qqr2e_ = coulomb_.value_or(ctx.runtime.units.coulomb_constant());
     loop_.reset();
 
     special_.build(ctx.frame, s12_, s13_, s14_);

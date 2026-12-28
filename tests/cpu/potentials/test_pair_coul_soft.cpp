@@ -72,7 +72,7 @@ TEST(PairCoulSoft, NameIsCoulSoft)
 TEST(PairCoulSoft, ConstructorDefaultsLambdaToOne)
 {
     cpu::PairCoulSoft soft(10.0, 1.0);
-    EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
+    EXPECT_DOUBLE_EQ(soft.lambda(), 1.0);
 }
 
 TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
@@ -92,7 +92,7 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
     ctx.md.pair_list = &pairs;
 
     cpu::PairCoulSoft soft(rc, 1.0);
-    soft.lambda = 1.0;
+    soft.set_lambda(1.0);
     soft.build({ctx, f_soft});
     soft.launch({ctx, f_soft, 0, 0});
     soft.destroy({ctx, f_soft});
@@ -122,7 +122,7 @@ TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairCoulSoft soft(rc, sc, alpha, p);
-    soft.lambda = lam;
+    soft.set_lambda(lam);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});

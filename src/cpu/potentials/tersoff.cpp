@@ -1,6 +1,7 @@
 /// @file cpu/potentials/tersoff.cpp
 /// @brief Tersoff potential: full-list traversal with Newton accumulation.
 #include "atomiverse/cpu/potentials/tersoff.h"
+#include <format>
 
 #include <algorithm>
 #include <atomic>
@@ -19,8 +20,7 @@
 namespace ATV::cpu
 {
 
-Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapping, double shift)
-    : count_(0), shift_(shift)
+Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapping, double shift) : shift_(shift)
 {
     index_.fill(-1);
     std::map<std::string, int> labels;
@@ -32,7 +32,7 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
     }
     if (!count_ || !std::isfinite(shift))
         throw std::invalid_argument("Tersoff: supply species and a finite shift in angstrom");
-    table_.resize(count_ * count_ * count_);
+    table_.resize(static_cast<std::size_t>(count_) * count_ * count_);
     std::istringstream lines(text);
     std::stringstream records;
     std::string line;
@@ -72,11 +72,11 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
             continue;
         auto& p = table_[(labels.at(i) * count_ + labels.at(j)) * count_ + labels.at(k)];
         if (p.cut != 0.0)
-            throw std::invalid_argument("Tersoff: duplicate triple " + i + " " + j + " " + k);
+            throw std::invalid_argument(std::format("Tersoff: duplicate triple {} {} {}", i, j, k));
         auto [m, gamma, l3, c, d, h, n, beta, l2, B, R, D, l1, A] = a;
         if ((m != 1 && m != 3) || gamma < 0 || c < 0 || d <= 0 || n < 0 || (j == k && n == 0) || beta < 0 || l2 < 0 ||
             B < 0 || D <= 0 || R < D || l1 < 0 || A < 0)
-            throw std::invalid_argument("Tersoff: invalid parameters for " + i + " " + j + " " + k);
+            throw std::invalid_argument(std::format("Tersoff: invalid parameters for {} {} {}", i, j, k));
         p = {m,
              gamma,
              l3,
@@ -190,6 +190,7 @@ void Tersoff::launch(const LaunchContext& ctx)
 }
 
 template <bool Forces, bool Stress>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bond-order rows
 void Tersoff::evaluate(const LaunchContext& ctx) const
 {
     constexpr bool derivatives = Forces || Stress;
@@ -213,6 +214,7 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
     };
     std::atomic<bool> invalid_distance{false};
     md::ForcePass pass(ctx);
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bond-order rows
     pass.for_each_chunk(pl.inum, [&](int chunk, int begin, int end, md::ForceRows rows) {
         double energy = 0;
         md::Voigt6 vir;
@@ -223,7 +225,7 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
         {
             const int i = pl.ilist[ii];
             const int nn = pl.numneigh[i];
-            const auto* center = table_.data() + index_[species[i]] * count_ * count_;
+            const auto* center = table_.data() + std::ptrdiff_t{index_[species[i]]} * count_ * count_;
             Vec3 fi = Vec3::zeros();
             auto next_leg = [&](int& cursor, Leg& leg) {
                 while (cursor < nn)

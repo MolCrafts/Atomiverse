@@ -120,7 +120,7 @@ double sphere_monomial_integral(int i, int j, int k)
 std::vector<RealHarmonic> real_solid_harmonics(int l)
 {
     std::vector<RealHarmonic> out;
-    out.reserve(static_cast<std::size_t>(2 * l + 1));
+    out.reserve(2 * static_cast<std::size_t>(l) + 1);
     // Order: m = 0, +1, -1, +2, -2, ... (ordering is irrelevant to both uses).
     for (int mabs = 0; mabs <= l; ++mabs)
     {

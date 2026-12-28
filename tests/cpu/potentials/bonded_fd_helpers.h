@@ -66,7 +66,7 @@ inline ATV::cpu::Frame make_perturbed_butane()
 
 /// @brief Analytic force on atom `atom_idx`, axis `axis` (0=x, 1=y, 2=z),
 ///        after running `launch` on a freshly-zeroed-force copy of `frame`.
-inline double analytic_force(ATV::cpu::Frame frame, std::function<void(ATV::cpu::Frame&)> launch, int atom_idx,
+inline double analytic_force(ATV::cpu::Frame frame, const std::function<void(ATV::cpu::Frame&)>& launch, int atom_idx,
                              int axis)
 {
     using namespace ATV;

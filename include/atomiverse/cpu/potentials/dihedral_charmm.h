@@ -26,15 +26,15 @@ class DihedralCharmm : public Dihedral
     /// @param n      Multiplicities per type (must be ≥ 1).
     /// @param delta  Phase shifts per type [radians].
     /// @throws std::invalid_argument on size mismatch, K finite check, or n < 1.
-    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta);
+    DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n, const std::vector<double>& delta);
     /// @brief Add cutoff-free LJ and Coulomb energies to the pair tally.
     /// @param K Angular amplitudes [energy].
     /// @param n Multiplicities [dimensionless].
     /// @param delta Phases [rad].
     /// @param weights Endpoint fractions per dihedral type [0,1].
     /// @param lj14 Symmetric LJ rows [energy, length], without cutoffs.
-    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta, std::vector<double> weights,
-                   std::vector<LJTypeCoeff> lj14);
+    DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n, const std::vector<double>& delta,
+                   std::vector<double> weights, const std::vector<LJTypeCoeff>& lj14);
     [[nodiscard]] bool requires_full_frame() const override { return !set_.endpoint_.weight.empty(); }
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
@@ -49,16 +49,7 @@ class DihedralCharmm : public Dihedral
 
     /// @brief Skip pair-virial from dihedrals when no barostat needs stress
     ///        (~extra 3 outer products per torsion). Default true.
-    DihedralCharmm& set_compute_stress(bool on) &
-    {
-        set_.set_compute_stress(on);
-        return *this;
-    }
-    DihedralCharmm set_compute_stress(bool on) &&
-    {
-        set_.set_compute_stress(on);
-        return std::move(*this);
-    }
+    void set_compute_stress(bool on) { set_.set_compute_stress(on); }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

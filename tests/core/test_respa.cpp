@@ -61,11 +61,13 @@ TEST(Respa, StepDividesTheRunStep)
 TEST(Respa, CheckRejectsDecreasingLevelsFromBondToKspace)
 {
     Respa r({4});
-    r.set_level(T::bond, 2).set_level(T::pair, 1);
+    r.set_level(T::bond, 2);
+    r.set_level(T::pair, 1);
     EXPECT_THROW(r.check(), std::invalid_argument);
     // The keywords may come in any order: checked only as a whole.
     Respa ok({4});
-    ok.set_level(T::pair, 2).set_level(T::bond, 1);
+    ok.set_level(T::pair, 2);
+    ok.set_level(T::bond, 1);
     EXPECT_NO_THROW(ok.check());
 }
 
@@ -119,7 +121,8 @@ struct UnsupportedComponent
 {
     [[nodiscard]] std::optional<T> respa_term() const { return std::nullopt; }
     [[nodiscard]] bool supports_respa() const { return false; }
-    [[nodiscard]] std::string name() const { return "unsupported"; }
+    // NOLINTNEXTLINE(modernize-use-string-view): the interface of a component returns a string
+    [[nodiscard]] static std::string name() { return "unsupported"; }
 };
 
 TEST(Respa, RespaOpLevelsRejectsForceWithoutLevelHooks)

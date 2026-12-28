@@ -289,12 +289,10 @@ struct PimInducedDipole::State
     double k;
 };
 
-PimInducedDipole::PimInducedDipole(double cutoff_, std::vector<double> alpha_by_type_, double thole_a_, double pol_tol_,
-                                   int pol_max_iter_)
-    : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_), pol_max_iter(pol_max_iter_),
-      alpha_by_type(std::move(alpha_by_type_))
+PimInducedDipole::PimInducedDipole(double cutoff, std::vector<double> alpha_by_type)
+    : cutoff_(cutoff), alpha_by_type_(std::move(alpha_by_type))
 {
-    potentials::internal::validate_pim(*this);
+    potentials::internal::check_pim_model(cutoff_, alpha_by_type_);
 }
 PimInducedDipole::~PimInducedDipole() = default;
 PimInducedDipole::PimInducedDipole(PimInducedDipole&&) noexcept = default;
@@ -302,7 +300,6 @@ void PimInducedDipole::destroy(const DestroyContext&) { state_.reset(); }
 
 void PimInducedDipole::build(const BuildContext& ctx)
 {
-    potentials::internal::validate_pim(*this);
     const auto& f = ctx.frame;
     const int n = f.n_local();
     if (f.row_counts || n != f.n_atoms())
@@ -314,12 +311,12 @@ void PimInducedDipole::build(const BuildContext& ctx)
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.k = ctx.runtime.units.coulomb_constant();
-    s.types = alpha_by_type;
+    s.types = alpha_by_type_;
     tags_.resize(n);
     moments_.resize(3 * n);
-    if (n && mu_guess.size() == moments_.size())
-        s.seed = mu_guess;
-    mu_guess.clear();
+    if (n && guess_.size() == moments_.size())
+        s.seed = guess_;
+    guess_.clear();
     s.status.resize(1, Status{});
     if (!n)
         return;
@@ -358,8 +355,10 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         return;
     const auto* p = ctx.runtime.md.pair_list;
     const int clusters = (n + width - 1) / width;
-    if (!p || !p->cl_row_ptr || p->num_clusters != clusters || p->cutoff < cutoff)
+    if (!p || !p->cl_row_ptr || p->num_clusters != clusters || p->cutoff < cutoff_)
         throw std::runtime_error("PimInducedDipole: rebuild the cluster list for the cutoff");
+    // A factor of zero turns either damping off in the kernel.
+    const double thole_a = thole_a_.value_or(0);
     Tiles t{p->cl_orig_index,
             p->cl_row_ptr,
             p->cl_col_idx,
@@ -368,9 +367,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             p->cl_z,
             clusters,
             p->cluster_pair_capacity,
-            cutoff * cutoff,
+            cutoff_ * cutoff_,
             thole_a * thole_a * thole_a,
-            tt_b,
+            tt_b_.value_or(0),
             s.k,
             ctx.runtime.host_box};
     auto w = s.work;
@@ -379,7 +378,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     reset_status<<<1, 1, 0, stream>>>(w.status);
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(), s.types.size(), s.seed.data().get());
     evaluate<Pass::Permanent><<<blocks, threads, 0, stream>>>(t, w, f.atoms, nullptr, false);
-    void* args[] = {&t, &w, &pol_max_iter, &pol_tol};
+    void* args[] = {&t, &w, &max_iter_, &tol_};
 #ifdef ATV_GPU_HIP
     ATV_CUDA_CHECK(
         hipLaunchCooperativeKernel(reinterpret_cast<const void*>(solve), s.resident_blocks, threads, args, 0, stream));

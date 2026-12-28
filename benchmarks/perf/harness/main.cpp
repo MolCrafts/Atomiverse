@@ -12,6 +12,8 @@
 ///
 /// Exit codes: 0 every selected case ran and passed its checks; 1 a check
 /// failed (status wrong_answer); 2 usage or runtime error.
+#include "atomiverse/core/internal/environment.h"
+#include <system_error>
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,6 +21,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -197,11 +200,11 @@ void apply_environment(const Options& o, char** argv, bool device_given)
         want.emplace_back("OMP_NUM_THREADS", std::to_string(o.threads));
         want.emplace_back("OPENBLAS_NUM_THREADS", std::to_string(o.threads));
     }
-    const char* reexec = std::getenv("ATV_PERF_REEXEC");
+    const char* reexec = ATV::detail::environment("ATV_PERF_REEXEC");
     if (device_given && !reexec)
     {
         std::string visible = std::to_string(o.device);
-        if (const char* cvd = std::getenv("CUDA_VISIBLE_DEVICES"); cvd && *cvd)
+        if (const char* cvd = ATV::detail::environment("CUDA_VISIBLE_DEVICES"); cvd && *cvd)
         {
             std::vector<std::string> ids;
             std::stringstream ss(cvd);
@@ -216,7 +219,7 @@ void apply_environment(const Options& o, char** argv, bool device_given)
     bool differs = false;
     for (const auto& [k, v] : want)
     {
-        const char* cur = std::getenv(k.c_str());
+        const char* cur = ATV::detail::environment(k.c_str());
         differs |= (cur == nullptr) || v != cur;
     }
     if (!differs)
@@ -224,10 +227,120 @@ void apply_environment(const Options& o, char** argv, bool device_given)
     if (reexec)
         throw UsageError("environment still differs after re-exec");
     for (const auto& [k, v] : want)
-        setenv(k.c_str(), v.c_str(), 1);
-    setenv("ATV_PERF_REEXEC", "1", 1);
+        setenv(k.c_str(), v.c_str(), 1); // NOLINT(concurrency-mt-unsafe): no thread runs yet
+    setenv("ATV_PERF_REEXEC", "1", 1);   // NOLINT(concurrency-mt-unsafe): no thread runs yet
+    // NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint): the program starts itself with its own arguments
     execv("/proc/self/exe", argv);
-    throw std::runtime_error(std::string("re-exec failed: ") + std::strerror(errno));
+    throw std::system_error(errno, std::generic_category(), "re-exec failed");
+}
+
+struct Job
+{
+    const Entry* entry;
+    std::string variant;
+};
+
+/// The registered cases that the command line selects.
+std::vector<Job> select_jobs(const Options& o)
+{
+    std::vector<Job> jobs;
+    bool matched = false;
+    for (const auto& e : registry())
+    {
+        if (!glob_match(o.case_glob, e.info.id))
+            continue;
+        matched = true;
+        const auto& vs = e.info.variants;
+        if (!o.variant)
+        {
+            jobs.push_back({&e, vs.empty() ? std::string() : vs.front()});
+        }
+        else if (std::ranges::find(vs, *o.variant) != vs.end())
+        {
+            jobs.push_back({&e, *o.variant});
+        }
+    }
+    if (!matched)
+        throw UsageError("no case matches '" + o.case_glob + "' (see: atv_perf list)");
+    if (jobs.empty())
+        throw UsageError(std::format("no case matching '{}' has variant '{}'", o.case_glob, o.variant.value_or("")));
+    return jobs;
+}
+
+struct Verdict
+{
+    std::string status = "ok";
+    std::string reason;
+    [[nodiscard]] int exit_code() const { return status == "ok" ? 0 : status == "wrong_answer" ? 1 : 2; }
+};
+
+/// Run the case and judge what it recorded.
+Verdict run_case(const Job& job, Session& s)
+{
+    try
+    {
+        job.entry->fn(s);
+    }
+    catch (const std::exception& e)
+    {
+        return {"error", e.what()};
+    }
+    std::string unused;
+    for (const auto& k : s.unused_params())
+        unused += (unused.empty() ? "" : ", ") + k;
+    if (!unused.empty())
+        return {"error", "unknown --param for this case: " + unused};
+    if (s.samples().empty())
+        return {"error", "the case recorded no samples"};
+    if (s.checks_pass())
+        return {};
+    std::string failed;
+    for (const auto& c : s.checks())
+    {
+        if (!c.pass)
+            failed += (failed.empty() ? "" : "; ") + c.name;
+    }
+    return {"wrong_answer", "check failed: " + failed};
+}
+
+/// One line for the person who started the program.
+void print_line(std::ostream& human, const Job& job, const Session& s, const Verdict& verdict)
+{
+    human << job.entry->info.id << " [" << job.variant << "] " << verdict.status;
+    if (!s.samples().empty())
+    {
+        std::vector<double> per;
+        for (const auto& smp : s.samples())
+            per.push_back(smp.seconds / smp.units);
+        std::ranges::sort(per);
+        const std::size_t half = per.size() / 2;
+        const double mid = per.size() % 2 ? per[half] : 0.5 * (per[half - 1] + per[half]);
+        human << "  median " << mid * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
+    }
+    human << "  checks " << std::ranges::count_if(s.checks(), [](const auto& c) { return c.pass; }) << "/"
+          << s.checks().size();
+    if (!verdict.reason.empty())
+        human << "  -- " << verdict.reason;
+    human << "\n";
+}
+
+void write_report(const std::string& json_path, const std::vector<std::string>& results)
+{
+    std::string doc = "[";
+    for (std::size_t i = 0; i < results.size(); ++i)
+        doc += (i ? ",\n" : "\n") + results[i];
+    doc += "\n]\n";
+    if (json_path == "-")
+    {
+        std::cout << doc;
+    }
+    else if (!json_path.empty())
+    {
+        std::ofstream out(json_path);
+        if (!out)
+            throw std::runtime_error("cannot write " + json_path);
+        out << doc;
+    }
 }
 
 int run(int argc, char** argv)
@@ -256,119 +369,21 @@ int run(int argc, char** argv)
     // report. ATV_LOG_LEVEL overrides.
     ATV::log_init({.level = spdlog::level::err});
 
-    struct Job
-    {
-        const Entry* entry;
-        std::string variant;
-    };
-    std::vector<Job> jobs;
-    bool matched = false;
-    for (const auto& e : registry())
-    {
-        if (!glob_match(o.case_glob, e.info.id))
-            continue;
-        matched = true;
-        const auto& vs = e.info.variants;
-        if (o.variant)
-        {
-            bool known = false;
-            for (const auto& v : vs)
-                known |= v == *o.variant;
-            if (known)
-                jobs.push_back({&e, *o.variant});
-        }
-        else
-        {
-            jobs.push_back({&e, vs.empty() ? std::string() : vs.front()});
-        }
-    }
-    if (!matched)
-        throw UsageError("no case matches '" + o.case_glob + "' (see: atv_perf list)");
-    if (jobs.empty())
-        throw UsageError("no case matching '" + o.case_glob + "' has variant '" + *o.variant + "'");
-
     const bool root = mpi_rank() == 0;
     std::ostream& human = o.json_path == "-" ? std::cerr : std::cout;
     std::vector<std::string> results;
     int code = 0;
-    for (const auto& job : jobs)
+    for (const auto& job : select_jobs(o))
     {
         Session s(*job.entry, o, job.variant);
-        std::string status = "ok";
-        std::string reason;
-        try
-        {
-            job.entry->fn(s);
-            std::string unused;
-            for (const auto& k : s.unused_params())
-                unused += (unused.empty() ? "" : ", ") + k;
-            if (!unused.empty())
-            {
-                status = "error";
-                reason = "unknown --param for this case: " + unused;
-            }
-            else if (s.samples().empty())
-            {
-                status = "error";
-                reason = "the case recorded no samples";
-            }
-            else if (!s.checks_pass())
-            {
-                status = "wrong_answer";
-                for (const auto& c : s.checks())
-                {
-                    if (!c.pass)
-                        reason += (reason.empty() ? "" : "; ") + c.name;
-                }
-                reason = "check failed: " + reason;
-            }
-        }
-        catch (const std::exception& e)
-        {
-            status = "error";
-            reason = e.what();
-        }
-        code = std::max(code, status == "ok" ? 0 : status == "wrong_answer" ? 1 : 2);
-        results.push_back(s.json(status, reason));
-        if (!root)
-            continue;
-
-        human << job.entry->info.id << " [" << job.variant << "] " << status;
-        if (!s.samples().empty())
-        {
-            std::vector<double> per;
-            for (const auto& smp : s.samples())
-                per.push_back(smp.seconds / smp.units);
-            std::ranges::sort(per);
-            const double mid =
-                per.size() % 2 ? per[per.size() / 2] : 0.5 * (per[per.size() / 2 - 1] + per[per.size() / 2]);
-            human << "  median " << mid * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
-        }
-        std::size_t passed = 0;
-        for (const auto& c : s.checks())
-            passed += static_cast<std::size_t>(c.pass);
-        human << "  checks " << passed << "/" << s.checks().size();
-        if (!reason.empty())
-            human << "  -- " << reason;
-        human << "\n";
+        const Verdict verdict = run_case(job, s);
+        code = std::max(code, verdict.exit_code());
+        results.push_back(s.json(verdict.status, verdict.reason));
+        if (root)
+            print_line(human, job, s, verdict);
     }
-    if (!root)
-        return code;
-    std::string doc = "[";
-    for (std::size_t i = 0; i < results.size(); ++i)
-        doc += (i ? ",\n" : "\n") + results[i];
-    doc += "\n]\n";
-    if (o.json_path == "-")
-    {
-        std::cout << doc;
-    }
-    else if (!o.json_path.empty())
-    {
-        std::ofstream out(o.json_path);
-        if (!out)
-            throw std::runtime_error("cannot write " + o.json_path);
-        out << doc;
-    }
+    if (root)
+        write_report(o.json_path, results);
     return code;
 }
 } // namespace

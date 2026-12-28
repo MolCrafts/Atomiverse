@@ -55,8 +55,8 @@ class SoftCorePerturbation:
         Changing coupling invalidates the term's previous derivative.
         """
         term = self._term
-        self._first.lambda_ = lambda_a
-        term.lambda_ = lambda_b
+        self._first.set_lambda(lambda_a)
+        term.set_lambda(lambda_b)
         self._driver.run(frame)
         energy_a = self._driver._cpp._energy_a
         energy_b = float(frame.meta["energy"])

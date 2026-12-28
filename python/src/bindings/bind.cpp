@@ -74,7 +74,7 @@
 
 namespace nb = nanobind;
 
-
+// NOLINTNEXTLINE(misc-use-anonymous-namespace,cppcoreguidelines-pro-type-cstyle-cast,readability-function-cognitive-complexity): the macro of the binding library
 NB_MODULE(_atomiverse, m)
 {
     nb::class_<ATV::units::UnitSystem>(m, "_UnitSystem")
@@ -113,7 +113,7 @@ NB_MODULE(_atomiverse, m)
         nb::arg("source"), nb::arg("target"), nb::arg("reference") = nb::none(), nb::arg("identity") = "");
     m.def(
         "_convert_frame_units",
-        [reference](nb::object obj, const std::string& target, const std::optional<std::array<double, 3>>& scales,
+        [reference](nb::handle obj, const std::string& target, const std::optional<std::array<double, 3>>& scales,
                     const std::string& identity) {
             auto frame = borrow_molpy_frame(obj);
             auto work = ATV::units::convert(ATV::cpu::from_molpy(*frame), target, reference(scales, identity));
@@ -123,12 +123,12 @@ NB_MODULE(_atomiverse, m)
     m.def("_validate_unit_reference", [reference](const std::optional<std::array<double, 3>>& scales,
                                                   const std::string& identity) { (void)reference(scales, identity); });
 
-    m.def("_frame_run_style", [](nb::object obj) {
+    m.def("_frame_run_style", [](nb::handle obj) {
         auto frame = borrow_molpy_frame(obj);
         const auto entry = molrs::frame_get_meta(*frame, "units_style");
         if (entry.dtype != molrs::MetaType::String)
             throw std::invalid_argument("units_style must be a string");
-        const std::string style(entry.string_value.data(), entry.string_value.size());
+        std::string style(entry.string_value.data(), entry.string_value.size());
         if (style == "electronic")
             return std::string("metal");
         (void)ATV::units::parse_style(style);
@@ -147,12 +147,14 @@ NB_MODULE(_atomiverse, m)
     {
         m.attr("__git_dirty__") = nb::bool_(ATV_SOURCE_DIRTY == 1);
     }
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<ATV::cpu::Component>(m, "_Component");
 #ifdef ATV_HAS_PATH
     bind_bias(m);
 #endif
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<ATV::cpu::DriverNode>(m, "_DriverNode");
-    m.def("_single_point_component", [](nb::object frame_obj, ATV::cpu::Component& evaluator) {
+    m.def("_single_point_component", [](nb::handle frame_obj, ATV::cpu::Component& evaluator) {
         if (ATV::cpu::task::LauncherGate{}.active())
         {
             throw std::runtime_error("this evaluator has no MPI single-point task payload; "
@@ -170,6 +172,7 @@ NB_MODULE(_atomiverse, m)
 #ifdef ATV_HAS_SEMIEMPIRICAL
     m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
 #endif
+    // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver may throw, and nothing moves a handle
     struct EvaluateHandle
     {
         bool qm_mask = false;
@@ -304,7 +307,7 @@ NB_MODULE(_atomiverse, m)
         .def("build", [](EvaluateHandle& self) { self.driver.build(); })
         .def(
             "run",
-            [](EvaluateHandle& self, nb::object obj) {
+            [](EvaluateHandle& self, nb::handle obj) {
 #ifdef ATV_HAS_POTENTIALS
                 ATV::python::SoftRun soft_run(self.soft_terms);
 #endif
@@ -390,7 +393,7 @@ NB_MODULE(_atomiverse, m)
                 for (auto* c : components)
                 {
                     if (auto* list = dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
-                        list->set_atom_sort(1, 0.0, spatial);
+                        list->set_atom_sort(1, std::nullopt, spatial);
                 }
 #endif
                 if (!components.empty() && std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {

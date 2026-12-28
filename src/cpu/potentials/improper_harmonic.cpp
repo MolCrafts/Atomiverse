@@ -110,23 +110,23 @@ void ImproperHarmonic::compute(const LaunchContext& ctx)
             if (!ok)
                 continue;
 
-            double energy;
-            double dE_dchi;
+            double energy = 0;
+            double dE_dchi = 0;
             table.evaluate(type, g, energy, dE_dchi);
             energy_total += energy;
 
-            double f1x;
-            double f1y;
-            double f1z;
-            double f2x;
-            double f2y;
-            double f2z;
-            double f3x;
-            double f3y;
-            double f3z;
-            double f4x;
-            double f4y;
-            double f4z;
+            double f1x = 0;
+            double f1y = 0;
+            double f1z = 0;
+            double f2x = 0;
+            double f2y = 0;
+            double f2z = 0;
+            double f3x = 0;
+            double f3y = 0;
+            double f3z = 0;
+            double f4x = 0;
+            double f4y = 0;
+            double f4z = 0;
             dihedral_geom::forces_from_dE_dphi(g, dE_dchi, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
 
             if (ctx.forces_requested)

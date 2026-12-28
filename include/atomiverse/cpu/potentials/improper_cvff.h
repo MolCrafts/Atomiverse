@@ -26,24 +26,14 @@ class ImproperCvff : public Improper
     /// @param n Multiplicity per type, 0 ≤ n ≤ 6.
     /// @throws std::invalid_argument on size mismatch, an empty table, d ∉
     ///         {−1, +1} or n outside [0, 6].
-    ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
+    ImproperCvff(const std::vector<double>& K, const std::vector<int>& d, const std::vector<int>& n);
 
     [[nodiscard]] std::string name() const override { return "cvff_improper"; }
 
     /// @brief Skip the improper virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
-    /// @return This component.
-    ImproperCvff& set_compute_stress(bool on) &
-    {
-        set_.set_compute_stress(on);
-        return *this;
-    }
+    void set_compute_stress(bool on) { set_.set_compute_stress(on); }
     /// @copydoc set_compute_stress(bool) &
-    ImproperCvff set_compute_stress(bool on) &&
-    {
-        set_.set_compute_stress(on);
-        return std::move(*this);
-    }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

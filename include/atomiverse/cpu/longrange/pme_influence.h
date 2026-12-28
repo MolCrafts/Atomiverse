@@ -209,12 +209,12 @@ inline void pme_interpolate_forces(const StorageReal* q, int n_atoms, int order,
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        const double* thx = &theta[(3 * i + 0) * n];
-        const double* thy = &theta[(3 * i + 1) * n];
-        const double* thz = &theta[(3 * i + 2) * n];
-        const double* dthx = &dtheta[(3 * i + 0) * n];
-        const double* dthy = &dtheta[(3 * i + 1) * n];
-        const double* dthz = &dtheta[(3 * i + 2) * n];
+        const double* thx = &theta[(3 * std::ptrdiff_t{i} + 0) * n];
+        const double* thy = &theta[(3 * std::ptrdiff_t{i} + 1) * n];
+        const double* thz = &theta[(3 * std::ptrdiff_t{i} + 2) * n];
+        const double* dthx = &dtheta[(3 * std::ptrdiff_t{i} + 0) * n];
+        const double* dthy = &dtheta[(3 * std::ptrdiff_t{i} + 1) * n];
+        const double* dthz = &dtheta[(3 * std::ptrdiff_t{i} + 2) * n];
         const int b0 = base[3 * i + 0] - nm1;
         const int b1 = base[3 * i + 1] - nm1;
         const int b2 = base[3 * i + 2] - nm1;

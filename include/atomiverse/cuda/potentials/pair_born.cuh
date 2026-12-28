@@ -56,14 +56,12 @@ class PairBorn : public Pair, public CurvatureSource
     bool graph_capturable() const override { return true; }
 
     /// @brief Energy shift: subtract U(r_c) per pair (default on).
-    PairBorn& set_energy_shift(bool on) &;
-    PairBorn set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
     /// @brief Tail correction: the homogeneous energy and pressure tail beyond
     ///        the cutoff from the build-time type counts and the live cell
     ///        volume (default off). Single GPU.
-    PairBorn& set_tail_correction(bool on) &;
-    PairBorn set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     CurvatureSource* as_curvature_source() override { return this; }
     void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;

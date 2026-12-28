@@ -8,9 +8,8 @@
 namespace
 {
 using namespace ATV;
-class AngleCharmm : public ::testing::Test
+struct AngleCharmm : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     void SetUp() override

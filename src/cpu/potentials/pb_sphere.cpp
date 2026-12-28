@@ -61,7 +61,7 @@ void PbSphere::build(const BuildContext& ctx)
     {
         if (l)
             t = x * (x / (2.L * l - 1 + t));
-        b[l] = ((ei - eo) * (l + 1) - eo * t) / (ei * l + eo * (l + 1 + t));
+        b[l] = static_cast<double>(((ei - eo) * (l + 1) - eo * t) / (ei * l + eo * (l + 1 + t)));
     }
     // Pack each fixed-m recurrence contiguously. The conjugate negative
     // orders give the same real contraction, hence the factor two.
@@ -80,15 +80,16 @@ void PbSphere::build(const BuildContext& ctx)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the passes of one solve, which share its scratch arrays
 void PbSphere::launch(const LaunchContext& ctx)
 {
     const cpu::internal::OpenPositions open(ctx.frame);
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    const auto q = std::as_const(f).span(kAtom_charge);
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const auto* q = std::as_const(f).span(kAtom_charge).data();
+    const auto* x = f.span(kAtom_x).data();
+    const auto* y = f.span(kAtom_y).data();
+    const auto* z = f.span(kAtom_z).data();
     // Normalizing first can round a boundary point into the interior.
     const long double radius = radius_;
     for (int i = 0; i < n; ++i)
@@ -112,7 +113,8 @@ void PbSphere::launch(const LaunchContext& ctx)
 #pragma omp parallel num_threads(team) if (team > 1)
     {
         double partial = 0;
-        int tid = 0, workers = 1;
+        int tid = 0;
+        int workers = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         workers = omp_get_num_threads();

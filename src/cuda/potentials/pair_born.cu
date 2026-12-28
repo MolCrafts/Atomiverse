@@ -92,26 +92,8 @@ PairBorn::~PairBorn() = default;
 PairBorn::PairBorn(PairBorn&&) noexcept = default;
 PairBorn& PairBorn::operator=(PairBorn&&) noexcept = default;
 
-PairBorn& PairBorn::set_energy_shift(bool on) &
-{
-    energy_shift_ = on;
-    return *this;
-}
-PairBorn PairBorn::set_energy_shift(bool on) &&
-{
-    energy_shift_ = on;
-    return std::move(*this);
-}
-PairBorn& PairBorn::set_tail_correction(bool on) &
-{
-    tail_ = on;
-    return *this;
-}
-PairBorn PairBorn::set_tail_correction(bool on) &&
-{
-    tail_ = on;
-    return std::move(*this);
-}
+void PairBorn::set_energy_shift(bool on) { energy_shift_ = on; }
+void PairBorn::set_tail_correction(bool on) { tail_ = on; }
 
 void PairBorn::build(const BuildContext& ctx)
 {

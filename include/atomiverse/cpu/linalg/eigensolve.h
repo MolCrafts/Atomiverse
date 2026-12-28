@@ -240,8 +240,8 @@ class GeneralizedEigenSolver
         C_.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
         B_.resize(C_.shape());
         eig_.resize({static_cast<std::size_t>(n)});
-        work_.resize(static_cast<std::size_t>(1 + 6 * n + 2 * n * n));
-        iwork_.resize(static_cast<std::size_t>(3 + 5 * n));
+        work_.resize(1 + 6 * C_.shape(0) + 2 * C_.size());
+        iwork_.resize(3 + 5 * C_.shape(0));
     }
 
     /// @brief Solve using retained buffers; throws on invalid input or LAPACK failure.

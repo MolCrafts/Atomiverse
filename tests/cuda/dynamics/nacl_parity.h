@@ -75,7 +75,12 @@ inline void mount(cpu::md::MD& sim, const Terms& t)
     sim.set_units("metal");
     sim.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin});
     if (t.born)
-        sim.set_evaluator(cpu::PairBorn{tosi_fumi(), kCut}.set_energy_shift(false).set_tail_correction(t.tail));
+    {
+        cpu::PairBorn pair{tosi_fumi(), kCut};
+        pair.set_energy_shift(false);
+        pair.set_tail_correction(t.tail);
+        sim.set_evaluator(std::move(pair));
+    }
     if (t.coulomb)
     {
         cpu::CoulLong pair{kAlpha, kCut};
@@ -96,7 +101,12 @@ inline void mount(cuda::md::MD& sim, const Terms& t)
     sim.set_neighbor(cuda::NeighborList{kCut, kSkin});
     sim.on(md::Phase::post_force).add(cuda_parity::VirialDemand{}, -50);
     if (t.born)
-        sim.set_evaluator(cuda::PairBorn{cuda_tosi_fumi(), kCut}.set_energy_shift(false).set_tail_correction(t.tail));
+    {
+        cuda::PairBorn pair{cuda_tosi_fumi(), kCut};
+        pair.set_energy_shift(false);
+        pair.set_tail_correction(t.tail);
+        sim.set_evaluator(std::move(pair));
+    }
     if (t.coulomb)
     {
         cuda::CoulLong pair{kAlpha, kCut};

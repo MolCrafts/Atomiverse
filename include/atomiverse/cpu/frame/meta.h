@@ -66,6 +66,7 @@ class MetaRef
         return ptr_;
     }
 
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a handle reads as the value
     operator T&() const { return get(); }
     T* operator->() const { return data(); }
 
@@ -125,6 +126,7 @@ class MetaMap
     MetaMap& operator=(const MetaMap& other);
     MetaMap(MetaMap&& other) noexcept;
     MetaMap& operator=(MetaMap&& other) noexcept;
+    ~MetaMap() = default;
 
     template <typename T>
     void insert(MetaKey<T> key, std::remove_const_t<T> value)

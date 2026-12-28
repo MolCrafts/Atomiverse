@@ -80,7 +80,7 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff)
     eval.run(f);
     Sums s;
     s.energy = f.meta.get(kEnergy);
-    s.f.resize(3 * kN);
+    s.f.resize(std::size_t{3} * kN);
     for (int i = 0; i < kN; ++i)
     {
         const auto t = static_cast<std::size_t>(f.span(kAtom_tag)[i] - 1);
@@ -324,7 +324,8 @@ TEST(PairBorn, SetEnergyShiftOffGivesBarePotential)
     auto shifted = dimer(r);
     auto bare = dimer(r);
     cpu::PairBorn on(A, rho, sigma, C, D, rc);
-    cpu::PairBorn off = cpu::PairBorn(A, rho, sigma, C, D, rc).set_energy_shift(false);
+    cpu::PairBorn off = cpu::PairBorn(A, rho, sigma, C, D, rc);
+    off.set_energy_shift(false);
     evaluate_born(on, shifted);
     evaluate_born(off, bare);
     EXPECT_NEAR(bare.meta.get(kEnergy), U_un(A, rho, sigma, C, D, r), 1e-12);
@@ -337,7 +338,8 @@ TEST(PairBorn, SetEnergyShiftOffGivesBarePotential)
     auto f_on = dimer(2.9, 0, 1);
     auto f_off = dimer(2.9, 0, 1);
     cpu::PairBorn t_on(table, 9.0);
-    cpu::PairBorn t_off = cpu::PairBorn(table, 9.0).set_energy_shift(false);
+    cpu::PairBorn t_off = cpu::PairBorn(table, 9.0);
+    t_off.set_energy_shift(false);
     evaluate_born(t_on, f_on);
     evaluate_born(t_off, f_off);
     const auto& e = table[1];
@@ -378,8 +380,11 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential)
     {
         auto f_on = ions(n_na, n_cl, box);
         auto f_off = ions(n_na, n_cl, box);
-        cpu::PairBorn with = cpu::PairBorn(table, rc).set_energy_shift(shift).set_tail_correction(true);
-        cpu::PairBorn without = cpu::PairBorn(table, rc).set_energy_shift(shift);
+        cpu::PairBorn with = cpu::PairBorn(table, rc);
+        with.set_energy_shift(shift);
+        with.set_tail_correction(true);
+        cpu::PairBorn without = cpu::PairBorn(table, rc);
+        without.set_energy_shift(shift);
         evaluate_born(with, f_on);
         evaluate_born(without, f_off);
         EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), e_want / vol, 1e-10 * std::abs(e_want / vol));
@@ -400,7 +405,8 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential)
                       });
     auto f_on = ions(n_na, n_cl, box);
     auto f_off = ions(n_na, n_cl, box);
-    cpu::PairBorn with = cpu::PairBorn(c.A, c.rho, c.sigma, c.C, c.D, rc).set_tail_correction(true);
+    cpu::PairBorn with = cpu::PairBorn(c.A, c.rho, c.sigma, c.C, c.D, rc);
+    with.set_tail_correction(true);
     cpu::PairBorn without(c.A, c.rho, c.sigma, c.C, c.D, rc);
     evaluate_born(with, f_on);
     evaluate_born(without, f_off);
@@ -447,7 +453,8 @@ TEST(PairBorn, LaunchReproducesPublishedTosiFumiPotential)
         const double want =
             (w.A * std::exp(kB * (w.sigma - w.r)) - w.C / std::pow(w.r, 6) - w.D / std::pow(w.r, 8)) / kKjPerMolPerEv;
         auto f = dimer(w.r, w.ti, w.tj);
-        cpu::PairBorn born = cpu::PairBorn(nacl_fixture::tosi_fumi(), 9.0).set_energy_shift(false);
+        cpu::PairBorn born = cpu::PairBorn(nacl_fixture::tosi_fumi(), 9.0);
+        born.set_energy_shift(false);
         evaluate_born(born, f);
         EXPECT_NEAR(f.meta.get(kEnergy), want, 2e-6) << "types " << w.ti << "-" << w.tj << " at r = " << w.r;
     }

@@ -13,9 +13,8 @@
 namespace ATV::cpu
 {
 
-PimXlDipole::PimXlDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a, int xl_order, double pol_tol,
-                         int pol_max_iter)
-    : pim_(cutoff, std::move(alpha_by_type), thole_a, pol_tol, pol_max_iter), xl_(xl_order)
+PimXlDipole::PimXlDipole(double cutoff, std::vector<double> alpha_by_type, int xl_order)
+    : pim_(cutoff, std::move(alpha_by_type)), xl_(xl_order)
 {
 }
 
@@ -53,7 +52,7 @@ void PimXlDipole::launch(const LaunchContext& ctx)
     last_warm_ = false;
 
     // Warm start: hand the auxiliary dipoles to the SCC as its guess. Keep a
-    // copy — `PimInducedDipole::launch` consumes `mu_guess`, and we still
+    // copy — `PimInducedDipole::launch` consumes the initial dipoles, and we still
     // need the guess afterwards for the aux-vs-SCC deviation metric.
     std::vector<double> guess;
     if (n > 0 && xl_.ready())
@@ -68,7 +67,7 @@ void PimXlDipole::launch(const LaunchContext& ctx)
                     aux(static_cast<std::size_t>(i), static_cast<std::size_t>(c));
             }
         }
-        pim_.mu_guess = guess;
+        pim_.set_initial_dipoles(guess);
         last_warm_ = true;
     }
 

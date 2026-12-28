@@ -151,7 +151,7 @@ inline void pme_fill_atom_splines(const StorageReal* x, const StorageReal* y, co
             u -= std::floor(u / K[d]) * K[d]; // wrap into [0,K)
             const int u0 = static_cast<int>(std::floor(u));
             const double frac = u - u0;
-            bspline(frac, n, &theta[(3 * i + d) * n], &dtheta[(3 * i + d) * n]);
+            bspline(frac, n, &theta[(3 * std::ptrdiff_t{i} + d) * n], &dtheta[(3 * std::ptrdiff_t{i} + d) * n]);
             base[3 * i + d] = u0;
         }
     }
@@ -201,7 +201,8 @@ inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order, con
     // result) without private grids.
 #pragma omp parallel
     {
-        int tid = 0, team = 1;
+        int tid = 0;
+        int team = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team = omp_get_num_threads();
@@ -213,9 +214,9 @@ inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order, con
             const double qi = q[i];
             if (qi == 0.0)
                 continue;
-            const double* thx = &theta[(3 * i + 0) * n];
-            const double* thy = &theta[(3 * i + 1) * n];
-            const double* thz = &theta[(3 * i + 2) * n];
+            const double* thx = &theta[(3 * std::ptrdiff_t{i} + 0) * n];
+            const double* thy = &theta[(3 * std::ptrdiff_t{i} + 1) * n];
+            const double* thz = &theta[(3 * std::ptrdiff_t{i} + 2) * n];
             const int b0 = base[3 * i + 0] - nm1;
             const int b1 = base[3 * i + 1] - nm1;
             const int b2 = base[3 * i + 2] - nm1;

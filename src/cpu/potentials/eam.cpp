@@ -112,7 +112,8 @@ void EAM::launch(const cpu::LaunchContext& ctx)
     forces.open(team);
 #pragma omp parallel num_threads(team) if (team > 1)
     {
-        int tid = 0, team_size = 1;
+        int tid = 0;
+        int team_size = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team_size = omp_get_num_threads();

@@ -59,6 +59,7 @@ class OpenPositions
                 image(i, d) = 0;
         }
     }
+    // NOLINTNEXTLINE(bugprone-exception-escape): the columns were resolved in the constructor and are still there
     ~OpenPositions()
     {
         if (moved_.empty())

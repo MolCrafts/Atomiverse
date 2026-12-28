@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -68,12 +69,12 @@ cpu::Frame make_plate_slab()
 
 /// CoulLong + KSpaceEwald with the given slab factor on the dense list.
 double slab_energy(cpu::Frame& f, const cpu::md::PairList& pairs, double alpha, double cutoff, double accuracy,
-                   double slab_factor)
+                   std::optional<double> slab_factor)
 {
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::KSpaceEwald recip(alpha, accuracy);
-    recip.slab_factor = slab_factor;
+    recip.set_slab_factor(slab_factor);
     return electrostatic_energy(f, ctx, alpha, cutoff, std::move(recip));
 }
 
@@ -127,10 +128,10 @@ TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;
-    const double e3d = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab=*/0.0);
+    const double e3d = slab_energy(frame, pairs, alpha, cutoff, 1e-6, std::nullopt);
     EXPECT_TRUE(std::isfinite(e3d));
     EXPECT_NE(e3d, 0.0);
-    const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab=*/3.0);
+    const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab_factor=*/3.0);
     EXPECT_GT(std::fabs(eslab - e3d), 1.0);
     EXPECT_TRUE(std::isfinite(eslab));
 }
@@ -178,7 +179,7 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy)
 TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode)
 {
     cpu::KSpaceEwald e(0.5, 1e-5);
-    e.slab_factor = 3.0;
+    e.set_slab_factor(3.0);
     auto frame = make_plate_slab();
     cpu::Context ctx;
     cpu::BuildContext bctx{ctx, frame};
@@ -188,14 +189,12 @@ TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode)
     EXPECT_NO_THROW(e.build(bctx));
 }
 
-TEST(KSpaceEwald, BuildRejectsSlabFactorBetweenZeroAndOne)
+TEST(KSpaceEwald, SetSlabFactorRejectsFactorsThatAddNoVacuum)
 {
     cpu::KSpaceEwald e(0.5, 1e-5);
-    e.slab_factor = 0.5; // 0 < f <= 1 is illegal
-    auto frame = make_plate_slab();
-    cpu::Context ctx;
-    cpu::BuildContext bctx{ctx, frame};
-    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    for (const double bad : {-1.0, 0.0, 0.5, 1.0, std::nan(""), HUGE_VAL})
+        EXPECT_THROW(e.set_slab_factor(bad), std::invalid_argument);
+    EXPECT_FALSE(e.slab_factor().has_value());
 }
 
 // ── as_long_range_participant ────────────────────────────────────────────

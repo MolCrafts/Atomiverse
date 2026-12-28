@@ -31,6 +31,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 #ifdef ATV_GPU_HIP
@@ -99,12 +100,9 @@ class KSpacePME : public KSpace
     void destroy(const DestroyContext& ctx) override;
 
   protected:
+    /// @brief ik PPPM on an explicit mesh, for `cuda::KSpacePPPM`.
+    KSpacePME(double alpha, std::array<int, 3> mesh, int order);
     void compute(const LaunchContext& ctx) override;
-
-  protected:
-    /// Explicit mesh; zeros = derive from spacing. Set by `cuda::KSpacePPPM`'s
-    /// mesh constructor only.
-    int fixed_K_[3] = {0, 0, 0};
 
   private:
     void enqueue_(const LaunchContext& ctx, bool want_energy, bool want_virial);
@@ -114,6 +112,7 @@ class KSpacePME : public KSpace
     int built_atoms_ = 0;
     double alpha_;
     double spacing_;
+    std::optional<std::array<int, 3>> fixed_mesh_; ///< Empty: derived from the spacing.
     int order_;
     ReciprocalKind kind_ = ReciprocalKind::Spme;
     double background_coef_ = 0; ///< k_e π Q² / (2α²) [eV·Å³].
@@ -173,7 +172,7 @@ class KSpacePPPM : public KSpacePME
     /// @brief Construct on an explicit mesh, the same rule as
     ///        `cpu::KSpacePPPM`'s mesh constructor.
     /// @throws std::invalid_argument on a non-positive mesh entry.
-    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6);
+    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6) : KSpacePME(alpha, mesh, order) {}
 
     /// @brief α and mesh from an accuracy target,
     ///        `longrange::pppm_from_accuracy` — the same request gives the same

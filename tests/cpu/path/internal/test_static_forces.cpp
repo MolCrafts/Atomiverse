@@ -51,7 +51,9 @@ TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
 {
     StaticForces forces;
     forces.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
-    forces.set_evaluator(cpu::PairLJCut{1, 1, 2.5}.set_energy_shift(false));
+    auto shifted = cpu::PairLJCut{1, 1, 2.5};
+    shifted.set_energy_shift(false);
+    forces.set_evaluator(std::move(shifted));
     auto f = lj_pair(9.4, 10.9);
     StaticForces::Session session(forces, f);
     // The second jump is far beyond the skin.

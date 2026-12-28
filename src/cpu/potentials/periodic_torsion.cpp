@@ -19,7 +19,7 @@
 namespace ATV::cpu::md
 {
 
-PeriodicTorsionSet::PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology,
+PeriodicTorsionSet::PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm>>& terms, Topology topology,
                                        const char* style)
     : table_(terms, style), topology_(topology), style_(style)
 {
@@ -76,6 +76,7 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
     cache_.mark_built(ctx);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the torsions
 void PeriodicTorsionSet::compute(const LaunchContext& ctx)
 {
     if (cache_.stale(ctx))
@@ -128,7 +129,7 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
                                                        x[i4], y[i4], z[i4], min_image, g);
                 if constexpr (Weighted)
                 {
-                    if (double w = endpoint_.weight[t])
+                    if (const double w = endpoint_.weight[t]; w != 0)
                     {
                         const auto e = ATV::internal::charmm_endpoint(
                             g, endpoint_.pairs[types[i1] * endpoint_.stride + types[i4]], w,
@@ -150,18 +151,18 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
                 if (!angle)
                     continue;
 
-                double f1x;
-                double f1y;
-                double f1z;
-                double f2x;
-                double f2y;
-                double f2z;
-                double f3x;
-                double f3y;
-                double f3z;
-                double f4x;
-                double f4y;
-                double f4z;
+                double f1x = 0;
+                double f1y = 0;
+                double f1z = 0;
+                double f2x = 0;
+                double f2y = 0;
+                double f2z = 0;
+                double f3x = 0;
+                double f3y = 0;
+                double f3z = 0;
+                double f4x = 0;
+                double f4y = 0;
+                double f4z = 0;
                 if (topology_ == Topology::Improper)
                 {
                     energy_total += ATV::internal::torsion_force(ATV::internal::CvffView{table}, t, g, f1x, f1y, f1z,

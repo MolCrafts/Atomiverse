@@ -17,7 +17,9 @@ using namespace atv_perf;
 void interactions(gpu::minimizer::Minimize& driver)
 {
     driver.set_neighbor(gpu::NeighborList{2.5, 0.3});
-    driver.set_evaluator(gpu::PairLJCut{0.01, 1, 2.5}.set_special_bonds(0, 0, 0));
+    auto scaled = gpu::PairLJCut{0.01, 1, 2.5};
+    scaled.set_special_bonds(0, 0, 0);
+    driver.set_evaluator(std::move(scaled));
     driver.set_evaluator(gpu::BondHarmonic{{5.}, {1.15}});
     driver.set_evaluator(gpu::AngleHarmonic{{1.}, {1.2}});
     driver.set_evaluator(gpu::DihedralFourier{{{{0.1, 3, 0}}}});

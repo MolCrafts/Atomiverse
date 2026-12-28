@@ -152,11 +152,11 @@ class LifecycleProbe : public ATV::cpu::Component
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0, cadence = 0;
 
-  private:
     std::string label_;
 };
 
 /// Sampling-phase driver that exposes the live-run hooks.
+// NOLINTNEXTLINE(bugprone-exception-escape): the move constructor of the driver may throw
 class LiveLoop : public ATV::cpu::Driver<ATV::sampling::Phase>
 {
   public:
@@ -170,6 +170,7 @@ class LiveLoop : public ATV::cpu::Driver<ATV::sampling::Phase>
 class OuterLoop : public ATV::cpu::Driver<ATV::md::Phase>
 {
   public:
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(ATV::cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -224,7 +225,6 @@ class ConvergeAt : public ATV::cpu::Component
     int destroys = 0;
     int calls = 0;
 
-  private:
     int at_;
 };
 
@@ -314,6 +314,7 @@ TEST(Driver, MoveConstructorRejectsBoundDriverAndLeavesSourceRunnable)
     loop.build();
     loop.begin_run_(frame);
     EXPECT_THROW((LiveLoop(std::move(loop))), std::logic_error);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move): the refused move left it untouched
     EXPECT_NO_THROW(loop.runtime().step_stage(ATV::slot_of(ATV::sampling::Phase::energy), 0));
     EXPECT_EQ(probe.launches, 1);
     loop.flush_live_();

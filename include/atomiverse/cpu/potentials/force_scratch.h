@@ -222,12 +222,7 @@ class ChunkForces
     /// @brief True when some slot buffer holds unreduced forces.
     [[nodiscard]] bool pending() const noexcept
     {
-        for (const Buffer& b : bufs_)
-        {
-            if (b.pass == pass_)
-                return true;
-        }
-        return false;
+        return std::ranges::any_of(bufs_, [this](const Buffer& b) { return b.pass == pass_; });
     }
 
     /// @brief Reduce every slot window written since the last flush into
@@ -272,7 +267,8 @@ class ChunkForces
             const int team = device::team_for(work, kFlushSlotRowsPerThread);
 #pragma omp parallel num_threads(team) if (team > 1)
             {
-                int t = 0, n_t = 1;
+                int t = 0;
+                int n_t = 1;
 #ifdef _OPENMP
                 t = omp_get_thread_num();
                 n_t = omp_get_num_threads();
@@ -413,6 +409,9 @@ class ForcePass
 
     ForcePass(const ForcePass&) = delete;
     ForcePass& operator=(const ForcePass&) = delete;
+    ForcePass(ForcePass&&) = delete;
+    ForcePass& operator=(ForcePass&&) = delete;
+    ~ForcePass() = default;
 
     /// @brief Threads available to the kernel's parallel region.
     [[nodiscard]] int team() const noexcept { return max_team_; }
@@ -517,6 +516,7 @@ class ForcePass
         const int n = n_chunks_;
 #pragma omp parallel for num_threads(t) schedule(static, 1) if (t > 1)
         for (int c = 0; c < n; ++c)
+        // NOLINTNEXTLINE(openmp-exception-escape): the columns are resolved before the region and the loop bodies throw nothing
         {
             const int begin = static_cast<int>(static_cast<long long>(n_terms) * c / n);
             const int end = static_cast<int>(static_cast<long long>(n_terms) * (c + 1) / n);

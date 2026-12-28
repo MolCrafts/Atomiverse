@@ -388,7 +388,7 @@ Ordinary 3D `KSpaceEwald`, `KSpacePME`, `KSpacePPPM` and the reciprocal
 part of `PairLJPME` require periodic images on all three axes. Combining
 them with a reflecting wall would omit real-space images that the
 reciprocal calculation assumes are present. For a slab, use `Ewald2D`
-or the C++ `KSpaceEwald` slab correction (`slab_factor > 1`).
+or the C++ `KSpaceEwald` slab correction (`set_slab_factor(3.0)`).
 
 With either slab method, keep x and y periodic so the neighbor list includes the
 lateral images required by the reciprocal sum. Use

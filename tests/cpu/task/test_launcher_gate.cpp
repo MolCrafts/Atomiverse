@@ -11,6 +11,7 @@
 /// is uninitialized in every test here and `active()` must always be
 /// false. Serial, millisecond-scale, no mpirun.
 
+#include "atomiverse/core/internal/environment.h"
 #include <gtest/gtest.h>
 
 #include <sys/types.h>
@@ -37,15 +38,15 @@ static_assert(noexcept(std::declval<const Gate&>().active()), "LauncherGate::act
 /// @brief Save/restore the ATV_LAUNCHER marker around each test so the
 ///        suite leaves the process environment exactly as it found it.
 ///        Named after the class under test; the class itself is `Gate`.
-class LauncherGate : public ::testing::Test
+struct LauncherGate : ::testing::Test
 {
-  protected:
     void SetUp() override
     {
-        const char* prev = std::getenv("ATV_LAUNCHER");
+        const char* prev = ATV::detail::environment("ATV_LAUNCHER");
         had_prev_ = (prev != nullptr);
         if (had_prev_)
             prev_ = prev;
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
         ::unsetenv("ATV_LAUNCHER");
     }
 
@@ -53,10 +54,12 @@ class LauncherGate : public ::testing::Test
     {
         if (had_prev_)
         {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
             ::setenv("ATV_LAUNCHER", prev_.c_str(), /*overwrite=*/1);
         }
         else
         {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
             ::unsetenv("ATV_LAUNCHER");
         }
     }
@@ -100,6 +103,7 @@ TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentWithoutMarker)
 TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForForeignPidMarker)
 {
     const std::string foreign = std::to_string(static_cast<long long>(::getpid()) + 1);
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
     ASSERT_EQ(::setenv("ATV_LAUNCHER", foreign.c_str(), 1), 0);
 
     const auto [active, err] = probe_with_stderr();
@@ -111,6 +115,7 @@ TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForForeignPidMarker)
 
 TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForUnparseableMarker)
 {
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
     ASSERT_EQ(::setenv("ATV_LAUNCHER", "not-a-pid", 1), 0);
 
     const auto [active, err] = probe_with_stderr();
@@ -130,6 +135,7 @@ TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForUnparseableMarker)
 TEST_F(LauncherGate, ConstructorWarnsOnceForOwnPidMarkerWithoutMpi)
 {
     const std::string own = std::to_string(static_cast<long long>(::getpid()));
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
     ASSERT_EQ(::setenv("ATV_LAUNCHER", own.c_str(), 1), 0);
 
     const auto [active_first, err_first] = probe_with_stderr();

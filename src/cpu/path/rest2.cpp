@@ -440,7 +440,7 @@ struct Rest2::State
             if (unique)
                 pairs.images.resize(8ULL * f.nlocal());
             md::NeighborList<> neighbors{h.cutoff_, skin};
-            neighbors.set_atom_sort(1, 0, false);
+            neighbors.set_atom_sort(1, std::nullopt, false);
             md::MD md;
             md.set_units("metal");
             md.set_neighbor_ref(neighbors);

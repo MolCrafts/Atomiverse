@@ -140,7 +140,7 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst, bool restore_o
         for (int i = 0; i < 3; ++i)
         {
             for (int j = 0; j < 3; ++j)
-                h[static_cast<std::size_t>(i * 3 + j)] = static_cast<double>(cell(i, j));
+                h[static_cast<std::size_t>(i) * 3 + j] = static_cast<double>(cell(i, j));
         }
         molrs::frame_set_box(dst, ::rust::Slice<const double>(h.data(), h.size()),
                              ::rust::Slice<const double>(std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),

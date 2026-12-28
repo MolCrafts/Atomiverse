@@ -86,7 +86,8 @@ void expect_shifted_exclusion()
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     Pair pair(0, 4);
-    pair.set_special_bonds(1, 1, 0).set_coulomb_constant(2);
+    pair.set_special_bonds(1, 1, 0);
+    pair.set_coulomb_constant(2);
     pair.build({ctx, f});
     for (double r : {2., 4., 5.})
     {

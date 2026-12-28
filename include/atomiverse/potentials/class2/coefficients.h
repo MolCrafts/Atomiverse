@@ -63,12 +63,7 @@ namespace potentials::class2
 
 inline bool all_finite(std::initializer_list<double> values)
 {
-    for (double x : values)
-    {
-        if (!std::isfinite(x))
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(values, [](double x) { return std::isfinite(x); });
 }
 inline bool finite_row(const BondClass2Coeff& c) { return all_finite({c.r0, c.k2, c.k3, c.k4}); }
 inline bool finite_row(const AngleClass2Coeff& c)

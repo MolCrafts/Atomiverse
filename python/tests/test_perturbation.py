@@ -59,7 +59,7 @@ def test_run_rejects_invalid_windows_before_evaluation(device, argon_frame):
     pair = LJSoft(1, 3, 4, p=0.5, lambda_=0.3)
     window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj", device=device)
     for a, b in [(0, 1), (-0.1, 0.4), (0.2, np.nan), (np.inf, 0.5)]:
-        with pytest.raises(ValueError, match="lambda_"):
+        with pytest.raises(ValueError, match="lambda"):
             window.run(argon_frame, a, b)
         assert pair.lambda_ == 0.3
         assert "energy" not in argon_frame.meta

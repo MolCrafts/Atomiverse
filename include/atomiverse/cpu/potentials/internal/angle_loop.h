@@ -16,6 +16,7 @@ namespace ATV::cpu::internal
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
 template <class Law>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)
 {
     auto& f = ctx.frame;

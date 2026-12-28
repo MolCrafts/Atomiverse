@@ -17,6 +17,7 @@ class ForceArgumentRevision
     ForceArgumentRevision() = default;
     ForceArgumentRevision(const ForceArgumentRevision&) = default;
     ForceArgumentRevision(ForceArgumentRevision&&) = default;
+    ~ForceArgumentRevision() = default;
 
     // A borrowed fix keeps its cache identity across assignment. Compare the
     // incoming arguments with this object's last observation on the next run.

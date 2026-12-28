@@ -35,7 +35,7 @@ double inner(const RealMatrix& a, const RealMatrix& b)
 }
 } // namespace
 
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool* projected)
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected)
 {
     const auto m = gram.shape(0);
     square(gram, m);
@@ -50,7 +50,7 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
     RealMatrix a = h;
     RealMatrix v = xt::zeros<double>({m + 1, m + 1});
     RealVector w = xt::zeros<double>({m + 1});
-    std::vector<int> support(2 * n);
+    std::vector<int> support(2 * (m + 1));
     const char job = 'V';
     const char range = 'A';
     const char lower = 'L';
@@ -120,14 +120,14 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
         if (!std::isfinite(result(i)))
             throw std::runtime_error("CDIIS: nonfinite coefficients");
     }
-    if (spectrum)
-        *spectrum = std::move(w);
+    if (eigenvalues)
+        *eigenvalues = std::move(w);
     if (projected)
         *projected = dependent;
     return result;
 }
 
-DIISMixer::DIISMixer(int depth, double relative_shift) : DIISMixer(depth, 0, 0)
+DIISMixer::DIISMixer(int max_vectors, double relative_shift) : DIISMixer(max_vectors, 0, 0)
 {
     if (!std::isfinite(relative_shift) || relative_shift < 0.)
         throw std::invalid_argument("DIIS: invalid relative Gram shift");
@@ -135,9 +135,10 @@ DIISMixer::DIISMixer(int depth, double relative_shift) : DIISMixer(depth, 0, 0)
     relative_shift_ = relative_shift;
 }
 
-DIISMixer::DIISMixer(int depth, int rollback, double damp) : max_vectors_(depth), rollback_(rollback), damp_(damp)
+DIISMixer::DIISMixer(int max_vectors, int rollback, double damp)
+    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp)
 {
-    if (depth < 1 || rollback < 0 || rollback > depth || !std::isfinite(damp))
+    if (max_vectors < 1 || rollback < 0 || rollback > max_vectors || !std::isfinite(damp))
         throw std::invalid_argument("CDIIS: invalid depth, rollback or damping");
 }
 
@@ -158,126 +159,132 @@ RealMatrix DIISMixer::error(const RealMatrix& f, const RealMatrix& p, const Real
     return e;
 }
 
-void DIISMixer::error_into(const RealMatrix& f, const RealMatrix& p, const RealMatrix& s, const RealMatrix* x,
-                           RealMatrix& e)
+void DIISMixer::error_into(const RealMatrix& F, const RealMatrix& P, const RealMatrix& S, const RealMatrix* X,
+                           RealMatrix& result)
 {
-    const auto n = f.shape(0);
-    const auto r = x ? x->shape(1) : n;
-    square(f, n);
-    square(p, n);
-    square(s, n);
-    if (x)
+    const auto n = F.shape(0);
+    const auto r = X ? X->shape(1) : n;
+    square(F, n);
+    square(P, n);
+    square(S, n);
+    if (X)
     {
-        if (x->shape(0) != n || !r || r > n)
+        if (X->shape(0) != n || !r || r > n)
             throw std::invalid_argument("CDIIS: invalid X shape");
-        finite(*x);
+        finite(*X);
     }
     prepare(n, r);
     const int ni = static_cast<int>(n);
     const int ri = static_cast<int>(r);
-    if (x)
+    if (X)
     {
         // Xᵀ S P F X, multiplied from the left. Explicit column-major strides
         // avoid transpose materialization and copies.
-        cdiis_product('T', 'N', ri, ni, ni, x->data(), ni, s.data(), ni, work_left_.data(), ri);
-        cdiis_product('N', 'N', ri, ni, ni, work_left_.data(), ri, p.data(), ni, work_right_.data(), ri);
-        cdiis_product('N', 'N', ri, ni, ni, work_right_.data(), ri, f.data(), ni, work_left_.data(), ri);
-        cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, x->data(), ni, work_square_.data(), ri);
+        cdiis_product('T', 'N', ri, ni, ni, X->data(), ni, S.data(), ni, work_left_.data(), ri);
+        cdiis_product('N', 'N', ri, ni, ni, work_left_.data(), ri, P.data(), ni, work_right_.data(), ri);
+        cdiis_product('N', 'N', ri, ni, ni, work_right_.data(), ri, F.data(), ni, work_left_.data(), ri);
+        cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, X->data(), ni, work_square_.data(), ri);
     }
     else
     {
-        cdiis_product('N', 'N', ni, ni, ni, s.data(), ni, p.data(), ni, work_left_.data(), ni);
-        cdiis_product('N', 'N', ni, ni, ni, work_left_.data(), ni, f.data(), ni, work_square_.data(), ni);
+        cdiis_product('N', 'N', ni, ni, ni, S.data(), ni, P.data(), ni, work_left_.data(), ni);
+        cdiis_product('N', 'N', ni, ni, ni, work_left_.data(), ni, F.data(), ni, work_square_.data(), ni);
     }
     finite(work_square_);
-    e.resize({r, r});
+    result.resize({r, r});
     for (std::size_t j = 0; j < r; ++j)
     {
         for (std::size_t i = 0; i < r; ++i)
-            e.data()[i + r * j] = work_square_.data()[j + r * i] - work_square_.data()[i + r * j];
+            result.data()[i + r * j] = work_square_.data()[j + r * i] - work_square_.data()[i + r * j];
     }
-    finite(e);
+    finite(result);
 }
 
-RealMatrix DIISMixer::working_fock(const RealMatrix& f, const RealMatrix& x)
+RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X)
 {
-    const auto n = f.shape(0);
-    const auto r = x.shape(1);
-    square(f, n);
-    if (x.shape(0) != n || !r || r > n)
+    const auto n = F.shape(0);
+    const auto r = X.shape(1);
+    square(F, n);
+    if (X.shape(0) != n || !r || r > n)
         throw std::invalid_argument("CDIIS: invalid X shape");
-    finite(x);
+    finite(X);
     prepare(n, r);
     const int ni = static_cast<int>(n);
     const int ri = static_cast<int>(r);
-    cdiis_product('T', 'N', ri, ni, ni, x.data(), ni, f.data(), ni, work_left_.data(), ri);
+    cdiis_product('T', 'N', ri, ni, ni, X.data(), ni, F.data(), ni, work_left_.data(), ri);
     RealMatrix out = RealMatrix::from_shape({r, r});
-    cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, x.data(), ni, out.data(), ri);
+    cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, X.data(), ni, out.data(), ri);
     finite(out);
     return out;
 }
 
-std::pair<RealMatrix, RealMatrix> DIISMixer::step(const RealMatrix& f, const RealMatrix& e, const RealMatrix& b,
-                                                  const RealMatrix& eb, const RealMatrix* prev, const RealMatrix* prevb)
+std::pair<RealMatrix, RealMatrix> DIISMixer::step(const RealMatrix& F_alpha, const RealMatrix& e_alpha,
+                                                  const RealMatrix& F_beta, const RealMatrix& e_beta,
+                                                  const RealMatrix* previous_alpha, const RealMatrix* previous_beta)
 {
-    return update(f, e, &b, &eb, prev, prevb);
+    return update(F_alpha, e_alpha, &F_beta, &e_beta, previous_alpha, previous_beta);
 }
-RealMatrix DIISMixer::step(const RealMatrix& f, const RealMatrix& e, const RealMatrix* prev)
+RealMatrix DIISMixer::step(const RealMatrix& F, const RealMatrix& e, const RealMatrix* previous)
 {
-    return update(f, e, nullptr, nullptr, prev, nullptr).first;
+    return update(F, e, nullptr, nullptr, previous, nullptr).first;
 }
 
+std::pair<RealMatrix, RealMatrix> DIISMixer::update_chronological_(const RealMatrix& f, const RealMatrix& e,
+                                                                   const RealMatrix* b, const RealMatrix* eb)
+{
+    // Existing GPW matrix-mixer contract: duplicated restricted residuals,
+    // chronological history and latest-Fock fallback. It deliberately does
+    // not share the Gaussian policy above.
+    legacy_fa_.push_back(f);
+    legacy_fb_.push_back(b ? *b : f);
+    legacy_ea_.push_back(e);
+    legacy_eb_.push_back(eb ? *eb : e);
+    while (static_cast<int>(legacy_fa_.size()) > max_vectors_)
+    {
+        legacy_fa_.pop_front();
+        legacy_fb_.pop_front();
+        legacy_ea_.pop_front();
+        legacy_eb_.pop_front();
+    }
+    const int m = static_cast<int>(legacy_fa_.size());
+    if (m < 2)
+        return {legacy_fa_.back(), legacy_fb_.back()};
+    RealMatrix gram = xt::zeros<double>({m, m});
+    for (int i = 0; i < m; ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+        {
+            gram(i, j) = gram(j, i) =
+                xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
+        }
+    }
+    for (int i = 0; i < m; ++i)
+        gram(i, i) *= 1. + relative_shift_;
+    try
+    {
+        auto c = pulay_coefficients(gram);
+        RealMatrix a = xt::zeros<double>(f.shape());
+        RealMatrix beta = xt::zeros<double>(f.shape());
+        for (int i = 0; i < m; ++i)
+        {
+            a += c(i) * legacy_fa_[i];
+            beta += c(i) * legacy_fb_[i];
+        }
+        return {std::move(a), std::move(beta)};
+    }
+    catch (const std::runtime_error&)
+    {
+        return {legacy_fa_.back(), legacy_fb_.back()};
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the second spin channel repeats each step under `if (b)`
 std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
                                                     const RealMatrix* eb, const RealMatrix* prev,
                                                     const RealMatrix* prevb)
 {
     if (!source_)
-    {
-        // Existing GPW matrix-mixer contract: duplicated restricted residuals,
-        // chronological history and latest-Fock fallback. It deliberately does
-        // not share the Gaussian policy above.
-        legacy_fa_.push_back(f);
-        legacy_fb_.push_back(b ? *b : f);
-        legacy_ea_.push_back(e);
-        legacy_eb_.push_back(eb ? *eb : e);
-        while (static_cast<int>(legacy_fa_.size()) > max_vectors_)
-        {
-            legacy_fa_.pop_front();
-            legacy_fb_.pop_front();
-            legacy_ea_.pop_front();
-            legacy_eb_.pop_front();
-        }
-        const int m = static_cast<int>(legacy_fa_.size());
-        if (m < 2)
-            return {legacy_fa_.back(), legacy_fb_.back()};
-        RealMatrix gram = xt::zeros<double>({m, m});
-        for (int i = 0; i < m; ++i)
-        {
-            for (int j = 0; j <= i; ++j)
-            {
-                gram(i, j) = gram(j, i) =
-                    xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
-            }
-        }
-        for (int i = 0; i < m; ++i)
-            gram(i, i) *= 1. + relative_shift_;
-        try
-        {
-            auto c = pulay_coefficients(gram);
-            RealMatrix a = xt::zeros<double>(f.shape());
-            RealMatrix beta = xt::zeros<double>(f.shape());
-            for (int i = 0; i < m; ++i)
-            {
-                a += c(i) * legacy_fa_[i];
-                beta += c(i) * legacy_fb_[i];
-            }
-            return {std::move(a), std::move(beta)};
-        }
-        catch (const std::runtime_error&)
-        {
-            return {legacy_fa_.back(), legacy_fb_.back()};
-        }
-    }
+        return update_chronological_(f, e, b, eb);
     const int channels = b ? 2 : 1;
     square(f, f.shape(0));
     square(e, e.shape(0));
@@ -294,7 +301,7 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
         square(*prev, f.shape(0));
     if (prevb)
         square(*prevb, f.shape(0));
-    if (b && bool(prev) != bool(prevb))
+    if (b && (prev == nullptr) != (prevb == nullptr))
         throw std::invalid_argument("CDIIS: both previous spins required");
     RealMatrix fa = f;
     RealMatrix fb;

@@ -8,6 +8,17 @@
 
 namespace ATV::cpu
 {
+namespace
+{
+/// Name the four atoms whose projected cosine lies outside [-1, 1].
+void warn_bad_geometry(const Frame& frame, const int* t, double projected)
+{
+    const auto tags = frame.span(kAtom_tag);
+    ATV_WARN_CAT("md", "dihedral/class2: projected cosine {} for atom tags {} {} {} {}; check geometry", projected,
+                 tags[t[0]], tags[t[1]], tags[t[2]], tags[t[3]]);
+}
+} // namespace
+
 DihedralClass2::DihedralClass2(std::vector<DihedralClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows), "DihedralClass2"))
 {
@@ -24,13 +35,8 @@ void DihedralClass2::compute(const LaunchContext& ctx)
                              });
     // Outside 1 + TOLERANCE warn, then clamp.
     internal::evaluate_class2(ctx, cache_, kEnergyDihedral, name(), rows_, [&](const int* t, const auto& term) {
-        if (std::abs(term.projected) <= 1.05)
-            return;
-        const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
-        ATV_WARN_CAT("md",
-                     "dihedral/class2: projected cosine {} for atom "
-                     "tags {} {} {} {}; check geometry",
-                     term.projected, tags[t[0]], tags[t[1]], tags[t[2]], tags[t[3]]);
+        if (std::abs(term.projected) > 1.05)
+            warn_bad_geometry(ctx.frame, t, term.projected);
     });
 }
 } // namespace ATV::cpu

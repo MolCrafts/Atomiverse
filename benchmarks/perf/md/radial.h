@@ -46,8 +46,8 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     md.set_units("lj");
     md.set_integrator(backend::md::VelocityVerlet{1e-5});
     auto install = [&](auto pair) {
-        if constexpr (requires { pair.lambda; })
-            pair.lambda = 0.5;
+        if constexpr (requires { pair.set_lambda(0.5); })
+            pair.set_lambda(0.5);
         md.set_neighbor(RadialList{pair.pair_cutoff(), 0.3});
         md.set_evaluator(std::move(pair));
     };
@@ -70,7 +70,9 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     }
     else if (style == "lj-unshifted" || style == "lj-shifted")
     {
-        install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(style == "lj-shifted"));
+        auto shifted2 = backend::PairLJCut{1, 1, 2.5};
+        shifted2.set_energy_shift(style == "lj-shifted");
+        install(std::move(shifted2));
     }
     else if (style == "lj-soft")
     {

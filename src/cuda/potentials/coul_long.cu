@@ -25,16 +25,7 @@ CoulLong::~CoulLong() = default;
 CoulLong::CoulLong(CoulLong&&) noexcept = default;
 CoulLong& CoulLong::operator=(CoulLong&&) noexcept = default;
 
-CoulLong& CoulLong::set_special_bonds(double s12, double s13, double s14) &
-{
-    state_->weights.set(s12, s13, s14);
-    return *this;
-}
-CoulLong CoulLong::set_special_bonds(double s12, double s13, double s14) &&
-{
-    set_special_bonds(s12, s13, s14);
-    return std::move(*this);
-}
+void CoulLong::set_special_bonds(double s12, double s13, double s14) { state_->weights.set(s12, s13, s14); }
 
 void CoulLong::build(const BuildContext& ctx)
 {

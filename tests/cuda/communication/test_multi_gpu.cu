@@ -326,7 +326,7 @@ TEST(MultiGpu, ComputeForcesDispatchesInjectedForceFamilies)
 
     mg.partition(g);
     // Custom pair factory (stub) instead of the default PairLJCut.
-    mg.setup_force_engine(3.5, 0.1, 2.0, -1.0, [] { return std::make_unique<StubPair>(); });
+    mg.setup_force_engine(3.5, 0.1, 2.0, std::nullopt, [] { return std::make_unique<StubPair>(); });
     // Optional reciprocal family: a stub KSpace per subdomain.
     mg.set_kspace([] { return std::make_unique<StubKSpace>(); });
     mg.setup_bonded(K,

@@ -14,7 +14,7 @@
 namespace ATV::cpu
 {
 
-ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n)
+ImproperCvff::ImproperCvff(const std::vector<double>& K, const std::vector<int>& d, const std::vector<int>& n)
     : set_(cvff_torsion_terms(K, d, n), md::PeriodicTorsionSet::Topology::Improper, "ImproperCvff")
 {
 }

@@ -31,6 +31,7 @@ struct Harness
     cpu::Context ctx;
     ConvergenceMetrics metrics;
 
+    // NOLINTNEXTLINE(readability-make-member-function-const): the state refers to the members for writing
     cpu::LoopState state(int iteration) { return cpu::LoopState{iteration, frame, ctx, metrics}; }
 };
 

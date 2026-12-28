@@ -148,9 +148,9 @@ void KSpacePME::ensure_atom_capacity(int required, bool initial_build)
         return;
     const int grown = atom_capacity_ > 0 ? atom_capacity_ * 2 : 1;
     const int next = std::max(required, grown);
-    base_.resize(static_cast<std::size_t>(3 * next));
-    theta_.resize(static_cast<std::size_t>(3 * order_ * next));
-    dtheta_.resize(static_cast<std::size_t>(3 * order_ * next));
+    base_.resize(3 * static_cast<std::size_t>(next));
+    theta_.resize(3 * static_cast<std::size_t>(next) * order_);
+    dtheta_.resize(3 * static_cast<std::size_t>(next) * order_);
     atom_capacity_ = next;
     if (!initial_build)
         note_capacity_rebuild();

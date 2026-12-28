@@ -51,7 +51,7 @@ class PeriodicTorsionSet
     /// @param style Name used in error messages and drop reports.
     /// @throws std::invalid_argument on an empty table, a non-finite K or δ,
     ///         or a multiplicity outside [0, 6].
-    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology, const char* style);
+    PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm>>& terms, Topology topology, const char* style);
 
     /// @brief Skip the virial when nothing consumes stress.
     /// @param on true to accumulate the 4-body virial when requested.

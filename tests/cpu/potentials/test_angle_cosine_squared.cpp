@@ -10,9 +10,8 @@ using namespace ATV;
 
 namespace
 {
-class AngleCosineSquared : public ::testing::Test
+struct AngleCosineSquared : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     cpu::AngleCosineSquared angle{{0.5, 2.0}, {1.0, 0.0}};

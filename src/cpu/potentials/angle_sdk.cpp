@@ -49,10 +49,10 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
             int n, m;
             double scale;
         };
-        static const std::map<std::string, Form> forms{{"lj9_6", {lj96, 9, 6, 6.75}},
-                                                       {"lj12_4", {lj124, 12, 4, 2.59807621135332}},
-                                                       {"lj12_5", {lj125, 12, 5, 3.20377984125109}},
-                                                       {"lj12_6", {lj126, 12, 6, 4}}};
+        static const std::map<std::string, Form> forms{{"lj9_6", {Power::lj96, 9, 6, 6.75}},
+                                                       {"lj12_4", {Power::lj124, 12, 4, 2.59807621135332}},
+                                                       {"lj12_5", {Power::lj125, 12, 5, 3.20377984125109}},
+                                                       {"lj12_6", {Power::lj126, 12, 6, 4}}};
         const auto it = forms.find(label);
         if (it == forms.end())
             throw std::invalid_argument("AngleSDK: expected lj9_6, lj12_4, lj12_5 or lj12_6");
@@ -68,13 +68,13 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
         if (enabled)
         {
             table_[i * width_ + j] = table_[j * width_ + i] = e;
-            if (power_ == off)
+            if (power_ == Power::off)
             {
                 power_ = power;
             }
             else if (power_ != power)
             {
-                power_ = mixed;
+                power_ = Power::mixed;
             }
         }
     }
@@ -83,7 +83,7 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
 std::span<const GhostField> AngleSDK::declare_ghosts() const
 {
     static constexpr std::array fields = {GhostField::read_stable(kAtom_type, "AngleSDK")};
-    if (power_ != off)
+    if (power_ != Power::off)
         return fields;
     return {};
 }
@@ -95,6 +95,7 @@ void AngleSDK::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
 void AngleSDK::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -153,7 +154,7 @@ void AngleSDK::launch(const LaunchContext& ctx)
     }
 
     const int* types = nullptr;
-    if (power_ != off)
+    if (power_ != Power::off)
     {
         if (!f.has("atoms", kAtom_type.key))
         {
@@ -191,7 +192,9 @@ void AngleSDK::launch(const LaunchContext& ctx)
     // ForcePass sums the chunks in order (deterministic per thread count).
     std::atomic<bool> zero_leg{false};
     std::atomic<bool> coincident_endpoints{false};
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
     auto evaluate = [&]<Power Mode> {
+        // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
@@ -250,7 +253,7 @@ void AngleSDK::launch(const LaunchContext& ctx)
                     for (int l = 0; l < 3; ++l)
                         fj[l] = -fi[l] - fk[l];
                 }
-                if constexpr (Mode != off)
+                if constexpr (Mode != Power::off)
                 {
                     const auto& e = table_[types[i] * width_ + types[k]];
                     const double d[] = {d1[0] - d2[0], d1[1] - d2[1], d1[2] - d2[2]};
@@ -265,9 +268,9 @@ void AngleSDK::launch(const LaunchContext& ctx)
                         const double q = 1 / r2;
                         const double q2 = q * q;
                         const double q3 = q2 * q;
-                        const Power power = Mode == mixed ? e.power : Mode;
-                        const double rn = power == lj96 ? q3 * q * std::sqrt(q) : q3 * q3;
-                        const double rm = power == lj124 ? q2 : power == lj125 ? q2 * std::sqrt(q) : q3;
+                        const Power power = Mode == Power::mixed ? e.power : Mode;
+                        const double rn = power == Power::lj96 ? q3 * q * std::sqrt(q) : q3 * q3;
+                        const double rm = power == Power::lj124 ? q2 : power == Power::lj125 ? q2 * std::sqrt(q) : q3;
                         energy_total += e.a * rn - e.b * rm - e.shift;
                         if (need_gradient)
                         {
@@ -304,23 +307,23 @@ void AngleSDK::launch(const LaunchContext& ctx)
 
     switch (power_)
     {
-    case off:
-        evaluate.operator()<off>();
+    case Power::off:
+        evaluate.operator()<Power::off>();
         break;
-    case lj96:
-        evaluate.operator()<lj96>();
+    case Power::lj96:
+        evaluate.operator()<Power::lj96>();
         break;
-    case lj124:
-        evaluate.operator()<lj124>();
+    case Power::lj124:
+        evaluate.operator()<Power::lj124>();
         break;
-    case lj125:
-        evaluate.operator()<lj125>();
+    case Power::lj125:
+        evaluate.operator()<Power::lj125>();
         break;
-    case lj126:
-        evaluate.operator()<lj126>();
+    case Power::lj126:
+        evaluate.operator()<Power::lj126>();
         break;
-    case mixed:
-        evaluate.operator()<mixed>();
+    case Power::mixed:
+        evaluate.operator()<Power::mixed>();
         break;
     }
     if (zero_leg.load(std::memory_order_relaxed))

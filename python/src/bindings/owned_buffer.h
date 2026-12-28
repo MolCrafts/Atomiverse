@@ -57,6 +57,7 @@ Array to_owned_array(std::span<const Source> values, std::initializer_list<std::
     auto buffer = std::make_unique<Element[]>(values.size());
     std::transform(values.begin(), values.end(), buffer.get(),
                    [](const Source& value) { return static_cast<Element>(value); });
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the capsule owns the buffer through a void pointer
     nb::capsule owner(buffer.get(), [](void* p) noexcept { delete[] static_cast<Element*>(p); });
     return Array(buffer.release(), shape, owner);
 }

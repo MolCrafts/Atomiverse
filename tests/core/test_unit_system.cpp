@@ -47,7 +47,7 @@ TEST(UnitSystem, FromStyleTakesPhysicalValuesFromTheSingleRegistry)
 
 TEST(UnitSystem, FromStyleRejectsUnknownStyleName)
 {
-    EXPECT_THROW(units::from_style("unknown"), std::invalid_argument);
+    EXPECT_THROW((void)units::from_style("unknown"), std::invalid_argument);
 }
 
 TEST(UnitSystem, FromStyleElectricFieldConvertsFieldTimesChargeToRunForce)

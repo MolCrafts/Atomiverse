@@ -1,6 +1,7 @@
 /// @brief Parameter mirrors shared by the local Evaluate and MD bindings.
 #pragma once
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include <memory>
 #include <nanobind/nanobind.h>
@@ -35,7 +36,7 @@ struct MountedSoft final : SoftAttachment
     explicit MountedSoft(Args... args) : pair(args...)
     {
     }
-    void set_lambda(double value) override { pair.lambda = value; }
+    void set_lambda(double value) override { pair.set_lambda(value); }
     [[nodiscard]] double derivative() const override { return pair.dU_dlambda(); }
 };
 
@@ -52,25 +53,27 @@ struct SoftRun
     bool success = false;
     explicit SoftRun(SoftTerms& terms);
     ~SoftRun();
+    SoftRun(const SoftRun&) = delete;
+    SoftRun& operator=(const SoftRun&) = delete;
+    SoftRun(SoftRun&&) = delete;
+    SoftRun& operator=(SoftRun&&) = delete;
 };
 
 struct SoftParams
 {
+    const char* style;
     double power, coupling = 0;
     std::weak_ptr<SoftAttachment> mounted;
 
-    SoftParams(double p, double value) : power(p) { set_lambda(value); }
+    SoftParams(const char* name, double p, double value) : style(name), power(p) { set_lambda(value); }
 
     void set_lambda(double value)
     {
-        if (!(value >= 0 && value <= 1))
-            throw std::invalid_argument("lambda_ must be finite and in [0, 1]");
-        if (value == 1 && power < 1)
-            throw std::invalid_argument("lambda_=1 requires p >= 1 for a finite derivative");
+        potentials::internal::checked_coupling(style, value, power);
         if (auto term = mounted.lock())
         {
             if (term->state == SoftAttachment::State::busy)
-                throw std::runtime_error("cannot change lambda_ during a run");
+                throw std::runtime_error("cannot change lambda during a run");
             if (value != coupling)
             {
                 term->set_lambda(value);
@@ -84,7 +87,7 @@ struct SoftParams
     {
         auto term = mounted.lock();
         if (!term || term->state != SoftAttachment::State::ready)
-            throw std::runtime_error("dU_dlambda requires a successful run at the current lambda_");
+            throw std::runtime_error("dU_dlambda requires a successful run at the current lambda");
         return term->derivative();
     }
 };
@@ -93,7 +96,7 @@ struct LJSoftParams : SoftParams
 {
     double epsilon, sigma, cutoff, alpha;
     LJSoftParams(double e, double s, double rc, double a, double p, double value)
-        : SoftParams(p, value), epsilon(e), sigma(s), cutoff(rc), alpha(a)
+        : SoftParams("PairLJSoft", p, value), epsilon(e), sigma(s), cutoff(rc), alpha(a)
     {
     }
 };
@@ -101,7 +104,7 @@ struct CoulSoftParams : SoftParams
 {
     double cutoff, sigma_c, alpha;
     CoulSoftParams(double rc, double s, double a, double p, double value)
-        : SoftParams(p, value), cutoff(rc), sigma_c(s), alpha(a)
+        : SoftParams("PairCoulSoft", p, value), cutoff(rc), sigma_c(s), alpha(a)
     {
     }
 };
@@ -127,7 +130,7 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
                 {
                     term = std::make_shared<MountedSoft<Pair>>(p.cutoff, p.sigma_c, p.alpha, p.power);
                 }
-                term->pair.lambda = p.coupling;
+                term->pair.set_lambda(p.coupling);
                 auto& attachments = self.soft_terms.attachments;
                 attachments.reserve(attachments.size() + 1);
                 install(self, term->pair, coulomb);

@@ -95,23 +95,11 @@ std::optional<ReducedReference> reduced_reference(const cpu::Frame& frame)
     return reference;
 }
 
-cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optional<ReducedReference>& target_reference)
+namespace
 {
-    const auto source = frame_profile(frame);
-    if (target != "electronic")
-        (void)units::parse_style(target);
-    if (target_reference)
-    {
-        target_reference->validate();
-        if (target != "lj")
-            throw std::invalid_argument("Frame: target reference requires LJ units");
-    }
-    const auto source_reference = reduced_reference(frame);
-    if (source == target && (target != "lj" || !target_reference || source_reference == target_reference))
-        return frame;
-    const auto from = units::PhysicalUnits::from_style(source, source_reference);
-    const auto to = units::PhysicalUnits::from_style(target, target_reference);
-    cpu::Frame out(std::move(frame)); // All validation/conversion happens on a private copy.
+/// Scale every floating column; one without a known unit is an error.
+void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUnits& to)
+{
     for (auto& [block_name, block] : out.blocks)
     {
         for (const auto& col : block.resolve_columns())
@@ -151,17 +139,11 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
             }
         }
     }
-    const double length_ratio = units::convert(1., from.length(), to.length());
-    if (out.box.volume() > 0.)
-    {
-        Mat3 cell = out.box.cell();
-        for (int i = 0; i < 3; ++i)
-        {
-            for (int j = 0; j < 3; ++j)
-                cell(i, j) *= length_ratio;
-        }
-        out.box.set_cell(cell);
-    }
+}
+
+/// Scale every floating metadata value; one without a known unit is an error.
+void scale_metadata(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUnits& to)
+{
     for (const auto& [key, entry] : out.meta.entries())
     {
         const auto from_unit = units::metadata_unit(key, from);
@@ -191,6 +173,39 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
             },
             entry.value);
     }
+}
+} // namespace
+
+cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optional<ReducedReference>& target_reference)
+{
+    const auto source = frame_profile(frame);
+    if (target != "electronic")
+        (void)units::parse_style(target);
+    if (target_reference)
+    {
+        target_reference->validate();
+        if (target != "lj")
+            throw std::invalid_argument("Frame: target reference requires LJ units");
+    }
+    const auto source_reference = reduced_reference(frame);
+    if (source == target && (target != "lj" || !target_reference || source_reference == target_reference))
+        return frame;
+    const auto from = units::PhysicalUnits::from_style(source, source_reference);
+    const auto to = units::PhysicalUnits::from_style(target, target_reference);
+    cpu::Frame out(std::move(frame)); // All validation/conversion happens on a private copy.
+    scale_columns(out, from, to);
+    const double length_ratio = units::convert(1., from.length(), to.length());
+    if (out.box.volume() > 0.)
+    {
+        Mat3 cell = out.box.cell();
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+                cell(i, j) *= length_ratio;
+        }
+        out.box.set_cell(cell);
+    }
+    scale_metadata(out, from, to);
     annotate(out, target);
     if (target_reference)
         annotate_reduced_reference(out, *target_reference);

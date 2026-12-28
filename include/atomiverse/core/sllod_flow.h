@@ -196,9 +196,9 @@ template <class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
 {
-    double bx;
-    double by;
-    double bz;
+    double bx = 0;
+    double by = 0;
+    double bz = 0;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     const double cx = vx - bx;
     const double cy = vy - by;
@@ -284,9 +284,9 @@ ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, d
         z += flow.dt * vz;
         return;
     }
-    double bx;
-    double by;
-    double bz;
+    double bx = 0;
+    double by = 0;
+    double bz = 0;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     vx -= bx;
     vy -= by;
