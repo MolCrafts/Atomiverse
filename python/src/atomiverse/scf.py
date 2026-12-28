@@ -278,7 +278,7 @@ memory snapshots are not peak-memory measurements.
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
+also accept ``PW86PBE`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 

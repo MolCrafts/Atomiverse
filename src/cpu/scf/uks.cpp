@@ -45,6 +45,8 @@ UKS::UKS(BasisSet basis, int n_alpha, int n_beta, std::shared_ptr<const ATV::ele
 DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
 {
     *has_result_sp_ = false;
+    if (vv10_)
+        throw std::invalid_argument("UKS::delta_scf: VV10 supports the ground-state energy only");
     if (from < 0 || from >= n_alpha_ || to < n_alpha_)
         throw std::invalid_argument("UKS::delta_scf requires an occupied to virtual alpha promotion");
 

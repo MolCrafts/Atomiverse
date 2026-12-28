@@ -63,7 +63,8 @@ void FockStage::build(const cpu::BuildContext& ctx)
     // One-time allocation of shell-pair lists + (KS) the integration grid,
     // via HamiltonianBuilder's config-free entry.
     hamiltonian_.prepare(integrals_, is_hf_, xc_type_, hybrid_alpha_override_, grid_level_, n_radial_, n_angular_,
-                         fixed_grid_, ri_, aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_, max_memory_mb_, mpi_);
+                         fixed_grid_, ri_, aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_, max_memory_mb_, mpi_,
+                         vv10_);
 }
 
 void FockStage::launch(const cpu::LaunchContext& ctx)
@@ -130,6 +131,7 @@ void FockStage::build_physical_fock_()
     F_alpha_ = result.F_alpha;
     F_beta_ = result.F_beta;
     J_ = result.J;
+    e_nlc_ = result.E_nlc;
     e_xc_grid_ = result.E_xc_grid;
     e_exact_exchange_ = result.E_exact_exchange;
     int_n_alpha_ = result.int_n_alpha;

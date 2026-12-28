@@ -135,6 +135,7 @@ class FockStage : public cpu::Component
     bool generalized_; ///< GHF spinor build (2n×2n densities/Fock).
     double max_memory_mb_;
     bool mpi_;
+    bool vv10_ = false; ///< Set by the method before each run, like the two above.
     xc::XCType xc_type_;
     const ATV::electronic::XcFunctional* functional_; ///< Borrowed immutable provider.
     GridLevel grid_level_;
@@ -164,6 +165,7 @@ class FockStage : public cpu::Component
     double& e_solvent_;
     double& e_pcm_fock_half_;
 
+    double e_nlc_ = 0; ///< VV10 part of `e_xc_grid_` in the last build [Hartree].
     internal::HamiltonianBuilder hamiltonian_;
 };
 

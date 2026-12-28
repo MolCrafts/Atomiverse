@@ -26,11 +26,14 @@
 namespace ATV::cpu::scf::internal
 {
 
+class VV10;
+
 struct FockResult
 {
     RealMatrix F_alpha;     ///< α-channel Fock matrix [n × n].
     RealMatrix F_beta;      ///< β-channel Fock matrix [n × n].
     RealMatrix J;           ///< Coulomb J built from the total density.
+    double E_nlc = 0;       ///< VV10 part of E_xc_grid [Hartree].
     double E_xc_grid = 0;   ///< Grid-integrated E_xc (KS only) [Hartree].
     double int_n_alpha = 0; ///< Grid-integrated α electron count (KS only).
     double int_n_beta = 0;  ///< Grid-integrated β electron count (KS only).
@@ -74,10 +77,11 @@ class HamiltonianBuilder
     ///                   `ri != RI::None` throws (J route is exclusive).
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (default 1e-9).
+    /// @param vv10       Add the VV10 nonlocal correlation of WB97M to E and F (KS only).
     void prepare(const internal::IntegralView& integrals, bool is_hf, xc::XCType xc_type, double hybrid_alpha_override,
                  GridLevel grid_level, int n_radial, int n_angular, const MolecularGrid* fixed_grid, RI ri = RI::None,
                  AuxBasis aux_basis = AuxBasis::Def2JKFIT, Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
-                 double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0, bool mpi = false);
+                 double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0, bool mpi = false, bool vv10 = false);
 
     /// Exact J/K in the working AO basis for several densities in one
     /// integral pass, also for nonsymmetric spin blocks (incremental per
@@ -116,10 +120,11 @@ class HamiltonianBuilder
     bool is_hf_ = true;
     xc::XCType xc_type_ = xc::XCType::LSDA;
     xc::RshExchangeParams exchange_;
-    ExactJK exact_;      ///< Bare Coulomb and exchange.
-    ExactJK exact_lr_;   ///< Attenuated exchange for range-separated hybrids.
-    bool mpi_ = false;   ///< ExactJK MPI distribution from prepare().
-    MolecularGrid grid_; ///< KS XC grid (empty for HF).
+    ExactJK exact_;             ///< Bare Coulomb and exchange.
+    ExactJK exact_lr_;          ///< Attenuated exchange for range-separated hybrids.
+    bool mpi_ = false;          ///< ExactJK MPI distribution from prepare().
+    std::shared_ptr<VV10> nlc_; ///< Scratch of the nonlocal correlation; null without it.
+    MolecularGrid grid_;        ///< KS XC grid (empty for HF).
     /// Geometry-fixed, block-compacted AO-on-grid basis (values, and
     /// gradients for GGA), rebuilt only per geometry: `prepare()` invalidates
     /// it (built=false) and the first KS `step()` lazily builds it, so the

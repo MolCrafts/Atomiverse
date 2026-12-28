@@ -467,6 +467,8 @@ vib::HessianResult finite_difference_hessian(Method& mf, bool solvated, Frame& f
         throw std::invalid_argument("Hessian::run: the finite-difference Hessian supports neither a continuum solvent "
                                     "nor a MOM reference");
     }
+    if (mf.vv10())
+        throw std::invalid_argument("Hessian::run: VV10 has no forces to differentiate");
     mf.calc_energy(frame, guess);
     if (!mf.converged())
     {

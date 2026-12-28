@@ -403,6 +403,10 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
     literal_jk(ints.ERI, P0, J0, K0);
     literal_jk(ints.ERI, P1, J1, K1);
     literal_jk(ints.ERI, P2, J2, K2);
+    const RealMatrix symmetric = P1 + xt::transpose(P1);
+    RealMatrix Js;
+    RealMatrix Ks;
+    literal_jk(ints.ERI, symmetric, Js, Ks);
     ints.ERI = {};
     internal::ExactJK engine;
     for (double mb : {4000.0, 0.0})
@@ -419,6 +423,12 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
         expect_close(Kb, RealMatrix(-0.3 * K1), 2e-10);
         expect_close(Jc, J2, 2e-10);
         expect_close(Kc, RealMatrix(0.5 * K2), 2e-10);
+
+        const internal::JKRequest mixed[] = {{&P0, &Ja, nullptr, 1.0, 0}, {&symmetric, &Jc, &Kc, 0.5, 1}};
+        engine.compute(mixed);
+        expect_close(Ja, J0, 2e-10);
+        expect_close(Jc, Js, 2e-10);
+        expect_close(Kc, RealMatrix(0.5 * Ks), 2e-10);
     }
 }
 
@@ -952,6 +962,7 @@ TEST(ExactJK, BlockedDirectLiteralAndScreeningControls)
     check(BasisSet::STO3G, true);
     // Tight and diffuse primitives in one shell span both sides of the product bound.
     check(BasisSet::Pople631G, true, 3.);
+    check(BasisSet::Pople631G, false, 3.);
     check(BasisSet::Def2SVP, true, 30.);
 }
 
@@ -1008,6 +1019,12 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests)
     RealMatrix k2;
     const internal::JKRequest many[] = {{&p, &j0, &k0, -2.1, 0}, {&p2, &j1, &k1, .3, 1}, {&p3, nullptr, &k2, .9, 2}};
     engine.compute(many);
+    // An antisymmetric density cancels in J, including distinct shells.
+    const RealMatrix skew = p - xt::transpose(p);
+    RealMatrix zero_j;
+    const internal::JKRequest cancel{&skew, &zero_j};
+    engine.compute(std::span<const internal::JKRequest>(&cancel, 1));
+    EXPECT_LT(xt::amax(xt::abs(zero_j))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(j0 - jref))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(j1 + .4 * jref))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(k0 + 2.1 * kref))(), 1e-10);
