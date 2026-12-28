@@ -1203,8 +1203,7 @@ Measured (OMP=4 Release): \(E_{\mathrm{RPBE}}\) **−31.973422072918 Ha**,
 Metals need **fractional band occupations** and a shared chemical potential
 \(\mu\) that conserves the valence electron count. On `GpwDft` this uses
 `set_spin` as the UKS seed, `set_smearing` (Fermi–Dirac or
-Methfessel–Paxton), `set_extra_bands` and a
-multi-k mesh. Spin-orbital occupations \(f_{\sigma kb}\in[0,1]\) reuse
+Methfessel–Paxton) and a multi-k mesh. Spin-orbital occupations \(f_{\sigma kb}\in[0,1]\) reuse
 `cpu::pw::internal` with `spin_degen = 1`, and **one shared** \(\mu\) spans
 \(\alpha\) and \(\beta\). Under smearing, `n_alpha`/`n_beta` only seed the
 occupations, so the magnetization is free. With
@@ -1225,9 +1224,8 @@ N_{\mathrm{occ}}
   = Z_{\mathrm{val}}\cdot N_{\mathrm{atoms}}
 \]
 
-(BCC Na with GTH-PBE-q9: \(N_e = 2\times 9 = 18\)). `extra_bands` adds
-empty states above \(\max(n_\alpha,n_\beta)\), for parity with CP2K
-`ADDED_MOS`. GPW still diagonalizes the full AO spectrum. With the FD entropy
+(BCC Na with GTH-PBE-q9: \(N_e = 2\times 9 = 18\)). GPW fills the full AO spectrum, so there is no
+number of empty bands to choose. With the FD entropy
 \(s = -[f\ln f+(1-f)\ln(1-f)]\) per spin-orbital, the SCF total is the Mermin
 free energy
 
@@ -1273,7 +1271,6 @@ m.set_eps_default(1e-7);
 m.set_mixing(0.4);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
-m.set_extra_bands(4);  // CP2K ADDED_MOS parity
 
 m.build(frame);
 const cpu::gpw::GpwResult& r = m.calc_energy(frame);  // frame.meta[kEnergy] = F [eV]

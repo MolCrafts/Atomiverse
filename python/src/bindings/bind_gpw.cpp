@@ -161,9 +161,6 @@ void bind_parameters(nb::class_<PeriodicGpw<Method>>& method)
             "smearing", [](const Handle& self) { return smearing_kind_name(self.smearing()); }, "Smearing kind.")
         .def_prop_ro("degauss", &Handle::degauss, "Smearing width [Ry].")
         .def_prop_ro("mp_order", &Handle::mp_order, "Methfessel-Paxton order.")
-        .def("set_extra_bands", &Handle::set_extra_bands, nb::arg("count"),
-             "Empty bands a smeared calculation wants beyond the occupied ones.")
-        .def_prop_ro("extra_bands", &Handle::extra_bands, "Bands beyond the occupied ones.")
         .def("set_k_points", nb::overload_cast<const MonkhorstPack&>(&Handle::set_k_points), nb::arg("k_points"),
              "Sample a MonkhorstPack mesh.")
         .def("set_k_points", nb::overload_cast<KPointList>(&Handle::set_k_points), nb::arg("k_points"),

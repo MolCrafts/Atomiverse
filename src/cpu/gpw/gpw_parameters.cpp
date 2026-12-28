@@ -137,8 +137,6 @@ void GpwParameters::set_smearing(ATV::electronic::Smearing kind, double width_ry
     ++revision_;
 }
 
-void GpwParameters::set_extra_bands(int count) { extra_bands_ = at_least("extra_bands", 0, count); }
-
 void GpwParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
     for (const int points : mesh.mesh)

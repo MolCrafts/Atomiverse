@@ -213,15 +213,6 @@ class GpwParameters
     /// @brief Methfessel–Paxton order.
     [[nodiscard]] int mp_order() const { return mp_order_; }
 
-    /// @brief Empty bands a smeared calculation wants beyond the occupied ones.
-    ///        The whole AO spectrum is diagonalized; a basis with fewer bands
-    ///        is reported in the SCF trace.
-    /// @param count Bands, >= 0. Default 0.
-    /// @throws std::invalid_argument when @p count < 0.
-    void set_extra_bands(int count);
-    /// @brief Bands beyond the occupied ones.
-    [[nodiscard]] int extra_bands() const { return extra_bands_; }
-
     // ── Brillouin zone ────────────────────────────────────────────────
     /// @brief Sample a regular mesh. The default is Γ alone.
     /// @param mesh Mesh, centering and time-reversal folding. An even axis
@@ -385,7 +376,6 @@ class GpwParameters
     ATV::electronic::Smearing smearing_ = ATV::electronic::Smearing::none;
     double degauss_ = 0.02;
     int mp_order_ = 1;
-    int extra_bands_ = 0;
 
     KSampling k_points_;
     ATV::gpw::Dispersion dispersion_;

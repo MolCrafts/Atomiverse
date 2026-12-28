@@ -392,7 +392,6 @@ TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
     method.set_max_iter(1);
     method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
     method.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.5);
-    method.set_extra_bands(2);
     method.build(frame);
     const auto& r = method.calc_energy(frame);
     EXPECT_FALSE(r.converged);
