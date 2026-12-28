@@ -86,8 +86,7 @@ ts_mbd_vol_ratio(const GpwDft& cfg, const UniformGrid& grid,
     if (rho.empty())
         throw std::runtime_error(
             "GPW forces: hirshfeld requires density or SCF volume_ratios");
-    return hirshfeld_volume_ratios(grid, rho, Z, pos, cfg.cell_bohr().data(),
-                                   periodic);
+    return hirshfeld_volume_ratios(grid, rho, Z, pos, periodic);
 }
 
 // Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u.

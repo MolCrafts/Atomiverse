@@ -1355,8 +1355,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios = hirshfeld_volume_ratios(
-                grid, rho, Z, pos, cfg.cell_bohr().data(), periodic_cell);
+            out.volume_ratios =
+                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell);
             if (cfg.mbd) {
                 const bool mbd_per = cfg.mbd_k_mesh[0] > 0
                                      || cfg.mbd_k_mesh[1] > 0
@@ -2671,8 +2671,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios = hirshfeld_volume_ratios(
-                grid, rho, Z, pos, cfg.cell_bohr().data(), periodic_cell_uks);
+            out.volume_ratios =
+                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell_uks);
             if (cfg.mbd) {
                 const bool mbd_per = cfg.mbd_k_mesh[0] > 0
                                      || cfg.mbd_k_mesh[1] > 0
@@ -4237,8 +4237,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios = hirshfeld_volume_ratios(
-                grid, rho, Z, pos, cfg.cell_bohr().data(), periodic);
+            out.volume_ratios =
+                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic);
             if (cfg.mbd) {
                 const bool mbd_per = cfg.mbd_k_mesh[0] > 0
                                      || cfg.mbd_k_mesh[1] > 0

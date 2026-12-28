@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/gpw/internal/hirshfeld_volumes.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -15,21 +16,14 @@ namespace cpu {
 namespace gpw {
 
 namespace {
-
-double min_image_1d(double d, double L, bool periodic) {
-    if (!periodic || !(L > 0.0))
-        return d;
-    d -= L * std::nearbyint(d / L);
-    return d;
-}
-
+int wrap(int i, int n) { return (i % n + n) % n; }
 } // namespace
 
 std::vector<double>
 hirshfeld_volume_ratios(const UniformGrid& grid, const std::vector<double>& rho,
                         const std::vector<int>& Z,
                         const std::vector<std::array<double, 3>>& pos_bohr,
-                        const double cell_bohr[3], bool periodic) {
+                        bool periodic) {
     const bool prof = std::getenv("ATV_GPW_PROF") != nullptr;
     const auto start = std::chrono::steady_clock::now();
     const std::size_t n = Z.size();
@@ -51,40 +45,94 @@ hirshfeld_volume_ratios(const UniformGrid& grid, const std::vector<double>& rho,
     for (std::size_t i = 0; i < n; ++i)
         v_free[i] = hirshfeld_v_free(Z[i]);
 
-    std::vector<double> V_eff(n, 0.0);
-    std::vector<double> rho_a(n);
-    std::vector<double> r3(n);
-    const double w = grid.weight();
-    const long npts = grid.npts();
-    double r[3];
-    for (long g = 0; g < npts; ++g) {
-        const double rho_g = rho[static_cast<std::size_t>(g)];
-        if (!(rho_g > 0.0))
-            continue;
-        grid.point(g, r);
-
-        // Free-atom densities at this grid point.
-        double sum_free = 0.0;
-        for (std::size_t a = 0; a < n; ++a) {
-            const double dx =
-                min_image_1d(r[0] - pos_bohr[a][0], cell_bohr[0], periodic);
-            const double dy =
-                min_image_1d(r[1] - pos_bohr[a][1], cell_bohr[1], periodic);
-            const double dz =
-                min_image_1d(r[2] - pos_bohr[a][2], cell_bohr[2], periodic);
-            const double rr = std::sqrt(dx * dx + dy * dy + dz * dz);
-            rho_a[a] = hirshfeld_rho_free(Z[a], rr);
-            r3[a] = rr * rr * rr;
-            sum_free += rho_a[a];
-        }
-        if (!(sum_free > 0.0))
-            continue;
-
-        for (std::size_t a = 0; a < n; ++a) {
-            const double wa = rho_a[a] / sum_free;
-            V_eff[a] += wa * rho_g * r3[a] * w;
+    // Free atom a reaches the grid points within this radius: its density
+    // falls below exp(-36) = 2e-16 of the value at the nucleus.
+    constexpr double kReach = 36.0;
+    struct Reach {
+        double radius;
+        int lo[3], hi[3];
+    };
+    const double h[3] = {grid.L[0] / grid.n[0], grid.L[1] / grid.n[1],
+                         grid.L[2] / grid.n[2]};
+    std::vector<Reach> reach(n);
+    for (std::size_t a = 0; a < n; ++a) {
+        reach[a].radius = kReach / hirshfeld_alpha(Z[a]);
+        for (int k = 0; k < 3; ++k) {
+            const double x = (pos_bohr[a][k] - grid.origin[k]) / h[k];
+            const double range = reach[a].radius / h[k];
+            int lo = static_cast<int>(std::ceil(x - range));
+            int hi = static_cast<int>(std::floor(x + range));
+            // In a periodic cell the sphere may pass a grid point once for
+            // every image of the atom.
+            if (!periodic) {
+                lo = std::max(lo, 0);
+                hi = std::min(hi, grid.n[k] - 1);
+            }
+            reach[a].lo[k] = lo;
+            reach[a].hi[k] = hi;
         }
     }
+
+    // One plane of the grid per task: the promolecule density of the plane
+    // first, then the moment of every atom in it.
+    const int planes = grid.n[0], ny = grid.n[1], nz = grid.n[2];
+    std::vector<double> moment(static_cast<std::size_t>(planes) * n, 0.0);
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        std::vector<double> sum(static_cast<std::size_t>(ny) * nz);
+        auto visit = [&](int plane, std::size_t a, auto point) {
+            const Reach& box = reach[a];
+            const double cut = box.radius * box.radius;
+            const int first = box.lo[0] + wrap(plane - box.lo[0], planes);
+            for (int ix = first; ix <= box.hi[0]; ix += planes) {
+                const double dx = grid.origin[0] + ix * h[0] - pos_bohr[a][0];
+                for (int iy = box.lo[1]; iy <= box.hi[1]; ++iy) {
+                    const double dy =
+                        grid.origin[1] + iy * h[1] - pos_bohr[a][1];
+                    const double dxy = dx * dx + dy * dy;
+                    if (dxy > cut)
+                        continue;
+                    const std::size_t row =
+                        static_cast<std::size_t>(wrap(iy, ny)) * nz;
+                    for (int iz = box.lo[2]; iz <= box.hi[2]; ++iz) {
+                        const double dz =
+                            grid.origin[2] + iz * h[2] - pos_bohr[a][2];
+                        const double r2 = dxy + dz * dz;
+                        if (r2 <= cut)
+                            point(row + wrap(iz, nz), std::sqrt(r2));
+                    }
+                }
+            }
+        };
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+        for (int plane = 0; plane < planes; ++plane) {
+            const double* density =
+                rho.data() + static_cast<std::size_t>(plane) * ny * nz;
+            std::fill(sum.begin(), sum.end(), 0.0);
+            for (std::size_t a = 0; a < n; ++a)
+                visit(plane, a, [&](std::size_t g, double r) {
+                    sum[g] += hirshfeld_rho_free(Z[a], r);
+                });
+            for (std::size_t a = 0; a < n; ++a) {
+                double total = 0.0;
+                visit(plane, a, [&](std::size_t g, double r) {
+                    if (density[g] > 0.0)
+                        total += hirshfeld_rho_free(Z[a], r) / sum[g]
+                                 * density[g] * r * r * r;
+                });
+                moment[static_cast<std::size_t>(plane) * n + a] = total;
+            }
+        }
+    }
+    std::vector<double> V_eff(n, 0.0);
+    for (int plane = 0; plane < planes; ++plane)
+        for (std::size_t a = 0; a < n; ++a)
+            V_eff[a] +=
+                grid.weight() * moment[static_cast<std::size_t>(plane) * n + a];
 
     std::vector<double> ratios(n);
     for (std::size_t a = 0; a < n; ++a) {
@@ -100,7 +148,7 @@ hirshfeld_volume_ratios(const UniformGrid& grid, const std::vector<double>& rho,
     if (prof)
         std::fprintf(stderr,
                      "[gpw hirshfeld] atoms=%zu ngrid=%ld partition=%.0f ms\n",
-                     n, npts,
+                     n, grid.npts(),
                      std::chrono::duration<double, std::milli>(
                          std::chrono::steady_clock::now() - start)
                          .count());
