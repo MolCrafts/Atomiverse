@@ -1305,6 +1305,10 @@ void bind_scf(nb::module_& m)
             "electrons.")
         .def_ro("root_energies", &CASSCFResult::root_energies)
         .def_ro("orbital_gradient_norm", &CASSCFResult::orbital_gradient_norm)
+        .def_ro("lowest_curvature", &CASSCFResult::lowest_curvature,
+                "Lowest eigenvalue of the orbital Hessian with the CI relaxed "
+                "[Hartree/rad^2]. Negative: a saddle point, not a minimum. "
+                "None when no orbital rotation changes the energy.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)

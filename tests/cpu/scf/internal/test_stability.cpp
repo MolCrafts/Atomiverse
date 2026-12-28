@@ -300,3 +300,13 @@ TEST(StabilityResponse, LowestPairFindsDisconnectedLowerMode)
     EXPECT_NEAR(mode(0), 0.0, 1e-12);
     EXPECT_NEAR(std::abs(mode(1) + mode(2)), std::sqrt(2.), 1e-12);
 }
+
+TEST(StabilityAnalysis, LowestRootOfAGivenProductMatchesTheAnalyticEigenvalue)
+{
+    // [[0, b], [b, d]] has the lowest eigenvalue d/2 - sqrt(d^2/4 + b^2).
+    const RealVector diagonal = {1., 3.};
+    const auto apply = [](const RealVector& v) { return RealVector{0.5 * v(1), 0.5 * v(0) + 3. * v(1)}; };
+    const auto [value, mode] = StabilityAnalysis::lowest_root(diagonal, apply, 1e-10);
+    EXPECT_NEAR(value, 1.5 - std::sqrt(2.5), 1e-12);
+    EXPECT_NEAR(std::hypot(mode(0), mode(1)), 1., 1e-12);
+}

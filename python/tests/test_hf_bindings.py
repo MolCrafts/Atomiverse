@@ -407,7 +407,7 @@ def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
     assert first.converged and first.iterations == 1
     assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
     assert first.e_casscf != second.e_casscf
-    for field in ("e_casscf", "e_corr", "ncore", "ncas", "nelecas", "converged", "iterations"):
+    for field in ("e_casscf", "e_corr", "ncore", "ncas", "nelecas", "converged", "iterations", "lowest_curvature"):
         with pytest.raises(AttributeError):
             setattr(first, field, getattr(first, field))
 
@@ -426,6 +426,15 @@ def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
     assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
     assert frame.meta["units_style"] == style
     assert frame.meta["energy"] == pytest.approx(result.e_casscf * 27.211386245988 * ev_factor, abs=1e-8)
+
+
+def test_cpu_casscf_reports_the_curvature_of_the_stationary_point():
+    # The symmetric start of water ends on a saddle point: a lower one appears off the symmetry.
+    saddle = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 4, 4).calc_energy(water_frame())
+    assert saddle.converged
+    assert saddle.lowest_curvature < -0.01
+    # The full valence space of hydrogen leaves no orbital rotation.
+    assert scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2).calc_energy(h2_frame()).lowest_curvature is None
 
 
 def test_cpu_casscf_refreshes_reference_populations():

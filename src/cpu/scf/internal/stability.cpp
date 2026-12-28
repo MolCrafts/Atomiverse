@@ -45,15 +45,13 @@ StabilityAnalysis::Root StabilityAnalysis::solve_dense_(Channel ch) const
     return root;
 }
 
-namespace
-{
-template <class Apply>
-StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
+StabilityAnalysis::Root StabilityAnalysis::lowest_root(const RealVector& diag,
+                                                       const std::function<RealVector(const RealVector&)>& apply,
+                                                       double residual_tol)
 {
     const int n = static_cast<int>(diag.size());
     const int max_subspace = std::min(n, 80);
     const int max_iter = 500;
-    const double res_tol = 1e-9;    // ‖r‖₂ threshold [Hartree]
     const double theta_tol = 1e-13; // Ritz-value stagnation [Hartree]
 
     std::vector<RealVector> V;
@@ -117,7 +115,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
         rnorm = std::sqrt(rnorm);
 
         const bool stagnant = have_old && std::abs(theta - theta_old) < theta_tol;
-        if (rnorm < res_tol || (stagnant && rnorm < 1e-7) || m == n)
+        if (rnorm < residual_tol || (stagnant && rnorm < 1e-7) || m == n)
         {
             // Normalize the Ritz vector (V is orthonormal, so ‖x‖ ≈ 1).
             double xn = 0.0;
@@ -169,11 +167,9 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
                              std::to_string(max_iter) + " iterations (n_ov=" + std::to_string(n) + ") — no fallback");
 }
 
-} // namespace
-
 StabilityAnalysis::Root StabilityAnalysis::solve_davidson_(Channel ch) const
 {
-    return davidson(hessian_.diagonal_plus(ch), [&](const RealVector& v) { return hessian_.sigma_plus(v, ch); });
+    return lowest_root(hessian_.diagonal_plus(ch), [&](const RealVector& v) { return hessian_.sigma_plus(v, ch); });
 }
 
 StabilityResponse::StabilityResponse(const SlaterDeterminant& det, const ExactJK& jk) : jk_(jk)
@@ -224,7 +220,7 @@ RealVector StabilityResponse::sigma_plus(const RealVector& trial, Channel ch) co
 
 StabilityAnalysis::Root StabilityResponse::lowest_pair(Channel ch) const
 {
-    return davidson(gaps_, [&](const RealVector& v) { return sigma_plus(v, ch); });
+    return StabilityAnalysis::lowest_root(gaps_, [&](const RealVector& v) { return sigma_plus(v, ch); });
 }
 
 } // namespace ATV::cpu::scf::internal

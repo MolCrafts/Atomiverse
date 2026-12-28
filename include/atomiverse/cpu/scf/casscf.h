@@ -15,6 +15,7 @@
 /// **69**, 399 (1987).
 #pragma once
 
+#include <optional>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
@@ -38,7 +39,8 @@ struct CASSCFResult
     ///        convergence (dimensionless). Zero non-redundant rotations count
     ///        as one CI-only pass.
     int iterations = 0;
-    /// @brief True when the orbital gradient fell below the method tolerance.
+    /// @brief True when the orbital gradient fell below the method tolerance: a stationary point, which
+    ///        `lowest_curvature` classifies.
     bool converged = false;
     /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
     xt::xtensor<double, 2> density;
@@ -46,6 +48,12 @@ struct CASSCFResult
     std::vector<double> root_energies;
     /// @brief Euclidean norm of the packed antisymmetric generalized Fock [Hartree].
     double orbital_gradient_norm = 0;
+    /// @brief Lowest eigenvalue of the orbital Hessian with the CI relaxed [Hartree/rad^2].
+    ///
+    /// Good to about 1e-6 for a separate mode. A size below 1e-4 is a soft mode and does not decide the sign.
+    /// Negative: the orbitals are a saddle point, and another stationary point lies lower. Positive: a local
+    /// minimum, not necessarily the global one. Empty when no rotation changes the energy (CASSCF = CASCI).
+    std::optional<double> lowest_curvature;
 };
 
 // SC-NEVPT2 reuses the orbital driver with a private BFGS update.
