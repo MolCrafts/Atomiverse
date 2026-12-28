@@ -53,6 +53,33 @@ bool ExactJK::ScreenedCache::contract(int n, int rank, int ranks,
     if (mk == 1 && contract_symmetric(n, rank, ranks, eri, pj, pk, sk, js, ks))
         return true;
 
+    // Split interleaved symmetric exchange densities into contiguous panels
+    // for the screened SIMD worker. Each pass overwrites the same J from pj.
+    // Keep the original density separate from the scaled exchange scratch
+    // because equal pairs use the unscaled density.
+    if (mk > 1) {
+        const auto nn = static_cast<std::size_t>(n) * n;
+        std::vector<double> panel(nn);
+        std::vector<std::vector<double>> partial(ks.size());
+        for (int t = 0; t < mk; ++t) {
+            for (std::size_t i = 0; i < nn; ++i)
+                panel[i] = pk[i * mk + t];
+            if (!contract_symmetric(n, rank, ranks, eri, pj, panel.data(),
+                                    sk + t, js, partial))
+                break;
+            for (std::size_t tid = 0; tid < partial.size(); ++tid) {
+                if (t == 0)
+                    ks[tid].resize(nn * mk);
+                if (partial[tid].empty())
+                    continue;
+                for (std::size_t i = 0; i < nn; ++i)
+                    ks[tid][i * mk + t] = partial[tid][i];
+            }
+            if (t + 1 == mk)
+                return true;
+        }
+    }
+
     // Other workers skip only whole rows.
     if (skipped < eri.size() - skipped)
         return false;
