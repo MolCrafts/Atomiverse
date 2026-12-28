@@ -49,6 +49,8 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #endif
 
+#include "support/wrapped_molecule.h"
+
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
@@ -431,6 +433,22 @@ TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham)
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
     rks.set_soscf(true); // HF-only in this link — no fallback
     EXPECT_THROW(rks.calc_energy(f), std::invalid_argument);
+}
+
+TEST(MeanFieldMethod, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    // A fresh method each time: a warm start would stop at another point within the SCF tolerance.
+    const auto check = [](auto make) {
+        const auto evaluate = [&](cpu::Frame& f) {
+            auto method = make();
+            method.set_convergence(1e-10);
+            method.calc_forces(f);
+        };
+        atv_test::expect_wrap_changes_nothing(make_water(), evaluate, 1e-8);
+    };
+    check([] { return RHF{BasisSet::STO3G}; });
+    check([] { return UHF{BasisSet::STO3G, 5, 4, 1}; });
+    check([] { return RKS{BasisSet::STO3G, cpu::xc::XCType::PBE}; });
 }
 
 // One iteration from the automatic Hcore guess of an open-shell UHF equals

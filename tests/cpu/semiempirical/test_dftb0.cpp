@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -93,4 +94,11 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers)
         EXPECT_NEAR(frame.span(kAtom_fz)[i], 0, 1e-10);
         EXPECT_NEAR(frame.span(kAtom_charge)[i], 0, 1e-10);
     }
+}
+
+TEST(DFTB0, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    DFTB0 method;
+    atv_test::expect_wrap_changes_nothing(
+        atv_test::semiempirical::make_stretched_water(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
 }

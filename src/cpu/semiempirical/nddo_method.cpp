@@ -149,8 +149,6 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumul
     if (host_runtime_ && host_runtime_ != host)
         throw std::logic_error("NddoMethod: already nested on another Runtime");
     auto& frame = ctx.frame;
-    // NDDO has no lattice sums.
-    const cpu::internal::OpenPositions open(frame);
     const ATV::detail::ScopeExit restore([this, runtime = host_runtime_, nested = nested_active_,
                                           accept_history = accept_history_, old_budget = workspace_->budget] {
         host_runtime_ = runtime;
@@ -196,14 +194,6 @@ NddoMethod::~NddoMethod()
 
 ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu::Frame& frame)
 {
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        const auto native = units::convert(frame, "electronic");
-        auto& result = drive_(solver, native);
-        energy_scale_ = internal::energy_per_ev(frame);
-        return result;
-    }
-
     if (!workspace_)
         throw std::logic_error("NddoMethod: cannot solve with a moved-from method");
     auto& work = *workspace_;
@@ -316,6 +306,8 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
         return;
     }
 
+    // NDDO has no lattice sums.
+    const cpu::internal::OpenPositions open(frame);
     auto& result = drive_(solver, frame);
     if (forces_requested)
     {

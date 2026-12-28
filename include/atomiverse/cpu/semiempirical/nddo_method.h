@@ -119,7 +119,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
 
     /// @brief Run the NDDO self-consistency loop on an already-built solver.
     /// @param solver Inner NDDO engine. Must already be `build()`-ed.
-    /// @param frame Geometry [Å]. Not modified.
+    /// @param frame Whole molecule in the electronic unit profile, see `publish_`. Not modified.
     /// @return The solver result. Energies [eV] and Mulliken charges [e].
     /// @throws std::runtime_error if the SCF does not converge.
     ATV::semiempirical::NDDOResult& drive_(NDDOSolver& solver, const cpu::Frame& frame);

@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -384,6 +385,47 @@ TEST(DFTB2, RunIncludesRepulsiveImagesForLattices)
     EXPECT_NEAR(lattice.last_e_rep(), 2 * isolated, 1e-12);
 }
 
+TEST(DFTB2, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    const auto water = qm::make_stretched_water();
+    const auto check = [&](DFTB2 method) {
+        method.set_convergence(1e-11);
+        atv_test::expect_wrap_changes_nothing(water, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
+    };
+    {
+        SCOPED_TRACE("mio, lattice");
+        check(DFTB2{DftbSkSet::MioSketch});
+    }
+    {
+        SCOPED_TRACE("mio, cluster");
+        check(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    }
+    {
+        SCOPED_TRACE("3ob, cluster");
+        check(DFTB2{DftbSkSet::ThreeOb, DftbBoundary::cluster});
+    }
+    {
+        SCOPED_TRACE("mio, lattice, D3 without a lattice sum");
+        DFTB2 method{DftbSkSet::MioSketch};
+        method.set_dispersion(DftbD3{});
+        check(std::move(method));
+    }
+}
+
+TEST(DFTB2, CalcEnergyOfAConstFrameMakesAWrappedClusterWhole)
+{
+    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_stretched_water());
+    cpu::Frame moved = whole;
+    cpu::md::wrap_owned(moved, moved.nlocal());
+    const cpu::Frame& wrapped = moved;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    method.set_convergence(1e-11);
+    method.calc_energy(whole);
+    const double energy = method.last_energy();
+    method.calc_energy(wrapped);
+    EXPECT_NEAR(method.last_energy(), energy, 1e-8);
+}
+
 // ── td_casida(): admission ─────────────────────────────────────────────
 
 TEST(DFTB2, TdCasidaUsesRestrictedFullResponse)
@@ -413,6 +455,25 @@ TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength)
     EXPECT_NEAR(std::hypot(mu.at(0), mu.at(1), mu.at(2)), dipole, 1e-12);
     const double au = dipole * units::kAngstromInBohr;
     EXPECT_NEAR(s.oscillator_strength.at(0), (2.0 / 3.0) * s.energy_ev.at(0) * units::kEvInHartree * au * au, 1e-12);
+}
+
+TEST(DFTB2, TdCasidaOfAWrappedMoleculeEqualsTheWholeOne)
+{
+    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_stretched_water());
+    cpu::Frame wrapped = whole;
+    cpu::md::wrap_owned(wrapped, wrapped.nlocal());
+    for (const auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
+    {
+        DFTB2 d{DftbSkSet::MioSketch, boundary};
+        d.set_convergence(1e-11);
+        const auto expected = d.td_casida(whole, 2);
+        const auto got = d.td_casida(wrapped, 2);
+        for (int s = 0; s < 2; ++s)
+        {
+            EXPECT_NEAR(got.energy_ev.at(s), expected.energy_ev.at(s), 1e-8);
+            EXPECT_NEAR(got.oscillator_strength.at(s), expected.oscillator_strength.at(s), 1e-8);
+        }
+    }
 }
 
 TEST(CasidaRoots, ConstructorSelectsLowestEigenpairsByChannel)

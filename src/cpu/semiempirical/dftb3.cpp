@@ -7,6 +7,7 @@
 /// radial derivatives + repulsive.
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -655,6 +656,10 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         accept_results_(f);
         return;
     }
+    // A cluster has no lattice sums that would find the wrapped half of a molecule.
+    std::optional<cpu::internal::OpenPositions> open;
+    if (boundary_ == DftbBoundary::cluster)
+        open.emplace(f);
     clear_results_();
     const int n_at = f.nlocal();
     if (n_at < 1)

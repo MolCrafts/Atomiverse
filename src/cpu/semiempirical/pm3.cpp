@@ -37,12 +37,8 @@ void PM3::build(const cpu::Frame& reference)
 }
 PM3Result& PM3::calc_energy(const cpu::Frame& frame)
 {
-    if (!engine_ || !engine_->built())
-        build(frame);
-    engine_->set_controls(*this);
-    auto& result = drive_(*engine_, frame);
-    engine_->commit_density();
-    return result;
+    cpu::Frame whole(frame);
+    return calc_energy(whole);
 }
 PM3Result& PM3::calc_energy(cpu::Frame& frame)
 {

@@ -10,6 +10,7 @@
 /// Optional additive Grimme D3(BJ) dispersion (molecular sum, analytic forces).
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -1583,7 +1584,7 @@ struct DFTB2::Workspace
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
-    double add_dispersion(const Frame& f, const DftbD3& d3, bool want_forces, bool want_stress);
+    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress);
     void require_finite(bool want_forces, bool want_stress) const;
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>
@@ -2820,8 +2821,8 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 void DFTB2::calc_energy(const Frame& frame)
 {
-    workspace_->prepare_dispersion(frame);
-    compute(frame, false, false, true, nullptr);
+    Frame scratch(frame);
+    calc_energy(scratch);
 }
 
 void DFTB2::calc_energy(Frame& frame)
@@ -3050,8 +3051,12 @@ void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>&
 /// Grimme D3(BJ), which depends on the geometry alone. Adds its forces and
 /// stress to the results.
 /// @return Energy [eV].
-double DFTB2::Workspace::add_dispersion(const Frame& f, const DftbD3& d3, bool want_forces, bool want_stress)
+double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress)
 {
+    // Also below a lattice Hamiltonian: without its own lattice sum D3 needs the molecule whole.
+    std::optional<cpu::internal::OpenPositions> open;
+    if (!d3.periodic)
+        open.emplace(f);
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
     const StorageReal* x = f.span(kAtom_x);
@@ -3160,18 +3165,12 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     }
 }
 
-void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host)
+void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host)
 {
-    if (units::needs_conversion(f, "electronic"))
-    {
-        auto native = units::convert(f, "electronic");
-        std::optional<Runtime::ScopedFrame> binding;
-        if (host)
-            binding.emplace(*host, native);
-        compute(native, want_forces, want_stress, history_step, host);
-        accept_units(f);
-        return;
-    }
+    // A cluster has no lattice sums that would find the wrapped half of a molecule.
+    std::optional<cpu::internal::OpenPositions> open;
+    if (boundary_ == DftbBoundary::cluster)
+        open.emplace(f);
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     bool success = false;
@@ -3498,10 +3497,14 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     const int n_at = frame.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("DFTB2::td_casida: empty frame");
-    const int* type = frame.span(kAtom_atomic_number).data();
-    const StorageReal* x = frame.span(kAtom_x).data();
-    const StorageReal* y = frame.span(kAtom_y).data();
-    const StorageReal* z = frame.span(kAtom_z).data();
+    // The dipoles need every molecule whole, and so does the Hamiltonian of a cluster.
+    Frame whole(frame);
+    const cpu::internal::OpenPositions open(whole);
+    const Frame& hamiltonian = boundary_ == DftbBoundary::cluster ? whole : frame;
+    const int* type = hamiltonian.span(kAtom_atomic_number).data();
+    const StorageReal* x = hamiltonian.span(kAtom_x).data();
+    const StorageReal* y = hamiltonian.span(kAtom_y).data();
+    const StorageReal* z = hamiltonian.span(kAtom_z).data();
 
     // Element rows + atomic-orbital offsets: the same walk launch_mio does.
     std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
@@ -3614,7 +3617,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     const internal::CasidaRoots roots(out, n_states);
 
     const std::vector<double> mu_pair =
-        singlet ? pair_dipoles(out.transition_charge, n_pair, frame) : std::vector<double>{};
+        singlet ? pair_dipoles(out.transition_charge, n_pair, whole) : std::vector<double>{};
 
     out.energy_ev.resize(static_cast<std::size_t>(n_states));
     out.oscillator_strength.assign(static_cast<std::size_t>(n_states), 0.0);

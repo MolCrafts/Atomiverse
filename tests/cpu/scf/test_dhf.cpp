@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_dhf.cpp
 /// @brief Unit tests of `cpu::scf::DHF` (cpu/scf/dhf.h): what the
-///        constructor stores, the plan the constructor builds, and the refusal of `calc_forces()`.
-///        No SCF solve.
+///        constructor stores, the plan the constructor builds, and the refusal of `calc_forces()`,
+///        and a hydrogen molecule cut by the cell faces.
 
 #include <array>
 #include <stdexcept>
@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/scf/dhf.h"
 
 #include "cpu/scf/driver_plan_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 
@@ -64,4 +65,17 @@ TEST(DHF, ForcesThrowsNamingTheMissingKernel)
     {
         EXPECT_NE(std::string(e.what()).find("dhf_nuclear_forces"), std::string::npos);
     }
+}
+
+TEST(DHF, CalcEnergyOfAWrappedMoleculeEqualsTheWholeOne)
+{
+    cpu::Frame h2(2);
+    for (int i = 0; i < 2; ++i)
+    {
+        h2.span(kAtom_atomic_number)[i] = 1;
+        h2.span(kAtom_x)[i] = h2.span(kAtom_y)[i] = h2.span(kAtom_z)[i] = 0.43 * i;
+    }
+    h2.box = cpu::Box::cubic(12.0);
+    cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
+    atv_test::expect_wrap_changes_nothing(h2, [&](cpu::Frame& f) { dhf.calc_energy(f); }, 1e-7);
 }

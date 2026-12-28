@@ -37,12 +37,8 @@ void RM1::build(const cpu::Frame& reference)
 }
 RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 {
-    if (!engine_ || !engine_->built())
-        build(frame);
-    engine_->set_controls(*this);
-    auto& result = drive_(*engine_, frame);
-    engine_->commit_density();
-    return result;
+    cpu::Frame whole(frame);
+    return calc_energy(whole);
 }
 RM1Result& RM1::calc_energy(cpu::Frame& frame)
 {

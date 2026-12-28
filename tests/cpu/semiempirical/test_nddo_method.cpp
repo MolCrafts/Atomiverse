@@ -18,10 +18,17 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
+
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 using ATV::cpu::semiempirical::AM1;
+using ATV::cpu::semiempirical::MNDO;
+using ATV::cpu::semiempirical::PM3;
 using ATV::cpu::semiempirical::RM1;
 
 /// The minimizer may skip the committed replay of an accepted line-search trial
@@ -113,4 +120,32 @@ TEST(NddoMethod, DefaultBudgetIsUnbounded)
 {
     cpu::semiempirical::RM1 method{/*charge=*/1, /*multiplicity=*/1};
     EXPECT_EQ(method.default_budget(), -1);
+}
+
+TEST(NddoMethod, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    const auto water = atv_test::semiempirical::make_stretched_water();
+    const auto check = [&](auto method) {
+        method.set_convergence(1e-10, 1e-10);
+        method.set_max_iter(200);
+        atv_test::expect_wrap_changes_nothing(water, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-6);
+        // The energy of a Frame that must not change, and the entry of a driver.
+        const cpu::Frame whole = atv_test::at_cell_corner(water);
+        cpu::Frame moved = whole;
+        cpu::md::wrap_owned(moved, moved.nlocal());
+        const cpu::Frame& wrapped = moved;
+        EXPECT_NEAR(method.calc_energy(wrapped).total_energy_ev, method.calc_energy(whole).total_energy_ev, 1e-6);
+        atv_test::expect_wrap_changes_nothing(
+            water,
+            [&](cpu::Frame& f) {
+                cpu::Context ctx;
+                ctx.exec.forces_requested = true;
+                method.evaluate(cpu::LaunchContext{ctx, f, 0, 0, true});
+            },
+            1e-6);
+    };
+    check(AM1{});
+    check(RM1{});
+    check(MNDO{});
+    check(PM3{});
 }
