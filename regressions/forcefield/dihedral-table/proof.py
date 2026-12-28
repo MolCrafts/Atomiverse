@@ -30,7 +30,11 @@ for header_block, samples in zip(blocks[::2], blocks[1::2], strict=True):
 def evaluate(case, driver_type):
     params = case["params"]
     rows = [DATA[k] for k in params["sections"]]
-    potential = Table(*zip(*rows, strict=True), params["points"])
+    potential = Table(
+        *zip(*rows, strict=True),
+        params["points"],
+        spline=params.get("style") == "spline",
+    )
     if "rejection" in case:
         raise AssertionError(case["id"])
     frame = molpy.Frame()
@@ -109,7 +113,7 @@ def evaluate(case, driver_type):
 if __name__ == "__main__":
     with Path(__file__).with_name("lammps-20250722.jsonl").open() as source:
         cases = list(map(json.loads, source))
-    assert len({c["id"] for c in cases}) == 21
+    assert len({c["id"] for c in cases}) == 26
     for case in cases:
         if "rejection" in case:
             with np.testing.assert_raises(ValueError):

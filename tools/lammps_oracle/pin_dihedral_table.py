@@ -1,4 +1,4 @@
-"""Pin LAMMPS linear dihedral energies, torques projected to forces and virials."""
+"""Pin LAMMPS periodic dihedral energies, torques projected to forces and virials."""
 
 import json
 from importlib.metadata import version
@@ -13,12 +13,22 @@ DECK = (ROOT / "in.single").read_text()
 ONE = [(1, 1, 2, 3, 4)]
 
 
-def pin(name, positions, sections=("RAD",), tuples=ONE, points=17, reject=False):
+def pin(
+    name,
+    positions,
+    sections=("RAD",),
+    tuples=ONE,
+    points=17,
+    reject=False,
+    style="linear",
+):
     params = dict(sections=sections, tuples=tuples, points=points)
+    if style != "linear":
+        params["style"] = style
     commands = [
         "pair_style zero 8",
         "pair_coeff * *",
-        f"dihedral_style table linear {points}",
+        f"dihedral_style table {style} {points}",
         *(f'dihedral_coeff {i} "{TABLE}" {s}' for i, s in enumerate(sections, 1)),
         *(f"create_bonds single/dihedral {fields(row)}" for row in tuples),
     ]
@@ -56,6 +66,7 @@ def pin(name, positions, sections=("RAD",), tuples=ONE, points=17, reject=False)
 if __name__ == "__main__":
     for section in ("RAD", "DEG", "PERTURB", "SHIFT", "NOFORCE"):
         pin(section, OBLIQUE, [section])
+        pin("spline-" + section, OBLIQUE, [section], style="spline")
     pin("reverse", OBLIQUE, tuples=[(1, 4, 3, 2, 1)])
     pin("mirror", [(x, y, 10 - z) for x, y, z in OBLIQUE])
     pin("crossing", [((x - 5) % 40, y, z) for x, y, z in OBLIQUE])
