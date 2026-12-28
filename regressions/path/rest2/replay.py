@@ -80,6 +80,8 @@ def replay(reverse_rows):
             y = frame(DATA, DATA["y"], mask, bonds, reverse_rows)
             result = h.attempt(x, y, li, lj, u)
             check([result.ui_x, result.uj_y, result.ui_y, result.uj_x], r["energies"])
+            check(result.components_x, r["states"]["x"][i]["components"])
+            check(result.components_y, r["states"]["y"][j]["components"])
             check(result.probability, r["probability"])
             assert result.accepted == accepted
             for f, s, key in zip((x, y), (i, j), "yx" if accepted else "xy"):

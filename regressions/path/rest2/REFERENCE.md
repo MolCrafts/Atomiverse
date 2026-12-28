@@ -27,6 +27,9 @@ and CustomBondForce. See OpenMM revision b399af4725573963b46d6c1083fdcf7a3761585
 `platforms/reference/src/ReferenceKernels.cpp` (the two custom kernels'
 initialize and execute methods) and `SimTKReference/ReferenceCustomNonbondedIxn.cpp`
 and `ReferenceCustomBondIxn.cpp` (calculateOneIxn and calculateBondIxn).
+The Reference deck adds zero-valued global parameters multiplying the
+solute, mixed and solvent masks. Their OpenMM energy derivatives give
+A, B and C in eV independently for each configuration before exchange.
 Lepton differentiates the energies. Each endpoint multiplies its term by
 1 for solvent or √λ for solute. No switching or tail correction is used.
 The harmonic coefficient multiplies half the squared extension. Bonded
