@@ -250,3 +250,20 @@ def test_rmsd_converts_si_reference_to_angstroms():
     av.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_cv() == pytest.approx(1)
     assert current.meta["energy"] == pytest.approx(0.25)
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_reused_driver_refreshes_geometry_and_recovers_after_bad_tags():
+    reference = _rmsd_frame([3, 5], [[0, 0, 0], [2, 0, 0]])
+    window = av.HarmonicBias(av.RmsdCV(reference), 2, 0)
+    driver = av.Evaluate(units="metal").set_evaluator(window)
+    driver.run(reference)
+    current = _rmsd_frame([5, 3], [[4, 0, 0], [0, 0, 0]])
+    driver.run(current)
+    assert current.meta["energy"] == pytest.approx(1)
+    np.testing.assert_allclose(current["atoms"]["fx"], [-1, 1])
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        driver.run(_rmsd_frame([3, 3], np.zeros((2, 3))))
+    driver.run(reference)
+    assert reference.meta["energy"] == 0
+    np.testing.assert_array_equal(reference["atoms"]["fx"], 0)

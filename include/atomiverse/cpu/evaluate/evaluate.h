@@ -116,7 +116,9 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
         && !work.restore_import_order(tags.data(), n))
         throw std::runtime_error(
             "Evaluate must preserve the unique imported atom tags");
-    write_back(work, frame, true, views);
+    // Reusable geometry already passed the same-profile check at import.
+    const bool same_units = views.storage && views.storage->reusable;
+    write_back(work, frame, !same_units, views);
     if (previous_index) {
         // Only direct bonded plans leave the imported map untouched.
         // For arbitrary components revalidate the donated map entry by entry.
@@ -125,7 +127,7 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
         previous_index->tags = std::move(tags);
         previous_index->index.swap(work.meta.get(kTagIndex));
     }
-    if (views.storage && views.storage->reusable)
+    if (same_units)
         views.storage->frame.emplace(std::move(work));
 }
 } // namespace internal

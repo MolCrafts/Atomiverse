@@ -83,6 +83,18 @@ void RmsdCV::resolve_tags(std::span<const TagInt> tags) const {
 }
 
 double RmsdCV::evaluate(const Frame& frame, double* grad) const {
+    const double rmsd = residuals(frame, grad);
+    const double n = rows_.size();
+    if (grad) {
+        const double factor = rmsd == 0 ? 0 : 1 / (n * rmsd);
+        for (int i : rows_)
+            for (int j = 0; j < 3; ++j)
+                grad[3 * i + j] *= factor;
+    }
+    return rmsd;
+}
+
+double RmsdCV::residuals(const Frame& frame, double* grad) const {
     if (rows_.empty())
         throw std::logic_error("RmsdCV: call build before evaluate");
     if (revision_ != frame.row_revision())
@@ -138,14 +150,7 @@ double RmsdCV::evaluate(const Frame& frame, double* grad) const {
     }
     if (!std::isfinite(sum))
         throw std::runtime_error("RmsdCV: nonfinite residual");
-    const double rmsd = ATV::bias::internal::rmsd_from_mean_square(sum / n);
-    if (grad) {
-        const double factor = rmsd == 0 ? 0 : 1 / (n * rmsd);
-        for (int i : rows_)
-            for (int j = 0; j < 3; ++j)
-                grad[3 * i + j] *= factor;
-    }
-    return rmsd;
+    return ATV::bias::internal::rmsd_from_mean_square(sum / n);
 }
 
 } // namespace ATV::cpu::bias
