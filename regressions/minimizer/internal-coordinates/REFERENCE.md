@@ -98,8 +98,13 @@ On CPU each atom owns a contiguous range of (row, leg) entries in
 primitive order. Fixed atoms have empty ranges. The transpose product
 gathers three components together. Both products write Ax − c y directly
 after accumulating each output, so y can hold the previous recurrence
-vector. The same operation with c = 1 forms Ax − b for the explicit
-stationarity test at every iteration. For m rows and n Cartesian components
+vector. After each rotation, LSQR estimates the normal residual norm as
+α |c φ|. When the estimate is at or below tolerance or the iteration is
+the last one, LSQR forms r = Ax − b using c = 1 and computes Aᵀr. It
+accepts the solution only if the explicit norm ‖Aᵀr‖ is within tolerance.
+Earlier iterations with an above-tolerance estimate skip both products.
+
+For m rows and n Cartesian components,
 the two solve directions share 2(m + n) + max(m, n) scratch doubles.
 Two vectors have the right-hand side length and three have the solution
 length.
@@ -242,9 +247,3 @@ Use 1e-7 eV/Å for the force tolerance (converted to kJ/mol/nm for OpenMM).
 Atomiverse also checks both displacements at 1e-7 Å and energy change at
 1e-12 eV. Require convergence before 1000 steps, energy within 1e-7 eV
 and each force within 1e-6 eV/Å, including after fresh evaluation.
-
-LSQR estimates the normal residual norm as α |c φ| after the rotation.
-This skips two sparse matrix products when the estimate exceeds the
-threshold. Acceptance still requires the explicit normal residual and
-the last iterate is always checked. Work per iteration remains linear
-in the number of primitive incidences and Cartesian coordinates.
