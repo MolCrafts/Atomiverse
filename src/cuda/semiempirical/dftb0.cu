@@ -554,15 +554,15 @@ void DFTB0::on_retrieve(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(&e, d.energy, sizeof(double), cudaMemcpyDeviceToHost));
     if (error || !std::isfinite(e))
         throw std::runtime_error("CUDA DFTB0: non-finite result");
-    charges_.resize(d.count);
-    ATV_CUDA_CHECK(cudaMemcpy(charges_.data(), d.q, d.count * sizeof(double), cudaMemcpyDeviceToHost));
-    if (!standalone_forces_.empty())
+    mutable_charges_().resize(d.count);
+    ATV_CUDA_CHECK(cudaMemcpy(mutable_charges_().data(), d.q, d.count * sizeof(double), cudaMemcpyDeviceToHost));
+    if (!mutable_standalone_forces_().empty())
     {
         static_assert(sizeof(Bond) == 3 * sizeof(double));
-        ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(), d.force.data().get(), d.count * sizeof(Bond),
+        ATV_CUDA_CHECK(cudaMemcpy(mutable_standalone_forces_().data(), d.force.data().get(), d.count * sizeof(Bond),
                                   cudaMemcpyDeviceToHost));
     }
-    energy_ = e;
+    set_energy_ev_(e);
     accept_results_(ctx);
 }
 } // namespace ATV::cuda::semiempirical

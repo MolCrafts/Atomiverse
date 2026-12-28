@@ -39,6 +39,7 @@ namespace
 {
 
 constexpr mixed_t kVelocityEpsilon = std::numeric_limits<mixed_t>::epsilon();
+constexpr mixed_t kSmallest = std::numeric_limits<mixed_t>::min();
 
 /// FP32 bound on the projected relative velocity after the SETTLE velocity
 /// solve, in units of epsilon times the lab-velocity scale (see the residual
@@ -440,7 +441,7 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
         else
         {
             const mixed_t norm2 = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
-            const mixed_t r = fabs(along) / sqrt(norm2 + static_cast<mixed_t>(1e-300));
+            const mixed_t r = fabs(along) / sqrt(norm2 + kSmallest);
             bad |= !(r < static_cast<mixed_t>(1e-8));
         }
     }

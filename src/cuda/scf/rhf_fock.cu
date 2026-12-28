@@ -536,7 +536,7 @@ void RHFFockDevice::refresh(const SolverContext& ctx, const Box& box, SCFWorkspa
 #endif
 
     // Hcore = T + V
-    cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));
     const work_t one = 1;
     const work_t zero = 0;
     check_blas(detail::axpy(handle, nn, &one, d_V_, 1, scf.Hcore, 1));

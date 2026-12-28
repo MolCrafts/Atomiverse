@@ -54,19 +54,32 @@ class Semiempirical : public Component
     /// @param ctx Context whose run units the energies use.
     void accept_results_(const BuildContext& ctx);
 
+    /// @brief Set the energy of the running evaluation.
+    /// @param value Energy [eV].
+    void set_energy_ev_(double value) { energy_ = value; }
+    /// @brief One energy term of the last evaluation in the units of the run.
+    /// @param value Energy [eV].
+    /// @return NaN while there is no result.
+    [[nodiscard]] double in_run_units_(double value) const { return value * energy_scale_; }
+    /// @brief Gross atomic charges [e] of the running evaluation, to fill.
+    /// @return The storage behind `last_charges`.
+    [[nodiscard]] std::vector<double>& mutable_charges_() { return charges_; }
+    /// @brief Interleaved forces [eV/Å] of the running evaluation, to fill.
+    /// @return Empty unless a standalone `forces` call asks for them. They keep the
+    ///         digits that a single-precision device Frame rounds away.
+    [[nodiscard]] std::vector<double>& mutable_standalone_forces_() { return standalone_forces_; }
+
+  private:
+    void evaluate_alone_(cpu::Frame& frame, bool forces);
+
     /// Last energy [eV].
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.
     double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// Last gross atomic charges [e].
     std::vector<double> charges_;
-    /// Interleaved forces [eV/Å]. A standalone `forces` call gives them their
-    /// size and `on_retrieve` must then fill them. They keep the digits that
-    /// a single-precision device Frame rounds away.
+    /// Interleaved forces [eV/Å] of a standalone `forces` call.
     std::vector<double> standalone_forces_;
-
-  private:
-    void evaluate_alone_(cpu::Frame& frame, bool forces);
 };
 
 } // namespace ATV::cuda

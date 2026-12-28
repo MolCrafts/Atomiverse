@@ -334,19 +334,20 @@ void GFN0::on_retrieve(const BuildContext& ctx)
     const auto& s = work_->s;
     std::vector<double> charges(s.n);
     ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.q, s.n * sizeof(double), cudaMemcpyDeviceToHost));
-    if (!standalone_forces_.empty())
+    if (!mutable_standalone_forces_().empty())
     {
         std::vector<double> gradient(3 * s.n);
         ATV_CUDA_CHECK(cudaMemcpy(gradient.data(), s.grad, gradient.size() * sizeof(double), cudaMemcpyDeviceToHost));
         for (int i = 0; i < s.n; ++i)
         {
             for (int k = 0; k < 3; ++k)
-                standalone_forces_[3 * i + k] = kForceScale * gradient[k * s.n + i];
+                mutable_standalone_forces_()[3 * i + k] = kForceScale * gradient[k * s.n + i];
         }
     }
-    ATV_CUDA_CHECK(cudaMemcpy(&energy_, s.energy, sizeof(double), cudaMemcpyDeviceToHost));
-    energy_ *= units::kHartreeInEv;
-    charges_ = std::move(charges);
+    double energy = 0;
+    ATV_CUDA_CHECK(cudaMemcpy(&energy, s.energy, sizeof(double), cudaMemcpyDeviceToHost));
+    set_energy_ev_(energy * units::kHartreeInEv);
+    mutable_charges_() = std::move(charges);
     accept_results_(ctx);
 }
 void GFN0::destroy(const DestroyContext& /*ctx*/) { work_.reset(); }

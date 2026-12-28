@@ -150,7 +150,7 @@ void CG::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_pr_, bytes));
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
-    cudaMemset(d_xprev_, 0, bytes3n);
+    ATV_CUDA_CHECK(cudaMemset(d_xprev_, 0, bytes3n));
     ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
     ATV_CUDA_CHECK(cudaMemset(d_dprev_, 0, bytes3n));
     ATV_CUDA_CHECK(cudaMemset(d_pr_, 0, bytes));

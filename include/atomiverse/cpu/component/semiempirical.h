@@ -74,13 +74,10 @@ class Semiempirical : public Component
     void evaluate_alone_(Frame& frame, bool forces);
 
     /// Last energy [eV].
-    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): every method writes its result here
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.
-    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): every method writes its result here
     double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// Last gross atomic charges [e].
-    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): every method writes its result here
     std::vector<double> charges_;
 };
 

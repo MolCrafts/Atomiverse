@@ -903,16 +903,17 @@ void GFN1::on_retrieve(const BuildContext& ctx)
     std::vector<double> charges(s.atoms);
     ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges, s.atoms * sizeof(double), cudaMemcpyDeviceToHost));
-    if (!standalone_forces_.empty())
+    if (!mutable_standalone_forces_().empty())
     {
         static_assert(sizeof(Vec) == 3 * sizeof(double));
-        ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(), s.grad, s.atoms * sizeof(Vec), cudaMemcpyDeviceToHost));
-        for (double& component : standalone_forces_)
+        ATV_CUDA_CHECK(
+            cudaMemcpy(mutable_standalone_forces_().data(), s.grad, s.atoms * sizeof(Vec), cudaMemcpyDeviceToHost));
+        for (double& component : mutable_standalone_forces_())
             component *= kForceScale;
     }
     occupations_ = std::move(occupations);
-    charges_ = std::move(charges);
-    energy_ = (st.energy + st.nuclear) * units::kHartreeInEv;
+    mutable_charges_() = std::move(charges);
+    set_energy_ev_((st.energy + st.nuclear) * units::kHartreeInEv);
     internal_energy_ = (st.internal + st.nuclear) * units::kHartreeInEv;
     entropy_ = st.entropy;
     electron_count_ = st.trace;

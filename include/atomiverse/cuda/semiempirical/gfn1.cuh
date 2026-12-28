@@ -59,7 +59,7 @@ class GFN1 final : public Semiempirical,
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    [[nodiscard]] double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    [[nodiscard]] double last_internal_energy() const { return in_run_units_(internal_energy_); }
     /// @brief Shell charge residual of the last accepted SCC solve.
     /// @return Maximum absolute shell charge change [electrons].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
