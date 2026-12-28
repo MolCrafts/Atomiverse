@@ -136,13 +136,13 @@ TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell,
     for (int k = 0; k < 3; ++k) {
         const double x = pos[k] - std::floor(pos[k]);
         box.pos[k] = x;
-        const double range = std::min(
-            0.5,
-            cutoff / (cell.face_height(k) * rounded_units::angstrom_to_bohr));
-        // Include both cutoff faces, but visit each periodic point only once.
+        const double range =
+            cutoff / (cell.face_height(k) * rounded_units::angstrom_to_bohr);
+        // The box covers the whole sphere. In a cell narrower than the sphere
+        // it meets a grid point once for every image of the atom in reach.
         box.lo[k] = int(std::ceil((x - range) * dims[k]));
         const int hi = int(std::floor((x + range) * dims[k]));
-        box.width[k] = std::min(dims[k], hi - box.lo[k] + 1);
+        box.width[k] = hi - box.lo[k] + 1;
     }
     return box;
 }
@@ -192,11 +192,10 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup,
                 for (int ix = lo[0]; ix < lo[0] + box.width[0]; ++ix) {
                     const int x = fft_index(ix, nx), y = fft_index(iy, ny),
                               z = fft_index(iz, nz);
-                    const Vec3 d =
-                        cell_
-                        * minimum_image(
-                            Vec3{double(x) / nx, double(y) / ny, double(z) / nz}
-                            - site);
+                    const Vec3 d = cell_
+                                   * (Vec3{double(ix) / nx, double(iy) / ny,
+                                           double(iz) / nz}
+                                      - site);
                     const double r = d.norm();
                     if (r > profile.cutoff)
                         continue;
@@ -285,12 +284,11 @@ void TsDispersion::sum_images(const PWResult& result) {
                     const double inv = 1 / d.norm_squared();
                     const double e = -inv * inv * inv;
                     m.energy += e;
-                    if (pair.a != pair.b) {
-                        const Vec3 f = d * (6 * e * inv);
+                    const Vec3 f = d * (6 * e * inv);
+                    if (pair.a != pair.b)
                         for (int k = 0; k < 3; ++k)
                             m.force[k] += f[k];
-                        add_virial(m.virial, d, f);
-                    }
+                    add_virial(m.virial, d, f);
                 });
             }
         }
@@ -334,10 +332,9 @@ void TsDispersion::sum_images(const PWResult& result) {
                         term.forces_ha_bohr[a][k] += f[k];
                         term.forces_ha_bohr[b][k] -= f[k];
                     }
-                // The direct cell derivative applies only to unlike sites. Self
-                // images still contribute to dE/dV.
-                if (a != b)
-                    add_virial(term.virial_ha, d, f);
+                // A self image exerts no force, but its distance follows the
+                // cell.
+                add_virial(term.virial_ha, d, f);
             };
             visit_shell(shell, image);
         }

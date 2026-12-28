@@ -57,13 +57,13 @@ __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan,
     double frac[3], d[3], r2 = 0;
     for (int k = 0; k < 3; ++k) {
         int n = m.dims[k];
-        int x = (site.box.lo[k] + int(j % site.box.width[k]) + n) % n;
+        int image = site.box.lo[k] + int(j % site.box.width[k]);
+        int x = (image % n + n) % n;
         j /= site.box.width[k];
         g += x * stride;
         stride *= n;
         parity |= x;
-        frac[k] = double(x) / n - site.box.pos[k];
-        frac[k] -= round(frac[k]);
+        frac[k] = double(image) / n - site.box.pos[k];
     }
     for (int k = 0; k < 3; ++k) {
         d[k] = 0;
@@ -214,14 +214,14 @@ __global__ void images(Mesh m) {
             t, r2, m.radius[a] / radii, m.volume[a]);
         part[2] += ATV::pw::internal::ts::volume_derivative(
             t, r2, m.radius[b] / radii, m.volume[b]);
-        if (a != b) {
-            int lane = 6;
-            for (int k = 0; k < 3; ++k) {
-                double f = -2 * t.derivative * d[k];
+        // A self image exerts no force, but its distance follows the cell.
+        int lane = 6;
+        for (int k = 0; k < 3; ++k) {
+            double f = -2 * t.derivative * d[k];
+            if (a != b)
                 part[3 + k] += f;
-                for (int l = k; l < 3; ++l)
-                    part[lane++] += f * d[l];
-            }
+            for (int l = k; l < 3; ++l)
+                part[lane++] += f * d[l];
         }
     }
     for (int k = 0; k < 12; ++k) {
