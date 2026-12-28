@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
@@ -62,6 +63,10 @@ struct ObcWalk {
                     "GbObc2: use a positive neighbor skin or a neighbor cutoff "
                     "larger than the OBC-II cutoff");
         }
+        // Without a cutoff the solute stands in open space.
+        std::optional<OpenPositions> open;
+        if (!list)
+            open.emplace(f, OpenPositions::From::images);
         md::ForcePass pass(ctx);
         const int team =
             pass.team(list ? list->total_pairs : n, list ? 256 : 16);

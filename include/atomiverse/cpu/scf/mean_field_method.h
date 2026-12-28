@@ -940,22 +940,6 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         Unconverged unconverged = Unconverged::accept;
     };
 
-    /// @brief RAII guard: unwrap positions for the integral build on entry,
-    ///        restore the wrapped storage on exit (absorbs the old free
-    ///        `unwrap_for_scf`/`restore_wrapped`; no free helper functions).
-    class PositionGuard {
-      public:
-        PositionGuard(Frame& frame, bool active);
-        ~PositionGuard();
-        PositionGuard(const PositionGuard&) = delete;
-        PositionGuard& operator=(const PositionGuard&) = delete;
-
-      private:
-        Frame& frame_;
-        bool active_ = false;
-        std::vector<StorageReal> x_, y_, z_;
-    };
-
     /// @brief THE funnel: guess ladder → prologue (per-run assembly) → Driver
     ///        loop → epilogue (de-shift / spin / result fill / energy /
     ///        forces) → propagator bookkeeping.

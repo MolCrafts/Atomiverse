@@ -18,6 +18,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
@@ -442,6 +443,8 @@ void GFN1::destroy(const DestroyContext& ctx) {
 
 void GFN1::launch(const LaunchContext& ctx) {
     clear_results_();
+    const cpu::internal::OpenPositions open(
+        ctx.frame, cpu::internal::OpenPositions::From::images);
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)

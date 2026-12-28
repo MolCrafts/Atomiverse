@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/pb_sphere.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <cmath>
 #include <stdexcept>
@@ -71,6 +72,8 @@ void PbSphere::build(const BuildContext& ctx) {
 }
 
 void PbSphere::launch(const LaunchContext& ctx) {
+    const cpu::internal::OpenPositions open(
+        ctx.frame, cpu::internal::OpenPositions::From::images);
     auto& f = ctx.frame;
     const int n = f.nlocal();
     const auto q = std::as_const(f).span(kAtom_charge);
