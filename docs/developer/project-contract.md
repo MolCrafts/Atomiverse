@@ -52,7 +52,9 @@ are archived evidence, not runnable checks.
 
 Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
 its own files; a push runs the checks of `.github/ci.toml` that it affects, through
-`.github/check.py`; `master` runs all of them on every platform.
+`.github/check.py`; `master` runs all of them on every platform, and on Linux clang-tidy
+on every file and the unit tests with AddressSanitizer and UndefinedBehaviorSanitizer.
+`AGENTS.md` lists the linters.
 Beyond that, build and test with the recipes below against a local MolPy
 checkout; CUDA and MPI run on the GH200 node.
 

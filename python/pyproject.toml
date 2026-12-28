@@ -40,7 +40,7 @@ testpaths = ["tests"]
 addopts   = "-v --tb=short"
 
 [dependency-groups]
-ci = ["build>=1.2", "twine>=6", "pip>=25", "molcrafts-ci>=0.3"]
+ci = ["build>=1.2", "twine>=6", "pip>=25", "molcrafts-ci>=0.3", "clang-tidy==23.1.8"]
 
 [tool.uv.sources]
 molcrafts-molpy = { path = "../../molpy/molpy", editable = true }

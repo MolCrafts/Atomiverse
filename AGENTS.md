@@ -181,7 +181,11 @@ registered as tests.
 - **Directories**: each backend root holds directories only, full English
   names, mirrored across backends; a CPU-only domain is absent under `cuda/`,
   never renamed. Shared code goes in the matching pillar directory.
-- **C++ style** is pinned by `.clang-format`.
+- **C++ style** follows Microsoft: `.clang-format` (their style, pointers at the
+  type) and `.clang-tidy` (the checks of Microsoft's CCF, each deviation with its
+  reason in the file). Zero findings and zero compiler warnings (`-Wall -Wextra
+  -Wshadow`). `// NOLINT(<check>): <reason>` only for a false positive or a
+  deliberate choice.
 
 ## Testing
 
@@ -255,8 +259,17 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 runs the checks of `.github/ci.toml` that it affects (`.github/check.py cpp python regressions`,
 incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
 check on every platform. Do not run the same tests by hand before a push. CUDA and
-MPI run on the GPU node through `.agents/skills/atomiverse-cluster/gpu_job.sh`. Format C++
-with `clang-format -i` (`.clang-format` pins the style). Never bypass the hooks with `--no-verify`.
+MPI run on the GPU node through `.agents/skills/atomiverse-cluster/gpu_job.sh`.
+Never bypass the hooks with `--no-verify`.
+
+| Tool | Files | When |
+|---|---|---|
+| clang-format, ruff, gersemi, shellcheck, typos | C++/CUDA, Python, CMake, shell, all text | every commit |
+| clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
+| compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
+| AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
+
+The devbox image has the same tools; `check.py versions` keeps the pins together.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 

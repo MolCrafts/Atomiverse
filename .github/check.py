@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import os
 import platform
 import re
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,11 +147,8 @@ def tool_path(env: dict[str, str]) -> dict[str, str]:
 built: set[str] = set()
 
 
-def native(kind: str = "cpu") -> Path:
-    """Build and install the native wheel; its CMake tree also holds the unit tests."""
-    build = WORK / kind
-    if kind in built:
-        return build / "cmake"
+def configuration(kind: str, **extra: str) -> dict[str, str]:
+    """The CMake definitions of a build in ``build/check/<kind>``."""
     os.environ["ATV_MOLPY_PATH"] = str(molpy_cache() / "molpy")
     if platform.system() == "Darwin":
         prefixes = [
@@ -158,7 +157,7 @@ def native(kind: str = "cpu") -> Path:
         ]
         os.environ["CMAKE_PREFIX_PATH"] = os.pathsep.join(prefixes)
     molpy_wheel()
-    from atomiverse.cli.build import BuildState, build_env, build_wheel_command, run_config, state_file_in_build
+    from atomiverse.cli.build import BuildState, run_config, state_file_in_build
     from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
     from atomiverse.cli.source import resolve_source
 
@@ -177,15 +176,29 @@ def native(kind: str = "cpu") -> Path:
             "ATV_BUILD_BENCHMARKS": "ON",
             "ATV_TEST_TIMEOUT_SECONDS": TIMEOUT,
             "ATV_TEST_OMP_THREADS": "1",
+            "ATV_WARNINGS_AS_ERRORS": "ON",
             "CMAKE_BUILD_WITH_INSTALL_RPATH": "ON",
+            "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
             "BLA_VENDOR": "OpenBLAS",
             "CMAKE_CXX_COMPILER_LAUNCHER": shutil.which("ccache") or "",
             "Rust_TOOLCHAIN": rust(),
             "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
-        },
+        }
+        | extra,
     )
+    build = WORK / kind
     run_config(config, resolve_source(str(ROOT)), build_dir=build)
-    defines = BuildState.load(state_file_in_build(build)).defines
+    return BuildState.load(state_file_in_build(build)).defines
+
+
+def native(kind: str = "cpu") -> Path:
+    """Build and install the native wheel; its CMake tree also holds the unit tests."""
+    build = WORK / kind
+    if kind in built:
+        return build / "cmake"
+    defines = configuration(kind)
+    from atomiverse.cli.build import build_env, build_wheel_command
+
     shutil.rmtree(build / "dist", ignore_errors=True)
     command = build_wheel_command(ROOT / "python", build, defines, python=str(PYTHON))
     run(*command, env=tool_path(build_env(jobs())))
@@ -194,7 +207,7 @@ def native(kind: str = "cpu") -> Path:
     return build / "cmake"
 
 
-def ctest(tree: Path, *selection: str) -> None:
+def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
     # Every test runs one thread. Leave cores free, so that a loaded machine does
     # not turn the time limit of a test into a failure.
     run(
@@ -204,7 +217,7 @@ def ctest(tree: Path, *selection: str) -> None:
         "--no-tests=error",
         "--output-on-failure",
         "--timeout",
-        TIMEOUT,
+        timeout,
         "-j",
         max(1, jobs() // 2 if jobs() > 8 else jobs()),
         *selection,
@@ -222,8 +235,124 @@ def check_versions() -> None:
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
     if set(re.findall(r"project\(Atomiverse\s+VERSION\s+([^\s)]+)", cmake)) != {version}:
         sys.exit(f"CMakeLists.txt and python/src/atomiverse/__init__.py must both say {version}")
+    same_tool_versions()
     if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{version}":
         sys.exit(f"the release tag must be v{version}")
+
+
+def same_tool_versions() -> None:
+    """One version of each linter: the commit hooks, the checks and the development image."""
+    hooks = dict(
+        re.findall(r"repo: \S*/(\S+)\n\s+rev: \w+\s+# v?(\S+)", (ROOT / ".pre-commit-config.yaml").read_text())
+    )
+    names = {"mirrors-clang-format": "clang-format", "ruff-pre-commit": "ruff", "gersemi-pre-commit": "gersemi"}
+    wanted = {names.get(name, name): version for name, version in hooks.items() if name != "pre-commit-hooks"}
+    wanted["clang-tidy"] = wanted["clang-format"]
+    image = dict(re.findall(r"([\w-]+)==([\w.]+)", (ROOT / "benchmarks/framework/devbox/Dockerfile").read_text()))
+    group = dict(item.split("==") for item in toml("python/pyproject.toml")["dependency-groups"]["ci"] if "==" in item)
+    for place, versions in (("devbox/Dockerfile", image), ("python/pyproject.toml", group)):
+        for name in wanted.keys() & versions.keys():
+            if versions[name] != wanted[name]:
+                sys.exit(f"{place} has {name} {versions[name]}, .pre-commit-config.yaml has {wanted[name]}")
+
+
+def tidy(tree: Path, files: list[str], lines: dict[str, list[list[int]]] | None = None) -> None:
+    """clang-tidy with .clang-tidy; every finding is an error. ``lines`` limits it to changed lines."""
+    command = [PYTHON.with_name("clang-tidy"), "-p", tree, "--quiet", "--warnings-as-errors=*"]
+    # clang-tidy brings the headers of its own clang, which has no omp.h: use the one of the compiler.
+    header = Path(subprocess.check_output(["c++", "-print-file-name=include/omp.h"], text=True).strip())
+    if header.is_file():
+        openmp = WORK / "openmp"
+        openmp.mkdir(exist_ok=True)
+        (openmp / "omp.h").unlink(missing_ok=True)
+        (openmp / "omp.h").symlink_to(header)
+        command.append(f"--extra-arg=-isystem{openmp}")
+    if lines is not None:
+        command.append("--line-filter=" + json.dumps([{"name": name, "lines": at} for name, at in lines.items()]))
+
+    def one(file: str) -> tuple[int, str]:
+        done = subprocess.run([*map(str, command), file], check=False, cwd=ROOT, capture_output=True, text=True)
+        return done.returncode, done.stdout or done.stderr
+
+    print(f"+ clang-tidy on {len(files)} files", flush=True)
+    failed = 0
+    with ThreadPoolExecutor(jobs()) as pool:
+        for code, output in pool.map(one, files):
+            if code:
+                failed += 1
+                print(output, flush=True)
+    if failed:
+        sys.exit(f"clang-tidy: findings in {failed} files")
+
+
+def sources(tree: Path) -> list[str]:
+    """The C++ files of this repository that the tree compiles."""
+    commands = json.loads((tree / "compile_commands.json").read_text(encoding="utf-8"))
+    files = {Path(entry["file"]).resolve() for entry in commands}
+    return sorted(str(f) for f in files if f.suffix == ".cpp" and f.is_relative_to(ROOT) and WORK not in f.parents)
+
+
+def check_tidy() -> None:
+    """clang-tidy on every C++ file."""
+    tree = native()
+    tidy(tree, sources(tree))
+
+
+def changed_lines() -> dict[str, list[list[int]]]:
+    """File → line ranges that the push (or this branch, outside a push) changes."""
+    base = (
+        os.environ.get("PRE_COMMIT_FROM_REF")
+        or subprocess.check_output(["git", "merge-base", "HEAD", "origin/dev"], cwd=ROOT, text=True).strip()
+    )
+    head = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
+    command = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, head, "--", "*.cpp", "*.h"]
+    changed: dict[str, list[list[int]]] = {}
+    name = ""
+    for line in subprocess.check_output(command, cwd=ROOT, text=True).splitlines():
+        if line.startswith("+++ "):
+            name = line.removeprefix("+++ b/")
+        elif hunk := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line):
+            first, count = int(hunk[1]), int(hunk[2] or 1)
+            if count:
+                changed.setdefault(name, []).append([first, first + count - 1])
+    return changed
+
+
+def check_tidy_diff() -> None:
+    """clang-tidy on the changed lines, before a push. A header is read through one file that includes it."""
+    changed = changed_lines()
+    if not changed:
+        return
+    tree = native()
+    known = sources(tree)
+    files = {str(ROOT / name) for name in changed} & set(known)
+    dependencies = subprocess.check_output(["ninja", "-C", tree, "-t", "deps"], text=True)
+    users = {block.split(":", 1)[0]: block for block in dependencies.split("\n\n")}
+    for header in (name for name in changed if name.endswith(".h")):
+        including = [f for f in known if any(f"{Path(f).name}.o" in user and header in users[user] for user in users)]
+        same_name = [f for f in including if Path(header).stem in Path(f).stem]
+        files.update((same_name or including)[:1])
+    tidy(tree, sorted(files), changed)
+
+
+def check_sanitize() -> None:
+    """The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer."""
+    tree = WORK / "sanitize/cmake"
+    defines = configuration("sanitize", ATV_SANITIZE="address,undefined", ATV_BUILD_BENCHMARKS="OFF")
+    defines |= {"ATV_BUILD_PYTHON": "OFF", "ATV_BUILD_EXAMPLES": "OFF", "ATV_TEST_TIMEOUT_SECONDS": "120"}
+    run(
+        "cmake",
+        "-S",
+        ROOT,
+        "-B",
+        tree,
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        *(f"-D{k}={v}" for k, v in defines.items()),
+    )
+    run("cmake", "--build", tree, "--parallel", jobs())
+    ctest(tree, "-LE", "mpi|regression|cuda", timeout="120")
 
 
 def check_cpp() -> None:

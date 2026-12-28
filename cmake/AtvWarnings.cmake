@@ -1,0 +1,17 @@
+# Compiler warnings and sanitizers of the targets written here. Include it after the dependencies: options of a directory
+# reach the targets that are added later, and the headers of a dependency are SYSTEM.
+
+option(ATV_WARNINGS_AS_ERRORS "Fail on a compiler warning (CI does; a user's newer compiler must not)" OFF)
+set(ATV_SANITIZE "" CACHE STRING "Sanitizers of the C++ code, e.g. address,undefined")
+
+if(NOT MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow>")
+    if(ATV_WARNINGS_AS_ERRORS)
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
+    endif()
+endif()
+
+if(ATV_SANITIZE)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fsanitize=${ATV_SANITIZE};-fno-sanitize-recover=all;-fno-omit-frame-pointer;-g1>")
+    add_link_options("-fsanitize=${ATV_SANITIZE}")
+endif()

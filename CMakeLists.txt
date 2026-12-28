@@ -177,26 +177,31 @@ FetchContent_Declare(
     xtl
     GIT_REPOSITORY https://github.com/xtensor-stack/xtl.git
     GIT_TAG c52350e283b98e5d69dbc50726925a1f8e16c57c # 0.8.2
+    SYSTEM
 )
 FetchContent_Declare(
     xtensor
     GIT_REPOSITORY https://github.com/xtensor-stack/xtensor.git
     GIT_TAG f115228a7fc277b9be1bef34572831f8fd53ac73 # 0.27.1
+    SYSTEM
 )
 FetchContent_Declare(
     xtensor-blas
     GIT_REPOSITORY https://github.com/xtensor-stack/xtensor-blas.git
     GIT_TAG 836a8047413eb64ce8e034ab6ab7ce1608562bfc # 0.23.0
+    SYSTEM
 )
 FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git
     GIT_TAG 79524ddd08a4ec981b7fea76afd08ee05f83755d # v1.17.0
+    SYSTEM
 )
 FetchContent_Declare(
     xsimd
     GIT_REPOSITORY https://github.com/xtensor-stack/xsimd.git
     GIT_TAG e88a72831858123924f7118f345dfe5d70d95991 # 14.3.0
+    SYSTEM
 )
 if(NOT SKBUILD)
     set(SPDLOG_INSTALL ON CACHE BOOL "Install public C++ dependency" FORCE)
@@ -216,6 +221,8 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
 endif()
 
 # ── Library ──
+
+include(cmake/AtvWarnings.cmake)
 
 # ── OpenMP ──
 # Apple Clang doesn't ship OpenMP; use Homebrew libomp if available.
@@ -1494,13 +1501,6 @@ target_link_libraries(
 # not see it.
 target_compile_options(atomiverse PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-march=native>)
 
-# Dead helpers and variables must show up in the build log. Not -Werror: a
-# compiler upgrade must not break the build.
-target_compile_options(
-    atomiverse
-    PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wunused-function -Wunused-variable>
-)
-
 # Floating point is strict: no -ffast-math for the library. A force kernel
 # may opt in alone, through set_source_files_properties, when a measured gain
 # is recorded here and its NVE energies still agree to 1e-12 (relative).
@@ -1729,7 +1729,7 @@ if(ATV_BUILD_PYTHON)
         endif()
     endif()
     atv_mark_hip_sources(${_ATV_NB_SRCS})
-    nanobind_add_module(_atomiverse ${_ATV_NB_SRCS})
+    nanobind_add_module(_atomiverse NB_SUPPRESS_WARNINGS ${_ATV_NB_SRCS})
     if(ATV_BUILD_HF)
         target_compile_definitions(
             _atomiverse
@@ -1891,6 +1891,7 @@ if(ATV_BUILD_TESTS OR (ATV_BUILD_BENCHMARKS AND ATV_BUILD_MD AND ATV_BUILD_IO))
         googletest
         GIT_REPOSITORY https://github.com/google/googletest.git
         GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
+        SYSTEM
     )
     FetchContent_MakeAvailable(googletest)
 endif()
