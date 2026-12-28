@@ -145,7 +145,7 @@ The sole public I/O currency is **`Frame`** = `blocks` + `meta` + `box`.
 | --- | --- |
 | **Frame** | System state: positions, species, charges, masks/regions, topology, energies, forces, box, meta |
 | **Owning type** (ctor args / public members) | Algorithm parameters (`tol`, cutoffs, `dt`, basis) |
-| **Categorical slots** | Other components (`set_evaluator`, `set_engine`, `set_integrator`) |
+| **Categorical slots** | Other components (`set_evaluator`, `set_integrator`) |
 | **Engine-private only** | `cpu::Context` / `cuda::Context`, `LaunchContext`, `SolverContext`, service slices |
 
 Users never define, fill, subclass or pass a Context, and never hand-drive
@@ -185,17 +185,31 @@ C++ columns are `frame.span(ColKey)` (non-owning `Span<T>`); typed scalars are
 
 - Workflows are **composed** from presets + Components. AIMD = `MD` + an
   electronic evaluator. QM/MM = the same + MM evaluators + a connection-layer
-  evaluator that `set_engine`s the QM method — no `QmmmDriver`, no second MD.
+  evaluator that holds the QM method (`set_evaluator`) — no `QmmmDriver`, no second MD.
 - A new preset needs a genuinely new **loop topology**; a different force
   recipe is a Component.
 - Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no category driver bases.
 
-### 7. No freestanding integral bag
+### 7. One word and one verb per role
+
+| Word | Means | Examples |
+| --- | --- | --- |
+| **Evaluator** | takes a Frame, gives its energy, forces or stress | `LJCut`, `RHF`, `GFN1`, `PW`, a QM/MM coupling |
+| **Solver** | an algorithm that solves equations | `EigenSolver`, `PoissonSolver`, a charge-equilibration solver |
+
+| Verb | On |
+| --- | --- |
+| `calc_energy(frame)` | every whole method |
+| `calc_forces(frame)`, `calc_stress(frame)` | methods that have them; both also give the energy |
+| `solve(n_states)` | excited-state eigenproblems on a converged reference (`TDA`, `TDDFT`, `CISD`) |
+| `run(...)` | loops (`MD`, `Minimize`, `MC`, paths, `Hessian`) and analyses that yield no energy |
+
+The names are the same on CPU, on CUDA and in Python. In Python a class lives at
+`atv.<category>.<name>` and nowhere else.
 
 Integral state is **private fields** on the concrete method (`ints_S_`,
-`ints_Hcore_`, shells), rebuilt from Frame; engines take a non-owning
-`internal::IntegralView`. Public API is only `RHF{basis, …}.run(frame)` /
-`.forces(frame)`, same shape on CUDA.
+`ints_Hcore_`, shells), rebuilt from Frame; builders take a non-owning
+`internal::IntegralView`. There is no freestanding integral bag.
 
 ### 8. Every method domain has its own build flag
 
@@ -462,15 +476,15 @@ Binding summary; the mechanism is in the archived
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);        // Frame in / Frame out; workspace private
+rhf.calc_energy(frame); // Frame in / Frame out; workspace private
 ```
 
 | Member | Does | Frame writes (overwrite) |
 | --- | --- | --- |
-| `run(Frame&)` | SCF | `kEnergy` [eV] |
-| `run(const Frame&)` | SCF, geometry read-only | nothing |
-| `forces(Frame&)` | SCF + forces | `kAtom_f*` [eV/Å], `kEnergy` |
-| `stress(Frame&)` (periodic) | SCF + analytic stress; returns σ [eV/Å³] | `kStress` = σΩ [eV], `kEnergy` |
+| `calc_energy(Frame&)` | SCF | `kEnergy` [eV] |
+| `calc_energy(const Frame&)` | SCF, geometry read-only | nothing |
+| `calc_forces(Frame&)` | SCF + forces | `kAtom_f*` [eV/Å], `kEnergy` |
+| `calc_stress(Frame&)` (periodic) | SCF + analytic stress; returns σ [eV/Å³] | `kStress` = σΩ [eV], `kEnergy` |
 
 - Knobs of those members (FD step, strain step, axis mask) are members. FD
   oracles stay free functions (`*_forces_fd`, `*_stress_fd`) in public units;

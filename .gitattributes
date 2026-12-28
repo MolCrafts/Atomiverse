@@ -3,10 +3,8 @@
 # twice is harmless or reported (AGENTS.md, "Lists that many branches extend").
 /benchmarks/perf/cases.cmake                merge=union
 /docs/api/*-symbols.txt                     merge=union
-/python/src/atomiverse/_exports.py          merge=union
 /python/src/atomiverse/_scf_names.py        merge=union
 /python/src/atomiverse/md/_names.py         merge=union
 /python/src/bindings/potential_headers.h    merge=union
 /python/src/bindings/scf_headers.h          merge=union
-/python/tests/_public_names.py              merge=union
 /tests/unit_tests.cmake                     merge=union
