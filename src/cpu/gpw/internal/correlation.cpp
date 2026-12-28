@@ -668,7 +668,7 @@ class CrystalRepulsion
         fft.execute_fwd();
         const fftw_complex* u = fft.out();
         const auto rows = static_cast<std::size_t>(crystal_.n[1]);
-        const auto columns = static_cast<std::size_t>(crystal_.n[2] / 2 + 1);
+        const auto columns = static_cast<std::size_t>(crystal_.n[2]) / 2 + 1;
         double sum = 0.0;
         g = 0;
         for (const std::size_t i : wave[0])

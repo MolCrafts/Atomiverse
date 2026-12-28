@@ -78,13 +78,14 @@ TEST(ProductCollint, CollintGroupsAgreeWithDirectSumsForEveryPowerOfZ)
             double shape = 0;
             for (int image = 0; image < 27; ++image)
             {
-                const double x = r[0] - 1.3 + (image / 9 - 1) * grid.L[0];
-                const double y = r[1] - 1.3 + (image / 3 % 3 - 1) * grid.L[1];
-                const double z = r[2] - 1.3 + (image % 3 - 1) * grid.L[2];
+                const int cell[3] = {image / 9 - 1, image / 3 % 3 - 1, image % 3 - 1};
+                const double x = r[0] - 1.3 + cell[0] * grid.L[0];
+                const double y = r[1] - 1.3 + cell[1] * grid.L[1];
+                const double z = r[2] - 1.3 + cell[2] * grid.L[2];
                 shape += std::pow(z, power) * std::exp(-1.1 * (x * x + y * y + z * z));
             }
             largest = std::max(largest, std::abs(shape));
-            EXPECT_NEAR(rho[g], weight * shape, 1e-6) << power;
+            EXPECT_NEAR(rho[g], weight * shape, 1e-7) << power;
             v[g] = std::cos(0.3 * static_cast<double>(g));
             expected += v[g] * shape;
         }
