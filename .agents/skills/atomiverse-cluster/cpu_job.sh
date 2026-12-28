@@ -22,7 +22,7 @@
 # ATV_BUILD_DIR, ATV_KEEP_BUILD, ATV_RUN (shell command after ctest in this
 # module env; ${BUILD} expands in it). A benchmark needs the whole node:
 #   sbatch -A <account> -n 256 --exclusive -t 02:00:00 \
-#     --export=ALL,ATV_CMAKE_FLAGS="-DATV_BUILD_BENCHMARKS=ON -DATV_USE_MPI=ON -DATV_BUILD_KSPACE=ON",ATV_TARGETS=run_atv_gaff,ATV_CTEST_RE='^$',GAFF_DATA_DIR=<dir>,ATV_RUN='benchmarks/compare/gaff-liquid/run_cpu_matrix.sh' \
+#     --export=ALL,ATV_CMAKE_FLAGS="-DATV_BUILD_BENCHMARKS=ON -DATV_USE_MPI=ON -DATV_BUILD_KSPACE=ON",ATV_TARGETS=run_atv_gaff,ATV_CTEST_RE='^$',ATV_RUN='mpirun -np 128 ${BUILD}/bin/run_atv_gaff --data <file> --ff <file> --steps 1000' \
 #     .agents/skills/atomiverse-cluster/cpu_job.sh
 
 set -euo pipefail
