@@ -53,7 +53,13 @@ if __name__ == "__main__":
     print(mm.__version__, "two-copy energy", energy, "kJ/mol", file=sys.stderr)
     assert abs(np.sqrt(energy) / 2 - data["omega_per_bead_ps"]) < 1e-12
     del ctx, integrator
-    for factor in (1, 2, 4):
+    cases = (
+        [(p, 1) for p in data["rings"]]
+        if "rings" in data
+        else [(data["beads"], f) for f in (1, 2, 4)]
+    )
+    for beads, factor in cases:
+        data["beads"] = beads
         ctx, integrator = context(data, factor, "Reference")
         last = 0
         for step in data["samples"]:
@@ -70,10 +76,19 @@ if __name__ == "__main__":
                 )
                 for b in range(data["beads"])
             ]
+            kinetic = sum(s.getKineticEnergy()._value for s in states)
+            potential = [s.getPotentialEnergy()._value for s in states]
+            total = integrator.getTotalEnergy()._value
             print(
                 json.dumps(
                     dict(
-                        version=mm.__version__,
+                        version=mm.version.full_version,
+                        beads=beads,
+                        dt=data["dt_ps"] / factor,
+                        temperature=data["temperature_K"],
+                        thermostat=False,
+                        kinetic=kinetic,
+                        spring=total - kinetic - sum(potential),
                         platform=ctx.getPlatform().getName(),
                         factor=factor,
                         step=step,
@@ -85,8 +100,8 @@ if __name__ == "__main__":
                             for s in states
                         ],
                         f=[s.getForces(asNumpy=True)._value.tolist() for s in states],
-                        potential=[s.getPotentialEnergy()._value for s in states],
-                        H=integrator.getTotalEnergy()._value,
+                        potential=potential,
+                        H=total,
                     )
                 )
             )

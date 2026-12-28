@@ -234,7 +234,7 @@ void Rpmd::run(Frame& frame, BigInt steps) {
             for (BigInt step = 0; step < steps; ++step) {
                 modes.advance(dt_ / 2);
                 std::exception_ptr failure;
-#if defined(_OPENMP) && !defined(ATV_USE_MPI)
+#if defined(_OPENMP) && !defined(ATV_HAS_MPI)
 #pragma omp parallel for schedule(static) if (cutoff_                          \
                                                   && size_t(n) * p_ >= 16384)
 #endif
