@@ -422,6 +422,12 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     for (int row = 0; row < count_; ++row) {
         int i = rows_[row], cell = bin_[i];
         auto& force = forces_[i];
+        // Accumulate across image boxes and reduce each SIMD sum once per atom.
+        using B = xsimd::batch<double>;
+        B ax(0.), ay(0.), az(0.), ae(0.), axx(0.), ayy(0.), azz(0.), axy(0.),
+            axz(0.), ayz(0.);
+        double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0, zz = 0, xy = 0,
+               xz = 0, yz = 0;
         for (int u = -shells_; u <= shells_; ++u)
             for (int v = -shells_; v <= shells_; ++v)
                 for (int t = -shells_; t <= shells_; ++t) {
@@ -431,14 +437,9 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                     double x = x_[row] - u * side[0] / g,
                            y = y_[row] - v * side[1] / g,
                            z = z_[row] - t * side[2] / g;
-                    double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0,
-                           zz = 0, xy = 0, xz = 0, yz = 0;
                     const bool central = !u && !v && !t;
                     // Keep the self lane out of vector division. The scalar tail
                     // handles the rest of the central box and incomplete batches.
-                    using B = xsimd::batch<double>;
-                    B ax(0.), ay(0.), az(0.), ae(0.), axx(0.), ayy(0.), azz(0.),
-                        axy(0.), axz(0.), ayz(0.);
                     int j = start_[other];
                     int stop = central ? row : start_[other + 1];
                     for (; j + int(B::size) <= stop; j += B::size) {
@@ -461,16 +462,6 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                         axz += h * dx * dz;
                         ayz += h * dy * dz;
                     }
-                    fx = xsimd::reduce_add(ax);
-                    fy = xsimd::reduce_add(ay);
-                    fz = xsimd::reduce_add(az);
-                    e = xsimd::reduce_add(ae);
-                    xx = xsimd::reduce_add(axx);
-                    yy = xsimd::reduce_add(ayy);
-                    zz = xsimd::reduce_add(azz);
-                    xy = xsimd::reduce_add(axy);
-                    xz = xsimd::reduce_add(axz);
-                    yz = xsimd::reduce_add(ayz);
                     for (; j < start_[other + 1]; ++j) {
                         if (central && row == j)
                             continue;
@@ -490,17 +481,27 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                         xz += h * dx * dz;
                         yz += h * dy * dz;
                     }
-                    force[0] += fx;
-                    force[1] += fy;
-                    force[2] += fz;
-                    energy += .5 * e;
-                    w[0] += .5 * xx;
-                    w[1] += .5 * yy;
-                    w[2] += .5 * zz;
-                    w[3] += .5 * xy;
-                    w[4] += .5 * xz;
-                    w[5] += .5 * yz;
                 }
+        fx += xsimd::reduce_add(ax);
+        fy += xsimd::reduce_add(ay);
+        fz += xsimd::reduce_add(az);
+        e += xsimd::reduce_add(ae);
+        xx += xsimd::reduce_add(axx);
+        yy += xsimd::reduce_add(ayy);
+        zz += xsimd::reduce_add(azz);
+        xy += xsimd::reduce_add(axy);
+        xz += xsimd::reduce_add(axz);
+        yz += xsimd::reduce_add(ayz);
+        force[0] += fx;
+        force[1] += fy;
+        force[2] += fz;
+        energy += .5 * e;
+        w[0] += .5 * xx;
+        w[1] += .5 * yy;
+        w[2] += .5 * zz;
+        w[3] += .5 * xy;
+        w[4] += .5 * xz;
+        w[5] += .5 * yz;
     }
     if (!std::isfinite(energy))
         throw std::invalid_argument("PeriodicFMM: separate coincident charges");
