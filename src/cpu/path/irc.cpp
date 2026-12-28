@@ -133,6 +133,7 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
                     throw std::invalid_argument(
                         "Irc: expected finite coordinates and forces");
         }
+        branch.final_force_norm = fn;
         branch.converged = fn < f_tol;
         if (branch.converged || s == max_steps)
             return;

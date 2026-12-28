@@ -135,14 +135,28 @@ point including the kick and last update, compare E and each force component
 to the independent string surface within 1e−10 absolute. With offsets u,v
 from each Gaussian centre, sum g = A exp(a u² + b uv + c v²) for energy
 and −g (2au + bv, bu + 2cv, 0) for force. Reusing g costs four exponentials
-per sample. Stop at |F| < 0.05 or after 300 Euler updates of 0.02 F/|F|.
+per sample. Stop at |F| < 0.05 or after 300 accepted updates of at most 0.02 along F.
 Both final energies must be strictly below −50. Require the correct nearest
 minimum within two steps plus √2 × 0.0005 for rounded planar coordinates.
-Fixed steps can oscillate near a minimum. The separate 200-update case
+Rejected trial steps are absent from the history. The separate 200-update case
 allows a rise of at most 1.0 per update. Reversing the mode must exchange
 both histories and fail the original direction check.
 
-From this directory with Atomiverse installed, regenerate and replay with
+The refined pin solves F = 0 and diagonalizes the planar Hessian, summing
+g (p pᵀ + [[2a,b],[b,2c]]) with p the exponent gradient. Orient the single
+negative mode toward positive y. From ±0.001 along it, SciPy DOP853 follows
+dr/dt = F, the same curve since ds/dt = |F|. Relative tolerances 1e−9 and
+1e−12 must yield the same polished roots within 1e−10, with positive
+curvature. The roots have energies −146.699517209954 and −80.767818129659.
+Require endpoint distance ≤ 1e−9 and force norm < 1e−8 on both branches.
+Repeating the positive kick for both endpoints must fail the basin check.
+
+IRC halves uphill or direction-reversing trials from the last accepted
+point and doubles the next trial length up to the requested maximum.
+Within 32 machine epsilons times max(1, |E|), require decreasing force norm.
+This bounds work to 65 trials per update with linear history storage.
+
+From this directory with NumPy, SciPy and Atomiverse installed, regenerate and replay with
 
 ```sh
 python3 -B pin_irc_muller_brown.py irc_muller_brown.json > irc_muller_brown.jsonl

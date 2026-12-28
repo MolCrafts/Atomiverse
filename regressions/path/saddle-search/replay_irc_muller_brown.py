@@ -58,6 +58,10 @@ def replay(sign=1, mode=pin["mode"], **changes):
             stopped = math.hypot(*f) < settings["f_tol"]
             assert stopped == (i == updates and converged)
             history.append((p, f, energy))
+        assert (
+            abs(getattr(irc, branch + "_final_force_norm") - math.hypot(*f))
+            <= tol["force"]
+        )
         assert converged or updates == settings["max_steps"]
         histories.append(history)
     print(

@@ -56,6 +56,11 @@ class Irc {
     /// @brief Read the forward endpoint.
     /// @return Last energy in frame units.
     double forward_final_energy() const { return forward_energies().back(); }
+    /// @brief Read the forward endpoint force magnitude.
+    /// @return First particle force norm in frame force units.
+    double forward_final_force_norm() const {
+        return result_().forward.final_force_norm;
+    }
     /// @brief Count forward updates.
     /// @return Completed moves excluding the kick.
     BigInt forward_updates() const { return forward_energies().size() - 1; }
@@ -77,6 +82,11 @@ class Irc {
     /// @brief Read the backward endpoint.
     /// @return Last energy in frame units.
     double backward_final_energy() const { return backward_energies().back(); }
+    /// @brief Read the backward endpoint force magnitude.
+    /// @return First particle force norm in frame force units.
+    double backward_final_force_norm() const {
+        return result_().backward.final_force_norm;
+    }
     /// @brief Count backward updates.
     /// @return Completed moves excluding the kick.
     BigInt backward_updates() const { return backward_energies().size() - 1; }
@@ -94,6 +104,7 @@ class Irc {
     struct Branch {
         std::vector<double> energies;
         std::vector<std::array<double, 6>> samples;
+        double final_force_norm = 0;
         bool converged = false;
     };
     struct Result {

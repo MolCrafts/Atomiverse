@@ -405,7 +405,7 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 
 ::: ATV::cpu::path::BandLBFGS
 
-## Fixed-image strings
+## Intrinsic reaction coordinate
 
 `atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
 traces the [one-particle Müller–Brown path](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate).
@@ -416,10 +416,14 @@ unchanged. Python exposes only this dimensionless surface.
 
 Use finite positive lengths for `kick` and `step`, a finite positive force
 threshold `f_tol` and an integer `max_steps` from 1 through 2147483646.
-Each branch takes fixed Euler steps along the unit force until its norm
+Each branch moves along the unit force by at most `step`. Uphill moves and
+reversed directional forces trigger halving. Within energy roundoff the
+force norm must decrease. Stagnation raises after 64 halvings or when the
+coordinates cannot change. The branch stops when its force norm
 is strictly below `f_tol` or the branch exhausts its update budget.
 
-Read `forward_energies` (a tuple), `forward_final_energy`, `forward_updates`
+Read `forward_energies` (a tuple), `forward_final_energy`,
+`forward_final_force_norm`, `forward_updates`
 and `forward_converged` after a successful run. Replace `forward_` with
 `backward_` for the opposite direction. Each history starts at the kick and
 contains one more sample than the update count. `forward_image(i)` and
@@ -427,6 +431,8 @@ contains one more sample than the update count. `forward_image(i)` and
 energy for zero-based indices. A failed rerun preserves both prior results.
 
 ::: ATV::cpu::path::Irc
+
+## Fixed-image strings
 
 `atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
 requires at least three images including the two endpoints, positive finite

@@ -363,7 +363,8 @@ struct NEB {
 void bind_path(nb::module_& m) {
     nb::class_<PythonIrc>(m, "Irc",
                           "Unit-mass intrinsic reaction coordinate on the "
-                          "dimensionless Müller–Brown surface.")
+                          "dimensionless Müller–Brown surface. Backtracking "
+                          "limits each accepted displacement to step.")
         .def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01,
              nb::arg("max_steps") = 500, nb::arg("f_tol") = 0.001,
              nb::arg("kick") = 0.05)
@@ -389,6 +390,12 @@ void bind_path(nb::module_& m) {
             [](const PythonIrc& s) { return s.idle().forward_final_energy(); },
             "Last evaluated energy.")
         .def_prop_ro(
+            "forward_final_force_norm",
+            [](const PythonIrc& s) {
+                return s.idle().forward_final_force_norm();
+            },
+            "Force magnitude at the last accepted image.")
+        .def_prop_ro(
             "forward_updates",
             [](const PythonIrc& s) { return s.idle().forward_updates(); },
             "Completed moves excluding the kick.")
@@ -410,6 +417,12 @@ void bind_path(nb::module_& m) {
             "backward_final_energy",
             [](const PythonIrc& s) { return s.idle().backward_final_energy(); },
             "Last evaluated energy.")
+        .def_prop_ro(
+            "backward_final_force_norm",
+            [](const PythonIrc& s) {
+                return s.idle().backward_final_force_norm();
+            },
+            "Force magnitude at the last accepted image.")
         .def_prop_ro(
             "backward_updates",
             [](const PythonIrc& s) { return s.idle().backward_updates(); },

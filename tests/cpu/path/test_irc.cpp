@@ -14,32 +14,22 @@
 
 using namespace ATV;
 
-TEST(Irc, RunDescendsFromSaddleIntoBothWells) {
-    cpu::Frame saddle(1);
-    // Near published MB saddle (−0.822, 0.624)
-    saddle.span(kAtom_x)[0] = -0.822;
-    saddle.span(kAtom_y)[0] = 0.624;
-    saddle.span(kAtom_z)[0] = 0;
-    saddle.span(kAtom_mass)[0] = 1.0;
-    saddle.span(kAtom_type)[0] = 1;
-    saddle.span(kAtom_tag)[0] = 1;
-    saddle.box = cpu::Box::cubic(100.0);
-
-    cpu::path::Irc irc(0.02, 200, 1e-2, 0.1);
-    irc.use_muller_brown();
-    irc.run(saddle, 0.0, 1.0);
-
-    auto check_mono = [](const std::vector<double>& E) {
-        for (std::size_t i = 1; i < E.size(); ++i) {
-            // Allow small numerical rises of 1.0 energy unit on MB surface.
-            EXPECT_LE(E[i], E[i - 1] + 1.0) << "i=" << i;
-        }
-    };
-    check_mono(irc.forward_energies());
-    check_mono(irc.backward_energies());
-    // Both ends should be deep in a well (MB minima ~ −146 and −81)
-    EXPECT_LT(irc.forward_final_energy(), -50.0);
-    EXPECT_LT(irc.backward_final_energy(), -50.0);
+TEST(Irc, RunHalvesReversedTrialWithoutRecordingIt) {
+    cpu::Frame saddle(1), out;
+    cpu::path::Irc irc(1, 1, 1e-8, .375);
+    irc.set_force_fn([](cpu::Frame& f) {
+        const double y = f.span(kAtom_y)[0];
+        f.meta.get(kEnergy) = .5 * y * y;
+        f.span(kAtom_fy)[0] = -y;
+        f.span(kAtom_fx)[0] = f.span(kAtom_fz)[0] = 0;
+    });
+    irc.run(saddle);
+    EXPECT_EQ(irc.forward_updates(), 1);
+    irc.forward_image(1, out);
+    EXPECT_EQ(out.span(kAtom_y)[0], .125);
+    EXPECT_EQ(irc.forward_final_force_norm(), .125);
+    EXPECT_EQ(irc.backward_final_force_norm(), .125);
+    EXPECT_FALSE(irc.forward_converged());
 }
 
 TEST(Irc, ConstructorRejectsInvalidControls) {

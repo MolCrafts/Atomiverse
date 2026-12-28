@@ -523,8 +523,9 @@ print(end["atoms"]["x"], end["atoms"]["fx"])
 ```
 
 The forward branch enters well A and the backward branch enters well C.
-Both use all 300 updates. A fixed step can overshoot a minimum, so a low
-energy alone does not show force convergence. Reverse the mode to exchange
+Both converge in fewer than 50 accepted updates. The solver halves trial
+steps that overshoot. Check each convergence flag and read the residuals
+with `forward_final_force_norm` and `backward_final_force_norm`. Reverse the mode to exchange
 the two paths. Use `forward_image(0)` to inspect the first kicked point.
 
 ## Following a fixed-image string
