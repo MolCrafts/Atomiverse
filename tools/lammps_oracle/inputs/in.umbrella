@@ -1,0 +1,17 @@
+clear
+units metal
+atom_style full
+newton on
+boundary p p p
+region box block 0 {side} 0 {side} 0 {side}
+create_box {ntypes} box improper/types 2 extra/improper/per/atom 2 extra/special/per/atom 3
+{atoms}
+mass * 12
+pair_style zero 8
+pair_coeff * *
+improper_style umbrella
+{interaction}
+compute pv all pressure NULL improper
+thermo_style custom step pe eimp vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+run 0 post no
