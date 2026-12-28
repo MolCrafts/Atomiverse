@@ -57,7 +57,8 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     // replaces the attenuated exchange of a range-separated functional.
     if (ri_ == RI::None && !is_hf) {
         // Keep screened KS Coulomb increments below the energy resolution.
-        exact_.prepare(integrals, max_memory_mb, mpi, 0.0, 1e-16);
+        exact_.prepare(integrals, max_memory_mb, mpi, 0.0, 1e-16,
+                       exchange_.beta != 0.0);
     } else if (ri_ == RI::None || (ri_ == RI::J && exchange_.alpha > 0.0)) {
         exact_.prepare(integrals, max_memory_mb, mpi);
     }

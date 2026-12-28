@@ -180,7 +180,7 @@ inline void contract_k(int n, int m, const double* p, double* k,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
-                      double omega, double threshold) {
+                      double omega, double threshold, bool reserve_lr_cache) {
     if (!std::isfinite(threshold) || threshold < 0)
         throw std::invalid_argument(
             "Schwarz cutoff must be finite and nonnegative");
@@ -297,7 +297,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        prepare_direct((.95 * memory_mb - resident_mb()) * 1e6);
+        const double available = (.95 * memory_mb - resident_mb()) * 1e6;
+        prepare_direct(reserve_lr_cache ? .5 * available : available);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}",
              cache_bytes(), elapsed_ms(start), ranks_, omega_);
