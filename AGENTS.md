@@ -107,8 +107,8 @@ registered as tests.
    topology. Inheritance is `Concrete → Kind → Component`. A level more is
    allowed only where it states a contract that other code reads, or holds
    the state and steps its subclasses share (`Pair`, `KSpace`,
-   `DistanceConstraints`, `MeanFieldMethod`); never for a category or for
-   another constructor. No category driver bases.
+   `DistanceConstraints`, `MeanFieldMethod`); never for a category, nor for a
+   class that only calls a public setter of its base. No category driver bases.
 7. **One word and one verb per role**, the same on CPU, CUDA and in Python.
    *Evaluator*: a Frame in, its energy, forces or stress out, whatever the
    physics (`LJCut`, `RHF`, `GFN1`, `PW`). *Solver*: an algorithm that solves

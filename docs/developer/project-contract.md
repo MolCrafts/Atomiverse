@@ -202,8 +202,8 @@ C++ columns are `frame.span(ColKey)` (non-owning `Span<T>`); typed scalars are
 - Inheritance is `Concrete → Kind → Component`. A level more is allowed only
   where it states a contract that other code reads, or holds the state and
   steps its subclasses share (`Pair`, `KSpace`, `DistanceConstraints`,
-  `MeanFieldMethod`); never for a category or for another constructor. The
-  core and the backend half of `Driver` count as one level. No category driver
+  `MeanFieldMethod`); never for a category, nor for a class that only calls a
+  public setter of its base. The core and the backend half of `Driver` count as one level. No category driver
   bases.
 
 ### 7. One word and one verb per role
