@@ -6,7 +6,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <numbers>
 #include <numeric>
 #include <span>
 #include <vector>
@@ -35,10 +34,8 @@ struct Primitive {
     }
 
     double residual(double delta) const {
-        // Preserve small corrections exactly inside the principal interval.
-        if (count != 4 || std::abs(delta) < std::numbers::pi)
-            return delta;
-        return std::atan2(std::sin(delta), std::cos(delta));
+        return count == 4 ? std::atan2(std::sin(delta), std::cos(delta))
+                          : delta;
     }
 };
 
