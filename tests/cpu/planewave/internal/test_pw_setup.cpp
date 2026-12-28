@@ -120,6 +120,47 @@ TEST(PwSetup, NcVlocToGspaceInterpolatesFourierJetValue)
     }
 }
 
+namespace
+{
+/// Matrix element <q|V_NL|p> of the rotated projectors and of the full D
+/// matrix with analytic Gaussian radial integrals.
+std::array<double, 2> s_and_p_elements(const decltype(pwt::gaussian_kb())& data,
+                                       const std::vector<KBProjector>& projectors, const Vec3& q, const Vec3& p, int g,
+                                       int h, double omega)
+{
+    const double qn = q.norm();
+    const double pn = p.norm();
+    double cosine = 0;
+    for (int axis = 0; axis < 3; ++axis)
+        cosine += q[axis] * p[axis] / (qn * pn);
+    double got = 0;
+    double want = 0;
+    for (int l = 0; l <= 1; ++l)
+    {
+        // Addition theorem sums all m analytically. At atom R=0,
+        // (-i)^l phase cancels its conjugate in the KB operator.
+        const double factor = 4 * M_PI / omega * (2 * l + 1) * (l == 0 ? 1.0 : cosine);
+        for (const auto& projector : projectors)
+        {
+            if (projector.l == l)
+                got += factor * projector.d * projector.f_G[g] * projector.f_G[h];
+        }
+        for (int i = 0; i < 5; ++i)
+        {
+            for (int j = 0; j < 5; ++j)
+            {
+                if (data.upf.kb[i].l == l && data.upf.kb[j].l == l)
+                {
+                    want += factor * data.upf.d_ij[5 * i + j] * pwt::gaussian_radial(l, data.alpha[i], qn) *
+                            pwt::gaussian_radial(l, data.alpha[j], pn);
+                }
+            }
+        }
+    }
+    return {got, want};
+}
+} // namespace
+
 TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator)
 {
     auto data = pwt::gaussian_kb();
@@ -157,37 +198,8 @@ TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator)
         {
             for (int h = 0; h < gv.count(); ++h)
             {
-                const Vec3 q = gv.g[g] + gv.kvec;
-                const Vec3 p = gv.g[h] + gv.kvec;
-                const double qn = q.norm();
-                const double pn = p.norm();
-                double cosine = 0;
-                for (int axis = 0; axis < 3; ++axis)
-                    cosine += q[axis] * p[axis] / (qn * pn);
-                double got = 0;
-                double want = 0;
-                for (int l = 0; l <= 1; ++l)
-                {
-                    // Addition theorem sums all m analytically. At atom R=0,
-                    // (-i)^l phase cancels its conjugate in the KB operator.
-                    const double factor = 4 * M_PI / omega * (2 * l + 1) * (l == 0 ? 1.0 : cosine);
-                    for (const auto& projector : result[0])
-                    {
-                        if (projector.l == l)
-                            got += factor * projector.d * projector.f_G[g] * projector.f_G[h];
-                    }
-                    for (int i = 0; i < 5; ++i)
-                    {
-                        for (int j = 0; j < 5; ++j)
-                        {
-                            if (data.upf.kb[i].l == l && data.upf.kb[j].l == l)
-                            {
-                                want += factor * data.upf.d_ij[5 * i + j] * pwt::gaussian_radial(l, data.alpha[i], qn) *
-                                        pwt::gaussian_radial(l, data.alpha[j], pn);
-                            }
-                        }
-                    }
-                }
+                const auto [got, want] =
+                    s_and_p_elements(data, result[0], gv.g[g] + gv.kvec, gv.g[h] + gv.kvec, g, h, omega);
                 ASSERT_TRUE(std::isfinite(got));
                 largest_error = std::max(largest_error, std::abs(got - want));
             }
@@ -261,6 +273,30 @@ TEST(PwSetup, SetupKbProjectorsIntegratesEachCompactPrefixToItsOwnEndpoint)
     EXPECT_NEAR(operator_value, want, 1e-12);
 }
 
+namespace
+{
+/// Projector amplitudes [projector][m][mode] in a cell of 64 Bohr^3.
+using CartesianProjectors = std::array<std::array<std::array<std::complex<double>, 5>, 7>, 8>;
+CartesianProjectors cartesian_projectors(const NcPotentialData& data, const GVectorList& gv, const Vec3& atom)
+{
+    CartesianProjectors raw{};
+    for (int i = 0; i < 8; ++i)
+    {
+        const int l = data.kb[i].l;
+        const std::complex<double> il = pwt::minus_i_power(l);
+        for (int g = 0; g < 5; ++g)
+        {
+            const auto q = gv.g[g] + gv.kvec;
+            const auto jet = nc_projector_cartesian_jet(data, i, q);
+            const std::complex<double> phase = std::polar(1., -q.dot(atom));
+            for (int m = 0; m < jet.components; ++m)
+                raw[i][m][g] = 4 * pwt::kPi / 8 * il * phase * jet.value[m];
+        }
+    }
+    return raw;
+}
+} // namespace
+
 TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
 {
     using C = std::complex<double>;
@@ -270,7 +306,6 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
     GVectorList gv;
     gv.g.assign(modes.begin(), modes.end());
     const std::vector<Vec3> positions(atoms.begin(), atoms.end());
-    constexpr double pref = 4 * pwt::kPi / 8;
     for (const Vec3& k : {Vec3{0, 0, 0}, Vec3{.17, .05, -.08}})
     {
         gv.kvec = k;
@@ -279,20 +314,7 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
         ASSERT_EQ(normal.size(), positions.size());
         for (std::size_t a = 0; a < positions.size(); ++a)
         {
-            std::array<std::array<std::array<C, 5>, 7>, 8> raw{};
-            for (int i = 0; i < 8; ++i)
-            {
-                const int l = data.kb[i].l;
-                const C il = pwt::minus_i_power(l);
-                for (int g = 0; g < 5; ++g)
-                {
-                    const auto q = gv.g[g] + k;
-                    const auto jet = nc_projector_cartesian_jet(data, i, q);
-                    const C phase = std::polar(1., -q.dot(positions[a]));
-                    for (int m = 0; m < jet.components; ++m)
-                        raw[i][m][g] = pref * il * phase * jet.value[m];
-                }
-            }
+            const auto raw = cartesian_projectors(data, gv, positions[a]);
             for (int g = 0; g < 5; ++g)
             {
                 for (int h = 0; h < 5; ++h)
