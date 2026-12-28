@@ -61,3 +61,23 @@ if __name__ == "__main__":
         [2 * x, 4 * y, 6 * z],
         [1, -2 * y, 0],
     )
+
+    x = F(1, 2)
+    for y in (2, 1):
+        a = (x + 1) ** 2 / 2 + 2 * (y - 2) ** 2
+        b = (x - 1) ** 2 / 2 + 2 * (y - 2) ** 2 + 1
+        print(
+            json.dumps(
+                dict(
+                    python=platform.python_version(),
+                    case="translated",
+                    q=[str(x), y, 0],
+                    energy_a=str(a),
+                    energy_b=str(b),
+                    fa=[str(-x - 1), 4 * (2 - y), 0],
+                    fb=[str(1 - x), 4 * (2 - y), 0],
+                    gap=str(a - b),
+                    norm=0,
+                )
+            )
+        )

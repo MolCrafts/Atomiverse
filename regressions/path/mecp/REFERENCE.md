@@ -41,3 +41,16 @@ For the line search only, estimate the changes in E₀ and c by contracting
 the actual displacement with the endpoint averages of g and n respectively.
 This trapezoidal integral is exact for quadratic surfaces. Convergence
 always uses the returned energies and forces directly.
+
+## Translated quadratics
+
+The same commands also check A = ((x+1)² + 4(y−2)² + z²)/2 and
+B = ((x−1)² + 4(y−2)² + z²)/2 + 1. Equality gives 2x−1 = 0.
+Tangent curvatures 4 and 1 give the unique minimum (1/2,2,0),
+A = B = 9/8, with forces (−3/2,0,0) and (1/2,0,0).
+Freezing y at 1 gives (1/2,1,0), energy 25/8 and both y forces 4.
+Both projected norms vanish. Require each energy within 1e-9 eV
+and retain the coordinate, force and residual limits above. Rotate the
+free case about z with cosine 3/5 and sine 4/5 and exchange surfaces.
+With y mobile at (1/2,1,0), the first step takes y to 5 and raises
+both energies. With no halvings the initial state must survive exactly.

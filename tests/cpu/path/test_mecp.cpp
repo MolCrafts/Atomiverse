@@ -33,6 +33,7 @@ TEST_F(MECP, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW(cpu::path::MECP(1., 0), std::invalid_argument);
     EXPECT_THROW(cpu::path::MECP(1., 1., -1), std::invalid_argument);
     EXPECT_THROW(cpu::path::MECP(1., 1., 1., 0), std::invalid_argument);
+    EXPECT_THROW(cpu::path::MECP(1., 1., 1., 8, -1), std::invalid_argument);
 }
 
 TEST_F(MECP, RunCorrectsGapWithParallelGradientsOnLastUpdate) {
@@ -77,5 +78,8 @@ TEST_F(MECP, RunPreservesAcceptedPointWhenBacktrackingFails) {
     EXPECT_EQ(method.stop_reason(), "line_search_failed");
     EXPECT_EQ(frame.span(kAtom_x)[0], 0);
     EXPECT_DOUBLE_EQ(method.gap(), -1);
+    EXPECT_EQ(method.rejected_trials(), 32);
+    EXPECT_DOUBLE_EQ(method.projected_force_norm(), 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], -2);
 }
 } // namespace

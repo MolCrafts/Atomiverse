@@ -3,12 +3,14 @@
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/path/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace ATV::cpu::path {
 namespace {
@@ -60,6 +62,47 @@ void evaluate(Frame& surface, const Frame& point,
     }
 }
 
+std::vector<size_t> free_axes(const Frame& f) {
+    const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
+    TagIndex rows;
+    std::vector<std::array<bool, 3>> frozen(f.nlocal());
+    const auto tags = f.span(kAtom_tag);
+    for (int i = 0; i < f.nlocal(); ++i) {
+        if (f.blocks.contains("fixed_axes") && !rows.emplace(tags[i], i).second)
+            throw std::invalid_argument("Supply unique atom tags");
+        if (mobile && f.span(ATV::minimizer::kAtomFixed)[i])
+            frozen[i].fill(true);
+    }
+    if (f.blocks.contains("fixed_axes")) {
+        const auto& block = f.block("fixed_axes");
+        for (const auto& key : internal::axis_columns)
+            if (!f.has(key.block, key.key)
+                || block.columns().at(key.key).cols() != 1
+                || block.columns().at(key.key).dtype() != key.dtype)
+                throw std::invalid_argument("Supply integer fixed_axes columns "
+                                            "tag, fixed_x, fixed_y, fixed_z");
+        std::unordered_set<int> seen;
+        for (int i = 0; i < block.rows(); ++i) {
+            int tag = f.span(internal::axis_columns[0])[i];
+            if (!rows.contains(tag) || !seen.insert(tag).second)
+                throw std::invalid_argument(
+                    "Supply known, unique fixed_axes tags");
+            for (int d = 0; d < 3; ++d) {
+                int value = f.span(internal::axis_columns[d + 1])[i];
+                if (value != 0 && value != 1)
+                    throw std::invalid_argument("Set fixed_axes to 0 or 1");
+                if (value)
+                    frozen[rows.at(tag)][d] = true;
+            }
+        }
+    }
+    std::vector<size_t> axes;
+    for (size_t i = 0; i < frozen.size(); ++i)
+        for (size_t d = 0; d < 3; ++d)
+            if (!frozen[i][d])
+                axes.push_back(3 * i + d);
+    return axes;
+}
 struct Point {
     Frame frame;
     std::vector<double> x, g, n;
@@ -99,8 +142,8 @@ class CrossingStep final : public Optimizer {
     const std::function<void(Frame&)>& a_;
     const std::function<void(Frame&)>& b_;
     const double max_step_;
-    const int count, dim;
-    std::vector<int> rows;
+    const int dim, trials;
+    const std::vector<size_t>& axes;
     Point trial;
     Frame a, b;
     minimizer::LbfgsHistory history;
@@ -110,24 +153,23 @@ class CrossingStep final : public Optimizer {
   public:
     Point current;
     CrossingResiduals residuals{};
-    BigInt updates = 0;
+    BigInt updates = 0, rejected = 0;
 
-    CrossingStep(const Frame& frame, int mobile, double cap, int memory,
+    CrossingStep(const Frame& frame, const std::vector<size_t>& free,
+                 double cap, int memory, int retries,
                  const std::function<void(Frame&)>& first,
                  const std::function<void(Frame&)>& second)
-        : a_(first), b_(second), max_step_(cap), count(mobile), dim(3 * count),
+        : a_(first), b_(second), max_step_(cap),
+          dim(static_cast<int>(free.size())), trials(retries + 1), axes(free),
           trial(frame, dim), a(frame), b(frame),
           history(memory, dim, [](double v) { return v; }), projected(dim),
           step(dim), next(dim), current(frame, dim) {
-        rows.reserve(count);
+
         for (int i = 0; i < frame.nlocal(); ++i) {
             for (auto key : positions)
                 if (!std::isfinite(frame.span(key)[i]))
                     throw std::invalid_argument(
                         "MECP: supply finite coordinates");
-            if (count == frame.nlocal()
-                || !frame.span(ATV::minimizer::kAtomFixed)[i])
-                rows.push_back(i);
         }
     }
     std::string name() const override { return "mecp"; }
@@ -169,15 +211,15 @@ class CrossingStep final : public Optimizer {
         for (int k = 0; k < 3; ++k) {
             auto fa = a.span(forces[k]), fb = b.span(forces[k]),
                  mean = point.frame.span(forces[k]);
-            auto pos = point.frame.span(positions[k]);
+
             for (int i = 0; i < point.frame.nlocal(); ++i)
                 mean[i] = std::midpoint(fa[i], fb[i]);
-            for (int j = 0; j < count; ++j) {
-                int i = rows[j];
-                point.x[3 * j + k] = pos[i];
-                point.g[3 * j + k] = -mean[i];
-                point.n[3 * j + k] = fb[i] - fa[i];
-            }
+        }
+        for (int j = 0; j < dim; ++j) {
+            const auto i = axes[j] / 3, k = axes[j] % 3;
+            point.x[j] = point.frame.span(positions[k])[i];
+            point.g[j] = -point.frame.span(forces[k])[i];
+            point.n[j] = b.span(forces[k])[i] - a.span(forces[k])[i];
         }
     }
     void project() {
@@ -220,12 +262,9 @@ class CrossingStep final : public Optimizer {
                 * std::max({std::abs(current.ea), std::abs(current.eb),
                             std::abs(origin)});
             auto phi = [&](double alpha, bool) {
-                for (int k = 0; k < 3; ++k) {
-                    auto pos = trial.frame.span(positions[k]);
-                    for (int i = 0; i < count; ++i)
-                        pos[rows[i]] =
-                            current.x[3 * i + k] + alpha * step[3 * i + k];
-                }
+                for (int j = 0; j < dim; ++j)
+                    trial.frame.span(positions[axes[j] % 3])[axes[j] / 3] =
+                        current.x[j] + alpha * step[j];
                 sample(trial);
                 double change = trial.merit(rho) - origin;
                 // Below the resolution of the two absolute energies, integrate
@@ -247,10 +286,11 @@ class CrossingStep final : public Optimizer {
                 }
                 return minimizer::LsSample{change};
             };
-            return minimizer::armijo_backtrack(phi, 0., slope,
-                                               std::min(1., max_step_ / length),
-                                               1e-4, .5, 32, 0.)
-                .ok;
+            const auto result = minimizer::armijo_backtrack(
+                phi, 0., slope, std::min(1., max_step_ / length), 1e-4, .5,
+                trials, 0.);
+            rejected += result.n_value_evals - result.ok;
+            return result.ok;
         };
 
         if (!search()) {
@@ -272,9 +312,13 @@ class CrossingStep final : public Optimizer {
 };
 } // namespace
 
-MECP::MECP(double gap_tol, double force_tol, double max_step, int memory)
+MECP::MECP(double gap_tol, double force_tol, double max_step, int memory,
+           int retries)
     : gap_tol_(gap_tol), force_tol_(force_tol), max_step_(max_step),
-      memory_(memory) {
+      memory_(memory), max_backtracks_(retries) {
+    if (retries < 0 || retries == std::numeric_limits<int>::max())
+        throw std::invalid_argument(
+            "MECP: supply a representable nonnegative retry budget");
     for (double x : {gap_tol, force_tol, max_step})
         if (!std::isfinite(x) || x <= 0)
             throw std::invalid_argument(
@@ -289,13 +333,12 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
     if (!a_ || !b_ || max_iter < 0)
         throw std::invalid_argument(
             "MECP: set both surfaces and supply max_iter >= 0");
-    const auto mobile = minimizer::internal::mobile_count(frame, false);
-    const int count = mobile.value_or(frame.nlocal());
-    if (count <= 0 || count > std::numeric_limits<int>::max() / 3)
+    rejected_ = 0;
+    const auto axes = free_axes(frame);
+    if (axes.empty() || axes.size() > std::numeric_limits<int>::max())
         throw std::invalid_argument(
             "MECP: supply a nonempty mobile set of representable size");
-
-    CrossingStep step(frame, count, max_step_, memory_, a_, b_);
+    CrossingStep step(frame, axes, max_step_, memory_, max_backtracks_, a_, b_);
     Frame work(frame);
     minimizer::Minimize loop;
     if (units::has_frame_units(work)) {
@@ -315,6 +358,7 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
     reason_ = loop.converged()                 ? "converged"
               : step.residuals.failure.empty() ? "max_iter"
                                                : step.residuals.failure;
+    rejected_ = step.rejected;
     ea_ = step.current.ea;
     eb_ = step.current.eb;
     norm_ = step.residuals.norm;

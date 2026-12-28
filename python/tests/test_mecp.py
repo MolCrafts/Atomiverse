@@ -150,3 +150,12 @@ def test_run_resolves_crossing_after_energy_rescaling(frame, scale):
     assert search.stop_reason == "converged"
     assert frame["atoms"]["x"][0] == 0.5
     assert search.gap == 0.0
+
+
+def test_run_rejects_unknown_constraint_tag(frame, search):
+    block = molpy.Block()
+    for key, value in dict(tag=8, fixed_x=0, fixed_y=1, fixed_z=0).items():
+        block.insert(key, np.array([value], dtype=np.int32))
+    frame["fixed_axes"] = block
+    with pytest.raises(ValueError, match="unique fixed_axes tags"):
+        search.run(frame, 0)

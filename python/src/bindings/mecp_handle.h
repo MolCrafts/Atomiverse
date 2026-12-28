@@ -1,6 +1,8 @@
 #pragma once
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/path/internal/search_axes.h"
 #include "atomiverse/cpu/path/mecp.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include <algorithm>
 #include <limits>
@@ -13,10 +15,11 @@ struct PythonMECP {
     cpu::path::MECP method;
     nb::object prototype, surface_a, surface_b;
     std::vector<double> buffer;
+    static constexpr std::array<std::string_view, 1> extra{"fixed_axes"};
     bool ready = false;
 
-    PythonMECP(double gap, double force, double step, int memory)
-        : method(gap, force, step, memory) {}
+    PythonMECP(double gap, double force, double step, int memory, int retries)
+        : method(gap, force, step, memory, retries) {}
 
     void idle() const {
         if (prototype.is_valid())
@@ -45,7 +48,7 @@ struct PythonMECP {
             // Reimport the snapshot so native checks also cover Python changes
             // to positions, units, cell and identities.
             point = cpu::internal::materialize(
-                *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, {},
+                *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, extra,
                 cpu::internal::FixedAtoms::import_mask);
             point.meta.get(kEnergy) =
                 nb::cast<double>(copy.attr("meta")["energy"]);
@@ -57,8 +60,23 @@ struct PythonMECP {
         ready = false;
         auto ref = borrow_molpy_frame(frame);
         auto point = cpu::internal::materialize(
-            *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, {},
+            *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, extra,
             cpu::internal::FixedAtoms::import_mask);
+        if (molrs::frame_has_block(*ref, "fixed_axes")) {
+            if (!has_molpy_column(*ref, "atoms", "tag"))
+                throw std::invalid_argument(
+                    "Supply atoms.tag when using fixed_axes");
+            const auto count = molrs::frame_block_n_rows(*ref, "fixed_axes");
+            point.blocks.emplace("fixed_axes", cpu::Block(count));
+            for (auto key : cpu::path::internal::axis_columns) {
+                auto values = molrs::frame_column_i32(*ref, key.block, key.key);
+                if (values.size() != count)
+                    throw std::invalid_argument(
+                        "Supply scalar fixed_axes columns");
+                point.block("fixed_axes").insert(key.key, {.dtype = key.dtype});
+                std::ranges::copy(values, point.span(key).data());
+            }
+        }
         prototype = frame.attr("copy")();
         struct Guard {
             nb::object& obj;
@@ -122,9 +140,10 @@ void bind_mecp(nb::module_& m) {
         m, "MECP", nb::type_slots(slots),
         "Local smooth crossing search. gap_tol is energy, force_tol is "
         "energy/length, max_step is total displacement in Frame units.")
-        .def(nb::init<double, double, double, int>(), nb::arg("gap_tol") = 1e-6,
-             nb::arg("force_tol") = 1e-4, nb::arg("max_step") = .2,
-             nb::arg("memory") = 8)
+        .def(nb::init<double, double, double, int, int>(),
+             nb::arg("gap_tol") = 1e-9, nb::arg("force_tol") = 1e-7,
+             nb::arg("max_step") = .2, nb::arg("memory") = 8,
+             nb::arg("max_backtracks") = 31)
         .def(
             "set_surface_a",
             [](PythonMECP& s, nb::callable fn) {
@@ -147,6 +166,9 @@ void bind_mecp(nb::module_& m) {
         .def_prop_ro(
             "stop_reason",
             [](const PythonMECP& s) { return s.result().stop_reason(); })
+        .def_prop_ro(
+            "rejected_trials",
+            [](const PythonMECP& s) { return s.result().rejected_trials(); })
         .def_prop_ro("energy_a",
                      [](const PythonMECP& s) { return s.result().energy_a(); })
         .def_prop_ro("energy_b",

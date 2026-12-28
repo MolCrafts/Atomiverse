@@ -11,6 +11,7 @@ namespace ATV::cpu::path {
 /// @brief Local minimum-energy crossing search for two smooth surfaces.
 /// Callbacks fill kEnergy and all physical forces on isolated copies in
 /// Frame units. The optional int32 atoms.fixed mask freezes whole atoms.
+/// The fixed_axes block freezes individual coordinates by tag.
 class MECP {
   public:
     /// @brief Construct a regular equality-constrained search.
@@ -18,8 +19,10 @@ class MECP {
     /// @param force_tol Mobile projected force norm tolerance (energy/length).
     /// @param max_step Bound on the full displacement norm (length).
     /// @param memory Positive number of L-BFGS curvature pairs.
-    explicit MECP(double gap_tol = 1e-6, double force_tol = 1e-4,
-                  double max_step = .2, int memory = 8);
+    /// @param max_backtracks Maximum halvings per search direction.
+    explicit MECP(double gap_tol = 1e-9, double force_tol = 1e-7,
+                  double max_step = .2, int memory = 8,
+                  int max_backtracks = 31);
 
     /// @brief Install surface A.
     /// @param fn Energy and force callback in Frame units.
@@ -40,6 +43,9 @@ class MECP {
     /// @brief Inspect termination.
     /// @return converged, max_iter, singular, line_search_failed or not_run.
     std::string_view stop_reason() const { return reason_; }
+    /// @brief Inspect backtracking.
+    /// @return Count of discarded trial geometries.
+    BigInt rejected_trials() const { return rejected_; }
     /// @brief Read surface A.
     /// @return Final A energy in Frame units.
     double energy_a() const { return ea_; }
@@ -56,7 +62,8 @@ class MECP {
   private:
     static constexpr double missing = std::numeric_limits<double>::quiet_NaN();
     double gap_tol_, force_tol_, max_step_;
-    int memory_;
+    int memory_, max_backtracks_;
+    BigInt rejected_ = 0;
     std::function<void(Frame&)> a_, b_;
     std::string_view reason_ = "not_run";
     double ea_ = missing, eb_ = missing, norm_ = missing;

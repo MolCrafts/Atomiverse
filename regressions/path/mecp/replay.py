@@ -127,5 +127,110 @@ def main():
     np.testing.assert_array_equal(q, [0] * 3)
 
 
+def translated(start, rotation, frozen=False, reverse=False, reject=False):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([7], dtype=np.int32))
+    for k, v in zip("xyz", rotation @ start, strict=True):
+        atoms.insert(k, np.array([v]))
+    f["atoms"] = atoms
+    if frozen:
+        block = molpy.Block()
+        for key, value in dict(tag=7, fixed_x=0, fixed_y=1, fixed_z=0).items():
+            block.insert(key, np.array([value], dtype=np.int32))
+        f["fixed_axes"] = block
+
+    def evaluate(sign):
+        def callback(frame):
+            x, y, z = rotation.T @ coordinates(frame)
+            frame.meta["energy"] = float(
+                ((x + sign) ** 2 + 4 * (y - 2) ** 2 + z * z) / 2 + (sign < 0)
+            )
+            force = rotation @ [-x - sign, 4 * (2 - y), -z]
+            for key, v in zip("xyz", force, strict=True):
+                frame["atoms"]["f" + key] = np.array([v])
+            return force
+
+        return callback
+
+    method = MECP(1e-10, 1e-10, max_step=5, max_backtracks=0 if reject else 31)
+    method.set_surface_a(evaluate(-1 if reverse else 1))
+    method.set_surface_b(evaluate(1 if reverse else -1))
+
+    def state():
+        return [
+            *coordinates(f),
+            f.meta["energy"],
+            *(f["atoms"]["f" + k][0] for k in "xyz"),
+            method.energy_a,
+            method.energy_b,
+            method.gap,
+            method.projected_force_norm,
+        ]
+
+    if reject:
+        method.run(f, 0)
+        initial = state()
+        assert method.run(f, 1) == 0 and method.stop_reason == "line_search_failed"
+        assert state() == initial and method.rejected_trials == 1
+    else:
+        method.run(f, 100)
+        assert method.converged
+    q = coordinates(f)
+    x, y, z = rotation.T @ q
+    fixed = frozen or reject
+    if fixed:
+        assert y == 1
+    target = rotation @ [0.5, 1 if fixed else 2, 0]
+    energy = 25 / 8 if fixed else 9 / 8
+    np.testing.assert_allclose(q, target, rtol=0, atol=1e-8)
+    assert abs(2 * x - 1) <= 1e-10 and abs(method.gap) <= 1e-10
+    assert (
+        abs(method.projected_force_norm - np.hypot(0 if frozen else 4 * (2 - y), z))
+        <= 1e-10
+    )
+    assert (
+        max(
+            abs(e - energy)
+            for e in (method.energy_a, method.energy_b, f.meta["energy"])
+        )
+        <= 1e-9
+    )
+    for sign in (1, -1):
+        np.testing.assert_allclose(
+            evaluate(sign)(f.copy()),
+            rotation @ [-0.5 - sign, 4 if fixed else 0, 0],
+            atol=1e-8,
+            rtol=0,
+        )
+    np.testing.assert_allclose(
+        state()[4:7], rotation @ [-0.5, 4 if fixed else 0, 0], atol=1e-8, rtol=0
+    )
+    assert f["atoms"]["tag"][0] == 7
+    print(
+        json.dumps(
+            dict(
+                start=start,
+                rotation=rotation.tolist(),
+                frozen=frozen,
+                reverse=reverse,
+                reject=reject,
+                state=state(),
+                reason=method.stop_reason,
+            )
+        )
+    )
+
+
 if __name__ == "__main__":
     main()
+    for reverse in (False, True):
+        translated([0, 1, 1], np.eye(3), reverse=reverse)
+        translated([0.5, 1, 0], np.eye(3), reverse=reverse)
+        translated([0, 1, 1], np.eye(3), frozen=True, reverse=reverse)
+        translated(
+            [0, 1, 1], np.array([[3, -4, 0], [4, 3, 0], [0, 0, 5]]) / 5, reverse=reverse
+        )
+    translated([0.5, 1, 0], np.eye(3), reject=True)
