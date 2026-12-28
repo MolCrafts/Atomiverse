@@ -1719,7 +1719,9 @@ for mf in (
     print(mf.energy(), mf.nonlocal_energy())  # Hartree, total already includes VV10
 ```
 
-Use this option for standalone ground-state energies. Forces, Hessians,
+Use this option for standalone ground-state energies with native WB97M
+exchange. Any nonnegative `hybrid_alpha_override`, including `0.0`, is
+rejected. Forces, Hessians,
 response, solvent, D4 and SOSCF are unsupported. With the default
 `vv10=False`, the nonlocal contribution is zero. Read it after convergence.
 The RKS `grid_xc_energy()` value excludes VV10 in either mode.

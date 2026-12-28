@@ -2014,7 +2014,8 @@ void bind_scf(nb::module_& m) {
            [](MethodHandle<RKS>& self, bool enabled) {
                self.method.vv10 = enabled;
            },
-           "Include VV10 for standalone WB97M energies only.")
+           "Include VV10 for standalone WB97M energies with native exchange. "
+           "hybrid_alpha_override must be negative (zero is rejected).")
         .def(
             "nonlocal_energy",
             [](const MethodHandle<RKS>& self) {
@@ -2163,7 +2164,8 @@ void bind_scf(nb::module_& m) {
            [](MethodHandle<UKS>& self, bool enabled) {
                self.method.vv10 = enabled;
            },
-           "Include VV10 for standalone WB97M energies only.")
+           "Include VV10 for standalone WB97M energies with native exchange. "
+           "hybrid_alpha_override must be negative (zero is rejected).")
         .def(
             "nonlocal_energy",
             [](const MethodHandle<UKS>& self) {

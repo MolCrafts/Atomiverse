@@ -87,7 +87,7 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
 #pragma omp parallel for num_threads(scratch.size()) schedule(static, 1)
     for (size_t ii = 0; ii < count; ii += tile) {
         auto& work = scratch[omp_get_thread_num()];
-        for (size_t jj = ii; jj < count; jj += tile) {
+        auto accumulate = [&]<bool reverse>(size_t jj) {
             for (size_t i = ii; i < std::min(ii + tile, count); ++i) {
                 Batch f(0.), u(0.), w(0.);
                 for (size_t j = jj; j < std::min(jj + tile, count);
@@ -105,7 +105,7 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
                     f += t;
                     u += a;
                     w += d * a;
-                    if (ii != jj) {
+                    if constexpr (reverse) {
                         auto v = Batch(q[i]) * r;
                         auto b = v * g * (h + h + g) * r;
                         (load(work.f) + v).store_aligned(work.f.data() + j);
@@ -117,7 +117,10 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
                 work.u[i] += xsimd::reduce_add(u);
                 work.w[i] += xsimd::reduce_add(w);
             }
-        }
+        };
+        accumulate.operator()<false>(ii);
+        for (size_t jj = ii + tile; jj < count; jj += tile)
+            accumulate.operator()<true>(jj);
     }
 #pragma omp parallel for reduction(+ : energy)
     for (size_t i = 0; i < count; ++i) {

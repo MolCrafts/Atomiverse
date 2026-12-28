@@ -341,6 +341,9 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests) {
     literal_jk(ints.ERI, P0, J0, K0);
     literal_jk(ints.ERI, P1, J1, K1);
     literal_jk(ints.ERI, P2, J2, K2);
+    const RealMatrix symmetric = P1 + xt::transpose(P1);
+    RealMatrix Js, Ks;
+    literal_jk(ints.ERI, symmetric, Js, Ks);
     ints.ERI = {};
     internal::ExactJK engine;
     for (double mb : {4000.0, 0.0}) {
@@ -354,6 +357,13 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests) {
         expect_close(Kb, RealMatrix(-0.3 * K1), 2e-10);
         expect_close(Jc, J2, 2e-10);
         expect_close(Kc, RealMatrix(0.5 * K2), 2e-10);
+
+        const internal::JKRequest mixed[] = {{&P0, &Ja, nullptr, 1.0, 0},
+                                             {&symmetric, &Jc, &Kc, 0.5, 1}};
+        engine.compute(mixed);
+        expect_close(Ja, J0, 2e-10);
+        expect_close(Jc, Js, 2e-10);
+        expect_close(Kc, RealMatrix(0.5 * Ks), 2e-10);
     }
 }
 

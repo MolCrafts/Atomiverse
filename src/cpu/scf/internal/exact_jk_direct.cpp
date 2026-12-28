@@ -375,7 +375,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     // A symmetric density makes the four reverse K contractions the
     // transpose of the forward ones. Equal shell pairs already include
     // both directions, so digest those at half weight before unfolding.
-    bool symmetric = mk == 1;
+    // The generic multi-J digest reads both K orientations.
+    bool symmetric = mk == 1 && mj <= 1;
     // Test the input before C P C^T rounds its two triangles separately.
     for (const auto& request : requests) {
         if (!symmetric || !request.K)
