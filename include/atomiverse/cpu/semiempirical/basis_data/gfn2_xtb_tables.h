@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/gfn2_xtb_tables.h
-/// @brief Static GFN2-xTB element parameters (H/C/N/O). Transcribed from
+/// @brief Static GFN2-xTB element parameters (H/C/N/O/F). Transcribed from
 ///        param_gfn2-xtb.txt / tblite xtb/gfn2.f90 (Bannwarth 2019).
 #pragma once
 
@@ -29,17 +29,16 @@ struct Gfn2ElementRow {
     double zeff = 0;      ///< Effective nuclear charge for repulsion.
     double dkernel = 0;   ///< Dipole AXC kernel [Eh].
     double qkernel = 0;   ///< Quadrupole AXC kernel [Eh].
-    double mprad = 0;     ///< AES base damping radius [Å].
+    double mprad = 0;     ///< AES base damping radius [Bohr].
     double mpvcn = 0;     ///< AES valence CN.
     double en = 0;        ///< Pauling electronegativity.
     double rcov = 0;      ///< Pyykkö covalent radius [Å] (CN', ×4/3).
-    /// Atomic radius of the H⁰ distance polynomial Π(R) [Å]. Equals rcov
-    /// except O (0.64 Å): only that value reproduces xtb 6.7.1 / tblite
-    /// 0.4.0 H⁰-only water energies (1e-11 Eh); C, N match at rcov.
+    /// H⁰ polynomial radius [Å] from mctc-lib atomicrad, distinct from
+    /// the CN radius for O and F.
     double rpoly = 0;
 };
 
-/// @brief GFN2-xTB H/C/N/O. Values from tblite `tblite_xtb_gfn2`.
+/// @brief GFN2-xTB H/C/N/O/F. Values from tblite `tblite_xtb_gfn2`.
 inline constexpr Gfn2ElementRow kGfn2Elements[] = {
     // H
     {1,
@@ -133,6 +132,30 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.44,
      0.63,
      0.64},
+    // F: tblite 0.8.0 xtb/gfn2.f90, xtb 6.8.0 param_gfn2-xtb.txt Z=9.
+    // Electronegativity and radii: mctc-lib 0.7.0 paulingen, covrad, atomicrad.
+    {9,
+     2,
+     {0, 1},
+     {2, 2},
+     {4, 4},
+     {2.416361, 2.308399},
+     {-23.458179, -15.746583},
+     {0.0394362, -0.0538373},
+     {-0.13011924, -0.12300828},
+     {2.0, 5.0},
+     0.531518,
+     {1.0, 1.1677376},
+     0.1426212,
+     2.421394,
+     7.021486,
+     -0.08339183,
+     -0.00245955,
+     2.4,
+     1.0,
+     3.98,
+     0.64,
+     0.60},
 };
 
 inline constexpr std::size_t kGfn2NElements =

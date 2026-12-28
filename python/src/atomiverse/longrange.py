@@ -4,11 +4,15 @@
 part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
 charge column. Install it once with a NeighborList in Evaluate or local
 MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
-See the Python guide for a two-type example.
+Select the device on the driver, for example
+``av.Evaluate(device="cuda", units="lj")`` or
+``av.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
+be shared across drivers. Keep the mesh and atom types fixed in a
+periodic orthorhombic box. See the Python guide for a two-type example.
 
-``Ewald2D(alpha, cutoff, accuracy=1e-16)`` is the complete Coulomb term
+``Ewald2D(alpha, cutoff, accuracy=1e-16, *, device="cpu")`` is the complete Coulomb term
 for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
-with a half neighbor list in local Evaluate or fixed-cell MD. Preserve
+with a matching device and neighbor list in local Evaluate or fixed-cell MD. Preserve
 the ``iz`` image counts across runs to track physical heights.
 
 In a periodic cell the Coulomb sum ``sum q_i q_j / r_ij`` converges only
@@ -94,6 +98,7 @@ from typing import Any
 
 from atomiverse._binding import (
     _cpp,
+    backend_type,
     has_domain,
     missing_domain_message,
     require_domain,
@@ -108,10 +113,25 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
-Ewald2D = _cpp.Ewald2D
+
+
+def Ewald2D(
+    alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str = "cpu"
+):
+    """Compute the complete Coulomb term for a neutral orthorhombic slab.
+
+    Use the same device ("cpu" or "cuda") as Evaluate or fixed-cell MD.
+    Supply fixed charges and a NeighborList covering cutoff in run lengths.
+    The cutoff must be below half each planar period. Alpha is in inverse
+    run lengths and accuracy bounds the dimensionless reciprocal tail.
+    Keep iz for open z motion and rebuild before the occupied height range
+    grows by more than 1 / alpha.
+    """
+    return backend_type(device, "Ewald2D", "_CudaEwald2D")(alpha, cutoff, accuracy)
+
 
 __all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
-_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -125,6 +145,7 @@ if has_domain("kspace"):
     #: ``units`` is the run's LAMMPS style, default
     #: :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
+    KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME

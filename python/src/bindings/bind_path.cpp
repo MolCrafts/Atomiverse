@@ -1,7 +1,10 @@
+#include "bind_eigenvector_following.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include <type_traits>
 
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 #include <algorithm>
 #include <array>
@@ -9,9 +12,13 @@
 #include <limits>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/irc.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/path/string_method.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/path/string_method.cuh"
+#endif
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -133,14 +140,57 @@ std::string_view check_endpoints(const cpu::Frame& initial,
     return style;
 }
 
+struct PythonIrc {
+    cpu::path::Irc method;
+    nb::object prototype;
+    bool running = false;
+
+    PythonIrc(double step, BigInt budget, double tolerance, double kick)
+        : method(step, budget, tolerance, kick) {}
+
+    const cpu::path::Irc& idle() const {
+        if (running)
+            throw std::runtime_error("Irc already running");
+        return method;
+    }
+
+    void run(nb::object saddle, double mx, double my) {
+        idle();
+        running = true;
+        struct Guard {
+            bool& flag;
+            ~Guard() { flag = false; }
+        } guard{running};
+        auto copy = saddle.attr("copy")();
+        auto frame = cpu::from_molpy(*borrow_molpy_frame(copy));
+        {
+            nb::gil_scoped_release release;
+            method.run(frame, mx, my);
+        }
+        prototype = std::move(copy);
+    }
+
+    nb::object image(BigInt i, bool forward) const {
+        cpu::Frame f;
+        if (forward)
+            idle().forward_image(i, f);
+        else
+            idle().backward_image(i, f);
+        auto copy = prototype.attr("copy")();
+        cpu::to_molpy(f, *borrow_molpy_frame(copy));
+        return copy;
+    }
+};
+
 // Preserve input-only molpy fields when exporting native image snapshots.
-struct PythonString {
-    cpu::path::StringMethod method;
+template <class Method>
+struct StringBinding {
+    Method method;
     nb::object prototype;
     std::vector<double> coordinates;
     bool running = false;
 
-    PythonString(int count, double step, int budget, double tolerance)
+    StringBinding(int count, double step, BigInt budget, double tolerance)
         : method(count, step, budget, tolerance) {}
 
     void require_idle() const {
@@ -175,7 +225,7 @@ struct PythonString {
         });
     }
 
-    int run(nb::object start, nb::object end) {
+    BigInt run(nb::object start, nb::object end) {
         require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));
         auto b = cpu::from_molpy(*borrow_molpy_frame(end));
@@ -316,13 +366,15 @@ struct NEB {
 };
 } // namespace
 
-void bind_path(nb::module_& m) {
-    nb::class_<PythonString>(m, "StringMethod",
-                             "Fixed-image Cartesian string. Step is "
-                             "length/force and f_tol is force.")
-        .def(nb::init<int, double, int, double>(), nb::arg("n_images") = 12,
-             nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
-             nb::arg("f_tol") = 0.05)
+template <class Method>
+static void bind_string(nb::module_& m, const char* name) {
+    using PythonString = StringBinding<Method>;
+    nb::class_<PythonString> cls(m, name,
+                                 "Fixed-image Cartesian string. Step is "
+                                 "length/force and f_tol is force.");
+    cls.def(nb::init<int, double, BigInt, double>(), nb::arg("n_images") = 12,
+            nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
+            nb::arg("f_tol") = 0.05)
         .def(
             "use_muller_brown",
             [](PythonString& s) {
@@ -330,9 +382,24 @@ void bind_path(nb::module_& m) {
                 s.method.use_muller_brown();
             },
             "Select the one-particle dimensionless Müller–Brown surface.")
-        .def("set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
-             "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
-             "snapshot.")
+        .def(
+            "use_double_well",
+            [](PythonString& s, double coupling) {
+                s.require_idle();
+                s.method.use_double_well(coupling);
+            },
+            nb::arg("coupling") = 0.0,
+            "Sum (x*x-1)**2 + (y*y+z*z)/2 plus coupling*r**2/2 between "
+            "adjacent rows in model units.")
+        .def(
+            "projected_force",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                return s.method.projected_force(i);
+            },
+            nb::arg("i"),
+            "Copy atom-major xyz forces normal to the string at interior "
+            "image i before the last update.")
         .def("run", &PythonString::run, nb::arg("start_frame"),
              nb::arg("end_frame"),
              "Return completed updates between fixed endpoints with matching "
@@ -370,6 +437,93 @@ void bind_path(nb::module_& m) {
                      })
         .def_prop_ro("n_images",
                      [](const PythonString& s) { return s.method.n_images; });
+    if constexpr (std::is_same_v<Method, cpu::path::StringMethod>)
+        cls.def(
+            "set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
+            "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
+            "snapshot.");
+}
+void bind_path(nb::module_& m) {
+    ATV::python::bind_eigenvector_following(m);
+    bind_string<cpu::path::StringMethod>(m, "StringMethod");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_string<ATV::cuda::path::StringMethod>(m, "CudaStringMethod");
+#endif
+    nb::class_<PythonIrc>(m, "Irc",
+                          "Unit-mass intrinsic reaction coordinate on the "
+                          "dimensionless Müller–Brown surface. Backtracking "
+                          "limits each accepted displacement to step.")
+        .def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01,
+             nb::arg("max_steps") = 500, nb::arg("f_tol") = 0.001,
+             nb::arg("kick") = 0.05)
+        .def(
+            "use_muller_brown",
+            [](PythonIrc& s) {
+                s.idle();
+                s.method.use_muller_brown();
+            },
+            "Select the one-particle analytic surface before running.")
+        .def("run", &PythonIrc::run, nb::arg("saddle"), nb::arg("mode_x") = 0.0,
+             nb::arg("mode_y") = 1.0,
+             "Follow both signs of the normalized planar mode without changing "
+             "saddle. Raises RuntimeError if either kick rounds away.")
+        .def_prop_ro(
+            "forward_energies",
+            [](const PythonIrc& s) {
+                return nb::tuple(nb::cast(s.idle().forward_energies()));
+            },
+            "Energy tuple starting at the kick.")
+        .def_prop_ro(
+            "forward_final_energy",
+            [](const PythonIrc& s) { return s.idle().forward_final_energy(); },
+            "Last evaluated energy.")
+        .def_prop_ro(
+            "forward_final_force_norm",
+            [](const PythonIrc& s) {
+                return s.idle().forward_final_force_norm();
+            },
+            "Force magnitude at the last accepted image.")
+        .def_prop_ro(
+            "forward_updates",
+            [](const PythonIrc& s) { return s.idle().forward_updates(); },
+            "Completed moves excluding the kick.")
+        .def_prop_ro(
+            "forward_converged",
+            [](const PythonIrc& s) { return s.idle().forward_converged(); },
+            "True if the force fell below f_tol, false at exhaustion.")
+        .def(
+            "forward_image",
+            [](const PythonIrc& s, BigInt i) { return s.image(i, true); },
+            nb::arg("i"), "Copy evaluated Frame i, starting at zero.")
+        .def_prop_ro(
+            "backward_energies",
+            [](const PythonIrc& s) {
+                return nb::tuple(nb::cast(s.idle().backward_energies()));
+            },
+            "Energy tuple starting at the kick.")
+        .def_prop_ro(
+            "backward_final_energy",
+            [](const PythonIrc& s) { return s.idle().backward_final_energy(); },
+            "Last evaluated energy.")
+        .def_prop_ro(
+            "backward_final_force_norm",
+            [](const PythonIrc& s) {
+                return s.idle().backward_final_force_norm();
+            },
+            "Force magnitude at the last accepted image.")
+        .def_prop_ro(
+            "backward_updates",
+            [](const PythonIrc& s) { return s.idle().backward_updates(); },
+            "Completed moves excluding the kick.")
+        .def_prop_ro(
+            "backward_converged",
+            [](const PythonIrc& s) { return s.idle().backward_converged(); },
+            "True if the force fell below f_tol, false at exhaustion.")
+        .def(
+            "backward_image",
+            [](const PythonIrc& s, BigInt i) { return s.image(i, false); },
+            nb::arg("i"), "Copy evaluated Frame i, starting at zero.");
+
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "

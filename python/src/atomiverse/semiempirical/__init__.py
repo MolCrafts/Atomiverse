@@ -38,9 +38,9 @@ BOMD (Born-Oppenheimer molecular dynamics) is the same method in the MD
 evaluator slot. The frame needs a per-atom ``mass`` column [amu] here, which a
 single point does not::
 
-    sim = atv.MD()
-    sim.set_integrator(atv.VelocityVerlet(0.25))   # [fs]
-    sim.set_observer(atv.InitVelocity(300.0, 42))  # [K], RNG seed
+    sim = atv.MD(units="metal")                       # Å, eV, ps, g/mol, K
+    sim.set_integrator(atv.VelocityVerlet(0.00025))   # [ps] (0.25 fs)
+    sim.set_observer(atv.InitVelocity(300.0, 42))     # [K], RNG seed
     sim.set_evaluator(atv.AM1())
     sim.run(frame, 100)
 
@@ -186,7 +186,7 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules. Set
 #: ``method.with_forces = True`` before ``single_point(frame, method)``
 #: to publish analytic forces alongside energy and Mulliken charges.
 GFN2 = _cpp.GFN2

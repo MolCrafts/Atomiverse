@@ -55,8 +55,9 @@ class XcResponseKernel {
     RealVector apply(const RealVector& v) const;
 
     /// @brief Explicit symmetric K from blockwise grid contractions.
-    /// @return n_ov × n_ov matrix [Hartree].
-    RealMatrix dense() const;
+    /// @param pairs Ordered rotation subset. Empty uses all rotations.
+    /// @return Symmetric matrix on the retained rotations [Hartree].
+    RealMatrix dense(std::span<const Transition> pairs = {}) const;
 
   private:
     struct GridResponse {

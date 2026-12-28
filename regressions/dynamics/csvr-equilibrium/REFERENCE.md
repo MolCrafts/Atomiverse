@@ -79,3 +79,48 @@ mass and identical shifted LJ interactions (ε = σ = 1, cutoff 2.5,
 skin 0.3). Each trial starts fresh, warms up for 20 steps and times
 100 more with seed 7311 and the same thermostat settings as above.
 Each pair in the trials array lists CPU seconds then LAMMPS seconds.
+
+## Ramps and continuation
+
+The C++ client uses the same A and B inputs. For each case heat from 0.5 to
+2 and cool from 2 to 0.5 with `set_T_stop` and `set_run_span(0, 16)`.
+The first update has index 0 and the seventeenth has index 16. Measure
+after 8 and 17 updates in chunks of 7, 1 and 9. Compare the last K with
+one uninterrupted run. For each direction use seeds 50001 through 50512
+in 64 consecutive independent blocks of eight trajectories. Require the
+block mean and unbiased variance averaged over blocks to lie within five
+block standard errors of the following predictions at both observations.
+
+For independent standard normal R and chi-square S with f−1 degrees of
+freedom, let q = (1−c)T/2 at each update. Equation A7 gives
+K′ = (√(cK) + √q R)² + qS. Conditional mean and variance are cK + fq
+and 4cKq + 2fq². Starting at the measured initial K with zero variance,
+propagate V′ = c²V + 4cqM + 2fq² and M′ = cM + fq. This costs constant
+work per update and requires no equilibrium assumption during a ramp.
+All paired K checks use 1e-9 relative error in FP64, exact at zero.
+
+The CPU strong-coupling case uses the drifting type-2 pair among four
+atoms, f = 3, seed 99, dt = 1, τ = 0.1 and T = 0.8. Over 40000 consecutive
+updates require mean 1.2 within 3% and population variance 0.96 within 8%.
+
+Configure the MD build with
+`-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/dynamics/csvr-equilibrium/replay.cmake"`.
+Build target `csvr_replay` and, for CUDA, `csvr_replay_cuda`. With the
+executables on PATH run from the repository root.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+csvr_replay strong
+csvr_replay cpu > cpu.txt
+csvr_replay_cuda cuda > cuda.txt
+python regressions/dynamics/csvr-equilibrium/check.py cpu.txt cuda.txt
+pin=regressions/dynamics/csvr-equilibrium/equilibrium.jsonl
+python -m benchmarks.compare.csvr.compare "$pin" --cpu-samples cpu.npz
+python -m benchmarks.compare.csvr.compare "$pin" --device cuda --cpu-samples cpu.npz
+```
+
+For a CPU-only run omit the CUDA commands and the second file argument
+to `check.py`. CUDA samples run serially in one process with graphs enabled.
+Each sample must match the same seed and completed step on CPU. The
+separate split-run Python test enables component profiling to check step
+counts directly on both devices.

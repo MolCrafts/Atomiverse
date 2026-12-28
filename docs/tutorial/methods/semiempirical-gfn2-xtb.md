@@ -9,15 +9,15 @@ through a damped multipole kernel, with on-site anisotropic XC (AXC) kernels
 dispersion. AES and D4 enter the SCC Fock as \(\partial E/\partial P\), so the
 converged energy is stationary in \(P\) and the closed-form gradient is its
 exact derivative. GFN-xTB is **not** DFTB3++ — different Hamiltonian, tables,
-and oracle (xtb only).
+and reference programs (xtb and tblite).
 
 ## Single point with forces
 
-Use an isolated, closed-shell molecule containing H, C, N and O in any
+Use an isolated, closed-shell molecule containing H, C, N, O and F in any
 combination. Supply atomic numbers and positions in Å. Use a box large
 enough that no pair wraps across a face. The charge defaults to zero and
 must give an even valence electron count that fits the basis. Occupations
-are integers.
+are integers. This example stretches neutral hydrogen fluoride to 1.12 Å.
 
 ```python
 import atomiverse as atv
@@ -28,11 +28,11 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
-atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
-atoms.insert("x", np.array([0.0, 1.10, -0.24]))
-atoms.insert("y", np.array([0.0, 0.0, 0.93]))
-atoms.insert("z", np.zeros(3))
+atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 18.998403163]))
+atoms.insert("x", np.array([0.0, 1.12]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
 frame["atoms"] = atoms
 
 method = atv.GFN2(charge=0)
@@ -61,8 +61,17 @@ Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
+For an extended molecule, choose a box side greater than twice its
+largest Cartesian span. The Gly53 aldehyde case uses the same call as
+hydrogen fluoride with `method.max_scc = 250` and `method.scc_tol = 1e-8`.
+The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
+three-body dispersion with each edge limited to 25 Bohr. Contributions
+decrease smoothly to zero over the last 0.05 Bohr of each range.
+This affects both the total energy and the forces on long chains.
+
 Run `python regressions/semiempirical/gfn2-xtb/public.py` from the source
-root with the matching Python extension. It checks all signed force
+root with the matching Python extension. It checks Gly24 and Gly53 aldehyde
+energies with and without forces, Mulliken charges and all signed force
 components against xtb 6.8.0, including the two water components affected
 by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
@@ -204,13 +213,20 @@ are not assembled.
 
 | Piece | Source in ATV | Oracle twin |
 | ----- | ------------- | ----------- |
-| H/C/N/O element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/C/N/O/F element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | Global AES damp (\(d_{\mathrm{mp3}}=3\), \(d_{\mathrm{mp5}}=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
 
 O `qkernel` is tabulated and non-zero (\(-3.10828\times10^{-3}\) Eh); the
-unit test `test_gfn2_params` asserts that.
+unit test `Gfn2XtbTables.ElementsTabulateOxygenMultipoleKernels` checks it.
+
+Fluorine contributes seven electrons in one 2s and three 2p orbitals.
+The parameters follow tblite 0.8.0 and xtb 6.8.0. The mctc-lib 0.7.0
+coordination radius (0.64 Å) differs from the Hamiltonian polynomial
+radius (0.60 Å). The AES damping radius is 2.4 Bohr. D4 uses the F and
+HF reference charges from dftd4 4.3.1. The public check compares the
+example and larger molecules against tblite 0.8.0.
 
 | Path | Role |
 | ---- | ---- |
@@ -329,7 +345,7 @@ Eh/\(a_0\).
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; not a
+- **H/C/N/O/F tables only.** Unsupported \(Z\) throws with a how-to; not a
   silent skip.
 - **Closed-shell even-electron only.** Odd / non-integer valence count throws.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2

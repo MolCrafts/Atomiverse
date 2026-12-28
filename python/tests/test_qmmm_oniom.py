@@ -1,6 +1,7 @@
 """Unit checks for borrowed ONIOM engines and low-term ownership."""
 
 import gc
+import sys
 
 import molpy
 import numpy as np
@@ -105,3 +106,62 @@ def test_run_keeps_rhf_and_evaluator_alive():
     driver.run(frame)
     assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
     np.testing.assert_array_equal(frame["atoms"]["qm"], [1, 1])
+
+
+@needs("ATV_BUILD_HF")
+def test_set_middle_engines_rejects_aliases_and_mismatched_basis():
+    high, middle = av.RHF("6-31G"), av.RHF("STO-3G")
+    term = coupling().set_engine(high)
+    for pair in ((high, middle), (middle, middle), (middle, high)):
+        with pytest.raises(ValueError, match="distinct"):
+            term.set_middle_engines(*pair)
+    with pytest.raises(ValueError, match="Hamiltonians"):
+        term.set_middle_engines(middle, av.RHF("6-31G"))
+    assert term.set_middle_engines(middle, av.RHF("STO-3G", charge=2)) is term
+    with pytest.raises(ValueError, match="owns"):
+        av.Evaluate(units="metal").set_evaluator(term).set_evaluator(
+            av.PairLJCut(1, 1, 6)
+        )
+
+
+@needs("ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "mask,reason",
+    [
+        (None, "qm_intermediate"),
+        ([0, 0], "nested"),
+        ([0, 1], "nested"),
+        ([1, 2], "largest allowed value"),
+    ],
+)
+def test_run_validates_intermediate_before_preparing_engines(mask, reason):
+    frame = hydrogen(np.ones(2, np.uint64))
+    if mask is not None:
+        frame["atoms"].insert("qm_intermediate", np.array(mask, np.uint64))
+    term = coupling().set_engine(av.RHF("6-31G"))
+    driver = av.Evaluate(units="metal").set_evaluator(term)
+    term.set_middle_engines(av.RHF("STO-3G"), av.RHF("STO-3G"))
+    gc.collect()
+    with pytest.raises((ValueError, RuntimeError), match=reason):
+        driver.run(frame)
+
+
+def test_run_rejects_intermediate_without_middle_engines():
+    frame = hydrogen(np.ones(2, np.uint64))
+    frame["atoms"].insert("qm_intermediate", np.ones(2, np.uint64))
+    with pytest.raises(RuntimeError, match="unsupported column"):
+        av.Evaluate(units="metal").set_evaluator(coupling().set_engine(av.AM1())).run(
+            frame
+        )
+
+
+@needs("ATV_BUILD_HF")
+def test_set_middle_engines_retains_both_borrowed_objects():
+    intermediate, model = av.RHF("STO-3G"), av.RHF("STO-3G")
+    before = sys.getrefcount(intermediate), sys.getrefcount(model)
+    term = coupling().set_middle_engines(intermediate, model)
+    assert sys.getrefcount(intermediate) > before[0]
+    assert sys.getrefcount(model) > before[1]
+    del term
+    gc.collect()
+    assert (sys.getrefcount(intermediate), sys.getrefcount(model)) == before

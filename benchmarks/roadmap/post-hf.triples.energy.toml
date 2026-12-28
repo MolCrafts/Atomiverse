@@ -1,0 +1,9 @@
+chapter = "post-hf.md"
+label = "Restricted perturbative triples"
+scope = "Canonical RHF through CCSD(T) on STO-3G water chains with one frozen occupied orbital per oxygen."
+rows = ["triples.sto3g.water1.energy", "triples.sto3g.water8.energy", "triples.sto3g.water16.energy"]
+cpu_rows = ["triples.sto3g.water1.energy", "triples.sto3g.water8.energy", "triples.sto3g.water16.energy"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CCSD.ccsd_t compared with PySCF for the triples increment and total."

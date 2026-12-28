@@ -13,10 +13,11 @@ BOHR = 1 / 1.8897261245650618
 HA = 27.211386245988
 
 
-def molecule(case):
-    lines = (INPUTS / case / "geo.gen").read_text().splitlines()
+def molecule(case, inputs=INPUTS):
+    lines = (inputs / case / "geo.gen").read_text().splitlines()
     names = lines[1].split()
-    data = np.loadtxt(lines[2:])
+    count, kind = lines[0].split()
+    data = np.loadtxt(lines[2 : 2 + int(count)])
     numbers = {"H": 1, "C": 6, "N": 7, "O": 8}
     z = [numbers[names[int(i) - 1]] for i in data[:, 1]]
     coords = data[:, 2:] / 0.529177249
@@ -27,24 +28,31 @@ def molecule(case):
     for axis, values in zip("xyz", coords.T):
         atoms.insert(axis, values * BOHR)
     frame["atoms"] = atoms
-    frame.box = molpy.Box.cube(100.0)
+    if kind == "S":
+        cell = np.loadtxt(lines[-3:]).T * BOHR / 0.529177249
+        frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+    else:
+        frame.box = molpy.Box.cube(100.0)
     return frame
 
 
-def method():
-    d = av.DFTB3(av.DftbSkSet.threeob)
+def method(boundary=av.DftbBoundary.cluster):
+    d = av.DFTB3(av.DftbSkSet.threeob, boundary)
     d.hubbard_du_ha = av.k3obHubbardDerivsHa
     d.scc_tol = 1e-10
     d.max_scc = 200
     return d
 
 
-def check():
+def check(pin="dampxh.tag", inputs=INPUTS, boundary=av.DftbBoundary.cluster):
+    energies = {}
     passed = True
-    for record in (HERE / "dampxh.tag").read_text().split("CASE ")[1:]:
+    for record in (HERE / pin).read_text().split("CASE ")[1:]:
         case = record.splitlines()[0]
-        frame = molecule(case)
-        d = method()
+        frame = molecule(case, inputs)
+        d = method(boundary)
+        d.run(frame)
+        energies[case] = frame.meta["energy"]
         force = d.forces(frame)
         q = np.asarray(frame["atoms"]["charge"])
         energy = frame.meta["energy"]
@@ -54,7 +62,7 @@ def check():
         ref_q = np.fromstring(" ".join(tags[3].splitlines()[1:]), sep=" ")
         assert q.shape == ref_q.shape and force.shape == ref_f.shape
         errors = dict(
-            energy_ev=abs(energy - ref_e),
+            energy_ev=max(abs(energy - ref_e), abs(energies[case] - ref_e)),
             charge_e=max(abs(q - ref_q)),
             force_ev_a=np.max(abs(force - ref_f)),
             net_e=abs(q.sum()),
@@ -76,7 +84,8 @@ def check():
             x <= limit
             for x, limit in zip(errors.values(), (1e-6, 1e-7, 1e-5, 1e-10, 1e-10))
         )
-    assert passed, "DFTB3 molecular comparison failed"
+    assert passed, f"DFTB3 comparison failed for {pin}"
+    return energies
 
 
 if __name__ == "__main__":

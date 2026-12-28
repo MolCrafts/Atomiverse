@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 
 import importlib
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -77,6 +79,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.potentials.dihedral": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials.improper": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.longrange": ("ATV_BUILD_POTENTIALS",),
+    "atomiverse.forcefield": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.montecarlo": ("ATV_BUILD_MC",),
     "atomiverse.driver": (),
     "atomiverse.perturbation": ("ATV_BUILD_POTENTIALS",),
@@ -110,6 +113,33 @@ class TestDeepModulesImportable:
     def test_deep_module_imports(self, module_name: str) -> None:
         """Each deep canonical module imports on its own."""
         importlib.import_module(module_name)
+
+    @pytest.mark.parametrize(
+        "module_name",
+        [pytest.param(m, marks=needs(*_MODULE_FLAGS[m])) for m in _DEEP_MODULES],
+    )
+    def test_deep_path_resolves_after_importing_only_the_package(
+        self, module_name: str
+    ) -> None:
+        """``av.md.integrator`` works in an interpreter that has imported
+        nothing but ``atomiverse``.
+
+        A fresh interpreter per path: this process has already imported every
+        deep module, which sets the attributes and hides a gap.
+        """
+        path = module_name.removeprefix("atomiverse.")
+        script = (
+            "import importlib\n"
+            "import atomiverse as av\n"
+            f"assert av.{path} is importlib.import_module({module_name!r})\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
 
 
 # ── Top-level names are identity re-exports of the deep truth ───────
@@ -235,6 +265,8 @@ _DOMAIN_NAMES: dict[str, str] = {
     "PairLJCut": "ATV_BUILD_POTENTIALS",
     "MD": "ATV_BUILD_MD",
     "Minimize": "ATV_BUILD_MINIMIZER",
+    "EigenvectorFollowing": "ATV_BUILD_PATH",
+    "Irc": "ATV_BUILD_PATH",
     "NEB": "ATV_BUILD_PATH",
     "StringMethod": "ATV_BUILD_PATH",
     "MC": "ATV_BUILD_MC",

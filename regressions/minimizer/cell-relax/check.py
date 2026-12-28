@@ -7,7 +7,11 @@ import sys
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument(
+subset = parser.add_mutually_exclusive_group()
+subset.add_argument(
+    "--joint", action="store_true", help="check replay.py --joint output"
+)
+subset.add_argument(
     "--python", action="store_true", help="check replay_python.py output"
 )
 args = parser.parse_args()
@@ -41,7 +45,9 @@ for name, scale, step, rest in [
         ],
     }
 
-if args.python:
+if args.joint:
+    pins = {name: pins[name] for name in ("joint", "uphill", "zero")}
+elif args.python:
     pins = {name: pins[name] for name in ("aniso", "reduced")}
     for budget in (0, 1, 8, 31, 32, 33, 64, 65, 2**40, "control"):
         box = [18, 14, 16] if budget else [16, 16, 16]

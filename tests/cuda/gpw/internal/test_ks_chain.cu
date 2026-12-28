@@ -313,7 +313,7 @@ ChainHost run_device(const UniformGrid& grid,
 
     DeviceKsChain chain(to_desc(grid));
     ChainHost out;
-    out.e = chain.run(d_prods, nprod, d_n_ion, d_v_loc, d_acc, xc);
+    out.e = chain.run(d_prods, nprod, d_n_ion, d_v_loc, d_acc, xc).download();
 
     out.rho.resize(static_cast<std::size_t>(ng));
     check_cuda(cudaMemcpy(out.rho.data(), chain.d_rho(),
@@ -360,6 +360,10 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForSSProductPade) {
                           /*nonperiodic=*/false, false, false, false);
 
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
+
+    const auto replay = run_device(grid, prods, n_ion, v_loc, true);
+    EXPECT_EQ(dev.e.e_hartree, replay.e.e_hartree);
+    EXPECT_EQ(dev.e.e_xc, replay.e.e_xc);
 
     // Energies
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree,
@@ -722,8 +726,10 @@ struct SpinTestChain {
         auto* aa = buffers.allocate<double>(a.size());
         auto* ab = buffers.allocate<double>(b.size());
         SpinChainHost out;
-        out.e = chain->run_uks(da, int(a.size()), db, int(b.size()), di, dl, aa,
-                               ab, xc);
+        out.e = chain
+                    ->run_uks(da, int(a.size()), db, int(b.size()), di, dl, aa,
+                              ab, xc)
+                    .download();
         auto download = [&](std::vector<double>& target, const double* source,
                             std::size_t count) {
             target.resize(count);
@@ -820,9 +826,12 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp) {
     fixture.chain->prepare_compact_uks(basis, nb, GetParam());
     auto* da = buffers.allocate<double>(nb * nb);
     auto* db = buffers.allocate<double>(nb * nb);
-    const auto energy = fixture.chain->run_compact_uks(
-        buffers.upload(pa), buffers.upload(pb), buffers.upload(ions),
-        buffers.upload(local), da, db);
+    const auto energy =
+        fixture.chain
+            ->run_compact_uks(buffers.upload(pa), buffers.upload(pb),
+                              buffers.upload(ions), buffers.upload(local), da,
+                              db)
+            .download();
     EXPECT_NEAR(energy.e_xc, cpu.e_xc, 1e-10 * std::abs(cpu.e_xc));
     auto compare = [&](const double* device,
                        const std::vector<double>& expected) {
@@ -1021,7 +1030,7 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment) {
     double* acc_ptr[2] = {d_a0, d_a1};
 
     const KsChainEnergies e =
-        chain.run(prods_ptr, nprod, nullptr, nullptr, acc_ptr);
+        chain.run(prods_ptr, nprod, nullptr, nullptr, acc_ptr).download();
 
     std::vector<double> veff(n);
     check_cuda(cudaMemcpy(veff.data(), chain.fine_chain().d_veff(),
@@ -1081,7 +1090,7 @@ TEST(KsMultiGridChainDevice, RunMatchesFineOnlyChainForSingleLevel) {
     const DeviceProduct* pp[1] = {d_p};
     const int np[1] = {1};
     double* ap[1] = {d_a};
-    const auto e = chain.run(pp, np, nullptr, nullptr, ap);
+    const auto e = chain.run(pp, np, nullptr, nullptr, ap).download();
     double a = 0.0;
     check_cuda(cudaMemcpy(&a, d_a, sizeof(double), cudaMemcpyDeviceToHost),
                "D2H a");
@@ -1160,7 +1169,7 @@ TEST(KsMultiGridChainDevice,
     const int np[2] = {1, 1};
     double* ap[2] = {d_a0, d_a1};
 
-    const auto e = chain.run(pp, np, d_ion, d_vloc, ap);
+    const auto e = chain.run(pp, np, d_ion, d_vloc, ap).download();
     double a0 = 0.0, a1 = 0.0;
     check_cuda(cudaMemcpy(&a0, d_a0, sizeof(double), cudaMemcpyDeviceToHost),
                "a0");

@@ -1,0 +1,23 @@
+chapter = "dft.md"
+label = "Martyna–Tuckerman Poisson"
+scope = "Isolated PBE water monomers and tetramer with a four-level grid against live CP2K 2026.2."
+rows = [
+    "gpw.mt-water-centered.pbe",
+    "gpw.mt-water-cluster.pbe",
+    "gpw.mt-water-corner.pbe",
+    "gpw.mt-water-lower.pbe",
+    "gpw.mt-water-padded.pbe",
+    "gpw.mt-water-upper.pbe",
+]
+cpu_rows = [
+    "gpw.mt-water-centered.pbe",
+    "gpw.mt-water-cluster.pbe",
+    "gpw.mt-water-corner.pbe",
+    "gpw.mt-water-lower.pbe",
+    "gpw.mt-water-padded.pbe",
+    "gpw.mt-water-upper.pbe",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public GPW energy and forces for isolated water with clipped Gaussian products."

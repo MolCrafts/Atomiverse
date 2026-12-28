@@ -116,6 +116,14 @@ H  0.000000  0.000000  1.000000
 O  0.000000  0.000000  0.000000
 O  0.000000  0.000000  1.207500
 """,
+        **{
+            f"oh{count}": [
+                (symbol, (i * spacing, 0, z))
+                for i in range(count)
+                for symbol, z in (("O", 0), ("H", 0.96966))
+            ]
+            for count, spacing in ((5, 1.5), (16, 3.5))
+        },
         "oh": """
 O  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.969660
@@ -1304,9 +1312,20 @@ def main() -> int:
             g = m2.nuc_grad_method().kernel()
             out["grad_ha_bohr"] = g.tolist()
     elif m == "romp2":
-        # ROHF reference → PySCF converts to UHF view + UMP2 (semi-canonical
-        # spin-Fock diagonal denominators). No separate mp.ROMP2 class.
-        m2 = mp.UMP2(mf).run()
+        if not mf.converged:
+            raise RuntimeError("ROHF did not converge")
+        # Match the archived 2.14 diagonal spin-Fock denominators. Newer
+        # PySCF defaults to iterative amplitudes for noncanonical orbitals.
+        m2 = mp.UMP2(mf)
+        if hasattr(m2, "exclude_t1"):
+            default = mp.UMP2(mf)
+            default.kernel(with_t2=False)
+            out["default_ump2_corr_ha"] = float(default.e_corr)
+            out["default_ump2_total_ha"] = float(default.e_tot)
+            m2.exclude_t1 = True
+        out["denominators"] = "diagonal spin Fock"
+        out["exclude_t1"] = getattr(m2, "exclude_t1", None)
+        m2.kernel(with_t2=False)
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)
@@ -1725,9 +1744,17 @@ def main() -> int:
         # Closed-shell CCSD(T): CCSD + non-iterative (T) (PySCF cc.CCSD.ccsd_t).
         import numpy as _np
 
-        mycc = pyscf_cc.CCSD(mf)
+        if not mf.converged or mol.spin:
+            raise ValueError("CCSD(T) requires converged closed-shell RHF")
+        mycc = pyscf_cc.CCSD(mf, frozen=args.frozen or 0)
         mycc.conv_tol = min(args.conv_tol, 1e-10)
+        mycc.conv_tol_normt = 1e-10
+        mycc.max_cycle = 100
         e_corr_ccsd, t1, t2 = mycc.kernel()
+        if not mycc.converged:
+            raise ValueError("CCSD amplitudes did not converge")
+        out.update(frozen=mycc.frozen, scf_cycles=mf.cycles, ccsd_cycles=mycc.cycles,
+                   ccsd_tol=mycc.conv_tol, norm_tol=mycc.conv_tol_normt)
         e_t = float(mycc.ccsd_t())
         e_corr = float(e_corr_ccsd) + e_t
         out["e_hf_ha"] = float(e)

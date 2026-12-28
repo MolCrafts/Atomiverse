@@ -327,10 +327,18 @@ class DistanceConstraints : public cpu::Constraint,
     /// @brief Snapshot each local constraint's reference bond vector.
     void snapshot_(const cpu::LaunchContext& ctx);
 
-    /// @brief Apply one cluster correction and return its pre-update error.
+    /// @brief Iterate a cluster and return the last measured residual.
     template <class Equation, class Apply>
-    double project_sweep_(int begin, int end, bool coupled, Equation equation,
-                          Apply apply) const;
+    double project_cluster_(int begin, int end, bool position, int& iter,
+                            Equation equation, Apply apply);
+
+    void index_paths_();
+    struct PathRow {
+        int offset; // relative to the cluster, independent of local atom rows
+        double pivot, lower, rhs;
+    };
+    std::vector<PathRow> path_rows_;
+    std::vector<int> path_start_, local_path_start_;
 
     /// @brief Project positions, with a half-step impulse only after drift.
     void solve_positions_(const cpu::LaunchContext& ctx, bool drift);

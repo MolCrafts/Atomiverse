@@ -24,6 +24,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -78,7 +79,10 @@ struct PWResult {
     double magnetization = 0;
     double e_fermi = 0;    ///< Fermi level [Ry] (0 if fixed occupations).
     double n_elec_occ = 0; ///< \(\sum w f\) after last iteration.
-    double e_entropy = 0;  ///< \(-TS\) contribution included in energy [Ry].
+    double n_dn = 0; ///< Spin-down electrons (half the count if restricted).
+    std::vector<double>
+        scf_occupations; ///< Last smeared collinear SCF, spin/k/band order, unweighted. Empty otherwise.
+    double e_entropy = 0; ///< \(-TS\) contribution included in energy [Ry].
     /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
     int n_kpts = 0;
     /// @brief k-points owned by THIS rank under the round-robin MPI
@@ -114,6 +118,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
         potentials;
     /// @brief Wavefunction cutoff [Ry].
     const double ecut_ry;
+    /// @brief Resolved charge-density cutoff [Ry].
+    const double ecutrho_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
     /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
@@ -163,11 +169,12 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     int extra_bands = 4;
 
     /// @brief Plane-wave DFT using immutable norm-conserving potentials.
-    /// @param potentials Shared providers, one per atomic number in the frame.
+    /// @param potentials Ordered providers indexed by atoms.pw_species or unique Z.
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
+    /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
@@ -175,7 +182,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false);
+       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false,
+       std::optional<double> ecutrho_ry = {});
 
     ~PW();
     PW(PW&&);
@@ -186,7 +194,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief Allocate step helpers and validate Frame species against the
     ///        providers. `run()` calls it lazily and validates every geometry.
     /// @param reference Frame used to validate every atom's identity.
-    /// @throws std::invalid_argument for missing or duplicate element providers.
+    /// @throws std::invalid_argument for invalid slots, missing providers or duplicate Z without atoms.pw_species.
     void build(const cpu::Frame& reference);
 
     /// @brief Plane-wave SCF at the frame's current geometry.
@@ -234,6 +242,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
+    /// BLYP uses the analytic tensor for Fermi-Dirac RKS and UKS only.
     /// Admitted LSDA/PBE-family RKS/UKS fixed, FD, Gaussian or MP1 ensembles use
     /// a closed-form six-component orbital-functional virial and one unstrained
     /// final-band sweep, shared with forces in a combined request. MP1 retains

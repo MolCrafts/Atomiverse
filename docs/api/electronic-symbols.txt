@@ -23,7 +23,9 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::pw::PWResult
 ::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
@@ -39,12 +41,16 @@
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::Counterpoise
+::: ATV::cpu::scf::CounterpoiseResult
+::: ATV::cpu::scf::CCSDTResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
@@ -107,6 +113,7 @@
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
+::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::scf::ADC
 ::: ATV::cuda::scf::RTTDHF
 ::: ATV::cuda::scf::SelectedCI
@@ -131,6 +138,7 @@
 ::: ATV::electronic::ExchangeEnhancement
 ::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional
+::: ATV::kAtomPwSpecies
 ::: ATV::pw::D2
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping

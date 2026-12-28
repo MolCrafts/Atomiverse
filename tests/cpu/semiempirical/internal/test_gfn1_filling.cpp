@@ -22,6 +22,12 @@ TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
 }
 
 TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
+    // An explicit positive width bypasses the GFN1 kelvin cutoff.
+    Gfn1Filling tiny(2, 1, Gfn1Filling::HartreeWidth{1e-8});
+    tiny.fill({0., 0.});
+    EXPECT_EQ(tiny.occ[0], 1.);
+    EXPECT_EQ(tiny.occ[1], 1.);
+    EXPECT_NEAR(tiny.ts_eh(), 4e-8 * std::log(2.), 1e-20);
     // Four electrons share three degenerate p orbitals just above 0.1 K.
     Gfn1Filling oxygen(4, 3, 0.1001);
     oxygen.fill({-2., -1.5, -1.5, -1.5});

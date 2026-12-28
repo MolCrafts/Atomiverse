@@ -17,6 +17,7 @@ class PimdModes {
     static double link(int mode, int beads);
     void advance(double time);
     double basis(int bead, int mode) const;
+    static double basis(int bead, int mode, int beads);
 
     // Internal numerical boundary for deterministic mode tests.
     std::vector<double> q, v;
