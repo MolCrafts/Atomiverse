@@ -198,6 +198,11 @@ struct MinimizeHandle {
         unmirrored_.push_back(name);
         driver.set_evaluator(std::move(comp));
     }
+    void install_internal(cpu::minimizer::InternalCoordinates& optimizer) {
+        require_configurable_("set_optimizer");
+        driver.set_optimizer_ref(optimizer);
+        unmirrored_.push_back("InternalCoordinates");
+    }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd) {
         require_configurable_("set_optimizer");
@@ -974,14 +979,8 @@ void bind_minimizer(nb::module_& m) {
             },
             nb::arg("criterion"))
 #endif
-        .def(
-            "set_optimizer",
-            [](MinimizeHandle& self, InternalCoordinates& optimizer) {
-                self.require_configurable_("set_optimizer");
-                self.driver.set_optimizer_ref(optimizer);
-                self.unmirrored_.push_back("InternalCoordinates");
-            },
-            nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_optimizer", &MinimizeHandle::install_internal,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
