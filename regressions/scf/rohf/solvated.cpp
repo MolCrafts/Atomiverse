@@ -27,6 +27,9 @@ int main(int argc, char** argv) {
     method.conv_tol_grad = 1e-8;
     method.max_iter = 200;
     method.diis_max_vectors = 12;
+    method.init_guess = InitGuess::MINAO;
+    method.damping_factor = 0.0;
+    method.diis_start_iter = 1;
     method.run(frame);
     if (!method.converged())
         return 1;

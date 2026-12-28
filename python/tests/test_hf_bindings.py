@@ -1408,6 +1408,8 @@ def test_rohf_triplet_energy_matches_spherical_oxygen_pin():
     method.init_guess = "minao"
     method.conv_tol_grad = 1e-8
     method.diis_space = 12
+    method.diis_start_cycle = 1
+    method.damping = 0.0
     method.run(frame)
     assert method.converged()
     assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-149.47044122458985, abs=1e-8)
