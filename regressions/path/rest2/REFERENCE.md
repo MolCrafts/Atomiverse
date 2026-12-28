@@ -71,3 +71,12 @@ inequality guarantees that every newly interacting pair was in the list.
 Larger moves trigger a rebuild. Both passes apply the physical cutoff and
 accumulate independent forces and virials. Permuted rows use independent
 lists. Replay checks the same OpenMM records in both row orders.
+
+Across calls, REST2 retains one geometric half list when the cutoff plus
+skin is below half the shortest box side. Each listed image then identifies
+a unique owner pair. Reuse requires unchanged box lengths and row count,
+and displacement strictly below half the skin for every row relative to
+the original build. The cached traversal takes the current minimum image
+and checks the physical cutoff again. It reads current charges, membership
+and exclusions and reduces thread-local forces for both slots. No energy
+or force is reused. The retained list costs O(atoms + candidate pairs).

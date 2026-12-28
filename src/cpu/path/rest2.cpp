@@ -311,8 +311,8 @@ struct Rest2::State {
                              f.span(kAtomSolute),
                              f.span(kAtom_charge),
                              f.span(kAtom_tag),
-                             f.span(kAtom_nspecial),
-                             f.span(kAtom_special)};
+                             std::as_const(f).span(kAtom_nspecial),
+                             std::as_const(f).span(kAtom_special)};
         auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
         std::vector<Trial> current(device::max_team());
         for (auto& t : current)
