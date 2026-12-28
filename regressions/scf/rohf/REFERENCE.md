@@ -395,3 +395,13 @@ lowest physical alpha expectations among the remaining columns. A single
 Fα C panel product and column dot products cost O(n² (r − nβ)) at AO size
 n and retained rank r. The crossing unit isolates this rule since this
 deck alone cannot distinguish the orderings.
+
+For the common Fock, write Δ = (Fα − Fβ)/2 and Fc = (Fα + Fβ)/2.
+In PySCF's six projector terms and their transposes, replacing both spin
+Focks by Fc gives (Pc + Po + Pv)ᵀ Fc (Pc + Po + Pv) = Fc. The two
+corrections combine into A = Poᵀ Δ (Pv − Pc), so the effective Fock is
+Fc + A + Aᵀ. Form Po = (Dα − Dβ) S and Pv − Pc = I − (Dα + Dβ) S
+directly. This takes four dense matrix products per cycle instead of
+fifteen, with O(n³) work and two O(n²) scratch matrices. The sum identity
+also holds for fractional initial densities because it requires no
+idempotency.
