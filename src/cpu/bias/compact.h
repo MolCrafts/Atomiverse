@@ -301,7 +301,7 @@ template <int N>
             result.geometry, GeometryFilter{frame.box}))
         throw std::runtime_error(N == 2   ? "DistanceCV: zero separation"
                                  : N == 3 ? "AngleCV: zero bond length"
-                                          : "DihedralCV: colinear dihedral (undefined φ)");
+                                          : "DihedralCV: collinear dihedral (undefined φ)");
     return result;
 }
 

@@ -1,7 +1,7 @@
 # IPEA-xTB
 
 IPEA-xTB (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017)) is a
-special-purpose **GFN1 reparametrization for vertical ionization potentials
+special-purpose **GFN1 reparameterization for vertical ionization potentials
 and electron affinities**, built for a QCEIMS mass-spectrometry context. The
 Hamiltonian skeleton is GFN1 (EHT \(H^0\) from overlap, shell-resolved
 Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\), exponential pair
