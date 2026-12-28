@@ -575,6 +575,48 @@ Continue on the same MD and Frame with unchanged masses. A new Frame starts
 a new tether. Use a separate instance per driver. This interface covers a
 single tethered group on one rank with Verlet, excluding rRESPA and restart files.
 
+## Couple two groups with a spring
+
+Use two distinct positive single-bit selectors in `atoms.group_mask`.
+A mask of 3 belongs to both groups below and receives both contributions.
+Zero selects neither. Each group needs members with finite positive mass.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixSpringCouple, MD
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([1., 2.]))
+atoms.insert("x", np.array([7., 2.]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+sim = MD(device="cpu", units="lj")
+sim.set_integrator(VelocityVerlet(0.002))
+spring = FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
+sim.set_evaluator(spring)
+sim.run(frame, 0)
+print(spring.last_energy, spring.force)  # 16 and (-8, 0, 0)
+```
+
+The spring subtracts the offset from the unwrapped center of mass of B
+minus that of A. A `None` coordinate drops that axis. Image counters include
+lattice tilt, with no minimum-image reduction. For projected distance
+`r` (floored at 1e-10 in run lengths), the potential includes
+`K * (r - r0)**2 / 2` exactly once. Use finite positive stiffness in energy
+per squared length, finite offsets and a finite nonnegative rest length.
+`force` is the force on A and `signed_magnitude` is negative in compression.
+There is no virial term. Use single-rank Verlet and a separate spring per
+live driver. Further calls to `sim.run(frame, steps)` continue the motion.
+
 ## Tether atoms to their starting positions
 
 Use `FixSpringSelf` for a harmonic restraint with a separate origin for each

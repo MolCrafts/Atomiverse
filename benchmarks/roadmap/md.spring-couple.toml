@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Coupled group centers (LAMMPS fix spring/couple)"
+scope = "Single-rank Verlet with two bit-selected groups, optional axes and unwrapped centers of mass."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay against LAMMPS 20250722 in regressions/md/spring-couple checks energies, fix vector and atomic forces."
