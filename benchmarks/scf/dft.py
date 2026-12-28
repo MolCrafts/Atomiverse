@@ -498,6 +498,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 # Observe the physical Fock before and after PySCF's extra cycle
                 # without changing its convergence criterion or rebuilding J/XC.
                 solver.callback = lambda env: diagnostics.update(
+                    cycle_density_change=float(env["norm_ddm"]),
                     cycle_gradient_norm=float(env["norm_gorb"]),
                     cycle_energy_change=float(env["e_tot"] - env["last_hf_e"]),
                 )
