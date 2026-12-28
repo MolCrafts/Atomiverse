@@ -1,17 +1,30 @@
+/// @file src/cpu/frame/molpy_writeback.cpp
+/// @brief Export canonical CPU Frame fields to molpy.
+
 #include "../io/molpy_meta.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
-#include "molpy_exchange_detail.h"
+#include "rust/cxx.h"
+
+#include <algorithm>
 #include <array>
-#include <memory>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-namespace ATV::cpu::internal {
-
+namespace ATV {
+namespace cpu {
 namespace {
+
+constexpr std::string_view direct_keys[]{"x",  "y",  "z",     "vx",
+                                         "vy", "vz", "charge"};
 
 template <typename T>
 void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
@@ -29,11 +42,16 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 } // namespace
 
-void write_back(const Frame& src, molrs::FrameRef& dst,
-                bool restore_original_units, const AtomViews& views) {
+void to_molpy(const Frame& src, molrs::FrameRef& dst,
+              bool restore_original_units) {
+    internal::write_back(src, dst, restore_original_units, {});
+}
+
+void internal::write_back(const Frame& src, molrs::FrameRef& dst,
+                          bool restore_original_units, const AtomViews& views) {
     if (restore_original_units && ATV::units::has_frame_units(src)) {
         Frame destination;
-        decode_molpy_meta(dst, destination.meta);
+        internal::decode_molpy_meta(dst, destination.meta);
         if (ATV::units::has_frame_units(destination)) {
             const auto target = ATV::units::frame_profile(destination);
             const auto reference =
@@ -61,7 +79,7 @@ void write_back(const Frame& src, molrs::FrameRef& dst,
                 "to_molpy: kColWriteBack column must be scalar");
         const std::string key{col.key};
         if (views.direct_bonded && views.real.contains(key)
-            && contains(key, {"x", "y", "z", "vx", "vy", "vz", "charge"}))
+            && std::ranges::find(direct_keys, key) != std::end(direct_keys))
             continue;
         if (col.dtype == ColDType::Storage)
             write_f64(dst, key.c_str(),
@@ -120,9 +138,10 @@ void write_back(const Frame& src, molrs::FrameRef& dst,
             ::rust::Slice<const bool>(src.box.periodic().data(), 3));
     }
 
-    auto entries = encode_molpy_meta(src.meta);
+    auto entries = internal::encode_molpy_meta(src.meta);
     for (auto& entry : entries)
         molrs::frame_set_meta(dst, std::move(entry));
 }
 
-} // namespace ATV::cpu::internal
+} // namespace cpu
+} // namespace ATV

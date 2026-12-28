@@ -42,6 +42,27 @@ def _frame(topology=None, *, typed=True, charges=None):
     return f
 
 
+@pytest.mark.parametrize(
+    ("capsule", "diagnostic"),
+    [
+        (None, "object has no _ffi_frameref_capsule"),
+        (object, "did not return a PyCapsule"),
+        (lambda: np.zeros(1).__dlpack__(), 'capsule is named "dltensor"'),
+    ],
+)
+def test_run_rejects_invalid_frame_capsule_and_recovers(capsule, diagnostic):
+    class InvalidFrame:
+        if capsule is not None:
+            _ffi_frameref_capsule = staticmethod(capsule)
+
+    ev = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    with pytest.raises(RuntimeError, match=diagnostic):
+        ev.run(InvalidFrame())
+    frame = _frame("bonds")
+    ev.run(frame)
+    assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
+
+
 def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
     ev = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
     for tags in ([81, 4, 32, 17], [81, 4, 32, 17], [81, 32, 4, 17]):
