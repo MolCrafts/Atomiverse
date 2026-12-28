@@ -103,7 +103,7 @@ struct PeriodicGpw : Method
 };
 
 template <class Spectrum>
-auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method, nb::object frame)
+auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method, const nb::object& frame)
 {
     auto ref = borrow_molpy_frame(frame);
     auto work = method.import_frame(*ref);
@@ -246,7 +246,7 @@ void bind_method(nb::module_& m, const char* name)
             "Spectrum and energy snapshot of the most recent SCF.")
         .def(
             "build",
-            [](Handle& self, nb::object frame) {
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 self.species.clear();
                 auto work = self.import_frame(*ref, true);
@@ -272,7 +272,7 @@ void bind_method(nb::module_& m, const char* name)
             "atomic numbers change.")
         .def(
             "calc_energy",
-            [](Handle& self, nb::object frame) {
+            [](Handle& self, const nb::object& frame) {
                 if constexpr (std::is_same_v<Method, GpwDft>)
                     internal::GpwDftAccess::invalidate_reference(self);
                 auto ref = borrow_molpy_frame(frame);
@@ -289,7 +289,7 @@ void bind_method(nb::module_& m, const char* name)
             "converged before using the energy.")
         .def(
             "calc_stress",
-            [](Handle& self, nb::object frame) {
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 if constexpr (std::is_same_v<Method, GpwDft>)
@@ -318,7 +318,7 @@ void bind_method(nb::module_& m, const char* name)
             "on nonconvergence.")
         .def(
             "calc_forces",
-            [](Handle& self, nb::object frame) {
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 std::vector<double> flat;

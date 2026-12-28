@@ -51,11 +51,11 @@ struct PhaseTables
             for (std::size_t ik = 0; ik < kpts.size(); ++ik)
             {
                 std::vector<Cplx>& tab = ax[d][ik];
-                tab.resize(static_cast<std::size_t>(2 * m[d] + 1));
+                tab.resize(2 * static_cast<std::size_t>(m[d]) + 1);
                 for (int t = -m[d]; t <= m[d]; ++t)
                 {
                     const double arg = kTwoPi * kpts[ik].frac[d] * t;
-                    tab[static_cast<std::size_t>(t + m[d])] = Cplx(std::cos(arg), std::sin(arg));
+                    tab[t + m[d]] = Cplx(std::cos(arg), std::sin(arg));
                 }
             }
         }
@@ -454,10 +454,9 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
                 for (int ik = 0; ik < nk; ++ik)
                 {
                     phase_ik[static_cast<std::size_t>(ik) * static_cast<std::size_t>(nimg) +
-                             static_cast<std::size_t>(ii)] =
-                        ph.ax[0][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tx + m[0])] *
-                        ph.ax[1][static_cast<std::size_t>(ik)][static_cast<std::size_t>(ty + m[1])] *
-                        ph.ax[2][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tz + m[2])];
+                             static_cast<std::size_t>(ii)] = ph.ax[0][static_cast<std::size_t>(ik)][tx + m[0]] *
+                                                             ph.ax[1][static_cast<std::size_t>(ik)][ty + m[1]] *
+                                                             ph.ax[2][static_cast<std::size_t>(ik)][tz + m[2]];
                 }
             }
         }
@@ -534,8 +533,8 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
                         auto q = v;
                         for (int d = 0; d < 3; ++d)
                             q.center[d] += img.T[d];
-                        double sv;
-                        double tv;
+                        double sv = 0.0;
+                        double tv = 0.0;
                         prim_ST(u, q, sv, tv);
                         s_im += sv;
                         t_im += tv;
@@ -679,10 +678,9 @@ BlochProjectors bloch_projectors(const std::vector<GridBasisFunction>& basis, co
                         // stays Hermitian and Γ/zone-boundary exact, but
                         // broke the supercell folding identity by 2 Ha at
                         // κ = ±1/4 (caught by acceptance gate A2).
-                        const Cplx phase =
-                            ph.ax[0][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tx + mimg[0])] *
-                            ph.ax[1][static_cast<std::size_t>(ik)][static_cast<std::size_t>(ty + mimg[1])] *
-                            ph.ax[2][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tz + mimg[2])];
+                        const Cplx phase = ph.ax[0][static_cast<std::size_t>(ik)][tx + mimg[0]] *
+                                           ph.ax[1][static_cast<std::size_t>(ik)][ty + mimg[1]] *
+                                           ph.ax[2][static_cast<std::size_t>(ik)][tz + mimg[2]];
                         Cplx* dst = O[static_cast<std::size_t>(ik)].data() + static_cast<std::size_t>(mu) * nslot;
                         for (int t = 0; t < nslot; ++t)
                             dst[t] += phase * o_im[static_cast<std::size_t>(t)];
@@ -722,8 +720,8 @@ std::vector<Cplx> couple_projectors(const GpwAtom& at, const BlochProjectors& pr
                 {
                     Cplx s(0, 0);
                     for (int p2 = 0; p2 < ch.nproj; ++p2)
-                        s += ch.hij(p1, p2) * src[static_cast<std::size_t>(base + p2)];
-                    dst[static_cast<std::size_t>(base + p1)] = s;
+                        s += ch.hij(p1, p2) * src[base + p2];
+                    dst[base + p1] = s;
                 }
             }
         }
@@ -1052,7 +1050,9 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
     const long n0 = grid.n[0];
     const long n1 = grid.n[1];
     const long n2 = grid.n[2];
-    const double d0 = grid.L[0] / n0, d1 = grid.L[1] / n1, d2 = grid.L[2] / n2;
+    const double d0 = grid.L[0] / n0;
+    const double d1 = grid.L[1] / n1;
+    const double d2 = grid.L[2] / n2;
 
 #pragma omp parallel for schedule(dynamic, 1)
     for (int u = 0; u < nb; ++u)
@@ -1099,7 +1099,7 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
                     // chi accumulates with e^{-2 pi i kappa . t'} (the window
                     // cell t' holds the image T = -T').
                     const double arg = -kTwoPi * kpts[static_cast<std::size_t>(ik)].frac[d] * static_cast<double>(t);
-                    tab[static_cast<std::size_t>(t - tlo[d])] = Cplx(std::cos(arg), std::sin(arg));
+                    tab[t - tlo[d]] = Cplx(std::cos(arg), std::sin(arg));
                 }
             }
         }
@@ -1324,7 +1324,7 @@ KOrth::KOrth(const CplxMatrix& S_k, double tau)
     X = xt::zeros<Cplx>({n, m});
     for (int j = 0; j < m; ++j)
     {
-        const double inv_sqrt = 1.0 / std::sqrt(s[static_cast<std::size_t>(first + j)]);
+        const double inv_sqrt = 1.0 / std::sqrt(s[first + j]);
         for (int i = 0; i < n; ++i)
             X(i, j) = U(i, first + j) * inv_sqrt;
     }
@@ -1437,17 +1437,17 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     // Only the residual block is reduced, never the Lagrange row/column.
     if (sum_)
     {
-        std::vector<double> pack(static_cast<std::size_t>(m * m));
+        std::vector<double> pack(static_cast<std::size_t>(m) * m);
         for (int i = 0; i < m; ++i)
         {
             for (int j = 0; j < m; ++j)
-                pack[static_cast<std::size_t>(i * m + j)] = B(i, j);
+                pack[static_cast<std::size_t>(i) * m + j] = B(i, j);
         }
         sum_(pack.data(), m * m);
         for (int i = 0; i < m; ++i)
         {
             for (int j = 0; j < m; ++j)
-                B(i, j) = pack[static_cast<std::size_t>(i * m + j)];
+                B(i, j) = pack[static_cast<std::size_t>(i) * m + j];
         }
     }
 

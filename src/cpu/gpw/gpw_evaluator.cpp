@@ -557,14 +557,13 @@ bool GPWEvaluator::car_parrinello_ready_() const
 
 void GPWEvaluator::car_parrinello_(const Step& step)
 {
+    if (!cpmd_)
+        throw std::logic_error("GPWEvaluator: a Car-Parrinello step needs seeded orbitals");
     std::optional<electronic::Cpmd> alpha_copy;
     std::optional<electronic::Cpmd> beta_copy;
     if (step.initializing)
-    {
-        alpha_copy = cpmd_;
         beta_copy = cpmd_beta_;
-    }
-    electronic::Cpmd& alpha = step.initializing ? *alpha_copy : *cpmd_;
+    electronic::Cpmd& alpha = step.initializing ? alpha_copy.emplace(*cpmd_) : *cpmd_;
     std::optional<electronic::Cpmd>& beta = step.initializing ? beta_copy : cpmd_beta_;
     const bool uks = method_.is_uks();
     const double occupation = uks ? 1.0 : 2.0;
@@ -957,10 +956,14 @@ void GPWEvaluator::shadow_(const Step& step)
 {
     const bool uks = method_.is_uks();
     const int n_occ = uks ? method_.n_alpha() : method_.n_occ();
+    if (!xl_ || (uks && !xl_beta_))
+        throw std::logic_error("GPWEvaluator: a shadow step needs seeded density histories");
+    auto& history = *xl_;
+    auto* history_beta = uks ? &*xl_beta_ : nullptr;
     {
         const IterationCap fixed_density(method_, 0);
-        last_ =
-            GpwDftAccess::run(method_, step.atoms, /*guess_C=*/nullptr, &xl_->aux(), uks ? &xl_beta_->aux() : nullptr);
+        last_ = GpwDftAccess::run(method_, step.atoms, /*guess_C=*/nullptr, &history.aux(),
+                                  history_beta ? &history_beta->aux() : nullptr);
     }
     if (last_.H_ks.size() == 0 || last_.S.size() == 0 || last_.P.size() == 0 ||
         (uks && (last_.H_ks_beta.size() == 0 || last_.P_beta.size() == 0)))
@@ -994,9 +997,9 @@ void GPWEvaluator::shadow_(const Step& step)
 
     if (!step.initializing)
     {
-        xl_->advance(D);
-        if (uks)
-            xl_beta_->advance(D_beta);
+        history.advance(D);
+        if (history_beta)
+            history_beta->advance(D_beta);
     }
     add_energy_(step.frame);
 

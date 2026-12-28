@@ -45,6 +45,19 @@ inline const std::vector<int> kWidths = {1, 2, 4, 8, 16};
 /// ATV_BUILD_GPW requires ATV_BUILD_HF, which requires OpenMP.
 inline void set_width(int n) { omp_set_num_threads(n); }
 
+/// Restores the width of the test process, also after a failed assertion.
+class WidthRestorer
+{
+  public:
+    WidthRestorer() = default;
+    ~WidthRestorer() { set_width(saved_); }
+    WidthRestorer(const WidthRestorer&) = delete;
+    WidthRestorer& operator=(const WidthRestorer&) = delete;
+
+  private:
+    int saved_ = omp_get_max_threads();
+};
+
 /// A 4x4x4 lattice of narrow s-Gaussians in a 10 Bohr cube: 64 basis functions,
 /// enough that a `schedule(dynamic, 8)` loop splits across threads, with tails
 /// short enough that only a handful overlap at any grid point.
@@ -72,7 +85,7 @@ inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis()
 }
 
 /// An n^3 grid on the 10 Bohr cube of `lattice_basis()`.
-inline ATV::cpu::gpw::UniformGrid cube_grid(long n)
+inline ATV::cpu::gpw::UniformGrid cube_grid(int n)
 {
     ATV::cpu::gpw::UniformGrid g;
     g.n[0] = g.n[1] = g.n[2] = n;

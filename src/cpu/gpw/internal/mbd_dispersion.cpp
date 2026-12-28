@@ -185,8 +185,8 @@ void freq_grid(std::vector<double>& freq, std::vector<double>& freq_w)
     }
     for (int i = 0; i < kNLeg; ++i)
     {
-        freq[static_cast<std::size_t>(1 + i)] = xmap[static_cast<std::size_t>(kNLeg - 1 - i)];
-        freq_w[static_cast<std::size_t>(1 + i)] = wmap[static_cast<std::size_t>(kNLeg - 1 - i)];
+        freq[1 + i] = xmap[kNLeg - 1 - i];
+        freq_w[1 + i] = wmap[kNLeg - 1 - i];
     }
 }
 
@@ -431,11 +431,11 @@ std::vector<Cplx> dipole_matrix_k(const std::vector<std::array<double, 3>>& pos,
 {
     const int n = static_cast<int>(pos.size());
     const int n3 = 3 * n;
-    std::vector<Cplx> dip(static_cast<std::size_t>(n3 * n3), Cplx{0.0, 0.0});
+    std::vector<Cplx> dip(static_cast<std::size_t>(n3) * n3, Cplx{0.0, 0.0});
     auto at = [&](int row, int col) -> Cplx& {
         // column-major for LAPACK packing later: store row-major then convert,
         // or store column-major from the start: idx = row + col*n3
-        return dip[static_cast<std::size_t>(row + col * n3)];
+        return dip[static_cast<std::size_t>(col) * n3 + row];
     };
 
     const double volume = std::abs(cell[0] * cell[1] * cell[2]);
@@ -621,7 +621,7 @@ std::vector<std::array<double, 3>> get_kpts(const double cell[3], const int k_me
     const double b2 = 2.0 * M_PI / cell[1];
     const double b3 = 2.0 * M_PI / cell[2];
     std::vector<std::array<double, 3>> pts;
-    pts.reserve(static_cast<std::size_t>(k_mesh[0] * k_mesh[1] * k_mesh[2]));
+    pts.reserve(static_cast<std::size_t>(k_mesh[0]) * k_mesh[1] * k_mesh[2]);
     for (int i = 0; i < k_mesh[0]; ++i)
     {
         for (int j = 0; j < k_mesh[1]; ++j)
@@ -816,17 +816,17 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
                                   kpts[static_cast<std::size_t>(ik)][2]};
             std::vector<Cplx> Tlr = dipole_matrix_k(pos_bohr, rvdw_rsscs, beta, a_fermi, cell_bohr, kp);
             // C = diag(ω²) + outer(pre,pre) * T   (Hermitian)
-            std::vector<Cplx> Cmat(static_cast<std::size_t>(n3 * n3), Cplx{0.0, 0.0});
+            std::vector<Cplx> Cmat(static_cast<std::size_t>(n3) * n3, Cplx{0.0, 0.0});
             for (int p = 0; p < n3; ++p)
             {
                 const int ip = p / 3;
-                Cmat[static_cast<std::size_t>(p + p * n3)] +=
+                Cmat[static_cast<std::size_t>(p) * n3 + p] +=
                     omega_rsscs[static_cast<std::size_t>(ip)] * omega_rsscs[static_cast<std::size_t>(ip)];
                 for (int q = 0; q < n3; ++q)
                 {
-                    Cmat[static_cast<std::size_t>(p + q * n3)] += pre[static_cast<std::size_t>(p)] *
+                    Cmat[static_cast<std::size_t>(q) * n3 + p] += pre[static_cast<std::size_t>(p)] *
                                                                   pre[static_cast<std::size_t>(q)] *
-                                                                  Tlr[static_cast<std::size_t>(p + q * n3)];
+                                                                  Tlr[static_cast<std::size_t>(q) * n3 + p];
                 }
             }
             // Hermitize numerically (kill round-off anti-Hermitian noise)
@@ -834,11 +834,11 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
             {
                 for (int q = p; q < n3; ++q)
                 {
-                    const Cplx& a = Cmat[static_cast<std::size_t>(p + q * n3)];
-                    const Cplx& b = Cmat[static_cast<std::size_t>(q + p * n3)];
+                    const Cplx& a = Cmat[static_cast<std::size_t>(q) * n3 + p];
+                    const Cplx& b = Cmat[static_cast<std::size_t>(p) * n3 + q];
                     const Cplx h = 0.5 * (a + std::conj(b));
-                    Cmat[static_cast<std::size_t>(p + q * n3)] = h;
-                    Cmat[static_cast<std::size_t>(q + p * n3)] = std::conj(h);
+                    Cmat[static_cast<std::size_t>(q) * n3 + p] = h;
+                    Cmat[static_cast<std::size_t>(p) * n3 + q] = std::conj(h);
                 }
             }
             sum_all += sum_sqrt_eigvals_hermitian(Cmat, n3);

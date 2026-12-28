@@ -82,10 +82,7 @@ double max_abs(const RealMatrix& m)
     return largest;
 }
 
-RealMatrix first_columns(const RealMatrix& C, int count)
-{
-    return RealMatrix(xt::view(C, xt::all(), xt::range(0, count)));
-}
+RealMatrix first_columns(const RealMatrix& C, int count) { return {xt::view(C, xt::all(), xt::range(0, count))}; }
 
 /// Diagonalize F with the virtual levels raised by @p shift.
 ///
@@ -138,7 +135,7 @@ struct GammaProblem
     int nb;
     int spins;         ///< Number of spin channels.
     double degeneracy; ///< Electrons per filled orbital.
-    int n_occ[2];
+    int n_occ[2] = {0, 0};
     bool products; ///< Whether the density uses the product grids.
     bool trace;
 
@@ -698,10 +695,11 @@ bool ClosedShellOt::update_(int iter)
         return mix_(iter);
     if (!inverse_ || iter % (conjugate_ ? 1 : kDiisInverseEvery) == 0)
         inverse_.emplace(H_[0], p_.m.S, C_, kEnergyGap);
+    const OtPrecondSingleInverse& inverse = *inverse_;
     choose_method_(iter);
     previous_norm_ = norm_;
     e_previous_ = e_total_;
-    preconditioned_ = linalg::s_tangent(C_, p_.m.S, inverse_->apply(gradient_));
+    preconditioned_ = linalg::s_tangent(C_, p_.m.S, inverse.apply(gradient_));
     set_direction_();
     move_();
     return false;
@@ -1171,8 +1169,10 @@ InitialState initial_state(GammaProblem& p, const GammaGuess& guess)
 void evaluate_density(GammaProblem& p, const GammaGuess& guess)
 {
     if (guess.P == nullptr || (p.spins == 2 && guess.P_beta == nullptr))
+    {
         throw std::invalid_argument(
             "GpwDft: max_iter == 0 evaluates a given density, so it needs guess_P for each spin");
+    }
     if (p.cfg.use_ot())
         throw std::invalid_argument("GpwDft: max_iter == 0 does not combine with the orbital transformation");
     const SpinPair P = initial_state(p, guess).P;

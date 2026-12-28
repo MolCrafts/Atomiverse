@@ -64,8 +64,8 @@ TEST(R2cFft, ExecuteC2rPreservesLiveBuffersAndMatchesAnalyticMode)
         // f(x,y,z)=2+cos(2*pi*x/n0)+0.5*sin(2*pi*z/n2).
         // FFTW is unnormalized; these are its exact DFT coefficients.
         input[0][0] = 2.0 * nr;
-        input[shape[1] * fft.n2c()][0] = 0.5 * nr;
-        input[(shape[0] - 1) * shape[1] * fft.n2c()][0] = 0.5 * nr;
+        input[static_cast<std::ptrdiff_t>(shape[1]) * fft.n2c()][0] = 0.5 * nr;
+        input[static_cast<std::ptrdiff_t>(shape[0] - 1) * shape[1] * fft.n2c()][0] = 0.5 * nr;
         input[1][1] = -0.25 * nr;
         if (path == 0)
         {

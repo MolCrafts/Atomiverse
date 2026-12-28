@@ -87,6 +87,9 @@ class FftBuffer
 class R2cFft
 {
   public:
+    R2cFft(const R2cFft&) = delete;
+    R2cFft& operator=(const R2cFft&) = delete;
+
     /// @brief Thread-local instance for this shape (created on first use).
     static R2cFft& for_shape(int n0, int n1, int n2);
 
@@ -142,8 +145,6 @@ class R2cFft
   private:
     R2cFft(int n0, int n1, int n2);
     ~R2cFft();
-    R2cFft(const R2cFft&) = delete;
-    R2cFft& operator=(const R2cFft&) = delete;
     void ensure_backward_plan();
 
     int n0_ = 0, n1_ = 0, n2_ = 0, n2c_ = 0;
@@ -164,6 +165,9 @@ class R2cFft
 class C2cFft
 {
   public:
+    C2cFft(const C2cFft&) = delete;
+    C2cFft& operator=(const C2cFft&) = delete;
+
     /// @brief Thread-local instance for this shape (created on first use).
     static C2cFft& for_shape(int n0, int n1, int n2);
 
@@ -183,8 +187,6 @@ class C2cFft
   private:
     C2cFft(int n0, int n1, int n2);
     ~C2cFft();
-    C2cFft(const C2cFft&) = delete;
-    C2cFft& operator=(const C2cFft&) = delete;
 
     int n0_ = 0, n1_ = 0, n2_ = 0;
     long ntot_ = 0;

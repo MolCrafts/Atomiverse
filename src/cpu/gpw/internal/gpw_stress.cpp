@@ -181,6 +181,7 @@ double plus_u_energy_k(const GpwGeometry& geometry, const GpwDft& cfg, const Blo
     if (shells.empty())
         return 0.0;
     std::vector<double> weights;
+    weights.reserve(geometry.kpoints.size());
     for (const KPoint& k : geometry.kpoints)
         weights.push_back(k.weight);
     const auto energy = [&](const std::vector<CplxMatrix>& P) {

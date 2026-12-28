@@ -384,10 +384,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// αα/ββ + opposite-spin αβ; UMP2 convention) on the dual α/β MO sets.
     ///
     /// **Multi-k RKS** (`n_kpts >= 1` with `C_k` populated): momentum-
-    /// conserving RI-GPW sum over sampled k (Del Ben 2012). Equal-weight meshes
-    /// (\(E=\frac1{N_k}\sum_{k_i k_j k_a}\)); pair densities are complex,
-    /// Coulomb via linear real Poisson on Re/Im. Requires `ri`. Prefer
-    /// a mesh without time-reversal folding so weights stay equal.
+    /// conserving RI-GPW sum over sampled k (Del Ben 2012); the Coulomb
+    /// kernel is \(4\pi/|q+G|^2\) at the momentum of the pair density.
+    /// Requires `ri` and all points of a uniform mesh.
     ///
     /// **Multi-k UKS** (`C_k` and `C_k_beta`): same
     /// momentum-conserving RI-GPW path with unrestricted doubles (SS αα/ββ
@@ -402,7 +401,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`.
     /// @throws std::invalid_argument with OT (no canonical virtuals),
     ///         when multi-k `C_k` / `C_k_beta` is missing, when multi-k
-    ///         and `!ri`, when no virtuals remain, or for a vanishing
+    ///         and `!ri` or without all points of a uniform mesh, when no virtuals remain, or for a vanishing
     ///         min HOMO–LUMO gap (< 1e-6 Ha).
     const Mp2Result& mp2(std::optional<int> max_virt = {}, bool ri = true, double os_scale = 1.0,
                          double ss_scale = 1.0);
@@ -420,9 +419,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// inter-\(k\)** RI-GPW dRPA — for each transfer \(q\) on the closed MP
     /// mesh, Casida from transitions \(i_k\to a_{k+q}\) with Coulomb at
     /// \(q\), Furche-averaged
-    /// \(E_c=\sum_q w_q\tfrac12(\sum_s\Omega_{q,s}-\mathrm{Tr}\,A_q)\).
-    /// Requires `ri` product and a periodic cell. Prefer
-    /// a mesh without time-reversal folding so weights stay equal.
+    /// \(E_c=\frac1{N_k}\sum_q\tfrac12(\sum_s\Omega_{q,s}-\mathrm{Tr}\,A_q)\).
+    /// Requires `ri`, a periodic cell and all points of a uniform mesh.
     ///
     /// **Γ UKS (URPA):** spin-conserving dRPA over α→α ⊕ β→β (Coulomb
     /// kernel, spins explicit — no closed-shell factor 2). Same-spin

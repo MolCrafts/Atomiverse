@@ -188,6 +188,7 @@ R2cFft& R2cFft::for_shape(int n0, int n1, int n2)
         return *it->second;
     // The deleter shares this member's access to the private destructor.
     // Ownership follows the thread; references stay stable as the cache grows.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the owner is this unique_ptr
     OwnedFft plan(new R2cFft(n0, n1, n2), [](R2cFft* p) { delete p; });
     auto& result = *plan;
     cache.emplace(key, std::move(plan));
@@ -235,6 +236,7 @@ C2cFft& C2cFft::for_shape(int n0, int n1, int n2)
     auto it = cache.find(key);
     if (it != cache.end())
         return *it->second;
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the owner is this unique_ptr
     OwnedFft plan(new C2cFft(n0, n1, n2), [](C2cFft* p) { delete p; });
     auto& result = *plan;
     cache.emplace(key, std::move(plan));

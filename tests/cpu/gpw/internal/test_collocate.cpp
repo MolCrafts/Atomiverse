@@ -248,7 +248,7 @@ TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues)
     }
     for (int u = 0; u < 2; ++u)
     {
-        const std::vector<GridBasisFunction> batch{derivatives[3 * u], derivatives[3 * u + 1], derivatives[3 * u + 2]};
+        const std::vector<GridBasisFunction> batch(derivatives.begin() + 3L * u, derivatives.begin() + 3L * u + 3);
         const auto streamed = build_compact_basis_grid(grid, batch, true, eps);
         std::vector<double> actual(3 * grid.npts(), 0.0);
         for (std::size_t a = 0; a < streamed.gidx.size(); ++a)
@@ -357,9 +357,9 @@ TEST(Collocate, CollocateDensitySumsBothTrianglesAcrossColumnBlocks)
     grid.tiles.push_back({{0}, std::vector<int>(n), std::vector<double>(n, 1)});
     auto& functions = grid.tiles.front().functions;
     std::iota(functions.begin(), functions.end(), 0);
-    std::vector<double> P(n * n);
+    std::vector<double> P(static_cast<std::size_t>(n) * n);
     P[48] = 2;
-    P[48 * n] = 3;
+    P[48UL * n] = 3;
     EXPECT_EQ(collocate_density(grid, n, P), std::vector<double>{5});
 }
 

@@ -108,6 +108,9 @@ using KSampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::
 class GpwParameters
 {
   public:
+    GpwParameters& operator=(const GpwParameters&) = delete;
+    GpwParameters& operator=(GpwParameters&&) = delete;
+
     // ── Fixed at construction ─────────────────────────────────────────
     /// @brief Per-element basis + GTH potential, matched on Z (`kAtom_atomic_number`).
     [[nodiscard]] const std::vector<Kind>& kinds() const { return kinds_; }
@@ -336,8 +339,6 @@ class GpwParameters
                   std::optional<int> levels = {});
     GpwParameters(const GpwParameters&) = default;
     GpwParameters(GpwParameters&&) = default;
-    GpwParameters& operator=(const GpwParameters&) = delete;
-    GpwParameters& operator=(GpwParameters&&) = delete;
     ~GpwParameters() = default;
 
     /// @brief Check the parameters that only make sense together.

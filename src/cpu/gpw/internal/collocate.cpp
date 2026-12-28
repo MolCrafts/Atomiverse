@@ -277,7 +277,7 @@ CompactBasisGrid build_compact_basis_grid(const UniformGrid& grid, const std::ve
     groups = 1;
 #endif
     if (ng > 0)
-        groups = std::min<long>(groups, 1 + total / ng);
+        groups = std::min(groups, 1 + static_cast<long>(total) / ng);
     const device::ChunkedRange ranges(nb, groups);
     std::vector<std::vector<std::size_t>> cursor(ranges.chunks());
 #pragma omp parallel for
@@ -534,7 +534,7 @@ struct PanelTasks
                 {
                     const int g = ((win.lo[d] + i) % n + n) % n;
                     const int start = g % extent[d];
-                    const int length = std::min({win.width[d] - i, n - g, long(extent[d] - start)});
+                    const int length = std::min({win.width[d] - i, n - g, static_cast<long>(extent[d] - start)});
                     segments[d].push_back({g / extent[d], start, length, i});
                     i += length;
                 }
@@ -556,8 +556,9 @@ struct PanelTasks
     // Derivatives share the original tile's point indices.
     void evaluate(long t, BasisTile& panel, bool store_points) const
     {
-        const int first[3] = {int(t / counts[2] / counts[1]) * extent[0], int(t / counts[2] % counts[1]) * extent[1],
-                              int(t % counts[2]) * extent[2]};
+        const int first[3] = {static_cast<int>(t / counts[2] / counts[1]) * extent[0],
+                              static_cast<int>(t / counts[2] % counts[1]) * extent[1],
+                              static_cast<int>(t % counts[2]) * extent[2]};
         int size[3];
         for (int d = 0; d < 3; ++d)
             size[d] = std::min(extent[d], grid.n[d] - first[d]);
@@ -632,11 +633,11 @@ struct PanelProjection
     std::vector<double> local, projected;
     void apply(const BasisTile& tile, const std::vector<int>& rows, int nb, const std::vector<double>& density)
     {
-        const int m = tile.points.size();
-        const int k = tile.functions.size();
-        const int n = rows.size();
+        const int m = static_cast<int>(tile.points.size());
+        const int k = static_cast<int>(tile.functions.size());
+        const int n = static_cast<int>(rows.size());
         local.resize(static_cast<std::size_t>(k) * n);
-        projected.resize(m * n);
+        projected.resize(static_cast<std::size_t>(m) * n);
         for (int j = 0; j < n; ++j)
         {
             const double* row = density.data() + static_cast<std::size_t>(rows[j]) * nb;
@@ -652,7 +653,7 @@ CompactBasisGrid internal::periodic_basis_panels(const UniformGrid& grid, const 
                                                  double eps)
 {
     auto get = [&](int u) -> const auto& { return basis[u]; };
-    const PanelTasks tasks(grid, basis.size(), get, eps);
+    const PanelTasks tasks(grid, static_cast<int>(basis.size()), get, eps);
     CompactBasisGrid result;
     result.npts = grid.npts();
     result.weight = grid.weight();
@@ -668,9 +669,10 @@ std::vector<std::array<double, 3>> internal::panel_forces(
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives, const std::vector<double>& density,
     const std::vector<double>& potential, double eps)
 {
-    const int nb = derivatives.size();
+    const int nb = static_cast<int>(derivatives.size());
     std::vector<std::array<double, 3>> result(nb);
-    const device::ChunkedRange range(cbg.tiles.size(), device::block_reduce_chunks(nb * sizeof(double)));
+    const device::ChunkedRange range(static_cast<long>(cbg.tiles.size()),
+                                     device::block_reduce_chunks(nb * sizeof(double)));
     for (int d = 0; d < 3; ++d)
     {
         auto get = [&](int u) -> const auto& { return derivatives[u][d]; };
@@ -725,21 +727,21 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis, c
                 // In diag(X P X^T), each off-diagonal block and its
                 // transpose multiply the same pair of basis values. Fold
                 // their coefficients together and keep diagonal blocks dense.
-                const int m = tile.points.size();
-                const int n = tile.functions.size();
+                const int m = static_cast<int>(tile.points.size());
+                const int n = static_cast<int>(tile.functions.size());
                 double acc[extent[0] * extent[1] * extent[2]]{};
                 constexpr int block = 48;
                 for (int first = 0; first < n; first += block)
                 {
                     const int cols = std::min(block, n - first);
                     const int rows = n - first;
-                    const double* values = tile.values.data() + first * m;
+                    const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
                     work.local.resize(static_cast<std::size_t>(cols) * rows);
-                    work.projected.resize(m * cols);
+                    work.projected.resize(static_cast<std::size_t>(m) * cols);
                     for (int j = 0; j < cols; ++j)
                     {
                         const std::size_t u = tile.functions[first + j];
-                        auto* column = work.local.data() + j * rows;
+                        auto* column = work.local.data() + static_cast<std::ptrdiff_t>(j) * rows;
                         for (int i = 0; i < rows; ++i)
                             column[i] = P[u * nbasis + tile.functions[first + i]];
                         for (int i = cols; i < rows; ++i)
@@ -930,8 +932,8 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                 for (long t = alo; t < ahi; ++t)
                 {
                     const auto& tile = cbg.tiles[t];
-                    const int m = tile.points.size();
-                    const int n = tile.functions.size();
+                    const int m = static_cast<int>(tile.points.size());
+                    const int n = static_cast<int>(tile.functions.size());
                     const auto& ids = tile.functions;
                     const auto begin = std::ranges::lower_bound(ids, lo);
                     const auto end = std::lower_bound(begin, ids.end(), hi);
@@ -942,14 +944,14 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                         v[i] = w * V_r[tile.points[i]];
                     // Each GEMM covers a dense diagonal block and the rows below
                     // it. Weight just this strip of columns (the potential is signed).
-                    const int limit = end - ids.begin();
-                    weighted.resize(m * std::min(block, n));
+                    const int limit = static_cast<int>(end - ids.begin());
+                    weighted.resize(static_cast<std::size_t>(m) * std::min(block, n));
                     local.resize(static_cast<std::size_t>(n) * std::min(block, n));
-                    for (int first = begin - ids.begin(); first < limit; first += block)
+                    for (int first = static_cast<int>(begin - ids.begin()); first < limit; first += block)
                     {
                         const int cols = std::min(block, limit - first);
                         const int rows = n - first;
-                        const double* values = tile.values.data() + first * m;
+                        const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
                         for (int j = 0; j < cols; ++j)
                         {
                             for (int i = 0; i < m; ++i)

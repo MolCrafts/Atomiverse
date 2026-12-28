@@ -68,7 +68,7 @@ void palpha_and_deriv(double q, double* p_out, double* dp_out)
     const double dq = q - qm[alpha];
     for (int beta = 0; beta < kNAlpha; ++beta)
     {
-        const float* poly = spl + (beta * kNRegions + alpha) * kNPCoef;
+        const float* poly = spl + static_cast<std::ptrdiff_t>(beta * kNRegions + alpha) * kNPCoef;
         const auto c0 = static_cast<double>(poly[0]);
         const auto c1 = static_cast<double>(poly[1]);
         const auto c2 = static_cast<double>(poly[2]);

@@ -51,7 +51,7 @@ TEST(OccupiedLinks, OverlapsCarryPositionPhase)
 TEST(OccupiedLinks, OverlapsRejectOtherBasisSize)
 {
     const OccupiedLinks links(hydrogen(0), {{0, 0, 0}}, {{0, 0, {}}}, 1e-12);
-    EXPECT_THROW(links.overlaps({CplxMatrix(xt::eye<Cplx>(3))}, 1), std::invalid_argument);
+    EXPECT_THROW((void)links.overlaps({CplxMatrix(xt::eye<Cplx>(3))}, 1), std::invalid_argument);
 }
 
 TEST(OccupiedLinks, OccupiedColumnsRejectsMissingOrbitals)

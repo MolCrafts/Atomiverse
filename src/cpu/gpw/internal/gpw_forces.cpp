@@ -477,6 +477,7 @@ Forces gamma_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GammaS
     const BasisGradient gradient(geometry, cfg);
     const RealMatrix W = overlap_weights(geometry, cfg, state, gradient.images);
     std::vector<std::vector<double>> P;
+    P.reserve(state.spins());
     for (int s = 0; s < state.spins(); ++s)
         P.push_back(to_rows(*state.P[s]));
     const GridDensity rho(state.spins(), [&](int s) {
@@ -592,6 +593,7 @@ void subtract_plus_u(const GpwGeometry& geometry, const GpwDft& cfg, const Bloch
     build_overlap_kinetic_k(geometry.ao.basis, geometry.ao.radii, geometry.cell.data(), images, kBuildScreen,
                             geometry.kpoints, S, T, cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
     std::vector<double> weights;
+    weights.reserve(geometry.kpoints.size());
     for (const KPoint& k : geometry.kpoints)
         weights.push_back(k.weight);
     const auto fold = [&](const std::vector<CplxMatrix>& P, double scale) {

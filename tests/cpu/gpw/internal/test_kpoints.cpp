@@ -20,8 +20,6 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-#include <omp.h>
-
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -71,14 +69,6 @@ Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
     return a.coeff * b.coeff * std::pow(M_PI / p, 1.5) * std::exp(-mu * distance2 - q2 / (4.0 * p)) *
            Cplx{std::cos(phase), -std::sin(phase)};
 }
-
-// Restore the calling test process's width even on an assertion failure.
-struct OmpWidth
-{
-    int saved = omp_get_max_threads();
-    ~OmpWidth() { omp_set_num_threads(saved); }
-    void set(int width) { omp_set_num_threads(width); }
-};
 
 /// @brief A sparse complex Bloch grid (most rows exactly zero), a Hermitian
 ///        density, a potential, and the independent dense results
@@ -445,7 +435,7 @@ TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums)
                         }
                     }
                 }
-                const auto index = static_cast<std::size_t>(2 * i + j);
+                const std::size_t index = 2 * i + j;
                 EXPECT_NEAR(std::abs(batch[link][index] - want), 0.0, 2e-13) << "link " << link << " element " << index;
                 // Supplementary split-vs-batch identity; the absolute oracle
                 // remains the closed characteristic-function image sum above.
@@ -510,12 +500,12 @@ TEST(Kpoints, BuildFourierOverlapLinksPropagatesInvalidDomainAndWorkerExceptions
 
 TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
 {
-    OmpWidth width;
+    const thr::WidthRestorer restorer;
     const SparseBlochGridCase c;
-    width.set(1);
+    thr::set_width(1);
     auto rho_one = c.initial;
     collocate_density_k(c.grid, 0, c.P, c.wk, rho_one);
-    width.set(8);
+    thr::set_width(8);
     auto rho_eight = c.initial;
     collocate_density_k(c.grid, 0, c.P, c.wk, rho_eight);
     for (long g = 0; g < c.grid.npts; ++g)
@@ -527,11 +517,11 @@ TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
 
 TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
 {
-    OmpWidth width;
+    const thr::WidthRestorer restorer;
     const SparseBlochGridCase c;
-    width.set(1);
+    thr::set_width(1);
     const auto V_one = integrate_potential_k(c.grid, 0, c.potential);
-    width.set(8);
+    thr::set_width(8);
     const auto V_eight = integrate_potential_k(c.grid, 0, c.potential);
     for (int u = 0; u < c.grid.nb; ++u)
     {

@@ -816,7 +816,7 @@ void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& ste
 
 bool GpwDft::drive_stage_loop_(GpwResult& res)
 {
-    mix_stage_->reset();
+    (*mix_stage_).reset();
     {
         const ScopedValue<const bool*> unlocked(this->mutation_lock_, nullptr);
         cpu::Driver<ATV::gpw::Phase>::build();

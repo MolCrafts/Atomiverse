@@ -10,8 +10,8 @@
 /// the **variational** derivative for this occupation,
 ///   \( \partial E_U/\partial P = \tfrac12(\hat V S + S\hat V) \)
 /// — adding bare \(\hat V\) instead leaves the SCF fixed point non-stationary
-/// for the reported \(E_U[n(P,S)]\), which broke the analytic-vs-FD force dual
-/// gate by O(1) Ha/Bohr on the H₂ DZV +U toy (2026-07-31). The S-weighted form
+/// for the reported \(E_U[n(P,S)]\) and gives force errors of O(1) Ha/Bohr
+/// for H₂ with DZV and +U. The S-weighted form
 /// follows from the geometry-dependent Mulliken charges.
 ///
 /// Multi-k (collinear): Brillouin-zone average

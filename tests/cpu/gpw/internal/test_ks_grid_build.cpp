@@ -11,6 +11,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
+#include "cpu/gpw/internal/thread_width_helpers.h"
 
 using ATV::cpu::gpw::UniformGrid;
 using ATV::cpu::gpw::internal::ks_grid_build_rks;
@@ -95,12 +96,7 @@ TEST(KsGridBuild, KsGridBuildUksLocalEnergyHasFixedReductionOrder)
         expected += (static_cast<long double>(ra[g]) + rb[g]) * vloc[g];
     }
     expected *= grid.weight();
-    const int saved_threads = omp_get_max_threads();
-    struct RestoreThreads
-    {
-        int count;
-        ~RestoreThreads() { omp_set_num_threads(count); }
-    } restore{saved_threads};
+    const atv_test::gpw::WidthRestorer restorer;
     omp_set_num_threads(1);
     const auto serial = ks_grid_build_uks(grid, ra, rb, ion, vloc, XCType::PADE, /*nonperiodic=*/false);
     EXPECT_NEAR(serial.e_locgrid, static_cast<double>(expected), 1e-13);

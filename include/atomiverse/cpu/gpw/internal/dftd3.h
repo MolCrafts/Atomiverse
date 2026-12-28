@@ -22,8 +22,8 @@
 /// PBE parameters: s6 = 1.0, s8 = 0.722, sr6 = 1.217, sr8 = 1.0. A smooth
 /// fifth-order cutoff zeroes each term over [rcut-1, rcut]. Periodic
 /// (orthorhombic, Γ-point) lattice sums use the same image enumeration as the
-/// GPW integrals. Default `calculate_c9 = false` matches historical
-/// two-body-only pins.
+/// GPW integrals. `calculate_c9` adds the three-body term; it is off
+/// by default.
 #pragma once
 
 #include <array>

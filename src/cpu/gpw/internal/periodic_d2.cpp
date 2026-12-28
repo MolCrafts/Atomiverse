@@ -32,7 +32,7 @@ D2Geometry::D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon)
     for (int a = 0; a < 3; ++a)
     {
         const double m = std::ceil(cutoff / lengths[a]);
-        if (!(m > 0 && (2 * m + 1) * count < std::numeric_limits<int>::max() / 2))
+        if (!(m > 0 && (2 * m + 1) * count < 0.5 * std::numeric_limits<int>::max()))
             throw std::length_error("GPW D2: image bounds exceeded");
         bound[a] = static_cast<int>(m);
         count *= 2 * bound[a] + 1;
@@ -136,7 +136,7 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& 
     for (int i = 0; i < n; ++i)
     {
         Vec3 force{};
-        const auto* pairs = tables.pairs.data() + tables.species[i] * tables.count;
+        const auto* pairs = tables.pairs.data() + static_cast<std::ptrdiff_t>(tables.species[i]) * tables.count;
         for (int k = 0; k < list.numneigh[i]; ++k)
         {
             const int index = list.neighbors[list.firstneigh[i] + k];

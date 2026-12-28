@@ -31,12 +31,12 @@ namespace
 {
 
 constexpr int kMaxL = 12;
-constexpr int kMaxLpOpt = 9; // largest specialized order
 
 // Grow-only thread_local scratch.
 thread_local std::vector<double> g_buf;
 thread_local std::vector<int> g_imap;
 thread_local std::vector<double> g_I;
+thread_local std::vector<double> g_powers;
 
 inline void ensure_buf(std::size_t n)
 {
@@ -156,7 +156,10 @@ inline double refine_radius(double r_mag, const double* cxyz, int n, double p, i
 // spacing (di,dj,dk). Storage holds bounds for imr=1..max.
 struct SphereEntry
 {
-    double di = 0, dj = 0, dk = 0, drmin = 0;
+    double di = 0;
+    double dj = 0;
+    double dk = 0;
+    double drmin = 0;
     int max_imr = 0;
     std::vector<int> offsets; // size max_imr
     std::vector<int> storage;
@@ -215,7 +218,7 @@ void rebuild_sphere_entry(SphereEntry& e, int max_imr)
     int total = 0;
     for (int imr = 1; imr <= max_imr; ++imr)
     {
-        e.offsets[static_cast<std::size_t>(imr - 1)] = total;
+        e.offsets[imr - 1] = total;
         const double rad = e.drmin * static_cast<double>(imr);
         total += single_sphere_bounds(rad, e.di, e.dj, e.dk, nullptr);
     }
@@ -223,7 +226,7 @@ void rebuild_sphere_entry(SphereEntry& e, int max_imr)
     for (int imr = 1; imr <= max_imr; ++imr)
     {
         const double rad = e.drmin * static_cast<double>(imr);
-        const int off = e.offsets[static_cast<std::size_t>(imr - 1)];
+        const int off = e.offsets[imr - 1];
         single_sphere_bounds(rad, e.di, e.dj, e.dk, e.storage.data() + off);
     }
 }
@@ -236,7 +239,10 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
 {
     struct TlsSp
     {
-        double di = -1, dj = -1, dk = -1, drmin = 0;
+        double di = -1;
+        double dj = -1;
+        double dk = -1;
+        double drmin = 0;
         std::vector<std::vector<int>> by_imr; // index imr-1
     };
     thread_local TlsSp tls;
@@ -253,9 +259,9 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
         tls.drmin = drmin;
         tls.by_imr.clear();
     }
-    if (static_cast<int>(tls.by_imr.size()) >= imr && !tls.by_imr[static_cast<std::size_t>(imr - 1)].empty())
+    if (static_cast<int>(tls.by_imr.size()) >= imr && !tls.by_imr[imr - 1].empty())
     {
-        return tls.by_imr[static_cast<std::size_t>(imr - 1)].data();
+        return tls.by_imr[imr - 1].data();
     }
 
     SphereCache& cache = sphere_cache();
@@ -299,10 +305,10 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
         tls.by_imr.resize(static_cast<std::size_t>(ent->max_imr));
     for (int r = 1; r <= ent->max_imr; ++r)
     {
-        auto& slot = tls.by_imr[static_cast<std::size_t>(r - 1)];
+        auto& slot = tls.by_imr[r - 1];
         if (!slot.empty())
             continue;
-        const int off = ent->offsets[static_cast<std::size_t>(r - 1)];
+        const int off = ent->offsets[r - 1];
         int n = 0;
         if (r < ent->max_imr)
         {
@@ -316,309 +322,183 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
         slot.resize(static_cast<std::size_t>(n));
         std::memcpy(slot.data(), ent->storage.data() + off, static_cast<std::size_t>(n) * sizeof(int));
     }
-    return tls.by_imr[static_cast<std::size_t>(imr - 1)].data();
+    return tls.by_imr[imr - 1].data();
 }
 
-void group_angular_max(const GridProduct* prods, int n, int& lpx, int& lpy, int& lpz, int& Ltot)
+/// Largest powers of one product of a group, for each axis and in total.
+struct AngularMax
 {
-    lpx = lpy = lpz = Ltot = 0;
+    int axis[3] = {0, 0, 0};
+    int total = 0;
+
+    [[nodiscard]] bool supported() const { return std::max({axis[0], axis[1], axis[2]}) <= kMaxL; }
+    /// Number of monomial coefficients (z runs fastest).
+    [[nodiscard]] int coefficients() const { return (axis[0] + 1) * (axis[1] + 1) * (axis[2] + 1); }
+    /// Offset of the coefficients of x^lx y^ly.
+    [[nodiscard]] std::ptrdiff_t row(int lx, int ly) const
+    {
+        return static_cast<std::ptrdiff_t>(lx * (axis[1] + 1) + ly) * (axis[2] + 1);
+    }
+};
+
+/// @param product Returns product i of the group.
+template <class ProductAt>
+AngularMax angular_max(ProductAt product, int n)
+{
+    AngularMax most;
     for (int i = 0; i < n; ++i)
     {
-        const auto& p = prods[i];
-        lpx = std::max(lpx, p.la[0] + p.lb[0]);
-        lpy = std::max(lpy, p.la[1] + p.lb[1]);
-        lpz = std::max(lpz, p.la[2] + p.lb[2]);
-        Ltot = std::max(Ltot, p.la[0] + p.la[1] + p.la[2] + p.lb[0] + p.lb[1] + p.lb[2]);
+        const GridProduct& p = product(i);
+        for (int d = 0; d < 3; ++d)
+            most.axis[d] = std::max(most.axis[d], p.la[d] + p.lb[d]);
+        most.total = std::max(most.total, p.la[0] + p.la[1] + p.la[2] + p.lb[0] + p.lb[1] + p.lb[2]);
+    }
+    return most;
+}
+
+/// Expansion of one product in powers of the distance from its center.
+struct ProductAxes
+{
+    double x[kMaxL + 1];
+    double y[kMaxL + 1];
+    double z[kMaxL + 1];
+
+    explicit ProductAxes(const GridProduct& p)
+    {
+        expand_axis(p.la[0], p.lb[0], p.pc[0], p.ra[0], p.rb[0], x);
+        expand_axis(p.la[1], p.lb[1], p.pc[1], p.ra[1], p.rb[1], y);
+        expand_axis(p.la[2], p.lb[2], p.pc[2], p.ra[2], p.rb[2], z);
+    }
+};
+
+/// Smallest group for which one expansion table of all powers beats an
+/// expansion per product.
+constexpr int kTableGroupMin = 4;
+
+/// The same expansions for all products of a group with one geometry.
+struct AxisTables
+{
+    const double* axis[3] = {nullptr, nullptr, nullptr}; ///< Null without a table.
+    int powers_a = 0;                                    ///< Powers of the first function.
+    int stride = 0;                                      ///< Coefficients per pair of powers.
+
+    [[nodiscard]] explicit operator bool() const { return axis[0] != nullptr; }
+    [[nodiscard]] const double* row(int d, const GridProduct& p) const
+    {
+        return axis[d] + static_cast<std::ptrdiff_t>(p.lb[d] * powers_a + p.la[d]) * stride;
+    }
+};
+
+/// Coefficients of (r - ra)^la (r - rb)^lb in powers of r - pc on one axis.
+/// @param powers_a Number of powers la in a block of the table.
+void expand_all_powers(int max_la, int max_lb, double drpa, double drpb, int powers_a, int stride, double* table)
+{
+    for (int lxa = 0; lxa <= max_la; ++lxa)
+    {
+        for (int lxb = 0; lxb <= max_lb; ++lxb)
+        {
+            double* row = table + static_cast<std::ptrdiff_t>(lxb * powers_a + lxa) * stride;
+            double binomial_k_lxa = 1.0;
+            double a = 1.0;
+            for (int k = 0; k <= lxa; ++k)
+            {
+                double binomial_l_lxb = 1.0;
+                double b = 1.0;
+                for (int l = 0; l <= lxb; ++l)
+                {
+                    row[lxa - k + lxb - l] += binomial_k_lxa * binomial_l_lxb * a * b;
+                    binomial_l_lxb *= static_cast<double>(lxb - l) / static_cast<double>(l + 1);
+                    b *= drpb;
+                }
+                binomial_k_lxa *= static_cast<double>(lxa - k) / static_cast<double>(k + 1);
+                a *= drpa;
+            }
+        }
     }
 }
 
-void add_product_to_cxyz(const GridProduct& prod, double weight, int lpy, int lpz, double* cxyz)
+/// @return Tables that stay valid until the next call of this thread, or none
+///         for a small group and for powers beyond the supported ones.
+template <class ProductAt>
+AxisTables axis_tables(ProductAt product, int n)
 {
-    if (weight == 0.0)
-        return;
-    double ax[kMaxL + 1];
-    double ay[kMaxL + 1];
-    double az[kMaxL + 1];
-    const int lpx_p = expand_axis(prod.la[0], prod.lb[0], prod.pc[0], prod.ra[0], prod.rb[0], ax);
-    const int lpy_p = expand_axis(prod.la[1], prod.lb[1], prod.pc[1], prod.ra[1], prod.rb[1], ay);
-    const int lpz_p = expand_axis(prod.la[2], prod.lb[2], prod.pc[2], prod.ra[2], prod.rb[2], az);
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    for (int lx = 0; lx <= lpx_p; ++lx)
+    if (n < kTableGroupMin)
+        return {};
+    int max_la[3] = {0, 0, 0};
+    int max_lb[3] = {0, 0, 0};
+    for (int i = 0; i < n; ++i)
     {
-        for (int ly = 0; ly <= lpy_p; ++ly)
+        const GridProduct& p = product(i);
+        for (int d = 0; d < 3; ++d)
+        {
+            max_la[d] = imax(max_la[d], p.la[d]);
+            max_lb[d] = imax(max_lb[d], p.lb[d]);
+        }
+    }
+    const int mla = imax(imax(max_la[0], max_la[1]), max_la[2]);
+    const int mlb = imax(imax(max_lb[0], max_lb[1]), max_lb[2]);
+    if (mla + mlb > kMaxL)
+        return {};
+    AxisTables tables;
+    tables.powers_a = mla + 1;
+    tables.stride = mla + mlb + 1;
+    const std::size_t block = static_cast<std::size_t>(mlb + 1) * tables.powers_a * tables.stride;
+    if (g_powers.size() < 3 * block)
+        g_powers.resize(3 * block);
+    std::fill_n(g_powers.begin(), 3 * block, 0.0);
+    const GridProduct& shared = product(0);
+    for (int d = 0; d < 3; ++d)
+    {
+        double* table = g_powers.data() + d * block;
+        expand_all_powers(max_la[d], max_lb[d], shared.pc[d] - shared.ra[d], shared.pc[d] - shared.rb[d],
+                          tables.powers_a, tables.stride, table);
+        tables.axis[d] = table;
+    }
+    return tables;
+}
+
+/// Add weight · x ⊗ y ⊗ z of one product to the monomial coefficients.
+inline void add_product(const GridProduct& p, double weight, const double* ax, const double* ay, const double* az,
+                        const AngularMax& most, double* cxyz)
+{
+    const int lz_max = p.la[2] + p.lb[2];
+    for (int lx = 0; lx <= p.la[0] + p.lb[0]; ++lx)
+    {
+        if (ax[lx] == 0.0)
+            continue;
+        for (int ly = 0; ly <= p.la[1] + p.lb[1]; ++ly)
         {
             const double axy = weight * ax[lx] * ay[ly];
             if (axy == 0.0)
                 continue;
-            double* row = cxyz + (lx * sy + ly) * sz;
-            for (int lz = 0; lz <= lpz_p; ++lz)
+            double* row = cxyz + most.row(lx, ly);
+            for (int lz = 0; lz <= lz_max; ++lz)
                 row[lz] += axy * az[lz];
         }
     }
 }
 
-/// Smallest group size for which building the shared-alpha cab table beats
-/// per-monom expansion (was 8; MAIN tasks often hold only 4–20). Every cab
-/// entry point below branches on this one value.
-constexpr int kCabGroupMin = 4;
-
-/// Build alpha[dir][lb][la][ls] once for the group geometry, then scatter each
-/// monom weight. Wins when avg_g ≫ 1 (MAIN ~85).
-void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, int lpx, int lpy, int lpz, double* cxyz)
+/// Integral of one product from the integrals of the monomials.
+inline double contract_product(const GridProduct& p, const double* ax, const double* ay, const double* az,
+                               const AngularMax& most, const double* I)
 {
-    if (n <= 0)
-        return;
-    if (n < kCabGroupMin)
-    {
-        for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods[i], weights[i], lpy, lpz, cxyz);
-        return;
-    }
-    int max_la[3] = {0, 0, 0};
-    int max_lb[3] = {0, 0, 0};
-    for (int i = 0; i < n; ++i)
-    {
-        for (int d = 0; d < 3; ++d)
-        {
-            max_la[d] = imax(max_la[d], prods[i].la[d]);
-            max_lb[d] = imax(max_lb[d], prods[i].lb[d]);
-        }
-    }
-    // alpha[d][lb][la][ls], ls ≤ max_la+max_lb ≤ lpx/y/z.
-    // Stack bound: 3 * 13 * 13 * 13 doubles ≈ 50 KiB — OK for collint scratch.
-    const int mla = imax(imax(max_la[0], max_la[1]), max_la[2]);
-    const int mlb = imax(imax(max_lb[0], max_lb[1]), max_lb[2]);
-    const int mlp = mla + mlb;
-    if (mla > kMaxL || mlb > kMaxL || mlp > kMaxL)
-    {
-        for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods[i], weights[i], lpy, lpz, cxyz);
-        return;
-    }
-    thread_local std::vector<double> alpha_buf;
-    const int stride_ls = mlp + 1;
-    const int stride_la = (mla + 1) * stride_ls;
-    const int stride_lb = (mlb + 1) * stride_la;
-    const int need = 3 * stride_lb;
-    if (static_cast<int>(alpha_buf.size()) < need)
-    {
-        alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
-    }
-    else
-    {
-        std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
-    }
-    const double* pc = prods[0].pc;
-    const double* ra = prods[0].ra;
-    const double* rb = prods[0].rb;
-    for (int d = 0; d < 3; ++d)
-    {
-        double* ad = alpha_buf.data() + d * stride_lb;
-        const double drpa = pc[d] - ra[d];
-        const double drpb = pc[d] - rb[d];
-        for (int lxa = 0; lxa <= max_la[d]; ++lxa)
-        {
-            for (int lxb = 0; lxb <= max_lb[d]; ++lxb)
-            {
-                double binomial_k_lxa = 1.0;
-                double a = 1.0;
-                for (int k = 0; k <= lxa; ++k)
-                {
-                    double binomial_l_lxb = 1.0;
-                    double b = 1.0;
-                    for (int l = 0; l <= lxb; ++l)
-                    {
-                        const int ls = lxa - k + lxb - l;
-                        ad[(lxb * (mla + 1) + lxa) * stride_ls + ls] += binomial_k_lxa * binomial_l_lxb * a * b;
-                        binomial_l_lxb *= static_cast<double>(lxb - l) / static_cast<double>(l + 1);
-                        b *= drpb;
-                    }
-                    binomial_k_lxa *= static_cast<double>(lxa - k) / static_cast<double>(k + 1);
-                    a *= drpa;
-                }
-            }
-        }
-    }
-    const double* ax = alpha_buf.data();
-    const double* ay = alpha_buf.data() + stride_lb;
-    const double* az = alpha_buf.data() + 2 * stride_lb;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    for (int i = 0; i < n; ++i)
-    {
-        const double w = weights[i];
-        if (w == 0.0)
-            continue;
-        const auto& p = prods[i];
-        const int lax = p.la[0];
-        const int lay = p.la[1];
-        const int laz = p.la[2];
-        const int lbx = p.lb[0];
-        const int lby = p.lb[1];
-        const int lbz = p.lb[2];
-        const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
-        const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
-        const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-        const int lpx_p = lax + lbx;
-        const int lpy_p = lay + lby;
-        const int lpz_p = laz + lbz;
-        for (int lx = 0; lx <= lpx_p; ++lx)
-        {
-            if (ax_row[lx] == 0.0)
-                continue;
-            for (int ly = 0; ly <= lpy_p; ++ly)
-            {
-                const double axy = w * ax_row[lx] * ay_row[ly];
-                if (axy == 0.0)
-                    continue;
-                double* row = cxyz + (lx * sy + ly) * sz;
-                for (int lz = 0; lz <= lpz_p; ++lz)
-                    row[lz] += axy * az_row[lz];
-            }
-        }
-    }
-}
-
-double contract_product_from_I(const GridProduct& prod, int lpy, int lpz, const double* I)
-{
-    double ax[kMaxL + 1];
-    double ay[kMaxL + 1];
-    double az[kMaxL + 1];
-    const int lpx_p = expand_axis(prod.la[0], prod.lb[0], prod.pc[0], prod.ra[0], prod.rb[0], ax);
-    const int lpy_p = expand_axis(prod.la[1], prod.lb[1], prod.pc[1], prod.ra[1], prod.rb[1], ay);
-    const int lpz_p = expand_axis(prod.la[2], prod.lb[2], prod.pc[2], prod.ra[2], prod.rb[2], az);
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
+    const int lz_max = p.la[2] + p.lb[2];
     double s = 0.0;
-    for (int lx = 0; lx <= lpx_p; ++lx)
+    for (int lx = 0; lx <= p.la[0] + p.lb[0]; ++lx)
     {
-        for (int ly = 0; ly <= lpy_p; ++ly)
+        if (ax[lx] == 0.0)
+            continue;
+        for (int ly = 0; ly <= p.la[1] + p.lb[1]; ++ly)
         {
             const double axy = ax[lx] * ay[ly];
             if (axy == 0.0)
                 continue;
-            const double* row = I + (lx * sy + ly) * sz;
-            for (int lz = 0; lz <= lpz_p; ++lz)
+            const double* row = I + most.row(lx, ly);
+            for (int lz = 0; lz <= lz_max; ++lz)
                 s += row[lz] * axy * az[lz];
         }
     }
     return s;
-}
-
-/// Transpose for integrate: shared alpha table once per geometry, then contract
-/// each monom from the monom integral table I. Wins when avg_g ≫ 1 (MAIN shell
-/// tasks ~ tens–hundreds of monoms).
-void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy, int lpz, const double* I, double* out_acc)
-{
-    if (n <= 0)
-        return;
-    if (n < kCabGroupMin)
-    {
-        for (int i = 0; i < n; ++i)
-            out_acc[i] = contract_product_from_I(prods[i], lpy, lpz, I);
-        return;
-    }
-    int max_la[3] = {0, 0, 0};
-    int max_lb[3] = {0, 0, 0};
-    for (int i = 0; i < n; ++i)
-    {
-        for (int d = 0; d < 3; ++d)
-        {
-            max_la[d] = imax(max_la[d], prods[i].la[d]);
-            max_lb[d] = imax(max_lb[d], prods[i].lb[d]);
-        }
-    }
-    const int mla = imax(imax(max_la[0], max_la[1]), max_la[2]);
-    const int mlb = imax(imax(max_lb[0], max_lb[1]), max_lb[2]);
-    const int mlp = mla + mlb;
-    if (mla > kMaxL || mlb > kMaxL || mlp > kMaxL)
-    {
-        for (int i = 0; i < n; ++i)
-            out_acc[i] = contract_product_from_I(prods[i], lpy, lpz, I);
-        return;
-    }
-    thread_local std::vector<double> alpha_buf;
-    const int stride_ls = mlp + 1;
-    const int stride_la = (mla + 1) * stride_ls;
-    const int stride_lb = (mlb + 1) * stride_la;
-    const int need = 3 * stride_lb;
-    if (static_cast<int>(alpha_buf.size()) < need)
-    {
-        alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
-    }
-    else
-    {
-        std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
-    }
-    const double* pc = prods[0].pc;
-    const double* ra = prods[0].ra;
-    const double* rb = prods[0].rb;
-    for (int d = 0; d < 3; ++d)
-    {
-        double* ad = alpha_buf.data() + d * stride_lb;
-        const double drpa = pc[d] - ra[d];
-        const double drpb = pc[d] - rb[d];
-        for (int lxa = 0; lxa <= max_la[d]; ++lxa)
-        {
-            for (int lxb = 0; lxb <= max_lb[d]; ++lxb)
-            {
-                double binomial_k_lxa = 1.0;
-                double a = 1.0;
-                for (int k = 0; k <= lxa; ++k)
-                {
-                    double binomial_l_lxb = 1.0;
-                    double b = 1.0;
-                    for (int l = 0; l <= lxb; ++l)
-                    {
-                        const int ls = lxa - k + lxb - l;
-                        ad[(lxb * (mla + 1) + lxa) * stride_ls + ls] += binomial_k_lxa * binomial_l_lxb * a * b;
-                        binomial_l_lxb *= static_cast<double>(lxb - l) / static_cast<double>(l + 1);
-                        b *= drpb;
-                    }
-                    binomial_k_lxa *= static_cast<double>(lxa - k) / static_cast<double>(k + 1);
-                    a *= drpa;
-                }
-            }
-        }
-    }
-    const double* ax = alpha_buf.data();
-    const double* ay = alpha_buf.data() + stride_lb;
-    const double* az = alpha_buf.data() + 2 * stride_lb;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    for (int i = 0; i < n; ++i)
-    {
-        const auto& p = prods[i];
-        const int lax = p.la[0];
-        const int lay = p.la[1];
-        const int laz = p.la[2];
-        const int lbx = p.lb[0];
-        const int lby = p.lb[1];
-        const int lbz = p.lb[2];
-        const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
-        const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
-        const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-        const int lpx_p = lax + lbx;
-        const int lpy_p = lay + lby;
-        const int lpz_p = laz + lbz;
-        double s = 0.0;
-        for (int lx = 0; lx <= lpx_p; ++lx)
-        {
-            if (ax_row[lx] == 0.0)
-                continue;
-            for (int ly = 0; ly <= lpy_p; ++ly)
-            {
-                const double axy = ax_row[lx] * ay_row[ly];
-                if (axy == 0.0)
-                    continue;
-                const double* row = I + (lx * sy + ly) * sz;
-                for (int lz = 0; lz <= lpz_p; ++lz)
-                    s += row[lz] * axy * az_row[lz];
-            }
-        }
-        out_acc[i] = s;
-    }
 }
 
 // ─── lp_z-specialized cx → grid (collocate) ─────────────────────────────────
@@ -633,11 +513,14 @@ inline void collocate_cx_vec_pass(int& i, int istop, int cmax, int pol_len, cons
     for (; i + Wd - 1 <= istop; i += Wd)
     {
         const int ig = i + cube2grid;
-        Batch r0(0.0), r1(0.0), r2(0.0), r3(0.0);
+        Batch r0(0.0);
+        Batch r1(0.0);
+        Batch r2(0.0);
+        Batch r3(0.0);
 #pragma GCC unroll 10
         for (int lz = 0; lz <= LpZ; ++lz)
         {
-            const Batch p = Batch::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+            const Batch p = Batch::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
             r0 = xsimd::fma(p, Batch(cx[lz * 4 + 0]), r0);
             r1 = xsimd::fma(p, Batch(cx[lz * 4 + 1]), r1);
             r2 = xsimd::fma(p, Batch(cx[lz * 4 + 2]), r2);
@@ -695,7 +578,10 @@ inline void collocate_cx_to_grid_lp(int lb, int ub, int cmax, int pol_len, const
         for (; i <= istop; ++i)
         {
             const int ig = i + cube2grid;
-            double reg0 = 0.0, reg1 = 0.0, reg2 = 0.0, reg3 = 0.0;
+            double reg0 = 0.0;
+            double reg1 = 0.0;
+            double reg2 = 0.0;
+            double reg3 = 0.0;
 #pragma GCC unroll 10
             for (int lz = 0; lz <= LpZ; ++lz)
             {
@@ -732,7 +618,8 @@ inline void collocate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
             batch4_t r3(0.0);
             for (int lz = 0; lz <= lp_z; ++lz)
             {
-                const batch4_t p = batch4_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+                const batch4_t p =
+                    batch4_t::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
                 r0 = xsimd::fma(p, batch4_t(cx[lz * 4 + 0]), r0);
                 r1 = xsimd::fma(p, batch4_t(cx[lz * 4 + 1]), r1);
                 r2 = xsimd::fma(p, batch4_t(cx[lz * 4 + 2]), r2);
@@ -781,7 +668,8 @@ inline void collocate_cx_to_grid_dyn(int lp_z, int lb, int ub, int cmax, int pol
             batch_t r3(0.0);
             for (int lz = 0; lz <= lp_z; ++lz)
             {
-                const batch_t p = batch_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+                const batch_t p =
+                    batch_t::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
                 r0 = xsimd::fma(p, batch_t(cx[lz * 4 + 0]), r0);
                 r1 = xsimd::fma(p, batch_t(cx[lz * 4 + 1]), r1);
                 r2 = xsimd::fma(p, batch_t(cx[lz * 4 + 2]), r2);
@@ -879,7 +767,7 @@ inline void integrate_cx_vec_pass(int& i, int istop, int cmax, int pol_len, cons
 #pragma GCC unroll 10
         for (int lz = 0; lz <= LpZ; ++lz)
         {
-            const Batch p = Batch::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+            const Batch p = Batch::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
             a0[lz] = xsimd::fma(v0, p, a0[lz]);
             a1[lz] = xsimd::fma(v1, p, a1[lz]);
             a2[lz] = xsimd::fma(v2, p, a2[lz]);
@@ -896,7 +784,10 @@ inline void integrate_cx_4wide_run(int& i, int istop, int cmax, int pol_len, con
     if constexpr (Enable)
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
-        batch4_t b0[LpZ + 1], b1[LpZ + 1], b2[LpZ + 1], b3[LpZ + 1];
+        batch4_t b0[LpZ + 1];
+        batch4_t b1[LpZ + 1];
+        batch4_t b2[LpZ + 1];
+        batch4_t b3[LpZ + 1];
 #pragma GCC unroll 10
         for (int lz = 0; lz <= LpZ; ++lz)
         {
@@ -989,7 +880,10 @@ inline void integrate_cx_from_grid_lp(int lb, int ub, int cmax, int pol_len, con
         // Always-on 4-wide segment accumulate (not residual-only).
         {
             using batch4_t = xsimd::make_sized_batch_t<double, 4>;
-            batch4_t a0[LpZ + 1], a1[LpZ + 1], a2[LpZ + 1], a3[LpZ + 1];
+            batch4_t a0[LpZ + 1];
+            batch4_t a1[LpZ + 1];
+            batch4_t a2[LpZ + 1];
+            batch4_t a3[LpZ + 1];
 #pragma GCC unroll 10
             for (int lz = 0; lz <= LpZ; ++lz)
             {
@@ -1012,7 +906,10 @@ inline void integrate_cx_from_grid_lp(int lb, int ub, int cmax, int pol_len, con
 #else
         {
             using batch_t = xsimd::batch<double>;
-            batch_t a0[LpZ + 1], a1[LpZ + 1], a2[LpZ + 1], a3[LpZ + 1];
+            batch_t a0[LpZ + 1];
+            batch_t a1[LpZ + 1];
+            batch_t a2[LpZ + 1];
+            batch_t a3[LpZ + 1];
 #pragma GCC unroll 10
             for (int lz = 0; lz <= LpZ; ++lz)
             {
@@ -1069,7 +966,8 @@ inline void integrate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
             const batch4_t v3 = batch4_t::load_unaligned(grid_io + base3 + ig);
             for (int lz = 0; lz <= lp_z; ++lz)
             {
-                const batch4_t p = batch4_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+                const batch4_t p =
+                    batch4_t::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
                 b0[lz] = xsimd::fma(v0, p, b0[lz]);
                 b1[lz] = xsimd::fma(v1, p, b1[lz]);
                 b2[lz] = xsimd::fma(v2, p, b2[lz]);
@@ -1164,7 +1062,8 @@ inline void integrate_cx_from_grid_dyn(int lp_z, int lb, int ub, int cmax, int p
                 const batch_t v3 = batch_t::load_unaligned(grid_io + base3 + ig);
                 for (int lz = 0; lz <= lp_z; ++lz)
                 {
-                    const batch_t p = batch_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+                    const batch_t p =
+                        batch_t::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
                     a0[lz] = xsimd::fma(v0, p, a0[lz]);
                     a1[lz] = xsimd::fma(v1, p, a1[lz]);
                     a2[lz] = xsimd::fma(v2, p, a2[lz]);
@@ -1192,7 +1091,8 @@ inline void integrate_cx_from_grid_dyn(int lp_z, int lb, int ub, int cmax, int p
                 const batch_t v3 = batch_t::load_unaligned(grid_io + base3 + ig);
                 for (int lz = 0; lz <= lp_z; ++lz)
                 {
-                    const batch_t p = batch_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
+                    const batch_t p =
+                        batch_t::load_unaligned(pol_i + static_cast<std::ptrdiff_t>(lz) * pol_len + (i + cmax));
                     cx[lz * 4 + 0] += xsimd::reduce_add(v0 * p);
                     cx[lz * 4 + 1] += xsimd::reduce_add(v1 * p);
                     cx[lz * 4 + 2] += xsimd::reduce_add(v2 * p);
@@ -1263,9 +1163,60 @@ inline void dispatch_integrate_cx(int lp_z, int lb, int ub, int cmax, int pol_le
     }
 }
 
+/// Values (r - r0)^l exp(-zetp (r - r0)²) of one axis on both sides of the
+/// product center, from recurrences.
+/// @param dri Grid step.
+/// @param ro Offset of the center from its grid point.
+/// @param lowest First step; the last one is 1 - lowest.
+void fill_axis_polynomials(double zetp, double dri, double ro, int lp, int lowest, int cmax, int pol_len, double* pol)
+{
+    const double t_exp_1 = std::exp(-zetp * dri * dri);
+    const double t_exp_2 = t_exp_1 * t_exp_1;
+    double t_exp_min_1 = std::exp(-zetp * (dri - ro) * (dri - ro));
+    double t_exp_min_2 = std::exp(-2.0 * zetp * (dri - ro) * (-dri));
+    for (int ig = 0; ig >= lowest; --ig)
+    {
+        const double rpg = static_cast<double>(ig) * dri - ro;
+        t_exp_min_1 *= t_exp_min_2 * t_exp_1;
+        t_exp_min_2 *= t_exp_2;
+        double pg = t_exp_min_1;
+        for (int l = 0; l <= lp; ++l)
+        {
+            pol[l * pol_len + (ig + cmax)] = pg;
+            pg *= rpg;
+        }
+    }
+    double t_exp_plus_1 = std::exp(-zetp * (-ro) * (-ro));
+    double t_exp_plus_2 = std::exp(-2.0 * zetp * (-ro) * dri);
+    for (int ig = 0; ig >= lowest; --ig)
+    {
+        const double rpg = static_cast<double>(1 - ig) * dri - ro;
+        t_exp_plus_1 *= t_exp_plus_2 * t_exp_1;
+        t_exp_plus_2 *= t_exp_2;
+        double pg = t_exp_plus_1;
+        for (int l = 0; l <= lp; ++l)
+        {
+            pol[l * pol_len + ((1 - ig) + cmax)] = pg;
+            pg *= rpg;
+        }
+    }
+}
+
+/// Grid index of each step along one axis, and how many steps follow it
+/// without a jump.
+void fill_axis_indices(int center, int n, bool periodic, int cmax, int* map, int* sec)
+{
+    for (int k = -cmax; k <= cmax; ++k)
+        map[k + cmax] = periodic ? modulo(center + k, n) : center + k;
+    sec[2 * cmax] = 0;
+    for (int kg = 2 * cmax - 1; kg >= 0; --kg)
+        sec[kg] = map[kg] == map[kg + 1] - 1 ? sec[kg + 1] + 1 : 0;
+}
+
 template <bool Collocate>
-void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius, int lpx,
-                        int lpy, int lpz, int Ltot, double* cxyz, double* grid_io)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): hot walk over the sphere; its sums share the buffers
+void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius,
+                        const AngularMax& most, double* cxyz, double* grid_io)
 {
     const double di = grid.L[2] / static_cast<double>(grid.n[2]);
     const double dj = grid.L[1] / static_cast<double>(grid.n[1]);
@@ -1295,9 +1246,9 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     if (cmax <= 0)
         return;
 
-    const int lp_x = lpx;
-    const int lp_y = lpy;
-    const int lp_z = lpz;
+    const int lp_x = most.axis[0];
+    const int lp_y = most.axis[1];
+    const int lp_z = most.axis[2];
     const int pol_len = 2 * cmax + 1;
     const int pol_lp[3] = {lp_z, lp_y, lp_x};
     int pol_off[3];
@@ -1307,80 +1258,29 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
         pol_off[d] = po;
         po += (pol_lp[d] + 1) * pol_len;
     }
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
+    const int sy = lp_y + 1;
+    const int sz = lp_z + 1;
     const int cxy_n = sy * sz * 2;
     const int cx_n = sz * 4;
-    ensure_buf(static_cast<std::size_t>(po + cxy_n + cx_n));
-    ensure_imap(static_cast<std::size_t>(3 * pol_len * 2 + 8));
+    ensure_buf(static_cast<std::size_t>(po) + cxy_n + cx_n);
+    ensure_imap(5 * static_cast<std::size_t>(pol_len));
 
     double* pol_base = g_buf.data();
     double* cxy = g_buf.data() + po;
     double* cx = cxy + cxy_n;
 
-    for (int idir = 0; idir < 3; ++idir)
-    {
-        const double dri = dr[idir];
-        const double ro = roffset[idir];
-        const int lp = pol_lp[idir];
-        double* pol = pol_base + pol_off[idir];
-        const double t_exp_1 = std::exp(-zetp * dri * dri);
-        const double t_exp_2 = t_exp_1 * t_exp_1;
-        double t_exp_min_1 = std::exp(-zetp * (dri - ro) * (dri - ro));
-        double t_exp_min_2 = std::exp(-2.0 * zetp * (dri - ro) * (-dri));
-        for (int ig = 0; ig >= lb_cube[idir]; --ig)
-        {
-            const double rpg = static_cast<double>(ig) * dri - ro;
-            t_exp_min_1 *= t_exp_min_2 * t_exp_1;
-            t_exp_min_2 *= t_exp_2;
-            double pg = t_exp_min_1;
-            for (int l = 0; l <= lp; ++l)
-            {
-                pol[l * pol_len + (ig + cmax)] = pg;
-                pg *= rpg;
-            }
-        }
-        double t_exp_plus_1 = std::exp(-zetp * (-ro) * (-ro));
-        double t_exp_plus_2 = std::exp(-2.0 * zetp * (-ro) * dri);
-        for (int ig = 0; ig >= lb_cube[idir]; --ig)
-        {
-            const double rpg = static_cast<double>(1 - ig) * dri - ro;
-            t_exp_plus_1 *= t_exp_plus_2 * t_exp_1;
-            t_exp_plus_2 *= t_exp_2;
-            double pg = t_exp_plus_1;
-            for (int l = 0; l <= lp; ++l)
-            {
-                pol[l * pol_len + ((1 - ig) + cmax)] = pg;
-                pg *= rpg;
-            }
-        }
-    }
+    for (int d = 0; d < 3; ++d)
+        fill_axis_polynomials(zetp, dr[d], roffset[d], pol_lp[d], lb_cube[d], cmax, pol_len, pol_base + pol_off[d]);
 
     const int n_atv[3] = {grid.n[2], grid.n[1], grid.n[0]};
     int* map0 = g_imap.data();
     int* map1 = map0 + pol_len;
     int* map2 = map1 + pol_len;
     int* sec0 = map2 + pol_len;
-    int* sec1 = sec0 + pol_len;
-    int* sec2 = sec1 + pol_len;
-    int* maps[3] = {map0, map1, map2};
-    int* secs[3] = {sec0, sec1, sec2};
-    for (int d = 0; d < 3; ++d)
-    {
-        for (int k = -cmax; k <= cmax; ++k)
-            maps[d][k + cmax] = periodic ? modulo(cubecenter[d] + k, n_atv[d]) : cubecenter[d] + k;
-        for (int kg = 2 * cmax; kg >= 0; --kg)
-        {
-            if (kg == 2 * cmax || maps[d][kg] != maps[d][kg + 1] - 1)
-            {
-                secs[d][kg] = 0;
-            }
-            else
-            {
-                secs[d][kg] = secs[d][kg + 1] + 1;
-            }
-        }
-    }
+    fill_axis_indices(cubecenter[0], n_atv[0], periodic, cmax, map0, sec0);
+    int* unused_runs = sec0 + pol_len;
+    fill_axis_indices(cubecenter[1], n_atv[1], periodic, cmax, map1, unused_runs);
+    fill_axis_indices(cubecenter[2], n_atv[2], periodic, cmax, map2, unused_runs);
 
     const double* pol_i = pol_base + pol_off[0];
     const double* pol_j = pol_base + pol_off[1];
@@ -1390,9 +1290,8 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     const int* sb = sphere;
     const int kstart = *sb++;
 
-    // Angular monoms with lx+ly+lz > Ltot are structurally zero (each product
-    // monom has total L ≤ Ltot). Skip them in rectangular walks.
-    const int Lcap = (Ltot >= 0) ? Ltot : (lp_x + lp_y + lp_z);
+    // Monomials with lx+ly+lz above the largest total power are zero. Skip them in rectangular walks.
+    const int Lcap = most.total;
 
     for (int k1 = kstart; k1 <= 0; ++k1)
     {
@@ -1620,264 +1519,100 @@ double shell_product_radius(const GridProduct& p, int la, int lb, double eps)
     return radius;
 }
 
-void collint_collocate_product(const UniformGrid& grid, const GridProduct& prod, double weight, double mag, double eps,
-                               double* rho)
+namespace
 {
-    double w = weight;
-    collint_collocate_group(grid, &prod, &w, 1, mag, eps, rho);
+/// Room for the monomial coefficients of a group, set to zero.
+double* zeroed_monomials(const AngularMax& most)
+{
+    const auto n = static_cast<std::size_t>(most.coefficients());
+    ensure_I(n);
+    std::fill_n(g_I.begin(), n, 0.0);
+    return g_I.data();
 }
 
-double collint_integrate_product(const UniformGrid& grid, const GridProduct& prod, double mag, double eps,
-                                 const double* V)
+template <class ProductAt>
+void collocate_group(const UniformGrid& grid, ProductAt product, const double* weights, int n, double mag, double eps,
+                     double* rho, double fixed_radius)
 {
-    double acc = 0.0;
-    collint_integrate_group(grid, &prod, 1, mag, eps, V, &acc);
-    return acc;
+    if (n <= 0 || !(mag > 0.0))
+        return;
+    const AngularMax most = angular_max(product, n);
+    if (!most.supported())
+        return;
+    const GridProduct& shared = product(0);
+    // The radius from `mag` is an outer bound. The assembled coefficients
+    // shrink it.
+    double radius = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, shared.p, most.total, eps);
+    if (!(radius > 0.0))
+        return;
+    double* cxyz = zeroed_monomials(most);
+    const AxisTables tables = axis_tables(product, n);
+    for (int i = 0; i < n; ++i)
+    {
+        if (weights[i] == 0.0)
+            continue;
+        const GridProduct& p = product(i);
+        if (tables)
+        {
+            add_product(p, weights[i], tables.row(0, p), tables.row(1, p), tables.row(2, p), most, cxyz);
+        }
+        else
+        {
+            const ProductAxes axes(p);
+            add_product(p, weights[i], axes.x, axes.y, axes.z, most, cxyz);
+        }
+    }
+    if (fixed_radius < 0)
+        radius = refine_radius(radius, cxyz, most.coefficients(), shared.p, most.total, eps);
+    ortho_cxyz_to_grid<true>(grid, shared.periodic, shared.pc, shared.p, radius, most, cxyz, rho);
 }
+} // namespace
 
 void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods, const double* weights, int n,
                              double mag, double eps, double* rho, double fixed_radius)
 {
-    if (n <= 0 || !(mag > 0.0))
-        return;
-    int lpx;
-    int lpy;
-    int lpz;
-    int Ltot;
-    group_angular_max(prods, n, lpx, lpy, lpz, Ltot);
-    if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
-        return;
-    // mag-based radius is a conservative outer bound; refine_radius shrinks it
-    // to the assembled cxyz prefactor once the cab expand has run.
-    const double r_mag = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, prods[0].p, Ltot, eps);
-    if (!(r_mag > 0.0))
-        return;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    const int cxyz_n = (lpx + 1) * sy * sz;
-    ensure_I(static_cast<std::size_t>(cxyz_n));
-    double* cxyz = g_I.data();
-    std::memset(cxyz, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    add_group_to_cxyz(prods, weights, n, lpx, lpy, lpz, cxyz);
-    const double radius = fixed_radius >= 0 ? fixed_radius : refine_radius(r_mag, cxyz, cxyz_n, prods[0].p, Ltot, eps);
-    ortho_cxyz_to_grid<true>(grid, prods[0].periodic, prods[0].pc, prods[0].p, radius, lpx, lpy, lpz, Ltot, cxyz, rho);
+    collocate_group(
+        grid, [prods](int i) -> const GridProduct& { return prods[i]; }, weights, n, mag, eps, rho, fixed_radius);
 }
 
 void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* prods_base, const int* idx,
                                  const double* weights, int n, double mag, double eps, double* rho)
 {
-    if (n <= 0 || !(mag > 0.0))
-        return;
-    // Angular max + cxyz from indexed monoms (no GridProduct copy).
-    int lpx = 0;
-    int lpy = 0;
-    int lpz = 0;
-    int Ltot = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        const auto& p = prods_base[idx[i]];
-        lpx = std::max(lpx, p.la[0] + p.lb[0]);
-        lpy = std::max(lpy, p.la[1] + p.lb[1]);
-        lpz = std::max(lpz, p.la[2] + p.lb[2]);
-        Ltot = std::max(Ltot, p.la[0] + p.la[1] + p.la[2] + p.lb[0] + p.lb[1] + p.lb[2]);
-    }
-    if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
-        return;
-    const GridProduct& g0 = prods_base[idx[0]];
-    const double r_mag = shape_radius(mag, g0.p, Ltot, eps);
-    if (!(r_mag > 0.0))
-        return;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    const int cxyz_n = (lpx + 1) * sy * sz;
-    ensure_I(static_cast<std::size_t>(cxyz_n));
-    double* cxyz = g_I.data();
-    std::memset(cxyz, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    // Geometry-shared cab expand without packing GridProduct (MAIN avg_g ~85).
-    if (n >= kCabGroupMin)
-    {
-        int max_la[3] = {0, 0, 0};
-        int max_lb[3] = {0, 0, 0};
-        for (int i = 0; i < n; ++i)
-        {
-            const auto& p = prods_base[idx[i]];
-            for (int d = 0; d < 3; ++d)
-            {
-                max_la[d] = imax(max_la[d], p.la[d]);
-                max_lb[d] = imax(max_lb[d], p.lb[d]);
-            }
-        }
-        const int mla = imax(imax(max_la[0], max_la[1]), max_la[2]);
-        const int mlb = imax(imax(max_lb[0], max_lb[1]), max_lb[2]);
-        const int mlp = mla + mlb;
-        if (mla <= kMaxL && mlb <= kMaxL && mlp <= kMaxL)
-        {
-            thread_local std::vector<double> alpha_buf;
-            const int stride_ls = mlp + 1;
-            const int stride_la = (mla + 1) * stride_ls;
-            const int stride_lb = (mlb + 1) * stride_la;
-            const int need = 3 * stride_lb;
-            if (static_cast<int>(alpha_buf.size()) < need)
-            {
-                alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
-            }
-            else
-            {
-                std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
-            }
-            const double* pc = g0.pc;
-            const double* ra = g0.ra;
-            const double* rb = g0.rb;
-            for (int d = 0; d < 3; ++d)
-            {
-                double* ad = alpha_buf.data() + d * stride_lb;
-                const double drpa = pc[d] - ra[d];
-                const double drpb = pc[d] - rb[d];
-                for (int lxa = 0; lxa <= max_la[d]; ++lxa)
-                {
-                    for (int lxb = 0; lxb <= max_lb[d]; ++lxb)
-                    {
-                        double binomial_k_lxa = 1.0;
-                        double a = 1.0;
-                        for (int k = 0; k <= lxa; ++k)
-                        {
-                            double binomial_l_lxb = 1.0;
-                            double b = 1.0;
-                            for (int l = 0; l <= lxb; ++l)
-                            {
-                                const int ls = lxa - k + lxb - l;
-                                ad[(lxb * (mla + 1) + lxa) * stride_ls + ls] += binomial_k_lxa * binomial_l_lxb * a * b;
-                                binomial_l_lxb *= static_cast<double>(lxb - l) / static_cast<double>(l + 1);
-                                b *= drpb;
-                            }
-                            binomial_k_lxa *= static_cast<double>(lxa - k) / static_cast<double>(k + 1);
-                            a *= drpa;
-                        }
-                    }
-                }
-            }
-            const double* ax = alpha_buf.data();
-            const double* ay = alpha_buf.data() + stride_lb;
-            const double* az = alpha_buf.data() + 2 * stride_lb;
-            for (int i = 0; i < n; ++i)
-            {
-                const double w = weights[i];
-                if (w == 0.0)
-                    continue;
-                const auto& p = prods_base[idx[i]];
-                const int lax = p.la[0];
-                const int lay = p.la[1];
-                const int laz = p.la[2];
-                const int lbx = p.lb[0];
-                const int lby = p.lb[1];
-                const int lbz = p.lb[2];
-                const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
-                const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
-                const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-                const int lpx_p = lax + lbx;
-                const int lpy_p = lay + lby;
-                const int lpz_p = laz + lbz;
-                for (int lx = 0; lx <= lpx_p; ++lx)
-                {
-                    if (ax_row[lx] == 0.0)
-                        continue;
-                    for (int ly = 0; ly <= lpy_p; ++ly)
-                    {
-                        const double axy = w * ax_row[lx] * ay_row[ly];
-                        if (axy == 0.0)
-                            continue;
-                        double* row = cxyz + (lx * sy + ly) * sz;
-                        for (int lz = 0; lz <= lpz_p; ++lz)
-                            row[lz] += axy * az_row[lz];
-                    }
-                }
-            }
-        }
-        else
-        {
-            for (int i = 0; i < n; ++i)
-                add_product_to_cxyz(prods_base[idx[i]], weights[i], lpy, lpz, cxyz);
-        }
-    }
-    else
-    {
-        for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods_base[idx[i]], weights[i], lpy, lpz, cxyz);
-    }
-    const double radius = refine_radius(r_mag, cxyz, cxyz_n, g0.p, Ltot, eps);
-    ortho_cxyz_to_grid<true>(grid, g0.periodic, g0.pc, g0.p, radius, lpx, lpy, lpz, Ltot, cxyz, rho);
+    collocate_group(
+        grid, [prods_base, idx](int i) -> const GridProduct& { return prods_base[idx[i]]; }, weights, n, mag, eps, rho,
+        -1);
 }
 
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods, int n, double mag, double eps,
                              const double* V, double* out_acc, double fixed_radius)
 {
-    for (int i = 0; i < n; ++i)
-        out_acc[i] = 0.0;
+    std::fill_n(out_acc, std::max(n, 0), 0.0);
     if (n <= 0 || !(mag > 0.0))
         return;
-    int lpx;
-    int lpy;
-    int lpz;
-    int Ltot;
-    group_angular_max(prods, n, lpx, lpy, lpz, Ltot);
-    if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
+    const auto product = [prods](int i) -> const GridProduct& { return prods[i]; };
+    const AngularMax most = angular_max(product, n);
+    if (!most.supported())
         return;
-    const double radius = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, prods[0].p, Ltot, eps);
+    const double radius = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, prods[0].p, most.total, eps);
     if (!(radius > 0.0))
         return;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    const int cxyz_n = (lpx + 1) * sy * sz;
-    ensure_I(static_cast<std::size_t>(cxyz_n));
-    double* I = g_I.data();
-    std::memset(I, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    ortho_cxyz_to_grid<false>(grid, prods[0].periodic, prods[0].pc, prods[0].p, radius, lpx, lpy, lpz, Ltot, I,
+    double* I = zeroed_monomials(most);
+    ortho_cxyz_to_grid<false>(grid, prods[0].periodic, prods[0].pc, prods[0].p, radius, most, I,
                               const_cast<double*>(V));
-    contract_group_from_I(prods, n, lpx, lpy, lpz, I, out_acc);
-}
-
-void collint_integrate_group_idx(const UniformGrid& grid, const GridProduct* prods_base, const int* idx, int n,
-                                 double mag, double eps, const double* V, double* out_acc)
-{
-    for (int i = 0; i < n; ++i)
-        out_acc[i] = 0.0;
-    if (n <= 0 || !(mag > 0.0))
-        return;
-    // Contiguous-path preferred for shell tasks; idx path packs a temp group
-    // only when the caller still needs sparse selection.
-    int lpx = 0;
-    int lpy = 0;
-    int lpz = 0;
-    int Ltot = 0;
+    const AxisTables tables = axis_tables(product, n);
     for (int i = 0; i < n; ++i)
     {
-        const auto& p = prods_base[idx[i]];
-        lpx = std::max(lpx, p.la[0] + p.lb[0]);
-        lpy = std::max(lpy, p.la[1] + p.lb[1]);
-        lpz = std::max(lpz, p.la[2] + p.lb[2]);
-        Ltot = std::max(Ltot, p.la[0] + p.la[1] + p.la[2] + p.lb[0] + p.lb[1] + p.lb[2]);
+        const GridProduct& p = prods[i];
+        if (tables)
+        {
+            out_acc[i] = contract_product(p, tables.row(0, p), tables.row(1, p), tables.row(2, p), most, I);
+        }
+        else
+        {
+            const ProductAxes axes(p);
+            out_acc[i] = contract_product(p, axes.x, axes.y, axes.z, most, I);
+        }
     }
-    if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
-        return;
-    const GridProduct& g0 = prods_base[idx[0]];
-    const double radius = shape_radius(mag, g0.p, Ltot, eps);
-    if (!(radius > 0.0))
-        return;
-    const int sy = lpy + 1;
-    const int sz = lpz + 1;
-    const int cxyz_n = (lpx + 1) * sy * sz;
-    ensure_I(static_cast<std::size_t>(cxyz_n));
-    double* I = g_I.data();
-    std::memset(I, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    ortho_cxyz_to_grid<false>(grid, g0.periodic, g0.pc, g0.p, radius, lpx, lpy, lpz, Ltot, I, const_cast<double*>(V));
-    // Gather monoms into a temp contiguous buffer so the cab-style contract
-    // can share one alpha table (MAIN-class shell tasks).
-    thread_local std::vector<GridProduct> packed;
-    if (static_cast<int>(packed.size()) < n)
-        packed.resize(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        packed[static_cast<std::size_t>(i)] = prods_base[idx[i]];
-    contract_group_from_I(packed.data(), n, lpx, lpy, lpz, I, out_acc);
 }
 
 } // namespace ATV::cpu::gpw::internal

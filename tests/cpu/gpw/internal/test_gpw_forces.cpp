@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <optional>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -76,7 +76,7 @@ struct ShadowDensityCase
 {
     cpu::Frame frame;
     GpwDft method;
-    std::optional<internal::GpwGeometry> geometry_storage;
+    std::unique_ptr<internal::GpwGeometry> geometry_storage;
     RealMatrix c;
     RealMatrix h;
     GpwResult cache;
@@ -88,8 +88,9 @@ struct ShadowDensityCase
     {
         method.build(frame);
         const auto atoms = internal::GpwDftAccess::atoms_from_frame(method, frame);
-        geometry_storage.emplace(atoms, method.cell_bohr(), method.cutoff_ry(), method.eps_default(),
-                                 !method.nonperiodic(), internal::GpwGridTables::compact);
+        geometry_storage =
+            std::make_unique<internal::GpwGeometry>(atoms, method.cell_bohr(), method.cutoff_ry(), method.eps_default(),
+                                                    !method.nonperiodic(), internal::GpwGridTables::compact);
         const std::size_t nb = geometry().ao.nb();
         c = xt::zeros<double>({nb, std::size_t{1}});
         h = xt::zeros<double>({nb, nb});

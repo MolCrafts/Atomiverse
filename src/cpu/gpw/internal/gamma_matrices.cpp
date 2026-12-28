@@ -79,7 +79,7 @@ class PointBins
 
     [[nodiscard]] std::size_t bin_(int i, int j, int k) const
     {
-        return static_cast<std::size_t>((i * bins_[1] + j) * bins_[2] + k);
+        return (static_cast<std::size_t>(i) * bins_[1] + j) * bins_[2] + k;
     }
 
     [[nodiscard]] int axis_bin_(double x, int d) const

@@ -290,7 +290,7 @@ class KpointScf
     {
         return occupied_density_k(C, std::vector<double>(static_cast<std::size_t>(n_occ_[s]), degeneracy_));
     }
-    const std::vector<double>& potential_(int s) const
+    [[nodiscard]] const std::vector<double>& potential_(int s) const
     {
         if (spins_ == 1)
             return ws_.veff;
@@ -337,7 +337,7 @@ class KpointScf
     int nk_;
     int spins_;         ///< Number of spin channels.
     double degeneracy_; ///< Electrons per filled orbital.
-    int n_occ_[2];
+    int n_occ_[2] = {0, 0};
     std::vector<double> weights_;
     bool products_; ///< Whether the density uses the product grids.
     bool trace_;

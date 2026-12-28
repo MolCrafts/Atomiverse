@@ -287,7 +287,7 @@ void flatten_spectrum(const std::vector<std::vector<double>>& evals, const std::
     const int nk = static_cast<int>(evals.size());
     flat_e.clear();
     flat_w.clear();
-    flat_e.reserve(static_cast<std::size_t>(nk * std::max(n_bands_use, 1)));
+    flat_e.reserve(evals.size() * std::max(n_bands_use, 1));
     flat_w.reserve(flat_e.capacity());
     for (int ik = 0; ik < nk; ++ik)
     {

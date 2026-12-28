@@ -158,7 +158,7 @@ std::vector<double> collocate_density(const UniformGrid& grid, const std::vector
 /// @brief Grid-point indices where any basis function exceeds `eps` in magnitude.
 ///        The molecule occupies a small part of a large box, so collocation /
 ///        integration over just these "active" points skips the empty vacuum.
-std::vector<long> active_grid_points(const std::vector<double>& phi, long npts, int nbasis, double eps = 1e-12);
+std::vector<long> active_grid_points(const std::vector<double>& phi, long ng, int nb, double eps = 1e-12);
 
 /// @brief Cached + screened collocation: precompute `phi` and `active` once
 ///        (both geometry-fixed) and reuse across SCF iterations.
