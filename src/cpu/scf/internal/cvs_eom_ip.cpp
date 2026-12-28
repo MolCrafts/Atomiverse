@@ -81,6 +81,19 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e,
         for (int r = 0; r < v; ++r)
             diagonal[p] -= g(p - c, r) * t(i, j, r, d);
     }
+    // Compact both hole-pair axes in IpAdcSpace order. Each retained
+    // element moves to an earlier or equal offset, so forward packing is safe.
+    if (c < o) {
+        const int pairs = (space.dimension() - c) / v;
+        auto* dst = w.data();
+        for (int row = 0; row < pairs; ++row) {
+            auto [a, k, l] = space.unpack(c + row);
+            for (int col = 0; col < pairs; ++col) {
+                auto [d, i, j] = space.unpack(c + col);
+                *dst++ = w(k, l, i, j);
+            }
+        }
+    }
     direct.resize({s.size(), s.size()});
     exchange.resize({s.size(), s.size()});
     for (int k = 0; k < o; ++k)
@@ -102,6 +115,9 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
     const int pairs = (n - c) / v;
     linalg::internal::gemm('N', 'N', pairs, v, v, 1, x.data() + c, pairs,
                            lvv.data(), v, 0, y.data() + c, pairs);
+    // W(kl,ij) is row-major. Contract all virtual columns at once.
+    linalg::internal::gemm('N', 'N', pairs, v, pairs, 1, w.data(), pairs,
+                           x.data() + c, pairs, 1, y.data() + c, pairs);
     // Pack all spectator holes of the same partner width together. Each
     // column contains both orientations, followed by the exchange combination.
     const int width = o * v;
@@ -148,8 +164,6 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
         for (int d = 0; d < v; ++d)
             z -= u[d] * t(i, j, d, m);
         for (int k = 0; k < o; ++k) {
-            for (int l = 0; l < (k < c ? o : c); ++l)
-                z += w(k, l, i, j) * x[space.index(m, k, l)];
             if (k < c || j < c)
                 z -= loo(k, i) * x[space.index(m, k, j)];
             if (k < c || i < c)
