@@ -170,6 +170,7 @@ if __name__ == "__main__":
     for filename, pending in (
         ("xtb.jsonl", set(ENERGY_TOL_EV)),
         ("tblite-fluorine.jsonl", fluorine),
+        ("tblite-f.jsonl", {"hf_gfn2_grad", "ch3f_gfn2_grad", "difluoroalkane_gfn2_grad"}),
     ):
         for line in Path(__file__).with_name(filename).read_text().splitlines():
             pin = json.loads(line)

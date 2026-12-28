@@ -77,8 +77,8 @@ if __name__ == "__main__":
         atv.single_point(frame, method)
         cpu = perf_counter() - start
         messages = []
-        calc = calculator(numbers, bohr, messages)
         start = perf_counter()
+        calc = calculator(numbers, bohr, messages)
         result = calc.singlepoint()
         oracle = perf_counter() - start
         pin = record(f"F(CH2){n}F", symbols, numbers, bohr, result, messages)

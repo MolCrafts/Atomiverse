@@ -59,6 +59,7 @@ def record(case, atoms, numbers, xyz, result, messages):
         "settings": SETTINGS,
         "iterations": len(cycles),
         "orbitals": len(occ),
+        "occupations": occ.tolist(),
         "atoms": list(atoms),
         "xyz_bohr": xyz.tolist(),
         "energy_Eh": float(result.get("energy")),
