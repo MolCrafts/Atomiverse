@@ -759,6 +759,12 @@ const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
 }
 
 template <typename D>
+const internal::ExactJK* MeanFieldMethod<D>::response_exchange_() const {
+    return fock_stage_ ? &fock_stage_->hamiltonian_.attenuated_engine()
+                       : nullptr;
+}
+
+template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
     if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
                   || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>) {
@@ -1554,12 +1560,26 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // Fresh view after env (embed/field/solvent) was written onto storage —
         // IntegralView scalars (V_nuc, embed_self_energy, …) are by value and
         // the prologue view is stale for those; refs alone are not enough.
-        last_grad_ =
-            gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        // DIIS can change orbital energies even at a stationary projector.
+        // Contract the physical Fock in the accepted occupied space for the
+        // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
+        bool molecular_aufbau_rhf = false;
+        if constexpr (std::is_same_v<D, RHF>)
+            molecular_aufbau_rhf = did_converge && !locked
+                                   && !static_cast<const D*>(this)->periodic;
+        if (molecular_aufbau_rhf && !shift_active && !soscf_active_) {
+            const RealMatrix occupied =
+                xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha));
+            last_grad_ = gradient.compute_at_density(
+                frame, integral_view_(), occupied, fock_stage_->physical_alpha_,
+                {}, {}, e_total_);
+        } else {
+            last_grad_ =
+                gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        }
         if constexpr (std::is_same_v<D, RHF>) {
-            if (did_converge && !static_cast<const D*>(this)->periodic
-                && !field_active && point_charges.empty() && ghost_atoms.empty()
-                && solvent_eps_ == 0 && mom == MomStyle::Off) {
+            if (molecular_aufbau_rhf && !field_active && point_charges.empty()
+                && ghost_atoms.empty() && solvent_eps_ == 0) {
                 for (int d = 0; d < 3; ++d)
                     ATV::scf::internal::project_rhf_reflection(
                         static_cast<int>(ints_atoms_.size()), d,

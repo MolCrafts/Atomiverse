@@ -1677,7 +1677,68 @@ kernels ([pim-induced-dipole-bulk](md-polarizable.md#pim-induced-dipole-bulk)).
 LAMMPS has no joint twin (ELECTRODE is non-polarizable; Drude is a different
 model).
 
-### Method
+### Fully periodic joint solve
+
+Pass three additional arguments to solve for all electrode charges and
+induced dipoles together in a conducting, three-dimensionally periodic
+cell. The two-argument constructor retains the minimum-image iteration
+described below. In periodic mode the component computes the complete
+electrostatic energy, forces and configurational virial, including polarization
+and applied work. Attach it once. Omit other charge writers, Coulomb
+evaluators, induced-dipole models and charging-work components.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import DipoleElectrodeJoint, MD, units
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 8.], [0., 0., 12.], [0., 0., 2.], [0., 0., 18.]])
+for axis, coord in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, coord.copy())
+atoms.insert("type_id", np.array([3, 4, 1, 2], dtype=np.uint32))
+atoms.insert("charge", np.array([1., -1., 0., 0.]))
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([10., 10., 20.])
+units.annotate(frame, "metal")
+joint = DipoleElectrodeJoint(2., [0., 0., 0., 1., 1.5], 0.30, 25., 1e-21)
+joint.add_electrode(1, 0.).add_electrode(2, 1.)
+sim = MD(units="metal").set_integrator(VelocityVerlet(0.001))
+sim.set_observer(joint)
+sim.run(frame, 0)
+print(joint.total_charge(1), joint.charging_work, frame.meta["energy"])
+print(np.reshape(joint.last_mu, (-1, 3)))
+```
+
+For this cell the top charge is 0.0671786178108256 e, the work is
+−0.0671786178108256 eV and the energy including work is −3.51657626469147 eV.
+The Frame holds the solved charges and forces. Dipoles follow Frame row
+order in e·Å. Group indices follow registration order, starting at zero.
+Subtract `joint.charging_work` from the energy to recover the electrostatic
+contribution when this is the only evaluator.
+
+Use a fixed orthorhombic box on one rank, with all axes periodic and
+unchanged electrode membership. Electrode types require zero polarizability.
+Supply isotropic polarizabilities in Å³ indexed by type. Zero disables a
+dipole. Positive values must yield a positive definite constrained Hessian.
+The dimensionless Thole parameter defaults to 0.39, with zero disabling
+damping. Leave `xy_image_range` at zero and `electroneutrality` enabled.
+The electrodes compensate the permanent ion charge. The absolute net
+charge is `neutrality_residual`. The maximum potential error relative to
+the first site and maximum dipole stationarity error are
+`charge_residual` and `dipole_residual` (V and V/Å in metal units).
+
+The last three arguments are the split β in Å⁻¹, real image cutoff in Å,
+and reciprocal Gaussian truncation factor. Choose a cutoff that converges
+the Gaussian and damping tails as well as erfc(βr). Check convergence by
+changing β and increasing both sums. This dense solve is intended for
+small cells. Its work grows cubically with the number of charge and
+dipole unknowns at fixed reciprocal grid.
+
+### Minimum-image iteration
 
 \[
 A Q = \Psi - \Phi^{\mathrm{perm}} - \Phi^{\mu},\quad
@@ -1797,7 +1858,7 @@ Phys.* **59**, 341 (1981).
 section 0.04 s) are fixed start-up overhead for 4 atoms, and the two codes
 solve different linear systems, so the ~0.07 ratio is not a speed result.
 
-### Limitations
+### Minimum-image limitations
 
 - **Min-image elastance and PIM field.** ~9 % on \(Q\) and ~16 % on \(\mu\)
   versus Ewald for this cell; `xy_image_range > 0` adds only a bare real-space

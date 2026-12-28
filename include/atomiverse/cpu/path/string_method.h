@@ -2,11 +2,15 @@
 /// @brief Simplified string method (E–Ren–Vanden-Eijnden) (CPU).
 #pragma once
 
+#include <array>
 #include <functional>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 
+namespace ATV::cuda::path {
+class StringMethod;
+}
 namespace ATV {
 namespace cpu {
 namespace path {
@@ -19,7 +23,7 @@ class StringMethod {
     /// @brief Maximum steepest-descent step [length/force].
     double step = 0.01;
     /// @brief Outer iterations.
-    int max_iter = 200;
+    BigInt max_iter = 200;
     /// @brief Stop when max |F_perp| < f_tol.
     double f_tol = 0.05;
 
@@ -29,7 +33,7 @@ class StringMethod {
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = 0.01,
-                          int max_iter = 200, double f_tol = 0.05);
+                          BigInt max_iter = 200, double f_tol = 0.05);
 
     /// @brief Write physical energy and all three force columns only.
     using ForceFn = std::function<void(cpu::Frame&)>;
@@ -38,11 +42,18 @@ class StringMethod {
     void set_force_fn(ForceFn fn);
     /// @brief Select the dimensionless one-particle Müller–Brown potential.
     void use_muller_brown();
+    /// @brief Select the sum of dimensionless (x²−1)² + (y²+z²)/2 wells.
+    /// @param coupling Nonnegative spring constant between adjacent rows (model units).
+    void use_double_well(double coupling = 0);
+    /// @brief Copy the perpendicular force used for the last update.
+    /// @param i Interior image index, starting at one.
+    /// @return Atom-major xyz components [energy/length] before redistribution.
+    std::vector<double> projected_force(int i) const;
     /// @brief Interpolate, evolve and reevaluate the redistributed images.
     /// @param start First endpoint and image template.
     /// @param end Last endpoint with corresponding Cartesian rows.
     /// @return Completed updates, at most max_iter.
-    int run(const cpu::Frame& start, const cpu::Frame& end);
+    BigInt run(const cpu::Frame& start, const cpu::Frame& end);
 
     /// @brief Inspect the final maximum.
     /// @return Maximum physical energy in evaluator units.
@@ -60,14 +71,23 @@ class StringMethod {
     bool converged() const { return ready_ && converged_; }
 
   private:
+    /// @cond
+    friend class ATV::cuda::path::StringMethod;
+    /// @endcond
+    void validate_endpoints_(const cpu::Frame&, const cpu::Frame&);
     void validate_() const;
     void evaluate_();
     void reparameterize_();
     void evolve_once_();
 
     ForceFn force_;
-    std::vector<cpu::Frame> images_, scratch_;
-    std::vector<double> arc_, tangent_;
+    double coupling_ = 0;
+    bool double_well_ = false;
+    std::vector<cpu::Frame> images_;
+    std::vector<std::array<const StorageReal*, 3>> positions_;
+    std::vector<std::vector<StorageReal>> evolved_;
+    std::vector<double> arc_;
+    std::vector<std::vector<double>> projections_;
     bool ready_ = false;
     bool converged_ = false;
 };

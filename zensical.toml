@@ -66,6 +66,7 @@ nav = [
     { "Post-HF and response" = [
       "tutorial/ch07-correlation.md",
       "tutorial/electronic-excitations.md",
+      "tutorial/methods/scf-tddft.md",
       "tutorial/ch17-semiempirical-am1.md",
     ] },
     { "Classical motion" = [

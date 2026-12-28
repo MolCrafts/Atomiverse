@@ -107,6 +107,10 @@
 
 namespace ATV {
 namespace cpu {
+class PairLJCutTip4pLong;
+namespace internal {
+struct Tip4pSites;
+} // namespace internal
 
 /// @brief Which mesh decomposition the reciprocal solve runs on.
 ///
@@ -196,6 +200,13 @@ class KSpacePPPM : public cpu::KSpace {
     ///         non-positive mesh entry.
     KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6,
                int fft_ranks = 0);
+    /// @brief Assign and gather charges at implicit TIP4P sites.
+    /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
+    /// @param mesh Periodic grid dimensions in points.
+    /// @param order Assignment order.
+    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh,
+               int order = 5);
+    bool requires_tag_index() const override { return bool(sites_); }
     ~KSpacePPPM() override;
 
     KSpacePPPM(const KSpacePPPM&) = delete;
@@ -224,7 +235,9 @@ class KSpacePPPM : public cpu::KSpace {
 
     std::string name() const override { return "pppm"; }
     LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0)};
+        return {
+            LongRangeRole::ReciprocalSpace, alpha_,   AccReal(0), AccReal(0),
+            {oxygen_, hydrogen_, b_},       isolated_};
     }
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
@@ -322,6 +335,10 @@ class KSpacePPPM : public cpu::KSpace {
                         double* data, std::size_t stride, bool add, int nfield);
 #endif
 
+    std::unique_ptr<internal::Tip4pSites> sites_;
+    int oxygen_ = 0, hydrogen_ = 0;
+    bool isolated_ = false;
+    double b_ = 0;
     double alpha_;
     double spacing_;
     int order_;

@@ -30,6 +30,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
+#include "atomiverse/cpu/scf/internal/transition_space.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
 namespace ATV {
@@ -79,13 +80,21 @@ class OrbitalHessian {
     ///         fractional occupations, an AO-dimension mismatch between C
     ///         and `eri_ao`, or n_virt = 0 (no orbital rotations exist —
     ///         e.g. He/STO-3G; no fallback).
+    /// @param lr Prepared erf exchange engine for restricted TDA.
+    /// @param beta Additional long-range exchange fraction.
+    /// @param mu Range parameter in inverse Bohr.
     OrbitalHessian(const SlaterDeterminant& det,
                    const xt::xtensor<double, 4>& eri_ao,
-                   const ExactJK* cache = nullptr);
+                   const ExactJK* cache = nullptr, const ExactJK* lr = nullptr,
+                   double beta = 0, double mu = 0);
 
     /// @brief Number of occupied spatial orbitals (f_i = 1 columns).
     /// @return n_occ (dimensionless count).
     int n_occ() const { return no_; }
+    /// Occupied energies [Hartree] in rotation-index order.
+    const RealVector& occupied_energies() const { return eps_occ_; }
+    /// Virtual energies [Hartree] in rotation-index order.
+    const RealVector& virtual_energies() const { return eps_virt_; }
     /// @brief Number of virtual spatial orbitals (f_a = 0 columns).
     /// @return n_virt (dimensionless count).
     int n_virt() const { return nv_; }
@@ -128,14 +137,18 @@ class OrbitalHessian {
     /// @brief Explicit dense (A + B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
-    /// @return Symmetric n_ov × n_ov matrix [Hartree].
-    RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0) const;
+    /// @param pairs Ordered rotation subset. Empty uses all rotations.
+    /// @return Symmetric matrix on the retained rotations [Hartree].
+    RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0,
+                          std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense (A − B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
-    /// @return Symmetric n_ov × n_ov matrix [Hartree].
-    RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0) const;
+    /// @param pairs Ordered rotation subset. Empty uses all rotations.
+    /// @return Symmetric matrix on the retained rotations [Hartree].
+    RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0,
+                           std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense Casida **A** matrix with global-hybrid exact-
     ///        exchange fraction `alpha_hf` (dimensionless in [0, 1]).
@@ -176,6 +189,8 @@ class OrbitalHessian {
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @return Length-n_ov diagonal [Hartree].
     RealVector diagonal_plus(Channel ch, double alpha_hf = 1.0) const;
+    /// @brief Davidson preconditioner including TDA attenuated exchange [Ha].
+    RealVector tda_diagonal(Channel ch, double alpha_hf) const;
 
     /// @brief Dense direct-RPA / Casida Hermitian reduction on this reference:
     ///        \(A=\)`dense_A(ch,alpha_hf)`, \(B=\)`dense_B(ch,alpha_hf)`,
@@ -209,6 +224,7 @@ class OrbitalHessian {
     RealVector eps_occ_;          ///< ε_i of the occupied columns [Hartree].
     RealVector eps_virt_;         ///< ε_a of the virtual columns [Hartree].
     xt::xtensor<double, 4> ovov_; ///< (ai|bj), layout [a,i,b,j] [Hartree].
+    xt::xtensor<double, 4> lr_exchange_; ///< β(ij|ab)μ for TDA only.
     xt::xtensor<double, 4> oovv_; ///< (ij|ab), layout [i,j,a,b] [Hartree].
 };
 

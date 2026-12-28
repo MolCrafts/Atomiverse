@@ -559,7 +559,10 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx) {
     if (elec_atoms_.empty())
         throw std::runtime_error(
             "DipoleElectrodeJoint: no atoms match registered electrode types");
-    build_matrix_(ctx.frame);
+    if (waves_)
+        prepare_periodic_(ctx);
+    else
+        build_matrix_(ctx.frame);
     matrix_ready_ = true;
     total_Q_.assign(groups_.size(), 0.0);
     last_joint_iters_ = 0;
@@ -567,6 +570,10 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx) {
 }
 
 void DipoleElectrodeJoint::launch(const LaunchContext& ctx) {
+    if (waves_) {
+        periodic_(ctx);
+        return;
+    }
     if (!matrix_ready_ || rebuild_matrix_every_step) {
         collect_electrodes_(ctx.frame);
         build_matrix_(ctx.frame);
@@ -644,7 +651,7 @@ double DipoleElectrodeJoint::total_charge(std::size_t ie) const {
 }
 
 double DipoleElectrodeJoint::neutrality_residual() const {
-    double s = 0.0;
+    double s = permanent_;
     for (double q : Q_)
         s += q;
     return std::abs(s);

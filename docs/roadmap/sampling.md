@@ -18,8 +18,8 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Continuous-time kMC | ✓ | ✓ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) Fixed StateTransitions and LinearKineticSolver on CUDA, including absorbing states and independent chains |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [evidence](../../regressions/mc/polymer-pivot-proof) |
-| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
+| CBMC / fixed-endpoint CBMC | ✓ | ○ | [evidence](../../regressions/mc/cbmc) Flexible paths with stationary branches or rigid translations of singly attached trees. Both modes score complete trial frames on one rank. |
+| ConRot / parallel rotation | ✓ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. [evidence](../../regressions/mc/metropolis/local_closure) Uniform sampling of isolated roots with reverse counts and Jacobians. The default local mode retains its reversible branch. [evidence](../../regressions/mc/metropolis/complete_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
 | Generalized reptation | ✓ | ○ | Variable-length linear homopolymers with uniform bonds and optional bending angles of one type at every interior bead [evidence](../../regressions/mc/generalized-reptation) |
 | Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
@@ -35,10 +35,11 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [evidence](../../regressions/sampling/metadynamics) |
+| REST2 solute tempering | ✓ | ○ | [evidence](../../regressions/path/rest2) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins in regressions/path/replica-exchange/. [evidence](../../regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | [evidence](../../regressions/path/replica-exchange) |
-| Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
+| Multi-walker / OPES / ABF / REST2 | ○ | ○ | Multi-walker, OPES and ABF remain open. REST2 is tracked separately above. |
 
 ## 3. Free energy
 

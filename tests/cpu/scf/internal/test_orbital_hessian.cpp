@@ -190,6 +190,47 @@ TEST(OrbitalHessian, ConstructorTransformsPackedPairsLikeDenseEri) {
                     1e-12);
 }
 
+TEST(OrbitalHessian, ConstructorValidatesAttenuatedOperator) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK lr;
+    lr.prepare(pack.view(), 4000, false, 0.33);
+    EXPECT_THROW(
+        (OrbitalHessian{ref.det, ref.eri, nullptr, nullptr, 0.46, 0.33}),
+        std::invalid_argument);
+    EXPECT_THROW((OrbitalHessian{ref.det, ref.eri, nullptr, &lr, 0.46, 0.3}),
+                 std::invalid_argument);
+    EXPECT_THROW((OrbitalHessian{ref.det, ref.eri, &lr}),
+                 std::invalid_argument);
+}
+
+TEST(OrbitalHessian, SigmaASubtractsErfExchangeInBothChannels) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK lr, direct;
+    lr.prepare(pack.view(), 4000, false, 0.33);
+    direct.prepare(pack.view(), 0, false, 0.33);
+    ASSERT_TRUE(lr.cached());
+    ASSERT_FALSE(direct.cached());
+    const OrbitalHessian bare{ref.det, ref.eri, nullptr, &lr, 0, 0.33};
+    const OrbitalHessian cam{ref.det, ref.eri, nullptr, &lr, 0.46, 0.33};
+    const OrbitalHessian streamed{ref.det, ref.eri, nullptr,
+                                  &direct, 0.46,    0.33};
+    RealMatrix v = xt::ones<double>({1, 1}), w = xt::zeros<double>({1, 1});
+    for (auto ch : {Channel::singlet, Channel::triplet}) {
+        const double shift =
+            cam.dense_A(ch, 0)(0, 0) - bare.dense_A(ch, 0)(0, 0);
+        EXPECT_LT(shift, 0);
+        EXPECT_NEAR(cam.tda_diagonal(ch, 0.19)(0)
+                        - bare.tda_diagonal(ch, 0.19)(0),
+                    shift, 1e-12);
+        const double expected = bare.dense_A(ch, 0.19)(0, 0) + shift;
+        cam.sigma_A(v, w, 0, 1, ch, 0.19);
+        EXPECT_NEAR(w(0, 0), expected, 1e-12);
+        EXPECT_NEAR(streamed.dense_A(ch, 0.19)(0, 0), expected, 1e-12);
+    }
+}
+
 TEST(OrbitalHessian, NOvCountsOneOccupiedVirtualPairOfH2) {
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};

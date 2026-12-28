@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn2.h
-/// @brief GFN2-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
+/// @brief GFN2-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/F).
 #pragma once
 
 #include <array>
@@ -15,7 +15,7 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 
-/// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O
+/// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
 /// Molecular closed-shell energy: STO-*n*G valence basis, CN'-shifted H⁰

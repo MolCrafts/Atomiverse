@@ -915,6 +915,12 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence) {
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+        method.smearing = electronic::Smearing::gaussian;
+        XCBuilder qe(true);
+        qe.prepare(ws);
+        qe.configure_spin(method);
+        qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
     }
 }
 

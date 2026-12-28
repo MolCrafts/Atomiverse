@@ -1508,3 +1508,40 @@ factories.
   serial bit-identical when nprocs=1 / MPI not initialized.
 - **Not shipped:** Γ-only MPI work sharing; grid/AO domain decomposition;
   k-UKS; k-point forces under MPI.
+
+## Isolated Gaussian product boundaries
+
+From the source root with the GPW Python extension installed, use CP2K
+2026.2 (revision 9e9476) and set `CP2K_DATA_DIR` to its data directory.
+
+```sh
+python tools/cp2k_oracle/pin_gpw_mt_product_boundary.py --executable cp2k.psmp \
+  tools/cp2k_oracle/inputs/h2o_forces_mt.inp \
+  tools/cp2k_oracle/inputs/gpw-mt-product-boundary/*.inp | jq -c 'del(.seconds)'
+PYTHONPATH=. python regressions/gpw/rks/mt_water.py
+```
+
+`mt-water.jsonl` preserves the printed grid bounds, convergence, energy and
+ordered forces. Pass `cluster.inp` to the replay for the 12-atom tetramer.
+All cases use PBE, DZVP-MOLOPT-GTH, GTH-PBE, MT, four levels, 400/60 Ry,
+EPS_DEFAULT 1e-12 and SCF tolerance 1e-7. Require convergence, energy
+within 1e-3 Ha and every force within 1e-3 Ha/Bohr. The centered water
+also retains the original energy and 5e-4 Ha/Bohr absolute net-force bound.
+The padded and cluster controls use the same net bound. On translating
+water, even CP2K gives a nonzero net (0.00471533 Ha/Bohr at the corner).
+Record both norms and check the net vector difference within 5e-4 Ha/Bohr
+on every deck. Across the six decks the largest energy and component errors
+were 3.08e-5 Ha and 1.28e-4 Ha/Bohr respectively.
+
+CP2K's `src/grid/cpu/grid_cpu_collint.h` uses modulo storage in
+`ortho_cxyz_to_grid` independently of the MT kernel in `src/pw/mt_util.F`.
+The isolated default uses physical points only. For grid origin O and spacing h,
+evaluate the Cartesian product polynomial times
+`K exp(-p |O + i h - P|²)` on the cached sphere intersected with
+`0 <= i[d] < n[d]`. Reverse integration sums those same values times
+the potential and cell weight. Clipping each contiguous interval and
+omitting invalid reflected rows costs linear work in the visited window
+at fixed angular momentum. The reciprocal transfer stays unchanged.
+The ProductCollint test uses a fully covering sphere and direct point values
+and integrals at 1e-12 absolute tolerance. Forcing modulo indexing changes
+the corner energy by 2.25e-5 Ha and fails the pointwise check.

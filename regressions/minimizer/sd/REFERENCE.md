@@ -92,8 +92,8 @@ forces. Each thread handles one atom without an intermediate vector array.
 
 In the coupled deck two opposing bonds leave a force as small as
 2⁻⁵³. The [FP64 accumulator](../../forcefield/small-force-resolution/REFERENCE.md)
-uses 42 fractional bits per coarse tick. Two deposits cost at most one
-tick of rounding, 1/(2⁴² × 2³² × 964.8533212331002) < 1e-25. This
+uses 45 fractional bits per coarse tick. Two deposits cost at most one
+tick of rounding, 1/(2⁴⁵ × 2³² × 964.8533212331002) < 1e-25. This
 keeps the 1e-9 relative comparison even for the small residual. The
-signed fractional word can hold 2²¹ coarse ticks in magnitude, down
+signed fractional word can hold 2¹⁸ coarse ticks in magnitude, down
 from 2²⁵. Overflow checks and the physical force range are unchanged.

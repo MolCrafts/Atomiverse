@@ -4,7 +4,11 @@
 part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
 charge column. Install it once with a NeighborList in Evaluate or local
 MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
-See the Python guide for a two-type example.
+Select the device on the driver, for example
+``av.Evaluate(device="cuda", units="lj")`` or
+``av.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
+be shared across drivers. Keep the mesh and atom types fixed in a
+periodic orthorhombic box. See the Python guide for a two-type example.
 
 ``Ewald2D(alpha, cutoff, accuracy=1e-16, *, device="cpu")`` is the complete Coulomb term
 for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
@@ -127,7 +131,7 @@ def Ewald2D(
 
 
 __all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
-_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -141,6 +145,7 @@ if has_domain("kspace"):
     #: ``units`` is the run's LAMMPS style, default
     #: :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
+    KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME

@@ -90,11 +90,88 @@ running the wrong method for the chemistry (e.g. RHF on a singlet
 biradical, or a small basis on an anion). The
 [SCF tutorials](ch02-rhf.md) cover these cases.
 
-If forces, energy, and SCF are all healthy but the geometry will not
-move, you may be at a saddle point. None of the shipped optimizers
-follow modes; they all minimize. Use a transition-state search package
-or perturb the starting geometry along a guessed mode and minimize from
-there.
+## Find a first-order saddle
+
+A small force alone cannot distinguish a minimum from a transition state.
+`EigenvectorFollowing` climbs one curvature mode and minimizes along the
+others. In this double well the saddle is at the origin, between the minima
+at x = ±1 Å. At the starting point the x curvature is the largest, so select
+ordinal 2 in ascending order. The search follows the mode by overlap as its
+curvature changes sign.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import EigenvectorFollowing
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (0.8, 0.2, -0.1)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+
+def double_well(image):
+    a = image["atoms"]
+    x, y, z = (a[key][0] for key in "xyz")
+    image.meta["energy"] = float((x*x - 1)**2 + y*y + 1.5*z*z)
+    a["fx"][0] = 4*x*(1 - x*x)
+    a["fy"][0] = -2*y
+    a["fz"][0] = -3*z
+
+
+search = EigenvectorFollowing(initial_mode=2)
+search.set_force_fn(double_well)
+steps = search.run(frame, 80)
+assert search.converged
+print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
+```
+
+To use the same search through `Minimize`, replace the standalone
+`steps = search.run(...)` and the lines after it with the following.
+
+```python
+from atomiverse import Minimize, SaddleConverged
+
+opt = Minimize(units="metal").set_optimizer(search)
+opt.add_criterion(SaddleConverged(search))
+result = opt.run(frame, 80)
+assert result.converged and result.stop_reason == "index_one_saddle"
+print(result.iterations, frame.meta["energy"], search.spectrum)
+```
+
+Use the same search instance for both registrations. The criterion checks
+its gradient and curvature tolerances even at zero moves. Match the Frame
+units and run locally with the search's force callback alone. Additional
+Minimize evaluators, phase registrations and criteria are unsupported.
+
+The callback receives one private Frame reused throughout the run. Copy it
+inside the callback if you need a snapshot. Leave input fields unchanged.
+Write fresh energy and all three physical force columns in its units,
+preserving positions and atom order. The search resets the forces to NaN
+before each call. Write into the existing arrays as above to reuse their
+storage. For a snapshot of a single column, use `a["fx"].copy()`.
+The last accepted point retains the physical forces, including reactions.
+Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
+`fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
+`fixed_z`. Use unique atom tags and 0 or 1 per flag. Both masks apply.
+The mode lists only free axes in atom order, then x, y, z.
+
+Use a smooth potential, a fixed cell and one rank. With d free axes, the
+dense Hessian requires 4d probe calls per geometry, quadratic storage and
+cubic diagonalization time. Choose `displacement` above evaluator noise.
+The search uses the stored probe distances. Increase the displacement if
+rounding collapses a probe onto the center or makes the two scales coincide.
+The default initial mode is the lowest. The free gradient norm must be at
+most `gradient_tol` (default 1e−8 in force units). Exactly one curvature
+must fall below `-curvature_tol` (default threshold magnitude 1e−8 in
+force per length), and the tracked mode must lie below that threshold.
+
+`run` returns accepted moves. Use a zero budget to check the input point.
+If `converged` is false, inspect `gradient_norm`, `spectrum`, `curvature`
+and `rejections`. A wrong-index stationary point, exhausted budget or
+stalled trust region can all stop the search.
 
 ## Practice plan
 
@@ -361,6 +438,55 @@ is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
 updated only on accepted trials. `min_alpha` floors the contraction so the
 loop cannot run forever on a pathological evaluation, and `max_ls` caps the
 attempts per step.
+
+## Relax a bond with a fixed anchor
+
+`InternalCoordinates` uses the bonds, angles and proper torsions in the
+Frame to define its search directions. Install the energy terms separately.
+The optimizer uses Cartesian descent for motion outside the span of those
+coordinates. Use one optimizer instance per local, single-rank driver with a
+fixed cell. The MPI launcher cannot serialize this optimizer.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, values in zip("xyz", ([0., 1.2], [0., 0.], [0., 0.])):
+    atoms.insert(axis, np.array(values))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = av.Minimize(units="metal")
+optimizer = av.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
+driver.set_optimizer(optimizer)
+driver.set_evaluator(av.BondHarmonic([0.5], [1.0]))
+driver.add_criterion(av.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
+result = driver.run(frame, 100)
+assert result.converged
+np.testing.assert_allclose(frame["atoms"]["x"], [0., 1.], atol=1e-8)
+print(result.iterations, optimizer.inner_iterations)
+```
+
+In metal units the default inverse curvature is 0.01 Å²/eV and the
+default step bound is 0.2 Å. Both must be finite and positive. The read-only
+`inner_iterations` counts LSQR iterations across connected fragments.
+A fragment solved directly by banded Cholesky adds zero to this count,
+so use `result.iterations` to check the number of outer steps.
+The optional scalar int32 `fixed` column holds each marked atom in place.
+Its reaction force remains available even though only mobile forces count
+toward convergence. Remove this minimizer-specific column before passing
+the geometry to `Evaluate`.
 
 ## Conjugate gradients
 
@@ -685,6 +811,84 @@ The iteration count includes the accepting midpoint. Check `converged()`
 even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
+
+## Finding a minimum-energy crossing
+
+Use `atomiverse.path.MECP` (also `atomiverse.MECP`) to minimize the mean
+energy of two smooth surfaces where their energies agree. The example
+uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
+quadratic confinement in y and z. Coordinates are in Å and energies in eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import MECP
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+
+
+def surface(sign):
+    def evaluate(point):
+        a = point["atoms"]
+        x, y, z = (float(a[k][0]) for k in "xyz")
+        point.meta["energy"] = x*x + y*y + z*z + sign*(x-1)/2
+        a["fx"] = np.array([-2*x - sign/2])
+        a["fy"] = np.array([-2*y])
+        a["fz"] = np.array([-2*z])
+
+    return evaluate
+
+
+search = MECP(gap_tol=1e-10, force_tol=1e-10, max_step=0.2, memory=8)
+search.set_surface_a(surface(1))
+search.set_surface_b(surface(-1))
+updates = search.run(frame, max_iter=20)
+assert search.converged
+print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
+```
+
+Each surface receives its own isolated Frame at the same trial geometry.
+The search reuses that Frame during the run. Call `point.copy()` inside
+the callback to keep a particular trial.
+Write a fresh finite energy and all three physical force columns in the
+Frame units on every call. Keep the geometry, cell, tags, species, types
+and units unchanged. To freeze whole atoms insert an int32 `fixed` column
+in the atoms block before running. A one freezes all three coordinates,
+a zero leaves them mobile. For individual coordinates, add a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y`, and `fixed_z`. Each row
+matches a unique atom tag. Set a flag to one to freeze that coordinate
+or zero to leave it unchanged by this mask. Leave at least one axis free.
+
+The default gap and force tolerances are 1e-9 and 1e-7 in Frame units.
+Use `max_backtracks=0` to test a direction only at its capped step. The
+default allows 31 halvings per direction. If the quasi-Newton direction
+fails, the search can retry without history. Read `search.rejected_trials`
+for the total number of discarded trial geometries.
+
+The return value counts accepted updates. A zero budget evaluates the
+initial geometry. The `max_step` limit applies to the Euclidean norm of
+the combined mobile displacement. Convergence requires both the absolute
+value of `gap` (A minus B) within `gap_tol` and `projected_force_norm`
+within `force_tol`. The latter measures the mobile mean force tangent to
+the equality surface. At x = 1 in this example it vanishes even though the
+physical mean force is −2 eV/Å along x.
+
+Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
+`singular`. The last means that the mobile force difference cannot define
+a normal relative to the mobile mean force, so the projected norm is undefined.
+A trial callback error sets `trial_error` and propagates the exception after
+publishing the last accepted point. An error at the initial geometry leaves
+the input untouched and no result available.
+The Frame retains the last accepted geometry with mean energy
+and physical mean forces, including
+fixed-atom reactions. This local search checks first-order stationarity.
+It excludes conical intersections requiring derivative coupling.
 
 ## Related workflows
 

@@ -49,7 +49,8 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   SpecialList special = SpecialList::build,
                   bool qm_mask = false, const AtomViews& views = {},
                   std::span<const TagInt> indexed_tags = {},
-                  std::array<bool, 3> reflecting = {});
+                  std::array<bool, 3> reflecting = {},
+                  const ColKey<int>* binary_mask = nullptr);
 
 /// Refresh geometry after the caller has verified identical atom identities
 /// and bonded tables. Only coordinates and box are consumed by endpoint work.

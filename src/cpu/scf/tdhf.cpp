@@ -180,7 +180,27 @@ TDHFPack::Roots TDHFPack::tda(int n_states) const {
                                                 : tda_davidson_(n_states);
 }
 
-TDHFPack::Roots TDHFPack::rpa(int n_states) const {
+TDHFPack::Roots TDHFPack::rpa(int n_states,
+                              std::span<const Transition> pairs) const {
+    if (!pairs.empty()
+        && pairs.size() != static_cast<std::size_t>(hessian_.n_ov())) {
+        if (n_states < 1 || n_states > static_cast<int>(pairs.size()))
+            throw std::invalid_argument(
+                "TDDFT: n_states outside selected transition space");
+        auto compact = rpa_dense_(n_states, pairs);
+        Roots out;
+        out.omega = std::move(compact.omega);
+        out.X = xt::zeros<double>({n_states, hessian_.n_ov()});
+        out.Y = xt::zeros<double>({n_states, hessian_.n_ov()});
+        for (std::size_t p = 0; p < pairs.size(); ++p) {
+            const int index = pairs[p].a * hessian_.n_occ() + pairs[p].i;
+            for (int s = 0; s < n_states; ++s) {
+                out.X(s, index) = compact.X(s, p);
+                out.Y(s, index) = compact.Y(s, p);
+            }
+        }
+        return out;
+    }
     check_n_states_(n_states);
     // A complete spectrum would seed Davidson with the entire basis.
     return (n_states == hessian_.n_ov() || hessian_.n_ov() <= dense_threshold)
@@ -207,54 +227,76 @@ TDHFPack::Roots TDHFPack::tda_dense_(int n_states) const {
     return out;
 }
 
-TDHFPack::Roots TDHFPack::rpa_dense_(int n_states) const {
-    RealMatrix Mp = hessian_.dense_plus(ch_, alpha_hf_);
+TDHFPack::Roots TDHFPack::rpa_dense_(int n_states,
+                                     std::span<const Transition> pairs) const {
+    RealMatrix Mp = hessian_.dense_plus(ch_, alpha_hf_, pairs);
     if (fxc_)
-        Mp += 2.0 * fxc_->dense();
+        Mp += 2.0 * fxc_->dense(pairs);
     // With A−B = U D Uᵀ, solve in its eigenbasis. Batching all roots
     // needs only the factors U√D and U/√D, never a full inverse.
     using linalg::internal::gemm;
-    auto [d, U] =
-        checked_modes(hessian_.dense_minus(ch_, alpha_hf_), "TDHFPack::rpa");
-    const int n = hessian_.n_ov();
-    RealMatrix factor = U;
-    for (int j = 0; j < n; ++j) {
-        const double scale = std::sqrt(d(j));
+    const int n = static_cast<int>(Mp.shape()[0]);
+    const bool diagonal = !pairs.empty() && alpha_hf_ == 0;
+    RealMatrix factor, U;
+    RealVector scale_gap;
+    if (diagonal) {
+        // Pure KS: A-B is exactly the selected gap diagonal.
+        scale_gap.resize({n});
         for (int i = 0; i < n; ++i) {
-            factor(i, j) *= scale;
-            U(i, j) /= scale;
+            if (!(pairs[i].gap > kAmBFloor))
+                throw std::runtime_error(
+                    "TDDFT: nonpositive or singular selected orbital gap");
+            scale_gap(i) = std::sqrt(pairs[i].gap);
         }
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                Mp(i, j) *= scale_gap(i) * scale_gap(j);
+    } else {
+        auto [d, modes] = checked_modes(
+            hessian_.dense_minus(ch_, alpha_hf_, pairs), "TDHFPack::rpa");
+        U = std::move(modes);
+        factor = U;
+        for (int j = 0; j < n; ++j) {
+            const double scale = std::sqrt(d(j));
+            for (int i = 0; i < n; ++i) {
+                factor(i, j) *= scale;
+                U(i, j) /= scale;
+            }
+        }
+        RealMatrix M = RealMatrix::from_shape(Mp.shape());
+        gemm('N', 'N', n, n, n, 1., Mp.data(), n, factor.data(), n, 0.,
+             M.data(), n);
+        gemm('T', 'N', n, n, n, 1., factor.data(), n, M.data(), n, 0.,
+             Mp.data(), n);
     }
-    RealMatrix M = RealMatrix::from_shape(Mp.shape());
-    gemm('N', 'N', n, n, n, 1., Mp.data(), n, factor.data(), n, 0., M.data(),
-         n);
-    gemm('T', 'N', n, n, n, 1., factor.data(), n, M.data(), n, 0., Mp.data(),
-         n);
-    std::swap(M, Mp);
     for (int r = 0; r < n; ++r)
         for (int c = r + 1; c < n; ++c) {
-            const double v = 0.5 * (M(r, c) + M(c, r));
-            M(r, c) = v;
-            M(c, r) = v;
+            const double v = 0.5 * (Mp(r, c) + Mp(c, r));
+            Mp(r, c) = v;
+            Mp(c, r) = v;
         }
-    auto [w2, Z] = xt::linalg::eigh(M); // ascending ω²
+    auto [w2, Z] = xt::linalg::eigh(Mp); // ascending ω²
 
     Roots out;
     out.omega = xt::zeros<double>({n_states});
     out.X.resize({n_states, n});
     out.Y.resize({n_states, n});
     // Store (X±Y)ᵀ in the output buffers before combining the two.
-    gemm('T', 'T', n_states, n, n, 1., Z.data(), n, factor.data(), n, 0.,
-         out.X.data(), n_states);
-    gemm('T', 'T', n_states, n, n, 1., Z.data(), n, U.data(), n, 0.,
-         out.Y.data(), n_states);
+    if (!diagonal) {
+        gemm('T', 'T', n_states, n, n, 1., Z.data(), n, factor.data(), n, 0.,
+             out.X.data(), n_states);
+        gemm('T', 'T', n_states, n, n, 1., Z.data(), n, U.data(), n, 0.,
+             out.Y.data(), n_states);
+    }
     for (int s = 0; s < n_states; ++s) {
         check_omega2(w2(s), s);
         out.omega(s) = std::sqrt(w2(s));
         const double scale = std::sqrt(out.omega(s));
         for (int r = 0; r < n; ++r) {
-            const double xpy = out.X(s, r) / scale;
-            const double xmy = out.Y(s, r) * scale;
+            const double xpy =
+                (diagonal ? Z(r, s) * scale_gap(r) : out.X(s, r)) / scale;
+            const double xmy =
+                (diagonal ? Z(r, s) / scale_gap(r) : out.Y(s, r)) * scale;
             out.X(s, r) = 0.5 * (xpy + xmy);
             out.Y(s, r) = 0.5 * (xpy - xmy);
         }
@@ -265,7 +307,7 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states) const {
 TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
-    const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
+    const RealVector diag = hessian_.tda_diagonal(ch_, alpha_hf_);
     // A single coordinate can converge in the wrong symmetry sector.
     // As in PySCF tdscf/rhf.py:TDA.get_init_guess, include the entire
     // near-degenerate frontier. With neither Coulomb nor exchange the
@@ -601,18 +643,19 @@ internal::Channel internal_channel(ExcitationChannel ch) {
 /// Exact-exchange fraction of a closed-shell KS reference, after rejecting
 /// functionals whose response kernel is not implemented. Checked before the
 /// SCF-result gate so an unsupported request fails without a reference.
-double rks_response_alpha(const RKS& mf, const char* entry) {
+xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda) {
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
-    const xc::RshExchangeParams rsh = xc::rsh_exchange_params(mf.xc);
-    if (rsh.beta != 0.0)
+    auto rsh = xc::rsh_exchange_params(mf.xc);
+    if (rsh.beta != 0.0 && !(tda && mf.xc == xc::XCType::CAMB3LYP))
         throw std::invalid_argument(
-            std::string(entry)
+            std::string(tda ? "TDA<RKS>::run" : "TDDFT<RKS>::run")
             + ": range-separated exact exchange (erf-attenuated K) has no "
               "response kernel; refusing to drop it (no fallback)");
-    return (mf.hybrid_alpha_override >= 0.0) ? mf.hybrid_alpha_override
-                                             : rsh.alpha;
+    if (mf.hybrid_alpha_override >= 0.0)
+        rsh.alpha = mf.hybrid_alpha_override;
+    return rsh;
 }
 
 /// Dense Hermitian RPA from explicit A, B (Casida full LR-TDDFT). Same
@@ -813,19 +856,26 @@ template <>
 ExcitedStatesResult TDA<RKS>::run(int n_states,
                                   ExcitationChannel channel) const {
     const RKS& mf = *mf_;
-    const double alpha_hf = rks_response_alpha(mf, "TDA<RKS>::run");
+    const auto exchange = rks_response_exchange(mf, true);
     if (!mf.has_result())
         throw std::runtime_error(
             "TDA::run: no SCF result — call run(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    const internal::OrbitalHessian hessian{det, eri};
+    const auto* cache =
+        pack.spherical() ? nullptr : mf.post_hf_coulomb_cache_();
+    xt::xtensor<double, 4> scratch;
+    if (!cache && !pack.ERI.size())
+        scratch = pack.eri_working();
+    const internal::OrbitalHessian hessian{
+        det,           pack.ERI.size() ? pack.ERI : scratch,
+        cache,         mf.response_exchange_(),
+        exchange.beta, exchange.mu};
     const internal::Channel ch = internal_channel(channel);
 
     // Casida TDA on the KS reference (Hirata & Head-Gordon 1999; Dreuw &
     // Head-Gordon 2005; pyscf.tdscf.rks.TDA):
+    // Both channels additionally subtract β(ij|ab)μ for CAM-B3LYP.
     //   ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
     //   ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
     const auto grid_atoms = pack.elemental_atoms();
@@ -835,7 +885,7 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
                                       static_cast<int>(grid_atoms.size()),
                                       mf.grid_level, mf.n_radial, mf.n_angular);
     const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
-    const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
+    const internal::TDHFPack solver{hessian, ch, exchange.alpha, &fxc};
     auto out = excited_states_result(det, pack, solver.tda(n_states), channel,
                                      /*tda_flag=*/true);
     out.alda = mf.xc == xc::XCType::LSDA;
@@ -845,16 +895,51 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
 template <>
 ExcitedStatesResult TDDFT<RKS>::run(int n_states,
                                     ExcitationChannel channel) const {
+    return restricted(n_states, channel, {}, {});
+}
+
+template <>
+ExcitedStatesResult TDDFT<RKS>::cvs(int n_states, int n_core,
+                                    ExcitationChannel channel) const {
+    return restricted(n_states, channel, n_core, {});
+}
+
+template <>
+ExcitedStatesResult TDDFT<RKS>::rew(int n_states, double min_ev, double max_ev,
+                                    ExcitationChannel channel) const {
+    return restricted(n_states, channel, {}, std::array{min_ev, max_ev});
+}
+
+template <typename Method>
+ExcitedStatesResult
+TDDFT<Method>::restricted(int n_states, ExcitationChannel channel,
+                          std::optional<int> core,
+                          std::optional<std::array<double, 2>> window) const
+    requires std::same_as<Method, RKS>
+{
     const RKS& mf = *mf_;
-    const double alpha_hf = rks_response_alpha(mf, "TDDFT<RKS>::run");
+    const double alpha_hf = rks_response_exchange(mf, false).alpha;
     if (!mf.has_result())
         throw std::runtime_error(
             "TDDFT::run: no SCF result — call run(frame) first");
+    if ((core || window) && !mf.converged())
+        throw std::runtime_error(
+            "Selected TDDFT requires a converged RKS solve");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri =
         (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
     const internal::OrbitalHessian hessian{det, eri};
+    std::optional<internal::TransitionSpace> selection;
+    if (core)
+        selection.emplace(hessian.occupied_energies(),
+                          hessian.virtual_energies(), *core);
+    if (window)
+        selection.emplace(hessian.occupied_energies(),
+                          hessian.virtual_energies(), (*window)[0],
+                          (*window)[1]);
+    const auto pairs = selection ? selection->pairs()
+                                 : std::span<const internal::Transition>{};
     const internal::Channel ch = internal_channel(channel);
 
     // Full Casida A/B with exact-exchange fraction α_hf and the adiabatic
@@ -867,8 +952,9 @@ ExcitedStatesResult TDDFT<RKS>::run(int n_states,
                                       mf.grid_level, mf.n_radial, mf.n_angular);
     const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
     const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
-    auto out = excited_states_result(det, pack, solver.rpa(n_states), channel,
-                                     /*tda_flag=*/false);
+    auto out =
+        excited_states_result(det, pack, solver.rpa(n_states, pairs), channel,
+                              /*tda_flag=*/false);
     out.alda = mf.xc == xc::XCType::LSDA;
     return out;
 }

@@ -1,0 +1,535 @@
+#include "atomiverse/cpu/path/rest2.h"
+#include "atomiverse/cpu/component/pair_evaluator.h"
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/internal/hremd_exchange.h"
+#include "atomiverse/cpu/potentials/pair_loop.h"
+#include "atomiverse/cpu/units/frame.h"
+#include <atomic>
+#include <set>
+
+namespace ATV::cpu::path {
+namespace {
+using Channels = std::array<double, 3>;
+Channels weights(double l) {
+    if (!(l > 0 && std::isfinite(l)))
+        throw std::invalid_argument("Rest2 requires positive finite lambda");
+    return {1, std::sqrt(l), l};
+}
+// PairLoop scatters the current slot. Accumulate the other slot in
+// thread-private rows so accepting never rebuilds either neighbor list.
+struct alignas(64) Trial {
+    std::vector<std::array<double, 3>> forces;
+    md::Voigt6 virial;
+    void add(int i, int j, double x, double y, double z, double factor) {
+        double fx = x * factor, fy = y * factor, fz = z * factor;
+        virial.add_pair(x, y, z, fx, fy, fz);
+        forces[i][0] += fx;
+        forces[i][1] += fy;
+        forces[i][2] += fz;
+        forces[j][0] -= fx;
+        forces[j][1] -= fy;
+        forces[j][2] -= fz;
+    }
+    static void reduce(const std::vector<Trial>& trials, Frame& out,
+                       const TagIndex* rows = nullptr) {
+        auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
+             fz = out.span(kAtom_fz);
+        auto& stress = out.meta.get(kStress);
+        stress = {};
+        for (const auto& t : trials)
+            t.virial.flush_to(stress);
+        const auto tags = out.span(kAtom_tag);
+        const int n = out.nlocal();
+        for (int i = 0; i < n; ++i) {
+            const int j = rows ? rows->at(tags[i]) : i;
+            std::array<double, 3> sum{};
+            for (const auto& t : trials)
+                for (int d = 0; d < 3; ++d)
+                    sum[d] += t.forces[j][d];
+            fx[i] = sum[0];
+            fy[i] = sum[1];
+            fz[i] = sum[2];
+        }
+    }
+};
+// Visit the second configuration without a physical time step. The normal
+// Verlet displacement check decides whether the half list is still valid.
+struct NextReplica final : Integrator {
+    Frame* next;
+    explicit NextReplica(Frame* next) : next(next) {}
+    std::string name() const override { return "rest2_next_replica"; }
+    std::vector<DefaultBinding> default_bindings() const override {
+        return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0)};
+    }
+    void launch(const LaunchContext& ctx) override {
+        auto& f = ctx.frame;
+        const int n = f.nlocal();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::swap_ranges(f.span(key).data(), f.span(key).data() + n,
+                             next->span(key).data());
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::copy_n(f.span(key).data(), n, next->span(key).data());
+        next->meta.get(kStress) = f.meta.get(kStress);
+    }
+};
+} // namespace
+Rest2::Rest2(double t, double e, double s, double rc, double c, double k,
+             double r)
+    : beta_(1 / (units::from_style("metal").boltzmann_constant() * t)),
+      epsilon_(e), sigma_(s), cutoff_(rc), coulomb_(c), spring_(k), length_(r) {
+    for (double v : {beta_, e, s, rc, c, k, r})
+        if (!std::isfinite(v) || v < 0)
+            throw std::invalid_argument(
+                "Rest2 requires finite nonnegative parameters");
+    if (!(beta_ > 0 && s > 0 && rc > 0))
+        throw std::invalid_argument(
+            "Rest2 requires positive temperature, sigma and cutoff");
+}
+
+// Save geometry only. With reach below half the shortest side each
+// candidate has a unique image, so we can discard transient halo indices.
+struct Rest2::Neighborhood {
+    md::PairList list;
+    Channels lengths;
+    std::vector<Channels> reference;
+    bool covers(const Frame& f, double skin) const {
+        if (f.nlocal() != list.inum)
+            return false;
+        for (int d = 0; d < 3; ++d)
+            if (lengths[d] != f.box.length(d))
+                return false;
+        auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+        for (int i = 0; i < f.nlocal(); ++i) {
+            double dx = x[i] - reference[i][0], dy = y[i] - reference[i][1],
+                   dz = z[i] - reference[i][2];
+            if (dx * dx + dy * dy + dz * dz >= 0.25 * skin * skin)
+                return false;
+        }
+        return true;
+    }
+};
+
+struct Rest2::Pairs final : PairPotential {
+    const Rest2& h;
+    struct Buffers {
+        Channels w, other;
+        std::vector<int> images;
+        std::vector<Channels> sums;
+        std::vector<Trial> trial;
+        void prepare(int n, Channels current, Channels proposed) {
+            w = current;
+            other = proposed;
+            sums.resize(n);
+            if (proposed[0]) {
+                trial.resize(device::max_team());
+                for (auto& t : trial)
+                    t.forces.resize(n);
+            }
+        }
+    };
+    Buffers& first;
+    Buffers* second;
+    Pairs(const Rest2& h, Buffers& first, Buffers* second)
+        : PairPotential(h.cutoff_), h(h), first(first), second(second) {}
+    std::string name() const override { return "rest2"; }
+    // The bond and exchange passes use the owned index after MD.run.
+    bool requires_tag_index() const override { return true; }
+    bool requires_system_stress() const override { return true; }
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr std::array fields = {
+            GhostField::read_stable(kAtom_tag, "Rest2")};
+        return fields;
+    }
+    struct Kernel {
+        const Rest2& h;
+        Buffers& p;
+        const int* owner;
+        const int* mask;
+        const StorageReal* q;
+        const TagInt* tags;
+        Span<const int> counts;
+        Span<const TagInt> partners;
+        double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
+        bool singular_at_zero(int i, int j) const {
+            return h.epsilon_ != 0
+                   || (h.coulomb_ != 0 && q[i] != 0
+                       && q[owner ? owner[j] : j] != 0);
+        }
+        struct Row {
+            int i;
+            Trial* trial;
+        };
+        Row row(int i) const {
+            int rank = 0;
+#ifdef _OPENMP
+            rank = omp_get_thread_num();
+#endif
+            return {i, p.trial.empty() ? nullptr : &p.trial[rank]};
+        }
+        md::PairTerm operator()(Row row, const md::PairSite& site,
+                                const md::PairChunk&) const {
+            int i = row.i;
+            for (int a = 0; a < counts(i, 0); ++a)
+                if (partners(i, a) == tags[site.j])
+                    return {};
+            const int j = owner ? owner[site.j] : site.j;
+            const int channel = mask[i] + mask[j];
+            if (site.r2 == 0)
+                return {}; // Only noninteracting overlaps reach the kernel.
+            const double inv = 1 / site.r2, s2 = h.sigma_ * h.sigma_ * inv,
+                         s6 = s2 * s2 * s2;
+            const double lj = 4 * h.epsilon_ * s6,
+                         coul = h.coulomb_ * q[i] * q[j] * std::sqrt(inv);
+            const double u = lj * (s6 - 1) + coul;
+            // A centre row belongs to one PairLoop chunk, even under dynamic scheduling.
+            p.sums[i][channel] += u;
+            const double factor = (6 * lj * (2 * s6 - 1) + coul) * inv;
+            if (row.trial)
+                row.trial->add(i, j, site.dx, site.dy, site.dz,
+                               p.other[channel] * factor);
+            return {p.w[channel] * factor, p.w[channel] * u};
+        }
+    };
+    void compute(const LaunchContext& ctx) override {
+        const auto& f = ctx.frame;
+        const int* owner = ctx.runtime.md.image_owner;
+        if (f.n_total() > f.nlocal()
+            && (!owner || ctx.runtime.md.image_owner_rows != f.n_total()))
+            throw std::runtime_error("Rest2 requires a local image map");
+        if (ctx.runtime.exec.initializing_forces && !first.images.empty()) {
+            if (f.n_total() > static_cast<int>(first.images.size()))
+                first.images.clear();
+            else
+                for (int i = 0; i < f.n_total(); ++i)
+                    first.images[i] = owner ? owner[i] : i;
+        }
+        Kernel kernel{h,
+                      second && !ctx.runtime.exec.initializing_forces ? *second
+                                                                      : first,
+                      owner,
+                      f.span(kAtomSolute),
+                      f.span(kAtom_charge),
+                      f.span(kAtom_tag),
+                      f.span(kAtom_nspecial),
+                      f.span(kAtom_special)};
+        md::PairLoop loop;
+        loop.run(ctx, kernel, "Rest2").flush_to(ctx);
+    }
+};
+
+struct Rest2::State {
+    Frame f;
+    std::set<std::pair<TagInt, TagInt>> bonds;
+    Channels energy{};
+    Pairs::Buffers pairs;
+    double other_pair = 0, other_bond = 0;
+    State(const Frame& source, const Rest2& h) : f(source) {
+        if (!f.has("atoms", "solute") || f.span(kAtomSolute).cols() != 1)
+            throw std::invalid_argument("Rest2 requires binary atoms.solute");
+        if (units::has_frame_units(f) && units::frame_profile(f) != "metal")
+            throw std::invalid_argument("Rest2 requires metal units");
+        if (f.nlocal() < 1 || f.n_total() != f.nlocal()
+            || !f.box.is_orthorhombic())
+            throw std::invalid_argument(
+                "Rest2 requires local atoms and an orthorhombic cell");
+        for (int d = 0; d < 3; ++d)
+            if (!f.box.periodic()[d] || !(f.box.length(d) > 2 * h.cutoff_))
+                throw std::invalid_argument(
+                    "Rest2 requires periodic lengths above twice cutoff");
+        auto tags = f.span(kAtom_tag);
+        const int nlocal = f.nlocal();
+        // The copied index may be stale after raw tag edits. Checking every
+        // row also proves uniqueness before reuse.
+        const auto& rows = f.meta.get(kTagIndex);
+        bool valid = rows.size() == static_cast<std::size_t>(nlocal);
+        for (int i = 0; valid && i < nlocal; ++i) {
+            auto it = rows.find(tags[i]);
+            valid = it != rows.end() && it->second == i;
+        }
+        if (!valid) {
+            f.clear_tag_index();
+            f.rebuild_tag_index(0, nlocal);
+            if (rows.size() != static_cast<std::size_t>(nlocal))
+                throw std::invalid_argument("Rest2 requires unique tags");
+        }
+        auto mask = f.span(kAtomSolute);
+        auto masses = f.span(kAtom_mass);
+        for (int i = 0; i < nlocal; ++i) {
+            if (mask[i] != 0 && mask[i] != 1)
+                throw std::invalid_argument(
+                    "Rest2 requires binary atoms.solute");
+            if (!(masses[i] > 0))
+                throw std::invalid_argument("Rest2 requires positive masses");
+        }
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
+                         kAtom_vz, kAtom_charge, kAtom_mass}) {
+            auto v = f.span(key);
+            for (int i = 0; i < nlocal; ++i)
+                if (!std::isfinite(v[i]))
+                    throw std::invalid_argument(
+                        "Rest2 requires finite atom data");
+        }
+        for (auto key :
+             {kAtom_num_angle, kAtom_num_dihedral, kAtom_num_improper}) {
+            auto v = f.span(key);
+            for (int i = 0; i < nlocal; ++i)
+                if (v[i])
+                    throw std::invalid_argument("Rest2 supports bonds only");
+        }
+        auto counts = f.span(kAtom_num_bond);
+        auto partners = f.span(kAtom_bond_atom);
+        for (int i = 0; i < nlocal; ++i) {
+            int n = counts[i];
+            if (n < 0 || n > partners.cols())
+                throw std::invalid_argument("Rest2 invalid bond count");
+            for (int b = 0; b < n; ++b) {
+                auto j = partners(i, b);
+                if (!rows.contains(j) || tags[i] == j
+                    || f.span(kAtom_bond_type)(i, b) != 1
+                    || !bonds.insert(std::minmax(tags[i], j)).second)
+                    throw std::invalid_argument("Rest2 requires unique type 1 "
+                                                "bonds between distinct tags");
+            }
+        }
+        if (!bonds.empty())
+            f.ensure_bonded_storage();
+        f.build_special_list();
+    }
+    bool match(const State& other) const {
+        for (int d = 0; d < 3; ++d)
+            if (f.box.length(d) != other.f.box.length(d))
+                throw std::invalid_argument("Rest2 boxes differ");
+        const auto& rows = f.meta.get(kTagIndex);
+        const auto& other_rows = other.f.meta.get(kTagIndex);
+        if (rows.size() != other_rows.size() || bonds != other.bonds)
+            throw std::invalid_argument("Rest2 topology differs");
+        const auto mask = f.span(kAtomSolute),
+                   omask = other.f.span(kAtomSolute);
+        const auto q = f.span(kAtom_charge), oq = other.f.span(kAtom_charge);
+        const auto m = f.span(kAtom_mass), om = other.f.span(kAtom_mass);
+        bool aligned = true;
+        for (auto [tag, i] : rows) {
+            auto it = other_rows.find(tag);
+            if (it == other_rows.end() || mask[i] != omask[it->second]
+                || q[i] != oq[it->second] || m[i] != om[it->second])
+                throw std::invalid_argument("Rest2 requires matching tags, "
+                                            "membership, charge and mass");
+            aligned &= i == it->second;
+        }
+        return aligned;
+    }
+    double value(Channels w) const {
+        return energy[0] + w[1] * energy[1] + w[2] * energy[2];
+    }
+    void reuse(const Rest2& h, const Neighborhood& neighborhood, Channels w,
+               Channels other) {
+        const int n = f.nlocal();
+        Pairs::Kernel kernel{h,
+                             pairs,
+                             nullptr,
+                             f.span(kAtomSolute),
+                             f.span(kAtom_charge),
+                             f.span(kAtom_tag),
+                             std::as_const(f).span(kAtom_nspecial),
+                             std::as_const(f).span(kAtom_special)};
+        auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+        std::vector<Trial> current(device::max_team());
+        for (auto& t : current)
+            t.forces.resize(n);
+        md::PairChunk scratch;
+        std::atomic<bool> singular{false};
+        neighborhood.list.for_each_pair_omp([&](int i, int j) {
+            double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+            f.box.min_image(dx, dy, dz);
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (r2 >= kernel.cutoff_sq())
+                return;
+            if (r2 == 0 && kernel.singular_at_zero(i, j)) {
+                singular = true;
+                return;
+            }
+            int rank = 0;
+#ifdef _OPENMP
+            rank = omp_get_thread_num();
+#endif
+            auto term =
+                kernel(kernel.row(i), {j, -1, 0, r2, dx, dy, dz}, scratch);
+            current[rank].add(i, j, dx, dy, dz, term.fpair);
+        });
+        if (singular)
+            throw std::runtime_error(
+                "singular pair interaction at coincident sites");
+        Trial::reduce(current, f);
+        finish(h, w, other);
+    }
+    void run(const Rest2& h, Channels w, Channels other = {},
+             State* next = nullptr) {
+        pairs.prepare(f.nlocal(), w, other);
+        if (next)
+            next->pairs.prepare(f.nlocal(), other, w);
+        const double skin = 0.05 * h.cutoff_;
+        auto saved = std::atomic_load(&h.neighborhood_);
+        if (saved && saved->covers(f, skin)
+            && (!next || saved->covers(next->f, skin))) {
+            reuse(h, *saved, w, other);
+            if (next)
+                next->reuse(h, *saved, other, w);
+            return;
+        }
+        {
+            bool unique = true;
+            for (int d = 0; d < 3; ++d)
+                unique &= f.box.length(d) > 2 * (h.cutoff_ + skin);
+            if (unique)
+                pairs.images.resize(8ULL * f.nlocal());
+            md::NeighborList<> neighbors{h.cutoff_, skin};
+            neighbors.set_atom_sort(1, 0, false);
+            md::MD md;
+            md.set_units("metal");
+            md.set_neighbor_ref(neighbors);
+            md.set_evaluator(Pairs(h, pairs, next ? &next->pairs : nullptr));
+            md.set_integrator(NextReplica(next ? &next->f : nullptr));
+            md.enable_profiling(ProfileLevel::off);
+            md.build();
+            md.run(f, next ? 1 : 0);
+            if (!pairs.images.empty() && neighbors.n_rebuilds() == 1) {
+                auto cache = std::make_shared<Neighborhood>();
+                cache->list = neighbors.pairs();
+                cache->list.for_each_pair([&](int, int j, int slot) {
+                    cache->list.neighbors[slot] = pairs.images[j];
+                });
+                const auto& initial = next ? next->f : f;
+                for (int d = 0; d < 3; ++d)
+                    cache->lengths[d] = initial.box.length(d);
+                auto x = initial.span(kAtom_x), y = initial.span(kAtom_y),
+                     z = initial.span(kAtom_z);
+                cache->reference.resize(initial.nlocal());
+                for (int i = 0; i < initial.nlocal(); ++i)
+                    cache->reference[i] = {x[i], y[i], z[i]};
+                std::atomic_store(
+                    &h.neighborhood_,
+                    std::shared_ptr<const Neighborhood>(std::move(cache)));
+            }
+        }
+        if (next) {
+            // The working Frame now holds the second configuration.
+            std::swap(f, next->f);
+            next->finish(h, other, w);
+        }
+        finish(h, w, other);
+    }
+    void finish(const Rest2& h, Channels w, Channels other) {
+        energy = {};
+        for (auto& s : pairs.sums)
+            for (int c = 0; c < 3; ++c)
+                energy[c] += s[c];
+        f.meta.get(kEnergyPair) = value(w);
+        other_pair = value(other);
+        md::Voigt6 vir;
+        double bond_energy = 0;
+        auto mask = f.span(kAtomSolute);
+        const auto pos =
+            std::array{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+        auto force =
+            std::array{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
+        const auto& rows = f.meta.get(kTagIndex);
+        for (auto [a, b] : bonds) {
+            const int i = rows.at(a), j = rows.at(b);
+            const int channel = mask[i] + mask[j];
+            auto delta = [&](int k) { return double(pos[k][i]) - pos[k][j]; };
+            double x = delta(0), y = delta(1), z = delta(2);
+            f.box.min_image(x, y, z);
+            double r = std::sqrt(x * x + y * y + z * z), dr = r - h.length_;
+            if (r == 0)
+                throw std::invalid_argument("Rest2 coincident bond endpoints");
+            double u = 0.5 * h.spring_ * dr * dr;
+            energy[channel] += u;
+            bond_energy += w[channel] * u;
+            other_bond += other[channel] * u;
+            double raw = -h.spring_ * dr / r;
+            if (!pairs.trial.empty())
+                pairs.trial[0].add(i, j, x, y, z, other[channel] * raw);
+            double factor = w[channel] * raw;
+            vir.add_pair(x, y, z, x * factor, y * factor, z * factor);
+            const double displacement[] = {x, y, z};
+            for (int k = 0; k < 3; ++k) {
+                force[k][i] += factor * displacement[k];
+                force[k][j] -= factor * displacement[k];
+            }
+        }
+        vir.flush_to(f.meta.get(kStress));
+        auto u = value(w);
+        if (!std::isfinite(u))
+            throw std::invalid_argument("Rest2 nonfinite energy");
+        f.meta.get(kEnergy) = u;
+        f.meta.get(kEnergyBond) = bond_energy;
+    }
+    void receive(Frame& out, double u) const {
+        Trial::reduce(pairs.trial, out, &f.meta.get(kTagIndex));
+        out.meta.get(kEnergy) = u;
+        out.meta.get(kEnergyPair) = other_pair;
+        out.meta.get(kEnergyBond) = other_bond;
+    }
+    void publish(Frame& out) const {
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::copy_n(f.span(key).data(), f.nlocal(), out.span(key).data());
+        for (auto key : {kEnergy, kEnergyPair, kEnergyBond})
+            out.meta.get(key) = f.meta.get(key);
+        out.meta.get(kStress) = f.meta.get(kStress);
+    }
+};
+
+double Rest2::evaluate(Frame& f, double l) const {
+    State s(f, *this);
+    s.run(*this, weights(l));
+    s.publish(f);
+    return f.meta.get(kEnergy);
+}
+Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
+                               double draw) const {
+    if (&x == &y || !(draw >= 0 && draw < 1))
+        throw std::invalid_argument(
+            "Rest2 requires distinct frames and draw in [0,1)");
+    auto wi = weights(li), wj = weights(lj);
+    State a(x, *this), b(y, *this);
+    if (a.match(b))
+        a.run(*this, wi, wj, &b);
+    else {
+        a.run(*this, wi, wj);
+        b.run(*this, wj, wi);
+    }
+    Decision d{a.value(wi),
+               b.value(wj),
+               b.value(wi),
+               a.value(wj),
+               0,
+               false,
+               {a.energy[2], a.energy[1], a.energy[0]},
+               {b.energy[2], b.energy[1], b.energy[0]}};
+    if (!std::isfinite(d.ui_y) || !std::isfinite(d.uj_x))
+        throw std::invalid_argument("Rest2 nonfinite trial energy");
+    // Cancel the solvent channel before rounding the exchange difference.
+    const double delta = (wi[1] - wj[1]) * (b.energy[1] - a.energy[1])
+                         + (wi[2] - wj[2]) * (b.energy[2] - a.energy[2]);
+    d.probability = internal::exchange_probability(beta_, delta);
+    d.accepted = draw < d.probability;
+    if (d.accepted) {
+        const auto& rows = b.f.meta.get(kTagIndex);
+        internal::swap_configurations(x, y, rows);
+        auto ix = x.span(kAtom_image), iy = y.span(kAtom_image);
+        for (auto [tag, i] : a.f.meta.get(kTagIndex)) {
+            int j = rows.at(tag);
+            for (int k = 0; k < 3; ++k)
+                std::swap(ix(i, k), iy(j, k));
+        }
+        b.receive(x, d.ui_y);
+        a.receive(y, d.uj_x);
+    } else {
+        a.publish(x);
+        b.publish(y);
+    }
+    return d;
+}
+} // namespace ATV::cpu::path

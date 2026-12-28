@@ -497,6 +497,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
         if (!real && !reciprocal)
             return;
+        if ((!real && reciprocal->contract.isolated)
+            || (!reciprocal && real->contract.isolated))
+            return;
         if (!real) {
             throw std::runtime_error(
                 "Driver::build(): reciprocal-space long-range component '"
@@ -510,6 +513,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
                 + "' requires exactly one reciprocal-space partner");
         }
 
+        if (real->contract.sites != reciprocal->contract.sites)
+            throw std::runtime_error(
+                "Driver::build(): long-range charge site mismatch");
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
         const AccReal scale =

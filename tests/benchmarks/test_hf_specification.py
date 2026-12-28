@@ -116,7 +116,7 @@ def test_guess_rows_compare_seeds_and_initial_energies_without_converged_state()
 
 
 def test_hf_matrix_has_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 9, "rohf": 4, "ghf": 5}
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 15, "uhf": 9, "rohf": 4, "ghf": 5}
     assert len({r.id for r in ROWS}) == len(ROWS)
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
@@ -141,11 +141,16 @@ def test_rhf_damping_controls_allow_fock_mixing_before_diis():
     assert {r.id: r.model["damping"] for r in rows} == {
         "rhf.sto3g.damping.zero": 0.0,
         "rhf.sto3g.damping.nonzero": 0.4,
+        "rhf.sto3g.damping.forces.zero": 0.0,
+        "rhf.sto3g.damping.forces.nonzero": 0.1,
     }
     for row in rows:
         assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
         assert [s.id for s in row.systems] == ["water", "water_chain16"]
         assert row.model["diis_start_cycle"] == 5
+        if ".forces." in row.id:
+            assert row.task == "forces"
+            assert checks(row)["forces_hartree_per_bohr"].atol <= 1e-6
         assert checks(row)["energy_hartree"].atol <= 1e-8
 
 
@@ -518,3 +523,10 @@ def test_polarizability_rows_preserve_scf_thresholds():
     for row in POLARIZABILITY.rows:
         assert row.model["conv_tol"] == 1e-14
         assert row.model["conv_tol_grad"] == 1e-11
+
+
+def test_chain_selects_stable_diis_driver_only_for_its_oracle():
+    from benchmarks.scf.bench_rhf_cdiis_chain import SPEC
+
+    assert all(row.model["pyscf_diis_driver"] == "evd" for row in SPEC.rows)
+    assert all("pyscf_diis_driver" not in row.model for row in RHF.rows)
