@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_setforce.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
@@ -1802,6 +1803,19 @@ void bind_md(nb::module_& m) {
         "Remove force parallel to finite nonzero (dx, dy, dz) from the first "
         "kick. Optional positive type_id selects current rows. Dimensionless "
         "normal. Velocities are never projected.");
+    using SetForce = cpu::md::FixSetForce;
+    using Axis = std::optional<double>;
+    nb::class_<SetForce>(
+        m, "FixSetForce",
+        "Replace finite force components in run units from the first Verlet "
+        "kick. None preserves an axis. Optional positive type_id selects "
+        "current rows. original_force sums all incoming components.")
+        .def(nb::init<Axis, Axis, Axis, std::optional<int>>(), nb::arg("fx"),
+             nb::arg("fy"), nb::arg("fz"), nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const SetForce&) { return "cpu"; })
+        .def_prop_ro("original_force", &SetForce::original_force);
+    md.def("set_evaluator", &MdHandle::set_wall<SetForce>, nb::arg("fix"),
+           nb::keep_alive<1, 2>());
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",

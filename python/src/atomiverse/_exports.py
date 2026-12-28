@@ -107,6 +107,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "FixGravity": ("atomiverse.md", "FixGravity", "cpu::md::FixGravity"),
     "FixLineForce": ("atomiverse.md", "FixLineForce", "cpu::md::FixLineForce"),
     "FixPlaneForce": ("atomiverse.md", "FixPlaneForce", "cpu::md::FixPlaneForce"),
+    "FixSetForce": ("atomiverse.md", "FixSetForce", "cpu::md::FixSetForce"),
     "FixWallReflect": ("atomiverse.md", "FixWallReflect", "cpu::md::FixWallReflect"),
     "FixViscous": ("atomiverse.md", "FixViscous", "cpu::md::FixViscous"),
     "ForceConverged": ("atomiverse.minimizer", "ForceConverged", "cpu::ForceConverged"),
