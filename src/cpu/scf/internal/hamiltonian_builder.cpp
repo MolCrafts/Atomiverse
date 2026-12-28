@@ -287,9 +287,9 @@ FockResult HamiltonianBuilder::step(
     if (vv10) {
         potential_.fill(0.);
         out.E_nlc = nlc_.add(xc_basis_, grid_, Pa_xc, Pb_xc, potential_);
-        xc.Vxc_alpha += potential_;
+        xc.Vxc_alpha.plus_assign(potential_);
         if (!restricted)
-            xc.Vxc_beta += potential_;
+            xc.Vxc_beta.plus_assign(potential_);
     }
     if (restricted) {
         out.F_alpha += to_ao(xc.Vxc_alpha);
