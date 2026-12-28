@@ -6,7 +6,7 @@ from lammps import lammps
 from pin_ewald import DECK
 
 
-def pin(sites, scale, alpha, cutoff, k):
+def pin(sites, scale, alpha, cutoff, k, steps=0):
     lengths = [10, 11, 12]
     charges = [1, -0.75, 0.625, -0.875]
     atoms = "\n".join(
@@ -21,6 +21,12 @@ def pin(sites, scale, alpha, cutoff, k):
         f"\nbond_style zero\nbond_coeff 1\nspecial_bonds coul {scale} 1 1"
         "\ncreate_bonds single/bond 1 1 2"
     )
+    if steps:
+        deck = deck.replace(
+            "run 0",
+            "group moving id 1\nvelocity moving set 1.5 0 0 units box\n"
+            f"fix integrate all nve\ntimestep 0.01\nthermo 1\nrun {steps}",
+        )
     with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         version = sim.version()
         if version != 20250722 or sim.extract_setting("world_size") != 1:
@@ -39,6 +45,8 @@ def pin(sites, scale, alpha, cutoff, k):
         factor = sim.get_thermo("vol") / sim.extract_global("nktv2p")
         return dict(
             version=version,
+            steps=steps,
+            final_sites=list(sim.gather_atoms("x", 1, 3)),
             lengths=lengths,
             sites=sites,
             charges=charges,
@@ -58,3 +66,6 @@ if __name__ == "__main__":
         for scale in (1, 0, 0.375):
             for split in ((1.25, 5.5, 34), (1.4, 6, 40)):
                 print(json.dumps(pin(sites, scale, *split), allow_nan=False))
+                if x == 9.99 and scale == 1:
+                    for steps in (1, 2):
+                        print(json.dumps(pin(sites, scale, *split, steps), allow_nan=False))
