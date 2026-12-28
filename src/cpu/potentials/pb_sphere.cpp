@@ -4,6 +4,8 @@
 #include <stdexcept>
 
 namespace ATV::cpu {
+static constexpr int kChargesPerThread = 16;
+
 PbSphere::PbSphere(std::array<double, 3> center, double radius,
                    double solute_dielectric, double solvent_dielectric,
                    double kappa, int order)
@@ -27,7 +29,9 @@ void PbSphere::build(const BuildContext& ctx) {
     if (ctx.runtime.units.dielectric != 1)
         throw std::invalid_argument("PbSphere: set global dielectric to one");
     scale_ = ctx.runtime.units.coulomb_constant() / inside_ / radius_;
-    const int threads = device::max_team();
+    auto* arena = ctx.runtime.md.chunk_forces;
+    const int threads =
+        arena ? device::team_for(ctx.frame.capacity(), kChargesPerThread) : 1;
     const size_t side = static_cast<size_t>(order_) + 1;
     if (side > modes_.max_size() / (side + 1) * 2)
         throw std::length_error("PbSphere: order too large");
@@ -36,7 +40,7 @@ void PbSphere::build(const BuildContext& ctx) {
         throw std::length_error("PbSphere: moment workspace too large");
     modes_.resize(count);
     moments_.resize(count * threads);
-    if (auto* arena = ctx.runtime.md.chunk_forces)
+    if (arena)
         arena->reserve(threads, ctx.frame.nlocal());
 
     // x k'_l(x)/k_l(x) = -(l+1)-t_l for the decaying exterior solution.
@@ -83,7 +87,7 @@ void PbSphere::launch(const LaunchContext& ctx) {
     }
 
     md::ForcePass pass(ctx);
-    const int team = pass.team(n, 16);
+    const int team = pass.team(n, kChargesPerThread);
     const size_t count = modes_.size();
     if (moments_.size() / count < static_cast<size_t>(team))
         throw std::runtime_error(
