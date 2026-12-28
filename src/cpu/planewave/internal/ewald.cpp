@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -48,7 +49,7 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang,
         throw std::invalid_argument(
             "Ewald: charge scale exceeds the representable range");
     // Convert to Bohr internally
-    AccReal a2b = AccReal(1.8897259886);
+    AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
     cpu::Box cell_bohr;
     cell_bohr.set_cell(cell.cell() * a2b);
     const Mat3& cb = cell_bohr.cell();

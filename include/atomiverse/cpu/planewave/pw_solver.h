@@ -62,7 +62,6 @@ class XCBuilder;
 class VeffBuilder;
 class DavidsonSolver;
 class DensityBuilder;
-class ConvergenceCheck;
 } // namespace internal
 
 /// @brief Result of a plane-wave DFT total energy calculation.
@@ -236,10 +235,11 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///
     /// Writes `kAtom_fx/fy/fz` [eV/Å] (overwritten, not accumulated) and
     /// `frame.meta[kEnergy]` [eV] — the energy of the same SCF the forces are
-    /// the gradient of. A non-converged SCF still yields forces at the last
-    /// density (with a warning); read `converged` on the returned result.
+    /// the gradient of.
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
     /// @return Owned `PWResult` of that SCF (also `last_result()`).
+    /// @throws std::runtime_error when the SCF does not converge within
+    ///         `max_iter`; the frame is left unchanged.
     /// @throws std::invalid_argument on an empty frame; on `degauss <= 0`
     ///         with smearing on; on a `multiplicity` incompatible with the
     ///         electron count; and, on the restricted fixed-occupation path,
@@ -279,6 +279,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
     /// @return Voigt stress \((\sigma_{xx},\sigma_{yy},\sigma_{zz},
     ///         \sigma_{xy},\sigma_{xz},\sigma_{yz})\) [eV/Å³].
+    /// @throws std::runtime_error when the SCF does not converge within
+    ///         `max_iter`.
     /// @throws std::invalid_argument on an empty frame or non-positive cell
     ///         volume; on
     ///         `degauss <= 0` with smearing on; on an incompatible
@@ -308,6 +310,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param frame Parent Frame.
     /// @param budget Ignored; the SCF runs to convergence or `max_iter`.
     /// @return SCF iterations.
+    /// @throws std::runtime_error when the SCF does not converge within
+    ///         `max_iter`; nothing is added to the frame.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
                           int budget) override;
     /// @brief Detach from the parent Runtime.
@@ -342,9 +346,12 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        of another SCF. Every `run()` drops it.
     std::unique_ptr<internal::FinalStateCache> final_state_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).
+    /// The tolerances [Bohr⁻³, Ha] go to `PwConverged`.
     void ensure_driver_built_(VeffStage::StepFn veff,
                               DiagonalizeStage::StepFn diag,
-                              DensityStage::StepFn dens, MixStage::StepFn mix);
+                              DensityStage::StepFn dens, MixStage::StepFn mix,
+                              AccReal density_tolerance,
+                              AccReal band_tolerance);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -355,8 +362,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @brief Shared Driver loop: setup_pass → step_once × N → poll_criteria.
     /// @param max_iter_in SCF iteration budget (dimensionless).
     /// @param res Result buffer (writes iterations / converged).
-    /// @return true if the residual gate fired (Driver converged).
-    bool drive_stage_loop_(int max_iter_in, PWResult& res,
+    /// @param reference Geometry of a standalone loop.
+    void drive_stage_loop_(int max_iter_in, PWResult& res,
                            const cpu::Frame& reference);
 
     bool built_ = false;
@@ -368,8 +375,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     int davidson_bands_ = 0;
     PWResult result_;
 
-    // ── SCF iteration residual flag (wired into PwConverged) ─────────
-    bool loop_converged_ = false;
+    /// Published by the diagonalization stage, judged by PwConverged.
+    PwSweep sweep_;
     bool driver_built_ = false;
     const void* wired_self_ = nullptr;
     /// Parent Runtime while nested (`build_on`); null for standalone entries.
@@ -402,6 +409,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 ///               truncation error does.
 /// @return Per-atom force triples \((F_x, F_y, F_z)\) [eV/Å], one per atom
 ///         in Frame order.
+/// @throws std::runtime_error when a displaced SCF does not converge.
 /// @throws std::invalid_argument when @p h_ang <= 0 or the frame has no
 ///         atoms, plus anything the \(6N\) `PW::run` calls themselves throw.
 std::vector<std::array<double, 3>>

@@ -1,7 +1,7 @@
 /// @file tests/cpu/planewave/test_pw_solver.cpp
 /// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw_solver.h) as a
 ///        Driver node: nested mounting on one Runtime and the quantities it
-///        declares to provide. No SCF is run.
+///        declares to provide. The only SCF runs stop after one iteration.
 
 #include <limits>
 #include <memory>
@@ -27,7 +27,70 @@ PW hydrogen_method() {
         kEcutRy,
         kKMesh};
 }
+
+/// H2 in a small cell and basis, stopped long before self-consistency.
+PW unconverged_method() {
+    PW method{
+        {std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
+        8.0, // [Ry]
+        1};
+    method.max_iter = 1;
+    return method;
+}
+
+ATV::cpu::Frame hydrogen_molecule() {
+    ATV::cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_atomic_number)[i] = 1;
+        frame.span(ATV::kAtom_x)[i] = 0.74 * i;
+        frame.span(ATV::kAtom_fx)[i] = 0.5;
+    }
+    frame.box = ATV::cpu::Box::cubic(4.0);
+    frame.meta.get(ATV::kEnergy) = 3.25;
+    return frame;
+}
 } // namespace
+
+TEST(PW, RunReturnsUnconvergedResult) {
+    PW method = unconverged_method();
+    const auto frame = hydrogen_molecule();
+    const auto& result = method.run(frame);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.iterations, 1);
+}
+
+TEST(PW, ForcesRejectUnconvergedStateBeforePublishing) {
+    PW method = unconverged_method();
+    auto frame = hydrogen_molecule();
+    EXPECT_THROW(method.forces(frame), std::runtime_error);
+    // The cached state of an earlier run() is refused as well.
+    EXPECT_THROW(method.forces(frame), std::runtime_error);
+    EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
+    EXPECT_EQ(frame.span(ATV::kAtom_fx)[1], 0.5);
+}
+
+TEST(PW, StressRejectsUnconvergedState) {
+    PW method = unconverged_method();
+    auto frame = hydrogen_molecule();
+    EXPECT_THROW(method.stress(frame), std::runtime_error);
+    EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
+}
+
+TEST(PW, RunNestedErasedRejectsUnconvergedEnergy) {
+    PW method = unconverged_method();
+    auto frame = hydrogen_molecule();
+    ATV::cpu::Context context;
+    context.exec.forces_requested = false;
+    EXPECT_THROW(method.run_nested_erased(context, frame, 1),
+                 std::runtime_error);
+    EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
+}
+
+TEST(PW, PwForcesFdRejectsUnconvergedDisplacement) {
+    EXPECT_THROW(ATV::cpu::pw::pw_forces_fd(hydrogen_molecule(),
+                                            unconverged_method(), 0.01),
+                 std::runtime_error);
+}
 
 TEST(PW, ForcesAndStressRejectsEmptyFrameBeforePublishing) {
     PW method = hydrogen_method();

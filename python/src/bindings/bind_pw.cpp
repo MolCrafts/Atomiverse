@@ -193,8 +193,8 @@ void validate_execution(const Method& solver) {
 ///                  it.
 /// @return Forces [eV/Å], shape (n_atoms, 3).
 /// @throws std::runtime_error (Python `RuntimeError`) on a frame with no
-///         cell, and if the solver returns a force count that disagrees with
-///         the atom count.
+///         cell, on an unconverged CPU SCF, and if the solver returns a force
+///         count that disagrees with the atom count.
 /// @throws std::invalid_argument (Python `ValueError`) from
 ///         `PW::forces`: odd valence-electron count on the
 ///         restricted fixed-occupation path, incompatible multiplicity
@@ -400,8 +400,9 @@ void bind_method(nb::module_& m, const char* name) {
                 "two agree.")
         .def_rw("max_iter", &PW::max_iter,
                 "Cap on SCF iterations (dimensionless count), default 50. "
-                "Check result.converged after run or forces. Stress raises "
-                "RuntimeError for an unconverged reference SCF.")
+                "Check result.converged after run. On PW, forces, stress and a "
+                "nested evaluation raise RuntimeError for an unconverged SCF; "
+                "on CudaPW check last_result.converged after them as well.")
         .def_rw("mix_beta", &PW::mix_beta,
                 "Linear density-mixing fraction (dimensionless), default 0.7. "
                 "Feeding the raw output density back would oscillate; a "
@@ -504,7 +505,8 @@ void bind_method(nb::module_& m, const char* name) {
              "same values are written to the frame's fx/fy/fz columns and "
              "that SCF's total energy [eV] to frame.meta['energy'] "
              "(replacing any previous value); last_result holds that SCF.\n\n"
-             "Raises RuntimeError on a frame with no box, and ValueError "
+             "Raises RuntimeError on a frame with no box or, on PW, when the "
+             "SCF does not converge within max_iter, and ValueError "
              "when the restricted fixed-occupation path is asked for an odd "
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")

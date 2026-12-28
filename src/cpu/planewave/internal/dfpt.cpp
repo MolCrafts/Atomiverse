@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
 
@@ -353,7 +354,7 @@ std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang,
                                             const std::vector<AccReal>& charges,
                                             const cpu::Box& cell) {
     const EwaldSummation ewald(pos_ang, charges, cell);
-    const AccReal a2b = AccReal(1.8897259886);
+    const AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
     cpu::Box cell_bohr;
     cell_bohr.set_cell(cell.cell() * a2b);
     const Mat3& cb = cell_bohr.cell();
@@ -520,7 +521,7 @@ ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
     }
     const EwaldSummation ewald(pos_ang, charges, cell);
     using Cx = std::complex<AccReal>;
-    const AccReal a2b = AccReal(1.8897259886);
+    const AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
     cpu::Box cell_bohr;
     cell_bohr.set_cell(cell.cell() * a2b);
     const Mat3& cb = cell_bohr.cell();
@@ -950,7 +951,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     else if (method.smearing == ATV::electronic::Smearing::gaussian)
         smear_kind = ATV::electronic::Smearing::gaussian;
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
+        AccReal(method.degauss) * AccReal(rounded_units::rydberg_to_hartree);
     const int mp_order = method.mp_order;
     constexpr AccReal kOccThr = AccReal(1e-8);
     // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
@@ -1721,7 +1722,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     else if (method.smearing == ATV::electronic::Smearing::gaussian)
         smear_kind = ATV::electronic::Smearing::gaussian;
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
+        AccReal(method.degauss) * AccReal(rounded_units::rydberg_to_hartree);
     const int mp_order = method.mp_order;
     constexpr AccReal kOccThr = AccReal(1e-8);
 
@@ -2475,7 +2476,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
     else if (method.smearing == ATV::electronic::Smearing::gaussian)
         smear_kind = ATV::electronic::Smearing::gaussian;
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
+        AccReal(method.degauss) * AccReal(rounded_units::rydberg_to_hartree);
     const int mp_order = method.mp_order;
     constexpr AccReal kOccThr = AccReal(1e-8);
     // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
@@ -2624,7 +2625,8 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
 
     // Cartesian q [1/Bohr].
     cpu::Box cell_bohr;
-    cell_bohr.set_cell(frame.box.cell() * AccReal(1.8897259886));
+    cell_bohr.set_cell(frame.box.cell()
+                       * AccReal(rounded_units::angstrom_to_bohr));
     const auto recip = cell_bohr.recip_cell();
     const Vec3 q_cart{recip(0, 0) * q_frac[0] + recip(0, 1) * q_frac[1]
                           + recip(0, 2) * q_frac[2],
@@ -3313,7 +3315,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
     else if (method.smearing == ATV::electronic::Smearing::gaussian)
         smear_kind = ATV::electronic::Smearing::gaussian;
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
+        AccReal(method.degauss) * AccReal(rounded_units::rydberg_to_hartree);
     const int mp_order = method.mp_order;
     constexpr AccReal kOccThr = AccReal(1e-8);
 
@@ -3348,7 +3350,8 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
 
     // Cartesian q [1/Bohr].
     cpu::Box cell_bohr;
-    cell_bohr.set_cell(frame.box.cell() * AccReal(1.8897259886));
+    cell_bohr.set_cell(frame.box.cell()
+                       * AccReal(rounded_units::angstrom_to_bohr));
     const auto recip = cell_bohr.recip_cell();
     const Vec3 q_cart{recip(0, 0) * q_frac[0] + recip(0, 1) * q_frac[1]
                           + recip(0, 2) * q_frac[2],

@@ -68,7 +68,7 @@ std::complex<AccReal> structure_factor(const Vec3& g,
 }
 
 std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame) {
-    AccReal a2b = AccReal(1.8897259886);
+    AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
     std::vector<Vec3> pos;
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
@@ -390,7 +390,8 @@ static void setup_pw_problem_impl(
     int n_atoms = static_cast<int>(frame.nlocal());
     const cpu::Box& box_ang = frame.box;
     cpu::Box box_bohr;
-    box_bohr.set_cell(box_ang.cell() * AccReal(1.8897259886));
+    box_bohr.set_cell(box_ang.cell()
+                      * AccReal(rounded_units::angstrom_to_bohr));
 
     AccReal ecut_ht = static_cast<AccReal>(ecut_ry) * AccReal(0.5);
     AccReal vol_bohr = box_bohr.volume();
@@ -763,7 +764,7 @@ PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,
     if (kfrac.empty())
         throw std::invalid_argument("PW k-mesh: empty k-list");
     cpu::Box box_bohr;
-    box_bohr.set_cell(box.cell() * AccReal(1.8897259886));
+    box_bohr.set_cell(box.cell() * AccReal(rounded_units::angstrom_to_bohr));
     KPointGrid grid;
     grid.kpoints = kfrac;
     grid.weights.assign(kfrac.size(), AccReal(1) / AccReal(kfrac.size()));

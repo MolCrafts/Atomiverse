@@ -164,7 +164,9 @@ void PW::reset_built_driver_() {
 
 void PW::ensure_driver_built_(VeffStage::StepFn veff,
                               DiagonalizeStage::StepFn diag,
-                              DensityStage::StepFn dens, MixStage::StepFn mix) {
+                              DensityStage::StepFn dens, MixStage::StepFn mix,
+                              AccReal density_tolerance,
+                              AccReal band_tolerance) {
     if (driver_built_) {
         if (wired_self_ == this)
             return;
@@ -175,7 +177,8 @@ void PW::ensure_driver_built_(VeffStage::StepFn veff,
     diag_stage_ = std::make_unique<DiagonalizeStage>(std::move(diag));
     density_stage_ = std::make_unique<DensityStage>(std::move(dens));
     mix_stage_ = std::make_unique<MixStage>(std::move(mix));
-    converged_stage_ = std::make_unique<PwConverged>(loop_converged_);
+    converged_stage_ = std::make_unique<PwConverged>(sweep_, density_tolerance,
+                                                     band_tolerance);
 
     this->on(ATV::pw::Phase::veff).add_ref(*veff_stage_);
     this->on(ATV::pw::Phase::diagonalize).add_ref(*diag_stage_);
@@ -189,13 +192,11 @@ void PW::ensure_driver_built_(VeffStage::StepFn veff,
     wired_self_ = this;
 }
 
-bool PW::drive_stage_loop_(int max_iter_in, PWResult& res,
+void PW::drive_stage_loop_(int max_iter_in, PWResult& res,
                            const cpu::Frame& reference) {
     // Stages are wired from this run's prologue. Standalone stages receive an
     // owned geometry snapshot; nested stages use the parent's actual Frame.
-    loop_converged_ = false;
-    if (converged_stage_)
-        converged_stage_->reset();
+    sweep_ = PwSweep{};
     // Include user bindings and criterion lifecycle entries added since the
     // previous solve before either standalone setup or parent-plan admission.
     cpu::Driver<ATV::pw::Phase>::build();
@@ -230,6 +231,7 @@ bool PW::drive_stage_loop_(int max_iter_in, PWResult& res,
         setup_pass(loop_frame);
     }
 
+    mutable_outer_status().reset();
     int executed = 0;
     for (int iter = 0; iter < max_iter_in; ++iter) {
         mutable_outer_status().reset();
@@ -249,9 +251,7 @@ bool PW::drive_stage_loop_(int max_iter_in, PWResult& res,
     if (!host)
         teardown_pass();
 
-    const bool conv = this->converged() || loop_converged_;
-    res.converged = conv;
-    return conv;
+    res.converged = this->converged();
 }
 
 void PW::build(const cpu::Frame& reference) {
@@ -498,7 +498,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     const auto density_target = !use_smear && !spin_polarized && fft_grid[0]
                                     ? internal::fixed_grid_density_target(tol)
                                     : AccReal(tol);
-    internal::ConvergenceCheck convergence{density_target, 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual,
@@ -513,7 +512,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
 
     // ── SCF loop (all product paths → Driver stages) ──
     // Path-local StepFns capture prologue state; drive_stage_loop_ owns
-    // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
+    // iteration + PwConverged.
     // Share independent Davidson seeds across smeared spins at each
     // k point, with fresh pools for each geometry. Ritz vectors stay separate.
     std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
@@ -552,11 +551,11 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             update_spin_potential,
             /*diag=*/
             [&]() {
-                if (can_predict && iter_log + 1 < max_iter)
-                    davidson_->set_tolerance(band_tol.current());
-                else
-                    davidson_->set_tolerance(
-                        internal::band_residual_target(tol));
+                sweep_ = {can_predict && iter_log + 1 < max_iter
+                              ? band_tol.current()
+                              : band_target,
+                          trial_only};
+                davidson_->set_tolerance(sweep_.band_tolerance);
                 const auto saved_point = band_ws.point();
                 for (int s = 0; s < 2; ++s) {
                     // V_xc_σ / V_eff_σ live on the density G-sphere.
@@ -706,13 +705,9 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 // A warm subspace can miss a band crossing even at zero
                 // residual. Confirm convergence with independent seeds and
                 // always include them on the last allowed sweep.
-                const bool converged = convergence.step(residual);
-                loop_converged_ = converged && !trial_only
-                                  && (!can_predict || band_tol.at_target()
-                                      || iter_log + 1 == max_iter);
                 band_tol.tighten(residual);
-                trial_only =
-                    can_predict && !converged && iter_log + 2 < max_iter;
+                trial_only = can_predict && !(residual < density_target)
+                             && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.n_dn = n_dn;
                 result_.magnetization = static_cast<double>(n_up - n_dn);
@@ -728,19 +723,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
-            });
+            },
+            density_target, band_target);
 
-        const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        if (conv) {
-            if (log_rank0)
-                ATV_INFO("[pw] converged iter={} energy_ry={:.8f} "
-                         "e_fermi_ry={:.6f} n_occ={:.6f} mag={:.4f}",
-                         result_.iterations, result_.energy, result_.e_fermi,
-                         result_.n_elec_occ, result_.magnetization);
-        } else if (log_rank0) {
-            ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}",
-                     max_iter, result_.energy);
-        }
+        drive_stage_loop_(max_iter, result_, frame);
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
@@ -770,17 +756,18 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             },
             /*diag=*/
             [&]() {
-                davidson_->set_tolerance(band_tol.current());
+                // Even a zero residual can hide a crossing. Restore the
+                // independent pool before any potentially accepted step.
+                const bool trial_only = can_predict && !band_tol.at_target()
+                                        && iter_log + 1 < max_iter;
+                sweep_ = {band_tol.current(), trial_only || predictor.active()};
+                davidson_->set_tolerance(sweep_.band_tolerance);
                 const auto saved_point = band_ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     band_ws.bind(prob.mesh.point(ik));
                     // Swap the stored orbitals in and out instead of copying.
                     auto& orbitals = wfc_k[static_cast<std::size_t>(ik)];
                     std::swap(band_ws.wfc, orbitals);
-                    // Even a zero residual can hide a crossing. Restore the
-                    // independent pool before any potentially accepted step.
-                    const bool trial_only = can_predict && !band_tol.at_target()
-                                            && iter_log + 1 < max_iter;
                     davidson_->step(band_ws, &seeds[ik], trial_only,
                                     &panels[ik]);
                     std::swap(band_ws.wfc, orbitals);
@@ -863,9 +850,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 const auto residual = density_->finish(band_ws);
                 if (compact.fft)
                     ws.rho_G = std::move(compact.rho_G);
-                loop_converged_ = convergence.step(residual)
-                                  && band_tol.at_target()
-                                  && !predictor.active();
                 band_tol.tighten(residual);
                 predictor.advance(iter_log, residual, band_tol.at_target());
                 bands.publish(result_, terms.total);
@@ -874,19 +858,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
-            });
+            },
+            density_target, band_target);
 
-        const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        if (conv) {
-            if (log_rank0)
-                ATV_INFO("[pw] converged iter={} energy_ry={:.8f} "
-                         "e_fermi_ry={:.6f} n_occ={:.6f}",
-                         result_.iterations, result_.energy, result_.e_fermi,
-                         result_.n_elec_occ);
-        } else if (log_rank0) {
-            ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}",
-                     max_iter, result_.energy);
-        }
+        drive_stage_loop_(max_iter, result_, frame);
 
     } else if (spin_polarized) {
         // Collinear fixed-occupation SCF via Driver stages.
@@ -901,6 +876,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             update_spin_potential,
             /*diag=*/
             [&]() {
+                sweep_ = {band_target, false};
                 const auto saved_point = band_ws.point();
                 e_band = 0;
                 for (int s = 0; s < 2; ++s) {
@@ -955,7 +931,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual =
                     density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                loop_converged_ = convergence.step(residual);
                 publish_metrics(terms.total, residual, iter_log);
 
                 result_.energy_ha = static_cast<double>(terms.total);
@@ -964,20 +939,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
-            });
+            },
+            density_target, band_target);
 
-        const bool conv = drive_stage_loop_(max_iter, result_, frame);
+        drive_stage_loop_(max_iter, result_, frame);
         if (compact.fft)
             ws.wfc = std::move(compact.wfc);
-        if (conv) {
-            if (log_rank0)
-                ATV_INFO("[pw] converged iter={} energy_ry={:.8f} mag={}",
-                         result_.iterations, result_.energy,
-                         result_.magnetization);
-        } else if (log_rank0) {
-            ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}",
-                     max_iter, result_.energy);
-        }
 
     } else {
         // ── Restricted fixed-occupation path — Driver stages ──
@@ -997,8 +964,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             /*diag=*/
             [&]() {
                 // Only unaccepted sweeps may use the residual schedule.
-                davidson_->set_tolerance(internal::fixed_band_solve_target(
-                    trial_only ? band_tol.current() : band_target));
+                sweep_ = {trial_only ? band_tol.current() : band_target,
+                          trial_only};
+                davidson_->set_tolerance(
+                    internal::fixed_band_solve_target(sweep_.band_tolerance));
                 const auto saved_point = ws.point();
                 const auto band_point = band_ws.point();
                 density_->begin(ws);
@@ -1056,7 +1025,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 // As for smeared spins, a crossing calls for an independent
                 // seed pool before accepting a sweep. Restore it within one
                 // decade of convergence and on the last allowed iteration.
-                loop_converged_ = convergence.step(residual) && !trial_only;
                 band_tol.tighten(residual);
                 trial_only = can_predict && residual > 10 * density_target
                              && iter_log + 2 < max_iter;
@@ -1067,19 +1035,20 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
-            });
+            },
+            density_target, band_target);
 
-        const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        if (conv) {
-            if (log_rank0)
-                ATV_INFO("[pw] converged iter={} energy_ry={:.8f} mag={}",
-                         result_.iterations, result_.energy,
-                         result_.magnetization);
-        } else if (log_rank0) {
-            ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}",
-                     max_iter, result_.energy);
-        }
+        drive_stage_loop_(max_iter, result_, frame);
     }
+
+    if (log_rank0 && result_.converged)
+        ATV_INFO("[pw] converged iter={} energy_ry={:.8f} e_fermi_ry={:.6f} "
+                 "mag={:.4f}",
+                 result_.iterations, result_.energy, result_.e_fermi,
+                 result_.magnetization);
+    else if (log_rank0)
+        ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}", max_iter,
+                 result_.energy);
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
@@ -1195,8 +1164,15 @@ void PW::evaluate_(const Frame& frame,
     if (nested_active_ || !final_state_
         || !(final_state_->key == internal::solve_key(frame, *this)))
         run(frame);
-    if (stress_out && !result_.converged)
-        throw std::runtime_error("PW stress: unconverged reference SCF");
+    // Only a standalone run() hands an unconverged result to its caller, who
+    // can read the flag. A parent loop cannot, and the force and stress
+    // formulas hold only at self-consistency.
+    if ((nested_active_ || forces_out || stress_out) && !result_.converged)
+        throw std::runtime_error(
+            "PW: the SCF did not converge within max_iter = "
+            + std::to_string(max_iter)
+            + " iterations, so its energy, forces and stress are not usable. "
+              "Raise max_iter, lower mix_beta or turn on smearing");
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);
     if (dispersion_term_ && (forces_out || stress_out))
         internal::add_dispersion_derivatives(
@@ -1249,10 +1225,6 @@ void PW::electronic_derivatives_(const Frame& frame,
             frame, *this, setup.strain_reference(), ws.density(), result_);
     if (!closed_form && !forces_out)
         return;
-    if (forces_out && !result_.converged)
-        ATV_WARN(
-            "[pw] force Hamiltonian uses the last density after {} iterations",
-            result_.iterations);
     if (!final_state_->bands) {
         auto grid = setup.grid();
         grid.local_potential = ws.V_loc_G;
@@ -1369,6 +1341,14 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang) {
 
     std::vector<std::array<double, 3>> forces(static_cast<std::size_t>(n),
                                               {0.0, 0.0, 0.0});
+    const auto converged_energy = [](PW& solver, const cpu::Frame& at) {
+        const auto& result = solver.run(at);
+        if (!result.converged)
+            throw std::runtime_error(
+                "pw_forces_fd: a displaced SCF did not converge. Raise "
+                "max_iter or lower mix_beta");
+        return result.energy;
+    };
     // Energy is in Ry; convert dE/dR to eV/Å for the Frame force convention.
     const double ry_to_ev = rounded_units::rydberg_to_ev;
 
@@ -1379,12 +1359,12 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang) {
             axes[k][a] = r0 + static_cast<StorageReal>(h_ang);
             PW plus = internal::copy_pw_params(method);
             plus.build(work);
-            const double e_plus = plus.run(work).energy; // Ry
+            const double e_plus = converged_energy(plus, work); // Ry
 
             axes[k][a] = r0 - static_cast<StorageReal>(h_ang);
             PW minus = internal::copy_pw_params(method);
             minus.build(work);
-            const double e_minus = minus.run(work).energy;
+            const double e_minus = converged_energy(minus, work);
 
             axes[k][a] = r0;
             // F = -dE/dR with E in eV, R in Å
