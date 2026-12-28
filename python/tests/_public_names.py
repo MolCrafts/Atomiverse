@@ -103,6 +103,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
     "FIRE": ("atomiverse.minimizer", "FIRE"),
+    "FixAveForce": ("atomiverse.md", "FixAveForce"),
     "FixDfield": ("atomiverse.md", "FixDfield"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "FixGravity": ("atomiverse.md", "FixGravity"),

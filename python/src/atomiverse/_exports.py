@@ -101,6 +101,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "FCI": ("atomiverse.scf", "FCI", "cpu::scf::FCI<RHF>"),
     "FCIResult": ("atomiverse.scf", "FCIResult", "cpu::scf::FCIResult"),
     "FIRE": ("atomiverse.minimizer", "FIRE", "cpu::minimizer::FIRE"),
+    "FixAveForce": ("atomiverse.md", "FixAveForce", "cpu::md::FixAveForce"),
     "FixDfield": ("atomiverse.md", "FixDfield", "cpu::md::FixDfield"),
     "FixEfield": ("atomiverse.md", "FixEfield", "cpu::md::FixEfield"),
     "FixGravity": ("atomiverse.md", "FixGravity", "cpu::md::FixGravity"),
