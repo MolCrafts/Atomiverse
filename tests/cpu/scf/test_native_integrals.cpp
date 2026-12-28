@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include "atomiverse/cpu/scf/rys_eri.h"
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
@@ -255,6 +256,26 @@ TEST(NativeIntegrals, EriSsssMatchesLibcintForH2)
     EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[0], h2.shells[0]), kRefERI_0000, kRefTol);
     EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[0], h2.shells[1], h2.shells[1]), kRefERI_0011, kRefTol);
     EXPECT_NEAR(native::eri_ssss(h2.shells[0], h2.shells[1], h2.shells[0], h2.shells[1]), kRefERI_0101, kRefTol);
+}
+
+// The s shells of Na to Ar in aug-cc-pVDZ have 11 primitives, so the ket has 121 primitive pairs.
+TEST(NativeIntegrals, EriBlockMatchesRysForElevenPrimitiveShells)
+{
+    constexpr int n_prim = 11;
+    std::vector<double> alpha(n_prim);
+    std::vector<double> coeff(n_prim);
+    for (int p = 0; p < n_prim; ++p)
+    {
+        alpha[p] = 2000.0 * std::pow(0.4, p);
+        coeff[p] = native::phys_norm(alpha[p]) / n_prim;
+    }
+    const native::ShellBlock A{n_prim, alpha.data(), coeff.data(), {0.0, 0.0, 0.0}, 0, 1, 0};
+    const native::ShellBlock B{n_prim, alpha.data(), coeff.data(), {1.0, 0.5, 0.3}, 0, 1, 1};
+    double got = 0.0;
+    double want = 0.0;
+    native::eri_block(A, B, B, A, &got);
+    native::rys_eri_block(A, B, B, A, &want);
+    EXPECT_NEAR(got, want, 1e-12 * std::abs(want));
 }
 
 // ── overlap_prim_3d ──────────────────────────────────────────────────

@@ -11,7 +11,6 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
-#include <algorithm>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include <algorithm>
@@ -27,14 +26,19 @@ namespace native
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
+namespace
+{
+
 /// Squared distance between two 3D points.
-static inline double dist2(const double a[3], const double b[3])
+inline double dist2(const double a[3], const double b[3])
 {
     double dx = a[0] - b[0];
     double dy = a[1] - b[1];
     double dz = a[2] - b[2];
     return dx * dx + dy * dy + dz * dz;
 }
+
+} // namespace
 
 // ── Phase 1: GTO normalization ────────────────────────────────────────
 
@@ -52,16 +56,21 @@ double boys_fn(int n, double x) { return ATV::boys_fn(n, x); }
 
 // ── Phase 2: Overlap integral (s|s) ───────────────────────────────────
 
+namespace
+{
+
 /// Primitive overlap for s-type Gaussians.
 /// <a|b> = (pi/gamma)^{3/2} * exp(-mu * R^2)
 /// where gamma = alpha_a + alpha_b, mu = alpha_a * alpha_b / gamma
-static inline double overlap_primitive(double alpha_a, const double A[3], double alpha_b, const double B[3])
+inline double overlap_primitive(double alpha_a, const double A[3], double alpha_b, const double B[3])
 {
     double gamma = alpha_a + alpha_b;
     double mu = alpha_a * alpha_b / gamma;
     double R2 = dist2(A, B);
     return std::pow(units::pi / gamma, 1.5) * std::exp(-mu * R2);
 }
+
+} // namespace
 
 double overlap_ss(const Shell& a, const Shell& b)
 {
@@ -195,11 +204,14 @@ double eri_ssss(const Shell& a, const Shell& b, const Shell& c, const Shell& d)
 
 // ── Angular momentum helpers ─────────────────────────────────────────
 
+namespace
+{
+
 /// @brief Get the Cartesian `(l_x, l_y, l_z)` tuple for one AO in a shell.
 ///
 /// Looks up the `sh.cart`-th tuple produced by `fill_cart_comps(sh.l, …)`.
 /// Cheaper than filling the whole table when only one AO is needed.
-static inline void cart_exponents(const Shell& sh, int a_out[3])
+inline void cart_exponents(const Shell& sh, int a_out[3])
 {
     int table[kMaxNCart][3];
     fill_cart_comps(sh.l, table);
@@ -208,7 +220,12 @@ static inline void cart_exponents(const Shell& sh, int a_out[3])
     a_out[2] = table[sh.cart][2];
 }
 
+} // namespace
+
 // ── 1D Obara-Saika overlap table ────────────────────────────────────
+
+namespace
+{
 
 /// @brief 1D overlap integrals S_{i,j} for i in [0, imax], j in [0, jmax].
 /// @details Uses the Obara-Saika recurrence:
@@ -225,7 +242,7 @@ static inline void cart_exponents(const Shell& sh, int a_out[3])
 /// @param imax   Maximum first index.
 /// @param jmax   Maximum second index.
 /// @param S      Output array of size (imax+1)*(jmax+1).
-static void os_overlap_1d(double PA, double PB, double inv2g, double S00, int imax, int jmax, double* S)
+void os_overlap_1d(double PA, double PB, double inv2g, double S00, int imax, int jmax, double* S)
 {
     const int jstride = jmax + 1;
 
@@ -255,6 +272,8 @@ static void os_overlap_1d(double PA, double PB, double inv2g, double S00, int im
     }
 }
 
+} // namespace
+
 // ── Phase 6: General overlap integral ────────────────────────────────
 
 double overlap(const Shell& a, const Shell& b)
@@ -277,33 +296,6 @@ double overlap(const Shell& a, const Shell& b)
 }
 
 // ── Phase 7: General kinetic energy integral ─────────────────────────
-
-/// @brief 1D kinetic integral T_1d(i,j) from 1D overlaps and beta.
-/// @details Uses the direct second-derivative formula:
-///   d^2/dx^2 [x^j exp(-b x^2)] =
-///     j(j-1) x^{j-2} exp - 2b(2j+1) x^j exp + 4b^2 x^{j+2} exp
-///
-///   So T_1d(i,j) = -(1/2) * [j(j-1)*S(i,j-2) - 2b(2j+1)*S(i,j) + 4b^2*S(i,j+2)]
-///
-///   For j=0: T_1d(i,0) = b * S(i,0) - 2b^2 * S(i,2)
-///   For j=1: T_1d(i,1) = 3b * S(i,1) - 2b^2 * S(i,3)
-///
-/// @param i    Angular momentum on first center (0 or 1).
-/// @param j    Angular momentum on second center (0 or 1).
-/// @param beta Exponent of second Gaussian (alpha_b).
-/// @param S    1D overlap table (imax=1, jmax=3), stored as S[i*4+j].
-/// @return 1D kinetic integral.
-static inline double kinetic_1d(int i, int j, double beta, const double* S)
-{
-    const int jstride = 4; // jmax+1 = 3+1
-
-    // T_1d(i,j) = -(1/2) * [j(j-1)*S(i,j-2) - 2*beta*(2j+1)*S(i,j) + 4*beta^2*S(i,j+2)]
-    double s_ij = S[i * jstride + j];
-    double s_ijp2 = S[i * jstride + j + 2];
-    double s_ijm2 = (j >= 2) ? S[i * jstride + j - 2] : 0.0;
-
-    return -0.5 * (j * (j - 1) * s_ijm2 - 2.0 * beta * (2 * j + 1) * s_ij + 4.0 * beta * beta * s_ijp2);
-}
 
 double kinetic(const Shell& a, const Shell& b)
 {
@@ -384,6 +376,9 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm)
 
 // ── Phase 9: General two-electron repulsion integral ─────────────────
 
+namespace
+{
+
 /// @brief Compute a primitive ERI using McMurchie-Davidson approach.
 /// @details For four primitive Gaussians with angular momenta a_ang, b_ang,
 ///   c_ang, d_ang (each component 0 or 1), computes the two-electron integral
@@ -394,9 +389,10 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm)
 ///   up to F_4.
 ///
 /// @return Primitive ERI value (without contraction coefficients).
-static double eri_prim_md(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3],
-                          double alpha_a, const double A[3], double alpha_b, const double B[3], double alpha_c,
-                          const double C[3], double alpha_d, const double D[3])
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
+double eri_prim_md(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3], double alpha_a,
+                   const double A[3], double alpha_b, const double B[3], double alpha_c, const double C[3],
+                   double alpha_d, const double D[3])
 {
     const double gamma1 = alpha_a + alpha_b;
     const double gamma2 = alpha_c + alpha_d;
@@ -537,13 +533,10 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3], const int c_an
     // Zero-initialize
     for (auto& m : R_tab)
     {
-        for (int t = 0; t < 5; ++t)
+        for (auto& row : m)
         {
-            for (int u = 0; u < 5; ++u)
-            {
-                for (int v = 0; v < 5; ++v)
-                    m[t][u][v] = 0.0;
-            }
+            for (auto& column : row)
+                std::ranges::fill(column, 0.0);
         }
     }
 
@@ -639,6 +632,8 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3], const int c_an
 
     return prefactor * eri_val;
 }
+
+} // namespace
 
 double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d)
 {
@@ -802,11 +797,14 @@ inline constexpr int kMDEDim = 2 * kMaxLOrbital + 4; // 10; t = 0..9
 /// Per-center angular limit includes two raises in the pVp gradient.
 inline constexpr int kMDEIDim = kMaxLOrbital + 3; // 6 for f-shells
 
+namespace
+{
+
 /// @brief McMurchie-Davidson E coefficients E^{ai,bj}_t.
 /// @details Supports ai, bj up to kDerivL = kMaxLOrbital + 1 to accommodate the
 ///   gradient path which raises one center's angular by +1. Output is
 ///   populated for t = 0..ai+bj; entries past that are zero.
-static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g, double E[kMDEDim])
+void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g, double E[kMDEDim])
 {
     if (ai < 0 || bj < 0 || ai >= kMDEIDim || bj >= kMDEIDim || ai + bj >= kMDEDim)
     {
@@ -832,6 +830,8 @@ static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g, doub
         }
     }
 }
+
+} // namespace
 
 double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const double PA[3], const double PB[3],
                     const double PC[3], double K_AB)
@@ -898,6 +898,7 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const 
     {
         auto& current = R_tab[m % 2];
         const auto& next = R_tab[(m + 1) % 2];
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): R000 is set up to Ltot
         current[0][0][0] = R000[m];
         const int max_tuv = Ltot - m;
 
@@ -943,6 +944,7 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const 
         {
             for (int v = 0; v <= Lz; ++v)
             {
+                // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the passes set every t+u+v <= Ltot
                 V += E[0][t] * E[1][u] * E[2][v] * R_tab[0][t][u][v];
             }
         }
@@ -951,6 +953,7 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const 
     return prefactor * V;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3], double alpha_a,
                 const double A[3], double alpha_b, const double B[3], double alpha_c, const double C[3], double alpha_d,
                 const double D[3])
@@ -1135,6 +1138,7 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3], cons
 
 // Coefficients already include physical primitive normalization; keep that
 // convention and the caller's additive Cartesian output unchanged.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out)
 {
     int a_ang[kMaxNCart][3];
@@ -1218,11 +1222,17 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out)
                 for (int j = 1; j <= small_l; ++j)
                 {
                     for (int i = 0; i <= nmax - j; ++i)
+                    {
+                        // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): row j - 1 ends at nmax - j + 1
                         g[d][j * stride + i] = g[d][(j - 1) * stride + i + 1] + shift * g[d][(j - 1) * stride + i];
+                    }
                 }
             }
             for (int k = 0; k < nc; ++k)
+            {
+                // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.ArraySubscript): idx is set for all nc pairs
                 out[k] += g[0][idx[0][k]] * g[1][idx[1][k]] * g[2][idx[2][k]];
+            }
         }
     }
 }
@@ -1301,6 +1311,7 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms, int natm, double* out)
 {
     int a_ang[kMaxNCart][3];
@@ -1396,6 +1407,7 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms, 
                     const int max_tuv = Ltot_max - m;
                     for (int t = 1; t <= Lmax_dir && t <= max_tuv; ++t)
                     {
+                        // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): order m + 1 is complete
                         R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
                         if (t >= 2)
                             R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
@@ -1447,6 +1459,7 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms, 
                                 const double Ey = E_full[1][ay][by][u];
                                 for (int v = 0; v <= Lz; ++v)
                                 {
+                                    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): R_tab[0] is complete
                                     V += Ex * Ey * E_full[2][az][bz][v] * R_tab[0][t][u][v];
                                 }
                             }
@@ -1548,6 +1561,7 @@ void probe_boys(int order, Batch x, Batch* f)
 }
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 std::vector<double> electronic_potential(std::span<const native::ShellBlock> blocks, RealMatrix density,
                                          const xt::xtensor<double, 2>* c2s,
                                          std::span<const std::array<double, 3>> probes)
@@ -1603,6 +1617,7 @@ std::vector<double> electronic_potential(std::span<const native::ShellBlock> blo
                             if (row < col)
                                 continue;
                             const double w = prefactor * (density(row, col) + (row == col ? 0. : density(col, row)));
+                            // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): fill_cart_comps sets all n_cart rows
                             for (int t = 0; t <= ac[i][0] + bc[j][0]; ++t)
                             {
                                 for (int u = 0; u <= ac[i][1] + bc[j][1]; ++u)
@@ -1684,46 +1699,32 @@ namespace native
 
 // ── ss|ss specialization: Ltot=0, 1 ERI, SIMD ket-loop vectorization ──
 
-/// @brief (ss|ss) ERI block. Ltot=0: only F_0, no R-table recurrence. The r×s
-/// ket primitive loop is vectorized with SIMD.
-static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
-                          double* out)
+namespace
+{
+
+/// @brief Ket primitive pairs of one pass of the (ss|ss) kernel.
+///
+/// One pass takes 8 × 8 primitives (carbon in cc-pVDZ). Longer contractions, such as the 11 primitives
+/// of sodium to argon in aug-cc-pVDZ, take several passes.
+struct KetPairs
+{
+    static constexpr int capacity = 64;
+    int size = 0;
+    double gamma[capacity];
+    double Q0[capacity];
+    double Q1[capacity];
+    double Q2[capacity];
+    double coeff[capacity]; // K_CD * C.coeff[r] * D.coeff[s]
+};
+
+/// @brief Add the repulsion of the bra with these ket pairs. Ltot=0: only F_0, no R-table
+/// recurrence. The ket primitive loop is vectorized with SIMD.
+void accumulate_ss_ss(const ShellBlock& A, const ShellBlock& B, const KetPairs& ket, double* out)
 {
     constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
     using batch_t = xsimd::batch<double>;
     constexpr int W = static_cast<int>(batch_t::size);
-
-    // ── Precompute ket geometry (invariant across bra primitives) ──────
-    // Max ket primitive pairs: 8×8=64 covers cc-pVTZ; 16×16 for very large basis.
-    // STO-3G: ≤ 3×3=9.  cc-pVDZ: ≤ 6×6=36.
-    constexpr int KMAX = 64;
-    const int nket = C.n_prim * D.n_prim;
-    double gamma2_k[KMAX];
-    double Q0_k[KMAX];
-    double Q1_k[KMAX];
-    double Q2_k[KMAX];
-    double kcd_coeff_k[KMAX]; // K_CD * C.coeff[r] * D.coeff[s]
-
-    int k = 0;
-    for (int r = 0; r < C.n_prim; ++r)
-    {
-        const double ac = C.alpha[r];
-        for (int s = 0; s < D.n_prim; ++s)
-        {
-            const double ad = D.alpha[s];
-            const double g2 = ac + ad;
-            gamma2_k[k] = g2;
-            Q0_k[k] = (ac * C.center[0] + ad * D.center[0]) / g2;
-            Q1_k[k] = (ac * C.center[1] + ad * D.center[1]) / g2;
-            Q2_k[k] = (ac * C.center[2] + ad * D.center[2]) / g2;
-            const double dcd0 = C.center[0] - D.center[0];
-            const double dcd1 = C.center[1] - D.center[1];
-            const double dcd2 = C.center[2] - D.center[2];
-            const double R2_CD = dcd0 * dcd0 + dcd1 * dcd1 + dcd2 * dcd2;
-            kcd_coeff_k[k] = std::exp(-(ac * ad / g2) * R2_CD) * C.coeff[r] * D.coeff[s];
-            ++k;
-        }
-    }
+    const int nket = ket.size;
 
     // ── Bra primitive loop ─────────────────────────────────────────────
     for (int p = 0; p < A.n_prim; ++p)
@@ -1746,18 +1747,18 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B, const ShellB
                 continue;
 
             // Build T_k and pref_k for all ket pairs
-            double T_k[KMAX];
-            double pref_k[KMAX];
+            double T_k[KetPairs::capacity];
+            double pref_k[KetPairs::capacity];
             for (int kk = 0; kk < nket; ++kk)
             {
-                const double g2 = gamma2_k[kk];
+                const double g2 = ket.gamma[kk];
                 const double delta = gamma1 + g2;
                 const double rho = gamma1 * g2 / delta;
-                const double dPQ0 = P0 - Q0_k[kk];
-                const double dPQ1 = P1 - Q1_k[kk];
-                const double dPQ2 = P2 - Q2_k[kk];
+                const double dPQ0 = P0 - ket.Q0[kk];
+                const double dPQ1 = P1 - ket.Q1[kk];
+                const double dPQ2 = P2 - ket.Q2[kk];
                 T_k[kk] = rho * (dPQ0 * dPQ0 + dPQ1 * dPQ1 + dPQ2 * dPQ2);
-                pref_k[kk] = bra_fac * kcd_coeff_k[kk] / (g2 * std::sqrt(delta));
+                pref_k[kk] = bra_fac * ket.coeff[kk] / (g2 * std::sqrt(delta));
             }
 
             // Vectorized: acc += pref * boys_f0(T) for each ket pair
@@ -1788,6 +1789,39 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B, const ShellB
         }
     }
 }
+
+/// @brief (ss|ss) ERI block.
+void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out)
+{
+    KetPairs ket; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
+    const double dcd0 = C.center[0] - D.center[0];
+    const double dcd1 = C.center[1] - D.center[1];
+    const double dcd2 = C.center[2] - D.center[2];
+    const double R2_CD = dcd0 * dcd0 + dcd1 * dcd1 + dcd2 * dcd2;
+    for (int r = 0; r < C.n_prim; ++r)
+    {
+        const double ac = C.alpha[r];
+        for (int s = 0; s < D.n_prim; ++s)
+        {
+            if (ket.size == KetPairs::capacity)
+            {
+                accumulate_ss_ss(A, B, ket, out);
+                ket.size = 0;
+            }
+            const double ad = D.alpha[s];
+            const double g2 = ac + ad;
+            const int k = ket.size++;
+            ket.gamma[k] = g2;
+            ket.Q0[k] = (ac * C.center[0] + ad * D.center[0]) / g2;
+            ket.Q1[k] = (ac * C.center[1] + ad * D.center[1]) / g2;
+            ket.Q2[k] = (ac * C.center[2] + ad * D.center[2]) / g2;
+            ket.coeff[k] = std::exp(-(ac * ad / g2) * R2_CD) * C.coeff[r] * D.coeff[s];
+        }
+    }
+    accumulate_ss_ss(A, B, ket, out);
+}
+
+} // namespace
 
 // ── Dispatcher ──────────────────────────────────────────────────────────
 
