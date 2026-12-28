@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
@@ -12,8 +13,6 @@ namespace ATV::cpu::semiempirical::internal
 {
 using basis_data::kDftb3obElements;
 using basis_data::kDftb3obPairs;
-constexpr double kHa2eV = 27.211386245988;
-constexpr double kBohr2A = 0.529177210903;
 /// @brief Density matrix \f$P = f\,C_{occ}C_{occ}^{\mathsf T}\f$ [e].
 ///
 /// A rank-`n_occ` update, i.e. one GEMM. Written as a scalar triple loop this
@@ -438,8 +437,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
     if (!weighted_ready)
         weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
-    // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
-    const double fscale = third ? units::kHartreePerBohrInEvPerAngstrom : kHa2eV / kBohr2A;
+    constexpr double fscale = units::kHartreePerBohrInEvPerAngstrom;
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
@@ -551,7 +549,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
             throw std::runtime_error("DFTB2(ThreeOb): non-positive box volume for stress");
         // ∂E/∂ε [Ha] → [eV]; Ω [Å³] ⇒ σ [eV/Å³].
         for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] * kHa2eV / vol_a3;
+            stress_voigt[v] = -dE_de[v] * units::kHartreeInEv / vol_a3;
     }
 }
 

@@ -9,8 +9,9 @@ negative) to the SCF. The public wrapper is
 concrete mean-field method (here `cpu::scf::RHF`), with
 `set_radii_scale` for the cavity; `calc_energy(frame)` performs the
 solvated SCF, `e_solvent()` returns \(\Delta G_{\mathrm{el}}\) [Ha], `mf()`
-exposes the wrapped method, and `calc_forces(frame)` returns the analytic
-free-energy gradient (`cpu::scf::GradientResult`).
+exposes the wrapped method, and `calc_forces(frame)` returns the forces of the
+total free energy (`cpu::scf::GradientResult`). In Python, `scf.CPCM` has the
+same `calc_energy(frame)` and `calc_forces(frame)`.
 
 All sections run on CPU: `h2o_rhf_631gs_cpcm` (C-PCM energy; oracle record
 in the case `REFERENCE.md`), `ief-pcm-h2o` (IEF-PCM energy) and
@@ -25,10 +26,12 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
 - Solvent: dielectric **ε = 78.4**, cavity modified Bondi × 1.2
   (`set_radii_scale(1.2)`), Lebedev 302 points per sphere. Only the
   electrostatic term is included (no cavitation / dispersion / repulsion).
-- Surface: Atomiverse discards buried tesserae (hard bury-delete) and uses
-  point-charge AO potentials; PySCF uses SWIG switching and Gaussian-charge
-  `int3c2e`. Surface discretization must match the pin protocol in the case
-  `REFERENCE.md`.
+- Surface: a tessera that enters another sphere loses its area and charge
+  through the smooth switching function of Lange and Herbert
+  ([doi:10.1063/1.3511297](https://doi.org/10.1063/1.3511297)), for C-PCM, COSMO and
+  IEF-PCM alike, so the energy is smooth in the nuclear coordinates. PySCF uses
+  the same surface. The electrons see point charges here and Gaussian
+  charges in PySCF; for this molecule the difference is about 1e-5 Ha.
 - Oracle: offline PySCF **2.14.0** `solvent.PCM`; never imported by ctest.
 
 ## ief-pcm-h2o — IEF-PCM, H₂O / 6-31G* {#ief-pcm-h2o}
@@ -59,7 +62,7 @@ double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 
 | Quantity | Pin (Ha) | Tol |
 | -------- | -------: | --- |
-| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1e-4** (~0.06 kcal/mol; surface model residual) |
+| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1.2e-5** (point against Gaussian surface charges in the AO potential) |
 | \(E_{\mathrm{gas}}\) | −76.010504988256 | diagnostic |
 | \(E_{\mathrm{IEF}}\) total | −76.022025167150 | diagnostic |
 
@@ -80,9 +83,10 @@ Nuclear gradient of the **C-PCM solvation free energy**
 ### Theory
 
 Forces require consistent derivatives of both the vacuum HF pieces and the
-solvent contribution. The gate is **analytic vs finite difference of
-\(G\)** (central FD, \(h = 10^{-3}\) Bohr), not PySCF PCM forces at 1e-5 —
-the surface discretizations differ (see the case `REFERENCE.md`).
+solvent contribution. The HF terms are analytic. The derivative of
+\(\Delta G_{\mathrm{el}}\) at fixed density is a central difference of the cavity,
+its switching functions and the surface potentials. The check is the
+**finite difference of \(G\)** itself.
 
 ### Practice
 
@@ -101,8 +105,7 @@ const cpu::scf::GradientResult res = sol.calc_forces(frame);   // [eV/Å]
 
 | Check | Criterion |
 | ----- | --------- |
-| Analytic vs FD of \(G\) | \(\le 10^{-5}\) Ha/Bohr element-wise |
-| PySCF PCM force table | documented in `REFERENCE.md`; **not** the hard gate |
+| Forces vs FD of \(G\) | \(\le 2\times10^{-5}\) eV/Å |
 
 #### Speed
 

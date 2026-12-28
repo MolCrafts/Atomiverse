@@ -80,7 +80,10 @@ class WithSolvent
         mf_.calc_energy(frame, guess);
     }
 
-    /// @brief Analytic free-energy forces [eV/Å], including ΔG_el.
+    /// @brief Free-energy forces [eV/Å], including ΔG_el.
+    ///
+    /// The mean-field terms are analytic; the derivative of ΔG_el at fixed density is a central
+    /// difference of the cavity and the surface potentials.
     /// @param frame Geometry. Forces and energy written on the frame.
     /// @param guess Optional density guess.
     /// @return Forces and total free energy.

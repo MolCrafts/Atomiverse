@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/semiempirical/nddo_overlap.h"
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include <algorithm>
 #include <cmath>
@@ -24,7 +25,6 @@ using std::exp;
 using std::pow;
 using std::sqrt;
 
-constexpr double kA0 = 0.529177210903;
 constexpr double kOverlapCutoff2 = 225.0;
 constexpr double kH1Cutoff2 = 1.0e4;
 constexpr double kInvSqrt3 = std::numbers::inv_sqrt3;
@@ -302,7 +302,7 @@ Scalar ss_overlap(int na, int nb, int la1, int lb1, int m1, Scalar ua, Scalar ub
     const int m = m1 - 1;
     const int lb = lb1 - 1;
     const int la = la1 - 1;
-    const Scalar r = r_angstrom / kA0;
+    const Scalar r = r_angstrom / units::kBohrInAngstrom;
     const Scalar p = (ua + ub) * r * 0.5;
     const Scalar beta = (ua - ub) * r * 0.5;
     const Scalar quo = 1.0 / p;
@@ -481,7 +481,7 @@ void diat2(int z_a, Scalar esa, Scalar epa, Scalar r12, int z_b, Scalar esb, Sca
     const int jmin = std::min(inmb[z_a], inmb[z_b]);
     const int nbond = (jmax * (jmax - 1)) / 2 + jmin;
     const int ii = iii[nbond];
-    const Scalar rab = r12 / kA0;
+    const Scalar rab = r12 / units::kBohrInAngstrom;
     OverlapSetState<Scalar> st;
 
     auto zero_s = [&] {

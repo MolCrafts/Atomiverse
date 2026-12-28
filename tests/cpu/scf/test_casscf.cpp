@@ -472,6 +472,43 @@ TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual)
     EXPECT_EQ(cycle.K(2, 0), 0.05);
 }
 
+TEST(CasscfCycle, LowestCurvatureClassifiesStationaryOrbitals)
+{
+    // Two free electrons in one orbital: E(theta) = 2 (e_i cos^2 + e_k sin^2), so the
+    // curvatures of an eigenorbital i are 4 (e_k - e_i).
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-2., 0., 0.}, {0., -1., 0.}, {0., 0., 1.}};
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    const RealMatrix ground = xt::eye<double>(3);
+    const RealMatrix excited = {{0., 1., 0.}, {1., 0., 0.}, {0., 0., 1.}};
+    for (const auto& [c, expected] : {std::pair{ground, 4.0}, std::pair{excited, -4.0}})
+    {
+        const SlaterDeterminant det(c, {-2, -1, 1}, {1, 0, 0}, 1);
+        CasscfCycle cycle(ints.view(), det, 0, 1, 2);
+        cycle.casci();
+        cycle.gradient();
+        ASSERT_EQ(cycle.residual(), 0);
+        const double energy = cycle.e_cas;
+        const auto orbitals = cycle.C;
+        const auto curvature = cycle.lowest_curvature();
+        ASSERT_TRUE(curvature.has_value());
+        EXPECT_NEAR(*curvature, expected, 1e-5);
+        // The cycle is back at the point it was asked about.
+        EXPECT_EQ(cycle.C, orbitals);
+        EXPECT_DOUBLE_EQ(cycle.e_cas, energy);
+        EXPECT_EQ(cycle.residual(), 0);
+    }
+}
+
+TEST(CasscfCycle, LowestCurvatureIsEmptyWithoutRotations)
+{
+    OrbitalInput input;
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 3, 2);
+    cycle.casci();
+    cycle.gradient();
+    EXPECT_FALSE(cycle.lowest_curvature().has_value());
+}
+
 TEST(CasscfCycle, GradientReusesDensityStorage)
 {
     OrbitalInput input;

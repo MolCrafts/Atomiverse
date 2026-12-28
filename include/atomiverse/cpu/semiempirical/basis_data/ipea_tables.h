@@ -7,13 +7,12 @@
 
 #include <cstddef>
 
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
+
 namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace basis_data {
-
-/// @brief eV→Hartree used when the IPEA tables were published.
-inline constexpr double kIpeaEvToHa = 1.0 / 27.21138505;
 
 /// @brief One IPEA element row (organic CHNO). Extra 3s on C/N/O.
 struct IpeaElement {
@@ -47,9 +46,9 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {0, 0, 0},
      {1, 2, 0},
      {4, 3, 0},
-     {-10.521941 * kIpeaEvToHa, -3.560151 * kIpeaEvToHa, 0},
+     {-10.521941 * kXtbEvInHartree, -3.560151 * kXtbEvInHartree, 0},
      {1.306199, 0.398421, 0},
-     {10.5219410 * 0.01 * kIpeaEvToHa, 3.5601510 * 0.01 * kIpeaEvToHa, 0},
+     {10.5219410 * 0.01 * kXtbEvInHartree, 3.5601510 * 0.01 * kXtbEvInHartree, 0},
      {0.0, 0.0, 0.0},
      {1.0, 0.0, 0.0},
      {1.0, 1.0, 1.0},
@@ -68,11 +67,11 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {0, 1, 0},
      {2, 2, 3},
      {6, 6, 3},
-     {-15.968100 * kIpeaEvToHa, -9.777107 * kIpeaEvToHa,
-      -3.366990 * kIpeaEvToHa},
+     {-15.968100 * kXtbEvInHartree, -9.777107 * kXtbEvInHartree,
+      -3.366990 * kXtbEvInHartree},
      {1.979793, 1.850537, 0.633095},
-     {15.9681000 * 0.01 * kIpeaEvToHa, -2.9331321 * 0.01 * kIpeaEvToHa,
-      3.3669900 * 0.01 * kIpeaEvToHa},
+     {15.9681000 * 0.01 * kXtbEvInHartree, -2.9331321 * 0.01 * kXtbEvInHartree,
+      3.3669900 * 0.01 * kXtbEvInHartree},
      {-2.692247 * 0.01, 8.177943 * 0.01, -2.692247 * 0.01},
      {2.0, 2.0, 0.0},
      {1.0, 1.0 - 0.0273283, 1.0},
@@ -91,11 +90,11 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {0, 1, 0},
      {2, 2, 3},
      {6, 6, 3},
-     {-24.040776 * kIpeaEvToHa, -14.426520 * kIpeaEvToHa,
-      -5.882278 * kIpeaEvToHa},
+     {-24.040776 * kXtbEvInHartree, -14.426520 * kXtbEvInHartree,
+      -5.882278 * kXtbEvInHartree},
      {2.126160, 2.068425, 0.671040},
-     {24.0407760 * 0.01 * kIpeaEvToHa, -4.3279560 * 0.01 * kIpeaEvToHa,
-      5.8822780 * 0.01 * kIpeaEvToHa},
+     {24.0407760 * 0.01 * kXtbEvInHartree, -4.3279560 * 0.01 * kXtbEvInHartree,
+      5.8822780 * 0.01 * kXtbEvInHartree},
      {-10.560649 * 0.01, 0.940101 * 0.01, -10.560649 * 0.01},
      {2.0, 3.0, 0.0},
      {1.0, 1.0 + 0.0701245, 1.0},
@@ -114,11 +113,11 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {0, 1, 0},
      {2, 2, 3},
      {6, 6, 3},
-     {-26.695120 * kIpeaEvToHa, -16.014457 * kIpeaEvToHa,
-      -6.622058 * kIpeaEvToHa},
+     {-26.695120 * kXtbEvInHartree, -16.014457 * kXtbEvInHartree,
+      -6.622058 * kXtbEvInHartree},
      {2.575264, 2.159448, 0.958679},
-     {26.6951200 * 0.01 * kIpeaEvToHa, -4.8043371 * 0.01 * kIpeaEvToHa,
-      6.6220580 * 0.01 * kIpeaEvToHa},
+     {26.6951200 * 0.01 * kXtbEvInHartree, -4.8043371 * 0.01 * kXtbEvInHartree,
+      6.6220580 * 0.01 * kXtbEvInHartree},
      {-9.907396 * 0.01, 3.920125 * 0.01, -9.907396 * 0.01},
      {2.0, 4.0, 0.0},
      {1.0, 1.0 - 0.2619316, 1.0},
@@ -152,7 +151,7 @@ inline constexpr double kIpeaD3k1 = 16.0;      ///< D3 / exp-CN steepness.
 /// Empirical VIP/VEA shift. The published 1.78069 is in units of 0.1 Ha (same
 /// scale as GAM3), i.e. **4.8455 eV**. `IP = (E_{N-1}-E_N)[eV] - kIpeaShiftEv`
 /// (and EA analogously).
-inline constexpr double kIpeaShiftEv = 1.78069 * 0.1 / kIpeaEvToHa;
+inline constexpr double kIpeaShiftEv = 1.78069 * 0.1 / kXtbEvInHartree;
 /// Default electronic temperature for ionized ΔSCC [K].
 inline constexpr double kIpeaEtempK = 300.0;
 

@@ -7,13 +7,12 @@
 
 #include <cstddef>
 
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
+
 namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace basis_data {
-
-/// @brief eV→Hartree used when the GFN1 tables were published.
-inline constexpr double kGfn1EvToHa = 1.0 / 27.21138505;
 
 /// @brief One GFN1 element row (organic CHNO).
 struct Gfn1Element {
@@ -47,9 +46,9 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {0, 0},
      {1, 2},
      {4, 3},
-     {-10.923452 * kGfn1EvToHa, -2.171902 * kGfn1EvToHa},
+     {-10.923452 * kXtbEvInHartree, -2.171902 * kXtbEvInHartree},
      {1.207940, 1.993207},
-     {6.5540712 * 0.01 * kGfn1EvToHa, 1.3031412 * 0.01 * kGfn1EvToHa},
+     {6.5540712 * 0.01 * kXtbEvInHartree, 1.3031412 * 0.01 * kXtbEvInHartree},
      {0.0, 0.0},
      {1.0, 0.0},
      {1.0, 1.0},
@@ -68,9 +67,9 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {0, 1},
      {2, 2},
      {6, 6},
-     {-13.587210 * kGfn1EvToHa, -10.052785 * kGfn1EvToHa},
+     {-13.587210 * kXtbEvInHartree, -10.052785 * kXtbEvInHartree},
      {1.960324, 1.832096},
-     {8.1523260 * 0.01 * kGfn1EvToHa, -3.0158355 * 0.01 * kGfn1EvToHa},
+     {8.1523260 * 0.01 * kXtbEvInHartree, -3.0158355 * 0.01 * kXtbEvInHartree},
      {-7.082170 * 0.01, 0.812216 * 0.01},
      {2.0, 2.0},
      {1.0, 1.0 - 0.0471181},
@@ -89,9 +88,9 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {0, 1},
      {2, 2},
      {6, 6},
-     {-20.058000 * kGfn1EvToHa, -12.889326 * kGfn1EvToHa},
+     {-20.058000 * kXtbEvInHartree, -12.889326 * kXtbEvInHartree},
      {2.050067, 2.113682},
-     {12.0348000 * 0.01 * kGfn1EvToHa, -3.8667978 * 0.01 * kGfn1EvToHa},
+     {12.0348000 * 0.01 * kXtbEvInHartree, -3.8667978 * 0.01 * kXtbEvInHartree},
      {-12.745585 * 0.01, -1.428367 * 0.01},
      {2.0, 3.0},
      {1.0, 1.0 + 0.0315090},
@@ -110,9 +109,9 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {0, 1},
      {2, 2},
      {6, 6},
-     {-23.398376 * kGfn1EvToHa, -17.886554 * kGfn1EvToHa},
+     {-23.398376 * kXtbEvInHartree, -17.886554 * kXtbEvInHartree},
      {2.345365, 2.153060},
-     {14.0390256 * 0.01 * kGfn1EvToHa, -5.3659662 * 0.01 * kGfn1EvToHa},
+     {14.0390256 * 0.01 * kXtbEvInHartree, -5.3659662 * 0.01 * kXtbEvInHartree},
      {-13.729047 * 0.01, -4.453341 * 0.01},
      {2.0, 4.0},
      {1.0, 1.0 + 0.0374608},

@@ -3,15 +3,16 @@
 ///
 /// The covalent-radius (rcov) and r2r4 tables are the compiled-in D3 reference
 /// values (core/dispersion/dftd3_tables.h), processed as follows:
-///   rcov  -> (4/3) * rcov_Pyykko[Ang] * (1/0.52917721) [Bohr]   (k2 folded in)
+///   rcov  -> (4/3) * rcov_Pyykko[Ang] / kBohrInAngstrom [Bohr]   (k2 folded in)
 ///   r2r4  -> sqrt(0.5 * r2r4_raw * sqrt(Z))                     (C8 geom. avg.)
-///   r0ab  -> r0ab_tri[Ang] * (1/0.52917721) [Bohr]  (packed lower triangle)
+///   r0ab  -> r0ab_tri[Ang] / kBohrInAngstrom [Bohr]  (packed lower triangle)
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 
 #include <algorithm>
 #include <cmath>
 
+#include "atomiverse/core/dispersion/bohr.h"
 #include "atomiverse/core/dispersion/dftd3_tables.h"
 
 namespace ATV::dispersion
@@ -20,8 +21,6 @@ namespace ATV::dispersion
 namespace
 {
 
-/// Angstrom -> Bohr conversion factor.
-constexpr double kAngToBohr = 1.0 / 0.52917720859;
 /// D3 coordination-number prefactor k2.
 constexpr double kK2 = 4.0 / 3.0;
 
@@ -43,7 +42,7 @@ void fill_element_tables(D3Params& p)
 {
     for (int z = 1; z <= kMaxElem; ++z)
     {
-        p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] * kAngToBohr;
+        p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] / kBohrInAngstrom;
         const double dum = 0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));
         p.r2r4[z] = std::sqrt(dum);
     }
@@ -53,7 +52,7 @@ void fill_element_tables(D3Params& p)
     {
         for (int j = 1; j <= i; ++j)
         {
-            const double v = tables::kR0abTri[k] * kAngToBohr;
+            const double v = tables::kR0abTri[k] / kBohrInAngstrom;
             ++k;
             if (i <= kMaxElem && j <= kMaxElem)
             {

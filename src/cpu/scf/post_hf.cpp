@@ -738,6 +738,9 @@ void CASSCF<Method>::store_energy(Frame& frame, double e_ev, Write write, const 
     }
 }
 
+/// Curvatures below this are zero within the finite differences [Hartree/rad^2].
+constexpr double kCurvatureZero = 1e-5;
+
 template <typename Method>
 CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior)
 {
@@ -754,10 +757,21 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap, Write w
     CasscfCycle& cycle = *loop_->cycle;
     executed_ = executed;
     CASSCFResult result{
-        cycle.e_cas,         cycle.e_cas - cycle.e_scf,  ncas_, nelecas_, cycle.ncore, executed, true, {},
-        cycle.root_energies, cycle.orbital_gradient_norm};
+        cycle.e_cas,         cycle.e_cas - cycle.e_scf,   ncas_,       nelecas_, cycle.ncore, executed, true, {},
+        cycle.root_energies, cycle.orbital_gradient_norm, std::nullopt};
     if (!cycle.bfgs && write != Write::Accumulate)
         result.density = cycle.ao_density();
+    // Only the standalone energy returns the result to the caller.
+    if (write == Write::Overwrite)
+    {
+        result.lowest_curvature = cycle.lowest_curvature();
+        if (result.lowest_curvature && *result.lowest_curvature < -kCurvatureZero)
+        {
+            ATV_WARN("[casscf] converged to a saddle point (lowest orbital curvature {:.3e} Ha/rad^2), "
+                     "not to a minimum; other starting orbitals can give a lower energy",
+                     *result.lowest_curvature);
+        }
+    }
     if (write != Write::None)
         store_energy(frame, result.e_casscf * units::kHartreeInEv, write, prior);
     return result;

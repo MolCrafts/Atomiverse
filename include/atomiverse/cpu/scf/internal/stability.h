@@ -10,6 +10,8 @@
 /// external / triplet (RHF→UHF) stable ⇔ λ_min[³(A+B)] ≥ 0.
 #pragma once
 
+#include <functional>
+
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 
@@ -63,6 +65,17 @@ class StabilityAnalysis
     /// @param ch Excitation channel.
     /// @return Lowest root [Hartree] and unit vector in ai order.
     [[nodiscard]] Root lowest_pair(Channel ch) const;
+
+    /// @brief Davidson lowest root of any symmetric matrix that is known by its products.
+    /// @param diag Approximate diagonal [Hartree], for the start vector and the preconditioner.
+    /// @param apply Product of the matrix with a vector.
+    /// @param residual_tol Norm of the residual that ends the solve [Hartree]. The error of the eigenvalue is of
+    ///        its square.
+    /// @return Lowest root [Hartree] and unit vector.
+    /// @throws std::runtime_error when the solve does not converge within the iteration cap.
+    [[nodiscard]] static Root lowest_root(const RealVector& diag,
+                                          const std::function<RealVector(const RealVector&)>& apply,
+                                          double residual_tol = 1e-9);
 
   private:
     [[nodiscard]] Root solve_dense_(Channel ch) const;    ///< Explicit build + eigh.

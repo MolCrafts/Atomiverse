@@ -6,8 +6,8 @@
 /// target as the density settles. The per-G hot loops run as CUDA kernels;
 /// subspace algebra runs as cuBLAS ZGEMM/ZGEMV on column-major matrices whose
 /// column j is subspace vector j; the dense subspace eigenproblem runs as
-/// bounded device sweeps following cpu/planewave/internal/pw_subspace.cpp
-/// jacobi_eigh_hermitian, restricted to the active leading principal block.
+/// bounded cyclic Jacobi sweeps with phase-rotated 2x2 rotations, restricted
+/// to the active leading principal block.
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"

@@ -393,6 +393,14 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/mndo.cpp
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
+        src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_dispersion.cpp
+        src/cpu/semiempirical/dftb2_forces.cpp
+        src/cpu/semiempirical/dftb2_hamiltonian.cpp
+        src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_scc.cpp
+        src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
@@ -921,7 +929,12 @@ if(ATV_BUILD_HF)
             src/cpu/scf/stages/mix_stage.cpp
             src/cpu/scf/stages/density_stage.cpp
             src/cpu/scf/internal/mean_field_energy.cpp
+            src/cpu/scf/mean_field_dynamics.cpp
+            src/cpu/scf/mean_field_guess.cpp
+            src/cpu/scf/mean_field_integrals.cpp
             src/cpu/scf/mean_field_method.cpp
+            src/cpu/scf/mean_field_results.cpp
+            src/cpu/scf/mean_field_settings.cpp
             src/cpu/scf/post_hf.cpp
             src/cpu/scf/nuclear_hessian.cpp
             src/cpu/scf/response.cpp

@@ -183,9 +183,6 @@ inline constexpr double kGfn2D4S8 = 2.7;
 inline constexpr double kGfn2D4A1 = 0.52;
 inline constexpr double kGfn2D4A2 = 5.0;
 inline constexpr double kGfn2D4S9 = 5.0;
-/// @brief eV→Eh used when the tables were published (not the CODATA-2018 value
-/// of `core/units.h`).
-inline constexpr double kGfn2EvToEh = 1.0 / 27.21138505;
 
 } // namespace basis_data
 } // namespace semiempirical

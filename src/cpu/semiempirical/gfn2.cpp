@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
@@ -47,7 +48,6 @@ using basis_data::kGfn2D4S8;
 using basis_data::kGfn2D4S9;
 using basis_data::kGfn2Elements;
 using basis_data::kGfn2Enscale;
-using basis_data::kGfn2EvToEh;
 using basis_data::kGfn2Gexp;
 using basis_data::kGfn2Kexp;
 using basis_data::kGfn2KexpLight;
@@ -55,6 +55,7 @@ using basis_data::kGfn2Kp;
 using basis_data::kGfn2Ks;
 using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
+using basis_data::kXtbEvInHartree;
 
 using internal::basis::kPi;
 constexpr double kBohr = units::kAngstromInBohr;
@@ -765,7 +766,7 @@ void GFN2::Evaluation::shell_parameters()
         {
             const int ish = is0 + s;
             selfe[static_cast<std::size_t>(ish)] =
-                e.level[s] * kGfn2EvToEh - e.kcn[s] * kGfn2EvToEh * cn[static_cast<std::size_t>(a)];
+                e.level[s] * kXtbEvInHartree - e.kcn[s] * kXtbEvInHartree * cn[static_cast<std::size_t>(a)];
             hardness[static_cast<std::size_t>(ish)] = e.hubbard * e.lgam[s];
             const double k3 = (e.l[s] == 0) ? 1.0 : 0.5;
             gam3[static_cast<std::size_t>(ish)] = e.gam3 * k3;
@@ -1356,7 +1357,7 @@ void GFN2::Evaluation::add_band_gradient()
         double pop = 0;
         for (int u = 0; u < 2 * sh.l + 1; ++u)
             pop += P(sh.ao0 + u, sh.ao0 + u);
-        dEdcn[U(sh.atom)] += -e.kcn[s] * kGfn2EvToEh * pop;
+        dEdcn[U(sh.atom)] += -e.kcn[s] * kXtbEvInHartree * pop;
     }
 
     for (int a = 0; a < n_at; ++a)
@@ -1401,8 +1402,8 @@ void GFN2::Evaluation::add_band_gradient()
                     const double hij = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * hs;
                     // ∇_a ln Π = (k_i shpj + k_j shpi) (½ rr / r) / Π · R/r.
                     const double dlnpi = (kpi * shpj + kpj * shpi) * 0.5 * rr / (r * r * shpoly);
-                    const double dsed_i = -ea.kcn[sa] * kGfn2EvToEh * hs;
-                    const double dsed_j = -eb.kcn[sb] * kGfn2EvToEh * hs;
+                    const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
+                    const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
                     const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
                     for (int u = 0; u < 2 * si.l + 1; ++u)
                     {

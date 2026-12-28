@@ -482,6 +482,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     [[nodiscard]] double cfmm_threshold() const { return cfmm_threshold_; }
 
     /// @brief Use a named grid for the exchange–correlation integrals and the SAP guess.
+    ///        `GridLevel::Fine` unless set.
     void set_grid(GridLevel level);
     /// @brief Use the same unpruned grid on every atom (`GridLevel::SG0`).
     /// @param n_radial Radial shells per atom, ≥ 1.
@@ -879,7 +880,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     Coulomb coulomb_ = Coulomb::Direct;
     int cfmm_order_ = 10;
     double cfmm_threshold_ = 1e-9;
-    GridLevel grid_level_ = GridLevel::SG0;
+    /// The same for every method: closed-shell UKS and ROKS equal RKS.
+    GridLevel grid_level_ = GridLevel::Fine;
     int n_radial_ = 50;
     int n_angular_ = 110;
     double max_memory_mb_ = 4000.0;

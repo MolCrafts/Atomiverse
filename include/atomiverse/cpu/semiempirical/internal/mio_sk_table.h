@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 
 namespace ATV::cpu::semiempirical::internal
@@ -43,58 +44,52 @@ class MioSkTable
     [[nodiscard]] double cutoff() const
     {
         return (static_cast<double>(data_->n_grid) * data_->grid_dist_bohr + basis_data::kMioSk_distFudge_Bohr) *
-               basis_data::kMioSk_BohrToA;
+               units::kBohrInAngstrom;
     }
 
     [[nodiscard]] double hopping_ss(double r_A) const
     {
-        return grid_value(data_->H_sss, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
+        return grid_value(data_->H_sss, r_A * units::kAngstromInBohr) * units::kHartreeInEv;
     }
     [[nodiscard]] double hopping_sp(double r_A) const
     {
-        return grid_value(data_->H_sps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
+        return grid_value(data_->H_sps, r_A * units::kAngstromInBohr) * units::kHartreeInEv;
     }
     [[nodiscard]] double hopping_pps(double r_A) const
     {
-        return grid_value(data_->H_pps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
+        return grid_value(data_->H_pps, r_A * units::kAngstromInBohr) * units::kHartreeInEv;
     }
     [[nodiscard]] double hopping_ppp(double r_A) const
     {
-        return grid_value(data_->H_ppp, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
+        return grid_value(data_->H_ppp, r_A * units::kAngstromInBohr) * units::kHartreeInEv;
     }
 
-    [[nodiscard]] double overlap_ss(double r_A) const
-    {
-        return grid_value(data_->S_sss, r_A * basis_data::kMioSk_AToBohr);
-    }
-    [[nodiscard]] double overlap_sp(double r_A) const
-    {
-        return grid_value(data_->S_sps, r_A * basis_data::kMioSk_AToBohr);
-    }
+    [[nodiscard]] double overlap_ss(double r_A) const { return grid_value(data_->S_sss, r_A * units::kAngstromInBohr); }
+    [[nodiscard]] double overlap_sp(double r_A) const { return grid_value(data_->S_sps, r_A * units::kAngstromInBohr); }
     [[nodiscard]] double overlap_pps(double r_A) const
     {
-        return grid_value(data_->S_pps, r_A * basis_data::kMioSk_AToBohr);
+        return grid_value(data_->S_pps, r_A * units::kAngstromInBohr);
     }
     [[nodiscard]] double overlap_ppp(double r_A) const
     {
-        return grid_value(data_->S_ppp, r_A * basis_data::kMioSk_AToBohr);
+        return grid_value(data_->S_ppp, r_A * units::kAngstromInBohr);
     }
 
     [[nodiscard]] double d_hopping_ss_dr(double r_A) const
     {
-        return grid_derivative(data_->H_sss, r_A) * basis_data::kMioSk_HaToEV;
+        return grid_derivative(data_->H_sss, r_A) * units::kHartreeInEv;
     }
     [[nodiscard]] double d_hopping_sp_dr(double r_A) const
     {
-        return grid_derivative(data_->H_sps, r_A) * basis_data::kMioSk_HaToEV;
+        return grid_derivative(data_->H_sps, r_A) * units::kHartreeInEv;
     }
     [[nodiscard]] double d_hopping_pps_dr(double r_A) const
     {
-        return grid_derivative(data_->H_pps, r_A) * basis_data::kMioSk_HaToEV;
+        return grid_derivative(data_->H_pps, r_A) * units::kHartreeInEv;
     }
     [[nodiscard]] double d_hopping_ppp_dr(double r_A) const
     {
-        return grid_derivative(data_->H_ppp, r_A) * basis_data::kMioSk_HaToEV;
+        return grid_derivative(data_->H_ppp, r_A) * units::kHartreeInEv;
     }
     [[nodiscard]] double d_overlap_ss_dr(double r_A) const { return grid_derivative(data_->S_sss, r_A); }
     [[nodiscard]] double d_overlap_sp_dr(double r_A) const { return grid_derivative(data_->S_sps, r_A); }
@@ -106,13 +101,13 @@ class MioSkTable
     /// @return E_rep(r) [eV]; zero at or beyond the spline cutoff.
     [[nodiscard]] double repulsive(double r_A) const
     {
-        const double rr = r_A * basis_data::kMioSk_AToBohr;
+        const double rr = r_A * units::kAngstromInBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
             return 0.0;
         if (rr < data_->x_start_bohr[0])
         {
             const double e_ha = std::exp(-data_->exp_coeffs[0] * rr + data_->exp_coeffs[1]) + data_->exp_coeffs[2];
-            return e_ha * basis_data::kMioSk_HaToEV;
+            return e_ha * units::kHartreeInEv;
         }
         std::size_t lo = 0;
         std::size_t hi = data_->n_spline;
@@ -145,7 +140,7 @@ class MioSkTable
                 xh *= dr;
             }
         }
-        return e_ha * basis_data::kMioSk_HaToEV;
+        return e_ha * units::kHartreeInEv;
     }
 
     /// @brief Radial derivative of the mio-1-1 repulsive spline.
@@ -153,7 +148,7 @@ class MioSkTable
     /// @return dE_rep/dr [eV/Å].
     [[nodiscard]] double d_repulsive_dr(double r_A) const
     {
-        const double rr = r_A * basis_data::kMioSk_AToBohr;
+        const double rr = r_A * units::kAngstromInBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
             return 0.0;
         double de_drr_ha = 0.0;
@@ -191,7 +186,7 @@ class MioSkTable
                             5.0 * c[5] * dr * dr * dr * dr;
             }
         }
-        return de_drr_ha * basis_data::kMioSk_HaToEV * basis_data::kMioSk_AToBohr;
+        return de_drr_ha * units::kHartreeInEv * units::kAngstromInBohr;
     }
 
   private:
@@ -211,8 +206,8 @@ class MioSkTable
     double grid_derivative(const double* tab, double r_A) const
     {
         constexpr double h = 1.0e-5; // Å
-        const double rp = (r_A + h) * basis_data::kMioSk_AToBohr;
-        const double rm = std::max(r_A - h, 1.0e-8) * basis_data::kMioSk_AToBohr;
+        const double rp = (r_A + h) * units::kAngstromInBohr;
+        const double rm = std::max(r_A - h, 1.0e-8) * units::kAngstromInBohr;
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 

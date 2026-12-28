@@ -85,7 +85,9 @@ Constructors
     The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
     For any other element, ``calc_energy(frame)`` raises ``ValueError`` even if the
     basis set covers it. The basis must also cover every atom.
-    Each sphere starts with 302 Lebedev points. After ``calc_energy(frame)``,
+    Each sphere has 302 Lebedev points that switch off smoothly inside another
+    sphere. ``calc_forces(frame)`` returns the forces of the total free energy
+    in eV/Å and also writes them to the Frame. After either call,
     ``e_solvent()`` gives the electrostatic contribution and ``energy()``
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise

@@ -1289,7 +1289,8 @@ Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
 The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
 `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,
 `B3LYP`, `PBE0`, `B2PLYP`, `CAMB3LYP` and `PADE`. Only `RKS` and `UKS` also
-accept `PW86PBE` and `WB97M`. An unsupported basis or functional name raises
+accept `PW86PBE` and `WB97M`. All three integrate on the `Fine` grid unless
+`set_grid` selects `SG0` or `SG1`. An unsupported basis or functional name raises
 `ValueError` with the list of accepted names.
 
 For original PW86 exchange with PBE correlation, select

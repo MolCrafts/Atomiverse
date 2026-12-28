@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -121,4 +122,16 @@ TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy)
     const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(count_substr(content, "supersedes the MIO parameter set"), 1);
     std::remove(path.c_str());
+}
+
+TEST(DFTB3, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
+{
+    for (const auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
+    {
+        DFTB3 method{DftbSkSet::ThreeOb, boundary};
+        method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+        // Two equal atoms exchange no charge: the first cycle is the solution.
+        method.set_max_iter(1);
+        atv_test::expect_wrap_changes_nothing(qm::make_h2(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-9);
+    }
 }

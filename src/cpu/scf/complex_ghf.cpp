@@ -13,6 +13,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
 #include <stdexcept>
@@ -248,6 +249,7 @@ void ComplexGHF::solve(Frame& frame, Write write)
         units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
         return;
     }
+    const cpu::internal::OpenPositions open(frame);
     this->setup_pass(frame);
     try
     {
@@ -290,6 +292,7 @@ int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budg
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::ComplexGHF: nested run has no Runtime");
+    const cpu::internal::OpenPositions open(frame);
     Loop::Hold hold(*loop_, frame, basis_, charge_, x2c_);
     const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);

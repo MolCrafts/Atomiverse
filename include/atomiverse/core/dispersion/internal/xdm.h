@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/dispersion/bohr.h"
 #include <cmath>
 #include <numbers>
 
@@ -71,7 +72,7 @@ ATV_XDM_HD inline Pair xdm_pair(const Atom& a, const Atom& b, double a1, double 
     const double c8 = 1.5 * t * (a.m1 * b.m2 + a.m2 * b.m1);
     const double c10 = t * (2 * (a.m1 * b.m3 + a.m3 * b.m1) + 4.2 * a.m2 * b.m2);
     const double rc = (sqrt(c8 / c6) + sqrt(c10 / c8) + sqrt(sqrt(c10 / c6))) / 3;
-    return {c6, c8, c10, a1 * rc + a2 / 0.52917720859};
+    return {c6, c8, c10, a1 * rc + a2 / kBohrInAngstrom};
 }
 
 struct PairContribution

@@ -1,3 +1,4 @@
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -61,7 +62,7 @@ __device__ double interpolate(const double* y, int end, double step, double x)
 
 __device__ double radial(Table t, const double* y, double r)
 {
-    double x = r * kMioSk_AToBohr;
+    double x = r * units::kAngstromInBohr;
     double last = t.grid * t.step;
     double cut = last + kMioSk_distFudge_Bohr;
     if (x >= cut)
@@ -84,7 +85,7 @@ __device__ double radial(Table t, const double* y, double r)
 // Repulsive knots and cubic/quintic coefficients follow the eight grids.
 __device__ double repulsion(Table t, const double* data, double r, bool derivative)
 {
-    double x = r * kMioSk_AToBohr;
+    double x = r * units::kAngstromInBohr;
     if (x >= t.cut)
         return 0;
     const auto* start = data + t.offset + 8 * t.grid;
@@ -115,7 +116,7 @@ __device__ double repulsion(Table t, const double* data, double r, bool derivati
         for (int k = lo + 1 == t.splines ? 5 : 3; k >= static_cast<int>(derivative); --k)
             value = value * (x - start[lo]) + c[k] * (derivative ? k : 1);
     }
-    return value * kMioSk_HaToEV * (derivative ? kMioSk_AToBohr : 1);
+    return value * units::kHartreeInEv * (derivative ? units::kAngstromInBohr : 1);
 }
 
 // One warp per unordered bond. Ten lanes interpolate H,S (ss,sp,ppσ,ppπ,ps).
@@ -165,7 +166,7 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         int k = lane % 5;
         Table row = k == 4 ? tables[9 * B.z + A.z] : t;
         const auto* grid = data + row.offset + ((lane / 5) * 4 + (k == 4 ? 1 : k)) * row.grid;
-        double scale = lane < 5 ? kMioSk_HaToEV : 1;
+        double scale = lane < 5 ? units::kHartreeInEv : 1;
         v[lane] = scale * radial(row, grid, r);
         if (Gradient)
         {
@@ -178,7 +179,7 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
     int i = lane % 4;
     int j = lane / 4;
     double f[3] = {};
-    if (i < A.count && j < B.count && r <= (t.grid * t.step + kMioSk_distFudge_Bohr) * kMioSk_BohrToA)
+    if (i < A.count && j < B.count && r <= (t.grid * t.step + kMioSk_distFudge_Bohr) * units::kBohrInAngstrom)
     {
         int ij = A.first + i + (B.first + j) * n;
         int ji = B.first + j + (A.first + i) * n;

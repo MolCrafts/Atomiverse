@@ -126,7 +126,7 @@ outside \(Z\in[5,9]\)); methanol SRB + C–O is covered by `gfn0-beyond-toy`.
 
 Masses `kAtom_mass` 15.999 (O) / 1.008 (H) amu. Units: \(E\) [eV] on
 `kEnergy`; \(\mathbf{R}\) [Å]; \(\mathbf{F}\) [eV/Å].
-Conversion: \(a_0=0.52917726\) Å (GFN0 table, `kGfn0AutoAA`);
+Conversion: \(a_0=0.52917721092\) Å;
 \(1\,\mathrm{Ha}=27.211386245988\) eV.
 
 ```cpp

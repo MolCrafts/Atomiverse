@@ -20,12 +20,6 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief Hartree → eV (CODATA value).
-inline constexpr double kMioSk_HaToEV = 27.211386245988;
-/// @brief Bohr → Å.
-inline constexpr double kMioSk_BohrToA = 0.529177210903;
-/// @brief Å → Bohr.
-inline constexpr double kMioSk_AToBohr = 1.0 / kMioSk_BohrToA;
 /// @brief New-style SK interpolation fudge [Bohr].
 inline constexpr double kMioSk_distFudge_Bohr = 1.0;
 

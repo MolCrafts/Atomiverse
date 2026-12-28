@@ -39,12 +39,8 @@ void MNDO::build(const cpu::Frame& reference)
 }
 MNDOResult& MNDO::calc_energy(const cpu::Frame& frame)
 {
-    if (!engine_ || !engine_->built())
-        build(frame);
-    engine_->set_controls(*this);
-    auto& result = drive_(*engine_, frame);
-    engine_->commit_density();
-    return result;
+    cpu::Frame whole(frame);
+    return calc_energy(whole);
 }
 MNDOResult& MNDO::calc_energy(cpu::Frame& frame)
 {

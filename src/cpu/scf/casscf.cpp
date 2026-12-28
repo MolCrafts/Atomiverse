@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/internal/stability.h"
 #include "internal/exact_jk_contraction.h"
 
 #include <algorithm>
@@ -844,17 +845,8 @@ void CasscfCycle::update_inverse_hessian()
     }
 }
 
-void CasscfCycle::gradient()
+void CasscfCycle::orbital_gradient()
 {
-    // No non-redundant rotations ⇒ the orbital gradient is identically zero
-    // and CASSCF ≡ CASCI. Do not invent a step.
-    if (pairs.empty())
-    {
-        gmax = 0.0;
-        have_step = false;
-        return;
-    }
-
     if (weights.empty())
         make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     if (mo)
@@ -881,6 +873,73 @@ void CasscfCycle::gradient()
 
     // F - F^T is half of the rotation derivative used here.
     orbital_gradient_norm = 0.5 * std::sqrt(std::inner_product(grad.begin(), grad.end(), grad.begin(), 0.0));
+}
+
+double CasscfCycle::diagonal_curvature(std::size_t k) const
+{
+    const auto occupation = [&](int p) {
+        if (p < ncore)
+            return 2.0;
+        return p < ncore + ncas ? active_density(p - ncore, p - ncore) : 0.0;
+    };
+    const auto [p, q] = pairs[k];
+    return 2 * (fock(q, q) - fock(p, p)) * (occupation(p) - occupation(q));
+}
+
+std::optional<double> CasscfCycle::lowest_curvature()
+{
+    if (pairs.empty())
+        return std::nullopt;
+    const auto m = pairs.size();
+    // Rotate every trial from the converged orbitals.
+    std::copy_n(C.data(), C.size(), accepted_C.data());
+    have_accepted = true;
+    const auto gradient_at = [&](const RealVector& direction, double scale) {
+        K.fill(0);
+        for (std::size_t k = 0; k < m; ++k)
+        {
+            const auto [p, q] = pairs[k];
+            K(q, p) = scale * direction(k);
+            K(p, q) = -K(q, p);
+        }
+        have_step = true;
+        rotate();
+        casci();
+        orbital_gradient();
+    };
+    RealVector diagonal = xt::zeros<double>({m});
+    for (std::size_t k = 0; k < m; ++k)
+        diagonal(k) = std::max(0.1, std::abs(diagonal_curvature(k)));
+    // Truncation is of order step^2, and the noise of the gradient 1e-13 / step.
+    constexpr double step_size = 1e-3;
+    const auto product = [&](const RealVector& direction) {
+        RealVector result = xt::zeros<double>({m});
+        for (const double sign : {1.0, -1.0})
+        {
+            gradient_at(direction, sign * step_size);
+            // `grad` is the negative derivative.
+            for (std::size_t k = 0; k < m; ++k)
+                result(k) -= sign * grad[k] / (2 * step_size);
+        }
+        return result;
+    };
+    const double lowest = internal::StabilityAnalysis::lowest_root(diagonal, product, 1e-4).value;
+    gradient_at(RealVector(xt::zeros<double>({m})), 0);
+    return lowest;
+}
+
+void CasscfCycle::gradient()
+{
+    // No non-redundant rotations ⇒ the orbital gradient is identically zero
+    // and CASSCF ≡ CASCI. Do not invent a step.
+    if (pairs.empty())
+    {
+        gmax = 0.0;
+        have_step = false;
+        return;
+    }
+
+    orbital_gradient();
     if (bfgs)
     {
         bfgs->update(*this);
@@ -888,11 +947,6 @@ void CasscfCycle::gradient()
         return;
     }
 
-    const auto occupation = [&](int p) {
-        if (p < ncore)
-            return 2.0;
-        return p < ncore + ncas ? active_density(p - ncore, p - ncore) : 0.0;
-    };
     // K(q,p) is the displacement and grad is the negative derivative.
     // Retry uphill steps from the last accepted orbitals. Keep each trial
     // visible to the driver's macroiteration budget. Ignore energy changes
@@ -932,11 +986,7 @@ void CasscfCycle::gradient()
     {
         unstable = seed_instability();
         for (std::size_t k = 0; k < m; ++k)
-        {
-            const auto [p, q] = pairs[k];
-            const double h = 2 * (fock(q, q) - fock(p, p)) * (occupation(p) - occupation(q));
-            inverse_hessian(k, k) = 1 / std::max(0.1, std::abs(h));
-        }
+            inverse_hessian(k, k) = 1 / std::max(0.1, std::abs(diagonal_curvature(k)));
     }
     else
     {

@@ -69,6 +69,13 @@ struct CasscfCycle
     ///        orbital step for the next `rotate`. Sets `gmax`.
     void gradient();
 
+    /// @brief Lowest curvature of the energy at the converged orbitals, with the CI relaxed.
+    ///
+    /// The products with the orbital Hessian are central differences of the
+    /// analytic orbital gradient. The cycle is afterwards at the same orbitals.
+    /// @return Lowest eigenvalue [Hartree/rad^2]. Empty without a non-redundant rotation.
+    std::optional<double> lowest_curvature();
+
     /// @brief Transform the optimized active and core densities to the AO basis.
     /// @return Spin-summed AO density in electrons.
     xt::xtensor<double, 2> ao_density();
@@ -137,6 +144,11 @@ struct CasscfCycle
     /// @brief Pair whose negative curvature exceeds every gradient at the RHF seed.
     /// @return Index into `pairs`, or their number when there is none.
     std::size_t seed_instability();
+    /// @brief Fill `fock`, `grad`, `gmax` and `orbital_gradient_norm` at the current orbitals and CI.
+    void orbital_gradient();
+    /// @brief Fixed-CI estimate of the curvature along one pair [Hartree/rad^2].
+    /// @param k Index into `pairs`.
+    [[nodiscard]] double diagonal_curvature(std::size_t k) const;
     /// @brief Secant update of the inverse orbital Hessian from the last step.
     void update_inverse_hessian();
 };

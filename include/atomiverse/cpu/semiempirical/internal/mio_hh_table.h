@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_hh_sk.h"
 
 namespace ATV
@@ -42,7 +43,7 @@ class MioHHTable
     {
         return (static_cast<double>(basis_data::kMioHH_nGrid) * basis_data::kMioHH_gridDist_Bohr +
                 basis_data::kMioHH_distFudge_Bohr) *
-               basis_data::kBohrToA;
+               units::kBohrInAngstrom;
     }
 
     /// @brief Two-centre H⁰ ssσ hopping integral.
@@ -50,13 +51,13 @@ class MioHHTable
     /// @return H_ssσ(r) [eV]; zero beyond @ref cutoff.
     double hopping_ss(double r_A) const
     {
-        return grid_value(basis_data::kMioHH_Hss_Ha, r_A * basis_data::kAToBohr) * basis_data::kHaToEV;
+        return grid_value(basis_data::kMioHH_Hss_Ha, r_A * units::kAngstromInBohr) * units::kHartreeInEv;
     }
 
     /// @brief Two-centre overlap ssσ integral.
     /// @param r_A Nuclear separation [Å].
     /// @return S_ssσ(r) [dimensionless]; zero beyond @ref cutoff.
-    double overlap_ss(double r_A) const { return grid_value(basis_data::kMioHH_Sss, r_A * basis_data::kAToBohr); }
+    double overlap_ss(double r_A) const { return grid_value(basis_data::kMioHH_Sss, r_A * units::kAngstromInBohr); }
 
     /// @brief Radial derivative of the ssσ hopping integral.
     ///
@@ -68,7 +69,7 @@ class MioHHTable
     /// @return dH_ssσ/dr [eV/Å].
     double d_hopping_ss_dr(double r_A) const
     {
-        return grid_derivative(basis_data::kMioHH_Hss_Ha, r_A) * basis_data::kHaToEV;
+        return grid_derivative(basis_data::kMioHH_Hss_Ha, r_A) * units::kHartreeInEv;
     }
 
     /// @brief Radial derivative of the ssσ overlap integral.
@@ -81,14 +82,14 @@ class MioHHTable
     /// @return E_rep(r) [eV]; zero at or beyond the spline cutoff.
     double repulsive(double r_A) const
     {
-        const double rr = r_A * basis_data::kAToBohr;
+        const double rr = r_A * units::kAngstromInBohr;
         if (rr < 1e-12 || rr >= basis_data::kMioHH_repCutoff_Bohr)
             return 0.0;
         if (rr < basis_data::kMioHH_xStart_Bohr[0])
         {
             const double e_ha = std::exp(-basis_data::kMioHH_expCoeffs[0] * rr + basis_data::kMioHH_expCoeffs[1]) +
                                 basis_data::kMioHH_expCoeffs[2];
-            return e_ha * basis_data::kHaToEV;
+            return e_ha * units::kHartreeInEv;
         }
         std::size_t lo = 0;
         std::size_t hi = basis_data::kMioHH_nSpline;
@@ -117,7 +118,7 @@ class MioHHTable
                 xh *= dr;
             }
         }
-        return e_ha * basis_data::kHaToEV;
+        return e_ha * units::kHartreeInEv;
     }
 
     /// @brief Radial derivative of the mio-1-1 repulsive spline.
@@ -125,7 +126,7 @@ class MioHHTable
     /// @return dE_rep/dr [eV/Å]; zero at or beyond the spline cutoff.
     double d_repulsive_dr(double r_A) const
     {
-        const double rr = r_A * basis_data::kAToBohr;
+        const double rr = r_A * units::kAngstromInBohr;
         if (rr < 1e-12 || rr >= basis_data::kMioHH_repCutoff_Bohr)
             return 0.0;
         double de_drr_ha = 0.0;
@@ -160,7 +161,7 @@ class MioHHTable
                             5.0 * c[5] * dr * dr * dr * dr;
             }
         }
-        return de_drr_ha * basis_data::kHaToEV * basis_data::kAToBohr;
+        return de_drr_ha * units::kHartreeInEv * units::kAngstromInBohr;
     }
 
   private:
@@ -171,8 +172,8 @@ class MioHHTable
     static double grid_derivative(const double* tab, double r_A)
     {
         constexpr double h = 1.0e-5; // Å
-        const double rp = (r_A + h) * basis_data::kAToBohr;
-        const double rm = std::max(r_A - h, 1.0e-8) * basis_data::kAToBohr;
+        const double rp = (r_A + h) * units::kAngstromInBohr;
+        const double rm = std::max(r_A - h, 1.0e-8) * units::kAngstromInBohr;
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 

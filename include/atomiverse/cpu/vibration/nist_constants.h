@@ -1,6 +1,9 @@
 /// @file cpu/vibration/nist_constants.h
 /// @brief CODATA-2014 fundamental constants for vibrational analysis.
 ///
+/// Published frequencies are made with this set, so it stays apart from the 2018 values of
+/// `core/unit_constants.h`; only the Bohr radius is shared.
+///
 /// The raw constants below are the published literals, and the derived
 /// quantities (`HARTREE2J`, `au2hz`, the `freq_au -> cm^-1` factor) are
 /// composed from them at compile time — never a rounded magic literal. Any
@@ -12,6 +15,8 @@
 
 #include <cmath>
 #include <numbers>
+
+#include "atomiverse/core/unit_constants.h"
 
 namespace ATV::cpu::vib::nist
 {
@@ -34,8 +39,8 @@ inline constexpr double AVOGADRO = 6.022140857e23;
 /// @brief Atomic mass unit `1e-3 / N_A` [kg] (1 amu in kg).
 inline constexpr double ATOMIC_MASS = 1.0e-3 / AVOGADRO;
 
-/// @brief Bohr radius [Angstrom] — CODATA-2014.
-inline constexpr double BOHR = 0.52917721092;
+/// @brief Bohr radius [Angstrom], the one of the electronic-structure methods.
+inline constexpr double BOHR = units::kBohrInAngstrom;
 
 /// @brief Bohr radius [m].
 inline constexpr double BOHR_SI = BOHR * 1.0e-10;

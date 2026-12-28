@@ -115,7 +115,8 @@ IEF-PCM (`SolventModel::IEFPCM` as the `WithSolvent` constructor argument) uses
 \(f=(\varepsilon-1)/(\varepsilon+1)\) and the \(K q = R V\) system with the
 double-layer operator \(D\).
 Only electrostatic \(\Delta G_{\mathrm{el}}=\frac12\mathbf q\cdot\mathbf V\).
-No cavitation/dispersion; cavity uses hard bury-delete (not SWIG-smoothed).
+No cavitation/dispersion; surface points switch off smoothly inside another
+sphere (Lange and Herbert, J. Chem. Phys. 133, 244111 (2010)).
 Free-energy forces: vacuum HF gradient on the solvent density plus
 \(\partial\Delta G_{\mathrm{el}}/\partial R|_P\) (fixed-density rebuild of
 the cavity).
@@ -135,8 +136,10 @@ auto g = sol.calc_forces(frame); // eV/Å on frame fx/fy/fz
 
 In Python, compare gas and solvated closed-shell molecular RHF at the
 same geometry in Å. Use positive finite values for the dielectric and
-modified Bondi radius scale. C-PCM fixes x at zero and starts each sphere
-with 302 Lebedev points. A unit dielectric gives zero reaction field.
+modified Bondi radius scale. C-PCM fixes x at zero. Each sphere has 302
+Lebedev points, which switch off smoothly inside another sphere, so the energy
+is smooth in the coordinates. `sol.calc_forces(frame)` returns the forces of the
+free energy in eV/Å. A unit dielectric gives zero reaction field.
 
 Check both the cavity radii and the basis set for every element in your
 molecule. The cavity has radii only for H, He, C, N, O, F, Ne, P, S, Cl and Br.
@@ -183,9 +186,9 @@ first successful solve and after a failed or unconverged run, it returns
 
 | System | Quantity | Engine | PySCF | Tol. |
 |---|---|---:|---:|---|
-| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / kcal mol⁻¹ | −8.02 | −7.96 | 0.1 |
-| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012691 | −0.012658 | \(10^{-4}\) Ha |
-| H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(10^{-5}\) Ha/Bohr |
+| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / kcal mol⁻¹ | −8.00 | −7.96 (spherical d) | 0.1 |
+| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012667 | −0.012658 | \(1.2\times10^{-5}\) Ha |
+| H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(2\times10^{-5}\) eV/Å |
 
 Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
 

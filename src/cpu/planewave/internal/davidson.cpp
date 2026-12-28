@@ -1,7 +1,7 @@
 /// @file cpu/planewave/internal/davidson.cpp
 /// @brief Iterative block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
-/// Subspace utilities (Y_lm, Jacobi eigensolver, initial subspace) live in
+/// Subspace utilities (Y_lm, initial subspace) live in
 /// internal/pw_subspace.cpp, shared with the CUDA band solver.
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"

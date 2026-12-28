@@ -3,9 +3,11 @@
 ///        SCF-private workspace.
 ///
 /// Cavity = union of atom-centered spheres (Bondi radii × scale); surface
-/// discretized by Lebedev points with hard bury-delete (a point inside any
-/// other sphere is discarded — the cavity surface is discontinuous in nuclear
-/// coordinates; SWIG smoothing is intentionally out of scope).
+/// discretized by Lebedev points with Gaussian charges and the smooth
+/// switching of Lange & Herbert (SWIG, J. Chem. Phys. 133, 244111 (2010)):
+/// a point that moves into another sphere loses its area a_k and charge
+/// continuously through its exposed fraction F_k, so the energy of all three
+/// models is a smooth function of the nuclear coordinates.
 ///
 /// Conductor-like models (C-PCM / COSMO):
 ///
@@ -25,11 +27,9 @@
 /// Kᵀ v_K = V and q̃ = Rᵀ v_K. Electrostatic free energy
 /// ΔG_el = ½ q_sym · V [Hartree].
 ///
-/// S uses the Lange–Herbert Gaussian-smeared Coulomb form (erf(ξr)/r, ξ from
-/// the Lebedev XI table) when the order is tabulated, else the classical
-/// point-charge S with Klamt–Schüürmann diagonal 1.0694 √(4π/a_k). D is the
-/// corresponding double-layer operator (Lange & Herbert, JCP 133, 244111
-/// (2010)). Non-electrostatic terms are **not** included.
+/// S_kl = erf(ξ_kl r)/r with S_kk = ξ_k √(2/π)/F_k; ξ from the Lebedev table
+/// of the same paper. D is the corresponding double-layer operator.
+/// Non-electrostatic terms are **not** included.
 ///
 /// Refs: Barone & Cossi, J. Phys. Chem. A 102, 1995 (1998),
 /// DOI 10.1021/jp9716997; Klamt & Schüürmann, J. Chem. Soc. Perkin Trans. 2
@@ -83,8 +83,8 @@ class Pcm
     /// @param x             Dielectric scaling in f(ε)=(ε−1)/(ε+x) for
     ///                      conductor models (0 → C-PCM, 0.5 → COSMO).
     ///                      Ignored for `SolventModel::IEFPCM`.
-    /// @param lebedev_n     Lebedev points per sphere before bury-delete
-    ///                      (default 302, algebraic degree 29).
+    /// @param lebedev_n     Lebedev points per sphere: 6, 38, 50, 86, 110,
+    ///                      194, 302 (default), 590 or 770.
     /// @param model         Continuum model (default C-PCM).
     /// @throws std::invalid_argument on empty atoms, non-positive ε, unknown
     ///         Lebedev order, or unsupported element.
@@ -119,7 +119,7 @@ class Pcm
     /// @brief Active continuum model.
     [[nodiscard]] SolventModel model() const { return model_; }
 
-    /// @brief Number of exposed tesserae after bury-delete (dimensionless).
+    /// @brief Number of tesserae that are at least partly exposed (dimensionless).
     [[nodiscard]] int n_tesserae() const { return static_cast<int>(pos_.size()); }
 
     /// @brief Apparent surface charges from the most recent `update` [e].
@@ -129,7 +129,7 @@ class Pcm
     /// @brief Tessera positions [Bohr] (const view of the cavity surface).
     [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const { return pos_; }
 
-    /// @brief Tessera areas a_k [Bohr²].
+    /// @brief Exposed tessera areas a_k [Bohr²].
     [[nodiscard]] const std::vector<double>& areas() const { return area_; }
 
   private:
@@ -141,7 +141,9 @@ class Pcm
 
     std::vector<std::array<double, 3>> pos_; ///< Tessera centres [Bohr].
     std::vector<std::array<double, 3>> nrm_; ///< Outward unit normals.
-    std::vector<double> area_;               ///< Tessera areas [Bohr²].
+    std::vector<double> exposed_;            ///< Exposed fraction F of each
+                                             ///< tessera, in (0, 1].
+    std::vector<double> area_;               ///< Exposed areas [Bohr²].
     std::vector<double> R_sphere_;           ///< Sphere radius of parent
                                              ///< atom [Bohr] (per tessera).
     std::vector<double> xi_;                 ///< Lange–Herbert Gaussian ξ.
@@ -163,7 +165,7 @@ class Pcm
 
     mutable std::vector<double> last_q_; ///< Last solved ASC [e].
 
-    /// Points of the scaled Bondi spheres that lie in no other sphere.
+    /// Points of the scaled Bondi spheres with their exposed fractions.
     void place_tesserae_(double radii_scale, int lebedev_n);
     void set_nuclear_potential_();
     /// Fills S and returns the double-layer matrix D (empty for conductors).

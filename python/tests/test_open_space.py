@@ -34,6 +34,14 @@ def _gb_cutoff(model):
     return model(RADII, SCALES, model.Mode.CutoffNonPeriodic, 5.0)
 
 
+def _dftb(method, sk_set, boundary):
+    sqm = atv.semiempirical
+    term = getattr(sqm, method)(getattr(sqm.DftbSkSet, sk_set), boundary=getattr(sqm.DftbBoundary, boundary))
+    if method == "DFTB3":
+        term.set_hubbard_derivatives(sqm.k3obHubbardDerivsHa)
+    return term
+
+
 @pytest.mark.parametrize(
     "term",
     [
@@ -43,6 +51,7 @@ def _gb_cutoff(model):
         pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc2), id="GbObc2-cutoff"),
         pytest.param(lambda: atv.scf.D3Zero(), id="D3Zero", marks=_HF),
         pytest.param(lambda: atv.scf.RHF("STO-3G"), id="RHF", marks=_HF),
+        pytest.param(lambda: atv.scf.UHF("STO-3G", 5, 4, charge=1), id="UHF", marks=_HF),
         pytest.param(lambda: atv.scf.RKS("STO-3G", "PBE"), id="RKS", marks=_HF),
         pytest.param(lambda: atv.semiempirical.AM1(), id="AM1", marks=_SQM),
         pytest.param(lambda: atv.semiempirical.GFN0(), id="GFN0", marks=_SQM),
@@ -51,6 +60,10 @@ def _gb_cutoff(model):
         pytest.param(lambda: atv.semiempirical.IPEA(), id="IPEA", marks=_SQM),
         pytest.param(lambda: atv.semiempirical.DFTB0(), id="DFTB0", marks=_SQM),
         pytest.param(lambda: atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio), id="DFTB2", marks=_SQM),
+        pytest.param(lambda: _dftb("DFTB2", "mio", "cluster"), id="DFTB2-cluster", marks=_SQM),
+        pytest.param(lambda: _dftb("DFTB2", "threeob", "cluster"), id="DFTB2-3ob", marks=_SQM),
+        pytest.param(lambda: _dftb("DFTB3", "threeob", "cluster"), id="DFTB3-cluster", marks=_SQM),
+        pytest.param(lambda: _dftb("DFTB3", "threeob", "lattice"), id="DFTB3", marks=_SQM),
     ],
 )
 @needs("ATV_BUILD_POTENTIALS")
@@ -114,8 +127,15 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.scf.D3Zero(), f, "cpu"), id="D3Zero-cpu", marks=_HF),
         pytest.param(_d4, id="D4-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
+        pytest.param(lambda f: _run(atv.scf.UHF("STO-3G", 5, 4, charge=1), f, "cpu"), id="UHF-cpu", marks=_HF),
+        pytest.param(lambda f: _run(atv.scf.RKS("STO-3G", "PBE"), f, "cpu"), id="RKS-cpu", marks=_HF),
+        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu"), id="GFN2-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "lattice"), f, "cpu"), id="DFTB2-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "cluster"), f, "cpu"), id="DFTB2-cluster-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(_dftb("DFTB3", "threeob", "cluster"), f, "cpu"), id="DFTB3-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda", marks=_cuda("_CudaGbObc1")),
         pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda", marks=_cuda("_CudaGbObc2")),
         pytest.param(

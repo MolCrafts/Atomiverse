@@ -530,7 +530,7 @@ are **0.103 eV** (IP) and **0.125 eV** (EA). Fair wall
   \approx 4.8455\,\mathrm{eV}
 \]
 
-(`kIpeaEvToHa = 1/27.21138505`; tblite GAM3-style scale; the public energy
+(`kXtbEvInHartree = 1/27.21138505`; tblite GAM3-style scale; the public energy
 conversion stays 27.211386245988). Neutral CH₄ stays integer double
 occupation. Ionized SCCs are **restricted** (not UHF), \(T_{\mathrm{el}}=300\)
 K (`kIpeaEtempK`), and share remaining electrons equally across MOs within a

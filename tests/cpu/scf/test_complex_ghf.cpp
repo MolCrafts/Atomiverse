@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_complex_ghf.cpp
 /// @brief Unit tests of `cpu::scf::ComplexGHF` (cpu/scf/complex_ghf.h): what
 ///        the constructor stores, the plan the constructor builds, and the refusal of
-///        `calc_forces()`. No SCF solve.
+///        `calc_forces()`, and a hydrogen molecule cut by the cell faces.
 ///
 /// The spinor integral kernels (`sigma_dot`, `int1e_spnucsp`,
 /// `x2c1e_get_hcore`) are tested in internal/test_complex_ghf.cpp.
@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/scf/complex_ghf.h"
 
 #include "cpu/scf/driver_plan_helpers.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 
@@ -91,4 +92,12 @@ TEST(ComplexGHF, ForcesThrowsNamingTheMissingKernel)
         const std::string msg = err.what();
         EXPECT_NE(msg.find("complex_ghf_nuclear_forces"), std::string::npos);
     }
+}
+
+TEST(ComplexGHF, CalcEnergyOfAWrappedMoleculeEqualsTheWholeOne)
+{
+    cpu::Frame molecule = h2();
+    molecule.span(kAtom_x)[1] = 0.2;
+    cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
+    atv_test::expect_wrap_changes_nothing(molecule, [&](cpu::Frame& f) { ghf.calc_energy(f); }, 1e-7);
 }

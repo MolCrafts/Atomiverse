@@ -125,7 +125,17 @@ order and contraction normalization before comparing densities across codes.
 The optimizer follows a stationary state from the canonical RHF orbitals.
 When a small rotation reveals negative curvature, a signed orbital update
 can raise the energy to reach that state. Convergence alone does not
-guarantee a global minimum. For an example with two waters, see the
+guarantee a minimum. `result.lowest_curvature` classifies the point: it is
+the lowest eigenvalue of the orbital Hessian with the CI relaxed, in
+Ha/rad². A negative value is a saddle point, which also logs a warning, and
+different starting orbitals can lead to a lower energy. Water with
+CAS(4,4)/6-31G, for example, converges to −75.99985 Ha with a curvature of
+−0.075 from the symmetric orbitals, but reaches −76.03704 Ha with +0.019 after
+one hydrogen atom moves by 0.001 Å. A positive value is a local minimum, not
+necessarily the global one. A size below 1e-4 does not decide the sign. `None` means that no orbital rotation changes the
+energy. The value costs about twice as many orbital gradients as its eigenvalue
+solve has iterations, and is computed only by the standalone `calc_energy`.
+For an example with two waters, see the
 [CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
 
 Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
@@ -200,7 +210,7 @@ Closed-shell RHF only. The standalone `calc_forces(Frame&)` returns a `GradientR
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `calc_energy(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
-Hartree stays on `CASSCFResult` (`e_casscf`, `e_corr`). `calc_energy(const Frame&)`
+Hartree stays on `CASSCFResult` (`e_casscf`, `e_corr`), as does `lowest_curvature`. `calc_energy(const Frame&)`
 writes nothing. `provides_energy()` and `requires_full_frame()` are true;
 `provides_force()` is false, so `kAtom_f*` are not written. An outer driver
 that mounts CASSCF with `on(phase).add` accumulates `kEnergy` and refuses a
