@@ -14,7 +14,6 @@ TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
     EXPECT_THROW(Gfn1Filling(2, 1, 0, -1), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()),
                  std::invalid_argument);
-    EXPECT_THROW(Gfn1Filling(2, 0, 0.1001, 2), std::invalid_argument);
 }
 
 TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
@@ -109,4 +108,18 @@ TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions) {
     EXPECT_NEAR(W(0, 0), -0.40, 1e-14);
     EXPECT_NEAR(W(0, 1), -1.20, 1e-14);
     EXPECT_EQ(W(2, 2), 0.);
+}
+
+TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra) {
+    for (int beta : {0, 1}) {
+        Gfn1Filling f(2, beta, 300, 1);
+        f.fill({-1., 1.});
+        EXPECT_EQ(f.entropy, 0.);
+        for (int i = 0; i < 2; ++i) {
+            f.fill({0., 0.});
+            EXPECT_EQ(f.occ[0], beta + 0.5);
+            EXPECT_EQ(f.occ[1], beta + 0.5);
+            EXPECT_NEAR(f.entropy, 2 * std::log(2.), 1e-14);
+        }
+    }
 }

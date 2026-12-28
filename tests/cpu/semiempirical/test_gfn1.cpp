@@ -65,9 +65,6 @@ TEST(GFN1, LaunchRejectsIncompatibleSpin) {
         g.build({ctx, f});
         EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::invalid_argument);
     }
-    GFN1 thermal(0, 3, 0.1001);
-    thermal.build({ctx, f});
-    EXPECT_THROW(thermal.launch({ctx, f, 0, 0}), std::invalid_argument);
 }
 
 TEST(GFN1, LaunchPublishesFiniteNegativeEnergy) {
