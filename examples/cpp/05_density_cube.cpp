@@ -27,7 +27,7 @@ try
     cpu::Frame frame = examples::h2(0.74);
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    rhf.with_gradient(false);
+    rhf.set_compute_force(false);
     auto handle = rhf.result_handle();
 
     cpu::Evaluate eval;

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <omp.h>
@@ -16,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include "../../linalg/internal/cdiis_threads.h"
 #include "../pins/overlap_derivatives.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
@@ -31,25 +31,7 @@ using namespace ATV::cpu::scf;
 
 namespace response_fixture = overlap_derivatives_cpu_fixture;
 using OverlapResponse = internal::OverlapDerivatives;
-struct ResponseThreads
-{
-    const int previous = omp_get_max_threads();
-    ResponseThreads()
-    {
-        const char* env = std::getenv("OMP_NUM_THREADS");
-        const int requested = env ? std::stoi(env) : previous;
-        omp_set_num_threads(requested);
-        int observed = 0;
-#pragma omp parallel
-        {
-#pragma omp single
-            observed = omp_get_num_threads();
-        }
-        EXPECT_EQ(observed, requested);
-        ::testing::Test::RecordProperty("observed_omp_threads", observed);
-    }
-    ~ResponseThreads() { omp_set_num_threads(previous); }
-};
+using ResponseThreads = cdiis_test::Threads;
 
 const std::vector<response_fixture::Fixture>& response_fixtures()
 {
@@ -59,15 +41,16 @@ const std::vector<response_fixture::Fixture>& response_fixtures()
 void build_response(OverlapResponse& e, const response_fixture::Basis& b, bool sph = true,
                     std::size_t budget = 256ull << 20)
 {
-    e.build(b.atoms.atoms, b.shells.shells, b.shells.atom_of, sph ? b.c2s.shape()[1] : b.shells.shells.size(),
-            sph ? b.transform() : std::vector<double>{}, budget);
+    const int nout = static_cast<int>(sph ? b.c2s.shape()[1] : b.shells.shells.size());
+    e.build(b.atoms.atoms, b.shells.shells, b.shells.atom_of, nout, sph ? b.transform() : std::vector<double>{},
+            budget);
 }
 std::vector<double> response_values(const double* p, std::size_t n) { return {p, p + n}; }
 void expect_response(const OverlapResponse& e, const response_fixture::Basis& b, const response_fixture::Result& pin,
                      bool sph = true)
 {
     const auto cart = response_values(e.cartesian_blocks(), e.cartesian_size());
-    const auto pulay = response_values(e.shell_pulay(), 3 * e.block_count());
+    const auto pulay = response_values(e.shell_pulay(), std::size_t{3} * e.block_count());
     const double cart_error = response_fixture::error(cart, pin.cart);
     const double pulay_error = response_fixture::error(pulay, pin.pulay);
     EXPECT_LE(cart_error, 1e-10);
@@ -90,11 +73,11 @@ void expect_response(const OverlapResponse& e, const response_fixture::Basis& b,
         for (int z = 0; z <= a; ++z)
         {
             EXPECT_EQ(e.block(a, z), e.cartesian_blocks() + co);
-            co += 6 * blocks[a].n_cart * blocks[z].n_cart;
+            co += std::size_t{6} * blocks[a].n_cart * blocks[z].n_cart;
             if (sph)
             {
                 EXPECT_EQ(e.block(a, z, true), e.spherical_blocks() + so);
-                so += 6 * (2 * blocks[a].l + 1) * (2 * blocks[z].l + 1);
+                so += std::size_t{6} * (2 * blocks[a].l + 1) * (2 * blocks[z].l + 1);
             }
         }
     }
@@ -134,7 +117,7 @@ TEST(OverlapDerivatives, ComputeContractedGPair)
     std::vector<int> owners;
     const internal::CartToSph table;
     const auto& g = table.matrix(4);
-    std::vector<double> transform(30 * 18);
+    std::vector<double> transform(std::size_t{30} * 18);
     for (int a = 0; a < 2; ++a)
     {
         for (int i = 0; i < 15; ++i)
@@ -147,13 +130,13 @@ TEST(OverlapDerivatives, ComputeContractedGPair)
     }
     OverlapResponse e;
     e.build({{1, {0, 0, 0}}, {1, {.2, -.6, .8}}}, shells, owners, 18, transform);
-    const std::vector<double> w(18 * 18);
+    const std::vector<double> w(std::size_t{18} * 18);
     e.compute(w.data());
     // Canonical block is transposed, so shell 4 is the second leg.
-    EXPECT_NEAR(e.block(1, 0)[3 * 225], .24596404657207116, 1e-11);
-    EXPECT_NEAR(e.block(1, 0)[6 * 225 - 1], .7772732178973207, 1e-11);
-    EXPECT_NEAR(e.block(1, 0, true)[3 * 81], .35136287043629566, 1e-11);
-    EXPECT_NEAR(e.block(1, 0, true)[6 * 81 - 1], .17883590524412343, 1e-11);
+    EXPECT_NEAR(e.block(1, 0)[std::size_t{3} * 225], .24596404657207116, 1e-11);
+    EXPECT_NEAR(e.block(1, 0)[std::size_t{6} * 225 - 1], .7772732178973207, 1e-11);
+    EXPECT_NEAR(e.block(1, 0, true)[std::size_t{3} * 81], .35136287043629566, 1e-11);
+    EXPECT_NEAR(e.block(1, 0, true)[std::size_t{6} * 81 - 1], .17883590524412343, 1e-11);
 }
 
 TEST(OverlapDerivatives, WaterPins)
@@ -209,7 +192,10 @@ TEST(OverlapDerivatives, SignedSharedZeroSpins)
             e.compute(w.data(), second);
             expect_response(e, b, response_fixture::cpu_reference(b, total, sph), sph);
             if (mode == 4)
-                EXPECT_EQ(response_values(e.shell_pulay(), 3 * f.nbas), std::vector<double>(3 * f.nbas));
+            {
+                EXPECT_EQ(response_values(e.shell_pulay(), std::size_t{3} * f.nbas),
+                          std::vector<double>(std::size_t{3} * f.nbas));
+            }
         }
     }
 }
@@ -239,7 +225,7 @@ TEST(OverlapDerivatives, GeometryResetReuse)
         e.reset();
         EXPECT_EQ(response_values(cart, e.cartesian_size()), std::vector<double>(e.cartesian_size()));
         EXPECT_EQ(response_values(sph, e.spherical_size()), std::vector<double>(e.spherical_size()));
-        EXPECT_EQ(response_values(pulay, 3 * f.nbas), std::vector<double>(3 * f.nbas));
+        EXPECT_EQ(response_values(pulay, std::size_t{3} * f.nbas), std::vector<double>(std::size_t{3} * f.nbas));
         e.compute(w.data());
         expect_response(e, b, response_fixture::cpu_reference(b, w));
         EXPECT_EQ(cart, e.cartesian_blocks());
@@ -252,6 +238,7 @@ TEST(OverlapDerivatives, GeometryResetReuse)
     e.compute(f.w.data());
     expect_response(e, b, {f.cart, f.sph, f.pulay_sph});
 }
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and components
 TEST(OverlapDerivatives, CoincidentShellPermutation)
 {
     const ResponseThreads threads;
@@ -262,7 +249,7 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
     b.geometry(xyz);
     const auto blocks = blocks_from_shells(b.shells.shells);
     const int n = f.ncart;
-    std::vector<double> w(n * n);
+    std::vector<double> w(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n * n; ++i)
         w[i] = .005 * std::sin(.3 * i + .2);
     const auto ref = response_fixture::cpu_reference(b, w, false);
@@ -300,8 +287,8 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
     {
         const auto& order = spherical ? sperm : perm;
         const auto& source = spherical ? f.w : w;
-        const int ns = order.size();
-        std::vector<double> wp(ns * ns);
+        const int ns = static_cast<int>(order.size());
+        std::vector<double> wp(static_cast<std::size_t>(ns) * ns);
         std::vector<double> cp(spherical ? n * ns : 0);
         for (int i = 0; i < ns; ++i)
         {
@@ -330,8 +317,9 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
         {
             for (int lo = 0; lo <= hi; ++lo)
             {
-                offsets.push_back(offsets.back() + 6 * (spherical ? (2 * blocks[hi].l + 1) * (2 * blocks[lo].l + 1)
-                                                                  : blocks[hi].n_cart * blocks[lo].n_cart));
+                offsets.push_back(offsets.back() +
+                                  std::size_t{6} * (spherical ? (2 * blocks[hi].l + 1) * (2 * blocks[lo].l + 1)
+                                                              : blocks[hi].n_cart * blocks[lo].n_cart));
             }
         }
         // Reversal exchanges canonical bra/ket: compare every component and leg.
@@ -361,7 +349,8 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
                                 const int old_j = a == z ? j : i;
                                 const int stride = a == z ? nz : na;
                                 EXPECT_NEAR(got[(3 * leg + d) * na * nz + i * nz + j],
-                                            values[offset + (3 * old_leg + d) * na * nz + old_i * stride + old_j],
+                                            values[offset + (std::size_t{3} * old_leg + d) * na * nz +
+                                                   static_cast<std::size_t>(old_i) * stride + old_j],
                                             1e-10);
                             }
                         }
@@ -371,6 +360,7 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
         }
     }
 }
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and components
 TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
 {
     const ResponseThreads threads;
@@ -403,8 +393,8 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
             }
         }
     }
-    const int n = shells.size();
-    std::vector<double> w(n * n);
+    const int n = static_cast<int>(shells.size());
+    std::vector<double> w(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n * n; ++i)
         w[i] = .001 * std::cos(.17 * i);
     const auto blocks = blocks_from_shells(shells);
@@ -430,7 +420,7 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                 fill_cart_comps(A.l, ac);
                 fill_cart_comps(B.l, bc);
                 const int count = A.n_cart * B.n_cart;
-                std::vector<double> ref(6 * count);
+                std::vector<double> ref(std::size_t{6} * count);
                 for (int i = 0; i < A.n_cart; ++i)
                 {
                     for (int j = 0; j < B.n_cart; ++j)
@@ -464,7 +454,7 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                         }
                     }
                 }
-                EXPECT_LE(response_fixture::error(response_values(e.block(a, b), 6 * count), ref), 1e-10)
+                EXPECT_LE(response_fixture::error(response_values(e.block(a, b), std::size_t{6} * count), ref), 1e-10)
                     << "shells " << a << ',' << b;
                 for (int i = 0; i < A.n_cart; ++i)
                 {
@@ -523,7 +513,7 @@ TEST(OverlapDerivatives, WorkspaceAdmission)
     EXPECT_THROW(empty.compute(nullptr), std::logic_error);
     EXPECT_THROW(empty.refresh_geometry(nullptr), std::logic_error);
     EXPECT_THROW(empty.reset(), std::logic_error);
-    EXPECT_THROW(empty.block(0, 0), std::logic_error);
+    EXPECT_THROW((void)empty.block(0, 0), std::logic_error);
     EXPECT_EQ(empty.workspace_bytes(), 0u);
     empty.build({}, {}, {}, 0, {});
     empty.compute(nullptr);
@@ -537,14 +527,14 @@ TEST(OverlapDerivatives, WorkspaceAdmission)
     e.compute(f.w.data());
     const auto bytes = e.workspace_bytes();
     const auto* ptr = e.cartesian_blocks();
-    const auto prior = response_values(e.shell_pulay(), 3 * f.nbas);
+    const auto prior = response_values(e.shell_pulay(), std::size_t{3} * f.nbas);
     EXPECT_THROW(build_response(e, b, true, bytes - 1), std::length_error);
     EXPECT_EQ(bytes, e.workspace_bytes());
     EXPECT_EQ(ptr, e.cartesian_blocks());
     OverlapResponse exact;
     build_response(exact, b, true, bytes);
     exact.compute(f.w.data());
-    EXPECT_EQ(response_values(exact.shell_pulay(), 3 * f.nbas), prior);
+    EXPECT_EQ(response_values(exact.shell_pulay(), std::size_t{3} * f.nbas), prior);
     auto bad = b.shells.shells;
     bad[0].l = 5;
     EXPECT_THROW(e.build(b.atoms.atoms, bad, b.shells.atom_of, f.ncart, {}), std::invalid_argument);
@@ -568,9 +558,9 @@ TEST(OverlapDerivatives, WorkspaceAdmission)
     EXPECT_THROW(e.build(b.atoms.atoms, large, large_owners, large.size(), {}, bytes), std::length_error);
     EXPECT_THROW(e.compute(nullptr), std::invalid_argument);
     EXPECT_THROW(e.refresh_geometry(nullptr), std::invalid_argument);
-    EXPECT_THROW(e.block(-1, 0), std::out_of_range);
-    EXPECT_THROW(e.block(0, 1), std::out_of_range);
-    EXPECT_EQ(response_values(e.shell_pulay(), 3 * f.nbas), prior);
+    EXPECT_THROW((void)e.block(-1, 0), std::out_of_range);
+    EXPECT_THROW((void)e.block(0, 1), std::out_of_range);
+    EXPECT_EQ(response_values(e.shell_pulay(), std::size_t{3} * f.nbas), prior);
     e.compute(f.w.data());
     expect_response(e, b, {f.cart, f.sph, f.pulay_sph});
 }

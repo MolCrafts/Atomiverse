@@ -921,7 +921,9 @@ opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 cpu::md::MD                sim;
 sim.set_integrator(cpu::md::VelocityVerlet{dt});
 sim.set_thermostat(cpu::md::NoseHoover{T, tau, dt});
-sim.on(md::Phase::force).add(cpu::scf::RHF{basis}.predictor(3));
+cpu::scf::RHF              rhf{basis};
+rhf.set_predictor(3);
+sim.on(md::Phase::force).add(std::move(rhf));
 ```
 
 Two drivers, one evaluator, two ensembles. That is the architecture

@@ -156,12 +156,12 @@ TEST(CartToSph, BlockSandwichesUnitNormalizedDShellOverlapToIdentity)
 TEST(CartToSph, MatrixRejectsUnsupportedL)
 {
     const CartToSph t;
-    EXPECT_THROW(t.matrix(5), std::out_of_range);
-    EXPECT_THROW(t.matrix(-1), std::out_of_range);
+    EXPECT_THROW((void)t.matrix(5), std::out_of_range);
+    EXPECT_THROW((void)t.matrix(-1), std::out_of_range);
 }
 
 TEST(CartToSph, BlockRejectsUnsupportedL)
 {
     const CartToSph t;
-    EXPECT_THROW(t.block(5), std::out_of_range);
+    EXPECT_THROW((void)t.block(5), std::out_of_range);
 }

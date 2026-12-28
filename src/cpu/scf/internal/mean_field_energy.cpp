@@ -38,15 +38,15 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
         // Unrestricted KS keeps separate extended-precision spin traces.
         long double one_trace = xt::sum<long double>(Hcore * P_alpha)();
         one_trace += xt::sum<long double>(Hcore * P_beta)();
-        const double one = one_trace;
-        const double coulomb = 0.5L * xt::sum<long double>(J * (P_alpha + P_beta))();
+        const auto one = static_cast<double>(one_trace);
+        const auto coulomb = static_cast<double>(0.5L * xt::sum<long double>(J * (P_alpha + P_beta))());
         // KS does not use the Fock half-trace, so add the full solvent term.
         const double total = one + coulomb + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;
         return {total, one, coulomb};
     }
 
-    double E_total;
-    double E_one;
+    double E_total = 0.0;
+    double E_one = 0.0;
     if (restricted)
     {
         E_total = 0.5 * static_cast<double>(xt::sum<long double>((Hcore + F_alpha) * P_alpha)()) + v_nuc -

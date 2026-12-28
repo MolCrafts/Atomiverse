@@ -39,11 +39,8 @@
 using namespace ATV;
 using atv_test::scf::at_stage;
 using atv_test::scf::MatBitEqual;
-using atv_test::scf::sample_S;
-using atv_test::scf::sample_X;
 using atv_test::scf::ScalarBitEqual;
 using atv_test::scf::sym2;
-using atv_test::scf::VecBitEqual;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
 using cpu::scf::internal::DensityBuilder;
@@ -108,7 +105,7 @@ TEST(DensityStage, LaunchUsesOldDensityEnergyAndDampingForRestrictedHf)
     DensityRun got = run_density(/*restricted=*/true, /*is_hf=*/true, damping,
                                  /*diis_active=*/false, C, C, F, F, Hcore, J,
                                  /*n_alpha=*/1, /*n_beta=*/1, /*n_basis=*/2,
-                                 /*e_xc=*/0.0, /*e_exact=*/0.0, v_nuc, P_old, P_old);
+                                 /*e_xc_grid=*/0.0, /*e_exact_exchange=*/0.0, v_nuc, P_old, P_old);
 
     DensityBuilder db;
     RealMatrix P_new = db.step(C, 1, 2, 2.0);
@@ -158,8 +155,8 @@ TEST(DensityStage, LaunchUsesInputDensityEnergyForRestrictedKs)
     RealMatrix P_new = db.step(C, 1, 2, 2.0);
     double e_one = frob_dot(Hcore, P_old);
     double e_coulomb = 0.5 * frob_dot(J, P_old);
-    // In thousandths of a hartree, P_old gives H:P = -1780 and J:P = 1490.
-    constexpr double e_total = (-1780 + 1490 / 2 - 550 + 700) / 1000.0;
+    // In thousandths of a hartree, P_old gives H:P = -1780 and J:P / 2 = 745.
+    constexpr double e_total = (-1780 + 745 - 550 + 700) / 1000.0;
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
@@ -249,9 +246,9 @@ TEST(DensityStage, LaunchTracksOnlyLiveReferenceAcrossTwoRotations)
         RealMatrix empty;
         RealMatrix Pa = zero;
         RealMatrix Pb = zero;
-        double total;
-        double one;
-        double coulomb;
+        double total = 0.0;
+        double one = 0.0;
+        double coulomb = 0.0;
         cpu::scf::DensityStage stage(false, true, z, C, C, zero, zero, zero, zero, na, nb, n, diis, z, z, z, Pa, Pb,
                                      total, one, coulomb, false, z, z, S, style, ref, empty);
         cpu::Context rt;

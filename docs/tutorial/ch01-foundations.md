@@ -330,8 +330,8 @@ Two details are worth internalizing because they recur:
 - **The SCF must be gradient-stationary.** Finite differences probe the
   chosen model's numerically evaluated energy surface, so if the SCF is only loosely converged the ±h
   energies carry convergence noise and the FD gradient is dominated by it.
-  For a tight check, pass a tight tolerance to the constructor
-  (`RHF{basis, 0, /*tol=*/1e-12}`) and set `rhf.conv_tol_grad = 1e-9`.
+  For a tight check, call
+  `rhf.set_convergence(/*tol=*/1e-12, /*residual=*/1e-9)`.
   (This is exactly what the vibration tests do — see
   [Molecular Vibrations](ch14-vibrations.md).)
 - **The step size `h` trades truncation against round-off.** The inherited fragment quotes

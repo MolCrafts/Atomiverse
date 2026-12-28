@@ -10,7 +10,7 @@ namespace ATV::cpu::scf
 TEST(NPA, RunRejectsGhostsBeforePublishing)
 {
     RHF hf{BasisSet::STO3G};
-    hf.ghost_atoms = {0};
+    hf.set_ghost_atoms({0});
     Frame frame(1);
     EXPECT_THROW(NPA{hf}.run(frame), std::invalid_argument);
     EXPECT_FALSE(frame.has("atoms", "npa_population"));

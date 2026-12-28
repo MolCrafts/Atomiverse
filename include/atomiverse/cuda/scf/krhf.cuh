@@ -36,18 +36,18 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set. Fixed at construction.
-    const cpu::scf::BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Monkhorst–Pack divisions. Each entry ≥ 1.
-    const std::array<int, 3> k_mesh;
+    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
     /// @brief Cell charge [e].
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| or |ΔA| threshold [Hartree].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Iteration cap.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Thermal width kBT [Ha]. Zero selects integer filling.
-    const double sigma_ha;
+    [[nodiscard]] double sigma_ha() const { return sigma_ha_; }
 
     /// @brief Construct device k-point RHF.
     /// @param basis_in Gaussian basis (s functions on this path).
@@ -73,8 +73,8 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     bool provides_force() const override { return false; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter_; }
 
     /// @brief Compile the stage Plan. Device buffers wait until the solve.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
@@ -83,7 +83,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     ///        scalar [eV].
     /// @param ctx Parent context (stream + loop slot, restored on exit).
     /// @param frame Parent device frame.
-    /// @param budget SCF iterations; `<= 0` uses `max_iter`.
+    /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
 
@@ -124,7 +124,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 
     /// @brief Helmholtz free energy E − kBT S.
     /// @return Hartree per cell, nuclear repulsion included.
-    double free_energy() const { return energy_ha_ - sigma_ha * entropy(); }
+    double free_energy() const { return energy_ha_ - sigma_ha_ * entropy(); }
 
     /// @brief Iterations of the last converged `calc_energy`.
     /// @return Iteration count [dimensionless].
@@ -146,7 +146,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     /// @param ctx Stream and loop slot.
     /// @param host Geometry the assembler reads.
     /// @param device Parent device frame when accumulating; null standalone.
-    /// @param budget Iteration cap; `<= 0` uses `max_iter`.
+    /// @param budget Iteration cap; `<= 0` uses `max_iter()`.
     /// @param write Host overwrite, device accumulate, or no Frame write.
     /// @return Iterations executed.
     int drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int budget, Write write);
@@ -159,6 +159,12 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     ///        scalar, which this SCF does not publish.
     void release_backend_();
 
+    cpu::scf::BasisSet basis_;
+    std::array<int, 3> k_mesh_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    double sigma_ha_;
     std::unique_ptr<KrhfLoop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

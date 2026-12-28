@@ -26,10 +26,9 @@ struct CpuMp2
     std::unique_ptr<cpu::scf::MP2<cpu::scf::RHF>> mp2;
     CpuMp2()
     {
-        hf.init_guess = cpu::scf::InitGuess::Hcore;
-        hf.damping_factor = 0;
-        hf.diis_start_iter = 1;
-        hf.diis_max_vectors = 8;
+        hf.set_diis(8, 1);
+        hf.set_init_guess(cpu::scf::InitGuess::Hcore);
+        hf.set_damping(0);
         mp2 = std::make_unique<cpu::scf::MP2<cpu::scf::RHF>>(hf);
     }
 };

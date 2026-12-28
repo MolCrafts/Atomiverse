@@ -40,7 +40,7 @@ constexpr auto kBasis = BasisSet::Def2TZVPPD;
 
 cpu::Frame frame_at(std::span<const Atom> atoms)
 {
-    cpu::Frame frame(atoms.size());
+    cpu::Frame frame(static_cast<int>(atoms.size()));
     using units::convert;
     using units::Length;
     for (std::size_t a = 0; a < atoms.size(); ++a)
@@ -66,9 +66,9 @@ TEST(Def2TZVPPD, RawTable)
     int g_shells = 0;
     for (const auto& element : table)
     {
-        elements += !element.shells.empty();
+        elements += element.shells.empty() ? 0 : 1;
         for (const auto& shell : element.shells)
-            g_shells += shell.l == 4;
+            g_shells += shell.l == 4 ? 1 : 0;
     }
     EXPECT_EQ(elements, 72);
     EXPECT_EQ(g_shells, 30);
@@ -180,7 +180,8 @@ constexpr const char* kComponents[][7] = {
 void expect_overlap(const Molecule& reference)
 {
     const auto& [name, atoms, order, pin, rows, derivative, core] = reference;
-    const std::size_t N = atoms.size(), NAO = order.size();
+    const std::size_t N = atoms.size();
+    const std::size_t NAO = order.size();
     ASSERT_EQ(pin.size(), NAO * (NAO + 1) / 2);
     AtomList atom_list{frame_at(atoms)};
     atom_list.apply_ecp(internal::default_orbital_ecp(kBasis));
@@ -230,19 +231,24 @@ void expect_overlap(const Molecule& reference)
     {
         const int next = spherical_start + 2 * block.l + 1;
         for (int i = 0; i < block.n_cart; ++i)
+        {
             for (std::size_t j = 0; j < NAO; ++j)
-                if (j < std::size_t(spherical_start) || j >= std::size_t(next))
+            {
+                if (j < static_cast<std::size_t>(spherical_start) || j >= static_cast<std::size_t>(next))
                 {
                     const double value = transform(block.ao_start + i, j);
                     ASSERT_TRUE(std::isfinite(value));
                     outside_block = std::max(outside_block, std::abs(value));
                 }
+            }
+        }
         spherical_start = next;
     }
     EXPECT_EQ(outside_block, 0.0);
 
     double max_error = 0.0;
-    std::size_t worst_i = 0, worst_j = 0;
+    std::size_t worst_i = 0;
+    std::size_t worst_j = 0;
     for (std::size_t i = 0; i < NAO; ++i)
     {
         for (std::size_t j = 0; j < NAO; ++j)
@@ -273,13 +279,17 @@ void expect_overlap(const Molecule& reference)
         // This rejects substituting libcint's raw coefficients for local c2s.
         ShellList scaled{shells};
         for (const auto& block : blocks)
+        {
             for (int i = 0; i < block.n_cart; ++i)
             {
                 const int ao = block.ao_start + i;
                 const int np = scaled.shells[ao].n_prim;
                 for (int p = 0; p < np; ++p)
+                {
                     scaled.shell_storage[ao][np + p] *= 0.4 * (block.l + 1);
+                }
             }
+        }
         xt::xtensor<double, 2> scaled_c2s;
         const auto normalized = internal::IntegralWorkspace::overlap(scaled, &scaled_c2s);
         EXPECT_LE(xt::amax(xt::abs(normalized - overlap))(), 1e-12);
@@ -307,11 +317,13 @@ TEST(Def2TZVPPD, SpiceOverlap) { expect_overlap(molecule("27 atoms")); }
 // Check every first-atom bra derivative row against -PySCF int1e_ipovlp.
 // This uses the unchanged scalar derivative identity and the stored c2s,
 // independently of the changed overlap recurrence/assembly. No SCF solve.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell pair and its primitives
 void expect_bra_derivative(const Molecule& reference)
 {
     const auto& atoms = reference.atoms;
     const auto& pin = reference.bra_derivative;
-    const int rows = reference.derivative_rows, nao = static_cast<int>(reference.order.size());
+    const int rows = reference.derivative_rows;
+    const int nao = static_cast<int>(reference.order.size());
     ASSERT_EQ(pin.size(), 3 * rows * nao);
     AtomList atom_list{frame_at(atoms)};
     atom_list.apply_ecp(internal::default_orbital_ecp(kBasis));
@@ -325,7 +337,9 @@ void expect_bra_derivative(const Molecule& reference)
     for (const auto& A : blocks)
     {
         if (!std::equal(std::begin(A.center), std::end(A.center), atom_list.atoms[0].pos))
+        {
             break;
+        }
         const int na = 2 * A.l + 1;
         int b_start = 0;
         int aang[kMaxNCart][3];
@@ -337,9 +351,13 @@ void expect_bra_derivative(const Molecule& reference)
             fill_cart_comps(B.l, bang);
             double cart[3][kMaxNCart * kMaxNCart]{};
             for (int i = 0; i < A.n_cart; ++i)
+            {
                 for (int j = 0; j < B.n_cart; ++j)
+                {
                     for (int p = 0; p < A.n_prim; ++p)
+                    {
                         for (int q = 0; q < B.n_prim; ++q)
+                        {
                             for (int d = 0; d < 3; ++d)
                             {
                                 int raised[3] = {aang[i][0], aang[i][1], aang[i][2]};
@@ -355,19 +373,31 @@ void expect_bra_derivative(const Molecule& reference)
                                 }
                                 cart[d][i * B.n_cart + j] += A.coeff[p] * B.coeff[q] * v;
                             }
+                        }
+                    }
+                }
+            }
             for (int d = 0; d < 3; ++d)
+            {
                 for (int i = 0; i < na; ++i)
+                {
                     for (int j = 0; j < nb; ++j)
                     {
                         double value = 0;
                         for (int k = 0; k < A.n_cart; ++k)
+                        {
                             for (int l = 0; l < B.n_cart; ++l)
+                            {
                                 value += transform(A.ao_start + k, a_start + i) * cart[d][k * B.n_cart + l] *
                                          transform(B.ao_start + l, b_start + j);
+                            }
+                        }
                         const double error = std::abs(value - pin[(d * rows + a_start + i) * nao + b_start + j]);
                         ASSERT_TRUE(std::isfinite(error));
                         max_error = std::max(max_error, error);
                     }
+                }
+            }
             b_start += nb;
         }
         a_start += na;
@@ -402,15 +432,21 @@ TEST(Def2TZVPPD, DiffuseCoefficientScreening)
         std::fill_n(block, 100, 0.125);
         native::overlap_block(A, B, block);
         for (int i = 0; i < 10; ++i)
+        {
             for (int j = 0; j < 10; ++j)
             {
                 double ref = 0;
                 for (int p = 0; p < 2; ++p)
+                {
                     for (int q = 0; q < 2; ++q)
+                    {
                         ref += coeff[p] * coeff[q] *
                                native::overlap_prim_3d(angular[i], angular[j], alpha[p], A.center, alpha[q], B.center);
+                    }
+                }
                 EXPECT_NEAR(block[i * 10 + j], 0.125 + ref, 1e-12);
             }
+        }
     }
 }
 

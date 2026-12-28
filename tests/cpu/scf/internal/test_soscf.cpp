@@ -9,7 +9,9 @@
 /// No production-path SCF loop. Stepper tests drive single Fock builds only.
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 
@@ -254,7 +256,7 @@ TEST(SOSCFStepper, CurrentEnergyMatchesHartreeFockEnergyBitwise)
 
     const double e_want = rhf_energy(ints, P, F);
     const double e_got = stepper.current_energy();
-    EXPECT_EQ(std::memcmp(&e_got, &e_want, sizeof(double)), 0);
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(e_got), std::bit_cast<std::uint64_t>(e_want));
 }
 
 // ── CIAH matrix-free root vs explicit dense augmented eigensolve ─────────────
@@ -424,7 +426,7 @@ TEST(SOSCFStepper, GradientRejectsUhfAlphaBetaDimensionMismatch)
     double v_nuc = 0.0;
     SOSCFStepper stepper(/*restricted=*/false, ints, n_alpha, n_beta, Hcore, v_nuc, F_a, F_b, P_a, P_b, C_a, C_b, eig_a,
                          eig_b, 12, 0.4);
-    EXPECT_THROW(stepper.gradient(), std::invalid_argument);
+    EXPECT_THROW((void)stepper.gradient(), std::invalid_argument);
 }
 
 TEST(SOSCFStepper, ConstructorRejectsNonPositiveBudgets)

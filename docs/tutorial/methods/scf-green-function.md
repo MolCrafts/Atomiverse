@@ -28,8 +28,8 @@ runs the same reference and gates \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha to
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 rhf.calc_energy(f);
 
 cpu::scf::G0W0Result gw = cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run();
@@ -99,7 +99,7 @@ is solved by secant iteration starting at the RHF energy. Each orbital
 has up to 100 updates. Both the step and the residual must reach
 \(10^{-8}\) Ha. Near a self-energy pole the equation may have several
 roots, so the starting point matters. For closely spaced levels, tighten
-the RHF gradient threshold (for example, set `rhf.conv_tol_grad = 1e-9`
+the RHF gradient threshold (for example, call `rhf.set_convergence(1e-12, 1e-9)`
 before `rhf.calc_energy(frame)`) and check that the roots remain stable.
 
 ### Python example

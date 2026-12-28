@@ -42,6 +42,7 @@ constexpr std::array<std::array<int, 2>, 8> k_orientations{
 // shell pairs already contain their pair exchange. No density symmetry is
 // assumed, and every K transpose has its own density orientation.
 template <int MJ, int MK, bool AB, bool CD, bool Mirror>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over one shell quartet
 void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j)[4][4], const TileView (&k)[4][4],
             const DensityView (&pj)[4][4], const DensityView (&pk)[4][4], int mj, int mk, double* coulomb)
 {
@@ -211,6 +212,8 @@ void digest_shell(const double* eri, const std::array<int, 4>& dim, const std::a
         DIGEST(5);
         DIGEST(6);
         DIGEST(7);
+    default:
+        return; // three bits have no other value
     }
 #undef DIGEST
 }
@@ -230,7 +233,7 @@ void ExactJK::Tiles::flush(std::vector<double>& output, const std::vector<int>& 
     if (keys.empty())
         return;
     const auto start = profile ? LogClock::now() : LogClock::time_point{};
-    const int nb = ao.size() - 1;
+    const int nb = static_cast<int>(ao.size() - 1);
 #pragma omp critical(atv_exact_jk_write_back)
     {
         for (int key : keys)
@@ -267,14 +270,14 @@ void ExactJK::Tiles::locate(std::span<const int> needed, std::vector<double>& ou
     if (!channels)
         return;
     int missing = 0;
-    for (std::size_t i = 0; i < needed.size(); ++i)
+    for (auto it = needed.begin(); it != needed.end(); ++it)
     {
-        if (offsets[needed[i]] < 0 && std::find(needed.begin(), needed.begin() + i, needed[i]) == needed.begin() + i)
+        if (offsets[*it] < 0 && std::find(needed.begin(), it, *it) == it)
             ++missing;
     }
     if (keys.size() + missing > tile_limit)
         flush(output, ao, n, profile);
-    const int nb = ao.size() - 1;
+    const int nb = static_cast<int>(ao.size() - 1);
     for (int key : needed)
     {
         if (offsets[key] < 0)
@@ -292,7 +295,7 @@ void ExactJK::Tiles::locate(std::span<const int> needed, std::vector<double>& ou
 
 void ExactJK::prepare_direct(double available_bytes)
 {
-    const int ns = pairs_.blocks.size();
+    const int ns = static_cast<int>(pairs_.blocks.size());
     // CVHFshls_block_partition: do not cut a shell, smaller tiles spread heavy buckets across workers.
     std::vector<int> block_shells{0};
     block_ao_.push_back(0);
@@ -307,7 +310,7 @@ void ExactJK::prepare_direct(double available_bytes)
     }
     block_shells.push_back(ns);
     block_ao_.push_back(n_);
-    const int nb = block_ao_.size() - 1;
+    const int nb = static_cast<int>(block_ao_.size() - 1);
     shell_block_.resize(ns);
     for (int b = 0; b < nb; ++b)
         std::fill(shell_block_.begin() + block_shells[b], shell_block_.begin() + block_shells[b + 1], b);
@@ -318,7 +321,7 @@ void ExactJK::prepare_direct(double available_bytes)
         for (int b = 0; b < ns; ++b)
         {
             density_offsets_[a * ns + b] = offset;
-            offset += pairs_.blocks[a].n_cart * pairs_.blocks[b].n_cart;
+            offset += static_cast<std::size_t>(pairs_.blocks[a].n_cart) * pairs_.blocks[b].n_cart;
         }
     }
     // Global order also sorts each bucket. Keep only whole rows that fit
@@ -326,7 +329,7 @@ void ExactJK::prepare_direct(double available_bytes)
     // is evaluated until it passes the normal density-dependent screen.
     std::ranges::stable_sort(pairs_.pairs, [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
     const auto width_of = [&](const ShellBlockPair& p) -> std::size_t {
-        return pairs_.blocks[p.si].n_cart * pairs_.blocks[p.sj].n_cart;
+        return static_cast<std::size_t>(pairs_.blocks[p.si].n_cart) * pairs_.blocks[p.sj].n_cart;
     };
     std::size_t prefix = 0;
     std::size_t flags = 0;
@@ -345,7 +348,7 @@ void ExactJK::prepare_direct(double available_bytes)
     // Group the admitted prefix by tile, retaining descending Schwarz
     // order within each tile. The triangle size is permutation invariant.
     const auto tile = [&](const ShellBlockPair& p) { return shell_block_[p.si] * nb + shell_block_[p.sj]; };
-    std::stable_sort(pairs_.pairs.begin(), pairs_.pairs.begin() + rows,
+    std::stable_sort(pairs_.pairs.begin(), pairs_.pairs.begin() + static_cast<std::ptrdiff_t>(rows),
                      [&](const auto& a, const auto& b) { return tile(a) < tile(b); });
     quartet_rows_.reserve(rows);
     prefix = 0;
@@ -361,7 +364,7 @@ void ExactJK::prepare_direct(double available_bytes)
     {
         row.values.resize(row.width * (row.prefix + row.width));
     }
-    std::vector<int> bucket_ids(nb * nb, -1);
+    std::vector<int> bucket_ids(static_cast<std::size_t>(nb) * nb, -1);
     for (int i = 0; i < static_cast<int>(pairs_.pairs.size()); ++i)
     {
         const auto& p = pairs_.pairs[i];
@@ -370,7 +373,7 @@ void ExactJK::prepare_direct(double available_bytes)
         const int key = tile(p);
         if (bucket_ids[key] < 0)
         {
-            bucket_ids[key] = pair_buckets_.size();
+            bucket_ids[key] = static_cast<int>(pair_buckets_.size());
             pair_buckets_.push_back({a, b, 0., {}});
         }
         auto& bucket = pair_buckets_[bucket_ids[key]];
@@ -381,13 +384,14 @@ void ExactJK::prepare_direct(double available_bytes)
     direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the screened quartet loops of the integral engine
 void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
                              const std::vector<const double*>& pk, Profile* profile) const
 {
-    const int ns = pairs_.blocks.size();
-    const int nb = block_ao_.size() - 1;
-    const int mj = pj.size();
-    const int mk = pk.size();
+    const int ns = static_cast<int>(pairs_.blocks.size());
+    const int nb = static_cast<int>(block_ao_.size() - 1);
+    const int mj = static_cast<int>(pj.size());
+    const int mk = static_cast<int>(pk.size());
     if (!mj && !mk)
         return;
     // A density update contributes along every AO row of the energy
@@ -477,7 +481,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     };
     start = LogClock::now();
     direct_tasks_.clear();
-    const int buckets = pair_buckets_.size();
+    const int buckets = static_cast<int>(pair_buckets_.size());
     for (int a = 0; a < buckets; ++a)
     {
         for (int b = 0; b <= a; ++b)

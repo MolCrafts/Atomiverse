@@ -73,6 +73,7 @@ double shell_pair_rcut(const std::vector<native::Shell>& shells, double log_eps)
     return 2.0 * std::sqrt(log_eps / a_min);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over lattice images and shell pairs
 void exchange_lattice(const std::vector<native::ShellBlock>& blocks, const RealMatrix& P, const LatticeSpec& spec,
                       RealMatrix& K, double omega)
 {

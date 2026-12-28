@@ -45,7 +45,7 @@ class OrbitalInfoObserver : public cpu::Component
     /// @param handle        Shared view of the method's latest state.
     /// @param filename      Output TSV path. Empty string disables file output.
     /// @param also_stdout   If true, mirror each row to stdout.
-    OrbitalInfoObserver(MeanFieldOutputs handle, std::string filename = "", bool also_stdout = false);
+    explicit OrbitalInfoObserver(MeanFieldOutputs handle, std::string filename = "", bool also_stdout = false);
 
     std::string name() const override { return "orbital_info_observer"; }
 

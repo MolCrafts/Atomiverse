@@ -23,16 +23,17 @@ class StabilityAnalysis
   public:
     /// @brief Bind the kernel whose (A + B) channels are analyzed.
     /// @param hessian Orbital Hessian kernel (borrowed; must outlive this).
-    explicit StabilityAnalysis(const OrbitalHessian& hessian) : hessian_(hessian) {}
+    /// @param dense_threshold Rotation-space size up to which `lowest` uses the dense eigensolve;
+    ///        above it, the matrix-free Davidson path.
+    explicit StabilityAnalysis(const OrbitalHessian& hessian, int dense_threshold = default_dense_threshold)
+        : hessian_(hessian), dense_threshold_(dense_threshold)
+    {
+    }
 
-    /// @brief Rotation-space size at or below which `lowest` uses the dense
-    ///        eigensolve; above it, the matrix-free Davidson path
-    ///        (dimensionless; member, not a config bag).
     static constexpr int default_dense_threshold = 512;
-    int dense_threshold = default_dense_threshold;
 
     /// @brief Lowest eigenvalue of (A + B)_ch — dense for
-    ///        n_ov ≤ dense_threshold, Davidson otherwise.
+    ///        n_ov ≤ the dense threshold, Davidson otherwise.
     /// @param ch Excitation channel.
     /// @return λ_min [Hartree].
     [[nodiscard]] double lowest(Channel ch) const;
@@ -68,6 +69,7 @@ class StabilityAnalysis
     [[nodiscard]] Root solve_davidson_(Channel ch) const; ///< Matrix-free lowest root.
 
     const OrbitalHessian& hessian_; ///< Borrowed kernel.
+    int dense_threshold_;
 };
 
 class ExactJK;

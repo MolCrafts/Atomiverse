@@ -23,22 +23,24 @@ minus beta electrons. An unavailable result raises ``RuntimeError``.
 By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
-``init_guess`` (``"hcore"`` or ``"minao"``),
-``damping``, ``level_shift``, ``conv_tol_grad``, ``diis_space`` and
-``diis_start_cycle``. They forward native controls; unsupported method/control
-combinations raise in the native solver. CUDA controls retain their native
+``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
+``set_diis(history, start=1)``, ``set_damping(fraction)``,
+``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"`` or ``"minao"``).
+Read-only properties return the current values. A value out of range raises
+``ValueError`` in the setter; unsupported method/control combinations raise in
+the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
-For RKS and UKS, ``method.init_guess = "minao"`` projects neutral atomic
+For RKS and UKS, ``method.set_init_guess("minao")`` projects neutral atomic
 densities into the target basis. With a spherical basis such as def2-SVP,
 projection requires an all-electron system, real centers from H through Cl
 and full rank after orthogonalization. The target basis must independently
 cover every atom. If the basis is available but projection is unsupported,
 RKS and UKS start from the core Hamiltonian. For HF methods, a MINAO
 request with a spherical basis always falls back to the core Hamiltonian.
-Set ``method.init_guess = "hcore"`` to request that starting point explicitly.
+Set ``method.set_init_guess("hcore")`` to request that starting point explicitly.
 
-For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
+For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
 basis default (automatic def2-ECP for both def2-TZVPPD variants).
@@ -278,7 +280,7 @@ functional.
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
 local correlation. It includes no nonlocal vdW-DF
 correlation, dispersion correction or exact exchange. Set
-``method.grid = "Fine"`` for the level-3 molecular grid.
+``method.set_grid("Fine")`` for the level-3 molecular grid.
 
 For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
 with PBE correlation. Use ``calc_forces(frame)`` for analytic forces including

@@ -271,7 +271,7 @@ TEST(Evaluate, RunPublishesNestedMethodDriverEnergy)
 {
     auto frame = make_h2();
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    rhf.with_gradient(false);
+    rhf.set_compute_force(false);
 
     cpu::Evaluate eval;
     eval.set_units("metal");

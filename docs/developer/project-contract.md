@@ -184,7 +184,7 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 - Derived membership is fine when it is a pure function of Frame data (QM/MM
   link cuts = bonds whose endpoints differ in the QM mask; no bonds ⇒ no links).
 - Algorithm parameters and slots stay on the object. Named exception: Gaussian
-  SCF ghost indices (`MeanFieldMethod::ghost_atoms`).
+  SCF ghost indices (`MeanFieldMethod::set_ghost_atoms`).
 
 ### 5. Frame columns are `span`, meta is `get`
 

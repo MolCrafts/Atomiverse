@@ -78,9 +78,9 @@ class CarParrinelloMethod : public internal::MethodNode<Method>
     {
         if (!(mu_au > 0.0) || !std::isfinite(mu_au))
             throw std::invalid_argument("CarParrinelloMethod: mu_au must be finite and > 0");
-        this->method().cpmd = true;
-        this->method().cpmd_mu = mu_au;
-        this->method().cpmd_thermostat = false;
+        this->method().cpmd_ = true;
+        this->method().cpmd_mu_ = mu_au;
+        this->method().cpmd_thermostat_ = false;
     }
 
     CarParrinelloMethod(Method method, double mu_au, ScfElectronicThermostat th)
@@ -90,9 +90,9 @@ class CarParrinelloMethod : public internal::MethodNode<Method>
             throw std::invalid_argument("CarParrinelloMethod: ekin_target_ha must be finite and > 0");
         if (!(th.tau_e_fs > 0.0) || !std::isfinite(th.tau_e_fs))
             throw std::invalid_argument("CarParrinelloMethod: tau_e_fs must be finite and > 0");
-        this->method().cpmd_thermostat = true;
-        this->method().cpmd_ekin_target_ha = th.ekin_target_ha;
-        this->method().cpmd_tau_e = th.tau_e_fs;
+        this->method().cpmd_thermostat_ = true;
+        this->method().cpmd_ekin_target_ha_ = th.ekin_target_ha;
+        this->method().cpmd_tau_e_ = th.tau_e_fs;
     }
 };
 
@@ -103,8 +103,8 @@ class XlBomdMethod : public internal::MethodNode<Method>
   public:
     explicit XlBomdMethod(Method method, int k = 5) : internal::MethodNode<Method>(std::move(method))
     {
-        this->method().xl_bomd = true;
-        this->method().xl_bomd_k = k;
+        this->method().xl_bomd_ = true;
+        this->method().xl_bomd_k_ = k;
     }
 };
 

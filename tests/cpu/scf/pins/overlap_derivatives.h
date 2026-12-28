@@ -35,7 +35,7 @@ inline cpu::Frame frame(const Fixture& c)
     for (int a = 0; a < c.natm; ++a)
     {
         f.span(kAtom_atomic_number)[a] = c.z[a];
-        f.span(kAtom_x)[a] = c.xyz[3 * a] * units::kBohrInAngstrom;
+        f.span(kAtom_x)[a] = c.xyz[std::size_t{3} * a] * units::kBohrInAngstrom;
         f.span(kAtom_y)[a] = c.xyz[3 * a + 1] * units::kBohrInAngstrom;
         f.span(kAtom_z)[a] = c.xyz[3 * a + 2] * units::kBohrInAngstrom;
     }
@@ -76,12 +76,13 @@ struct Result
 {
     std::vector<double> cart, sph, pulay;
 };
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell pair and its primitives
 inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bool spherical = true)
 {
     auto blocks = blocks_from_shells(basis.shells.shells);
-    int nb = blocks.size();
-    int nc = basis.shells.shells.size();
-    int ns = basis.c2s.shape()[1];
+    int nb = static_cast<int>(blocks.size());
+    int nc = static_cast<int>(basis.shells.shells.size());
+    int ns = static_cast<int>(basis.c2s.shape()[1]);
     int n = spherical ? ns : nc;
     if (w.size() != static_cast<std::size_t>(n) * n)
         throw std::runtime_error("reference W dimensions");
@@ -108,15 +109,15 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
         for (int b = 0; b <= a; ++b)
         {
             pairs.emplace_back(a, b);
-            co.push_back(co.back() + 6 * blocks[a].n_cart * blocks[b].n_cart);
-            so.push_back(so.back() + 6 * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
+            co.push_back(co.back() + std::size_t{6} * blocks[a].n_cart * blocks[b].n_cart);
+            so.push_back(so.back() + std::size_t{6} * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
         }
     }
     Result r;
     r.cart.resize(co.back());
     if (spherical)
         r.sph.resize(so.back());
-    r.pulay.resize(3 * nb);
+    r.pulay.resize(std::size_t{3} * nb);
     std::vector<std::array<double, 6>> partial(np);
 // Same scalar primitive identity and stored transform as the four landed
 // OverlapDerivative units. Scheduling alone is parallel; no CPU production
@@ -208,7 +209,7 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
                                 }
                             }
                         }
-                        r.sph[so[p] + k * sa * sb + i * sb + j] = v;
+                        r.sph[so[p] + static_cast<std::size_t>(k) * sa * sb + static_cast<std::size_t>(i) * sb + j] = v;
                     }
                 }
             }
@@ -248,8 +249,8 @@ inline double translation(const std::vector<double>& cart, const std::vector<nat
         {
             int n = blocks[a].n_cart * blocks[b].n_cart;
             for (int k = 0; k < 3 * n; ++k)
-                err = std::max(err, std::abs(cart[offset + k] + cart[offset + 3 * n + k]));
-            offset += 6 * n;
+                err = std::max(err, std::abs(cart[offset + k] + cart[offset + std::size_t{3} * n + k]));
+            offset += std::size_t{6} * n;
         }
     }
     return err;

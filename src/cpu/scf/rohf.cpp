@@ -11,28 +11,15 @@
 namespace ATV::cpu::scf
 {
 
-ROHF::ROHF(BasisSet basis_in, int na, int nb, int charge_in)
-    : MeanFieldMethod<ROHF>(basis_in, charge_in), n_alpha(na), n_beta(nb)
+ROHF::ROHF(BasisSet basis, int n_alpha, int n_beta, int charge) : MeanFieldMethod<ROHF>(basis, charge)
 {
     spin_ = SpinType::RestrictedOpen;
     method_ = MeanFieldType::HF;
-    init_guess = InitGuess::Hcore;
-    damping_factor = 0.7;
-    diis_max_vectors = 6;
-    diis_start_iter = 5;
-    tol = 1e-8;
-}
-void ROHF::resolve_occupation(int /*n_electrons*/)
-{
-    if (n_alpha < n_beta)
-    {
-        throw std::invalid_argument("ROHF::calc_energy: n_alpha (" + std::to_string(n_alpha) + ") < n_beta (" +
-                                    std::to_string(n_beta) +
-                                    ") — ROHF defines the open shell as excess alpha electrons; "
-                                    "swap the counts (no fallback).");
-    }
-    n_alpha_ = n_alpha;
-    n_beta_ = n_beta;
+    set_electrons_("ROHF", n_alpha, n_beta, /*excess_alpha=*/true);
+    set_init_guess(InitGuess::Hcore);
+    set_damping(0.7);
+    set_diis(6, 5);
+    set_convergence(1e-8);
 }
 
 } // namespace ATV::cpu::scf

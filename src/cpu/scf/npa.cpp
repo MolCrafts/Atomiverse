@@ -286,11 +286,11 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
 template <class Method>
 void NPA<Method>::run(Frame& frame)
 {
-    if (!method_.ghost_atoms.empty() || !method_.ecp.empty())
+    if (!method_.ghost_atoms().empty() || !method_.ecp().empty())
         throw std::invalid_argument("NPA: use an all-electron basis without ghosts");
     if constexpr (std::is_same_v<Method, RHF>)
     {
-        if (method_.periodic)
+        if (method_.periodic())
             throw std::invalid_argument("NPA: molecular RHF required");
     }
     internal::NpaBasis::validate_columns(frame);
@@ -303,7 +303,7 @@ void NPA<Method>::run(Frame& frame)
     const auto values = basis_.populations(ints.S, det);
     using Spin = SlaterDeterminant::Spin;
     const int polarization = det.n_electrons(Spin::alpha) - det.n_electrons(Spin::beta);
-    internal::NpaBasis::publish(frame, basis_.species, values, ints.n_electrons, method_.charge, polarization);
+    internal::NpaBasis::publish(frame, basis_.species, values, ints.n_electrons, method_.charge(), polarization);
 }
 void internal::NpaBasis::validate_columns(Frame& frame)
 {

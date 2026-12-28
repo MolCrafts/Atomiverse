@@ -58,11 +58,10 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 method = ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_start_cycle = 1
-method.diis_space = 12
-method.conv_tol_grad = 1e-8
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(12, start=1)
+method.set_convergence(method.tol, residual=1e-8)
 forces = method.calc_forces(frame)
 if not method.converged():
     raise RuntimeError("ROHF did not converge")
@@ -118,8 +117,8 @@ DIIS/MO state bleed) — the same algorithm class as the offline oracle.
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
 ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::ROHF>{rohf}.run(frame);

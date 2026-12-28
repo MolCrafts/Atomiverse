@@ -143,7 +143,7 @@ class ScfConverged : public cpu::Criterion
     {
         if (!std::isfinite(tol_dm) || tol_dm < 0 || (tol_dm > 0 && (!restricted_ || !density)))
         {
-            throw std::invalid_argument("SCF: conv_tol_dm requires a restricted density and a finite "
+            throw std::invalid_argument("SCF: the density threshold requires a restricted density and a finite "
                                         "nonnegative limit");
         }
         tol_dm_ = tol_dm;

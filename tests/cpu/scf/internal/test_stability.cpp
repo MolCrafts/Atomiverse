@@ -215,8 +215,8 @@ TEST(StabilityAnalysis, LowestSwitchesToDavidsonAboveDenseThreshold)
     OrbitalHessian h{syn.det, syn.eri};
     StabilityAnalysis stab{h};
     const double dense = stab.lowest(Channel::triplet); // n_ov = 15 ≤ 512
-    stab.dense_threshold = 0;                           // force Davidson
-    const double davidson = stab.lowest(Channel::triplet);
+    const StabilityAnalysis iterative{h, /*dense_threshold=*/0};
+    const double davidson = iterative.lowest(Channel::triplet);
     EXPECT_NEAR(dense, davidson, 1e-10);
 }
 
@@ -246,8 +246,7 @@ TEST(StabilityAnalysis, LowestPairReturnsLowestDavidsonMode)
 {
     auto syn = make_synthetic(8, 3, 19);
     OrbitalHessian h{syn.det, syn.eri};
-    StabilityAnalysis stab{h};
-    stab.dense_threshold = 0;
+    StabilityAnalysis stab{h, /*dense_threshold=*/0};
     const auto [lambda, mode] = stab.lowest_pair(Channel::triplet);
     EXPECT_NEAR(lambda, stab.lowest_dense(Channel::triplet), 1e-10);
     const auto sigma = h.sigma_plus(mode, Channel::triplet);

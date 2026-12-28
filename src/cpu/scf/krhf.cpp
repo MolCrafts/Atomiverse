@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cpu/scf/krhf.cpp
 /// @brief cpu::scf::KRHF — Driver<scf::Phase> over the FFTDF kernel.
@@ -142,12 +143,6 @@ class EnergyDelta : public cpu::Criterion
     double tol_ev_ = 0.0;
 };
 
-void require_controls(double tol, int max_iter)
-{
-    if (!(tol > 0.0) || max_iter < 1)
-        throw std::runtime_error("KRHF: tol must be positive and max_iter >= 1");
-}
-
 } // namespace
 
 struct KRHF::Loop
@@ -170,10 +165,12 @@ struct KRHF::Loop
 
 KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, double tol_in, int max_iter_in,
            double sigma_ha_in)
-    : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in), sigma_ha(sigma_ha_in),
-      loop_(std::make_unique<Loop>(tol))
+    : basis_(basis_in), k_mesh_(k_mesh_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
+      sigma_ha_(sigma_ha_in), loop_(std::make_unique<Loop>(tol_))
 {
-    internal::require_krhf_width(sigma_ha);
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("KRHF: tol must be finite and > 0, max_iter at least 1");
+    internal::require_krhf_width(sigma_ha_);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -184,6 +181,7 @@ KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, doubl
     this->build();
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
 KRHF::~KRHF()
 {
     if (loop_)
@@ -192,12 +190,8 @@ KRHF::~KRHF()
     this->shutdown();
 }
 
-KRHF::KRHF(KRHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(other), basis(other.basis), k_mesh(other.k_mesh),
-      charge(other.charge), tol(other.tol), max_iter(other.max_iter), sigma_ha(other.sigma_ha),
-      loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_), iterations_(other.iterations_)
-{
-}
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
+KRHF::KRHF(KRHF&&) noexcept = default;
 
 const std::vector<std::vector<double>>& KRHF::occupations() const { return loop_->filling.occupations; }
 
@@ -245,24 +239,15 @@ void KRHF::solve(Frame& frame, Write write)
         units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
         return;
     }
-    require_controls(tol, max_iter);
     this->setup_pass(frame);
     try
     {
-        loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(), charge, sigma_ha);
-        struct Release
-        {
-            Loop* loop = nullptr;
-            ~Release()
-            {
-                if (loop)
-                    loop->cycle.reset();
-            }
-        } release{loop_.get()};
+        loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_mesh_.data(), charge_, sigma_ha_);
+        const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         int executed = 0;
-        for (int it = 0; it < max_iter; ++it)
+        for (int it = 0; it < max_iter_; ++it)
         {
             this->mutable_outer_status().reset();
             this->step_once(it);
@@ -270,7 +255,7 @@ void KRHF::solve(Frame& frame, Write write)
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter, write);
+        commit(frame, executed, max_iter_, write);
         loop_->cycle.reset();
         this->teardown_pass();
     }
@@ -300,18 +285,9 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
-    require_controls(tol, max_iter);
-    loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(), charge, sigma_ha);
-    struct Release
-    {
-        Loop* loop = nullptr;
-        ~Release()
-        {
-            if (loop)
-                loop->cycle.reset();
-        }
-    } release{loop_.get()};
-    const int cap = budget > 0 ? budget : max_iter;
+    loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_mesh_.data(), charge_, sigma_ha_);
+    const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
+    const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
     commit(frame, executed, cap, Write::Accumulate);
     return executed;

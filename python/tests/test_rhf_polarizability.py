@@ -78,7 +78,7 @@ def test_cuda_polarizability_matches_cpu_on_rotated_water(basis):
     frame = _make_frame([8, 1, 1], [16, 1, 1], positions)
     cpu = RHF(basis, tol=1e-13, max_iter=200)
     # Energy convergence alone leaves the CPU orbitals too loose for CPHF.
-    cpu.conv_tol_grad = 1e-11
+    cpu.set_convergence(cpu.tol, residual=1e-11)
     gpu = scf.CudaRHF(basis, tol=1e-13, max_iter=200)
     expected = cpu.polarizability(frame)
     actual = gpu.polarizability(frame)
@@ -101,7 +101,7 @@ def test_cuda_polarizability_converges_on_parallel_waters(waters):
     ]
     frame = _make_frame([8, 1, 1] * waters, [16, 1, 1] * waters, positions)
     cpu = RHF("STO-3G", tol=1e-14, max_iter=200)
-    cpu.conv_tol_grad = 1e-11
+    cpu.set_convergence(cpu.tol, residual=1e-11)
     gpu = scf.CudaRHF("STO-3G", tol=1e-14, max_iter=200)
     expected = cpu.polarizability(frame)
     actual = gpu.polarizability(frame)

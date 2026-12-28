@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -31,6 +33,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "davidson_steps.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -249,6 +252,128 @@ RealMatrix SOSCFStepper::exp_antisymmetric(const RealMatrix& K)
     return U;
 }
 
+namespace
+{
+/// Symmetrized projection V^T W of a symmetric operator with the products W.
+RealMatrix projected_matrix(const std::vector<RealVector>& V, const std::vector<RealVector>& W)
+{
+    const int m = static_cast<int>(V.size());
+    const int N = static_cast<int>(V.front().size());
+    RealMatrix Hs = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
+    for (int p = 0; p < m; ++p)
+    {
+        for (int q = 0; q < m; ++q)
+        {
+            double sacc = 0.0;
+            for (int r = 0; r < N; ++r)
+                sacc += V[static_cast<std::size_t>(p)](r) * W[static_cast<std::size_t>(q)](r);
+            Hs(p, q) = sacc;
+        }
+    }
+    for (int p = 0; p < m; ++p)
+    {
+        for (int q = p + 1; q < m; ++q)
+        {
+            const double sacc = 0.5 * (Hs(p, q) + Hs(q, p));
+            Hs(p, q) = sacc;
+            Hs(q, p) = sacc;
+        }
+    }
+    return Hs;
+}
+
+/// Orbital Hessian of an unrestricted determinant in the basis of its canonical spin channels.
+struct UnrestrictedHessian
+{
+    int no_a = 0, nv_a = 0, no_b = 0, nv_b = 0;
+    xt::xtensor<double, 4> ovovAA, oovvAA, ovovBB, oovvBB, ovovAB;
+    RealVector eo_a, ev_a, eo_b, ev_b;
+
+    [[nodiscard]] RealVector apply(const RealVector& v) const
+    {
+        const int rot_a = nv_a * no_a;
+        const int rot_b = nv_b * no_b;
+        RealVector y = xt::zeros<double>({static_cast<std::size_t>(rot_a + rot_b)});
+        // α rows
+        for (int a = 0; a < nv_a; ++a)
+        {
+            for (int i = 0; i < no_a; ++i)
+            {
+                const int p = a * no_a + i;
+                double acc = (ev_a(a) - eo_a(i)) * v(p);
+                for (int b = 0; b < nv_a; ++b)
+                {
+                    for (int j = 0; j < no_a; ++j)
+                    {
+                        acc += (2.0 * ovovAA(a, i, b, j) - oovvAA(i, j, a, b) - ovovAA(a, j, b, i)) * v(b * no_a + j);
+                    }
+                }
+                if (rot_b > 0)
+                {
+                    for (int b = 0; b < nv_b; ++b)
+                    {
+                        for (int j = 0; j < no_b; ++j)
+                            acc += 2.0 * ovovAB(a, i, b, j) * v(rot_a + b * no_b + j);
+                    }
+                }
+                y(p) = 2.0 * acc;
+            }
+        }
+        // β rows
+        for (int a = 0; a < nv_b; ++a)
+        {
+            for (int i = 0; i < no_b; ++i)
+            {
+                const int p = rot_a + a * no_b + i;
+                double acc = (ev_b(a) - eo_b(i)) * v(p);
+                for (int b = 0; b < nv_b; ++b)
+                {
+                    for (int j = 0; j < no_b; ++j)
+                    {
+                        acc += (2.0 * ovovBB(a, i, b, j) - oovvBB(i, j, a, b) - ovovBB(a, j, b, i)) *
+                               v(rot_a + b * no_b + j);
+                    }
+                }
+                if (rot_a > 0)
+                {
+                    for (int b = 0; b < nv_a; ++b)
+                    {
+                        for (int j = 0; j < no_a; ++j)
+                            acc += 2.0 * ovovAB(b, j, a, i) * v(b * no_a + j);
+                    }
+                }
+                y(p) = 2.0 * acc;
+            }
+        }
+        return y;
+    }
+
+    [[nodiscard]] RealVector diagonal() const
+    {
+        const int rot_a = nv_a * no_a;
+        const int rot_b = nv_b * no_b;
+        RealVector h_diag = xt::zeros<double>({static_cast<std::size_t>(rot_a + rot_b)});
+        for (int a = 0; a < nv_a; ++a)
+        {
+            for (int i = 0; i < no_a; ++i)
+            {
+                h_diag(a * no_a + i) =
+                    2.0 * (ev_a(a) - eo_a(i) + (rot_a > 0 ? (ovovAA(a, i, a, i) - oovvAA(i, i, a, a)) : 0.0));
+            }
+        }
+        for (int a = 0; a < nv_b; ++a)
+        {
+            for (int i = 0; i < no_b; ++i)
+            {
+                h_diag(rot_a + a * no_b + i) =
+                    2.0 * (ev_b(a) - eo_b(i) + (rot_b > 0 ? (ovovBB(a, i, a, i) - oovvBB(i, i, a, a)) : 0.0));
+            }
+        }
+        return h_diag;
+    }
+};
+} // namespace
+
 SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
     const RealVector& g, const std::function<RealVector(const RealVector&)>& h_op, const RealVector& h_diag,
     int max_iter)
@@ -277,6 +402,11 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
         return y;
     };
 
+    // The augmented matrix has the diagonal (0, h_diag).
+    RealVector diagonal = xt::zeros<double>({static_cast<std::size_t>(N)});
+    for (int r = 0; r < n; ++r)
+        diagonal(r + 1) = h_diag(r);
+
     const int max_subspace = std::min(N, 40);
     const double res_tol = 1e-11;   // ‖r‖₂ threshold [Hartree]
     const double theta_tol = 1e-14; // Ritz stagnation [Hartree]
@@ -295,27 +425,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
     for (int iter = 0; iter < max_iter; ++iter)
     {
         const int m = static_cast<int>(V.size());
-        RealMatrix Hs = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
-        for (int p = 0; p < m; ++p)
-        {
-            for (int q = 0; q < m; ++q)
-            {
-                double sacc = 0.0;
-                for (int r = 0; r < N; ++r)
-                    sacc += V[static_cast<std::size_t>(p)](r) * W[static_cast<std::size_t>(q)](r);
-                Hs(p, q) = sacc;
-            }
-        }
-        for (int p = 0; p < m; ++p)
-        {
-            for (int q = p + 1; q < m; ++q)
-            {
-                const double sacc = 0.5 * (Hs(p, q) + Hs(q, p));
-                Hs(p, q) = sacc;
-                Hs(q, p) = sacc;
-            }
-        }
-        auto [w, Sv] = xt::linalg::eigh(Hs);
+        auto [w, Sv] = xt::linalg::eigh(projected_matrix(V, W));
         theta = w(0);
 
         x = xt::zeros<double>({static_cast<std::size_t>(N)});
@@ -341,16 +451,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
         theta_old = theta;
         have_old = true;
 
-        // Davidson preconditioner: diagonal (0, h_diag) with clamping.
-        RealVector t = xt::zeros<double>({static_cast<std::size_t>(N)});
-        for (int r = 0; r < N; ++r)
-        {
-            const double d = (r == 0) ? 0.0 : h_diag(r - 1);
-            double denom = theta - d;
-            if (std::abs(denom) < 1e-8)
-                denom = (denom < 0.0) ? -1e-8 : 1e-8;
-            t(r) = rvec(r) / denom;
-        }
+        RealVector t = davidson_correction(rvec, theta, diagonal);
 
         // Collapse to the Ritz vector when the subspace is full.
         if (m >= max_subspace)
@@ -372,22 +473,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
             W.push_back(Ax_kept);
         }
 
-        // Two MGS passes against the subspace, then expand.
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (const RealVector& v : V)
-            {
-                double proj = 0.0;
-                for (int r = 0; r < N; ++r)
-                    proj += v(r) * t(r);
-                for (int r = 0; r < N; ++r)
-                    t(r) -= proj * v(r);
-            }
-        }
-        double tn = 0.0;
-        for (int r = 0; r < N; ++r)
-            tn += t(r) * t(r);
-        tn = std::sqrt(tn);
+        const double tn = project_out(V, t);
         if (tn < 1e-12)
             break; // no new direction at working precision
         for (int r = 0; r < N; ++r)
@@ -428,18 +514,7 @@ void SOSCFStepper::step()
     const double e_cur = current_energy();
     if (have_prev_ && e_cur > prev_energy_ + kEnergyRiseTol)
     {
-        C_alpha_ = saved_C_alpha_;
-        eig_alpha_ = saved_eig_alpha_;
-        if (restricted_)
-        {
-            C_beta_ = C_alpha_;
-            eig_beta_ = eig_alpha_;
-        }
-        else
-        {
-            C_beta_ = saved_C_beta_;
-            eig_beta_ = saved_eig_beta_;
-        }
+        restore_accepted_();
         radius_ *= 0.5;
         rejected_ = true;
         return; // the loop rebuilds density/Fock of the restored point
@@ -468,178 +543,120 @@ void SOSCFStepper::step()
     }
 
     // Accept the current point: snapshot it for a possible later reject.
-    prev_energy_ = e_cur;
-    have_prev_ = true;
-    saved_C_alpha_ = C_alpha_;
-    saved_eig_alpha_ = eig_alpha_;
-    if (!restricted_)
-    {
-        saved_C_beta_ = C_beta_;
-        saved_eig_beta_ = eig_beta_;
-    }
+    save_accepted_(e_cur);
 
     // Dense working-dimension ERI, cached per run (geometry is fixed).
     if (eri_.size() == 0)
         eri_ = (ints_.ERI.size() > 0) ? ints_.ERI : ints_.eri_working();
 
-    // ── Gradient vector + matrix-free Hessian products ────────────────────
-    RealVector g = xt::zeros<double>({static_cast<std::size_t>(n_rot)});
-    std::function<RealVector(const RealVector&)> h_op;
-    RealVector h_diag;
+    // ── CIAH: lowest root of the augmented Hessian, matrix-free ──────────
+    const RotationProblem problem = restricted_ ? restricted_problem_(gblk_a) : unrestricted_problem_(gblk_a, gblk_b);
+    const AugmentedRoot root = augmented_hessian_root(problem.gradient, problem.product, problem.diagonal, max_micro_);
 
-    // Storage that must outlive h_op (captured by reference semantics).
-    std::shared_ptr<OrbitalHessian> hess;
-    xt::xtensor<double, 4> ovovAA;
-    xt::xtensor<double, 4> oovvAA;
-    xt::xtensor<double, 4> ovovBB;
-    xt::xtensor<double, 4> oovvBB;
-    xt::xtensor<double, 4> ovovAB;
-    RealVector eo_a;
-    RealVector ev_a;
-    RealVector eo_b;
-    RealVector ev_b;
+    RealVector kappa = bounded_step_(root);
+    if (kappa.size() == 0)
+        return; // stationary root — no rotation
 
+    // ── Unitary update C ← C · exp(κ) per channel ─────────────────────────
+    RealVector kappa_a = xt::view(kappa, xt::range(0, rot_a));
+    rotate_channel_(kappa_a, no_a, C_alpha_);
     if (restricted_)
     {
-        for (int a = 0; a < nv_a; ++a)
-        {
-            for (int i = 0; i < no_a; ++i)
-                g(a * no_a + i) = 4.0 * gblk_a(a, i);
-        }
-        RealVector f = xt::zeros<double>({static_cast<std::size_t>(m)});
-        for (int i = 0; i < no_a; ++i)
-            f(i) = 1.0;
-        const SlaterDeterminant det(C_alpha_, eig_alpha_, f, no_a);
-        hess = std::make_shared<OrbitalHessian>(det, eri_);
-        h_op = [hess](const RealVector& v) { return RealVector(4.0 * hess->sigma_plus(v, Channel::singlet)); };
-        h_diag = 4.0 * hess->diagonal_plus(Channel::singlet);
+        C_beta_ = C_alpha_;
     }
-    else
+    else if (rot_b > 0)
     {
-        for (int a = 0; a < nv_a; ++a)
-        {
-            for (int i = 0; i < no_a; ++i)
-                g(a * no_a + i) = 2.0 * gblk_a(a, i);
-        }
-        for (int a = 0; a < nv_b; ++a)
-        {
-            for (int i = 0; i < no_b; ++i)
-                g(rot_a + a * no_b + i) = 2.0 * gblk_b(a, i);
-        }
+        RealVector kappa_b = xt::view(kappa, xt::range(rot_a, rot_a + rot_b));
+        rotate_channel_(kappa_b, no_b, C_beta_);
+    }
+}
 
-        // Occ/virt slices per spin (row-major copies for the transform).
-        const int n = static_cast<int>(C_alpha_.shape()[0]);
-        auto slice = [n](const RealMatrix& C, int lo, int cnt) {
-            xt::xtensor<double, 2> out = xt::zeros<double>({n, cnt});
-            for (int mu = 0; mu < n; ++mu)
-            {
-                for (int p = 0; p < cnt; ++p)
-                    out(mu, p) = C(mu, lo + p);
-            }
-            return out;
-        };
-        const auto Co_a = slice(C_alpha_, 0, no_a);
-        const auto Cv_a = slice(C_alpha_, no_a, nv_a);
-        const auto Co_b = slice(C_beta_, 0, no_b);
-        const auto Cv_b = slice(C_beta_, no_b, nv_b);
+SOSCFStepper::RotationProblem SOSCFStepper::restricted_problem_(const RealMatrix& gblk) const
+{
+    const int m = static_cast<int>(C_alpha_.shape()[1]);
+    const int no = n_alpha_;
+    RotationProblem out;
+    out.gradient = 4.0 * xt::flatten(gblk);
+    RealVector f = xt::zeros<double>({static_cast<std::size_t>(m)});
+    for (int i = 0; i < no; ++i)
+        f(i) = 1.0;
+    const SlaterDeterminant det(C_alpha_, eig_alpha_, f, no);
+    const auto hess = std::make_shared<const OrbitalHessian>(det, eri_);
+    out.product = [hess](const RealVector& v) { return RealVector(4.0 * hess->sigma_plus(v, Channel::singlet)); };
+    out.diagonal = 4.0 * hess->diagonal_plus(Channel::singlet);
+    return out;
+}
 
-        if (rot_a > 0)
-        {
-            ovovAA = mo_transform_(eri_, Cv_a, Co_a, Cv_a, Co_a);
-            oovvAA = mo_transform_(eri_, Co_a, Co_a, Cv_a, Cv_a);
-        }
-        if (rot_b > 0)
-        {
-            ovovBB = mo_transform_(eri_, Cv_b, Co_b, Cv_b, Co_b);
-            oovvBB = mo_transform_(eri_, Co_b, Co_b, Cv_b, Cv_b);
-        }
-        if (rot_a > 0 && rot_b > 0)
-            ovovAB = mo_transform_(eri_, Cv_a, Co_a, Cv_b, Co_b);
-
-        eo_a = xt::view(eig_alpha_, xt::range(0, no_a));
-        ev_a = xt::view(eig_alpha_, xt::range(no_a, m));
-        eo_b = xt::view(eig_beta_, xt::range(0, no_b));
-        ev_b = xt::view(eig_beta_, xt::range(no_b, m));
-
-        h_op = [=, &ovovAA, &oovvAA, &ovovBB, &oovvBB, &ovovAB](const RealVector& v) {
-            RealVector y = xt::zeros<double>({static_cast<std::size_t>(rot_a + rot_b)});
-            // α rows
-            for (int a = 0; a < nv_a; ++a)
-            {
-                for (int i = 0; i < no_a; ++i)
-                {
-                    const int p = a * no_a + i;
-                    double acc = (ev_a(a) - eo_a(i)) * v(p);
-                    for (int b = 0; b < nv_a; ++b)
-                    {
-                        for (int j = 0; j < no_a; ++j)
-                        {
-                            acc +=
-                                (2.0 * ovovAA(a, i, b, j) - oovvAA(i, j, a, b) - ovovAA(a, j, b, i)) * v(b * no_a + j);
-                        }
-                    }
-                    if (rot_b > 0)
-                    {
-                        for (int b = 0; b < nv_b; ++b)
-                        {
-                            for (int j = 0; j < no_b; ++j)
-                                acc += 2.0 * ovovAB(a, i, b, j) * v(rot_a + b * no_b + j);
-                        }
-                    }
-                    y(p) = 2.0 * acc;
-                }
-            }
-            // β rows
-            for (int a = 0; a < nv_b; ++a)
-            {
-                for (int i = 0; i < no_b; ++i)
-                {
-                    const int p = rot_a + a * no_b + i;
-                    double acc = (ev_b(a) - eo_b(i)) * v(p);
-                    for (int b = 0; b < nv_b; ++b)
-                    {
-                        for (int j = 0; j < no_b; ++j)
-                        {
-                            acc += (2.0 * ovovBB(a, i, b, j) - oovvBB(i, j, a, b) - ovovBB(a, j, b, i)) *
-                                   v(rot_a + b * no_b + j);
-                        }
-                    }
-                    if (rot_a > 0)
-                    {
-                        for (int b = 0; b < nv_a; ++b)
-                        {
-                            for (int j = 0; j < no_a; ++j)
-                                acc += 2.0 * ovovAB(b, j, a, i) * v(b * no_a + j);
-                        }
-                    }
-                    y(p) = 2.0 * acc;
-                }
-            }
-            return y;
-        };
-
-        h_diag = xt::zeros<double>({static_cast<std::size_t>(n_rot)});
-        for (int a = 0; a < nv_a; ++a)
-        {
-            for (int i = 0; i < no_a; ++i)
-            {
-                h_diag(a * no_a + i) =
-                    2.0 * (ev_a(a) - eo_a(i) + (rot_a > 0 ? (ovovAA(a, i, a, i) - oovvAA(i, i, a, a)) : 0.0));
-            }
-        }
-        for (int a = 0; a < nv_b; ++a)
-        {
-            for (int i = 0; i < no_b; ++i)
-            {
-                h_diag(rot_a + a * no_b + i) =
-                    2.0 * (ev_b(a) - eo_b(i) + (rot_b > 0 ? (ovovBB(a, i, a, i) - oovvBB(i, i, a, a)) : 0.0));
-            }
-        }
+SOSCFStepper::RotationProblem SOSCFStepper::unrestricted_problem_(const RealMatrix& gblk_a,
+                                                                  const RealMatrix& gblk_b) const
+{
+    const int m = static_cast<int>(C_alpha_.shape()[1]);
+    const int no_a = n_alpha_;
+    const int nv_a = m - no_a;
+    const int no_b = n_beta_;
+    const int nv_b = m - no_b;
+    const int rot_a = nv_a * no_a;
+    const int rot_b = nv_b * no_b;
+    RotationProblem out;
+    out.gradient = xt::zeros<double>({static_cast<std::size_t>(rot_a + rot_b)});
+    for (int a = 0; a < nv_a; ++a)
+    {
+        for (int i = 0; i < no_a; ++i)
+            out.gradient(a * no_a + i) = 2.0 * gblk_a(a, i);
+    }
+    for (int a = 0; a < nv_b; ++a)
+    {
+        for (int i = 0; i < no_b; ++i)
+            out.gradient(rot_a + a * no_b + i) = 2.0 * gblk_b(a, i);
     }
 
-    // ── CIAH: lowest root of the augmented Hessian, matrix-free ──────────
-    const AugmentedRoot root = augmented_hessian_root(g, h_op, h_diag, max_micro_);
+    const auto h = std::make_shared<UnrestrictedHessian>();
+    h->no_a = no_a;
+    h->nv_a = nv_a;
+    h->no_b = no_b;
+    h->nv_b = nv_b;
+    // Occ/virt slices per spin (row-major copies for the transform).
+    const int n = static_cast<int>(C_alpha_.shape()[0]);
+    auto slice = [n](const RealMatrix& C, int lo, int cnt) {
+        xt::xtensor<double, 2> block = xt::zeros<double>({n, cnt});
+        for (int mu = 0; mu < n; ++mu)
+        {
+            for (int p = 0; p < cnt; ++p)
+                block(mu, p) = C(mu, lo + p);
+        }
+        return block;
+    };
+    const auto Co_a = slice(C_alpha_, 0, no_a);
+    const auto Cv_a = slice(C_alpha_, no_a, nv_a);
+    const auto Co_b = slice(C_beta_, 0, no_b);
+    const auto Cv_b = slice(C_beta_, no_b, nv_b);
 
+    if (rot_a > 0)
+    {
+        h->ovovAA = mo_transform_(eri_, Cv_a, Co_a, Cv_a, Co_a);
+        h->oovvAA = mo_transform_(eri_, Co_a, Co_a, Cv_a, Cv_a);
+    }
+    if (rot_b > 0)
+    {
+        h->ovovBB = mo_transform_(eri_, Cv_b, Co_b, Cv_b, Co_b);
+        h->oovvBB = mo_transform_(eri_, Co_b, Co_b, Cv_b, Cv_b);
+    }
+    if (rot_a > 0 && rot_b > 0)
+        h->ovovAB = mo_transform_(eri_, Cv_a, Co_a, Cv_b, Co_b);
+
+    h->eo_a = xt::view(eig_alpha_, xt::range(0, no_a));
+    h->ev_a = xt::view(eig_alpha_, xt::range(no_a, m));
+    h->eo_b = xt::view(eig_beta_, xt::range(0, no_b));
+    h->ev_b = xt::view(eig_beta_, xt::range(no_b, m));
+
+    out.product = [h](const RealVector& v) { return h->apply(v); };
+    out.diagonal = h->diagonal();
+    return out;
+}
+
+RealVector SOSCFStepper::bounded_step_(const AugmentedRoot& root)
+{
+    const int n_rot = static_cast<int>(root.x.size()) - 1;
     RealVector kappa = xt::zeros<double>({static_cast<std::size_t>(n_rot)});
     const double x0 = root.x(0);
     double knorm = 0.0;
@@ -650,7 +667,7 @@ void SOSCFStepper::step()
     }
     knorm = std::sqrt(knorm);
     if (knorm == 0.0)
-        return; // stationary root — no rotation
+        return {}; // stationary root
     if (std::abs(x0) >= kX0Floor)
     {
         for (int p = 0; p < n_rot; ++p)
@@ -671,18 +688,35 @@ void SOSCFStepper::step()
         knorm = radius_;
     }
     last_step_norm_ = knorm;
+    return kappa;
+}
 
-    // ── Unitary update C ← C · exp(κ) per channel ─────────────────────────
-    RealVector kappa_a = xt::view(kappa, xt::range(0, rot_a));
-    rotate_channel_(kappa_a, no_a, C_alpha_);
+void SOSCFStepper::restore_accepted_()
+{
+    C_alpha_ = saved_C_alpha_;
+    eig_alpha_ = saved_eig_alpha_;
     if (restricted_)
     {
         C_beta_ = C_alpha_;
+        eig_beta_ = eig_alpha_;
     }
-    else if (rot_b > 0)
+    else
     {
-        RealVector kappa_b = xt::view(kappa, xt::range(rot_a, rot_a + rot_b));
-        rotate_channel_(kappa_b, no_b, C_beta_);
+        C_beta_ = saved_C_beta_;
+        eig_beta_ = saved_eig_beta_;
+    }
+}
+
+void SOSCFStepper::save_accepted_(double energy)
+{
+    prev_energy_ = energy;
+    have_prev_ = true;
+    saved_C_alpha_ = C_alpha_;
+    saved_eig_alpha_ = eig_alpha_;
+    if (!restricted_)
+    {
+        saved_C_beta_ = C_beta_;
+        saved_eig_beta_ = eig_beta_;
     }
 }
 

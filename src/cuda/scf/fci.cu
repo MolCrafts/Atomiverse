@@ -291,7 +291,7 @@ cpu::scf::FCIResult FCI<RHF>::calc_energy(cpu::Frame& frame)
         cpu::scf::FCIResult result;
         {
             internal::FCIDevice device({ctx.stream, device_frame, 0});
-            mf_.drive_loop_(ctx, device_frame, mf_.max_iter, false, true, &device);
+            mf_.drive_loop_(ctx, device_frame, mf_.max_iter(), false, true, &device);
             result = device.result;
         }
         // Match CPU FCI: the Frame retains the RHF reference energy.

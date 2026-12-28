@@ -63,7 +63,7 @@ def test_run_rejects_ecp_added_after_registration_and_removes_old_moments():
     driver = atv.Evaluate(units="metal").set_evaluator(method, multipoles=True)
     driver.run(frame)
     assert all(key in frame.meta for key in KEYS)
-    method.ecp = "def2-ECP"
+    method.set_ecp("def2-ECP")
     with pytest.raises(ValueError, match="ECP"):
         driver.run(frame)
     assert all(key not in frame.meta for key in KEYS)

@@ -240,8 +240,8 @@ in the basis, which the sections use as cross-method identities:
 ```cpp
 cpu::Frame frame(2);   // H(0,0,0), H(0,0,0.74) Å; Z=1; Box::cubic(20)
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 
 const cpu::scf::CASSCFResult cas =
     cpu::scf::CASSCF<cpu::scf::RHF>{rhf, /*ncas=*/2, /*nelecas=*/2}.calc_energy(frame);
@@ -363,8 +363,8 @@ each closed-shell CIS root (Head–Gordon et al., *Chem. Phys. Lett.* **219**, 2
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 200;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(200);
 rhf.calc_energy(frame);   // C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587) Å; Box::cubic(30)
 const cpu::scf::CISDResult cisd = cpu::scf::CISD<cpu::scf::RHF>{rhf}.solve(/*n_states=*/1);
 ```

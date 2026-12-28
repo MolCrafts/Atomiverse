@@ -31,7 +31,7 @@ def dimer():
 def test_run_preserves_frame_and_restores_ghosts(dimer):
     assert atv.scf.Counterpoise is scf.Counterpoise
     method = scf.RHF("STO-3G")
-    method.ghost_atoms = [1]
+    method.set_ghost_atoms([1])
     method.ghost_atoms.clear()
     assert method.ghost_atoms == [1]
     dimer.meta["energy"] = 42.0
@@ -59,7 +59,7 @@ def test_run_preserves_frame_and_restores_ghosts(dimer):
 
 def test_ghost_charge_analyses(dimer):
     method = scf.RHF("STO-3G")
-    method.ghost_atoms = [1]
+    method.set_ghost_atoms([1])
     method.calc_energy(dimer)
     assert sum(method.mulliken()[0]) == pytest.approx(0, abs=1e-12)
     np.testing.assert_array_equal(method.lowdin_spin(dimer), np.zeros(2))
@@ -98,8 +98,8 @@ def test_run_restores_after_ghost_nonconvergence(dimer):
     # Occupying all STO-3G orbitals makes AB, A and B stationary. The
     # ghost partner adds a virtual orbital, so two cycles no longer suffice.
     method = scf.RHF("STO-3G", tol=1e-12, max_iter=2)
-    method.init_guess = "hcore"
-    method.ghost_atoms = [0]
+    method.set_init_guess("hcore")
+    method.set_ghost_atoms([0])
     with pytest.raises(RuntimeError, match="B ghost"):
         scf.Counterpoise().run(dimer, method)
     assert method.ghost_atoms == [0]

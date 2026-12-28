@@ -19,8 +19,11 @@ TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive)
     // Far away: neutral-atom potential decays to zero (screened).
     EXPECT_NEAR(pot.value(50.0), 0.0, 1e-8);
     // Everywhere in between: attractive (negative).
-    for (double r = 0.1; r < 10.0; r += 0.3)
+    for (int i = 0; i < 33; ++i)
+    {
+        const double r = 0.1 + 0.3 * i;
         EXPECT_LT(pot.value(r), 0.0) << "r=" << r;
+    }
 }
 
 TEST(SapAtomicPotential, ConstructorRejectsUnsupportedElement)

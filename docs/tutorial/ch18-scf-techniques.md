@@ -83,7 +83,7 @@ Two common failure modes:
 Classical remedies:
 
 - **Damping** \(P\leftarrow(1-\alpha)P_{\mathrm{new}}+\alpha P_{\mathrm{old}}\)
-  (`damping_factor`; \(\alpha\) = fraction of *old* density kept).
+  (`set_damping`; \(\alpha\) = fraction of *old* density kept).
 - **Level shift** (Saunders–Hillier): raise virtual levels by \(\lambda\). After
   convergence the engine re-diagonalises the unshifted Fock matrix.
 
@@ -96,8 +96,8 @@ final convergence criteria rather than treating this sequence as universal.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.damping_factor = 0.5;  // retain half the previous density
-rhf.level_shift = 0.2;     // Hartree; 0 disables
+rhf.set_damping(0.5); // retain half the previous density
+rhf.set_level_shift(0.2);     // Hartree; 0 disables
 rhf.calc_energy(frame);
 ```
 
@@ -130,10 +130,10 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
-method.init_guess = "minao"
+method.set_init_guess("minao")
 alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
 print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
-method.damping = 0.0
+method.set_damping(0.0)
 method.calc_energy(frame)
 print(method.energy())  # about -161.78346344 Ha for neutral Na
 ```
@@ -180,11 +180,10 @@ atoms.insert("z", np.tile([0.0, 0.96966], 5))
 frame["atoms"] = atoms
 
 method = UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_start_cycle = 1
-method.diis_space = 6
-method.conv_tol_grad = 1e-10
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(6, start=1)
+method.set_convergence(method.tol, residual=1e-10)
 method.calc_energy(frame)
 if not method.converged():
     raise RuntimeError("OH chain did not converge")
@@ -212,7 +211,7 @@ spin-symmetric guess.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP, /*charge=*/0, /*tol=*/1e-9};
-rhf.init_guess = cpu::scf::InitGuess::Hueckel; // or SAP, MINAO, Hcore
+rhf.set_init_guess(cpu::scf::InitGuess::Hueckel); // or SAP, MINAO, Hcore
 rhf.calc_energy(frame);
 ```
 
@@ -249,12 +248,11 @@ switch to CDIIS when \(\max|e|\) falls below a threshold.
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
-uhf.mixer_switch_tol = 1e-2;
+uhf.set_mixer(cpu::scf::MixerKind::ADIIS_CDIIS, 1e-2);
 uhf.calc_energy(frame);
 ```
 
-Default `MixerKind::CDIIS` leaves the historical path unchanged.
+The default is `MixerKind::CDIIS`.
 
 ### Results
 
@@ -280,17 +278,14 @@ an augmented eigenproblem with matrix-free \(\sigma\)-products (Sun). Trust
 radius and energy backtracking stabilise the macro-iterations.
 
 Cost per Newton step exceeds one CDIIS extrapolation. Staging: DIIS until
-\(\max|e|<\texttt{soscf\_start}\), then SOSCF. Implemented for RHF/UHF only
+\(\max|e|\) falls below the `start` argument of `set_soscf`, then SOSCF. Implemented for RHF/UHF only
 (not KS).
 
 ### Practice
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.soscf = true;
-uhf.soscf_start = 0.25;
-uhf.soscf_max_micro = 12;
-uhf.soscf_trust = 0.4;
+uhf.set_soscf(true, 0.25);
 uhf.calc_energy(frame);
 // uhf.soscf_iterations() — Newton macro-steps (diagnostic)
 ```

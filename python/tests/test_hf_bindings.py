@@ -60,23 +60,22 @@ def test_cpu_backend_info_reports_compiler_and_observed_team():
 def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
     cls = getattr(scf, name)
     method = cls(basis="STO-3G", tol=1e-10, max_iter=200, **args)
-    method.init_guess = "hcore"
+    method.set_init_guess("hcore")
     assert not hasattr(method, "integral_mode")
     assert method.max_memory_mb == 4000.0 and method.mpi is False
-    method.max_memory_mb = 4000.0
+    method.set_max_memory_mb(4000.0)
     method.set_threads(1)
-    method.damping = 0.0
-    method.conv_tol_grad = 1e-6
-    method.diis_space = 8
-    method.diis_start_cycle = 1
+    method.set_damping(0.0)
+    method.set_convergence(method.tol, residual=1e-6)
+    method.set_diis(8, start=1)
     assert method.basis == "STO-3G" and method.tol == 1e-10
     assert method.max_iter == 200 and method.charge == 0
-    assert method.damping == 0.0 and method.diis_space == 8
-    assert method.diis_start_cycle == 1 and method.conv_tol_grad == 1e-6
+    assert method.damping == 0.0 and method.diis_history == 8
+    assert method.diis_start == 1 and method.residual_tol == 1e-6
     with pytest.raises(ValueError, match="max_memory_mb"):
-        method.max_memory_mb = -1
+        method.set_max_memory_mb(-1)
     with pytest.raises(ValueError, match="init_guess"):
-        method.init_guess = "guess"
+        method.set_init_guess("guess")
     frame = h2_frame()
     method.calc_energy(frame)
     assert method.converged() and method.iterations() > 0
@@ -86,7 +85,7 @@ def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
     if name == "ROHF":
         assert method.n_alpha == method.n_beta == 1
     if name == "GHF":
-        assert method.n_electrons == 2 and method.spin_rotation == 0.2
+        assert method.n_electrons == 2 and method.guess_spin_rotation == 0.2
         ab = np.asarray(method.spin_density_block("alpha", "beta"))
         ba = np.asarray(method.spin_density_block("beta", "alpha"))
         assert ab.shape == ba.shape == (2, 2)
@@ -150,41 +149,41 @@ def test_ghf_forces_publish_energy_forces_and_spin_density():
 
 def test_ghf_density_requires_converged_result():
     method = scf.GHF("STO-3G", n_electrons=2, spin_rotation=0.0)
-    assert method.spin_rotation == 0.0
+    assert method.guess_spin_rotation == 0.0
     with pytest.raises(RuntimeError, match="converged"):
         method.spin_density_block()
 
 
 def test_rhf_fit_selectors_reject_unknown_names():
     rhf = scf.RHF("def2-SVP")
-    assert rhf.ri == "none"
+    assert rhf.density_fitting == "none"
     assert rhf.aux_basis == "def2-universal-jkfit"
-    with pytest.raises(ValueError, match="ri must"):
-        rhf.ri = "K"
+    with pytest.raises(ValueError, match="mode must"):
+        rhf.set_density_fitting("K")
     with pytest.raises(ValueError, match="aux_basis"):
-        rhf.aux_basis = "def2-SVP"
+        rhf.set_density_fitting("JK", aux_basis="def2-SVP")
+    assert rhf.density_fitting == "none"
 
 
 def test_mp2_rebuilds_reference_fit_for_each_run():
     rhf = scf.RHF("def2-SVP", tol=1e-12)
     rhf.set_threads(1)
-    rhf.conv_tol_grad = 1e-11
-    rhf.aux_basis = "def2-universal-jkfit"
+    rhf.set_convergence(rhf.tol, residual=1e-11)
     mp = scf.MP2(rhf)
     for mode, distance in (("JK", 0.74), ("JK", 0.82), ("J", 0.82), ("none", 0.82)):
-        rhf.ri = mode
+        rhf.set_density_fitting(mode, aux_basis="def2-universal-jkfit")
         frame = h2_frame(distance)
         result = mp.calc_energy(frame)
         fresh = scf.RHF("def2-SVP", tol=1e-12)
-        fresh.conv_tol_grad = rhf.conv_tol_grad
+        fresh.set_convergence(fresh.tol, residual=rhf.residual_tol)
         fresh.set_threads(1)
-        fresh.ri = mode
+        fresh.set_density_fitting(mode)
         assert result.e_tot == pytest.approx(scf.MP2(fresh).calc_energy(h2_frame(distance)).e_tot, abs=1e-11)
         assert result.ri == (mode != "none")
         assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-12)
         assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
         assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
-    rhf.ri = "JK"
+    rhf.set_density_fitting("JK")
     empty = scf.MP2(rhf, frozen=1).calc_energy(h2_frame())
     assert empty.ri and empty.frozen == 1 and empty.e_corr == 0
 
@@ -231,9 +230,9 @@ def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
 )
 def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference, constructor):
     mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
-    mf.init_guess = "minao"
-    mf.conv_tol_grad = 1e-11
-    mf.diis_space = 12
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-11)
+    mf.set_diis(12, start=5)
     method = constructor(mf)
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
     result = method.calc_energy(frame)
@@ -328,7 +327,7 @@ def test_mp2_spin_scaling(scales, expected_corr):
     frame = water_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
     rhf.set_threads(1)
-    rhf.conv_tol_grad = 1e-8
+    rhf.set_convergence(rhf.tol, residual=1e-8)
     method = scf.MP2(rhf, **scales)
     result = method.calc_energy(frame)
     hf = -74.96302313846287
@@ -471,12 +470,11 @@ def test_cpu_casscf_exhausted_macroiterations_preserve_frame():
 
 def shifted_water(basis, shift, cycles):
     method = scf.RHF(basis, tol=1e-12, max_iter=cycles)
-    method.init_guess = "hcore"
-    method.damping = 0.0
-    method.diis_space = 8
-    method.diis_start_cycle = 1
-    method.conv_tol_grad = 1e-8
-    method.level_shift = shift
+    method.set_init_guess("hcore")
+    method.set_damping(0.0)
+    method.set_diis(8, start=1)
+    method.set_convergence(method.tol, residual=1e-8)
+    method.set_level_shift(shift)
     method.calc_energy(water_frame())
     return method
 
@@ -520,18 +518,16 @@ def test_rhf_level_shift_changes_first_update(basis, first):
 def test_rhf_run_refreshes_diis_controls(space, start, budget):
     reused, fresh = (scf.RHF("def2-SVP", tol=1e-12, max_iter=budget) for _ in range(2))
     for method in (reused, fresh):
-        method.init_guess = "hcore"
-        method.damping = 0.0
-        method.conv_tol_grad = 1e-8
+        method.set_init_guess("hcore")
+        method.set_damping(0.0)
+        method.set_convergence(method.tol, residual=1e-8)
         method.set_threads(1)
-    reused.diis_space = 8
-    reused.diis_start_cycle = 1
+    reused.set_diis(8, start=1)
     reused.calc_energy(water_frame())
     original = reused.energy()
     for method in (reused, fresh):
-        method.diis_space = space
-        method.diis_start_cycle = start
-        assert (method.diis_space, method.diis_start_cycle) == (space, start)
+        method.set_diis(space, start=start)
+        assert (method.diis_history, method.diis_start) == (space, start)
         method.calc_energy(water_frame())
         assert not method.converged() and method.iterations() == budget
     assert abs(original - fresh.energy()) > 1e-7
@@ -612,8 +608,8 @@ def test_cpu_cc2_divergent_jacobi_preserves_frame():
 def test_mp2_frozen_water_publishes_canonical_spin_sum():
     frame = water_frame()
     rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-    rhf.init_guess = "hcore"
-    rhf.conv_tol_grad = 1e-8
+    rhf.set_init_guess("hcore")
+    rhf.set_convergence(rhf.tol, residual=1e-8)
     result = scf.MP2(rhf, frozen=1).calc_energy(frame)
 
     assert rhf.converged()
@@ -634,11 +630,11 @@ def test_mp2_frozen_water_publishes_canonical_spin_sum():
 def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
     method = scf.RHF("STO-3G")
     assert method.damping == 0.0
-    method.damping = 0.4
+    method.set_damping(0.4)
     assert method.damping == 0.4
     for invalid in (-0.1, 1.0, 1.1, np.nan, np.inf, -np.inf):
         with pytest.raises(ValueError, match="damping"):
-            method.damping = invalid
+            method.set_damping(invalid)
         assert method.damping == 0.4
 
 
@@ -649,9 +645,9 @@ def test_rhf_damping_preserves_capped_h2_forces(damping):
     frame["atoms"]["x"][1] = 0.78
     frame["atoms"]["y"][1] = 0.26
     method = scf.RHF("STO-3G", tol=1e-12, max_iter=100)
-    method.init_guess = "minao"
-    method.conv_tol_grad = 1e-9
-    method.damping = damping
+    method.set_init_guess("minao")
+    method.set_convergence(method.tol, residual=1e-9)
+    method.set_damping(damping)
     forces = np.asarray(method.calc_forces(frame))
     assert method.converged()
     assert abs(method.energy() + 1.1057376273113817) < 1e-8
@@ -673,11 +669,10 @@ def test_rhf_damping_changes_early_density_but_preserves_water_energy():
         energies = []
         for limit in (1, 2, 3, 200):
             method = scf.RHF("STO-3G", tol=1e-12, max_iter=limit)
-            method.init_guess = "hcore"
-            method.damping = damping
-            method.conv_tol_grad = 1e-8
-            method.diis_space = 8
-            method.diis_start_cycle = 5
+            method.set_init_guess("hcore")
+            method.set_damping(damping)
+            method.set_convergence(method.tol, residual=1e-8)
+            method.set_diis(8, start=5)
             method.calc_energy(water_frame())
             energies.append(method.energy())
             if limit < 200:
@@ -970,8 +965,8 @@ def test_cpu_g0w0_requires_converged_rhf():
 def test_cuda_mp2_frozen_water_matches_cpu(method):
     frame = water_frame()
     cpu = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-    cpu.init_guess = "hcore"
-    cpu.conv_tol_grad = 1e-8
+    cpu.set_init_guess("hcore")
+    cpu.set_convergence(cpu.tol, residual=1e-8)
     cuda = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=200)
     expected = scf.MP2(cpu, frozen=1).calc_energy(frame)
     frame_energy = frame.meta["energy"]
@@ -1432,11 +1427,10 @@ def test_casci_rejects_odd_active_electron_count_without_frame_write():
 def test_rohf_triplet_energy_matches_spherical_oxygen_pin():
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
     method = scf.ROHF(basis="def2-SVP", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
-    method.init_guess = "minao"
-    method.conv_tol_grad = 1e-8
-    method.diis_space = 12
-    method.diis_start_cycle = 1
-    method.damping = 0.0
+    method.set_init_guess("minao")
+    method.set_convergence(method.tol, residual=1e-8)
+    method.set_diis(12, start=1)
+    method.set_damping(0.0)
     method.calc_energy(frame)
     assert method.converged()
     assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-149.47044122458985, abs=1e-8)

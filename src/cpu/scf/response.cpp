@@ -56,12 +56,12 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     Method& mf = *mf_;
-    refuse_x2c_hessian(mf.x2c);
-    if (mf.ri != RI::None)
+    refuse_x2c_hessian(mf.x2c());
+    if (mf.density_fitting() != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
                                  "fitting (RI) — derivative three-center integrals are a "
-                                 "follow-up chain link; use ri = RI::None (no silent fallback)");
+                                 "follow-up chain link; use set_density_fitting(RI::None)");
     }
 
     // Fresh SCF at this geometry (writes the eV energy to frame.meta).
@@ -324,7 +324,7 @@ StabilityResult Stability<Method>::run() const
         const auto* jk = mf.post_hf_coulomb_cache_();
         if (!jk)
         {
-            local.prepare(pack, mf.max_memory_mb);
+            local.prepare(pack, mf.max_memory_mb());
             jk = &local;
         }
         solve(internal::StabilityResponse(det, *jk));
@@ -398,12 +398,12 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UHF& mf = *mf_;
-    refuse_x2c_hessian(mf.x2c);
-    if (mf.ri != RI::None)
+    refuse_x2c_hessian(mf.x2c());
+    if (mf.density_fitting() != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
                                  "fitting (RI) — derivative three-center integrals are a "
-                                 "follow-up chain link; use ri = RI::None (no silent fallback)");
+                                 "follow-up chain link; use set_density_fitting(RI::None)");
     }
 
     // Fresh UHF, then UCPHF.
@@ -444,51 +444,8 @@ void require_exact_eri(RI ri)
     if (ri != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
-                                 "fitting (RI) — use ri = RI::None (no silent fallback)");
+                                 "fitting (RI) — use set_density_fitting(RI::None)");
     }
-}
-
-template <typename Method>
-void copy_scf_controls(const Method& src, Method& dst)
-{
-    dst.ecp = src.ecp;
-    dst.tol = src.tol;
-    dst.max_iter = src.max_iter;
-    dst.max_memory_mb = src.max_memory_mb;
-    dst.init_guess = src.init_guess;
-    dst.damping_factor = src.damping_factor;
-    dst.level_shift = src.level_shift;
-    dst.diis_max_vectors = src.diis_max_vectors;
-    dst.diis_start_iter = src.diis_start_iter;
-}
-
-// Each MP2 displacement starts with a fresh RHF. Copy solver controls only.
-// Hessian::run rejects extensions that change the reference Hamiltonian.
-void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads)
-{
-    copy_scf_controls(src, dst);
-    dst.conv_tol_grad = src.conv_tol_grad;
-    dst.use_diis = src.use_diis;
-    dst.mixer = src.mixer;
-    dst.mixer_switch_tol = src.mixer_switch_tol;
-    dst.level_shift = src.level_shift;
-    dst.lindep_threshold = src.lindep_threshold;
-    dst.max_memory_mb = src.max_memory_mb;
-    dst.soscf = src.soscf;
-    dst.soscf_start = src.soscf_start;
-    dst.soscf_max_micro = src.soscf_max_micro;
-    dst.soscf_trust = src.soscf_trust;
-    dst.mpi = src.mpi;
-    dst.set_threads(threads);
-}
-
-template <typename Method>
-void copy_grid_controls(const Method& src, Method& dst)
-{
-    dst.grid_level = src.grid_level;
-    dst.n_radial = src.n_radial;
-    dst.n_angular = src.n_angular;
-    dst.conv_tol_grad = src.conv_tol_grad;
 }
 
 template <typename Method>
@@ -501,10 +458,15 @@ GradientResult forces_or_throw(Method& method, Frame& frame, const SCFInitialGue
 }
 
 template <typename Method, typename Prepare, typename ForcesAt>
-vib::HessianResult finite_difference_hessian(Method& mf, Frame& frame, const SCFInitialGuess* guess, Prepare prepare,
-                                             ForcesAt forces_at)
+vib::HessianResult finite_difference_hessian(Method& mf, bool solvated, Frame& frame, const SCFInitialGuess* guess,
+                                             Prepare prepare, ForcesAt forces_at)
 {
-    require_exact_eri(mf.ri);
+    require_exact_eri(mf.density_fitting());
+    if (solvated || mf.mom() != MomStyle::Off)
+    {
+        throw std::invalid_argument("Hessian::run: the finite-difference Hessian supports neither a continuum solvent "
+                                    "nor a MOM reference");
+    }
     mf.calc_energy(frame, guess);
     if (!mf.converged())
     {
@@ -528,11 +490,10 @@ vib::HessianResult Hessian<RKS>::run(Frame& frame, const SCFInitialGuess* guess)
     RKS& mf = *mf_;
     // FD of analytic RKS forces. Full CPKS is not this path.
     return finite_difference_hessian(
-        mf, frame, guess, [] {},
+        mf, mf.solvent_eps_ > 0, frame, guess, [] {},
         [&](Frame& f) -> GradientResult {
-            RKS s(mf.basis, mf.xc_functional(), mf.charge);
-            copy_scf_controls(mf, s);
-            copy_grid_controls(mf, s);
+            RKS s(mf.basis(), mf.xc_functional(), mf.charge());
+            s.copy_settings_(mf);
             return forces_or_throw(s, f, nullptr);
         });
 }
@@ -545,10 +506,10 @@ vib::HessianResult Hessian<ROHF>::run(Frame& frame, const SCFInitialGuess* guess
     ROHF& mf = *mf_;
     // Differentiate analytic forces.
     return finite_difference_hessian(
-        mf, frame, guess, [] {},
+        mf, mf.solvent_eps_ > 0, frame, guess, [] {},
         [&](Frame& f) -> GradientResult {
-            ROHF s(mf.basis, mf.n_alpha, mf.n_beta, mf.charge);
-            copy_scf_controls(mf, s);
+            ROHF s(mf.basis(), mf.n_alpha(), mf.n_beta(), mf.charge());
+            s.copy_settings_(mf);
             return forces_or_throw(s, f, nullptr);
         });
 }
@@ -561,7 +522,7 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
     UKS& mf = *mf_;
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
-        mf, frame, guess,
+        mf, mf.solvent_eps_ > 0, frame, guess,
         [&] {
             using Spin = SlaterDeterminant::Spin;
             ref_guess.P_alpha = mf.determinant().density(Spin::alpha);
@@ -570,9 +531,8 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
             ref_guess.has_beta = true;
         },
         [&](Frame& f) -> GradientResult {
-            UKS s(mf.basis, mf.n_alpha, mf.n_beta, mf.xc_functional(), mf.charge);
-            copy_scf_controls(mf, s);
-            copy_grid_controls(mf, s);
+            UKS s(mf.basis(), mf.n_alpha(), mf.n_beta(), mf.xc_functional(), mf.charge());
+            s.copy_settings_(mf);
             return forces_or_throw(s, f, &ref_guess);
         });
 }
@@ -585,11 +545,12 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame, const SCFInitialGuess* g
     const auto& ref = *mf_->mf_;
     if (ref.solvent_eps_ > 0.0)
         throw std::invalid_argument("MP2 Hessian does not support continuum solvation");
-    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1 || ref.ri != RI::None ||
-        ref.coulomb != Coulomb::Direct || angular_convention(ref.basis) != basis_data::AngularConvention::Cartesian ||
-        ref.periodic || ref.x2c || ref.d4 || !ref.ecp.empty() || !ref.ghost_atoms.empty() ||
-        !ref.point_charges.empty() || ref.external_field != std::array<double, 3>{} || ref.mom != MomStyle::Off ||
-        ref.is_cpmd() || ref.is_xl_bomd())
+    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1 || ref.density_fitting() != RI::None ||
+        ref.coulomb() != Coulomb::Direct ||
+        angular_convention(ref.basis()) != basis_data::AngularConvention::Cartesian || ref.periodic() || ref.x2c() ||
+        ref.dispersion() || !ref.ecp().empty() || !ref.ghost_atoms().empty() || !ref.point_charges().empty() ||
+        ref.external_field() != std::array<double, 3>{} || ref.mom() != MomStyle::Off || ref.is_cpmd() ||
+        ref.is_xl_bomd())
     {
         throw std::invalid_argument("MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
                                     "all-electron MP2 and no reference extensions");
@@ -597,8 +558,8 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame, const SCFInitialGuess* g
 
     mf_->calc_energy(frame, guess);
     return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
-        RHF fresh(ref.basis, ref.charge);
-        copy_displaced_rhf_controls(ref, fresh, ref.requested_threads_);
+        RHF fresh(ref.basis(), ref.charge());
+        fresh.copy_settings_(ref);
         return MP2<RHF>{fresh}.calc_forces(displaced, guess);
     });
 }

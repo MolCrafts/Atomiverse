@@ -206,7 +206,7 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
 
 std::vector<double> EspFit::molecular(RHF& method)
 {
-    total_ = method.charge;
+    total_ = method.charge();
     method.run_readonly_(frame_, nullptr, this);
     return std::move(charges_);
 }

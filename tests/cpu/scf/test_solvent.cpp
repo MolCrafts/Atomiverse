@@ -36,7 +36,7 @@ cpu::Frame hydroxide(double z)
 cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/-1};
-    rhf.tol = 1e-12;
+    rhf.set_convergence(1e-12);
     return {std::move(rhf), model, 78.4};
 }
 
@@ -70,12 +70,33 @@ TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)
     auto method = in_water(cpu::scf::SolventModel::CPCM);
     auto frame = hydroxide(0.95);
     method.calc_energy(frame);
-    const double total = method.mf.energy();
+    const double total = method.mf().energy();
     const double solvent = method.e_solvent();
     const auto& geometry = frame;
     method.calc_energy(geometry);
-    EXPECT_NEAR(method.mf.energy(), total, 1e-9);
+    EXPECT_NEAR(method.mf().energy(), total, 1e-9);
     EXPECT_NEAR(method.e_solvent(), solvent, 1e-9);
+}
+
+TEST(WithSolvent, ConstructorAndSetRadiiScaleRejectNonPositiveValues)
+{
+    using namespace cpu::scf;
+    EXPECT_THROW((WithSolvent<RHF>{RHF{BasisSet::STO3G}, SolventModel::CPCM, 0}), std::invalid_argument);
+    auto method = in_water(SolventModel::CPCM);
+    EXPECT_THROW(method.set_radii_scale(0), std::invalid_argument);
+}
+
+// f(eps) = (eps - 1)/(eps + x) is smaller for COSMO (x = 1/2) than for C-PCM (x = 0).
+TEST(WithSolvent, CosmoScreensLessThanCpcm)
+{
+    auto frame = hydroxide(0.95);
+    const auto solvation = [&](cpu::scf::SolventModel model) {
+        cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/-1};
+        cpu::scf::WithSolvent<cpu::scf::RHF> method{std::move(rhf), model, 2.0};
+        method.calc_energy(frame);
+        return method.e_solvent();
+    };
+    EXPECT_GT(solvation(cpu::scf::SolventModel::COSMO), 0.9 * solvation(cpu::scf::SolventModel::CPCM));
 }
 
 #endif // ATV_HAS_HF

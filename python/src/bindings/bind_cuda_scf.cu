@@ -23,7 +23,9 @@
 #include "atomiverse/cuda/scf/rks.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -41,8 +43,8 @@ class CudaHfHandle
         requires std::is_constructible_v<Method, Args...>
     explicit CudaHfHandle(Args&&... args) : method(std::forward<Args>(args)...)
     {
-        if constexpr (requires { method.with_gradient(false); })
-            method.with_gradient(false);
+        if constexpr (requires { method.set_compute_force(false); })
+            method.set_compute_force(false);
     }
 
     static void require_local()
@@ -94,16 +96,23 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
         .def("converged", [](const Handle& self) { return self.method.converged(); })
         .def("iterations", [](const Handle& self) { return self.method.iterations(); })
         .def_prop_ro("basis",
-                     [](const Handle& self) { return std::string(ATV::cpu::scf::basis_set_name(self.method.basis)); })
-        .def_prop_ro("charge", [](const Handle& self) { return self.method.charge; })
-        .def_prop_ro("tol", [](const Handle& self) { return self.method.tol; })
-        .def_prop_ro("max_iter", [](const Handle& self) { return self.method.max_iter; });
+                     [](const Handle& self) { return std::string(ATV::cpu::scf::basis_set_name(self.method.basis())); })
+        .def_prop_ro("charge", [](const Handle& self) { return self.method.charge(); })
+        .def_prop_ro("tol", [](const Handle& self) { return self.method.tol(); })
+        .def_prop_ro("max_iter", [](const Handle& self) { return self.method.max_iter(); });
     if constexpr (std::is_same_v<Method, ATV::cuda::scf::RKS>)
     {
-        cls.def_prop_ro("xc", [](const Handle& h) { return xc_name(h.method.xc); })
-            .def_prop_rw(
-                "conv_tol_grad", [](const Handle& h) { return h.method.conv_tol_grad; },
-                [](Handle& h, double v) { h.method.conv_tol_grad = v; })
+        cls.def_prop_ro("xc", [](const Handle& h) { return xc_name(h.method.xc()); })
+            .def_prop_ro("residual_tol", [](const Handle& h) { return h.method.residual_tol(); })
+            .def(
+                "set_convergence",
+                [](Handle& h, double tol, std::optional<double> residual) { h.method.set_convergence(tol, residual); },
+                nb::arg("tol"), nb::arg("residual") = nb::none(),
+                "Set the thresholds of the energy change [Hartree] and of the "
+                "orbital-gradient norm (sqrt(tol) by default).")
+            .def(
+                "set_max_iter", [](Handle& h, int n) { h.method.set_max_iter(n); }, nb::arg("n"),
+                "Cap the SCF iterations (at least 1).")
             .def("grid_electrons", [](const Handle& h) { return h.method.grid_electrons(); })
             .def("grid_xc_energy", [](const Handle& h) { return h.method.grid_xc_energy(); });
     }
@@ -115,7 +124,7 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
                 "returning.")
             .def("last_scf_on_device", [](const Handle& self) { return self.method.last_scf_on_device(); })
             .def("last_force_on_device", [](const Handle& self) { return self.method.last_force_on_device(); })
-            .def_prop_ro("level_shift", [](const Handle& self) { return self.method.level_shift; });
+            .def_prop_ro("level_shift", [](const Handle& self) { return self.method.level_shift(); });
     }
 }
 
@@ -186,8 +195,8 @@ void bind_cuda_scf(nb::module_& m)
            },
            nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("charge") = 0, nb::arg("tol") = 1e-8,
            nb::arg("max_iter") = 100)
-        .def_prop_ro("n_alpha", [](const CudaHfHandle<UHF>& self) { return self.method.n_alpha; })
-        .def_prop_ro("n_beta", [](const CudaHfHandle<UHF>& self) { return self.method.n_beta; });
+        .def_prop_ro("n_alpha", [](const CudaHfHandle<UHF>& self) { return self.method.n_alpha(); })
+        .def_prop_ro("n_beta", [](const CudaHfHandle<UHF>& self) { return self.method.n_beta(); });
     bind_method(uhf);
     bind_npa<ATV::cuda::scf::NPA>(uhf);
     bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>, CudaHfHandle<UHF>::require_local>(m, "CudaUCCSD");
@@ -202,8 +211,8 @@ void bind_cuda_scf(nb::module_& m)
         [](CudaHfHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
            int max_iter) {
             new (self) CudaHfHandle<RKS>(basis_from_name(basis), xc_from_name(xc), charge);
-            self->method.tol = tol;
-            self->method.max_iter = max_iter;
+            self->method.set_convergence(tol);
+            self->method.set_max_iter(max_iter);
         },
         nb::arg("basis"), nb::arg("xc"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100);
     bind_method(rks);

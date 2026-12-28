@@ -68,6 +68,7 @@ inline std::vector<double> flatten(const Engine::Response& r)
 struct Errors
 {
     double value = 0, derivative = 0, energy = 0, response = 0, translation = 0, cpu = 0, cpu_energy = 0;
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one comparison loop per property
     void check(const Record& r, const std::vector<Engine::Pair>& pairs, const std::vector<double>& blocks,
                const std::vector<double>& result, const std::vector<double>* cpu_blocks = nullptr,
                const std::vector<double>* cpu_result = nullptr)
@@ -88,7 +89,7 @@ struct Errors
             {
                 for (int k = 0; k < n; ++k)
                 {
-                    auto at = q.offset + c * n + k;
+                    auto at = q.offset + static_cast<std::size_t>(c) * n + k;
                     double e = difference(blocks[at], r.outputs[at]);
                     auto& maximum = c < 2 ? value : derivative;
                     maximum = std::max(maximum, e);
@@ -105,11 +106,11 @@ struct Errors
             {
                 for (int k = 0; k < n; ++k)
                 {
-                    auto at = [&](int c) { return blocks[q.offset + c * n + k]; };
+                    auto at = [&](int c) { return blocks[q.offset + static_cast<std::size_t>(c) * n + k]; };
                     translation = std::max(translation, std::abs(at(2 + x) + at(5 + x)));
                     double sum = at(8 + x) + at(11 + x);
                     for (std::size_t c = 0; c < r.nuclei.size(); ++c)
-                        sum += at(14 + 3 * c + x);
+                        sum += at(static_cast<int>(14 + 3 * c + x));
                     translation = std::max(translation, std::abs(sum));
                 }
             }

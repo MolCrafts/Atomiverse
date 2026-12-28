@@ -26,7 +26,7 @@ def test_run_requires_convergence():
 
 def test_run_retains_reference_and_owns_each_spectrum():
     mf = atv.scf.UHF("STO-3G", 9, 7)
-    mf.init_guess = "minao"
+    mf.set_init_guess("minao")
     mf.calc_energy(_o2_frame())
     td = atv.scf.UHFTDA(mf)
     del mf

@@ -96,7 +96,7 @@ registered as tests.
    `set_mask` / `set_links` / constructor index lists. A missing or invalid
    required field throws with a how-to. Derived membership is fine when it is
    a pure function of Frame data. Named exception: Gaussian SCF ghost indices
-   (`MeanFieldMethod::ghost_atoms`).
+   (`MeanFieldMethod::set_ghost_atoms`).
 5. **Frame columns are `span`, meta is `get`**: `frame.span(ColKey)`,
    `frame.meta.get(MetaKey)`. No `get_column`; pythonic names belong on
    nanobind.

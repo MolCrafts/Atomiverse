@@ -538,7 +538,7 @@ TEST(OrbitalHessian, SigmaPlusRejectsVectorOfWrongLength)
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};
     RealVector v2 = xt::zeros<double>({2});
-    EXPECT_THROW(h.sigma_plus(v2, Channel::singlet), std::invalid_argument);
+    EXPECT_THROW((void)h.sigma_plus(v2, Channel::singlet), std::invalid_argument);
 }
 
 TEST(OrbitalHessian, SigmaMinusRejectsVectorOfWrongLength)
@@ -546,7 +546,7 @@ TEST(OrbitalHessian, SigmaMinusRejectsVectorOfWrongLength)
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};
     RealVector v2 = xt::zeros<double>({2});
-    EXPECT_THROW(h.sigma_minus(v2, Channel::triplet), std::invalid_argument);
+    EXPECT_THROW((void)h.sigma_minus(v2, Channel::triplet), std::invalid_argument);
 }
 
 TEST(OrbitalHessian, DirectRpaMatchesCoulombOnlyScalarIdentity)

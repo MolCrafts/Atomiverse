@@ -90,35 +90,39 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set (set at construction only).
-    const cpu::scf::BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Molecular charge [e] (electrons = ΣZ − charge).
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief Density residual Frobenius tolerance [dimensionless].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations [dimensionless].
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Virtual-orbital level shift λ [Hartree] (0 = off).
-    const double level_shift;
+    [[nodiscard]] double level_shift() const { return level_shift_; }
 
-    /// @brief When true, nested Evaluate / the SCF epilogue may assemble
-    ///        nuclear forces after SCF (standalone `calc_forces()` always
-    ///        computes them). Mutable for `with_gradient` chaining only.
-    bool compute_force = true;
+    /// @brief Assemble nuclear forces when a loop calls the method (default true).
+    ///        `calc_forces()` always computes them.
+    void set_compute_force(bool enabled) { compute_force_ = enabled; }
+    /// @brief Whether a loop gets forces.
+    [[nodiscard]] bool compute_force() const { return compute_force_; }
 
     /// @brief Request normalized Löwdin populations on standalone runs.
     /// @param enabled Enable analysis after convergence.
-    /// @return This method.
-    RHF& with_lowdin(bool enabled = true) &;
+    void set_lowdin(bool enabled = true);
 
     /// @brief Retain the latest successful standalone Löwdin analysis.
     /// @return Immutable snapshot, valid across reruns and method destruction.
     std::shared_ptr<const LowdinOutputs> result_handle() const;
 
-    /// @brief External sites [Å, e] for standalone STO-3G s/p calculations.
-    std::vector<cpu::EmbeddingSite> point_charges;
-    /// @brief Include the Coulomb energy and forces between distinct sites.
-    bool embed_self_energy = true;
+    /// @brief Embed a standalone STO-3G s/p calculation in point charges.
+    /// @param sites Positions [Å] and charges [e], finite.
+    /// @param self_energy Count the Coulomb energy and forces between distinct sites.
+    void set_point_charges(std::vector<cpu::EmbeddingSite> sites, bool self_energy = true);
+    /// @brief Embedding charges.
+    [[nodiscard]] const std::vector<cpu::EmbeddingSite>& point_charges() const { return point_charges_; }
+    /// @brief Whether the site–site Coulomb energy is counted.
+    [[nodiscard]] bool embed_self_energy() const { return embed_self_energy_; }
     /// @brief Reaction forces from the last standalone force evaluation.
     /// @return Forces in input order [eV/Å], empty after energy-only runs.
     const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const { return site_forces_; }
@@ -135,33 +139,19 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 
     /// @brief Destroy owned device SCF workspace (defined in .cu).
     ~RHF() override;
-    /// @brief Move (const parameter fields are moved via construction).
     RHF(RHF&&) noexcept;
     RHF& operator=(RHF&&) = delete;
     RHF(const RHF&) = delete;
     RHF& operator=(const RHF&) = delete;
 
-    /// @brief Enable / disable force assembly for nested Evaluate paths.
-    RHF& with_gradient(bool enabled) & noexcept
-    {
-        compute_force = enabled;
-        return *this;
-    }
-    /// @brief Enable / disable force assembly (rvalue chain).
-    RHF&& with_gradient(bool enabled) && noexcept
-    {
-        compute_force = enabled;
-        return std::move(*this);
-    }
-
     /// @brief True when this method contributes a system energy.
     bool provides_energy() const override { return true; }
-    /// @brief Force probe follows `compute_force` (`with_gradient`).
-    bool provides_force() const override { return compute_force; }
+    /// @brief Force probe follows `compute_force()`.
+    bool provides_force() const override { return compute_force_; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter_; }
 
     /// @brief Compile the stage Plan and allocate the workspace once.
     ///
@@ -171,7 +161,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// @brief One full SCF (+ optional forces) on the parent's device frame.
     /// @param ctx Parent CUDA context (stream + loop slot, restored on exit).
     /// @param frame Parent device frame. Energy [eV] and forces [eV/Å].
-    /// @param budget SCF iterations; `< 0` or `0` uses `max_iter`.
+    /// @param budget SCF iterations; `< 0` or `0` uses `max_iter()`.
     /// @return Iterations executed.
     /// @throws std::runtime_error when the SCF does not converge.
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
@@ -270,7 +260,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// @brief SCF on an already-resident device frame.
     /// @param nuclear_forces Assemble device nuclear forces after the
     ///        loop. `calc_energy(Frame&)` and the nested mount pass
-    ///        `compute_force`. `calc_energy(const Frame&)` passes false.
+    ///        `compute_force()`. `calc_energy(const Frame&)` passes false.
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
     /// @return Iterations executed.
     template <class Correlation = MP2>
@@ -302,6 +292,14 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// @brief One D2H of the device energy scalar into `energy_ha_` [Ha].
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 
+    cpu::scf::BasisSet basis_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    double level_shift_;
+    bool compute_force_;
+    std::vector<cpu::EmbeddingSite> point_charges_;
+    bool embed_self_energy_ = true;
     std::unique_ptr<RhfLoopState> loop_;
     double energy_ha_ = 0.0;
     bool energy_available_ = false;

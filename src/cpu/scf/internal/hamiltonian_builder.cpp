@@ -209,24 +209,6 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
         }
     }
 
-    // ── Range-separated exchange: beta*K[erf(mu r)/r], same conventions.
-    RealMatrix Klr_alpha;
-    RealMatrix Klr_beta;
-    if (exchange_.beta != static_cast<double>(0))
-    {
-        std::vector<JKRequest> lr;
-        if (restricted)
-        {
-            lr.push_back({&P_total, nullptr, &Klr_alpha, 0.5 * exchange_.beta, 0});
-        }
-        else
-        {
-            lr.push_back({&P_alpha, nullptr, &Klr_alpha, exchange_.beta, 0});
-            lr.push_back({&P_beta, nullptr, &Klr_beta, exchange_.beta, 1});
-        }
-        exact_lr_.step(lr);
-    }
-
     out.J = J;
     out.F_alpha = Hcore + J;
     if (want_k)
@@ -247,20 +229,8 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     {
         out.F_beta = out.F_alpha;
     }
-    if (exchange_.beta != static_cast<double>(0))
-    {
-        if (restricted)
-        {
-            out.F_alpha -= Klr_alpha;
-            out.E_exact_exchange -= 0.5 * xt::sum(P_total * Klr_alpha)();
-        }
-        else
-        {
-            out.F_alpha -= Klr_alpha;
-            out.F_beta -= Klr_beta;
-            out.E_exact_exchange -= 0.5 * (xt::sum(P_alpha * Klr_alpha)() + xt::sum(P_beta * Klr_beta)());
-        }
-    }
+    if (exchange_.beta != 0.0)
+        subtract_long_range_exchange_(restricted, P_total, P_alpha, P_beta, out);
     if (is_hf_)
     {
         // HF carries its exchange inside F; the energy reads it from F.
@@ -270,6 +240,54 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
         return out;
     }
 
+    add_exchange_correlation_(integrals, restricted, P_alpha, P_beta, functional, out);
+    return out;
+}
+
+void HamiltonianBuilder::subtract_long_range_exchange_(bool restricted, const RealMatrix& P_total,
+                                                       const RealMatrix& P_alpha, const RealMatrix& P_beta,
+                                                       FockResult& out) const
+{
+    // beta*K[erf(mu r)/r], with the spin conventions of step().
+    RealMatrix Klr_alpha;
+    RealMatrix Klr_beta;
+    std::vector<JKRequest> lr;
+    if (restricted)
+    {
+        lr.push_back({&P_total, nullptr, &Klr_alpha, 0.5 * exchange_.beta, 0});
+    }
+    else
+    {
+        lr.push_back({&P_alpha, nullptr, &Klr_alpha, exchange_.beta, 0});
+        lr.push_back({&P_beta, nullptr, &Klr_beta, exchange_.beta, 1});
+    }
+    exact_lr_.step(lr);
+    if (restricted)
+    {
+        out.F_alpha -= Klr_alpha;
+        out.E_exact_exchange -= 0.5 * xt::sum(P_total * Klr_alpha)();
+    }
+    else
+    {
+        out.F_alpha -= Klr_alpha;
+        out.F_beta -= Klr_beta;
+        out.E_exact_exchange -= 0.5 * (xt::sum(P_alpha * Klr_alpha)() + xt::sum(P_beta * Klr_beta)());
+    }
+}
+
+void HamiltonianBuilder::add_exchange_correlation_(const internal::IntegralView& integrals, bool restricted,
+                                                   const RealMatrix& P_alpha, const RealMatrix& P_beta,
+                                                   const ATV::electronic::XcFunctional* functional,
+                                                   FockResult& out) const
+{
+    const bool sph = integrals.spherical();
+    const auto& Csp = integrals.c2s;
+    const auto to_eng = [&](const RealMatrix& M) { return sph ? transform_ao_matrix(M, Csp) : M; };
+    const auto to_ao = [&](RealMatrix M) {
+        if (sph)
+            return transform_ao_matrix(M, xt::transpose(Csp));
+        return M;
+    };
     // ── Kohn-Sham exchange-correlation on the cached AO-on-grid basis.
     // Geometry-fixed AO-on-grid cache: build Phi/dPhi once per geometry
     // (first KS iteration, or when the LDA/GGA flavor changes) and reuse it
@@ -301,7 +319,6 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     out.E_xc_grid = xc.E_xc;
     out.int_n_alpha = xc.n_alpha_integrated;
     out.int_n_beta = xc.n_beta_integrated;
-    return out;
 }
 
 } // namespace ATV::cpu::scf::internal

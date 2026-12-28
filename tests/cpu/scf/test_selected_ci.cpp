@@ -19,6 +19,6 @@ TEST(SelectedCI, RunRejectsInvalidInputsBeforeRHF)
     {
         EXPECT_STREQ(error.what(), "SelectedCI: invalid thresholds or workspace bounds");
     }
-    hf.periodic = true;
+    hf.set_periodic(true);
     EXPECT_THROW(SelectedCI{hf}.calc_energy(frame), std::invalid_argument);
 }

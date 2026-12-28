@@ -163,6 +163,12 @@ class Pcm
 
     mutable std::vector<double> last_q_; ///< Last solved ASC [e].
 
+    /// Points of the scaled Bondi spheres that lie in no other sphere.
+    void place_tesserae_(double radii_scale, int lebedev_n);
+    void set_nuclear_potential_();
+    /// Fills S and returns the double-layer matrix D (empty for conductors).
+    [[nodiscard]] xt::xtensor<double, 2> surface_matrices_();
+    void set_iefpcm_kernel_(const xt::xtensor<double, 2>& D);
     Result solve_and_contract_(const std::vector<double>& V) const;
 };
 

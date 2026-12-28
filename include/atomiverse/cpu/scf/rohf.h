@@ -6,6 +6,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -43,26 +44,20 @@ namespace ATV::cpu::scf
 class ROHF : public MeanFieldMethod<ROHF>
 {
   public:
-    const int n_alpha; ///< Alpha (spin-up) electrons.
-    const int n_beta;  ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
+    /// @brief Alpha (spin-up) electrons.
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
+    /// @brief Beta (spin-down) electrons.
+    [[nodiscard]] int n_beta() const { return n_beta_; }
 
     /// @brief Construct ROHF (Hcore guess, 0.7 damping, DIIS 6 vectors from
     ///        iteration 5, energy tolerance 1e-8 Ha).
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.
-    /// @param n_beta  Spin-down electrons (must satisfy n_alpha ≥ n_beta;
-    ///                violated at calc_energy() with std::invalid_argument).
+    /// @param n_beta  Spin-down electrons (0 to n_alpha).
     /// @param charge  Molecular charge [e].
+    /// @throws std::invalid_argument for electron counts out of range.
     ROHF(BasisSet basis, int n_alpha, int n_beta, int charge = 0);
-    std::string name() const { return "rohf"; }
-
-  protected:
-    /// @brief Occupation is taken directly from the `n_alpha` / `n_beta`
-    ///        members; the electron-count argument is unused for the
-    ///        open-shell case.
-    /// @throws std::invalid_argument when n_alpha < n_beta (ROHF defines the
-    ///         open shell as excess α; no fallback).
-    void resolve_occupation(int n_electrons) override;
+    [[nodiscard]] std::string_view name() const { return "rohf"; }
 };
 
 } // namespace ATV::cpu::scf

@@ -172,7 +172,7 @@ double binom(int n, int k)
 std::vector<Mono> expand_shifted(const int ang[3], const double A[3])
 {
     std::vector<Mono> out;
-    out.reserve(static_cast<std::size_t>((ang[0] + 1) * (ang[1] + 1) * (ang[2] + 1)));
+    out.reserve((static_cast<std::size_t>(ang[0]) + 1) * (ang[1] + 1) * (ang[2] + 1));
     for (int i = 0; i <= ang[0]; ++i)
     {
         const double ci = binom(ang[0], i) * std::pow(-A[0], ang[0] - i);
@@ -293,7 +293,7 @@ const std::vector<double>& EcpIntegrals::omega2(int l, int lam, int i, int j, in
                          sphere_monomial_integral(ta.lx + tb.lx + i, ta.ly + tb.ly + j, ta.lz + tb.lz + k);
                 }
             }
-            vals[static_cast<std::size_t>(m * nmu + mu)] = s;
+            vals[static_cast<std::size_t>(m) * nmu + mu] = s;
         }
     }
     return omega2_.emplace(key, std::move(vals)).first->second;
@@ -318,6 +318,7 @@ struct EcpIntegrals::BlockRadials
     std::vector<std::vector<std::vector<double>>> angular_a, angular_b;
 };
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over primitive pairs and angular channels
 double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b, const EcpCenter& center,
                                  BlockRadials& radial)
 {
@@ -420,9 +421,9 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                         for (int mu = 0; mu < nmu; ++mu)
                         {
                             s += Yh[static_cast<std::size_t>(lam)][static_cast<std::size_t>(mu)] *
-                                 O2[static_cast<std::size_t>(m * nmu + mu)];
+                                 O2[static_cast<std::size_t>(m) * nmu + mu];
                         }
-                        F[static_cast<std::size_t>((m * (lam_max + 1) + lam) * (l_ao + 1) + N)] += mo.c * s;
+                        F[(static_cast<std::size_t>(m) * (lam_max + 1) + lam) * (l_ao + 1) + N] += mo.c * s;
                     }
                 }
             }
@@ -455,8 +456,8 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                         const int N1 = std::min(a.l, NN);
                         for (int N = N0; N <= N1; ++N)
                         {
-                            g += FA[static_cast<std::size_t>((m * (lamA_max + 1) + lamA) * (a.l + 1) + N)] *
-                                 FB[static_cast<std::size_t>((m * (lamB_max + 1) + lamB) * (b.l + 1) + (NN - N))];
+                            g += FA[(static_cast<std::size_t>(m) * (lamA_max + 1) + lamA) * (a.l + 1) + N] *
+                                 FB[(static_cast<std::size_t>(m) * (lamB_max + 1) + lamB) * (b.l + 1) + (NN - N)];
                         }
                     }
                     if (std::abs(g) > 1e-16)
@@ -472,7 +473,7 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
         auto& table = radial.projector[ch];
         if (table.empty())
         {
-            table.resize((lamA_max + 1) * (lamB_max + 1) * n_degree);
+            table.resize((static_cast<std::size_t>(lamA_max) + 1) * (lamB_max + 1) * n_degree);
             // List the radial moments allowed by the angular triangle and
             // parity rules for any component of this shell pair.
             std::vector<std::array<int, 3>> moments;
@@ -550,7 +551,7 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     const int NABmax = a.l + b.l;
     const bool build_local = radial.local.empty();
     if (build_local)
-        radial.local.resize(a.n_prim * b.n_prim);
+        radial.local.resize(static_cast<std::size_t>(a.n_prim) * b.n_prim);
     double M1[16];
     double rpow1[16];
     for (int p = 0; p < a.n_prim; ++p)
@@ -632,6 +633,7 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
 // coefficients. Keeping those coefficients on the shifted shells absorbs the
 // s/p normalization ratios: lower = l_d, upper = -2*alpha. The exponent
 // weighting is applied before contraction, never to a contracted exponent.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shells and Cartesian components
 xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
 {
     const auto& center = centers_.at(center_id);
@@ -751,7 +753,7 @@ xt::xtensor<double, 2> EcpIntegrals::matrix()
     // Each worker owns its angular caches and whole lower-triangle rows.
     // Start with the longest rows and keep center accumulation in input order.
 #pragma omp parallel
-    {
+    { // NOLINT(openmp-exception-escape): the constructor of *this accepted these shells
         EcpIntegrals worker(shells_, centers_);
 #pragma omp for schedule(dynamic)
         for (int a = static_cast<int>(blocks.size()) - 1; a >= 0; --a)

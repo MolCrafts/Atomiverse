@@ -6,6 +6,7 @@
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "davidson_steps.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,7 @@ double StabilityAnalysis::lowest_davidson(Channel ch) const { return solve_david
 
 StabilityAnalysis::Root StabilityAnalysis::lowest_pair(Channel ch) const
 {
-    return (hessian_.n_ov() <= dense_threshold) ? solve_dense_(ch) : solve_davidson_(ch);
+    return (hessian_.n_ov() <= dense_threshold_) ? solve_dense_(ch) : solve_davidson_(ch);
 }
 
 StabilityAnalysis::Root StabilityAnalysis::solve_dense_(Channel ch) const
@@ -131,15 +132,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
         theta_old = theta;
         have_old = true;
 
-        // Diagonal (Davidson) preconditioner with a clamped denominator.
-        RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
-        for (int r = 0; r < n; ++r)
-        {
-            double denom = theta - diag(r);
-            if (std::abs(denom) < 1e-8)
-                denom = (denom < 0.0) ? -1e-8 : 1e-8;
-            t(r) = rvec(r) / denom;
-        }
+        RealVector t = davidson_correction(rvec, theta, diag);
 
         // Retain nearby Ritz pairs through restarts so clustered roots do
         // not have to be separated again from a single vector.
@@ -161,22 +154,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
             known = 0;
         }
 
-        // Orthogonalize the correction against the subspace (two MGS passes).
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (const RealVector& v : V)
-            {
-                double proj = 0.0;
-                for (int r = 0; r < n; ++r)
-                    proj += v(r) * t(r);
-                for (int r = 0; r < n; ++r)
-                    t(r) -= proj * v(r);
-            }
-        }
-        double tn = 0.0;
-        for (int r = 0; r < n; ++r)
-            tn += t(r) * t(r);
-        tn = std::sqrt(tn);
+        const double tn = project_out(V, t);
         if (tn < 1e-12)
         {
             throw std::runtime_error("StabilityAnalysis: Davidson correction "

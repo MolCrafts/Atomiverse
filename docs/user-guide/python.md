@@ -1382,7 +1382,7 @@ independent symmetric float64 array in eV/Å². Index `3*a + i` selects
 atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
 analytic forces at 6N displaced geometries and restores the reference
 energy. The reference and every displaced solve use `ks.max_memory_mb`.
-Set `ks.max_memory_mb = 0` to disable the ERI cache throughout the calculation.
+Call `ks.set_max_memory_mb(0)` to disable the ERI cache throughout the calculation.
 The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises
 `RuntimeError`. This calculation does not produce frequencies or modes.
@@ -1443,17 +1443,17 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)  # gas phase
 
 rhf = atv.scf.RHF("STO-3G")
-rhf.init_guess = "hcore"
-rhf.damping = 0.4
-rhf.diis_start_cycle = 5
+rhf.set_init_guess("hcore")
+rhf.set_damping(0.4)
+rhf.set_diis(8, start=5)
 rhf.calc_energy(frame)
 assert rhf.converged()
 print(rhf.energy())  # total energy [Hartree]
 ```
 
-Here `damping = 0.4` retains 40% of the previous density after each
-diagonalization until DIIS has two vectors. The default is zero. Assigning
-a nonfinite value or one outside `[0, 1)` raises `ValueError` and leaves the
+Here `set_damping(0.4)` retains 40% of the previous density after each
+diagonalization until DIIS has two vectors. The default is zero. A
+nonfinite value or one outside `[0, 1)` raises `ValueError` and leaves the
 last setting intact. A fraction of one would freeze the density.
 
 The printed energy reproduces **−74.961754 Ha**, the value
@@ -1528,7 +1528,7 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 
 mf = atv.scf.UKS("STO-3G", 9, 7, xc="LSDA", charge=0, tol=1e-12)
-mf.grid = "Fine"
+mf.set_grid("Fine")
 mf.calc_energy(frame)
 if not mf.converged():
     raise RuntimeError("UKS did not converge")
@@ -1575,7 +1575,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 oh = UHF("STO-3G", n_alpha=5, n_beta=4, tol=1e-12)
-oh.init_guess = "minao"
+oh.set_init_guess("minao")
 oh.calc_energy(frame)
 print(oh.spin_square())  # about 0.753255
 print(oh.spin_contamination())  # about 0.003255
@@ -1610,7 +1610,7 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 
 mf = RKS("STO-3G", "PBE", tol=1e-12)
-mf.grid = "Fine"
+mf.set_grid("Fine")
 mf.calc_energy(frame)
 tda = TDA(mf)
 print(tda.solve(1).energy_ev, tda.solve(1, ExcitationChannel.triplet).energy_ev)
@@ -1633,7 +1633,7 @@ and triplet with short- and long-range exchange included.
 
 ```python
 cam = RKS("STO-3G", "CAMB3LYP", tol=1e-10)
-cam.grid = "Fine"
+cam.set_grid("Fine")
 cam.calc_energy(frame)
 response = TDA(cam)
 print(response.solve(1).energy_ev)
@@ -1675,8 +1675,8 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 
 mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
-mf.init_guess = "minao"
-mf.grid = "Fine"
+mf.set_init_guess("minao")
+mf.set_grid("Fine")
 mf.calc_energy(frame)
 assert mf.converged()
 result = scf.UKSTDDFT(mf).solve(5)
@@ -1708,12 +1708,11 @@ for method in (
     RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
     UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
 ):
-    method.grid = "Fine"
-    method.init_guess = "minao"
-    method.damping = 0.0
-    method.conv_tol_grad = 1e-8
-    method.diis_space = 8
-    method.diis_start_cycle = 1
+    method.set_grid("Fine")
+    method.set_init_guess("minao")
+    method.set_damping(0.0)
+    method.set_convergence(method.tol, residual=1e-8)
+    method.set_diis(8, start=1)
     forces = method.calc_forces(frame)
     assert method.converged()
     print(method.xc, method.energy(), forces)  # Ha and eV/Å

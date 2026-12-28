@@ -55,8 +55,8 @@ Closed-shell sections share the same consumer shape (public headers
 ```cpp
 cpu::Frame frame(2);   // H(0,0,0), H(0,0,0.74) Å; Z=1; Box::cubic(20)
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 
 const cpu::scf::EOMEECCSDResult eom =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.eom_ee_ccsd(frame, /*n_states=*/1);
@@ -205,7 +205,7 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
 rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=300)
-rhf.conv_tol_grad = 1e-10
+rhf.set_convergence(rhf.tol, residual=1e-10)
 cc = scf.CCSD(rhf, tol=1e-12, max_iter=300)
 ip = cc.eom_ip_ccsd(frame, n_states=3)
 ea = cc.eom_ea_ccsd(frame, n_states=2)
@@ -311,8 +311,8 @@ UHF may land on a different SCF minimum:
 ```cpp
 // O₂, r(O–O)=1.2075 Å, Z=8; Box::cubic(20)
 cpu::scf::ROHF rohf(cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7);
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
@@ -322,8 +322,8 @@ guess.P_beta  = rohf.determinant().density(Spin::beta);
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 9, 7);
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
 const cpu::scf::EOMSFCCSDResult eom =
     cpu::scf::CCSD<cpu::scf::UHF>{uhf}.eom_sf_ccsd(frame, /*n_states=*/5, &guess);
 ```

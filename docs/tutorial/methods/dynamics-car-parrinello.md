@@ -275,23 +275,23 @@ orbital energies, occupations, \(\langle S^2\rangle\)) stays the **seed SCF's**.
 Observers must read it as the launch state, not the current one.
 
 **Refusal lattice.** ROHF/ROKS (shared spatial orbitals are not independent
-channels), GHF (spinor CP is new physics), `predictor()` (no ASPC-CP hybrid),
-`ri != RI::None`, `x2c`, `solvent_eps > 0`, `mom != Off`, `soscf`, non-empty
-`point_charges` (the QM/MM × CPMD seam — lifting this gate *is* the
-integration), nonzero `external_field`, `d3bj`/`d4`, `compute_force = false`,
+channels), GHF (spinor CP is new physics), `set_predictor()` (no ASPC-CP hybrid),
+density fitting, X2C, a continuum solvent, a MOM reference, SOSCF, point
+charges (the QM/MM × CPMD seam — lifting this gate *is* the
+integration), a nonzero external field, D4, `set_compute_force(false)`,
 non-positive or non-finite μ / thermostat parameters, and a near-singular
 overlap (`n_dropped > 0`) at the seed all throw. **Dispersion is refused
-because `ScfGradient` carries no d3bj/d4 force terms** while the total energy
+because the CP force carries no D4 term** while the total energy
 (`e_total_`) includes the dispersion contribution — \(E_{\mathrm{cons}}\) would
-drift silently. `xl_bomd`
+drift silently. XL-BOMD
 ([xl-bomd-rhf-water](dynamics-xl-bomd.md#xl-bomd-rhf-water)) is mutually
-exclusive with `cpmd` in **both** directions (no unit test in the tree
+exclusive with CP in **both** directions (no unit test in the tree
 asserts it).
 
 ```cpp
 constexpr double dt = 0.05; // fs
 cpu::scf::RKS rks_base{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::LSDA};  // or RHF / UHF{basis, n_a, n_b} / UKS
-rks_base.tol = 1e-9;
+rks_base.set_convergence(1e-9);
 cpu::electronic::CarParrinelloMethod<cpu::scf::RKS> rks{std::move(rks_base),
                                                         /*mu_au=*/1000.0};
 cpu::md::MD sim;
@@ -383,8 +383,8 @@ changes and \(T_e > 0\) is a hard gate there.
 ### Limitations
 
 - PW CPMD, OT-CP, multi-k and CPMD stress are not on the AO path.
-- QM/MM × CPMD: the `point_charges` gate stays shut.
-- The d3bj/d4 gradient gap is verified and refused, not fixed.
+- QM/MM × CPMD: the point-charge gate stays shut.
+- The CP force has no D4 term, so a reference with D4 is refused.
 - GGA / hybrid XC gradients at a non-stationary density run the same code path
   but are not pinned (LSDA only).
 

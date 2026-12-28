@@ -42,10 +42,9 @@ struct CudaMp2
 wc::Result cpu_mp2(cpu::Frame frame)
 {
     cpu::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol, wc::kMaxIterations};
-    hf.init_guess = cpu::scf::InitGuess::Hcore;
-    hf.damping_factor = 0;
-    hf.diis_start_iter = 1;
-    hf.diis_max_vectors = 8;
+    hf.set_init_guess(cpu::scf::InitGuess::Hcore);
+    hf.set_damping(0);
+    hf.set_diis(8);
     cpu::scf::MP2<cpu::scf::RHF> mp2{hf};
     return mp2.calc_energy(frame);
 }

@@ -4,8 +4,8 @@ Restricted Kohn–Sham DFT describes a closed-shell system (\(n_\alpha =
 n_\beta\), one set of spatial MOs) with an exchange–correlation functional
 integrated on a molecular quadrature grid; hybrids add a fraction of exact
 exchange in the Fock build and double hybrids add scaled MP2 on the KS
-orbitals. The public method is `cpu::scf::RKS{basis, xc}` (members `tol`,
-`max_iter`, `grid_level`, …) with `calc_energy(frame)` and analytic `calc_forces(frame)`.
+orbitals. The public method is `cpu::scf::RKS{basis, xc}` (`set_convergence`,
+`set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic `calc_forces(frame)`.
 Companion types bind it for the rest: `cpu::scf::MP2<cpu::scf::RKS>{rks}`
 (members `os_scale`, `ss_scale`; `calc_energy(frame)`) completes a double hybrid,
 and `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)` gives the nuclear
@@ -52,12 +52,11 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
-method.grid = "Fine"
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_space = 8
-method.diis_start_cycle = 1
-method.conv_tol_grad = 1e-8
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8, start=1)
+method.set_convergence(method.tol, residual=1e-8)
 forces = method.calc_forces(frame)
 print(method.energy(), forces)  # Hartree and eV/Å
 ```
@@ -91,8 +90,8 @@ correlation form.
 
 ```cpp
 cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::BLYP};
-rks.tol = 1e-10;
-rks.max_iter = 100;
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
 rks.calc_energy(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
 ```
 
@@ -167,8 +166,8 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 ```cpp
 using ATV::cpu::xc::XCType;
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, XCType::B2PLYP};
-rks.tol = 1e-10;
-rks.max_iter = 100;
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
 
 const double a_c = ATV::cpu::xc::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
 ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
@@ -289,17 +288,17 @@ atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 
 ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
-ks.grid = "Fine"
-ks.init_guess = "minao"
-ks.conv_tol_grad = 1e-8
-ks.level_shift = 0.2  # Hartree
+ks.set_grid("Fine")
+ks.set_init_guess("minao")
+ks.set_convergence(ks.tol, residual=1e-8)
+ks.set_level_shift(0.2)  # Hartree
 h = scf.Hessian(ks).run(frame)
 print(ks.energy(), h.shape, h[2, 5])
 ```
 
 The reference and both signs of every displacement use the same virtual
-orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
-If you select an effective core potential with `ks.ecp`, every displaced
+orbital shift during SCF. Omit `ks.set_level_shift` to use the default of zero.
+If you select an effective core potential with `ks.set_ecp`, every displaced
 solve uses that potential and the same valence electron count.
 
 Here `h[2, 5]` couples the first two atoms along z. The array owns its
@@ -343,7 +342,7 @@ offline oracle and as `Hessian<ROHF>`.
   derivatives (ALDA/response pieces are exercised by TDDFT).
 - Mass-weighting, frequencies, IR intensities (those live on `vib::Hessian*` /
   RHF analytic Hessian paths).
-- Density-fitting RI Hessian (`ri != RI::None` throws; no silent fallback).
+- Density-fitting RI Hessian (throws; no silent fallback).
 - Hybrid-XC Hessian gates (LSDA only). The UKS Hessian is
   [`uks-hessian-o2-sto3g`](scf-uks.md#uks-hessian-o2-sto3g).
 
@@ -352,9 +351,9 @@ offline oracle and as `Hessian<ROHF>`.
 ```cpp
 // H₂O: Z = 8,1,1; 20 Å cubic box (gas phase)
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::LSDA};
-rks.tol = 1e-12;
-rks.max_iter = 200;
-rks.grid_level = ATV::cpu::scf::GridLevel::Fine;
+rks.set_convergence(1e-12);
+rks.set_max_iter(200);
+rks.set_grid(ATV::cpu::scf::GridLevel::Fine);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::RKS>{rks}.run(frame);
@@ -477,8 +476,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
-ks.grid = "Fine"
-ks.conv_tol_grad = 1e-8
+ks.set_grid("Fine")
+ks.set_convergence(ks.tol, residual=1e-8)
 forces = ks.calc_forces(frame)
 print(ks.xc, ks.energy())  # Hartree
 print(forces)  # eV/Å
@@ -500,8 +499,8 @@ With the water Frame from the preceding example, run
 
 ```python
 ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
-ks.grid = "Fine"
-ks.conv_tol_grad = 1e-8
+ks.set_grid("Fine")
+ks.set_convergence(ks.tol, residual=1e-8)
 ks.calc_energy(frame)
 print(ks.energy())  # Hartree
 print(ks.calc_forces(frame))  # eV/Å

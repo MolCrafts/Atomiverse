@@ -49,18 +49,59 @@ double point_distance(const GridPoint& p, const double* xyz)
     return std::max({std::abs(p.x - xyz[0]), std::abs(p.y - xyz[1]), std::abs(p.z - xyz[2])});
 }
 
+/// Compare the weight derivatives of one retained point per atom with central differences.
+void expect_weight_differences(const std::vector<native::Atom>& atoms, const MolecularGrid& grid,
+                               const std::vector<std::size_t>& fd_indices,
+                               const std::vector<std::vector<double>>& fd_derivatives)
+{
+    const std::size_t natm = atoms.size();
+    const int n_atoms = static_cast<int>(natm);
+    constexpr double h = 1e-5;
+    for (std::size_t k = 0; k < natm * 3; ++k)
+    {
+        auto displaced = atoms;
+        displaced[k / 3].pos[k % 3] += h;
+        const MolecularGrid plus(displaced.data(), n_atoms, GridLevel::Fine);
+        displaced[k / 3].pos[k % 3] -= 2 * h;
+        const MolecularGrid minus(displaced.data(), n_atoms, GridLevel::Fine);
+        for (std::size_t parent = 0; parent < natm; ++parent)
+        {
+            const auto& p = grid.points[fd_indices[parent]];
+            double xyz[3] = {p.x, p.y, p.z};
+            const double shift = k / 3 == parent ? h : 0;
+            xyz[k % 3] += shift;
+            const auto locate = [&](const MolecularGrid& g) -> const GridPoint* {
+                for (const auto& q : g.points)
+                {
+                    if (q.parent_atom == static_cast<int>(parent) && point_distance(q, xyz) < 1e-11)
+                        return &q;
+                }
+                return nullptr;
+            };
+            const auto* pp = locate(plus);
+            ASSERT_NE(pp, nullptr);
+            xyz[k % 3] -= 2 * shift;
+            const auto* pm = locate(minus);
+            ASSERT_NE(pm, nullptr);
+            EXPECT_NEAR((pp->weight - pm->weight) / (2 * h), fd_derivatives[parent][k], 1e-8);
+        }
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the grid, one comparison per property
 void check_spice_grid(bool moving)
 {
     const auto pin = atv_test::Reference::load<GridPin>("molecular_grid");
     const std::vector<native::Atom> atoms(pin.centers.begin(), pin.centers.end());
     const std::size_t natm = atoms.size();
+    const int n_atoms = static_cast<int>(natm);
     ASSERT_EQ(natm, 3u);
     std::size_t total_raw = 0;
     std::size_t total_discarded = 0;
     {
-        const internal::BeckeGrid engine(atoms.data(), natm, GridLevel::Fine);
+        const internal::BeckeGrid engine(atoms.data(), n_atoms, GridLevel::Fine);
         const auto raw = engine.raw_points();
-        const MolecularGrid grid(atoms.data(), natm, GridLevel::Fine);
+        const MolecularGrid grid(atoms.data(), n_atoms, GridLevel::Fine);
         std::vector<double> dw(moving ? raw.size() * natm * 3 : 0);
         if (moving)
             engine.response(raw.data(), raw.size(), dw.data());
@@ -148,38 +189,7 @@ void check_spice_grid(bool moving)
         EXPECT_LE(max_translation, 1e-11);
         total_raw += sequence;
         if (moving)
-        {
-            constexpr double h = 1e-5;
-            for (std::size_t k = 0; k < natm * 3; ++k)
-            {
-                auto displaced = atoms;
-                displaced[k / 3].pos[k % 3] += h;
-                const MolecularGrid plus(displaced.data(), natm, GridLevel::Fine);
-                displaced[k / 3].pos[k % 3] -= 2 * h;
-                const MolecularGrid minus(displaced.data(), natm, GridLevel::Fine);
-                for (std::size_t parent = 0; parent < natm; ++parent)
-                {
-                    const auto& p = grid.points[fd_indices[parent]];
-                    double xyz[3] = {p.x, p.y, p.z};
-                    const double shift = k / 3 == parent ? h : 0;
-                    xyz[k % 3] += shift;
-                    const auto locate = [&](const MolecularGrid& g) -> const GridPoint* {
-                        for (const auto& q : g.points)
-                        {
-                            if (q.parent_atom == static_cast<int>(parent) && point_distance(q, xyz) < 1e-11)
-                                return &q;
-                        }
-                        return nullptr;
-                    };
-                    const auto* pp = locate(plus);
-                    ASSERT_NE(pp, nullptr);
-                    xyz[k % 3] -= 2 * shift;
-                    const auto* pm = locate(minus);
-                    ASSERT_NE(pm, nullptr);
-                    EXPECT_NEAR((pp->weight - pm->weight) / (2 * h), fd_derivatives[parent][k], 1e-8);
-                }
-            }
-        }
+            expect_weight_differences(atoms, grid, fd_indices, fd_derivatives);
     }
     EXPECT_EQ(total_raw, 33698u);
     EXPECT_EQ(total_discarded, 46u);

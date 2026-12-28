@@ -7,17 +7,20 @@ namespace
 {
 struct Probe
 {
-    int charge = 0;
-    std::vector<int> ghost_atoms{7};
+    int net_charge = 0;
+    std::vector<int> ghost_rows{7};
     std::vector<std::vector<int>> ghosts;
     int fail = 0;
     bool history = true;
+    [[nodiscard]] int charge() const { return net_charge; }
+    [[nodiscard]] const std::vector<int>& ghost_atoms() const { return ghost_rows; }
+    void set_ghost_atoms(std::vector<int> rows) { ghost_rows = std::move(rows); }
     void reset_history() { history = false; }
     void calc_energy(const Frame& f)
     {
         EXPECT_FALSE(history);
         history = true;
-        ghosts.push_back(ghost_atoms);
+        ghosts.push_back(ghost_rows);
         EXPECT_EQ(f.nlocal(), iterations() == 2 || iterations() == 3 ? 2 : 4);
         if (iterations() == -fail)
             throw std::runtime_error("probe");
@@ -31,9 +34,8 @@ struct Probe
     }
 };
 
-class Counterpoise : public testing::Test
+struct Counterpoise : testing::Test
 {
-  protected:
     Frame frame{4};
     Probe method;
     scf::Counterpoise cp;
@@ -53,7 +55,7 @@ TEST_F(Counterpoise, RunUsesComplementaryGhostsAndRestoresCaller)
     const auto r = cp.run(frame, method);
     EXPECT_EQ(method.ghosts, (std::vector<std::vector<int>>{{}, {}, {}, {1, 3}, {0, 2}}));
     EXPECT_FALSE(method.history);
-    EXPECT_EQ(method.ghost_atoms, std::vector<int>{7});
+    EXPECT_EQ(method.ghost_atoms(), std::vector<int>{7});
     EXPECT_DOUBLE_EQ(r.e_int_raw, -3);
     EXPECT_DOUBLE_EQ(r.e_int_cp, -1.5);
     EXPECT_DOUBLE_EQ(r.bsse, -1.5);
@@ -68,7 +70,7 @@ TEST_F(Counterpoise, RunRestoresOnThrowOrNonconvergence)
         EXPECT_THROW(cp.run(frame, method), std::runtime_error);
         EXPECT_EQ(method.iterations(), std::abs(fail));
         EXPECT_FALSE(method.history);
-        EXPECT_EQ(method.ghost_atoms, std::vector<int>{7});
+        EXPECT_EQ(method.ghost_atoms(), std::vector<int>{7});
     }
 }
 TEST_F(Counterpoise, RunRejectsInvalidPartitionBeforeScf)

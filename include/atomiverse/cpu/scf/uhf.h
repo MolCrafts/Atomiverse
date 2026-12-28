@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
+#include <string_view>
 
 namespace ATV::cpu::scf
 {
@@ -18,8 +19,10 @@ namespace ATV::cpu::scf
 class UHF : public MeanFieldMethod<UHF>
 {
   public:
-    const int n_alpha; ///< Alpha (spin-up) electrons.
-    const int n_beta;  ///< Beta (spin-down) electrons.
+    /// @brief Alpha (spin-up) electrons.
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
+    /// @brief Beta (spin-down) electrons.
+    [[nodiscard]] int n_beta() const { return n_beta_; }
 
     /// @brief Basis, α/β counts and molecular charge (Hcore guess, 0.7
     ///        density damping, DIIS 6 vectors from iteration 5).
@@ -28,16 +31,15 @@ class UHF : public MeanFieldMethod<UHF>
     /// `n_alpha + n_beta` must equal ΣZ − charge; the integral build checks it.
     /// Post-HF, solvent, and the analytic Hessian stay off this class.
     ///
-    /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
-    /// @param n_alpha_in Spin-up electrons.
-    /// @param n_beta_in Spin-down electrons.
-    /// @param charge_in Molecular charge [e].
-    /// @param tol_in Energy tolerance [Ha].
-    /// @param max_iter_in Maximum SCF iterations [dimensionless].
-    UHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-8,
-        int max_iter_in = 100);
+    /// @param basis Basis set (e.g. `BasisSet::STO3G`).
+    /// @param n_alpha Spin-up electrons.
+    /// @param n_beta Spin-down electrons.
+    /// @param charge Molecular charge [e].
+    /// @param tol Energy tolerance [Ha].
+    /// @param max_iter Maximum SCF iterations [dimensionless].
+    UHF(BasisSet basis, int n_alpha, int n_beta, int charge = 0, double tol = 1e-8, int max_iter = 100);
 
-    std::string name() const { return "uhf"; }
+    [[nodiscard]] std::string_view name() const { return "uhf"; }
 
     /// @brief Inspect the cold-start density before the first Fock build.
     /// Ignores history and leaves the last SCF result unchanged.
@@ -51,7 +53,7 @@ class UHF : public MeanFieldMethod<UHF>
     /// Runs a ground-state UHF on `frame`, promotes one α electron from MO
     /// index `from` to virtual `to` via
     /// `SlaterDeterminant::with_occupation`, seeds the non-Aufbau density, and
-    /// re-SCFs with `mom = style` (default `IMOM`). Frame energy meta is left
+    /// solves again with that occupation rule (default `IMOM`). Frame energy meta is left
     /// at the **excited** state; ground/excited Hartree energies and ΔE [eV]
     /// are on the return.
     ///
@@ -66,12 +68,6 @@ class UHF : public MeanFieldMethod<UHF>
     /// @throws std::runtime_error when either SCF does not converge.
     DeltaScfResult delta_scf(Frame& frame, int from, int to, MomStyle style = MomStyle::IMOM,
                              const SCFInitialGuess* guess = nullptr);
-
-  protected:
-    /// @brief Occupation is taken directly from the `n_alpha` / `n_beta`
-    ///        members; the electron-count argument is unused for the open-shell
-    ///        case.
-    void resolve_occupation(int n_electrons) override;
 };
 
 } // namespace ATV::cpu::scf

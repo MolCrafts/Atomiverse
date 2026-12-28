@@ -12,11 +12,15 @@ TEST(NeutralAtom, EvaluatePreservesKnotsSlopesAndSupport)
             if (r == atom.first)
                 EXPECT_DOUBLE_EQ(sample.density, atom.samples.front().density);
             if (r > atom.last)
+            {
                 EXPECT_EQ(sample.density, 0);
+            }
             double h = 1e-6;
             if (r > atom.first)
+            {
                 EXPECT_NEAR(sample.slope, (atom.evaluate(r + h).density - atom.evaluate(r - h).density) / (2 * h),
                             1e-9);
+            }
         }
     }
 }

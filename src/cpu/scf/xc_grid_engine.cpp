@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <stdexcept>
 #include <vector>
 
@@ -52,13 +53,16 @@ void XCGridBasis::build(const MolecularGrid& grid, const std::vector<native::She
     const int nblk = (G + kBlockSize - 1) / kBlockSize;
     blocks.assign(static_cast<std::size_t>(nblk), Block{});
 #pragma omp parallel
-    {
+    { // NOLINT(openmp-exception-escape): a failed allocation ends the program
         // Full-width staging of one block, then compaction to the AOs whose
         // value or gradient exceeds the cutoff anywhere on the block.
-        std::vector<double> v, gx, gy, gz;
+        std::vector<double> v;
+        std::vector<double> gx;
+        std::vector<double> gy;
+        std::vector<double> gz;
 #pragma omp for schedule(dynamic)
         for (int b = 0; b < nblk; ++b)
-        {
+        { // NOLINT(openmp-exception-escape): a failed allocation ends the program
             Block& blk = blocks[static_cast<std::size_t>(b)];
             blk.g0 = b * kBlockSize;
             blk.ng = std::min(kBlockSize, G - blk.g0);
@@ -124,6 +128,7 @@ void XCGridBasis::build(const MolecularGrid& grid, const std::vector<native::She
     built = true;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over a block: density, functional, potential
 XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                                  const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
                                  const ATV::electronic::XcFunctional& functional, ATV::electronic::XcSpin spin)
@@ -152,8 +157,11 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
     std::vector<double> nb_t(nt, 0.0);
     const int nblk = static_cast<int>(aog.blocks.size());
 
+    // A functional from outside may throw; no exception can leave the parallel region.
+    std::exception_ptr failure;
+
 #pragma omp parallel
-    {
+    { // NOLINT(openmp-exception-escape): a failed allocation ends the program
         const int tid = omp_get_thread_num();
         for (int s = 0; s < nspin; ++s)
             Vt[s][tid].assign(Ns * Ns, 0.0);
@@ -254,7 +262,16 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
                 out.vtau_alpha = {w.vtau[0].data(), n};
                 out.vtau_beta = {w.vtau[1].data(), n};
             }
-            functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
+            try
+            {
+                functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
+            }
+            catch (...)
+            {
+#pragma omp critical(atv_xc_functional_failure)
+                failure = std::current_exception();
+                continue;
+            }
 
             if (restricted)
             {
@@ -335,6 +352,8 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
         if (restricted)
             e_t[tid] = restricted_energy.value();
     }
+    if (failure)
+        std::rethrow_exception(failure);
 
     XCGridResult result;
     internal::EnergySum energy;

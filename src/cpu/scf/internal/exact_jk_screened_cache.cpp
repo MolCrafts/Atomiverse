@@ -20,10 +20,10 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri, const
 #pragma omp for schedule(dynamic, 4)
     for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(n) * (n + 1) / 2; ab += ranks)
     {
-        if (!bounds[ab])
+        if (bounds[ab] == 0.0)
             continue;
         const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
-        const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
+        const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
         const double* row = eri + ab * (ab + 1) / 2;
         std::size_t cd = 0;
         for (int c = 0; c <= a; ++c)

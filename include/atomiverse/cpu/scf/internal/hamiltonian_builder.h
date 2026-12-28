@@ -107,6 +107,12 @@ class HamiltonianBuilder
                     const RealMatrix& P_beta, const ATV::electronic::XcFunctional* functional = nullptr) const;
 
   private:
+    void subtract_long_range_exchange_(bool restricted, const RealMatrix& P_total, const RealMatrix& P_alpha,
+                                       const RealMatrix& P_beta, FockResult& out) const;
+    void add_exchange_correlation_(const internal::IntegralView& integrals, bool restricted, const RealMatrix& P_alpha,
+                                   const RealMatrix& P_beta, const ATV::electronic::XcFunctional* functional,
+                                   FockResult& out) const;
+
     bool is_hf_ = true;
     xc::XCType xc_type_ = xc::XCType::LSDA;
     xc::RshExchangeParams exchange_;

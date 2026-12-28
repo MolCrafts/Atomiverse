@@ -64,7 +64,7 @@ TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace)
 TEST(RHF, DefaultBudgetIsMaxIter)
 {
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_EQ(rhf.default_budget(), rhf.max_iter);
+    EXPECT_EQ(rhf.default_budget(), rhf.max_iter());
 }
 
 TEST(RHF, ProvidesEnergyReturnsTrue)
@@ -73,21 +73,22 @@ TEST(RHF, ProvidesEnergyReturnsTrue)
     EXPECT_TRUE(rhf.provides_energy());
 }
 
-TEST(RHF, WithGradientTogglesComputeForce)
+TEST(RHF, SetComputeForceTogglesComputeForce)
 {
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_TRUE(rhf.compute_force);
-    rhf.with_gradient(false);
-    EXPECT_FALSE(rhf.compute_force);
-    rhf.with_gradient(true);
-    EXPECT_TRUE(rhf.compute_force);
+    EXPECT_TRUE(rhf.compute_force());
+    rhf.set_compute_force(false);
+    EXPECT_FALSE(rhf.compute_force());
+    rhf.set_compute_force(true);
+    EXPECT_TRUE(rhf.compute_force());
 }
 
 TEST(RHF, RunRejectsSphericalLowdinBeforeIteration)
 {
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-    rhf.with_gradient(false).with_lowdin();
+    rhf.set_compute_force(false);
+    rhf.set_lowdin();
     try
     {
         rhf.calc_energy(frame);

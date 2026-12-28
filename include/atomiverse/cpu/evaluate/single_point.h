@@ -16,7 +16,7 @@
 /// Usage:
 /// @code
 ///   cpu::scf::RHF scf{};
-///   scf.with_gradient(false);
+///   scf.set_compute_force(false);
 ///   cpu::single_point(frame, scf);
 ///   // frame.meta.get(kEnergy) populated [eV]; scf.energy() in Hartree;
 ///   // wavefunction on scf.determinant().

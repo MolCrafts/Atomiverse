@@ -295,7 +295,7 @@ class TestLowdin:
         else:
             frame = _h2o_pyscf_frame()
             solver = RHF(basis, tol=1e-12, max_iter=200)
-        solver.conv_tol_grad = 1e-12
+        solver.set_convergence(solver.tol, residual=1e-12)
         solver.calc_energy(frame)
         assert solver.converged()
         energy = frame.meta["energy"]
@@ -323,23 +323,23 @@ class TestLowdin:
 
     def test_metric_follows_latest_geometry(self):
         solver = RHF("STO-3G", tol=1e-12)
-        solver.conv_tol_grad = 1e-12
+        solver.set_convergence(solver.tol, residual=1e-12)
         solver.calc_energy(_h2o_pyscf_frame())
         solver.lowdin_spin(_h2o_pyscf_frame())
         frame = _h2o_libretexts_frame()
         solver.calc_energy(frame)
         fresh = RHF("STO-3G", tol=1e-12)
-        fresh.conv_tol_grad = 1e-12
+        fresh.set_convergence(fresh.tol, residual=1e-12)
         fresh.calc_energy(frame)
         np.testing.assert_allclose(solver.lowdin_charge(frame), fresh.lowdin_charge(frame), atol=1e-10, rtol=0)
 
     def test_ecp_charge_uses_retained_solve(self):
         frame = _make_frame([79, 1], [196.97, 1.008], [(0, 0, 0), (0, 0, 1.524)])
         solver = RHF("def2-SVP", tol=1e-12, max_iter=200)
-        solver.ecp = "def2-ECP"
+        solver.set_ecp("def2-ECP")
         solver.calc_energy(frame)
         assert solver.converged() and solver.electron_count == 20
-        solver.ecp = ""  # Only the next solve should change.
+        solver.set_ecp("")  # Only the next solve should change.
         charge = solver.lowdin_charge(frame)
         np.testing.assert_allclose(charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0)
         assert abs(charge.sum()) <= 1e-10
@@ -389,7 +389,7 @@ class TestSpinSquare:
 
         frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
         solver = UKS("STO-3G", 1, 1, "LSDA")
-        solver.level_shift = 0.2
+        solver.set_level_shift(0.2)
         solver.calc_energy(frame)
         reference = solver.energy()
         driver = Hessian(solver)
@@ -405,7 +405,7 @@ class TestSpinSquare:
     def test_delta_scf_spin_lifetime(self):
         frame = _h2o_pyscf_frame()
         solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
-        solver.conv_tol_grad = 1e-9
+        solver.set_convergence(solver.tol, residual=1e-9)
         solver.delta_scf(frame, 4, 5, lowdin=True)
         # PySCF 2.15.1 water IMOM, delta-scf/lowdin.jsonl. S = 0.
         assert solver.spin_square() == pytest.approx(1.026228586227, abs=1e-6)
@@ -450,7 +450,7 @@ class TestSpinSquare:
         values = []
         for counts in [(5, 4), (4, 5)]:
             solver = UHF("STO-3G", *counts, tol=1e-12)
-            solver.init_guess = "minao"
+            solver.set_init_guess("minao")
             solver.calc_energy(frame)
             values.append(solver.spin_square())
             assert solver.spin_contamination() == pytest.approx(0.7532550319517499 - 0.75, rel=0, abs=1e-9)
@@ -479,8 +479,8 @@ class TestUHF:
         frame = _make_frame([z], [mass], [(0.0, 0.0, 0.0)])
         method = UHF("6-31G", (z + 1) // 2, z // 2, max_iter=1)
         assert method.init_guess == "hcore"
-        method.init_guess = "minao"
-        method.damping = 0.0
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
         method.calc_energy(frame)
         assert "MINAO unavailable" not in capfd.readouterr().out
         assert method.iterations() == 1
@@ -489,7 +489,7 @@ class TestUHF:
     @pytest.mark.parametrize("guess", ["minao", "hcore"])
     def test_initial_density_respects_frame_units(self, guess):
         method = UHF("STO-3G", 1, 1)
-        method.init_guess = guess
+        method.set_init_guess(guess)
         seeds = []
         for style, distance in [("electronic", 0.74), ("nano", 0.074)]:
             frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (distance, 0, 0)])
@@ -504,7 +504,7 @@ class TestUHF:
         """PySCF 2.15.1 neutral OH projection with init_guess_breaksym=0."""
         frame = _make_frame([8, 1], [16, 1], [(0, 0, 0), (0, 0, 0.96966)])
         method = UHF("def2-SVP", 5, 4)
-        method.init_guess = "minao"
+        method.set_init_guess("minao")
         a, b, overlap = method.initial_density(frame, with_overlap=True)
         np.testing.assert_array_equal(a, b)
         assert np.trace(a @ overlap) == pytest.approx(4.492092100354493, abs=1e-9, rel=0)
@@ -517,7 +517,7 @@ class TestUHF:
         assert not np.allclose(alpha, beta)
         method.calc_energy(frame)
         energy = method.energy()
-        method.init_guess = "minao"
+        method.set_init_guess("minao")
         a, b, overlap = method.initial_density(frame, with_overlap=True)
         np.testing.assert_array_equal(a, b)
         assert not np.shares_memory(a, b)
@@ -570,8 +570,8 @@ class TestUHF:
 def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
     """PySCF 2.15.1 STO-3G pins, with symmetry zeros."""
     method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
-    method.grid = "Fine"
-    method.conv_tol_grad = 1e-8
+    method.set_grid("Fine")
+    method.set_convergence(method.tol, residual=1e-8)
     assert method.xc == "PBE0"
     actual = np.asarray(method.calc_forces(frame_factory())) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
     assert method.converged()
@@ -656,7 +656,7 @@ class TestUKS:
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
         assert method.grid == "SG0"
-        method.grid = "Fine"
+        method.set_grid("Fine")
         assert method.xc == "OptB88VdW"
         assert method.grid == "Fine"
 
@@ -761,7 +761,7 @@ class TestROKS:
 
     @pytest.mark.parametrize(
         "alpha,beta,message",
-        [(7, 9, "n_alpha.*< n_beta"), (9, 6, "inconsistent occupation")],
+        [(7, 9, "n_alpha >= n_beta"), (9, 6, "inconsistent occupation")],
     )
     def test_run_rejects_invalid_counts(self, alpha: int, beta: int, message: str) -> None:
         with pytest.raises(ValueError, match=message):
@@ -863,8 +863,9 @@ class TestScfFailsLoud:
 )
 def test_delta_scf_repeated_neutral_doublet(z, mass, basis, ecp, alpha):
     frame = _make_frame([z], [mass], [(0, 0, 0)])
-    method = UHF(basis, alpha, alpha - 1, max_iter=200).with_lowdin()
-    method.ecp = ecp
+    method = UHF(basis, alpha, alpha - 1, max_iter=200)
+    method.set_lowdin()
+    method.set_ecp(ecp)
     first = method.delta_scf(frame, alpha - 1, alpha)
     assert first.delta_e_ev > 0
     np.testing.assert_allclose(method.lowdin_charge(frame), first.lowdin_charge, rtol=0, atol=1e-12)
@@ -889,13 +890,13 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
 
     frame = _h2o_pyscf_frame()
     method = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
-    method.conv_tol_grad = 1e-9
+    method.set_convergence(method.tol, residual=1e-9)
     plain = method.delta_scf(frame, 4, 5)
     assert isinstance(plain, DeltaScfResult)
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
     first = method.delta_scf(frame, 4, 5, MomStyle.IMOM, lowdin=True)
     assert first.e_excited == pytest.approx(plain.e_excited, abs=1e-10)
-    assert method.with_lowdin() is method
+    method.set_lowdin()
     disabled = method.delta_scf(frame, 4, 5, lowdin=False)
     assert disabled.lowdin_charge is None and disabled.lowdin_spin is None
     second = method.delta_scf(frame, 3, 5, "mom")
@@ -911,7 +912,8 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     with pytest.raises(RuntimeError):
         UHF("STO-3G", 5, 5, max_iter=1).delta_scf(frame, 4, 5, lowdin=True)
     assert frame.meta["energy"] == energy
-    plain = method.with_lowdin(False).delta_scf(frame, 4, 5)
+    method.set_lowdin(False)
+    plain = method.delta_scf(frame, 4, 5)
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
     # PySCF 2.15.1
     for result, q, spin in [(first, 0.09148848491, -0.81747774062), (second, 0.01226983667, -0.57438544207)]:
@@ -928,11 +930,11 @@ class TestEcp:
         assert method.electron_count == 0
         with pytest.raises(AttributeError):
             method.electron_count = 1
-        method.ecp = "def2-ECP"
+        method.set_ecp("def2-ECP")
         with pytest.raises(RuntimeError, match="Supported: def2-ECP"):
-            method.ecp = "unknown"
+            method.set_ecp("unknown")
         assert method.ecp == "def2-ECP"
-        method.ecp = ""
+        method.set_ecp("")
         assert method.ecp == ""
 
     @pytest.mark.parametrize(
@@ -946,7 +948,7 @@ class TestEcp:
         """PySCF 2.15.1 pins."""
         frame = _make_frame(numbers, masses, [(0, 0, 0), (0, 0, distance)])
         method = RHF("def2-SVP", tol=1e-12, max_iter=200)
-        method.ecp = "def2-ECP"
+        method.set_ecp("def2-ECP")
         method.calc_energy(frame)
         assert method.converged()
         assert method.electron_count == count
@@ -963,7 +965,7 @@ class TestEcp:
             if unrestricted
             else RKS("def2-SVP", "LSDA", charge=1, max_iter=200)
         )
-        method.ecp = "def2-ECP"
+        method.set_ecp("def2-ECP")
         Hessian(method).run(frame)
         assert method.electron_count == 8
         # RKS can silently refill the core and still restore the right count.
@@ -974,13 +976,13 @@ class TestEcp:
 
     def test_run_rejects_missing_orbital_data(self):
         method = RHF("STO-3G")
-        method.ecp = "def2-ECP"
+        method.set_ecp("def2-ECP")
         with pytest.raises(RuntimeError, match="no data for Z=79"):
             method.calc_energy(_make_frame([79], [196.97], [(0, 0, 0)]))
 
     def test_run_rejects_all_electron_occupation_after_core_removal(self):
         method = UHF("def2-SVP", n_alpha=27, n_beta=26)
-        method.ecp = "def2-ECP"
+        method.set_ecp("def2-ECP")
         with pytest.raises(ValueError, match="n_electrons=25"):
             method.calc_energy(_make_frame([53], [126.90], [(0, 0, 0)]))
 
@@ -998,8 +1000,8 @@ class TestUCCSD:
         from atomiverse.scf import UCCSD
 
         mf = UHF("STO-3G", 9, 7, tol=1e-12)
-        mf.init_guess = "minao"
-        mf.conv_tol_grad = 1e-8
+        mf.set_init_guess("minao")
+        mf.set_convergence(mf.tol, residual=1e-8)
         method = UCCSD(mf)
         frame = _o2_frame()
         first = method.calc_energy(frame)
@@ -1025,7 +1027,7 @@ class TestUCCSD:
         from atomiverse.scf import UCCSD
 
         mf = UHF("STO-3G", 9, 7, tol=1e-12, max_iter=scf_cap)
-        mf.init_guess = "minao"
+        mf.set_init_guess("minao")
         frame = _o2_frame()
         frame.meta["energy"] = 42.0
         with pytest.raises(ValueError, match="did not converge"):
@@ -1048,8 +1050,8 @@ class TestCudaUCCSD:
         else:
             frame = _make_frame([1, 1], [1.008, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 0.74)])
         cpu = UHF("STO-3G", na, nb, tol=1e-12)
-        cpu.init_guess = "minao"
-        cpu.conv_tol_grad = 1e-8
+        cpu.set_init_guess("minao")
+        cpu.set_convergence(cpu.tol, residual=1e-8)
         expected = UCCSD(cpu).calc_energy(frame)
         gpu = CudaUHF("STO-3G", na, nb, tol=1e-12)
         method = CudaUCCSD(gpu)
@@ -1136,7 +1138,7 @@ class TestTDDFT:
 
     def test_run_rejects_uks_gga(self):
         mf = UKS("STO-3G", 9, 7, "PBE")
-        mf.init_guess = "minao"
+        mf.set_init_guess("minao")
         mf.calc_energy(_o2_frame())
         assert mf.converged()
         with pytest.raises(RuntimeError, match="only LSDA"):
@@ -1146,8 +1148,8 @@ class TestTDDFT:
     def test_run_uks_retains_reference_and_combines_spin_blocks(self, response_type):
         mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
         td = response_type(mf=mf)
-        mf.init_guess = "minao"
-        mf.grid = "Fine"
+        mf.set_init_guess("minao")
+        mf.set_grid("Fine")
         mf.calc_energy(_o2_frame())
         assert mf.converged()
         del mf
@@ -1192,7 +1194,7 @@ class TestTDDFT:
         from atomiverse.scf import TDDFT
 
         mf = RKS("STO-3G", "PBE", tol=1e-12)
-        mf.grid = "Fine"
+        mf.set_grid("Fine")
         mf.calc_energy(_make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)]))
         return TDDFT(mf)
 
@@ -1279,7 +1281,7 @@ def test_esp_grid_and_fit(name, count):
     water = _h2o_pyscf_frame()
     assert np.shape(model.grid(water)) == (count, 3)
     rhf = RHF("6-31G*", tol=1e-12, max_iter=200)
-    rhf.conv_tol_grad = 1e-11
+    rhf.set_convergence(rhf.tol, residual=1e-11)
     with pytest.raises(RuntimeError, match="converged"):
         model.fit(rhf, water)
     rhf.calc_energy(water)
@@ -1412,9 +1414,9 @@ class TestD4:
 def test_uks_delta_scf_recovers_after_invalid_target():
     frame = _h2o_pyscf_frame()
     method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
-    method.grid = "Fine"
-    method.init_guess = "minao"
-    method.damping = 0.0
+    method.set_grid("Fine")
+    method.set_init_guess("minao")
+    method.set_damping(0.0)
     first = method.delta_scf(frame, from_mo=4, to_mo=5)
     snapshot = method.occupations_alpha
     energy = frame.meta["energy"]

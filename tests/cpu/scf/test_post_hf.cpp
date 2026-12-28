@@ -55,7 +55,7 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 TEST(CASSCF, ConstructorDefaultsOrbitalToleranceAndMacroCap)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    rhf.tol = 1e-12;
+    rhf.set_convergence(1e-12);
     Casscf loose{rhf, /*ncas=*/2, /*nelecas_in=*/2};
     EXPECT_DOUBLE_EQ(loose.orb_tol, 1e-8);
     EXPECT_EQ(loose.max_macro, 50);
@@ -255,7 +255,7 @@ TEST(CC2, EomCc2RestsOnCc2EnergyWithSingles)
         frame.span(kAtom_z)[i] = z[i];
     }
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    rhf.tol = 1e-12;
+    rhf.set_convergence(1e-12);
     EXPECT_NEAR(Cc2{rhf}.eom_cc2(frame).e_cc2_ha, pyscf_cc2, 1e-8);
 }
 

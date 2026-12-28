@@ -106,6 +106,9 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z, const std::vector<std::a
 class D4
 {
   public:
+    /// @brief Equal when every parameter is equal.
+    [[nodiscard]] bool operator==(const D4&) const = default;
+
     double s6 = 1.0;        ///< C6 scale (dimensionless; PBE = 1).
     double s8 = 0.95948085; ///< C8 scale (dimensionless; PBE-D4).
     double a1 = 0.38574991; ///< BJ steepness (dimensionless; PBE).

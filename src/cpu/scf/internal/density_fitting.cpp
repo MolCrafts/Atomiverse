@@ -78,6 +78,153 @@ double intra_block_overlap(const native::ShellBlock& b, const int ang_i[3], cons
     return s;
 }
 
+/// Spherical columns of one shell block, unit-normalized in its Cartesian overlap.
+RealMatrix normalized_transform(const native::ShellBlock& b, const CartToSph& tables)
+{
+    const auto& m = tables.block(b.l);
+    const int nc = b.n_cart;
+    const int ns = 2 * b.l + 1;
+    int ang[kMaxNCart][3];
+    fill_cart_comps(b.l, ang);
+    RealMatrix S_blk = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
+    for (int i = 0; i < nc; ++i)
+    {
+        for (int k = 0; k <= i; ++k)
+        {
+            const double v = intra_block_overlap(b, ang[i], ang[k]);
+            S_blk(i, k) = v;
+            S_blk(k, i) = v;
+        }
+    }
+    RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(ns)});
+    for (int j = 0; j < ns; ++j)
+    {
+        std::vector<double> v(static_cast<std::size_t>(nc));
+        for (int i = 0; i < nc; ++i)
+            v[static_cast<std::size_t>(i)] = m(i, j) / std::sqrt(S_blk(i, i));
+        double nrm2 = 0.0;
+        for (int i = 0; i < nc; ++i)
+        {
+            for (int k = 0; k < nc; ++k)
+                nrm2 += v[static_cast<std::size_t>(i)] * S_blk(i, k) * v[static_cast<std::size_t>(k)];
+        }
+        const double inv = 1.0 / std::sqrt(nrm2);
+        for (int i = 0; i < nc; ++i)
+            C(i, j) = v[static_cast<std::size_t>(i)] * inv;
+    }
+    return C;
+}
+
+/// (P|Q) over the spherical auxiliary functions.
+RealMatrix coulomb_metric(const std::vector<native::ShellBlock>& aux_blocks, const std::vector<RealMatrix>& aux_c2s,
+                          const std::vector<int>& aux_sph_start, int n_aux)
+{
+    const DummyS dummy;
+    RealMatrix V = xt::zeros<double>({static_cast<std::size_t>(n_aux), static_cast<std::size_t>(n_aux)});
+    for (std::size_t ip = 0; ip < aux_blocks.size(); ++ip)
+    {
+        const auto& P = aux_blocks[ip];
+        const auto Pd = dummy.block(P.center);
+        for (std::size_t iq = 0; iq <= ip; ++iq)
+        {
+            const auto& Q = aux_blocks[iq];
+            const auto Qd = dummy.block(Q.center);
+            std::vector<double> buf(static_cast<std::size_t>(P.n_cart * Q.n_cart), 0.0);
+            native::rys_eri_block(P, Pd, Q, Qd, buf.data());
+            auto blk = xt::adapt(
+                buf.data(), static_cast<std::size_t>(P.n_cart) * Q.n_cart, xt::no_ownership(),
+                std::vector<std::size_t>{static_cast<std::size_t>(P.n_cart), static_cast<std::size_t>(Q.n_cart)});
+            // (P.n_cart × Q.n_cart) → spherical sandwich on both sides.
+            const RealMatrix sph =
+                xt::linalg::dot(xt::transpose(aux_c2s[ip]), RealMatrix(xt::linalg::dot(blk, aux_c2s[iq])));
+            const int np = 2 * P.l + 1;
+            const int nq = 2 * Q.l + 1;
+            for (int a = 0; a < np; ++a)
+            {
+                for (int c = 0; c < nq; ++c)
+                {
+                    V(aux_sph_start[ip] + a, aux_sph_start[iq] + c) = sph(a, c);
+                    V(aux_sph_start[iq] + c, aux_sph_start[ip] + a) = sph(a, c);
+                }
+            }
+        }
+    }
+    return V;
+}
+
+void check_metric_condition(const RealMatrix& L, double threshold)
+{
+    double dmin = L(0, 0);
+    double dmax = L(0, 0);
+    for (int i = 0; i < static_cast<int>(L.shape(0)); ++i)
+    {
+        const double d = L(i, i);
+        if (!std::isfinite(d) || d <= 0.0)
+        {
+            dmin = 0.0;
+        }
+        else
+        {
+            dmin = std::min(dmin, d);
+            dmax = std::max(dmax, d);
+        }
+    }
+    if (dmin * dmin < threshold * dmax * dmax)
+    {
+        throw std::runtime_error("internal::DensityFitting: auxiliary Coulomb metric is "
+                                 "near-singular (Cholesky pivot ratio " +
+                                 std::to_string(dmin * dmin / (dmax * dmax)) + " below lindep_threshold " +
+                                 std::to_string(threshold) + ") — linearly dependent auxiliary functions.");
+    }
+}
+
+/// sqrt(max |(AB|AB)|)
+double schwarz_bound(const native::ShellBlock& A, const native::ShellBlock& Bb)
+{
+    const int nab = A.n_cart * Bb.n_cart;
+    std::vector<double> qb(static_cast<std::size_t>(nab) * nab, 0.0);
+    native::rys_eri_block(A, Bb, A, Bb, qb.data());
+    double qmax = 0.0;
+    for (int ab = 0; ab < nab; ++ab)
+        qmax = std::max(qmax, std::fabs(qb[static_cast<std::size_t>(ab) * nab + static_cast<std::size_t>(ab)]));
+    return std::sqrt(qmax);
+}
+
+/// Whitening acts independently on AO pairs. Pack one block triangle
+/// and omit pairs screened for every auxiliary block. Keep the original
+/// Schwarz threshold and per-block screen of the caller. Within diagonal shell
+/// blocks retain both independently evaluated entries to preserve roundoff
+/// in the SCF trajectory.
+/// @param offsets First entry of every block pair (written).
+/// @return The two AO-pair rows, (mu, nu) and (nu, mu), of every entry.
+std::vector<std::pair<int, int>> retained_pairs(const std::vector<native::ShellBlock>& orb_blocks,
+                                                const std::vector<std::pair<int, int>>& pairs,
+                                                const std::vector<double>& q_pair, double max_aux, double threshold,
+                                                int n_ao, std::vector<std::size_t>& offsets)
+{
+    std::vector<std::pair<int, int>> indices;
+    for (std::size_t ip = 0; ip < pairs.size(); ++ip)
+    {
+        offsets[ip] = indices.size();
+        if (q_pair[ip] * max_aux < threshold)
+            continue;
+        const auto [bi, bj] = pairs[ip];
+        const auto& a = orb_blocks[bi];
+        const auto& b = orb_blocks[bj];
+        for (int ia = 0; ia < a.n_cart; ++ia)
+        {
+            for (int ib = 0; ib < b.n_cart; ++ib)
+            {
+                const int mu = a.ao_start + ia;
+                const int nu = b.ao_start + ib;
+                const int mn = mu * n_ao + nu;
+                indices.emplace_back(mn, bi == bj ? mn : nu * n_ao + mu);
+            }
+        }
+    }
+    return indices;
+}
+
 } // namespace
 
 DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells, const std::vector<native::Atom>& atoms,
@@ -116,40 +263,9 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         for (std::size_t ib = 0; ib < aux_blocks.size(); ++ib)
         {
             const auto& b = aux_blocks[ib];
-            const auto& m = c2s_tables.block(b.l);
-            const int nc = b.n_cart;
-            const int ns = 2 * b.l + 1;
-            int ang[kMaxNCart][3];
-            fill_cart_comps(b.l, ang);
-            RealMatrix S_blk = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
-            for (int i = 0; i < nc; ++i)
-            {
-                for (int k = 0; k <= i; ++k)
-                {
-                    const double v = intra_block_overlap(b, ang[i], ang[k]);
-                    S_blk(i, k) = v;
-                    S_blk(k, i) = v;
-                }
-            }
-            RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(ns)});
-            for (int j = 0; j < ns; ++j)
-            {
-                std::vector<double> v(static_cast<std::size_t>(nc));
-                for (int i = 0; i < nc; ++i)
-                    v[static_cast<std::size_t>(i)] = m(i, j) / std::sqrt(S_blk(i, i));
-                double nrm2 = 0.0;
-                for (int i = 0; i < nc; ++i)
-                {
-                    for (int k = 0; k < nc; ++k)
-                        nrm2 += v[static_cast<std::size_t>(i)] * S_blk(i, k) * v[static_cast<std::size_t>(k)];
-                }
-                const double inv = 1.0 / std::sqrt(nrm2);
-                for (int i = 0; i < nc; ++i)
-                    C(i, j) = v[static_cast<std::size_t>(i)] * inv;
-            }
-            aux_c2s[ib] = std::move(C);
+            aux_c2s[ib] = normalized_transform(b, c2s_tables);
             aux_sph_start[ib] = col;
-            col += ns;
+            col += 2 * b.l + 1;
         }
     }
 
@@ -157,35 +273,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_v = LogClock::now();
 
     // ── 2-center Coulomb metric V_PQ = (P|Q), spherical aux basis ─────
-    V_ = xt::zeros<double>({static_cast<std::size_t>(n_aux_), static_cast<std::size_t>(n_aux_)});
-    for (std::size_t ip = 0; ip < aux_blocks.size(); ++ip)
-    {
-        const auto& P = aux_blocks[ip];
-        const auto Pd = dummy.block(P.center);
-        for (std::size_t iq = 0; iq <= ip; ++iq)
-        {
-            const auto& Q = aux_blocks[iq];
-            const auto Qd = dummy.block(Q.center);
-            std::vector<double> buf(static_cast<std::size_t>(P.n_cart * Q.n_cart), 0.0);
-            native::rys_eri_block(P, Pd, Q, Qd, buf.data());
-            auto blk = xt::adapt(
-                buf.data(), static_cast<std::size_t>(P.n_cart * Q.n_cart), xt::no_ownership(),
-                std::vector<std::size_t>{static_cast<std::size_t>(P.n_cart), static_cast<std::size_t>(Q.n_cart)});
-            // (P.n_cart × Q.n_cart) → spherical sandwich on both sides.
-            const RealMatrix sph =
-                xt::linalg::dot(xt::transpose(aux_c2s[ip]), RealMatrix(xt::linalg::dot(blk, aux_c2s[iq])));
-            const int np = 2 * P.l + 1;
-            const int nq = 2 * Q.l + 1;
-            for (int a = 0; a < np; ++a)
-            {
-                for (int c = 0; c < nq; ++c)
-                {
-                    V_(aux_sph_start[ip] + a, aux_sph_start[iq] + c) = sph(a, c);
-                    V_(aux_sph_start[iq] + c, aux_sph_start[ip] + a) = sph(a, c);
-                }
-            }
-        }
-    }
+    V_ = coulomb_metric(aux_blocks, aux_c2s, aux_sph_start, n_aux_);
 
     ATV_DEBUG("[df] 2-center metric ms={:.1f}", elapsed_ms(t_v));
     const auto t_chol = LogClock::now();
@@ -204,30 +292,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                                              "functions?): ") +
                                  e.what());
     }
-    {
-        double dmin = L(0, 0);
-        double dmax = L(0, 0);
-        for (int i = 0; i < n_aux_; ++i)
-        {
-            const double d = L(i, i);
-            if (!std::isfinite(d) || d <= 0.0)
-            {
-                dmin = 0.0;
-            }
-            else
-            {
-                dmin = std::min(dmin, d);
-                dmax = std::max(dmax, d);
-            }
-        }
-        if (dmin * dmin < lindep_threshold_ * dmax * dmax)
-        {
-            throw std::runtime_error("internal::DensityFitting: auxiliary Coulomb metric is "
-                                     "near-singular (Cholesky pivot ratio " +
-                                     std::to_string(dmin * dmin / (dmax * dmax)) + " below lindep_threshold " +
-                                     std::to_string(lindep_threshold_) + ") — linearly dependent auxiliary functions.");
-        }
-    }
+    check_metric_condition(L, lindep_threshold_);
     W_ = xt::linalg::solve(L, RealMatrix(xt::eye<double>(static_cast<std::size_t>(n_aux_))));
     ATV_DEBUG("[df] cholesky+whiten ms={:.1f}", elapsed_ms(t_chol));
     const auto t_3c = LogClock::now();
@@ -260,13 +325,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     {
         const auto& A = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ip)].first)];
         const auto& Bb = orb_blocks[static_cast<std::size_t>(pairs[static_cast<std::size_t>(ip)].second)];
-        const int nab = A.n_cart * Bb.n_cart;
-        std::vector<double> qb(static_cast<std::size_t>(nab) * nab, 0.0);
-        native::rys_eri_block(A, Bb, A, Bb, qb.data());
-        double qmax = 0.0;
-        for (int ab = 0; ab < nab; ++ab)
-            qmax = std::max(qmax, std::fabs(qb[static_cast<std::size_t>(ab) * nab + static_cast<std::size_t>(ab)]));
-        q_pair[static_cast<std::size_t>(ip)] = std::sqrt(qmax);
+        q_pair[static_cast<std::size_t>(ip)] = schwarz_bound(A, Bb);
     }
     std::vector<double> q_aux(aux_blocks.size(), 0.0);
     double max_aux = 0.0;
@@ -274,41 +333,12 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     {
         const auto& P = aux_blocks[ipb];
         const auto Pd = dummy.block(P.center);
-        std::vector<double> qb(static_cast<std::size_t>(P.n_cart) * P.n_cart, 0.0);
-        native::rys_eri_block(P, Pd, P, Pd, qb.data());
-        double qmax = 0.0;
-        for (int c = 0; c < P.n_cart; ++c)
-            qmax = std::max(qmax, std::fabs(qb[static_cast<std::size_t>(c) * P.n_cart + static_cast<std::size_t>(c)]));
-        q_aux[ipb] = std::sqrt(qmax);
+        q_aux[ipb] = schwarz_bound(P, Pd);
         max_aux = std::max(max_aux, q_aux[ipb]);
     }
 
-    // Whitening acts independently on AO pairs. Pack one block triangle
-    // and omit pairs screened for every auxiliary block. Keep the original
-    // Schwarz threshold and per-block screen below. Within diagonal shell
-    // blocks retain both independently evaluated entries to preserve roundoff
-    // in the SCF trajectory.
     std::vector<std::size_t> offsets(pairs.size());
-    std::vector<std::pair<int, int>> indices;
-    for (std::size_t ip = 0; ip < pairs.size(); ++ip)
-    {
-        offsets[ip] = indices.size();
-        if (q_pair[ip] * max_aux < kSchwarzThr)
-            continue;
-        const auto [bi, bj] = pairs[ip];
-        const auto& a = orb_blocks[bi];
-        const auto& b = orb_blocks[bj];
-        for (int ia = 0; ia < a.n_cart; ++ia)
-        {
-            for (int ib = 0; ib < b.n_cart; ++ib)
-            {
-                const int mu = a.ao_start + ia;
-                const int nu = b.ao_start + ib;
-                const int mn = mu * n_ao_ + nu;
-                indices.emplace_back(mn, bi == bj ? mn : nu * n_ao_ + mu);
-            }
-        }
-    }
+    const auto indices = retained_pairs(orb_blocks, pairs, q_pair, max_aux, kSchwarzThr, n_ao_, offsets);
     RealMatrix M3 = xt::zeros<double>({indices.size(), static_cast<std::size_t>(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
@@ -329,7 +359,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const auto& P = aux_blocks[ipb];
             const auto Pd = dummy.block(P.center);
             const int ncp = P.n_cart;
-            buf.assign(static_cast<std::size_t>(na * nb * ncp), 0.0);
+            buf.assign(static_cast<std::size_t>(na) * nb * ncp, 0.0);
             native::rys_eri_block(A, Bb, P, Pd, buf.data());
             // Spherical transform of the aux index + scatter, fused as
             // plain loops (no per-call heap temporaries — this triple
@@ -348,7 +378,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                         double v = 0.0;
                         for (int c = 0; c < ncp; ++c)
                             v += row[c] * C(c, q);
-                        M3(packed, static_cast<std::size_t>(q0 + q)) = v;
+                        M3(packed, static_cast<std::size_t>(q0) + q) = v;
                     }
                 }
             }

@@ -1,7 +1,7 @@
 # Periodic Hartree–Fock
 
 For a truncated real-space lattice at Γ, use `cpu::scf::RHF{basis}` with
-`periodic = true`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
+`set_periodic(true)`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
 See the [HF roadmap](../../roadmap/hartree-fock.md) for backend coverage.
 The standalone example [`scf/periodic-hf/kuhf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/kuhf.cpp) exercises
 both overloads of `run` on the geometries in the accompanying `REFERENCE.md`.

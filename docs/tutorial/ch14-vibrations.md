@@ -230,7 +230,7 @@ cpu::Frame frame = /* an OPTIMIZED geometry, positions in Å, type = Z */;
 // Tight SCF so each displaced force is gradient-stationary (see below).
 // Integrals stay private inside the method.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631G, /*charge=*/0, /*tol=*/1e-12};
-rhf.conv_tol_grad = 1e-9;
+rhf.set_convergence(rhf.tol(), 1e-9);
 
 cpu::vib::Hessian driver;
 driver.on(ATV::vib::Phase::force).add(std::move(rhf));
@@ -261,8 +261,8 @@ Two API details that decide whether your result is meaningful:
   residual gradient.
 - **Converge each displaced SCF tightly.** Finite differences amplify noise:
   a loosely converged SCF injects convergence error into every $\pm h$ force,
-  and the second difference magnifies it. An `RHF` with `tol = 1e-12` with
-  `conv_tol_grad = 1e-9` above is exactly what the parity tests use so each
+  and the second difference magnifies it. An `RHF` with the tolerance 1e-12 Ha and
+  the residual 1e-9 above is exactly what the parity tests use so each
   displaced force is gradient-stationary. This is the
   [Systems and Units](ch01-foundations.md) finite-difference discipline applied one
   derivative order higher.
@@ -458,7 +458,7 @@ Analytic Hessians are currently **RHF only**.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::vib::HessianResult H = cpu::scf::Hessian<cpu::scf::RHF>{rhf}.run(frame); // eV/Å²
 // mass-weight → project TR → diagonalise → frequencies [cm⁻¹]
 ```

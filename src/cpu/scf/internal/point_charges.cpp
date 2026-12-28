@@ -79,7 +79,7 @@ xt::xtensor<double, 2> PointChargeEmbedding::core_matrix(const std::vector<nativ
                 {
                     for (int ib = 0; ib < B.n_cart; ++ib)
                     {
-                        const double v = q_[c] * buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
+                        const double v = q_[c] * buf[static_cast<std::size_t>(ia) * B.n_cart + ib];
                         const int row = A.ao_start + ia;
                         const int col = B.ao_start + ib;
                         V(row, col) += v;
@@ -192,6 +192,7 @@ void PointChargeEmbedding::accumulate_qm_center_gradient(xt::xtensor<double, 2>&
                         nuclear_deriv_prim_center_general(a_ang, b_ang, si.alpha[p], si.center, sj.alpha[q], sj.center,
                                                           C, dA);
                         // d/dB: raise on B (swap roles)
+                        // NOLINTNEXTLINE(readability-suspicious-call-argument): the derivative of B is that of A with the roles swapped
                         nuclear_deriv_prim_center_general(b_ang, a_ang, sj.alpha[q], sj.center, si.alpha[p], si.center,
                                                           C, dB);
                         for (int d = 0; d < 3; ++d)

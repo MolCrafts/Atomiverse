@@ -213,13 +213,30 @@ struct RKS::Stage : cuda::Component
     }
 };
 
-RKS::RKS(BasisSet basis, cpu::xc::XCType xc, int charge) : basis(basis), xc(xc), charge(charge)
+RKS::RKS(BasisSet basis, cpu::xc::XCType xc, int charge) : basis_(basis), xc_(xc), charge_(charge)
 {
     if (basis != BasisSet::STO3G || xc != cpu::xc::XCType::LSDA)
         throw std::invalid_argument("CUDA RKS requires STO-3G and LSDA");
     for (auto p : {Phase::fock, Phase::mix, Phase::diagonalize, Phase::density, Phase::check})
         this->on(p).add(Stage(*this, p));
     this->build();
+}
+
+void RKS::set_convergence(double tol, std::optional<double> residual)
+{
+    if (!(tol > 0) || !std::isfinite(tol))
+        throw std::invalid_argument("cuda::scf::RKS::set_convergence: tol must be finite and > 0");
+    if (residual && (!(*residual > 0) || !std::isfinite(*residual)))
+        throw std::invalid_argument("cuda::scf::RKS::set_convergence: residual must be finite and > 0");
+    tol_ = tol;
+    residual_ = residual;
+}
+
+void RKS::set_max_iter(int n)
+{
+    if (n < 1 || n == INT_MAX)
+        throw std::invalid_argument("cuda::scf::RKS::set_max_iter: n must be at least 1 and below INT_MAX");
+    max_iter_ = n;
 }
 
 void RKS::calc_energy(cpu::Frame& frame)
@@ -232,9 +249,8 @@ void RKS::calc_energy(cpu::Frame& frame)
         return;
     }
     const int na = frame.nlocal();
-    if (na <= 0 || na > 215 || max_iter < 1 || max_iter >= INT_MAX || !std::isfinite(tol) || tol <= 0 ||
-        !std::isfinite(conv_tol_grad) || conv_tol_grad == 0)
-        throw std::invalid_argument("Invalid CUDA RKS size or convergence settings");
+    if (na <= 0 || na > 215)
+        throw std::invalid_argument("CUDA RKS takes 1 to 215 atoms");
     // The integrals see the molecule whole; the Frame keeps its coordinates.
     cpu::Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
@@ -259,7 +275,7 @@ void RKS::calc_energy(cpu::Frame& frame)
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     if (n * n * n * n > free_bytes / sizeof(double))
         throw std::runtime_error("CUDA RKS dense ERIs exceed available memory");
-    auto electrons = std::accumulate(z.begin(), z.end(), 0LL) - charge;
+    auto electrons = std::accumulate(z.begin(), z.end(), 0LL) - charge_;
     if (electrons <= 0 || electrons % 2 || electrons > 2 * shells.n_ao)
         throw std::invalid_argument("CUDA RKS requires a positive closed-shell "
                                     "occupation within the basis");
@@ -267,11 +283,10 @@ void RKS::calc_energy(cpu::Frame& frame)
     {
         setup_pass(frame);
         auto stream = static_cast<cudaStream_t>(backend_->context().stream);
-        Cycle cycle({stream, backend_->frame(), 0}, shells, electrons / 2, tol,
-                    conv_tol_grad < 0 ? sqrt(tol) : conv_tol_grad);
+        Cycle cycle({stream, backend_->frame(), 0}, shells, electrons / 2, tol_, residual_tol());
         cycle.setup(backend_->context().host_box, z.data(), atoms.data());
         cycle_ = &cycle;
-        for (int i = 0; i <= max_iter; ++i)
+        for (int i = 0; i <= max_iter_; ++i)
             backend_->execute_phases(plan(), i, 0, plan().slots.size());
         cycle_ = nullptr;
         ATV_CUDA_CHECK(cudaMemcpyAsync(cycle.host, cycle.device, sizeof(Result), cudaMemcpyDeviceToHost, stream));

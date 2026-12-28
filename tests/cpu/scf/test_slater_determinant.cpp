@@ -125,7 +125,7 @@ void expect_matrix_near(const RealMatrix& a, const RealMatrix& b, double tol)
 }
 
 /// The reference restricted determinant: Aufbau, 2 electrons per spin.
-SlaterDeterminant make_restricted() { return SlaterDeterminant(make_c_alpha(), make_eps(), make_f_aufbau(), 2); }
+SlaterDeterminant make_restricted() { return {make_c_alpha(), make_eps(), make_f_aufbau(), 2}; }
 
 /// The reference unrestricted determinant: n_alpha = 2, n_beta = 1.
 SlaterDeterminant make_unrestricted()
@@ -319,8 +319,8 @@ TEST(SlaterDeterminant, OrbitalEnergyReturnsEpsilon)
 TEST(SlaterDeterminant, OrbitalEnergyRejectsOutOfRangeIndex)
 {
     SlaterDeterminant sd = make_restricted();
-    EXPECT_THROW(sd.orbital_energy(Spin::alpha, 3), std::out_of_range);
-    EXPECT_THROW(sd.orbital_energy(Spin::alpha, -1), std::out_of_range);
+    EXPECT_THROW((void)sd.orbital_energy(Spin::alpha, 3), std::out_of_range);
+    EXPECT_THROW((void)sd.orbital_energy(Spin::alpha, -1), std::out_of_range);
 }
 
 // ── 8. Restricted beta view ──────────────────────────────────────────
@@ -369,8 +369,7 @@ TEST(SlaterDeterminant, WithOccupationOnLvalueMovesElectronAndKeepsOriginal)
     EXPECT_NEAR(sd.homo(Spin::alpha), -0.5, 1e-15);
 }
 
-// && path: chaining off a temporary (the with_gradient ref-qualified
-// precedent) — construct, promote in one expression, use the result.
+// && path: chaining off a temporary — construct, promote in one expression, use the result.
 TEST(SlaterDeterminant, WithOccupationOnTemporaryMovesElectron)
 {
     SlaterDeterminant excited =
@@ -384,9 +383,9 @@ TEST(SlaterDeterminant, WithOccupationRejectsInvalidTransfer)
 {
     SlaterDeterminant sd = make_restricted();
     // from = 2 has f = 0 (not 1).
-    EXPECT_THROW(sd.with_occupation(Spin::alpha, 2, 1), std::invalid_argument);
+    EXPECT_THROW((void)sd.with_occupation(Spin::alpha, 2, 1), std::invalid_argument);
     // to = 0 has f = 1 (not 0).
-    EXPECT_THROW(sd.with_occupation(Spin::alpha, 1, 0), std::invalid_argument);
+    EXPECT_THROW((void)sd.with_occupation(Spin::alpha, 1, 0), std::invalid_argument);
 }
 
 // ── 10. validate(S) — the S-dependent invariants ─────────────────────

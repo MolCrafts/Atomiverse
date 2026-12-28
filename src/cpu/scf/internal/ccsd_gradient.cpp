@@ -53,8 +53,8 @@ Frame displace(const Frame& frame, int A, int d, double delta_A)
 double ccsd_tot_ha(const Frame& frame, BasisSet basis, double scf_tol)
 {
     RHF rhf{basis};
-    rhf.tol = scf_tol;
-    rhf.max_iter = 200;
+    rhf.set_convergence(scf_tol);
+    rhf.set_max_iter(200);
     Frame f = frame;
     const CCSDResult c = CCSD<RHF>{rhf}.calc_energy(f);
     if (!rhf.converged() || !c.converged)

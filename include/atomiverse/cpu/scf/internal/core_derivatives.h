@@ -46,7 +46,7 @@ class CoreDerivatives
                                const std::vector<native::Atom>& nuclei, double* out, double* overlap = nullptr);
     // Bounded inspection of any ordered shell pair, same component layout.
     // Uses reserved worker scratch; calls on one owner must not overlap.
-    [[nodiscard]] std::vector<double> inspect(int bra, int ket) const;
+    [[nodiscard]] std::vector<double> inspect(int a, int b) const;
     [[nodiscard]] const std::vector<Pair>& pairs() const;
     [[nodiscard]] const Response& response() const;
     [[nodiscard]] int n_ao() const;

@@ -124,11 +124,12 @@ void write_fw(RealMatrix& c_fw, const RealMatrix& large, const RealMatrix& small
 // product inside each worker, keeping intermediates column-major.
 RealMatrix product(const RealMatrix& a, const RealMatrix& b, char ta = 'N', char tb = 'N')
 {
-    const auto m = a.shape(ta == 'N' ? 0 : 1);
-    const int k = a.shape(ta == 'N' ? 1 : 0);
-    const auto n = b.shape(tb == 'N' ? 1 : 0);
-    auto out = RealMatrix::from_shape({m, n});
-    linalg::internal::cdiis_product(ta, tb, m, n, k, a.data(), a.shape(0), b.data(), b.shape(0), out.data(), m);
+    const auto extent = [](const RealMatrix& x, int axis) { return static_cast<int>(x.shape(axis)); };
+    const int m = extent(a, ta == 'N' ? 0 : 1);
+    const int k = extent(a, ta == 'N' ? 1 : 0);
+    const int n = extent(b, tb == 'N' ? 1 : 0);
+    auto out = RealMatrix::from_shape({static_cast<std::size_t>(m), static_cast<std::size_t>(n)});
+    linalg::internal::cdiis_product(ta, tb, m, n, k, a.data(), extent(a, 0), b.data(), extent(b, 0), out.data(), m);
     return out;
 }
 
@@ -316,10 +317,12 @@ X2cWorkspace::X2cWorkspace(const RealMatrix& S, const RealMatrix& T, const RealM
     hcore_ = 0.5 * (hcore_ + xt::transpose(hcore_));
 }
 
-xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, const xt::xtensor<double, 2>& T_in,
-                                          const xt::xtensor<double, 2>& V_in, const xt::xtensor<double, 2>& W_in,
-                                          const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
-                                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW, double c)
+namespace
+{
+void check_gradient_input(const xt::xtensor<double, 2>& S_in, const xt::xtensor<double, 2>& T_in,
+                          const xt::xtensor<double, 2>& V_in, const xt::xtensor<double, 2>& W_in,
+                          const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
+                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW, double c)
 {
     const int n = static_cast<int>(S_in.shape(0));
     const auto square = [&](const xt::xtensor<double, 2>& M, const char* name) {
@@ -354,6 +357,17 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     check4(dT, "dT");
     check4(dV, "dV");
     check4(dW, "dW");
+}
+} // namespace
+
+xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, const xt::xtensor<double, 2>& T_in,
+                                          const xt::xtensor<double, 2>& V_in, const xt::xtensor<double, 2>& W_in,
+                                          const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
+                                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW, double c)
+{
+    const int n = static_cast<int>(S_in.shape(0));
+    check_gradient_input(S_in, T_in, V_in, W_in, dS, dT, dV, dW, c);
+    const int natm = static_cast<int>(dS.shape(0));
 
     // RealMatrix is column-major; the integral blocks are row-major.
     const RealMatrix S = S_in;

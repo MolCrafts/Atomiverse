@@ -125,7 +125,7 @@ TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices)
 {
     constexpr int ng = 16 * 17 * 19;
     KpointFft fft({16, 17, 19});
-    std::vector<std::complex<double>> grid(2 * ng);
+    std::vector<std::complex<double>> grid(std::size_t{2} * ng);
     grid[0] = {1, 2};
     grid[2 * ng - 1] = {-3, 4};
     const auto original = grid;

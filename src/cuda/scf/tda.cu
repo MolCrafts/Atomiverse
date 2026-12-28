@@ -78,8 +78,8 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     const bool singlet = channel == cpu::scf::ExcitationChannel::singlet;
     if (!singlet && channel != cpu::scf::ExcitationChannel::triplet)
         throw std::invalid_argument("CUDA TDA: invalid spin channel");
-    auto pack =
-        cpu::scf::internal::pack_cartesian_shells(mf_.basis, mf_.host_Z_.data(), static_cast<int>(mf_.host_Z_.size()));
+    auto pack = cpu::scf::internal::pack_cartesian_shells(mf_.basis(), mf_.host_Z_.data(),
+                                                          static_cast<int>(mf_.host_Z_.size()));
     if (pack.n_ao != n || pack.n_shells != ws.n_shells)
         throw std::invalid_argument("CUDA TDA requires Cartesian RHF orbitals");
     if (singlet)

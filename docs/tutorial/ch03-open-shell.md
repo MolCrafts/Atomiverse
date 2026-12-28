@@ -155,8 +155,8 @@ In the example, that choice appears directly in calls such as
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, n_alpha, n_beta};
-uhf.tol = tol;
-uhf.max_iter = max_iter;
+uhf.set_convergence(tol);
+uhf.set_max_iter(max_iter);
 uhf.calc_energy(frame);                       // eV energy on frame.meta.get(kEnergy)
 double e_ha = uhf.energy();           // total energy [Hartree]
 const auto& det = uhf.determinant();  // per-spin orbitals and occupations
@@ -355,8 +355,8 @@ channels with half of the converged neutral density,
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
 cpu::scf::RHF neutral{basis, /*charge=*/0};
-neutral.tol = tol;
-neutral.max_iter = max_iter;
+neutral.set_convergence(tol);
+neutral.set_max_iter(max_iter);
 neutral.calc_energy(frame);
 
 cpu::scf::SCFInitialGuess guess;                              // scf_guess.h
@@ -365,7 +365,7 @@ guess.P_beta  = guess.P_alpha;                                // restricted dens
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF cation{basis, N/2, N/2 - 1, /*charge=*/1};
-cation.tol = tol;
+cation.set_convergence(tol);
 cation.calc_energy(frame, &guess);
 ```
 
@@ -457,7 +457,7 @@ unstable mode for use as a UHF guess:
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 rhf.calc_energy(frame); // H2, R = 1.5 Å
 
 auto st = cpu::scf::Stability<cpu::scf::RHF>{rhf}.run();
@@ -526,7 +526,7 @@ bug report.
 ```cpp
 // O2 triplet, R = 1.2075 Å, (n_alpha, n_beta) = (9, 7), STO-3G
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7}; // requires n_alpha >= n_beta
-rohf.tol = 1e-12;
+rohf.set_convergence(1e-12);
 rohf.calc_energy(frame);
 // energy ≈ −147.632167 Ha; spin contamination = 0
 
@@ -536,7 +536,7 @@ ch3.calc_energy(frame_ch3); // ≈ −39.072133 Ha, <S²> = 0.75
 ```
 
 Unsupported paths raise rather than take a wrong branch: `calc_forces()`,
-`mp2()`/`fci()`, `soscf`, and `level_shift` are not available for ROHF.
+`mp2()`/`fci()`, SOSCF and a level shift are not available for ROHF.
 
 ### When to choose ROHF or UHF
 
@@ -638,8 +638,8 @@ convergence the Mulliken spin vectors (real algebra: magnetisation in the
 ```cpp
 // equilateral H3, side 1.0 Å, STO-3G
 cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, /*n_electrons=*/3}; // total electron count for spinor aufbau
-ghf.tol = 1e-12;
-ghf.guess_spin_rotation = 2.0 * M_PI / 3.0; // geometry-adapted Néel angle
+ghf.set_convergence(1e-12);
+ghf.set_guess_spin_rotation(2.0 * M_PI / 3.0); // geometry-adapted Néel angle
 ghf.calc_energy(frame);
 // energy ≈ −1.340440 Ha, below best collinear UHF by ~4.5 mHa
 ```
@@ -647,7 +647,7 @@ ghf.calc_energy(frame);
 **The initial guess must break collinearity.** A collinear guess is invariant
 under the SCF map (the Fock matrix stays block diagonal), so DIIS can converge
 cleanly to a collinear saddle whose energy equals UHF. Setting
-`guess_spin_rotation = 0` exhibits that trap (unit-tested). Construction of
+The rotation 0 exhibits that trap (unit-tested). Construction of
 the non-collinear guess follows the usual local-moment recipe: unrotated
 charge density plus site moments with angles
 \(\theta_\mu = \texttt{guess\_spin\_rotation}\cdot\mu\). Angles that are too
@@ -661,7 +661,7 @@ section `h3_ghf_sto3g` of case `scf/ghf`.
 
 Analytic nuclear forces are supported (`ghf.calc_forces(frame)`; pin in section
 `ghf-grad-h3-sto3g` of case `scf/ghf`). Unsupported (explicit errors):
-`mp2()`/`fci()`, `soscf`, `level_shift`, EDIIS/ADIIS, non-Hcore guesses.
+`mp2()`/`fci()`, SOSCF, level shift, EDIIS/ADIIS, non-Hcore guesses.
 Spinor exchange requires a stored dense ERI (`compute_eri`, on by default).
 
 | System | Quantity | Engine | PySCF 2.14.0 |

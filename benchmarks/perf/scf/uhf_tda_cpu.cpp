@@ -12,8 +12,8 @@ ATV_PERF_CASE(
 {
     uhf_tda::measure(s, [](ATV::cpu::Frame& frame, int alpha, int beta, double tol, int roots) {
         UHF mf(BasisSet::STO3G, alpha, beta, 1, tol, water_chain::kMaxIterations);
-        mf.init_guess = InitGuess::MINAO;
-        mf.conv_tol_grad = tol;
+        mf.set_convergence(mf.tol(), tol);
+        mf.set_init_guess(InitGuess::MINAO);
         mf.calc_energy(frame);
         return std::tuple{mf.energy(), mf.iterations(), TDA<UHF>{mf}.solve(roots)};
     });

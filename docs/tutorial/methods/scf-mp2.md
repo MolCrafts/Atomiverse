@@ -51,9 +51,9 @@ frame.box = molpy.Box.cube(20.0)
 
 for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
     mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
-    mf.init_guess = "minao"
-    mf.conv_tol_grad = 1e-11
-    mf.diis_space = 12
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-11)
+    mf.set_diis(12, start=5)
     result = method(mf).calc_energy(frame)
     print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV
@@ -90,7 +90,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-10
+rhf.set_convergence(rhf.tol, residual=1e-10)
 mp2 = scf.MP2(rhf)
 h = scf.MP2Hessian(mp2).run(frame)
 print(h[5, 5])  # d²E/dz₂² in eV/Å²
@@ -106,14 +106,14 @@ Use a Cartesian basis and ordinary molecular RHF with all electrons
 correlated. Frozen cores, spin scaling, density fitting, external fields,
 embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
 The displaced calculations run in vacuum, so the Hessian rejects active
-continuum solvation (`WithSolvent<RHF>::mf` with `eps > 0`) before SCF.
+continuum solvation (`WithSolvent<RHF>`) before SCF.
 Allow for one reference solve and 6N fresh analytic force calculations
 at displacements of ±0.0001 Bohr. Tight SCF tolerances limit noise in
 the difference. Failure to converge raises an exception.
 
 ## Density-fitted closed-shell MP2
 
-Set `rhf.ri = "JK"` to fit both Coulomb and exchange in RHF. Use `"J"`
+Call `rhf.set_density_fitting("JK")` to fit both Coulomb and exchange in RHF. Use `"J"`
 to keep exact exchange. MP2 reuses the RHF fit in both cases. The default
 `"none"` selects canonical MP2. This example uses the
 `def2-universal-jkfit` auxiliary basis.
@@ -138,10 +138,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-8
-rhf.init_guess = "hcore"
-rhf.ri = "JK"
-rhf.aux_basis = "def2-universal-jkfit"
+rhf.set_convergence(rhf.tol, residual=1e-8)
+rhf.set_init_guess("hcore")
+rhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
 result = scf.MP2(rhf, frozen=1).calc_energy(frame)
 print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
 print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
@@ -154,7 +153,7 @@ RHF and computes both spin channels once.
 
 ```python
 rhf = scf.RHF("STO-3G", tol=1e-12)
-rhf.conv_tol_grad = 1e-8
+rhf.set_convergence(rhf.tol, residual=1e-8)
 scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).calc_energy(frame)
 sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).calc_energy(frame)
 print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
@@ -250,7 +249,7 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
 - The historical examples below use PySCF **2.14.0**. The separate
   [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
   uses PySCF **2.15.1** and includes a second set of pins with
-  `conv_tol_grad=1e-11`. Both use Cartesian AOs and `conv_tol=1e-12`.
+  a gradient threshold of 1e-11. Both use Cartesian AOs and `conv_tol=1e-12`.
   PySCF has no `mp.MP3` / `mp.MP4`. The corresponding pins
   rebuild the diagrams on PySCF RHF orbitals and `ao2mo` MO ERIs.
 - **Water** (RMP2 sections): O (0, 0, 0.1173), H (0, ±0.7572, −0.4692) Å.
@@ -284,8 +283,8 @@ frame.span(kAtom_z)[1] = 1.2075;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
@@ -296,9 +295,9 @@ guess.has_alpha = true;
 guess.has_beta  = true;
 
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
-uhf.conv_tol_grad = 1e-11;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
+uhf.set_convergence(uhf.tol(), 1e-11);
 ```
 
 ## References
@@ -326,7 +325,7 @@ geometry/basis.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};  // 6-31G*
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
 mp_corr.frozen = 1;   // freeze lowest occupied spatial MO (O 1s)
 const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
@@ -369,7 +368,7 @@ amplitudes — no extra \(O(N^5)\) cost beyond RMP2.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
 mp_corr.os_scale = 1.2;
 mp_corr.ss_scale = 1.0 / 3.0;
@@ -589,8 +588,8 @@ that path via the private `romp2_energy` kernel.
 
 ```cpp
 ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 const ATV::cpu::scf::MP2Result mp2 =
     ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.calc_energy(frame);
 // mp2.e_corr, mp2.e_tot [Ha]; rohf.energy() = E_ROHF [Ha]
@@ -678,8 +677,8 @@ The \(E^{(2)}\) of the oracle cross-checks `mp.MP2` to machine precision.
 
 ```cpp
 ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 const ATV::cpu::scf::MP3Result mp3 =
     ATV::cpu::scf::MP3<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp3.e_corr_mp2, mp3.e_corr_mp3, mp3.e_corr, mp3.e_tot [Ha]
@@ -776,8 +775,8 @@ The oracle's \(E^{(2)}\) matches `mp.MP2` to machine precision and
 
 ```cpp
 ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 const ATV::cpu::scf::MP4Result mp4 =
     ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
 // mp4.e_corr_mp2, mp4.e_corr_mp3, mp4.e_corr_mp4 [Ha]

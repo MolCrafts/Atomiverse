@@ -28,12 +28,12 @@ using namespace ATV;
 TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance)
 {
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_EQ(krhf.k_mesh[0], 2);
-    EXPECT_EQ(krhf.k_mesh[1], 1);
-    EXPECT_EQ(krhf.k_mesh[2], 1);
-    EXPECT_EQ(krhf.charge, 0);
-    EXPECT_DOUBLE_EQ(krhf.tol, 1e-9);
-    EXPECT_EQ(krhf.sigma_ha, 0);
+    EXPECT_EQ(krhf.k_mesh()[0], 2);
+    EXPECT_EQ(krhf.k_mesh()[1], 1);
+    EXPECT_EQ(krhf.k_mesh()[2], 1);
+    EXPECT_EQ(krhf.charge(), 0);
+    EXPECT_DOUBLE_EQ(krhf.tol(), 1e-9);
+    EXPECT_EQ(krhf.sigma_ha(), 0);
 }
 
 TEST(KRHF, ConstructorRejectsInvalidWidth)
@@ -45,7 +45,7 @@ TEST(KRHF, ConstructorRejectsInvalidWidth)
 TEST(KRHF, DefaultBudgetIsIterationCap)
 {
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_EQ(krhf.default_budget(), krhf.max_iter);
+    EXPECT_EQ(krhf.default_budget(), krhf.max_iter());
 }
 
 TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)

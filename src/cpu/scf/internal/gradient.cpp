@@ -41,7 +41,10 @@ namespace ATV::cpu::scf
 
 // ── Shared helpers ───────────────────────────────────────────────────
 
-static std::pair<double, double> gradient_metrics(const xt::xtensor<double, 2>& grad)
+namespace
+{
+
+std::pair<double, double> gradient_metrics(const xt::xtensor<double, 2>& grad)
 {
     const int natm = static_cast<int>(grad.shape()[0]);
     double max_abs = 0.0;
@@ -60,8 +63,8 @@ static std::pair<double, double> gradient_metrics(const xt::xtensor<double, 2>& 
     return {max_abs, max_atom_norm};
 }
 
-static void accumulate_W(xt::xtensor<double, 2>& W, const xt::xtensor<double, 2>& C,
-                         const xt::xtensor<double, 1>& eigenvalues, int n_occ, int /*n_basis*/)
+void accumulate_W(xt::xtensor<double, 2>& W, const xt::xtensor<double, 2>& C, const xt::xtensor<double, 1>& eigenvalues,
+                  int n_occ, int /*n_basis*/)
 {
     // W += Σ_i ε_i · c_i · c_i^T   (energy-weighted density matrix)
     for (int i = 0; i < n_occ; ++i)
@@ -74,9 +77,9 @@ static void accumulate_W(xt::xtensor<double, 2>& W, const xt::xtensor<double, 2>
     }
 }
 
-static void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::xtensor<double, 2>& P,
-                                       const xt::xtensor<double, 2>& W, const IntegralDerivPack& dpack, int /*n_basis*/,
-                                       int natm, const xt::xtensor<double, 4>* d_hcore)
+void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::xtensor<double, 2>& P,
+                                const xt::xtensor<double, 2>& W, const IntegralDerivPack& dpack, int /*n_basis*/,
+                                int natm, const xt::xtensor<double, 4>* d_hcore)
 {
     // grad(A,d) = Tr[P · dH] − Tr[W · dS] + dV_nuc.
     // dH is dT+dV, or dh^X2C when `d_hcore` is set (x2c-1e). One
@@ -104,6 +107,8 @@ static void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::x
         }
     }
 }
+
+} // namespace
 
 /// @brief Accumulate the exchange-correlation contribution dE_xc/dR_A.
 ///
@@ -162,10 +167,14 @@ static void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::x
 /// @param natm          Number of atoms.
 /// @param n             Number of basis functions.
 
-static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const internal::IntegralView& integrals,
-                                   const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb,
-                                   xc::XCType xc_type, GridLevel grid_level, int n_radial, int n_angular, int natm,
-                                   int n, const ATV::electronic::XcFunctional* functional, ATV::electronic::XcSpin spin)
+namespace
+{
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one quadrature loop, see the lambda
+void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const internal::IntegralView& integrals,
+                            const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb, xc::XCType xc_type,
+                            GridLevel grid_level, int n_radial, int n_angular, int natm, int n,
+                            const ATV::electronic::XcFunctional* functional, ATV::electronic::XcSpin spin)
 {
     // Built-in and external providers use the same ingredient declaration
     // and gradient chain rule; exact exchange belongs to the two-electron term.
@@ -197,6 +206,7 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
     // workspace independently of the total molecular grid size.
     constexpr int block_size = 256;
     const int total_points = static_cast<int>(grid.points.size());
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over a block: orbitals, density, potential, forces
     const auto accumulate_block = [&](int start, xt::xtensor<double, 2>& local) {
         const int G = std::min(block_size, total_points - start);
         const auto Gs = static_cast<size_t>(G);
@@ -536,16 +546,17 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
         grad_out += local;
 }
 
+} // namespace
+
 // ── Unified gradient ─────────────────────────────────────────────────
 
 namespace internal
 {
 
 ScfGradient::ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
-                         int n_angular, bool xc_grad_project_translation, bool d4,
-                         const ATV::electronic::XcFunctional* functional)
+                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional), grid_level_(grid_level),
-      n_radial_(n_radial), n_angular_(n_angular), xc_grad_project_translation_(xc_grad_project_translation), d4_(d4)
+      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion)
 {
 }
 
@@ -764,7 +775,7 @@ xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView
         Pa_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
         Pb_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pb, ct));
     }
-    xt::xtensor<double, 2> grad_xc = xt::zeros<double>({natm, (int)3});
+    xt::xtensor<double, 2> grad_xc = xt::zeros<double>({natm, 3});
     accumulate_xc_gradient(
         grad_xc, integrals, integrals.spherical() ? Pa_cart : Pa, integrals.spherical() ? Pb_cart : Pb, xc_type_,
         grid_level_, n_radial_, n_angular_, natm, n_cart, functional_,
@@ -772,6 +783,202 @@ xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView
 
     return grad_xc;
 }
+
+namespace
+{
+
+/// The nuclei and shells with one atom moved along one axis; the other atoms keep their exact bits.
+struct DisplacedGeometry
+{
+    std::vector<native::Atom> atoms;
+    std::vector<native::Shell> shells;
+};
+
+DisplacedGeometry displaced(const internal::IntegralView& integrals, int atom, int axis, double step)
+{
+    DisplacedGeometry out{integrals.atoms, integrals.shells};
+    const double* center = integrals.atoms[static_cast<std::size_t>(atom)].pos;
+    out.atoms[static_cast<std::size_t>(atom)].pos[axis] += step;
+    for (auto& s : out.shells)
+    {
+        if (s.center[0] == center[0] && s.center[1] == center[1] && s.center[2] == center[2])
+            s.center[axis] += step;
+    }
+    return out;
+}
+
+/// Analytic ECP term Tr[P dU/dR].
+void add_ecp_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                      const xt::xtensor<double, 2>& P)
+{
+    const int natm = static_cast<int>(integrals.atoms.size());
+    internal::EcpIntegrals ecp{integrals.shells, integrals.ecp_centers};
+    const auto du = ecp.nuclear_derivative(natm, integrals.shell_atom);
+    const auto ct = xt::transpose(integrals.c2s);
+    for (int A = 0; A < natm; ++A)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            xt::xtensor<double, 2> block = xt::view(du, A, d, xt::all(), xt::all());
+            if (integrals.spherical())
+                block = xt::linalg::dot(ct, xt::linalg::dot(block, integrals.c2s));
+            grad(A, d) += xt::sum(P * block)();
+        }
+    }
+}
+
+// ── Point-charge embedding (QM/MM) gradient ──────────────────────────
+// Analytic both legs (esmm-qmmm-01):
+//   QM nuclei: Tr[P·dV/dR_A] + classical nucleus–MM Coulomb
+//   MM sites:  Tr[P·dV/dR_C] + classical (third law) + optional MM–MM
+// No central-difference core_matrix rebuild.
+/// @return The gradient on the MM sites.
+xt::xtensor<double, 2> add_embedding_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                                              const xt::xtensor<double, 2>& P)
+{
+    if (!integrals.ecp_centers.empty())
+    {
+        throw std::runtime_error("ScfGradient: point-charge embedding + ECP is not supported "
+                                 "(analytic embedding path refuses the combination; no silent "
+                                 "FD fallback)");
+    }
+    const internal::PointChargeEmbedding emb{integrals.embed_charges};
+    const int natm = static_cast<int>(integrals.atoms.size());
+    const int n_cart = integrals.n_ao_cart();
+    // Density in Cartesian AO basis for on-the-fly contraction.
+    xt::xtensor<double, 2> P_cart = P;
+    if (integrals.spherical())
+    {
+        // P^cart = c2s · P^sph · c2sᵀ
+        P_cart = xt::linalg::dot(integrals.c2s, xt::linalg::dot(P, xt::transpose(integrals.c2s)));
+    }
+    if (static_cast<int>(P_cart.shape(0)) != n_cart || static_cast<int>(P_cart.shape(1)) != n_cart)
+        throw std::runtime_error("ScfGradient: embedding density cart shape mismatch");
+
+    std::vector<int> shell_to_atom(static_cast<std::size_t>(n_cart), -1);
+    for (int i = 0; i < n_cart; ++i)
+    {
+        const double* c = integrals.shells[static_cast<std::size_t>(i)].center;
+        for (int a = 0; a < natm; ++a)
+        {
+            const double* p = integrals.atoms[static_cast<std::size_t>(a)].pos;
+            if (c[0] == p[0] && c[1] == p[1] && c[2] == p[2])
+            {
+                shell_to_atom[static_cast<std::size_t>(i)] = a;
+                break;
+            }
+        }
+        if (shell_to_atom[static_cast<std::size_t>(i)] < 0)
+            throw std::runtime_error("ScfGradient: embed shell center has no matching atom");
+    }
+
+    emb.accumulate_qm_center_gradient(grad, integrals.shells, P_cart, shell_to_atom, integrals.atoms);
+
+    const int nc = emb.n_charges();
+    xt::xtensor<double, 2> site_grad_ha = xt::zeros<double>({nc, 3});
+    emb.accumulate_site_gradient(site_grad_ha, integrals.shells, P_cart, integrals.atoms);
+    if (integrals.embed_self_energy)
+        emb.accumulate_self_gradient(site_grad_ha);
+
+    ATV_INFO("[gradient] embed (QM/MM) analytic gradient (n_charges={}, "
+             "self_energy={})",
+             nc, integrals.embed_self_energy);
+    return site_grad_ha;
+}
+
+// ── Uniform external electric field gradient ─────────────────────────
+// The field 1e operator V_field = Σ_a F_a⟨μ|(r−R₀)_a|ν⟩ is folded into
+// Hcore and the classical nuclear field energy −Σ_A Z_A F·(R_A−R₀) into
+// V_nuc (both density-independent). dE_field/dR_A adds the explicit
+// derivative of both (the density response is already in P/W), obtained by
+// central difference — displacing atom A moves its shells AND the nuclear-
+// charge center R₀, both recomputed by rebuilding ExternalField.
+void add_field_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                        const xt::xtensor<double, 2>& P)
+{
+    const int natm = static_cast<int>(integrals.atoms.size());
+    const std::array<double, 3>& fld = integrals.external_field;
+    const bool sph = integrals.spherical();
+    const auto& c2s = integrals.c2s;
+    xt::xtensor<double, 2> ct;
+    if (sph)
+        ct = xt::transpose(c2s);
+    const double h = 1e-4; // Bohr
+    for (int A = 0; A < natm; ++A)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            auto plus = displaced(integrals, A, d, h);
+            auto minus = displaced(integrals, A, d, -h);
+            const internal::ExternalField fp{fld, plus.atoms};
+            const internal::ExternalField fm{fld, minus.atoms};
+            xt::xtensor<double, 2> Vp = fp.core_matrix(plus.shells);
+            xt::xtensor<double, 2> Vm = fm.core_matrix(minus.shells);
+            if (sph)
+            {
+                Vp = xt::linalg::dot(ct, xt::linalg::dot(Vp, c2s));
+                Vm = xt::linalg::dot(ct, xt::linalg::dot(Vm, c2s));
+            }
+            const double d_enuc = (fp.nuclear_energy(plus.atoms) - fm.nuclear_energy(minus.atoms)) / (2.0 * h);
+            grad(A, d) += xt::sum(P * (Vp - Vm))() / (2.0 * h) + d_enuc;
+        }
+    }
+    ATV_INFO("[gradient] external-field gradient term added");
+}
+
+// ── C-PCM / COSMO free-energy gradient (fixed-P semi-numerical) ─────
+// Free energy G = E_HF_vac[P] + ΔG_el[P,R]. The vacuum HF terms above use
+// the solvent-polarized density P and energy-weighted W from the full
+// (vacuum+V_pcm) Fock eigenvalues — orbital response cancels by the
+// Brillouin condition of the solvent Fock. The remaining piece is
+// ∂ΔG_el/∂R|_P, obtained by central difference: rebuild the cavity +
+// unit-charge AO potentials at R±h with the FIXED reference density.
+// Hard bury-delete makes the surface discontinuous; h is small enough
+// that equilibrium H₂O stays off the topology jumps.
+// Refs: Barone & Cossi, J. Phys. Chem. A 102, 1995 (1998); free-energy
+// form ΔG = ½ q·V with q = −f S^{-1} V ⇒ ∂ΔG/∂R|_P = q·∂V/∂R − ½ q·∂S·q.
+void add_solvent_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                          const xt::xtensor<double, 2>& P)
+{
+    const int natm = static_cast<int>(integrals.atoms.size());
+    const double h = 1e-4; // Bohr
+    const bool sph = integrals.spherical();
+    const auto& c2s = integrals.c2s;
+    const double eps = integrals.solvent_eps;
+    const double scale = integrals.solvent_radii_scale;
+    const double x = integrals.solvent_x;
+    const SolventModel model = integrals.solvent_model;
+    constexpr int kLeb = 302;
+    const auto delta_g_at = [&](std::vector<native::Atom> atoms, const std::vector<native::Shell>& shells) {
+        internal::Pcm pcm(std::move(atoms), eps, scale, x, kLeb, model);
+        if (sph)
+        {
+            pcm.prepare(shells, c2s);
+        }
+        else
+        {
+            pcm.prepare(shells);
+        }
+        return pcm.update(P).delta_g_el;
+    };
+    for (int A = 0; A < natm; ++A)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            auto plus = displaced(integrals, A, d, h);
+            auto minus = displaced(integrals, A, d, -h);
+            const double d_dg =
+                (delta_g_at(std::move(plus.atoms), plus.shells) - delta_g_at(std::move(minus.atoms), minus.shells)) /
+                (2.0 * h);
+            grad(A, d) += d_dg;
+        }
+    }
+    ATV_INFO("[gradient] C-PCM free-energy gradient term added "
+             "(eps={}, x={}, leb={})",
+             eps, x, kLeb);
+}
+
+} // namespace
 
 GradientResult ScfGradient::assemble_(const Frame& frame, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
@@ -820,7 +1027,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     auto dpack = IntegralDerivPack{integrals};
     ATV_DEBUG("[gradient] derivative_pack_ms={:.1f}", elapsed_ms(t_dpack));
 
-    xt::xtensor<double, 2> grad = xt::zeros<double>({(int)natm, (int)3});
+    xt::xtensor<double, 2> grad = xt::zeros<double>({natm, 3});
 
     const auto t_common = LogClock::now();
     // x2c-1e replaces dT+dV inside the one common contraction. W on the
@@ -838,7 +1045,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
         d_hcore = &dh_x2c;
         ATV_INFO("[gradient] x2c-1e h^X2C nuclear derivative");
     }
-    xt::xtensor<double, 2> grad_common = xt::zeros<double>({(int)natm, (int)3});
+    xt::xtensor<double, 2> grad_common = xt::zeros<double>({natm, 3});
     accumulate_common_gradient(grad_common, P, W, dpack, n, natm, d_hcore);
     grad += grad_common;
     const auto [common_max_abs, common_max_atom_norm] = gradient_metrics(grad_common);
@@ -849,7 +1056,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     // GHF keeps the determinant route — its unsymmetrized four-block exchange
     // needs P^{αβ}/P^{βα}, which the two spin densities do not carry.
     const auto t_two_e = LogClock::now();
-    xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({(int)natm, (int)3});
+    xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({natm, 3});
     if (generalized)
     {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, *generalized_det, method_, spin_, xc_type_);
@@ -861,204 +1068,17 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     grad += grad_two_e;
     const auto [two_e_max_abs, two_e_max_atom_norm] = gradient_metrics(grad_two_e);
 
-    // Analytic ECP term Tr[P dU/dR]. P is Pa+Pb for the UKS path;
-    // Pulay/density response remains in the common gradient above.
+    // P is Pa+Pb for the UKS path; Pulay/density response remains in the common gradient above.
     if (integrals.has_ecp)
-    {
-        internal::EcpIntegrals ecp{integrals.shells, integrals.ecp_centers};
-        const auto du = ecp.nuclear_derivative(natm, integrals.shell_atom);
-        const auto ct = xt::transpose(integrals.c2s);
-        for (int A = 0; A < natm; ++A)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                xt::xtensor<double, 2> block = xt::view(du, A, d, xt::all(), xt::all());
-                if (integrals.spherical())
-                    block = xt::linalg::dot(ct, xt::linalg::dot(block, integrals.c2s));
-                grad(A, d) += xt::sum(P * block)();
-            }
-        }
-    }
+        add_ecp_gradient(grad, integrals, P);
 
-    // ── Point-charge embedding (QM/MM) gradient ──────────────────────────
-    // Analytic both legs (esmm-qmmm-01):
-    //   QM nuclei: Tr[P·dV/dR_A] + classical nucleus–MM Coulomb
-    //   MM sites:  Tr[P·dV/dR_C] + classical (third law) + optional MM–MM
-    // No central-difference core_matrix rebuild.
     xt::xtensor<double, 2> site_grad_ha; // empty unless embedding active
     if (!integrals.embed_charges.empty())
-    {
-        if (!integrals.ecp_centers.empty())
-        {
-            throw std::runtime_error("ScfGradient: point-charge embedding + ECP is not supported "
-                                     "(analytic embedding path refuses the combination; no silent "
-                                     "FD fallback)");
-        }
-        const internal::PointChargeEmbedding emb{integrals.embed_charges};
-        const int n_cart = integrals.n_ao_cart();
-        // Density in Cartesian AO basis for on-the-fly contraction.
-        xt::xtensor<double, 2> P_cart = P;
-        if (integrals.spherical())
-        {
-            // P^cart = c2s · P^sph · c2sᵀ
-            P_cart = xt::linalg::dot(integrals.c2s, xt::linalg::dot(P, xt::transpose(integrals.c2s)));
-        }
-        if (static_cast<int>(P_cart.shape(0)) != n_cart || static_cast<int>(P_cart.shape(1)) != n_cart)
-            throw std::runtime_error("ScfGradient: embedding density cart shape mismatch");
-
-        std::vector<int> shell_to_atom(static_cast<std::size_t>(n_cart), -1);
-        for (int i = 0; i < n_cart; ++i)
-        {
-            const double* c = integrals.shells[static_cast<std::size_t>(i)].center;
-            for (int a = 0; a < natm; ++a)
-            {
-                const double* p = integrals.atoms[static_cast<std::size_t>(a)].pos;
-                if (c[0] == p[0] && c[1] == p[1] && c[2] == p[2])
-                {
-                    shell_to_atom[static_cast<std::size_t>(i)] = a;
-                    break;
-                }
-            }
-            if (shell_to_atom[static_cast<std::size_t>(i)] < 0)
-                throw std::runtime_error("ScfGradient: embed shell center has no matching atom");
-        }
-
-        emb.accumulate_qm_center_gradient(grad, integrals.shells, P_cart, shell_to_atom, integrals.atoms);
-
-        const int nc = emb.n_charges();
-        site_grad_ha = xt::zeros<double>({nc, 3});
-        emb.accumulate_site_gradient(site_grad_ha, integrals.shells, P_cart, integrals.atoms);
-        if (integrals.embed_self_energy)
-            emb.accumulate_self_gradient(site_grad_ha);
-
-        ATV_INFO("[gradient] embed (QM/MM) analytic gradient (n_charges={}, "
-                 "self_energy={})",
-                 nc, integrals.embed_self_energy);
-    }
-
-    // ── Uniform external electric field gradient ─────────────────────────
-    // The field 1e operator V_field = Σ_a F_a⟨μ|(r−R₀)_a|ν⟩ is folded into
-    // Hcore and the classical nuclear field energy −Σ_A Z_A F·(R_A−R₀) into
-    // V_nuc (both density-independent). dE_field/dR_A adds the explicit
-    // derivative of both (the density response is already in P/W), obtained by
-    // central difference — displacing atom A moves its shells AND the nuclear-
-    // charge center R₀, both recomputed by rebuilding ExternalField.
-    const std::array<double, 3>& fld = integrals.external_field;
-    if (fld[0] != 0.0 || fld[1] != 0.0 || fld[2] != 0.0)
-    {
-        const bool sph = integrals.spherical();
-        const auto& c2s = integrals.c2s;
-        xt::xtensor<double, 2> ct;
-        if (sph)
-            ct = xt::transpose(c2s);
-        const double h = 1e-4; // Bohr
-        for (int A = 0; A < natm; ++A)
-        {
-            const double ax = integrals.atoms[A].pos[0];
-            const double ay = integrals.atoms[A].pos[1];
-            const double az = integrals.atoms[A].pos[2];
-            const auto on_A = [&](const double* c) { return c[0] == ax && c[1] == ay && c[2] == az; };
-            for (int d = 0; d < 3; ++d)
-            {
-                std::vector<native::Atom> atoms_p = integrals.atoms;
-                std::vector<native::Atom> atoms_m = integrals.atoms;
-                atoms_p[A].pos[d] += h;
-                atoms_m[A].pos[d] -= h;
-                std::vector<native::Shell> shp = integrals.shells;
-                std::vector<native::Shell> shm = integrals.shells;
-                for (auto& s : shp)
-                {
-                    if (on_A(s.center))
-                        s.center[d] += h;
-                }
-                for (auto& s : shm)
-                {
-                    if (on_A(s.center))
-                        s.center[d] -= h;
-                }
-                const internal::ExternalField fp{fld, atoms_p};
-                const internal::ExternalField fm{fld, atoms_m};
-                xt::xtensor<double, 2> Vp = fp.core_matrix(shp);
-                xt::xtensor<double, 2> Vm = fm.core_matrix(shm);
-                if (sph)
-                {
-                    Vp = xt::linalg::dot(ct, xt::linalg::dot(Vp, c2s));
-                    Vm = xt::linalg::dot(ct, xt::linalg::dot(Vm, c2s));
-                }
-                const double d_enuc = (fp.nuclear_energy(atoms_p) - fm.nuclear_energy(atoms_m)) / (2.0 * h);
-                grad(A, d) += xt::sum(P * (Vp - Vm))() / (2.0 * h) + d_enuc;
-            }
-        }
-        ATV_INFO("[gradient] external-field gradient term added");
-    }
-
-    // ── C-PCM / COSMO free-energy gradient (fixed-P semi-numerical) ─────
-    // Free energy G = E_HF_vac[P] + ΔG_el[P,R]. The vacuum HF terms above use
-    // the solvent-polarized density P and energy-weighted W from the full
-    // (vacuum+V_pcm) Fock eigenvalues — orbital response cancels by the
-    // Brillouin condition of the solvent Fock. The remaining piece is
-    // ∂ΔG_el/∂R|_P, obtained by central difference: rebuild the cavity +
-    // unit-charge AO potentials at R±h with the FIXED reference density.
-    // Hard bury-delete makes the surface discontinuous; h is small enough
-    // that equilibrium H₂O stays off the topology jumps.
-    // Refs: Barone & Cossi, J. Phys. Chem. A 102, 1995 (1998); free-energy
-    // form ΔG = ½ q·V with q = −f S^{-1} V ⇒ ∂ΔG/∂R|_P = q·∂V/∂R − ½ q·∂S·q.
+        site_grad_ha = add_embedding_gradient(grad, integrals, P);
+    if (std::ranges::any_of(integrals.external_field, [](double f) { return f != 0.0; }))
+        add_field_gradient(grad, integrals, P);
     if (integrals.solvent_eps > 0.0)
-    {
-        const double h = 1e-4; // Bohr
-        const bool sph = integrals.spherical();
-        const auto& c2s = integrals.c2s;
-        const double eps = integrals.solvent_eps;
-        const double scale = integrals.solvent_radii_scale;
-        const double x = integrals.solvent_x;
-        const SolventModel model = integrals.solvent_model;
-        constexpr int kLeb = 302;
-        const auto delta_g_at = [&](std::vector<native::Atom> atoms, std::vector<native::Shell> shells) {
-            internal::Pcm pcm(std::move(atoms), eps, scale, x, kLeb, model);
-            if (sph)
-            {
-                pcm.prepare(shells, c2s);
-            }
-            else
-            {
-                pcm.prepare(shells);
-            }
-            return pcm.update(P).delta_g_el;
-        };
-        for (int A = 0; A < natm; ++A)
-        {
-            const double ax = integrals.atoms[static_cast<std::size_t>(A)].pos[0];
-            const double ay = integrals.atoms[static_cast<std::size_t>(A)].pos[1];
-            const double az = integrals.atoms[static_cast<std::size_t>(A)].pos[2];
-            const auto on_A = [&](const double* c) { return c[0] == ax && c[1] == ay && c[2] == az; };
-            for (int d = 0; d < 3; ++d)
-            {
-                std::vector<native::Atom> atoms_p = integrals.atoms;
-                std::vector<native::Atom> atoms_m = integrals.atoms;
-                atoms_p[static_cast<std::size_t>(A)].pos[d] += h;
-                atoms_m[static_cast<std::size_t>(A)].pos[d] -= h;
-                std::vector<native::Shell> shp = integrals.shells;
-                std::vector<native::Shell> shm = integrals.shells;
-                for (auto& s : shp)
-                {
-                    if (on_A(s.center))
-                        s.center[d] += h;
-                }
-                for (auto& s : shm)
-                {
-                    if (on_A(s.center))
-                        s.center[d] -= h;
-                }
-                const double d_dg =
-                    (delta_g_at(std::move(atoms_p), std::move(shp)) - delta_g_at(std::move(atoms_m), std::move(shm))) /
-                    (2.0 * h);
-                grad(A, d) += d_dg;
-            }
-        }
-        ATV_INFO("[gradient] C-PCM free-energy gradient term added "
-                 "(eps={}, x={}, leb={})",
-                 eps, x, kLeb);
-    }
+        add_solvent_gradient(grad, integrals, P);
     ATV_DEBUG("[gradient] two_e_ms={:.1f}", elapsed_ms(t_two_e));
     ATV_INFO("[gradient] two_e_terms max_abs_hb={:.6f} max_atom_norm_hb={:.6f}", two_e_max_abs, two_e_max_atom_norm);
 
@@ -1068,32 +1088,6 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
         const auto t_xc = LogClock::now();
         auto grad_xc = xc_contribution(integrals, Pa, Pb);
 
-        // Optional debug: enforce translational invariance of the XC
-        // gradient by projecting out the net (sum-over-atoms) component.
-        //
-        // The exact dE_xc/dR is translation-invariant (a rigid shift of the
-        // molecule leaves E_xc unchanged), so sum_A dE_xc/dR_A = 0. With the
-        // genuine Becke grid-response term now assembled in
-        // accumulate_xc_gradient (weight-derivative + grid-coordinate), the
-        // net translational force already vanishes from first principles
-        // (<= 1e-8 Ha/Bohr), so this projection is a no-op and is OFF by
-        // default. It is retained behind the `xc_grad_project_translation`
-        // method member (ScfGradient::xc_grad_project_translation_)
-        // purely as a debug / fixed-grid-comparison aid: with a grid held
-        // fixed in space the AO-derivative term alone leaves a ~4e-4 Ha/Bohr
-        // net residual that this projection removes.
-        if (xc_grad_project_translation_ && natm > 0)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                double net = 0.0;
-                for (int A = 0; A < natm; ++A)
-                    net += grad_xc(A, d);
-                const double shift = net / static_cast<double>(natm);
-                for (int A = 0; A < natm; ++A)
-                    grad_xc(A, d) -= shift;
-            }
-        }
         grad += grad_xc;
         const auto [xc_max_abs, xc_max_atom_norm] = gradient_metrics(grad_xc);
         ATV_DEBUG("[gradient] xc_ms={:.1f}", elapsed_ms(t_xc));
@@ -1101,7 +1095,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     }
 
     GradientResult out{FromHartreeBohr{}, grad, e_scf_ha, site_grad_ha};
-    add_dispersion_forces(frame, d4_, out);
+    add_dispersion_forces(frame, dispersion_, out);
     double max_force = 0.0;
     for (int A = 0; A < natm; ++A)
     {

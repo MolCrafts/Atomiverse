@@ -257,9 +257,9 @@ What *is* a Component is the stage that calls it. SCF is a Driver loop
 [`cpu/scf/stages/MixStage` — derives `cpu::Component` and is owned by the
 method as a direct member. So the asymmetry is not "SCF has no
 components"; it is that the **stage sequence is fixed by the method**,
-while the **algorithm inside a stage** is swapped by a member on that
+while the **algorithm inside a stage** is swapped by a setting of that
 method. The user picks a method as a concrete type (`RHF` vs `UKS`)
-and tunes it through members — never by inserting components into an
+and tunes it through `set_*` functions — never by inserting components into an
 SCF Plan.
 
 **The skeleton.** Mirror the shape of `internal::DIISMixer`:
@@ -305,31 +305,30 @@ The contract is "given a history of Fock matrices and error vectors,
 return an extrapolated Fock matrix". Match the existing `DIISMixer`
 signature exactly — that minimizes the change inside `MixStage`.
 
-**Wiring.** Selection is a **member on the method**, never a config
-bag. `MeanFieldMethod` already carries the selector
+**Wiring.** Selection is a **setting of the method**, never a config
+bag. `MeanFieldMethod` already has the selector
 
 ```cpp
 enum class MixerKind { CDIIS, EDIIS_CDIIS, ADIIS_CDIIS };  // scf_enums.h
 
-MixerKind mixer = MixerKind::CDIIS;   // public member on the method
-double mixer_switch_tol = 1e-2;       // escalation threshold
+// member function of the method; switch_tol is the DIIS error for the change to CDIIS
+void set_mixer(MixerKind kind, double switch_tol = 1e-2);
 ```
 
 so adding a variant means adding one enumerator, owning the helper as
-a private member of `MixStage`, and dispatching on `mixer` inside
+a private member of `MixStage`, and dispatching on the enumerator inside
 `MixStage::launch`. Users then write
 
 ```cpp
 cpu::scf::RHF rhf{BasisSet::STO3G};
-rhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
+rhf.set_mixer(cpu::scf::MixerKind::ADIIS_CDIIS);
 rhf.calc_energy(frame);
 ```
 
 Do **not** introduce a `SCFConfig` / `DIISVariant` bag to carry the
 choice — public `*Config` bags are banned by the iron law in
 the project iron laws; parameters are constructor arguments or
-`set_*` functions of the concrete method (the public member above is
-known debt). If the new mixer is strictly
+`set_*` functions of the concrete method. If the new mixer is strictly
 better than an existing one, retire the loser by deleting it rather
 than keeping both behind a switch.
 

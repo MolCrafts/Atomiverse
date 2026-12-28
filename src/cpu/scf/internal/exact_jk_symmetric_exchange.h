@@ -4,8 +4,6 @@
 
 namespace ATV::cpu::scf::internal::exact_jk_detail
 {
-namespace
-{
 
 inline void exchange_distinct(int n, const double* p, double* k, double w, int a, int b, int c, int d)
 {
@@ -29,7 +27,7 @@ inline void exchange_distinct(int n, const double* p, double* k, double w, int a
     }
 }
 
-void exchange_same_pair(int n, const double* p, double* k, double w, int a, int b)
+inline void exchange_same_pair(int n, const double* p, double* k, double w, int a, int b)
 {
     k[a + a * n] += w * p[b + b * n];
     if (a != b)
@@ -39,5 +37,4 @@ void exchange_same_pair(int n, const double* p, double* k, double w, int a, int 
     }
 }
 
-} // namespace
 } // namespace ATV::cpu::scf::internal::exact_jk_detail

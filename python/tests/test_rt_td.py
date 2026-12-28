@@ -74,15 +74,15 @@ def test_default_reference_is_stationary_without_kick():
     frame.box = molpy.Box.cube(40.0)
 
     hf = atv.scf.RHF("STO-3G")
-    original = hf.conv_tol_grad
+    original = hf.residual_tol
     samples = atv.scf.RTTDHF(hf, 0.01, 1000, [0, 0, 0]).run(frame).samples
-    assert hf.conv_tol_grad == original
+    assert hf.residual_tol == original
     for field in ("density", "dipole"):
         values = np.array([getattr(sample, field) for sample in samples])
         assert np.max(np.abs(values - values[0])) <= 1e-8
 
     limited = atv.scf.RHF("STO-3G", max_iter=1)
-    limited.conv_tol_grad = 1e-6
+    limited.set_convergence(limited.tol, residual=1e-6)
     with pytest.raises(RuntimeError):
         atv.scf.RTTDHF(limited, 0.01, 1, [0, 0, 0]).run(frame)
-    assert limited.conv_tol_grad == 1e-6
+    assert limited.residual_tol == 1e-6

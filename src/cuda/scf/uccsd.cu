@@ -534,7 +534,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
 {
     const auto& ws = reference.workspace();
     auto stream = static_cast<cudaStream_t>(ctx.stream);
-    int n = ws.n, na = mf_.n_alpha, nb = mf_.n_beta, o = na + nb, v = 2 * n - o;
+    int n = ws.n, na = mf_.n_alpha(), nb = mf_.n_beta(), o = na + nb, v = 2 * n - o;
     // Check flattened indices before evaluating products in cuBLAS integer widths.
     if (16LL * n * n * n * n > INT_MAX - 256)
         throw std::length_error("UCCSD spin tensor exceeds 32-bit indexing");
@@ -615,7 +615,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
     };
     internal::StatusWindow<Result> cc(stream);
     constexpr int chunk = 4;
-    reference.iterate(frame, mf_.max_iter, [&](int i) { mf_.step_stages_(ctx, frame, i); });
+    reference.iterate(frame, mf_.max_iter(), [&](int i) { mf_.step_stages_(ctx, frame, i); });
     start<<<1, 1, 0, stream>>>(c.result, reference.status());
     if (length)
     {

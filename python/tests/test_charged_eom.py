@@ -48,7 +48,7 @@ def test_charged_failure_preserves_frame(channel):
             run(frame, count)
     with pytest.raises(ValueError, match="amplitudes did not converge"):
         run(frame)
-    rhf.ri = "JK"
+    rhf.set_density_fitting("JK")
     with pytest.raises(ValueError, match="exact integrals"):
         run(frame)
     assert frame.meta["energy"] == -314.15

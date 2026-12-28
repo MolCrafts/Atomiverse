@@ -4,7 +4,7 @@ Unrestricted Kohn–Sham DFT uses separate \(\alpha\)/\(\beta\) spatial MOs and
 densities (\(n_\alpha \neq n_\beta\) for open shells) with an
 exchange–correlation functional integrated on a molecular quadrature grid.
 The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (members
-`tol`, `max_iter`, `grid_level`, …) with `calc_energy(frame)` and analytic
+`set_convergence`, `set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic
 `forces(frame)`; the nuclear Hessian is the companion
 `cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess)`
 (`cpu/scf/response.h`).
@@ -38,11 +38,11 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
-method.grid = "Fine"
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_space = 8
-method.conv_tol_grad = 1e-8
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8)
+method.set_convergence(method.tol, residual=1e-8)
 result = method.delta_scf(frame, from_mo=4, to_mo=5)
 print(result.e_ground, result.e_excited)  # Hartree
 print(result.delta_e_ev, frame.meta["energy"])  # gap and excited energy in eV
@@ -88,12 +88,11 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
 frame["atoms"] = atoms
 method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
-method.grid = "Fine"
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_space = 8
-method.diis_start_cycle = 1
-method.conv_tol_grad = 1e-8
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8, start=1)
+method.set_convergence(method.tol, residual=1e-8)
 forces = method.calc_forces(frame)
 print(method.energy(), forces)  # Hartree and eV/Å
 ```
@@ -124,17 +123,17 @@ atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
 frame["atoms"] = atoms
 
 ks = scf.UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
-ks.grid = "Fine"
-ks.init_guess = "minao"
-ks.conv_tol_grad = 1e-8
-ks.level_shift = 0.2  # Hartree
+ks.set_grid("Fine")
+ks.set_init_guess("minao")
+ks.set_convergence(ks.tol, residual=1e-8)
+ks.set_level_shift(0.2)  # Hartree
 h = scf.Hessian(ks).run(frame)
 print(ks.energy(), h.shape, h[2, 5])
 ```
 
 The reference and both signs of every displacement use the same virtual
-orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
-If you select an effective core potential with `ks.ecp`, every displaced
+orbital shift during SCF. Omit `ks.set_level_shift` to use the default of zero.
+If you select an effective core potential with `ks.set_ecp`, every displaced
 solve uses that potential and the same valence electron count.
 
 Here `h[2, 5]` couples the first two atoms along z. The array owns its
@@ -191,7 +190,7 @@ densities so the reference matches the PySCF UKS minimum used for the pin.
   derivatives (ALDA/response pieces are exercised by UKS TDA/TDDFT).
 - Mass-weighting, frequencies, IR intensities (those live on `vib::Hessian*` /
   RHF analytic Hessian paths).
-- Density-fitting RI Hessian (`ri != RI::None` throws; no silent fallback).
+- Density-fitting RI Hessian (throws; no silent fallback).
 - Hybrid-XC Hessian gates (LSDA only).
 
 ### Implementation
@@ -201,9 +200,9 @@ ROKS warm-start → UKS Hessian:
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
 ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
-roks.tol = 1e-12;
-roks.max_iter = 200;
-roks.grid_level = ATV::cpu::scf::GridLevel::Fine;
+roks.set_convergence(1e-12);
+roks.set_max_iter(200);
+roks.set_grid(ATV::cpu::scf::GridLevel::Fine);
 roks.calc_energy(frame);
 
 using Spin = ATV::cpu::scf::SlaterDeterminant::Spin;
@@ -214,9 +213,9 @@ guess.has_alpha = true;
 guess.has_beta = true;
 
 ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
-uks.tol = 1e-12;
-uks.max_iter = 200;
-uks.grid_level = ATV::cpu::scf::GridLevel::Fine;
+uks.set_convergence(1e-12);
+uks.set_max_iter(200);
+uks.set_grid(ATV::cpu::scf::GridLevel::Fine);
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::UKS>{uks}.run(frame, &guess);

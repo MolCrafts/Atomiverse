@@ -191,8 +191,8 @@ two-electron system CCSD coincides with FCI in the basis (to
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 
 const cpu::scf::CCSDResult ccsd =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.calc_energy(frame);
@@ -287,8 +287,8 @@ FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 200;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(200);
 
 const cpu::scf::GradientResult res =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.calc_forces(frame);
@@ -441,8 +441,8 @@ PySCF 2.15.1 gives −0.000067485712702 Ha for the increment and
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 100;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(100);
 
 const cpu::scf::CCSDTResult ct =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.ccsd_t(frame);

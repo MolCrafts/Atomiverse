@@ -15,6 +15,7 @@
 namespace ATV::cpu::scf
 {
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
 void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
                                              const xt::xtensor<double, 2>& P_total, double alpha_hf)
 {
@@ -139,6 +140,7 @@ void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const i
     ATV_DEBUG("[hessian] two_e fock-derivative done ms={:.1f}", elapsed_ms(t_total));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
 void accumulate_two_electron_fock_derivative_uhf(xt::xtensor<double, 4>& dFa, xt::xtensor<double, 4>& dFb,
                                                  const internal::IntegralView& integrals,
                                                  const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb)

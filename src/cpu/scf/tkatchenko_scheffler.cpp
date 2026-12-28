@@ -45,9 +45,9 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& f) { return calc_forces(f); });
-    if (hf_.periodic || frame.box.volume() != 0 || hf_.basis != BasisSet::STO3G || hf_.ri != RI::None || hf_.x2c ||
-        hf_.d4 || !hf_.ghost_atoms.empty() || !hf_.point_charges.empty() ||
-        hf_.external_field != std::array<double, 3>{})
+    if (hf_.periodic() || frame.box.volume() != 0 || hf_.basis() != BasisSet::STO3G ||
+        hf_.density_fitting() != RI::None || hf_.x2c() || hf_.dispersion() || !hf_.ghost_atoms().empty() ||
+        !hf_.point_charges().empty() || hf_.external_field() != std::array<double, 3>{})
         throw std::invalid_argument("TS requires isolated vacuum STO-3G RHF without other corrections");
     const int n = frame.nlocal();
     const auto z = static_cast<const Frame&>(frame).span(kAtom_atomic_number);

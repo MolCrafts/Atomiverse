@@ -35,8 +35,10 @@ xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& s
     std::vector<std::array<int, 2>> block_pairs;
     block_pairs.reserve(static_cast<std::size_t>(n_blocks) * (n_blocks + 1) / 2);
     for (int bi = 0; bi < n_blocks; ++bi)
+    {
         for (int bj = 0; bj <= bi; ++bj)
             block_pairs.push_back({bi, bj});
+    }
     const int n_bp = static_cast<int>(block_pairs.size());
 
     const auto t_start = LogClock::now();
@@ -56,13 +58,15 @@ xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& s
     {
         const native::ShellBlock& A = blocks[block_pairs[left][0]];
         const native::ShellBlock& B = blocks[block_pairs[left][1]];
-        const int na = A.n_cart, nb = B.n_cart;
+        const int na = A.n_cart;
+        const int nb = B.n_cart;
 
         for (int right = 0; right <= left; ++right)
         {
             const native::ShellBlock& C = blocks[block_pairs[right][0]];
             const native::ShellBlock& D = blocks[block_pairs[right][1]];
-            const int nc = C.n_cart, nd = D.n_cart;
+            const int nc = C.n_cart;
+            const int nd = D.n_cart;
 
             // Max block size (ff|ff) = 10⁴ doubles; zero only the actually-used
             // na*nb*nc*nd prefix (eri_block accumulates into it), matching the
@@ -80,7 +84,7 @@ xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& s
                 for (int ib = 0; ib < nb; ++ib)
                 {
                     const int b = B.ao_start + ib;
-                    const double* blk_ab = blk + (ia * nb + ib) * (nc * nd);
+                    const double* blk_ab = blk + (static_cast<std::ptrdiff_t>(ia) * nb + ib) * nc * nd;
                     for (int ic = 0; ic < nc; ++ic)
                     {
                         const int c = C.ao_start + ic;

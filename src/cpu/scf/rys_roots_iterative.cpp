@@ -19,6 +19,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 
 namespace ATV::cpu::scf::native
@@ -265,7 +266,10 @@ void flocke_jacobi_moments(int n, double t, double* mus)
     const double tt = std::sqrt(t);
     const double norm = kSqrtPiE4 * std::erf(tt) / tt / mu0; // fmt[0]/mu0
     for (i = 0; i < n; i++)
+    {
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the loops above store all n moments
         mus[i] *= norm;
+    }
 }
 
 // Wheeler recursion — convert the modified moments into the three-term
@@ -283,9 +287,9 @@ void wheeler_recursion(int n, const double* alpha, const double* beta, const dou
     a[0] = a0;
     b[0] = b0;
 
-    double* sm = buf;             // moment row m-1
-    double* s0 = buf + n * 2;     // moment row m   (writable copy of `moments`)
-    double* sk = buf + n * 2 * 2; // moment row m+1
+    double* sm = buf;                         // moment row m-1
+    double* s0 = buf + std::ptrdiff_t{2} * n; // moment row m   (writable copy of `moments`)
+    double* sk = buf + std::ptrdiff_t{4} * n; // moment row m+1
     for (int i = 0; i < n * 2; i++)
         sm[i] = 0.;
     for (int i = 0; i < n * 2; i++)
@@ -296,8 +300,10 @@ void wheeler_recursion(int n, const double* alpha, const double* beta, const dou
         int nc = 2 * (n - i);
         for (int j = 0; j < nc; j++)
         {
+            // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): row i holds 2 * (n - i) moments, all stored
             sk[j] = (s0[2 + j] - (a0 - alpha[i + j]) * s0[1 + j] - b0 * sm[2 + j] + beta[i + j] * s0[j]);
         }
+        // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): row i holds 2 * (n - i) moments, all stored
         double a1 = alpha[i] - s0[1] / s0[0] + sk[1] / sk[0];
         double b1 = sk[0] / s0[0];
         a[i] = a1;
@@ -316,7 +322,8 @@ void wheeler_recursion(int n, const double* alpha, const double* beta, const dou
 // matrix with diagonal d[0..n-1] and sub/super-diagonal e[0..n-2], on return d
 // holds the eigenvalues and z (row-major n x n, identity on entry) holds the
 // eigenvectors in columns — z[i*n + k] is component i of eigenvector k.
-int tql2(int n, double* d, double* e, double* z)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one iteration of the QL algorithm, kept in one piece
+int tql2(int n, double* d, const double* e, double* z)
 {
     for (int i = 0; i < n; i++)
     {
@@ -432,6 +439,7 @@ int rys_wheeler_partial(int n, const double* alpha, const double* beta, const do
     double a[kNR];
     double b[kNR];
     double z[kNR * kNR];
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the caller passes 2 * n moments
     double mu0 = moments[0];
     int first_seen = 1;
 
@@ -462,7 +470,10 @@ int rys_wheeler_partial(int n, const double* alpha, const double* beta, const do
     for (int i = 0; i < n; i++)
         diag[i] = a[i];
     for (int i = 0; i < n - 1; i++)
+    {
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): wheeler_recursion stores b[0..n-1]
         offd[i] = b[i + 1];
+    }
 
     int error = tql2(n, diag, offd, z);
 
@@ -602,21 +613,15 @@ int R_dnode(const double* a, double* roots, int order)
             std::fprintf(stderr, "ATV::rys_roots_iterative: root %d not bracketed (order %d)\n", m, order);
             return 1;
         }
-        double x1;
-        double p1;
-        if (x0 <= x1init)
-        {
-            x1 = x1init;
-            p1 = p1init;
-        }
-        else
+        double x1 = x1init;
+        double p1 = p1init;
+        if (x0 > x1init)
         {
             x1 = x0;
             p1 = p0;
             x0 = x1init;
             p0 = p1init;
         }
-        double xi = 0.0;
         if (p1 == 0)
         {
             roots[m] = x1;
@@ -627,10 +632,7 @@ int R_dnode(const double* a, double* roots, int order)
             roots[m] = x0;
             continue;
         }
-        else
-        {
-            xi = x0 + (x0 - x1) / (p1 - p0) * p0;
-        }
+        double xi = x0 + (x0 - x1) / (p1 - p0) * p0;
 
         int n = 0;
         while (std::fabs(x1 - x0) > x1 * accrt)
@@ -645,7 +647,7 @@ int R_dnode(const double* a, double* roots, int order)
             {
                 break;
             }
-            else if (p0 * pi <= 0)
+            if (p0 * pi <= 0)
             {
                 x1 = xi;
                 p1 = pi;
@@ -662,7 +664,7 @@ int R_dnode(const double* a, double* roots, int order)
             {
                 break;
             }
-            else if (p0 * pi <= 0)
+            if (p0 * pi <= 0)
             {
                 x1 = xi;
                 p1 = pi;
@@ -682,6 +684,7 @@ int R_dnode(const double* a, double* roots, int order)
 void qr_step(double* A, int nroots, int n0, int n1, double shift)
 {
     int m1 = n0 + 1;
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the caller fills the whole matrix
     double c = A[n0 * nroots + n0] - shift;
     double s = A[m1 * nroots + n0];
     double v = std::sqrt(c * c + s * s);
@@ -865,7 +868,7 @@ int cint_polynomial_roots(double* roots, const double* cs, int nroots)
         for (int k = 2; k < nroots; ++k)
         {
             int order = k + 1;
-            const double* a = cs + order * nroots1;
+            const double* a = cs + static_cast<std::ptrdiff_t>(order) * nroots1;
             err = R_dnode(a, roots, order);
             if (err)
                 break;
@@ -879,6 +882,7 @@ int R_dsmit(double* cs, const double* fmt_ints, int n)
 {
     double v[kMaxN1];
 
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the caller passes 2 * nroots + 1 moments
     double fac = -fmt_ints[1] / fmt_ints[0];
     double tmp = fmt_ints[2] + fac * fmt_ints[1];
     if (tmp <= 0)
@@ -912,8 +916,6 @@ int R_dsmit(double* cs, const double* fmt_ints, int n)
         {
             for (int k = j; k < n; k++)
                 cs[j + k * n] = 0;
-            if (fac == 0)
-                return 0;
             std::fprintf(stderr, "ATV::rys_roots_iterative: R_dsmit negative sqrt (j=%d)\n", j);
             return j;
         }
@@ -967,7 +969,7 @@ int rdk_rys_roots(int nroots, const double* fmt_ints, double* roots, double* wei
         double dum = 1 / fmt_ints[0];
         for (int j = 1; j < nroots; ++j)
         {
-            const double* a = cs + j * nroots1;
+            const double* a = cs + static_cast<std::ptrdiff_t>(j) * nroots1;
             double poly = poly_value1(a, j, root);
             dum += poly * poly;
         }

@@ -323,7 +323,7 @@ engine rejects that combination element-wise.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.ecp = "def2-ECP";
+rhf.set_ecp("def2-ECP");
 rhf.calc_energy(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
 ```
 
@@ -348,13 +348,13 @@ atoms.insert("z", np.array([0.0, 2.666]))  # Å
 frame["atoms"] = atoms
 
 rhf = RHF("def2-SVP", tol=1e-12, max_iter=200)
-rhf.ecp = "def2-ECP"
+rhf.set_ecp("def2-ECP")
 rhf.calc_energy(frame)
 assert rhf.converged() and rhf.electron_count == 50
 print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
 ```
 
-Setting `rhf.ecp = ""` restores the basis default. Both def2-TZVPPD
+`rhf.set_ecp("")` restores the basis default. Both def2-TZVPPD
 variants select def2-ECP automatically. Atoms without a family entry,
 such as hydrogen in AuH, retain all electrons. The orbital basis still
 needs data for every element. For open shells, specify spin counts
@@ -432,8 +432,8 @@ atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
 atoms.insert("group_mask", np.array([1, 1, 1, 2, 2, 2], dtype=np.uint64))
 frame["atoms"] = atoms
 rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-rhf.init_guess = "hcore"
-rhf.conv_tol_grad = 1e-8
+rhf.set_init_guess("hcore")
+rhf.set_convergence(rhf.tol, residual=1e-8)
 r = scf.Counterpoise().run(frame, rhf)
 print(r.e_int_raw, r.e_int_cp, r.bsse)  # Hartree
 ```
@@ -443,10 +443,10 @@ The read-only result contains `e_dimer`, `e_a`, `e_b`, `e_a_ghost` and
 `iterations` follow this order. Use `e_int_cp = e_int_raw - bsse`.
 The input Frame stays unchanged. Each leg starts without density history.
 The method restores its original `ghost_atoms` even when a leg fails.
-Reading this property gives a copy of the zero-based indices. Assign a new
-list to change them. RHF diagnostics describe the last attempted leg.
+Reading this property gives a copy of the zero-based indices. Call
+`set_ghost_atoms` to change them. RHF diagnostics describe the last attempted leg.
 Run RHF again on the desired system before requesting populations.
-For a monomer in the dimer basis, set `rhf.ghost_atoms = [3, 4, 5]`, call
+For a monomer in the dimer basis, call `rhf.set_ghost_atoms([3, 4, 5])` and
 `rhf.calc_energy(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
 Löwdin charges and the MK and CHELPG fits use the nuclear charges from
 the Frame, so these Python calls raise `ValueError` for ghost centers.
@@ -479,7 +479,7 @@ two-component operator built from \(\{S,T,V,W\}\)
 (\(W_{\mu\nu}=\langle\nabla\mu|V|\nabla\nu\rangle\)). Two-electron integrals
 stay non-relativistic. **Mutually exclusive with ECP** (double-counting).
 Property operators are not picture-change transformed. Analytic nuclear
-forces with `x2c=true` use the spin-free x2c-1e core gradient (picture
+forces with `set_x2c(true)` use the spin-free x2c-1e core gradient (picture
 change of \(h^{\mathrm{X2C}}\)); two-electron integrals stay
 non-relativistic.
 
@@ -519,7 +519,7 @@ In C++, set the flag before the calculation.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
-rhf.x2c = true;
+rhf.set_x2c(true);
 rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
@@ -531,7 +531,7 @@ not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
 Pulay term stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
-`Hessian<RHF>::run` and `Hessian<UHF>::run` throw when `x2c` is true.
+`Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.
 
 ```cpp
 cpu::Frame frame(2);
@@ -546,7 +546,7 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(30.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-rhf.x2c = true;
+rhf.set_x2c(true);
 cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]; g.energy [eV]
 ```

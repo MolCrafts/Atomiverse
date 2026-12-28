@@ -22,15 +22,15 @@ struct MethodProbe final
     MethodProbe& operator=(const MethodProbe&) = delete;
     MethodProbe& operator=(MethodProbe&&) = delete;
     ~MethodProbe() = default;
-    bool cpmd = false, cpmd_thermostat = false, xl_bomd = false;
-    double cpmd_mu = 0, cpmd_ekin_target_ha = 0, cpmd_tau_e = 0, dt = 0;
-    int xl_bomd_k = 0, builds = 0, launches = 0, destroys = 0;
+    bool cpmd_ = false, cpmd_thermostat_ = false, xl_bomd_ = false;
+    double cpmd_mu_ = 0, cpmd_ekin_target_ha_ = 0, cpmd_tau_e_ = 0, dt = 0;
+    int xl_bomd_k_ = 0, builds = 0, launches = 0, destroys = 0;
     [[nodiscard]] bool provides_energy() const { return true; }
     [[nodiscard]] bool provides_force() const { return true; }
     [[nodiscard]] bool requires_full_frame() const { return true; }
     [[nodiscard]] bool requires_tag_index() const { return false; }
     [[nodiscard]] int default_budget() const { return 37; }
-    [[nodiscard]] bool timestep_required() const { return cpmd; }
+    [[nodiscard]] bool timestep_required() const { return cpmd_; }
     void set_timestep(double value) { dt = value; }
     void build_on(ATV::cpu::Runtime& /*unused*/) { ++builds; }
     int run_nested_erased(ATV::cpu::Context& /*unused*/, ATV::cpu::Frame& /*unused*/, int budget)
@@ -56,7 +56,7 @@ TEST(CarParrinelloMethod, ConstructorComposesMethodThroughNodeAndClockProtocols)
     node.build_on(runtime);
     EXPECT_EQ(node.run_nested_erased(context, frame, 3), 3);
     node.destroy_on(runtime);
-    EXPECT_DOUBLE_EQ(cp.method().cpmd_mu, 1000);
+    EXPECT_DOUBLE_EQ(cp.method().cpmd_mu_, 1000);
     EXPECT_DOUBLE_EQ(cp.method().dt, 0.25);
     EXPECT_EQ(cp.method().builds, 1);
     EXPECT_EQ(cp.method().launches, 1);
@@ -71,7 +71,7 @@ TEST(CarParrinelloMethod, ConstructorRejectsNegativeElectronicMass)
 TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod)
 {
     ATV::cpu::electronic::XlBomdMethod<MethodProbe> xl{MethodProbe{}, 7};
-    EXPECT_TRUE(xl.method().xl_bomd);
-    EXPECT_EQ(xl.method().xl_bomd_k, 7);
+    EXPECT_TRUE(xl.method().xl_bomd_);
+    EXPECT_EQ(xl.method().xl_bomd_k_, 7);
     EXPECT_FALSE(xl.timestep_required());
 }

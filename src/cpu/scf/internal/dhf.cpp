@@ -41,6 +41,7 @@ void shell_ang(const native::Shell& sh, int out[3])
     out[2] = table[sh.cart][2];
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
 void quartet_grad(const native::Shell& A, const int aa[3], const native::Shell& B, const int bb[3],
                   const native::Shell& C, const int cc[3], const native::Shell& D, const int dd[3], double out[9])
 {
@@ -98,6 +99,7 @@ void quartet_grad(const native::Shell& A, const int aa[3], const native::Shell& 
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): four index transformations in sequence
 void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
 {
     auto idx = [n](int a, int b, int c, int d) { return at4(n, a, b, c, d); };
@@ -311,7 +313,7 @@ std::vector<double> occupy(const std::vector<double>& eps, int n_elec, double c)
                                      "spinors");
         }
         for (int i = 0; i < n_elec; ++i)
-            occ[static_cast<std::size_t>(n2 + i)] = 1.0;
+            occ[static_cast<std::size_t>(n2) + i] = 1.0;
         return occ;
     }
     std::vector<int> pos;
@@ -355,6 +357,7 @@ CMat make_rdm1(const GenEigen& sol, int n_elec, double c)
     return P;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
 std::vector<Cplx> eri_llll(const xt::xtensor<double, 4>& eri, const CMat& ca, const CMat& cb)
 {
     const int nao = static_cast<int>(ca.shape(0));
@@ -422,6 +425,7 @@ std::vector<Cplx> eri_llll(const xt::xtensor<double, 4>& eri, const CMat& ca, co
     return out;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
 std::vector<Cplx> eri_ssll(const std::vector<double> comp[9], int nao, const CMat& ca, const CMat& cb)
 {
     const int n2 = static_cast<int>(ca.shape(1));
@@ -631,7 +635,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
 
     std::vector<int> aang(static_cast<std::size_t>(nao) * 3);
     for (int i = 0; i < nao; ++i)
-        shell_ang(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i * 3)]);
+        shell_ang(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i) * 3]);
     const int n4ao = nao * nao * nao * nao;
     std::vector<double> comp[9];
     for (auto& c9 : comp)
@@ -645,10 +649,10 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
                 for (int l = 0; l < nao; ++l)
                 {
                     double g9[9];
-                    quartet_grad(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i * 3)],
-                                 pack.shells[static_cast<std::size_t>(j)], &aang[static_cast<std::size_t>(j * 3)],
-                                 pack.shells[static_cast<std::size_t>(k)], &aang[static_cast<std::size_t>(k * 3)],
-                                 pack.shells[static_cast<std::size_t>(l)], &aang[static_cast<std::size_t>(l * 3)], g9);
+                    quartet_grad(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i) * 3],
+                                 pack.shells[static_cast<std::size_t>(j)], &aang[static_cast<std::size_t>(j) * 3],
+                                 pack.shells[static_cast<std::size_t>(k)], &aang[static_cast<std::size_t>(k) * 3],
+                                 pack.shells[static_cast<std::size_t>(l)], &aang[static_cast<std::size_t>(l) * 3], g9);
                     const int slot = at4(nao, i, j, k, l);
                     for (int c9 = 0; c9 < 9; ++c9)
                         comp[c9][static_cast<std::size_t>(slot)] = g9[c9];

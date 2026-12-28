@@ -194,39 +194,39 @@ struct UhfLoopState
 
 UHF::UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in, double tol_in, int max_iter_in,
          double level_shift_in, bool compute_force_in)
-    : basis(basis_in), n_alpha(n_alpha_in), n_beta(n_beta_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in),
-      level_shift(level_shift_in), compute_force(compute_force_in), loop_(std::make_unique<UhfLoopState>())
+    : basis_(basis_in), n_alpha_(n_alpha_in), n_beta_(n_beta_in), charge_(charge_in), tol_(tol_in),
+      max_iter_(max_iter_in), level_shift_(level_shift_in), compute_force_(compute_force_in),
+      loop_(std::make_unique<UhfLoopState>())
 {
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1 || !std::isfinite(level_shift_))
+        throw std::invalid_argument("cuda::scf::UHF: tol must be finite and > 0, max_iter at least 1 and level_shift "
+                                    "finite");
     wire_stages_();
 }
 
-UHF& UHF::with_lowdin(bool enabled) &
-{
-    loop_->analyze = enabled;
-    return *this;
-}
+void UHF::set_lowdin(bool enabled) { loop_->analyze = enabled; }
 
 std::shared_ptr<const LowdinOutputs> UHF::result_handle() const
 {
     if (!energy_available_ || !loop_->populations)
-        throw std::logic_error("lowdin: call with_lowdin() before standalone run");
+        throw std::logic_error("lowdin: call set_lowdin() before standalone run");
     return loop_->populations;
 }
 
 UHF::~UHF() { release_engine_(); }
 
 UHF::UHF(UHF&& other) noexcept
-    : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis(other.basis), n_alpha(other.n_alpha), n_beta(other.n_beta),
-      charge(other.charge), tol(other.tol), max_iter(other.max_iter), level_shift(other.level_shift),
-      compute_force(other.compute_force), loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_),
-      energy_available_(other.energy_available_), iterations_(other.iterations_),
+    : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis_(other.basis_), n_alpha_(other.n_alpha_),
+      n_beta_(other.n_beta_), charge_(other.charge_), tol_(other.tol_), max_iter_(other.max_iter_),
+      level_shift_(other.level_shift_), compute_force_(other.compute_force_), loop_(std::move(other.loop_)),
+      energy_ha_(other.energy_ha_), energy_available_(other.energy_available_), iterations_(other.iterations_),
       last_force_device_(other.last_force_device_), last_device_sp_(other.last_device_sp_),
       host_Z_(std::move(other.host_Z_))
 {
     other.energy_ha_ = 0.0;
     other.energy_available_ = false;
     other.iterations_ = 0;
-    other.compute_force = false;
+    other.compute_force_ = false;
     other.last_force_device_ = false;
     other.last_device_sp_ = false;
 }
@@ -294,7 +294,7 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame)
     {
         throw std::invalid_argument("cuda::scf::UHF: device frame has no atoms");
     }
-    if (!device_sp_sto3g_ok(basis, host_Z_.data(), natm))
+    if (!device_sp_sto3g_ok(basis_, host_Z_.data(), natm))
     {
         throw std::invalid_argument("cuda::scf::UHF: missing kernel launch_eri_sp (and "
                                     "launch_1e_integrals_sp) for this system. Device UHF covers "
@@ -302,7 +302,7 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame)
     }
     release_engine_();
     loop_->slot.frame = &frame;
-    loop_->slot.cycle = make_device_solver(host_Z_.data(), natm, n_alpha, n_beta, charge, tol, level_shift);
+    loop_->slot.cycle = make_device_solver(host_Z_.data(), natm, n_alpha_, n_beta_, charge_, tol_, level_shift_);
     loop_->order.reserve(ctx.stream);
     loop_->slot.cycle->build(ctx.stream, frame);
 }
@@ -421,7 +421,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     if (populations)
     {
         npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
-        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+        npa->build(basis_, host_Z_, loop_->slot.cycle->workspace().n);
     }
     const auto& ws = loop_->slot.cycle->workspace();
     const auto& beta = loop_->slot.cycle->beta();
@@ -452,13 +452,13 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 
-    const int cap = budget > 0 ? budget : max_iter;
+    const int cap = budget > 0 ? budget : max_iter_;
     if (loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off)
     {
         auto& cycle = *loop_->slot.cycle;
         if (!loop_->correlation && loop_->to >= ws.n)
             throw std::invalid_argument("CUDA delta-SCF: virtual index outside basis");
-        internal::DeltaScf delta(ws.n, n_alpha, n_beta, loop_->promotion, static_cast<cudaStream_t>(ctx.stream));
+        internal::DeltaScf delta(ws.n, n_alpha_, n_beta_, loop_->promotion, static_cast<cudaStream_t>(ctx.stream));
         cycle.delta = &delta;
         if (loop_->correlation)
         {
@@ -486,7 +486,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     }
     this->iterations_ = loop_->slot.cycle->iterate(frame, cap, [&](int i) { step_stages_(ctx, frame, i); }).iterations;
     this->status_.converged = true;
-    if (!populations && compute_force && ctx.exec.forces_requested)
+    if (!populations && compute_force_ && ctx.exec.forces_requested)
         assemble_forces_(ctx, frame);
     if (npa)
         npa->evaluate(loop_->slot.cycle->workspace(), &loop_->slot.cycle->beta());
@@ -542,7 +542,7 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to, cpu
     iterations_ = 0;
     this->status_.reset();
     loop_->determinant.reset();
-    if ((style != MomStyle::IMOM && style != MomStyle::MOM) || from < 0 || from >= n_alpha || to < n_alpha)
+    if ((style != MomStyle::IMOM && style != MomStyle::MOM) || from < 0 || from >= n_alpha_ || to < n_alpha_)
         throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
                                     "an occupied to virtual alpha promotion");
     struct Reset
@@ -623,7 +623,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
         this->setup_pass(frame);
         if (mp2)
             this->backend_->context().exec.forces_requested = false;
-        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter, /*host_current=*/true, mp2, guess,
+        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter_, /*host_current=*/true, mp2, guess,
                     populations);
         if (loop_->correlation)
         {
@@ -646,7 +646,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
         {
             // Standalone response borrows the converged orbitals and ERIs.
             // Defer backend shutdown until replacement or destruction.
-            this->backend_->retrieve(frame, compute_force);
+            this->backend_->retrieve(frame, compute_force_);
             this->backend_->destroy_components();
             this->built_plugins_.clear();
         }
@@ -683,18 +683,18 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
 
 cpu::scf::GradientResult UHF::calc_forces(cpu::Frame& frame)
 {
-    const bool prev = compute_force;
-    compute_force = true;
+    const bool prev = compute_force_;
+    compute_force_ = true;
     try
     {
         calc_energy(frame);
     }
     catch (...)
     {
-        compute_force = prev;
+        compute_force_ = prev;
         throw;
     }
-    compute_force = prev;
+    compute_force_ = prev;
     const int natm = static_cast<int>(frame.nlocal());
     xt::xtensor<double, 2> f = xt::zeros<double>(std::array<std::size_t, 2>{static_cast<std::size_t>(natm), 3});
     auto fx = frame.span(kAtom_fx);

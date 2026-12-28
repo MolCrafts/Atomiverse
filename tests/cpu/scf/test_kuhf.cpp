@@ -27,19 +27,19 @@ using namespace ATV;
 TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance)
 {
     cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_EQ(kuhf.k_mesh[0], 2);
-    EXPECT_EQ(kuhf.k_mesh[1], 1);
-    EXPECT_EQ(kuhf.k_mesh[2], 1);
-    EXPECT_EQ(kuhf.n_alpha, 3);
-    EXPECT_EQ(kuhf.n_beta, 1);
-    EXPECT_EQ(kuhf.charge, 0);
-    EXPECT_DOUBLE_EQ(kuhf.tol, 1e-9);
+    EXPECT_EQ(kuhf.k_mesh()[0], 2);
+    EXPECT_EQ(kuhf.k_mesh()[1], 1);
+    EXPECT_EQ(kuhf.k_mesh()[2], 1);
+    EXPECT_EQ(kuhf.n_alpha(), 3);
+    EXPECT_EQ(kuhf.n_beta(), 1);
+    EXPECT_EQ(kuhf.charge(), 0);
+    EXPECT_DOUBLE_EQ(kuhf.tol(), 1e-9);
 }
 
 TEST(KUHF, DefaultBudgetIsIterationCap)
 {
     cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_EQ(kuhf.default_budget(), kuhf.max_iter);
+    EXPECT_EQ(kuhf.default_budget(), kuhf.max_iter());
 }
 
 TEST(KUHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)

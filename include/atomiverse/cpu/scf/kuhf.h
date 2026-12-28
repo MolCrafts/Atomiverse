@@ -36,22 +36,22 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set. Fixed at construction.
-    const BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
     /// @brief Monkhorst–Pack divisions along a, b, c. Each entry ≥ 1.
     ///        `{1,1,1}` is the Γ point alone.
-    const std::array<int, 3> k_mesh;
+    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
     /// @brief α electrons across the k-mesh (`KUHF.nelec` first entry).
-    const int n_alpha;
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief β electrons across the k-mesh (`KUHF.nelec` second entry).
-    const int n_beta;
+    [[nodiscard]] int n_beta() const { return n_beta_; }
     /// @brief Cell charge [e]. Electrons per mesh =
     ///        `(ΣZ)*nk − charge`, which `n_alpha + n_beta` must match.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| convergence threshold [Hartree].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
 
     /// @brief Construct k-point UHF.
     /// @param basis_in Gaussian basis (s functions only on this path).
@@ -84,13 +84,13 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
-    /// @param budget SCF iterations; `<= 0` uses `max_iter`.
+    /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
@@ -145,6 +145,13 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @throws std::runtime_error when the criterion did not accept the solve.
     void commit(Frame& frame, int executed, int cap, Write write);
 
+    BasisSet basis_;
+    std::array<int, 3> k_mesh_;
+    int n_alpha_;
+    int n_beta_;
+    int charge_;
+    double tol_;
+    int max_iter_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

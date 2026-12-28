@@ -57,15 +57,7 @@ const char* basis_set_name(BasisSet basis)
     return "unknown";
 }
 
-const char* aux_basis_name(AuxBasis aux)
-{
-    switch (aux)
-    {
-    case AuxBasis::Def2JKFIT:
-        return "def2-universal-jkfit";
-    }
-    return "unknown";
-}
+const char* aux_basis_name(AuxBasis aux) { return aux == AuxBasis::Def2JKFIT ? "def2-universal-jkfit" : "unknown"; }
 
 basis_data::AngularConvention angular_convention(BasisSet basis)
 {
@@ -240,11 +232,11 @@ ShellList build_shell_list_from_table(const AtomList& atoms, const std::vector<b
 
             auto emit_shell = [&](int l, int cart, double norm_at(double)) {
                 auto& store = out.shell_storage[static_cast<std::size_t>(shell_idx)];
-                store.resize(static_cast<std::size_t>(2 * np));
+                store.resize(std::size_t{2} * np);
                 for (int p = 0; p < np; ++p)
                 {
                     store[static_cast<std::size_t>(p)] = sh.alpha[static_cast<std::size_t>(p)];
-                    store[static_cast<std::size_t>(np + p)] =
+                    store[static_cast<std::size_t>(np) + p] =
                         sh.coeff[static_cast<std::size_t>(p)] * norm_at(sh.alpha[static_cast<std::size_t>(p)]);
                 }
                 auto& s = out.shells[static_cast<std::size_t>(shell_idx)];
@@ -387,20 +379,13 @@ ShellList::ShellList(const AtomList& atoms, BasisSet basis_id, bool normalize_st
 
 ShellList::ShellList(const AtomList& atoms, AuxBasis aux)
 {
-    ShellList tmp;
-    switch (aux)
-    {
-    case AuxBasis::Def2JKFIT:
-        // Auxiliary shells may carry l = 4 (g) — they are consumed only
-        // by the 2-/3-center Rys density-fitting paths, never by the
-        // 4-center orbital engines, so the cap is kMaxL rather than
-        // kMaxLOrbital.
-        tmp = build_shell_list_from_table(atoms, basis_data::def2_jkfit(), aux_basis_name(aux), kMaxL);
-        break;
-    default:
+    if (aux != AuxBasis::Def2JKFIT)
         throw std::runtime_error("cpu::scf::ShellList: unknown AuxBasis");
-    }
-    *this = std::move(tmp);
+    // Auxiliary shells may carry l = 4 (g) — they are consumed only
+    // by the 2-/3-center Rys density-fitting paths, never by the
+    // 4-center orbital engines, so the cap is kMaxL rather than
+    // kMaxLOrbital.
+    *this = build_shell_list_from_table(atoms, basis_data::def2_jkfit(), aux_basis_name(aux), kMaxL);
 }
 
 } // namespace ATV::cpu::scf

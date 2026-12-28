@@ -78,14 +78,14 @@ enum class RI
 /// @brief Coulomb-matrix (J) algorithm for the two-electron Fock build.
 ///
 /// - `Direct`: Schwarz-screened analytic ERIs (shipping default;
-///             bit-identical when `ri == RI::None`).
-/// - `RI`:     density-fitted J (same engine as `ri = RI::J` / `RI::JK`);
-///             selecting this with `ri == RI::None` is treated as RI-J.
+///             bit-identical when density fitting is off).
+/// - `RI`:     density-fitted J (same engine as `RI::J` and `RI::JK`);
+///             selecting this without density fitting is treated as RI-J.
 /// - `CFMM`:   continuous fast multipole method for J (White–Johnson–Gill–
 ///             Head-Gordon extent classification + multipole far field;
 ///             Chem. Phys. Lett. 230, 8 (1994),
 ///             DOI 10.1016/0009-2614(94)01128-1). Mutually exclusive with
-///             `ri = RI::J/JK` — both set throws. Exchange (K) never uses CFMM.
+///             density fitting — both set throws. Exchange (K) never uses CFMM.
 enum class Coulomb
 {
     Direct,
@@ -97,7 +97,7 @@ enum class Coulomb
 ///
 /// - `CDIIS`:       Pulay commutator-DIIS only (the shipping default).
 /// - `EDIIS_CDIIS`: energy-DIIS far from convergence, permanently switching
-///                  to CDIIS once max|DIIS error| < `mixer_switch_tol`
+///                  to CDIIS once max|DIIS error| < the switch tolerance of `set_mixer`
 ///                  (Kudin-Scuseria-Cancès, DOI 10.1063/1.1470195).
 /// - `ADIIS_CDIIS`: augmented-Roothaan-Hall DIIS far from convergence with
 ///                  the same permanent CDIIS switch (Hu-Yang,
@@ -114,16 +114,16 @@ enum class MixerKind
 
 /// @brief Implicit-solvent continuum model attached to a mean-field method.
 ///
-/// Active when `solvent_eps > 0`. Conductor-like models share the S-matrix
+/// Conductor-like models share the S-matrix
 /// equation \(S q = -f(\varepsilon) V\) with \(f=(\varepsilon-1)/(\varepsilon+x)\):
-/// - `CPCM`: \(x=0\) (Barone–Cossi; use with `solvent_x = 0`).
-/// - `COSMO`: \(x=\tfrac12\) (Klamt; use with `solvent_x = 0.5`).
+/// - `CPCM`: \(x=0\) (Barone–Cossi).
+/// - `COSMO`: \(x=\tfrac12\) (Klamt).
 /// - `IEFPCM`: integral-equation formalism (Cancès–Mennucci–Tomasi) with
 ///   \(f=(\varepsilon-1)/(\varepsilon+1)\) and the \(K q = R V\) system
 ///   involving the double-layer operator \(D\).
 ///
 /// Non-electrostatic terms (cavitation, dispersion, repulsion) are never
-/// included. Default `CPCM` keeps the historical vacuum/C-PCM path.
+/// included.
 enum class SolventModel
 {
     CPCM,

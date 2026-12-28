@@ -15,6 +15,7 @@ namespace ATV::cpu::scf::internal::exact_jk_detail
 namespace
 {
 template <int M>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over the packed integrals
 void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pj, const double* pk,
                     const double* sk, std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
 {
@@ -46,7 +47,7 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
         for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np); ab += ranks)
         {
             const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
-            const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
+            const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
             const double* const row = eri.data() + ab * (ab + 1) / 2;
             const double p_ab = p[ab];
             if constexpr (M == 1)
@@ -55,10 +56,10 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
                 // their transposes after all rows have been consumed. This keeps
                 // both density reads and exchange updates contiguous in d.
                 using V = xsimd::batch<double>;
-                const double* pa = pk + a * n;
-                const double* pb = pk + b * n;
-                double* ka = k + a * n;
-                double* kb = k + b * n;
+                const double* pa = pk + static_cast<std::ptrdiff_t>(a) * n;
+                const double* pb = pk + static_cast<std::ptrdiff_t>(b) * n;
+                double* ka = k + static_cast<std::ptrdiff_t>(a) * n;
+                double* kb = k + static_cast<std::ptrdiff_t>(b) * n;
                 // The literal J/K comparison bounds SIMD rounding at 2e-10.
                 auto contract = [&]<bool OffDiagonal> {
                     double j_ab = 0.0;

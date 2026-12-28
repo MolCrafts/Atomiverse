@@ -226,6 +226,7 @@ struct IntegralWorkspace
     /// @brief Implicit conversion for engine APIs that take `IntegralView`.
     ///        Temporary view is valid only for the full-expression that uses it;
     ///        store by value when holding longer than a call.
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): engines take the view, callers hold the workspace
     operator IntegralView() const { return view(); }
 
     /// @brief Fused Coulomb + exchange — delegates to `view()`.

@@ -47,8 +47,8 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 mf = scf.UHF("STO-3G", 9, 7, tol=1e-12)
-mf.init_guess = "minao"
-mf.conv_tol_grad = 1e-8
+mf.set_init_guess("minao")
+mf.set_convergence(mf.tol, residual=1e-8)
 cc = scf.UCCSD(mf)
 result = cc.calc_energy(frame)
 print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
@@ -68,8 +68,8 @@ previous energy intact. Use `frozen=0`. See the
 
 ::: ATV::cpu::scf::CCSDResult
 
-UHF starts from Hcore by default. Select `method.init_guess = "minao"`
-in Python or `method.init_guess = ATV::cpu::scf::InitGuess::MINAO` in C++
+UHF starts from Hcore by default. Call `method.set_init_guess("minao")`
+in Python or `method.set_init_guess(ATV::cpu::scf::InitGuess::MINAO)` in C++
 before calling `calc_energy(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
 shows how to inspect both spin densities with `method.initial_density(frame)`,
 read the first energy and interpret the projected charge. For spherical
@@ -132,13 +132,13 @@ the core Hamiltonian. Restricted CUDA NPA caps the orbital gradient
 at 1e-8 and uses one shared population per spin, giving exactly zero spin.
 
 For a matched restricted calculation, use `hf = scf.RHF("STO-3G", tol=1e-12)`
-with `hf.conv_tol_grad = 1e-8` and `hf.conv_tol_dm = 1e-12` before
-`hf.npa(frame)`. The latter requires the Frobenius norm of the change in
-total AO density below the specified limit in electrons. Zero disables
-this extra check by default. CUDA RHF already checks density against
+with `hf.set_convergence(1e-12, residual=1e-8, density=1e-12)` before
+`hf.npa(frame)`. The last threshold requires the Frobenius norm of the change in
+total AO density below the specified limit in electrons. Without it
+RHF does not make this extra check. CUDA RHF already checks density against
 `tol`.
 
-CUDA NPA skips force assembly even when the reference has `compute_force`
+CUDA NPA skips force assembly even when the reference has `compute_force()`
 enabled. Existing force columns on the host Frame keep their previous
 values. CUDA UHF also releases the converged reference after NPA.
 Call `uhf.calc_energy(frame)` again before a response calculation that needs it.
@@ -206,8 +206,8 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 mf = atv.scf.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
-mf.init_guess = "minao"
-mf.conv_tol_grad = 1e-12
+mf.set_init_guess("minao")
+mf.set_convergence(mf.tol, residual=1e-12)
 mf.calc_energy(frame)
 roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)

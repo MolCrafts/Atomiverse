@@ -27,11 +27,14 @@ constexpr int shellKinds = kMaxLOrbital + 1;
 constexpr int pairKinds = shellKinds * shellKinds;
 } // namespace
 
-void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over primitive pairs and nuclei
+void CoreDerivatives::cartesian_pair(const native::ShellBlock& bra, const native::ShellBlock& ket,
                                      const std::vector<native::Atom>& nuclei, double* out, double* overlap)
 {
+    const native::ShellBlock& A = bra;
+    const native::ShellBlock& B = ket;
     const int n = A.n_cart * B.n_cart;
-    const int components = 14 + 3 * nuclei.size();
+    const int components = static_cast<int>(14 + 3 * nuclei.size());
     std::fill_n(out, n * components, 0.);
     if (overlap)
         std::fill_n(overlap, 3 * n, 0.);
@@ -138,6 +141,72 @@ std::size_t checked_product(std::size_t a, std::size_t b)
         throw std::length_error("CoreDerivatives: size overflow");
     return a * b;
 }
+void check_shell(const native::ShellBlock& v, int first_ao)
+{
+    if (v.l < 0 || v.l > kMaxLOrbital || v.n_cart != n_cart_of(v.l) || v.n_prim <= 0 || !v.alpha || !v.coeff ||
+        v.ao_start != first_ao)
+    {
+        throw std::invalid_argument("CoreDerivatives: invalid shell or "
+                                    "noncontiguous Cartesian AO order");
+    }
+    for (double x : v.center)
+    {
+        if (!std::isfinite(x))
+            throw std::invalid_argument("CoreDerivatives: nonfinite shell center");
+    }
+    for (int p = 0; p < v.n_prim; ++p)
+    {
+        if (!std::isfinite(v.alpha[p]) || v.alpha[p] <= 0 || !std::isfinite(v.coeff[p]))
+            throw std::invalid_argument("CoreDerivatives: invalid primitive");
+    }
+}
+
+/// Spherical columns of one shell, unit-normalized in its Cartesian overlap, as c[cart * ns + column].
+void normalized_block(const native::ShellBlock& v, const CartToSph& tables, double* c)
+{
+    const int ns = 2 * v.l + 1;
+    double ov[pairCells] = {};
+    native::overlap_block(v, v, ov);
+    const auto& m = tables.block(v.l);
+    for (int j = 0; j < ns; ++j)
+    {
+        double norm = 0;
+        for (int i = 0; i < v.n_cart; ++i)
+            c[i * ns + j] = m(i, j) / std::sqrt(ov[i * v.n_cart + i]);
+        for (int i = 0; i < v.n_cart; ++i)
+        {
+            for (int k = 0; k < v.n_cart; ++k)
+                norm += c[i * ns + j] * ov[i * v.n_cart + k] * c[k * ns + j];
+        }
+        if (!(norm > 0) || !std::isfinite(norm))
+            throw std::invalid_argument("CoreDerivatives: zero/invalid contraction norm");
+        for (int i = 0; i < v.n_cart; ++i)
+            c[i * ns + j] /= std::sqrt(norm);
+    }
+}
+
+void check_nuclei(const std::vector<native::Atom>& nu)
+{
+    for (const auto& c : nu)
+    {
+        if (c.Z < 0)
+            throw std::invalid_argument("CoreDerivatives: negative charge");
+        for (double x : c.pos)
+        {
+            if (!std::isfinite(x))
+                throw std::invalid_argument("CoreDerivatives: nonfinite nucleus");
+        }
+    }
+    for (std::size_t a = 0; a < nu.size(); ++a)
+    {
+        for (std::size_t b = 0; b < a; ++b)
+        {
+            if (nu[a].Z && nu[b].Z && nu[a].pos[0] == nu[b].pos[0] && nu[a].pos[1] == nu[b].pos[1] &&
+                nu[a].pos[2] == nu[b].pos[2])
+                throw std::invalid_argument("CoreDerivatives: coincident charged nuclei");
+        }
+    }
+}
 } // namespace
 struct CoreDerivatives::Impl
 {
@@ -171,25 +240,7 @@ struct CoreDerivatives::Impl
         }
         if (nu.size() > 10000 || sh.size() > 100000)
             throw std::length_error("CoreDerivatives: center count exceeds admission limit");
-        for (const auto& c : nu)
-        {
-            if (c.Z < 0)
-                throw std::invalid_argument("CoreDerivatives: negative charge");
-            for (double x : c.pos)
-            {
-                if (!std::isfinite(x))
-                    throw std::invalid_argument("CoreDerivatives: nonfinite nucleus");
-            }
-        }
-        for (std::size_t a = 0; a < nu.size(); ++a)
-        {
-            for (std::size_t b = 0; b < a; ++b)
-            {
-                if (nu[a].Z && nu[b].Z && nu[a].pos[0] == nu[b].pos[0] && nu[a].pos[1] == nu[b].pos[1] &&
-                    nu[a].pos[2] == nu[b].pos[2])
-                    throw std::invalid_argument("CoreDerivatives: coincident charged nuclei");
-            }
-        }
+        check_nuclei(nu);
         int max_cart = 0;
         loc.push_back(0);
         storage.resize(sh.size());
@@ -197,22 +248,7 @@ struct CoreDerivatives::Impl
         for (std::size_t s = 0; s < sh.size(); ++s)
         {
             auto& v = shells[s];
-            if (v.l < 0 || v.l > kMaxLOrbital || v.n_cart != n_cart_of(v.l) || v.n_prim <= 0 || !v.alpha || !v.coeff ||
-                v.ao_start != ncart)
-            {
-                throw std::invalid_argument("CoreDerivatives: invalid shell or "
-                                            "noncontiguous Cartesian AO order");
-            }
-            for (double x : v.center)
-            {
-                if (!std::isfinite(x))
-                    throw std::invalid_argument("CoreDerivatives: nonfinite shell center");
-            }
-            for (int p = 0; p < v.n_prim; ++p)
-            {
-                if (!std::isfinite(v.alpha[p]) || v.alpha[p] <= 0 || !std::isfinite(v.coeff[p]))
-                    throw std::invalid_argument("CoreDerivatives: invalid primitive");
-            }
+            check_shell(v, ncart);
             storage[s].assign(v.alpha, v.alpha + v.n_prim);
             storage[s].insert(storage[s].end(), v.coeff, v.coeff + v.n_prim);
             v.alpha = storage[s].data();
@@ -222,8 +258,8 @@ struct CoreDerivatives::Impl
             loc.push_back(loc.back() + (sph ? 2 * v.l + 1 : v.n_cart));
         }
         nao = loc.back();
-        components = 14 + 3 * nu.size();
-        const std::size_t cells = checked_product(components, max_cart * max_cart);
+        components = static_cast<int>(14 + 3 * nu.size());
+        const std::size_t cells = checked_product(components, static_cast<std::size_t>(max_cart) * max_cart);
         const std::size_t per_worker =
             checked_product(2 * cells + 9 * sh.size() + 9 * nu.size(), sizeof(double)) + sizeof(Recurrence);
         const std::size_t transform_bytes = sph ? checked_product(checked_product(ncart, nao), sizeof(double)) : 0;
@@ -238,7 +274,7 @@ struct CoreDerivatives::Impl
         if (sph)
         {
             for (const auto& x : shells)
-                fixed += x.n_cart * (2 * x.l + 1) * sizeof(double);
+                fixed += static_cast<std::size_t>(x.n_cart) * (2 * x.l + 1) * sizeof(double);
         }
         bytes = transform_bytes + descriptors + fixed;
         if (bytes > limit || per_worker > limit - bytes)
@@ -246,68 +282,10 @@ struct CoreDerivatives::Impl
             throw std::length_error("CoreDerivatives: workspace budget cannot "
                                     "admit one bounded worker");
         }
-        workers = std::min<std::size_t>(omp_get_max_threads(), (limit - bytes) / per_worker);
+        workers = static_cast<int>(std::min<std::size_t>(omp_get_max_threads(), (limit - bytes) / per_worker));
         bytes += workers * per_worker;
-        const CartToSph tables;
         if (sph)
-            transform.assign(static_cast<std::size_t>(ncart) * nao, 0.);
-        for (std::size_t s = 0; s < sh.size() && sph; ++s)
-        {
-            const auto& v = shells[s];
-            const int ns = 2 * v.l + 1;
-            auto& c = local[s];
-            c.resize(v.n_cart * ns);
-            if (c2s)
-            {
-                for (int i = 0; i < v.n_cart; ++i)
-                {
-                    for (int j = 0; j < ns; ++j)
-                    {
-                        const double t = c2s[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j];
-                        if (!std::isfinite(t))
-                            throw std::invalid_argument("CoreDerivatives: nonfinite stored c2s");
-                        c[i * ns + j] = t;
-                    }
-                }
-            }
-            else
-            {
-                double ov[pairCells] = {};
-                native::overlap_block(v, v, ov);
-                const auto& m = tables.block(v.l);
-                for (int j = 0; j < ns; ++j)
-                {
-                    double norm = 0;
-                    for (int i = 0; i < v.n_cart; ++i)
-                        c[i * ns + j] = m(i, j) / std::sqrt(ov[i * v.n_cart + i]);
-                    for (int i = 0; i < v.n_cart; ++i)
-                    {
-                        for (int k = 0; k < v.n_cart; ++k)
-                            norm += c[i * ns + j] * ov[i * v.n_cart + k] * c[k * ns + j];
-                    }
-                    if (!(norm > 0) || !std::isfinite(norm))
-                        throw std::invalid_argument("CoreDerivatives: zero/invalid contraction norm");
-                    for (int i = 0; i < v.n_cart; ++i)
-                        c[i * ns + j] /= std::sqrt(norm);
-                }
-            }
-            for (int i = 0; i < v.n_cart; ++i)
-            {
-                for (int j = 0; j < ns; ++j)
-                    transform[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j] = c[i * ns + j];
-            }
-        }
-        if (sph && c2s)
-        {
-            for (std::size_t i = 0; i < transform.size(); ++i)
-            {
-                if (c2s[i] != transform[i])
-                {
-                    throw std::invalid_argument("CoreDerivatives: stored c2s "
-                                                "must be shell block diagonal");
-                }
-            }
-        }
+            build_transform(c2s);
         pairs.reserve(pair_count);
         batches.reserve(pair_count / batch + pairKinds);
         std::array<std::vector<int>, pairKinds> classes;
@@ -317,15 +295,17 @@ struct CoreDerivatives::Impl
             {
                 const int nr = loc[a + 1] - loc[a];
                 const int nc = loc[b + 1] - loc[b];
-                classes[shells[a].l * shellKinds + shells[b].l].push_back(pairs.size());
+                classes[shells[a].l * shellKinds + shells[b].l].push_back(static_cast<int>(pairs.size()));
                 pairs.push_back({a, b, nr, nc, total});
-                total += checked_product(components, nr * nc);
+                total += checked_product(components, static_cast<std::size_t>(nr) * nc);
             }
         }
         for (auto& cls : classes)
         {
-            for (std::size_t i = 0; i < cls.size(); i += batch)
-                batches.emplace_back(cls.begin() + i, cls.begin() + std::min(cls.size(), i + batch));
+            const auto count = std::ssize(cls);
+            const auto step = static_cast<std::ptrdiff_t>(batch);
+            for (std::ptrdiff_t i = 0; i < count; i += step)
+                batches.emplace_back(cls.begin() + i, cls.begin() + std::min(count, i + step));
         }
         auto prepare = [&](Response& r) {
             r.kinetic_basis.resize(3 * sh.size());
@@ -344,33 +324,84 @@ struct CoreDerivatives::Impl
         }
         // Reconcile actual retained capacities, including descriptors and deep
         // input snapshots, rather than reporting just a matrix-size estimate.
-        bytes = sizeof(Impl) + workers * sizeof(Recurrence);
+        bytes = retained_bytes();
+        if (bytes > limit)
+            throw std::length_error("CoreDerivatives: retained capacities exceed workspace budget");
+    }
+    /// @brief Fill the shell-diagonal Cartesian to spherical matrix, from `c2s` when it is given.
+    void build_transform(const double* c2s)
+    {
+        const CartToSph tables;
+        transform.assign(static_cast<std::size_t>(ncart) * nao, 0.);
+        for (std::size_t s = 0; s < shells.size(); ++s)
+        {
+            const auto& v = shells[s];
+            const int ns = 2 * v.l + 1;
+            auto& c = local[s];
+            c.resize(static_cast<std::size_t>(v.n_cart) * ns);
+            if (c2s)
+            {
+                for (int i = 0; i < v.n_cart; ++i)
+                {
+                    for (int j = 0; j < ns; ++j)
+                    {
+                        const double t = c2s[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j];
+                        if (!std::isfinite(t))
+                            throw std::invalid_argument("CoreDerivatives: nonfinite stored c2s");
+                        c[i * ns + j] = t;
+                    }
+                }
+            }
+            else
+            {
+                normalized_block(v, tables, c.data());
+            }
+            for (int i = 0; i < v.n_cart; ++i)
+            {
+                for (int j = 0; j < ns; ++j)
+                    transform[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j] = c[i * ns + j];
+            }
+        }
+        if (c2s)
+        {
+            for (std::size_t i = 0; i < transform.size(); ++i)
+            {
+                if (c2s[i] != transform[i])
+                {
+                    throw std::invalid_argument("CoreDerivatives: stored c2s "
+                                                "must be shell block diagonal");
+                }
+            }
+        }
+    }
+    [[nodiscard]] std::size_t retained_bytes() const
+    {
+        std::size_t held = sizeof(Impl) + workers * sizeof(Recurrence);
         const auto vector_bytes = [](const auto& x) {
             return x.capacity() * sizeof(typename std::decay_t<decltype(x)>::value_type);
         };
-        bytes += vector_bytes(transform) + vector_bytes(shells) + vector_bytes(nuclei) + vector_bytes(loc) +
-                 vector_bytes(pairs) + vector_bytes(storage) + vector_bytes(local) + vector_bytes(batches) +
-                 vector_bytes(scratch);
+        held += vector_bytes(transform) + vector_bytes(shells) + vector_bytes(nuclei) + vector_bytes(loc) +
+                vector_bytes(pairs) + vector_bytes(storage) + vector_bytes(local) + vector_bytes(batches) +
+                vector_bytes(scratch);
         for (const auto* rows : {&storage, &local})
         {
             for (const auto& x : *rows)
-                bytes += vector_bytes(x);
+                held += vector_bytes(x);
         }
         for (const auto& x : batches)
-            bytes += vector_bytes(x);
+            held += vector_bytes(x);
         auto response_bytes = [&](const Response& r) {
             for (const auto* x :
                  {&r.kinetic_basis, &r.attraction_basis, &r.attraction_operator, &r.nuclear, &r.combined})
-                bytes += vector_bytes(*x);
+                held += vector_bytes(*x);
         };
         response_bytes(result);
         for (const auto& s : scratch)
         {
-            bytes += vector_bytes(s.cart) + vector_bytes(s.block);
+            held += vector_bytes(s.cart) + vector_bytes(s.block);
             response_bytes(s.response);
         }
-        if (bytes > limit)
-            throw std::length_error("CoreDerivatives: retained capacities exceed workspace budget");
+        return held;
     }
     void block(int a, int b, double* cart, double* out) const
     {
@@ -392,7 +423,7 @@ struct CoreDerivatives::Impl
         const auto& cb = local[b];
         for (int c = 0; c < components; ++c)
         {
-            const double* v = cart + c * A.n_cart * B.n_cart;
+            const double* v = cart + static_cast<std::ptrdiff_t>(c) * A.n_cart * B.n_cart;
             for (int i = 0; i < A.n_cart; ++i)
             {
                 for (int j = 0; j < nc; ++j)
@@ -415,6 +446,29 @@ struct CoreDerivatives::Impl
             }
         }
     }
+    void check_density(const double* p, const double* out) const
+    {
+        if (!p)
+            throw std::invalid_argument("CoreDerivatives: missing spin-summed density");
+        if (out)
+        {
+            const auto a = reinterpret_cast<std::uintptr_t>(p);
+            const auto b = reinterpret_cast<std::uintptr_t>(out);
+            if (a < b + total * sizeof(double) && b < a + static_cast<std::size_t>(nao) * nao * sizeof(double))
+                throw std::invalid_argument("CoreDerivatives: aliased publication");
+        }
+        for (int i = 0; i < nao; ++i)
+        {
+            for (int j = 0; j <= i; ++j)
+            {
+                if (!std::isfinite(p[static_cast<std::size_t>(i) * nao + j]) ||
+                    !std::isfinite(p[static_cast<std::size_t>(j) * nao + i]) ||
+                    std::abs(p[static_cast<std::size_t>(i) * nao + j] - p[static_cast<std::size_t>(j) * nao + i]) >
+                        1e-12)
+                    throw std::invalid_argument("CoreDerivatives: density must be finite and symmetric");
+            }
+        }
+    }
     static void clear(Response& r)
     {
         r.kinetic_energy = r.attraction_energy = r.nuclear_energy = 0;
@@ -422,9 +476,10 @@ struct CoreDerivatives::Impl
             std::ranges::fill(*v, 0.);
     }
 };
-CoreDerivatives::CoreDerivatives(const std::vector<native::ShellBlock>& s, const std::vector<native::Atom>& n, bool sph,
-                                 std::size_t lim, std::size_t bat, const double* c)
-    : impl_(std::make_unique<Impl>(s, n, sph, lim, bat, c))
+CoreDerivatives::CoreDerivatives(const std::vector<native::ShellBlock>& shells, const std::vector<native::Atom>& nuclei,
+                                 bool spherical, std::size_t workspace_limit, std::size_t batch_pairs,
+                                 const double* c2s)
+    : impl_(std::make_unique<Impl>(shells, nuclei, spherical, workspace_limit, batch_pairs, c2s))
 {
 }
 CoreDerivatives::~CoreDerivatives() = default;
@@ -434,29 +489,12 @@ void CoreDerivatives::reset_geometry(const std::vector<native::ShellBlock>& s, c
     auto next = std::make_unique<Impl>(s, n, sph, impl_->limit, impl_->batch, c);
     impl_.swap(next);
 }
-const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, double* out)
+const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* density, double* publication)
 {
+    const double* p = density;
+    double* out = publication;
     auto& v = *impl_;
-    if (!p)
-        throw std::invalid_argument("CoreDerivatives: missing spin-summed density");
-    if (out)
-    {
-        const auto a = reinterpret_cast<std::uintptr_t>(p);
-        const auto b = reinterpret_cast<std::uintptr_t>(out);
-        if (a < b + v.total * sizeof(double) && b < a + static_cast<std::size_t>(v.nao) * v.nao * sizeof(double))
-            throw std::invalid_argument("CoreDerivatives: aliased publication");
-    }
-    for (int i = 0; i < v.nao; ++i)
-    {
-        for (int j = 0; j <= i; ++j)
-        {
-            if (!std::isfinite(p[static_cast<std::size_t>(i) * v.nao + j]) ||
-                !std::isfinite(p[static_cast<std::size_t>(j) * v.nao + i]) ||
-                std::abs(p[static_cast<std::size_t>(i) * v.nao + j] - p[static_cast<std::size_t>(j) * v.nao + i]) >
-                    1e-12)
-                throw std::invalid_argument("CoreDerivatives: density must be finite and symmetric");
-        }
-    }
+    v.check_density(p, out);
     Impl::clear(v.result);
     for (auto& s : v.scratch)
         Impl::clear(s.response);
@@ -543,7 +581,8 @@ std::vector<double> CoreDerivatives::inspect(int a, int b) const
     auto& v = *impl_;
     if (a < 0 || b < 0 || a >= static_cast<int>(v.shells.size()) || b >= static_cast<int>(v.shells.size()))
         throw std::out_of_range("CoreDerivatives: shell index");
-    std::vector<double> out(v.components * (v.loc[a + 1] - v.loc[a]) * (v.loc[b + 1] - v.loc[b]));
+    std::vector<double> out(static_cast<std::size_t>(v.components) * (v.loc[a + 1] - v.loc[a]) *
+                            (v.loc[b + 1] - v.loc[b]));
     v.block(a, b, v.scratch[0].cart.data(), out.data());
     return out;
 }

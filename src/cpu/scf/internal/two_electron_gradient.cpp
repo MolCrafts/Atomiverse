@@ -22,6 +22,7 @@
 namespace ATV::cpu::scf
 {
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
 void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P_total_sph, const SlaterDeterminant& det,
                                       MeanFieldType method, SpinType spin, xc::XCType xc_type)
@@ -49,12 +50,14 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
         {
             const auto& c2s = integrals.c2s;
             const auto ct = xt::transpose(c2s);
-            auto to_cart = [&](xt::xtensor<double, 2> M) { return xt::linalg::dot(c2s, xt::linalg::dot(M, ct)); };
-            Paa = to_cart(std::move(Paa));
-            Pab = to_cart(std::move(Pab));
-            Pba = to_cart(std::move(Pba));
-            Pbb = to_cart(std::move(Pbb));
-            Pc = to_cart(std::move(Pc));
+            auto to_cart = [&](const xt::xtensor<double, 2>& M) {
+                return xt::linalg::dot(c2s, xt::linalg::dot(M, ct));
+            };
+            Paa = to_cart(Paa);
+            Pab = to_cart(Pab);
+            Pba = to_cart(Pba);
+            Pbb = to_cart(Pbb);
+            Pc = to_cart(Pc);
         }
 
         // Include all four exchange blocks when scaling the pair cutoff.
@@ -114,9 +117,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                     const int atom_l = integrals.shell_atom.at(l0);
                     const int block_n = na * nb * nc * nd;
 
-                    deriv_A.assign(3 * block_n, 0.0);
-                    deriv_B.assign(3 * block_n, 0.0);
-                    deriv_C.assign(3 * block_n, 0.0);
+                    deriv_A.assign(std::size_t{3} * block_n, 0.0);
+                    deriv_B.assign(std::size_t{3} * block_n, 0.0);
+                    deriv_C.assign(std::size_t{3} * block_n, 0.0);
                     native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
                                                               deriv_C.data());
 
@@ -175,6 +178,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
     accumulate_two_electron_gradient(grad, integrals, P_total_sph, Pa_det, Pb_det, method, spin, xc_type);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
 void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P_total_sph,
                                       const xt::xtensor<double, 2>& P_alpha_in, const xt::xtensor<double, 2>& P_beta_in,
@@ -393,9 +397,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
             const int stride = 3 * block_n;
             const int count = lone >= 0 ? 1 : 3;
             auto& buf = scratch[tid];
-            buf.assign(stride * count * (beta_lr != 0.0 ? 2 : 1), 0.0);
+            buf.assign(static_cast<std::size_t>(stride) * count * (beta_lr != 0.0 ? 2 : 1), 0.0);
             double* deriv_A = buf.data();
-            double* lr_A = deriv_A + stride * count;
+            double* lr_A = deriv_A + static_cast<std::ptrdiff_t>(stride) * count;
             if (lone >= 0)
             {
                 native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, lone, deriv_A);
@@ -403,14 +407,14 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
             else
             {
                 native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
-                                                          deriv_A + 2 * stride);
+                                                          deriv_A + std::ptrdiff_t{2} * stride);
             }
             if (beta_lr != 0.0)
             {
                 for (int h = 0; h < count; ++h)
                 {
                     native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, lone >= 0 ? lone : h, rsh.mu,
-                                                    lr_A + h * stride);
+                                                    lr_A + static_cast<std::ptrdiff_t>(h) * stride);
                 }
             }
             // Multiplicities are BLOCK-level: within a canonical shell-block

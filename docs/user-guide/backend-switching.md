@@ -45,7 +45,7 @@ energies or forces to another program.
 Small force components can remain sensitive to orbital changes after
 the energy has converged. For Cartesian g shells, CPU `RHF.calc_forces(frame)`
 requires the orbital residual to fall below the smaller of `1e-11` and
-the orbital tolerance (positive `conv_tol_grad`, otherwise `sqrt(tol)`).
+the orbital tolerance (`residual_tol()`, `sqrt(tol)` by default).
 This cap does not apply to energy-only calls. Increase `max_iter` if
 the tighter check requires more iterations.
 

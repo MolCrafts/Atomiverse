@@ -24,7 +24,7 @@ TEST(RTTDHF, ConstructorRejectsInvalidControls)
 TEST(RTTDHF, RunRejectsPeriodicReferenceBeforeSCF)
 {
     RHF hf(BasisSet::STO3G);
-    hf.periodic = true;
+    hf.set_periodic(true);
     ATV::cpu::Frame frame(2);
     RTTDHF method(hf, .01, 1, {});
     EXPECT_THROW(method.run(frame), std::invalid_argument);

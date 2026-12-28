@@ -6,9 +6,9 @@ to the solute potential \(V_k\) and add the electrostatic free energy
 \(\Delta G_{\mathrm{el}} = \tfrac12 \sum_k q_k V_k\) (stabilizing ⇒
 negative) to the SCF. The public wrapper is
 `cpu::scf::WithSolvent<Method>{std::move(mf), SolventModel, eps}` around a
-concrete mean-field method (here `cpu::scf::RHF`), with members
-`radii_scale` and `x` (`x = 0` selects C-PCM); `calc_energy(frame)` performs the
-solvated SCF, `e_solvent()` returns \(\Delta G_{\mathrm{el}}\) [Ha], `mf`
+concrete mean-field method (here `cpu::scf::RHF`), with
+`set_radii_scale` for the cavity; `calc_energy(frame)` performs the
+solvated SCF, `e_solvent()` returns \(\Delta G_{\mathrm{el}}\) [Ha], `mf()`
 exposes the wrapped method, and `calc_forces(frame)` returns the analytic
 free-energy gradient (`cpu::scf::GradientResult`).
 
@@ -23,7 +23,7 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
 - System: H₂O, O (0, 0, 0.1173), H (0, ±0.7572, −0.4692) Å; RHF / 6-31G*
   (`Pople631Gs`, Cartesian d shells).
 - Solvent: dielectric **ε = 78.4**, cavity modified Bondi × 1.2
-  (`radii_scale = 1.2`), Lebedev 302 points per sphere. Only the
+  (`set_radii_scale(1.2)`), Lebedev 302 points per sphere. Only the
   electrostatic term is included (no cavitation / dispersion / repulsion).
 - Surface: Atomiverse discards buried tesserae (hard bury-delete) and uses
   point-charge AO potentials; PySCF uses SWIG switching and Gaussian-charge
@@ -45,10 +45,10 @@ PCM (finite dielectric). The observable `e_solv` ≡ `e_solvent()` ≡
 
 ```cpp
 cpu::scf::RHF sol_mf{cpu::scf::BasisSet::Pople631Gs};
-sol_mf.tol = 1e-10;
+sol_mf.set_convergence(1e-10);
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{
     std::move(sol_mf), cpu::scf::SolventModel::IEFPCM, /*eps=*/78.4};
-sol.radii_scale = 1.2;
+sol.set_radii_scale(1.2);
 sol.calc_energy(frame);
 double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 ```
@@ -88,11 +88,10 @@ the surface discretizations differ (see the case `REFERENCE.md`).
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{
     std::move(rhf), cpu::scf::SolventModel::CPCM, /*eps=*/78.4};
-sol.radii_scale = 1.2;
-sol.x = 0.0;                                       // C-PCM
+sol.set_radii_scale(1.2);
 const cpu::scf::GradientResult res = sol.calc_forces(frame);   // [eV/Å]
 ```
 
