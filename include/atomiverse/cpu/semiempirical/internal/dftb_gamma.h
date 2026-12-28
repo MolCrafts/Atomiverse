@@ -1,22 +1,18 @@
 /// @file cpu/semiempirical/internal/dftb_gamma.h
-/// @brief DFTB+ Elstner short-range γ (SCC charge kernel) — private.
+/// @brief Elstner short-range γ (SCC charge kernel) — private.
 ///
-/// Family oracle is DFTB+ 24.1. Full γ is assembled as:
-/// \f[ \gamma_{AB}(R) = \frac{1}{R} - S(\tau_A,\tau_B,R),\quad
+/// Full γ is assembled as: \f[ \gamma_{AB}(R) = \frac{1}{R} -
+/// S(\tau_A,\tau_B,R),\quad
 ///     \tau = \frac{16}{5} U = 3.2\,U \f]
 /// with on-site \f$\gamma_{AA}=U_A\f$. The short-range piece \f$S\f$ is the
 /// published Elstner form (Elstner et al., *Phys. Rev. B* **58**, 7260 (1998),
-/// DOI 10.1103/PhysRevB.58.7260, with the review-article sign convention);
-/// DFTB+ calls the same expression `expGamma`. Written from the paper, not
-/// transcribed from DFTB+ — that code is LGPL-3.0 and cannot be absorbed by
-/// this GPL-2.0-only tree. DFTB+ is the numerical oracle here, never the
-/// source.
+/// DOI 10.1103/PhysRevB.58.7260, with the review-article sign convention).
 ///
-/// **Not** Ohno–Klopman \f$1/\sqrt{R^2+\tau^2}\f$ — that form gave H₂O
-/// E² ≈ 0.65 eV vs DFTB+ 0.496 eV at the same Δq.
+/// **Not** Ohno–Klopman \f$1/\sqrt{R^2+\tau^2}\f$ — that form gives H₂O E² ≈
+/// 0.65 eV instead of 0.496 eV at the same Δq.
 ///
-/// Maths are evaluated in Hartree/Bohr (DFTB+ native) then converted to the
-/// public eV/Å surface used by MioSketch paths.
+/// Maths are evaluated in Hartree/Bohr then converted to the public eV/Å
+/// surface used by MioSketch paths.
 #pragma once
 
 #include <algorithm>
@@ -30,12 +26,12 @@ namespace semiempirical {
 namespace internal {
 namespace dftb_gamma {
 
-/// DFTB+ `accuracy.F90` pins (a.u.).
+/// Thresholds (a.u.).
 inline constexpr double kTolSameDist = 1.0e-5;
 inline constexpr double kMinHubDiff = 0.3125e-5; // 0.3125 * 1e-5 Ha
 
-/// Short-range piece `expGamma` [Ha] — DFTB+ `shortgammafuncs.F90`.
-/// Full off-site γ = 1/R − expGamma; on-site is handled as U outside.
+/// Short-range piece `expGamma` [Ha]. Full off-site γ = 1/R − expGamma; on-site
+/// is handled as U outside.
 inline double exp_gamma_au(double rab, double Ua, double Ub) {
     const double tauA = 3.2 * Ua;
     const double tauB = 3.2 * Ub;
@@ -68,7 +64,7 @@ inline double exp_gamma_au(double rab, double Ua, double Ub) {
     return sub(rab, tauA, tauB) + sub(rab, tauB, tauA);
 }
 
-/// d(expGamma)/dR [Ha/Bohr] — DFTB+ `expGammaPrime`.
+/// d(expGamma)/dR [Ha/Bohr].
 inline double exp_gamma_prime_au(double rab, double Ua, double Ub) {
     if (rab < kTolSameDist)
         return 0.0;

@@ -26,9 +26,8 @@ namespace semiempirical {
 /// (C6 scaled by the SCC charges). AES and D4 enter the Fock as
 /// \(\partial E/\partial P\), so the converged energy is stationary in
 /// the density and the analytic gradient is its exact derivative
-/// (Hellmann–Feynman + Pulay with frozen-\(P\) multipole chains).
-/// Parameters are static in-tree tables — there is no `libxtb` kernel.
-/// Oracle: **xtb** 6.7.1. Units: energy [eV], positions [Å], forces [eV/Å].
+/// (Hellmann–Feynman + Pulay with frozen-\(P\) multipole chains). Parameters
+/// are static in-tree tables. Units: energy [eV], positions [Å], forces [eV/Å].
 ///
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;

@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_density.cpp
-/// @brief NDDO reference densit.F90 port for NDDO density matrices.
+/// @brief Density matrices for NDDO methods.
 
 #include "atomiverse/cpu/semiempirical/nddo_density.h"
 
@@ -10,7 +10,7 @@
 
 extern "C" {
 // Fortran BLAS rank-k update, the vocabulary of the zgemm_ binding in
-// cpu/linalg/orbital_tangent.cpp; xtensor-blas does not declare dsyrk_.
+// cpu/linalg/orbital_tangent.cpp; no header declares dsyrk_.
 void dsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
             const double* alpha, const double* a, const int* lda,
             const double* beta, double* c, const int* ldc);
@@ -94,7 +94,7 @@ void NDDODensityBuilder::build_packed(const std::vector<double>& coefficients,
 
     const int n = input.norbs;
     dense_.resize(static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
-    // densit.F90: P = sign · (full · Σ_{nl2..nu2} + frac · Σ_{nl1..nu1}) + d.
+    // P = sign · (full · Σ_{nl2..nu2} + frac · Σ_{nl1..nu1}) + d.
     accumulate_range(coefficients, input.mdim, n, nl2 - 1, nu2,
                      sign * input.full_occupancy, 0.0, dense_);
     accumulate_range(coefficients, input.mdim, n, nl1 - 1, nu1, sign * frac,

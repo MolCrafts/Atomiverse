@@ -1,6 +1,6 @@
 /// @file cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h
-/// @brief Published 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}=dU/dq\)
-///        [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
+/// @brief Published 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}=dU/dq\) [Ha]
+///        (atomic units — NOT eV).
 ///
 /// In-tree scientific parameter data — **nothing is parsed at build, test, or
 /// run time**. Consumed only when the caller assigns
@@ -17,17 +17,17 @@
 ///   * Parameter-set paper (3OB): M. Gaus, A. Goez, M. Elstner, *J. Chem.
 ///     Theory Comput.* **9**, 338–354 (2013), DOI 10.1021/ct300849w.
 ///     These are distinct papers; the author lists must not be merged.
-///   * Units: Hartree (atomic units), matching DFTB+ `HubbardDerivs`.
-///   * ζ = 4.00 (DFTB+ `DampXHExponent`, the γ^h X–H damping exponent) is
-///     applied by molecular ThreeOb to all pairs containing H, including
-///     H–H. MioSketch uses undamped interactions.
+///   * Units: Hartree (atomic units).
+///   * ζ = 4.00 (the γ^h X–H damping exponent) is applied by molecular ThreeOb
+///     to all pairs containing H, including H–H. MioSketch uses undamped
+///     interactions.
 ///   * No published mio-1-1 \(U^{\mathrm d}\) set exists; 3ob supersedes MIO
 ///     and ships its own derivatives.
 ///
 /// Unverified: DOI 10.1021/ct300849w is paywalled and was not opened; the
-/// numbers below are taken from the parameter release (the values DFTB+ users
-/// actually feed to `HubbardDerivs`), not from a paper table. This header
-/// does not claim a paper table number.
+/// numbers below are taken from the parameter release (the published Hubbard
+/// derivatives), not from a paper table. This header does not claim a paper
+/// table number.
 #pragma once
 
 #include <array>
@@ -37,9 +37,8 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}\)
-///        [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV),
-///        index = atomic number \(Z\).
+/// @brief 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}\) [Ha] (atomic units —
+///        NOT eV), index = atomic number \(Z\).
 ///
 /// Only \(Z = 1, 6, 7, 8\) are nonzero (H −0.1857, C −0.1492, N −0.1535,
 /// O −0.1575). All other entries are 0.0 = unset. Assign explicitly onto

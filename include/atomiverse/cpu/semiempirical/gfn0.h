@@ -25,8 +25,7 @@ namespace semiempirical {
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
 /// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O). Unsupported Z throws.
 ///
-/// Oracle: **xtb** `--gfn 0` (never DFTB+ / OpenMOPAC). Units on the public
-/// surface: energy [eV], positions [Å], forces [eV/Å].
+/// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
 /// @code
 ///   cpu::semiempirical::GFN0 gfn0;

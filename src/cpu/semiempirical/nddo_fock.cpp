@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_fock.cpp
-/// @brief NDDO reference fock1/wstore/helect ports for NDDO methods.
+/// @brief One-center Fock terms and electronic energy for NDDO methods.
 
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
 
@@ -66,8 +66,8 @@ constexpr std::size_t kTwoCenterCacheBudget = std::size_t{2} << 30;
 /// Coulomb and exchange contributions of one (i, j) atom pair's two-center
 /// block `w` (row = atom-i orbital pair, n_pairs_j columns) to the Fock
 /// matrix. The pair's density blocks are gathered once, the 10/10/16-entry
-/// Fock blocks are formed locally and scattered once, so the inner loops do
-/// no packed-index arithmetic. Same terms as NDDO reference `fock2`.
+/// Fock blocks are formed locally and scattered once, so the inner loops do no
+/// packed-index arithmetic.
 void accumulate_two_center_pair(const NDDOAtom& atom_i, const NDDOAtom& atom_j,
                                 const double* w, int n_pairs_j,
                                 const std::vector<double>& total_density,

@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_two_electron.cpp
-/// @brief AM1 reference reppd/rotatd/w2mat s/p two-electron integral port.
+/// @brief Two-center two-electron integrals of s/p atoms.
 
 #include "atomiverse/cpu/semiempirical/nddo_two_electron.h"
 

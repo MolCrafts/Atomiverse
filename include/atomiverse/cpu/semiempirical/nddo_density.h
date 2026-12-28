@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/nddo_density.h
-/// @brief NDDO reference-shaped density matrix construction for NDDO methods.
+/// @brief Density matrix construction for NDDO methods.
 #pragma once
 
 #include <vector>
@@ -18,11 +18,11 @@ struct NDDODensityInput {
     int mode = 1;
 };
 
-/// @brief Builds packed lower-triangle density matrices using NDDO reference densit.F90.
+/// @brief Builds packed lower-triangle density matrices for full and fractional
+/// occupation.
 ///
-/// Coefficients are row-major C(i, j) values. The occupation branches mirror
-/// AM1 reference's `src/matrix/densit.F90`; each orbital-range sum
-/// Σₖ C(i,k) C(j,k) is one BLAS `dsyrk` into a retained dense scratch.
+/// Coefficients are row-major C(i, j) values. Each orbital-range sum Σₖ C(i,k)
+/// C(j,k) is one BLAS `dsyrk` into a retained dense scratch.
 class NDDODensityBuilder {
   public:
     /// @brief Overwrite the packed density, reusing caller-owned capacity.

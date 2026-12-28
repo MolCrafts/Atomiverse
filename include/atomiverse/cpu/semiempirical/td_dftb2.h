@@ -30,10 +30,9 @@ namespace semiempirical {
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of
 ///   `DFTB2::spin_w_ha` (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV;
-///   `spin_w_ha` itself is
-///   [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV)
-///   and must be set or `DFTB2::td_casida` throws. Same collapse as
-///   collinear ground-state `launch()`.
+///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
+///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
+///   `launch()`.
 enum class TdDftbChannel { singlet, triplet };
 
 /// @brief Vertical excitation energies and the assembled Casida quantities of

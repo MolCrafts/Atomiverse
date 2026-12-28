@@ -1,9 +1,8 @@
 /// @file cpu/semiempirical/basis_data/ipea_tables.h
 /// @brief Static IPEA-xTB organic (H/C/N/O) parameters.
 ///
-/// Transcribed from tblite `src/tblite/xtb/ipea1.f90` (LGPL-3.0-or-later),
-/// which is bit-identical to xtb `param_ipea-xtb.txt` (Ásgeirsson, Bauer,
-/// Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b). No runtime parser.
+/// Ásgeirsson, Bauer, Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b. No
+/// runtime parser.
 #pragma once
 
 #include <cstddef>
@@ -13,7 +12,7 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief tblite eV→Hartree used when the IPEA tables were published.
+/// @brief eV→Hartree used when the IPEA tables were published.
 inline constexpr double kIpeaEvToHa = 1.0 / 27.21138505;
 
 /// @brief One IPEA element row (organic CHNO). Extra 3s on C/N/O.
@@ -31,16 +30,16 @@ struct IpeaElement {
     double lgam[3] = {1, 1, 1};    ///< Shell hardness scale (dimensionless).
     bool valence[3] = {true, true, true}; ///< False = extra (n+1)s.
     double gam = 0;     ///< Atomic chemical hardness η [Hartree].
-    double gam3 = 0;    ///< Third-order Γ [Hartree] (tblite ×0.1 of GAM3).
+    double gam3 = 0;    ///< Third-order Γ [Hartree].
     double zeff = 0;    ///< Repulsive effective charge (dimensionless).
     double alpha = 0;   ///< Repulsive exponent α [1/Bohr].
     double en = 0;      ///< Pauling electronegativity (dimensionless).
-    double rad = 0;     ///< xtb shell-polynomial atomic radius [Å]; converted to Bohr in Π.
+    double rad = 0;     ///< shell-polynomial atomic radius [Å]; converted to Bohr in Π.
     int n_val = 0;      ///< Valence electron count (refocc sum of valence shells).
     int n_ao = 0;       ///< AO count (s=1, p=3 per shell).
 };
 
-/// @brief H, C, N, O in Z order. kcn already includes tblite ×0.01 × eV→Ha.
+/// @brief H, C, N, O in Z order. kcn already includes the factor ×0.01 × eV→Ha.
 inline constexpr IpeaElement kIpeaElements[] = {
     // H: 1s (valence) + 2s (polarization).
     {1,
@@ -129,7 +128,7 @@ inline constexpr IpeaElement kIpeaElements[] = {
      5.178714,
      2.002624,
      3.44,
-     0.64, // xtb 6.8.0 src/param/atomicrad.f90, distinct from D3 CN.
+     0.64, // distinct from the radius of the D3 CN
      6,
      5},
 };
@@ -137,7 +136,7 @@ inline constexpr IpeaElement kIpeaElements[] = {
 inline constexpr std::size_t kIpeaNElements =
     sizeof(kIpeaElements) / sizeof(kIpeaElements[0]);
 
-/// @brief Global IPEA Hamiltonian / D3 / repulsion numbers (tblite ipea1.f90).
+/// @brief Global IPEA Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kIpeaKs = 2.15;
 inline constexpr double kIpeaKp = 2.30;
 inline constexpr double kIpeaKsp = 2.25;
@@ -150,11 +149,11 @@ inline constexpr double kIpeaD3s8 = 2.4;
 inline constexpr double kIpeaD3a1 = 0.63;
 inline constexpr double kIpeaD3a2 = 5.0;
 inline constexpr double kIpeaD3k1 = 16.0;      ///< D3 / exp-CN steepness.
-/// Empirical VIP/VEA shift. xtb `ipeashift` 1.78069 is tblite ×0.1 of eV
-/// (same scale as GAM3); xtb prints **4.8455 eV**.
-/// `IP = (E_{N-1}-E_N)[eV] - kIpeaShiftEv` (and EA analogously).
+/// Empirical VIP/VEA shift. The published 1.78069 is in units of 0.1 Ha (same
+/// scale as GAM3), i.e. **4.8455 eV**. `IP = (E_{N-1}-E_N)[eV] - kIpeaShiftEv`
+/// (and EA analogously).
 inline constexpr double kIpeaShiftEv = 1.78069 * 0.1 / kIpeaEvToHa;
-/// xtb default electronic temperature for ionized ΔSCC [K].
+/// Default electronic temperature for ionized ΔSCC [K].
 inline constexpr double kIpeaEtempK = 300.0;
 
 } // namespace basis_data

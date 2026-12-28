@@ -1,6 +1,6 @@
 /// @file cpu/semiempirical/basis_data/gfn2_xtb_tables.h
-/// @brief Static GFN2-xTB element parameters (H/C/N/O/F). Transcribed from
-///        param_gfn2-xtb.txt / tblite xtb/gfn2.f90 (Bannwarth 2019).
+/// @brief Static GFN2-xTB element parameters (H/C/N/O/F). Bannwarth, Ehlert,
+///        Grimme, JCTC 2019.
 #pragma once
 
 #include <cstddef>
@@ -19,8 +19,8 @@ struct Gfn2ElementRow {
     int n_prim[2]{};      ///< STO-nG primitive count per shell.
     double zeta[2]{};     ///< Slater exponent per shell (dimensionless).
     double level[2]{};    ///< Atomic level ε [eV] (converted to Eh at use).
-    double kcn[2]{};      ///< CN shift of ε [eV] (tblite p_kcn, already /10).
-    double shpoly[2]{};   ///< Distance polynomial (tblite, already ×0.01).
+    double kcn[2]{};      ///< CN shift of ε [eV].
+    double shpoly[2]{};   ///< Distance polynomial.
     double refocc[2]{};   ///< Reference occupation per shell [e].
     double hubbard = 0;   ///< Isotropic hardness [Eh].
     double lgam[2]{};     ///< Shell Hubbard scale (1 + Δ).
@@ -38,7 +38,7 @@ struct Gfn2ElementRow {
     double rpoly = 0;
 };
 
-/// @brief GFN2-xTB H/C/N/O/F. Values from tblite `tblite_xtb_gfn2`.
+/// @brief GFN2-xTB H/C/N/O/F.
 inline constexpr Gfn2ElementRow kGfn2Elements[] = {
     // H
     {1,
@@ -132,8 +132,7 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.44,
      0.63,
      0.64},
-    // F: tblite 0.8.0 xtb/gfn2.f90, xtb 6.8.0 param_gfn2-xtb.txt Z=9.
-    // Electronegativity and radii: mctc-lib 0.7.0 paulingen, covrad, atomicrad.
+    // F (Z = 9).
     {9,
      2,
      {0, 1},
@@ -161,7 +160,7 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
 inline constexpr std::size_t kGfn2NElements =
     sizeof(kGfn2Elements) / sizeof(kGfn2Elements[0]);
 
-/// @brief Global GFN2 Hamiltonian scales (tblite / param_gfn2-xtb.txt).
+/// @brief Global GFN2 Hamiltonian scales.
 inline constexpr double kGfn2Ks = 1.85;
 inline constexpr double kGfn2Kp = 2.23;
 inline constexpr double kGfn2Wexp = 0.5;
@@ -184,7 +183,8 @@ inline constexpr double kGfn2D4S8 = 2.7;
 inline constexpr double kGfn2D4A1 = 0.52;
 inline constexpr double kGfn2D4A2 = 5.0;
 inline constexpr double kGfn2D4S9 = 5.0;
-/// @brief xtb/tblite eV→Eh (not ATV CODATA-2018).
+/// @brief eV→Eh used when the tables were published (not the CODATA-2018 value
+/// of `core/units.h`).
 inline constexpr double kGfn2EvToEh = 1.0 / 27.21138505;
 
 } // namespace basis_data

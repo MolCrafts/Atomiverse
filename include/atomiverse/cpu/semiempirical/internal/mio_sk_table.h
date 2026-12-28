@@ -2,12 +2,11 @@
 /// @brief Reader for transcribed mio-1-1 H/C/N/O Slater–Koster tables.
 ///
 /// Internal — not a public API. Data live in `basis_data/dftb_mio_sk_tables.h`
-/// (SK grid in Bohr, integrals in Hartree, DFTB+ convention). This header owns
-/// the one **interpolation + unit convention** every DFTB method must share:
-/// DFTB+ `polyInterU1` Neville interpolation on the uniform Bohr grid, the
-/// 5th-order taper over `distFudge` past the last point, and the cubic /
-/// 5th-order repulsive spline. Methods differ in what they do with H⁰/S
-/// (SCC or not) — never in how the parameters are read.
+/// (SK grid in Bohr, integrals in Hartree). This header owns the one
+/// **interpolation + unit convention** every DFTB method must share: Neville
+/// interpolation on the uniform Bohr grid, the 5th-order taper past the last
+/// point, and the cubic / 5th-order repulsive spline. Methods differ in what
+/// they do with H⁰/S (SCC or not) — never in how the parameters are read.
 ///
 /// Ordered pair (Z_A, Z_B) is the SKF filename left–right: `H_sps` is s on A
 /// and p on B. For p_A–s_B the caller reads `hopping_sp(Z_B, Z_A, r)` and
@@ -40,7 +39,7 @@ class MioSkTable {
     /// @throws std::runtime_error if the pair is not among H/C/N/O.
     MioSkTable(int za, int zb) : data_(&lookup(za, zb)) {}
 
-    /// @brief Range of the tabulated H⁰/S grid, including the DFTB+ taper.
+    /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
     double cutoff() const {
         return (static_cast<double>(data_->n_grid) * data_->grid_dist_bohr

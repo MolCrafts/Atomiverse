@@ -158,7 +158,7 @@ double pair_hscale(const Gfn1System& sys, int i, int j) {
     const double dy = Ai[1] - Bj[1];
     const double dz = Ai[2] - Bj[2];
     const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-    // tblite get_hamiltonian uses Pyykkö radii in Bohr.
+    // The Hamiltonian uses Pyykkö radii in Bohr.
     const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
     const double pi = 1.0 + si.shpoly * rr;
     const double pj = 1.0 + sj.shpoly * rr;
@@ -211,7 +211,7 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
             sh.hardness = ea.gam * ea.lgam[ish];
             sh.n0 = ea.refocc[ish];
             sh.gam3 =
-                -ea.gam3; // xtb uses positive charge, q here is electron excess.
+                -ea.gam3; // the parameter is for positive charge, q here is electron excess.
             sh.rad = ea.rad;
             fill_shell_prims(sh, ea, ish,
                              (sh.l == 0 && !sh.valence) ? s_val : nullptr);
@@ -414,7 +414,7 @@ struct ThermalScc {
                                 pop += out.P(nu, si.ao0 + ia)
                                        * sys.S(nu, si.ao0 + ia);
                         out.electron_count += pop;
-                        // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
+                        // Electron excess Δn = pop − n0 (DFTB2 / GFN2 SCC).
                         q_out[static_cast<std::size_t>(i)] = pop - si.n0;
                     }
                     out.residual = 0;
@@ -713,7 +713,8 @@ struct GFN1::Workspace {
                       method.max_scc, method.scc_tol, method.mix_beta,
                       want_grad);
         const double e_rep = repulsive_e(sys);
-        // The CP2K subset lacks C and N. Use the full molecular BJ references.
+        // The compact table lacks C and N. Use the full molecular BJ
+        // references.
         d3.pos = sys.xyz;
         double e_disp = 0;
         std::fill(forces.begin(), forces.end(), std::array<double, 3>{});

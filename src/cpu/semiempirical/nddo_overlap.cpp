@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_overlap.cpp
-/// @brief AM1 reference diat/h1elec overlap port.
+/// @brief Diatomic overlap and two-center one-electron terms.
 
 #include "atomiverse/cpu/semiempirical/nddo_overlap.h"
 
@@ -652,9 +652,9 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
         if (pi.principal_s < 1 || pi.principal_s > 2 || pj.principal_s < 1
             || pj.principal_s > 2)
             throw std::invalid_argument("SQM overlap requires 1s or 2s/2p");
-        // Stewart, JCP 52, 431 (1970), separate STO-6G fits for 1s, 2s, 2p
-        // as used by SQM 19 qm2_h1elec. Contract normalized Cartesian
-        // primitives once per shell pair, including all p components.
+        // Stewart, JCP 52, 431 (1970), separate STO-6G fits for 1s, 2s, 2p.
+        // Contract normalized Cartesian primitives once per shell pair,
+        // including all p components.
         constexpr double alpha[][6] = {
             {23.10303149, 4.235915534, 1.185056519, 0.4070988982, 0.1580884151,
              0.06510953954},

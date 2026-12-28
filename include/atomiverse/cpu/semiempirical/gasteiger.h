@@ -6,7 +6,7 @@ namespace ATV::cpu::semiempirical {
 /// @brief PEOE charges [run units] for a GAS-typed Frame with explicit bonds.
 class GasteigerCharges final : public Component {
   public:
-    /// @brief Resolve an AmberTools GAS label for kAtom_type.
+    /// @brief Resolve a GAS label for kAtom_type.
     /// @param label GAS atom type name.
     /// @return Zero-based parameter index.
     static int type_id(const std::string& label) {

@@ -71,10 +71,8 @@ struct DftbPairRepRow {
 // ── Element rows (H, C, N, O) ──────────────────────────────────────────
 // Onsite energies and Hubbard U: transcribed mio-1-1 (Ha→eV) for **every**
 // element here, not just H — e.g. C reads Es = −0.50489172 Ha and Us = 0.3647
-// Ha straight from `C-C.skf`. DFTB+ uses the s-shell U when
-// `OrbitalResolvedSCC = No` (its default), which is what these rows carry;
-// perturbing Us in the .skf moves the DFTB+ energy and perturbing Up/Ud does
-// not.
+// Ha straight from `C-C.skf`. Without orbital-resolved charges the s-shell U is
+// used, which is what these rows carry; Up and Ud do not enter.
 inline constexpr DftbElementRow kDftbElements[] = {
     {1, "H", 1, 1.0, -6.492647642847, 0.000000000000, 11.415176530192, 5.810366},
     {6, "C", 4, 4.0, -13.738803605321, -5.288671967091, 9.923992563912, 5.810366},

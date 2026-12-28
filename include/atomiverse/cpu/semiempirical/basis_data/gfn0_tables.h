@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/gfn0_tables.h
-/// @brief Static GFN0-xTB H/C/N/O rows transcribed from xtb/pprcht gfn0_param.
+/// @brief Static GFN0-xTB H/C/N/O rows.
 #pragma once
 
 #include <cstddef>
@@ -38,7 +38,6 @@ struct Gfn0Element {
     double rcov_d3_ang = 0; ///< Pyykkö covalent radius [Å] before 4/3.
 };
 
-/// Transcribed from pprcht/gfn0 `gfn0_param.f90` (xtb 6.7.1 GFN0).
 inline constexpr Gfn0Element kGfn0Elements[] = {
     // H
     {1, 2, {1, 2}, {0, 0}, {1, 0}, {3, 2}, {1.2209169, 2.0165983},

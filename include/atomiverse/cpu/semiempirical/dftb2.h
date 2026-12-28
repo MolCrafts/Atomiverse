@@ -24,9 +24,8 @@ namespace semiempirical {
 /// Parameters are a public member on the method (no `*Config` bag). Hubbard
 /// derivatives \(U^{\mathrm d}\) and collinear spin constants \(W\) are
 /// **not** part of the SK set — they are explicit user input
-/// (`DFTB3::hubbard_du_ha`, `DFTB2::spin_w_ha`), both
-/// [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
-/// Renaming `MioSketch` is out of scope.
+/// (`DFTB3::hubbard_du_ha`, `DFTB2::spin_w_ha`), both [Ha] (atomic units — NOT
+/// eV). Renaming `MioSketch` is out of scope.
 enum class DftbSkSet {
     /// @brief Sentinel: the method has not been told which SK set to use.
     ///
@@ -50,18 +49,17 @@ enum class DftbSkSet {
 
 /// @brief Boundary treatment of the DFTB2 Hamiltonian and its SCC kernel.
 ///
-/// This is the same fork DFTB+ makes through the geometry block: a `C`
-/// (cluster) geometry is an isolated molecule, an `S`/`F` geometry is a
-/// supercell. They are **different Hamiltonians**, not an approximation of one
-/// another — under `lattice` the second-order term carries the Ewald-summed
-/// \(1/R\) interaction of every periodic image, which does not vanish for a
-/// neutral cell because the charge distribution still has a dipole.
+/// An isolated molecule and a supercell are **different Hamiltonians**, not an
+/// approximation of one another — under `lattice` the second-order term carries
+/// the Ewald-summed \(1/R\) interaction of every periodic image, which does not
+/// vanish for a neutral cell because the charge distribution still has a
+/// dipole.
 enum class DftbBoundary {
     /// Isolated molecule: no lattice images anywhere in \(H^0\), \(S\),
-    /// \(\gamma\) or the repulsive. DFTB+ `C` geometry.
+    /// \(\gamma\) or the repulsive.
     cluster = 0,
-    /// 3-D lattice: image-summed \(H^0\)/\(S\)/repulsive inside the SK
-    /// cutoff and an **Ewald-summed** \(\gamma\). DFTB+ `S`/`F` geometry.
+    /// 3-D lattice: image-summed \(H^0\)/\(S\)/repulsive inside the SK cutoff
+    /// and an **Ewald-summed** \(\gamma\).
     lattice = 1,
 };
 
@@ -70,11 +68,11 @@ enum class DftbBoundary {
 ///
 /// Self-consistent-charge DFTB2 (Elstner et al., Phys. Rev. B **58**, 7260
 /// (1998), DOI 10.1103/PhysRevB.58.7260) with optional **collinear** spin
-/// polarization (Köhler / DFTB+ spin channel): dual α/β Fock matrices,
-/// Mulliken Δq and spin population m = Nα−Nβ.
+/// polarization (Köhler spin channel): dual α/β Fock matrices, Mulliken Δq and
+/// spin population m = Nα−Nβ.
 ///
 /// - `sk_set = MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
-///   (`basis_data/dftb_mio_sk_tables.h`; DFTB+ pins
+///   (`basis_data/dftb_mio_sk_tables.h`; pins in
 ///   `regressions/semiempirical/{dftb2-dftbplus-energy-pin,h2o_dftb2_mio}/`).
 ///   **Γ-point PBC** (`boundary = lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ — the 1/R
@@ -82,8 +80,7 @@ enum class DftbBoundary {
 ///   at a sphere is not an approximation but a different (non-positive-definite)
 ///   operator. Set `boundary = cluster` for an isolated molecule; a large box
 ///   is **not** a substitute, because Ewald has no cutoff to hide behind.
-///   **k-mesh beyond Γ:** set
-///   `k_mesh = {n1,n2,n3}` (Monkhorst–Pack, CP2K/DFTB+ convention) for
+///   **k-mesh beyond Γ:** set `k_mesh = {n1,n2,n3}` (Monkhorst–Pack) for
 ///   Bloch-phased complex \(H^0(\mathbf{k})\), \(S(\mathbf{k})\), and
 ///   k-weighted SCC energy (`reg_dftb2-kpoints`). Default `{1,1,1}` keeps the
 ///   real Γ solver (pin-safe). Multi-k also carries **analytic nuclear forces
@@ -120,14 +117,14 @@ enum class DftbBoundary {
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`d3 = true`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
-/// damping set (s6, s8, a1, a2) as used by DFTB+ / simple-dftd3 `--bj dftb3`.
-/// It is added on top of **either** `sk_set` path, with its own analytic
-/// gradient and (when requested) image-aware virial stress, so
-/// \(F = -\nabla E\) and \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\)
-/// hold for the total. Three-body ATM is opt-in via `d3_atm`.
-/// Default (`d3_periodic = false`): isolated-cluster D3 (no lattice images) —
-/// correct for molecules / large boxes and the water-dimer pin. Set
-/// `d3_periodic = true` for an orthorhombic lattice-image D3 sum.
+/// damping set (s6, s8, a1, a2). It is added on top of **either** `sk_set`
+/// path, with its own analytic gradient and (when requested) image-aware virial
+/// stress, so \(F = -\nabla E\) and
+/// \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\) hold for the total.
+/// Three-body ATM is opt-in via `d3_atm`. Default (`d3_periodic = false`):
+/// isolated-cluster D3 (no lattice images) — correct for molecules / large
+/// boxes and the water-dimer pin. Set `d3_periodic = true` for an orthorhombic
+/// lattice-image D3 sum.
 ///
 /// Open shell uses `charge` and `multiplicity` to set nα, nβ. Units: energy
 /// [eV], positions [Å], forces [eV/Å], stress [eV/Å³] Voigt
@@ -152,10 +149,11 @@ enum class DftbBoundary {
 /// @endcode
 ///
 /// `cpu::Semiempirical` (the Component identity) is the FIRST base on purpose:
-/// nanobind upcasts without a pointer adjustment, so the Python `DFTB2`
-/// (bound with `cpu::Component` as its base) is only a valid `Component&`
-/// when that subobject sits at offset zero. With the Driver first, every
-/// Python `set_evaluator(dftb2)` handed the engine a misaligned Component.
+/// the Python binding upcasts without a pointer adjustment, so the Python
+/// `DFTB2` (bound with `cpu::Component` as its base) is only a valid
+/// `Component&` when that subobject sits at offset zero. With the Driver first,
+/// every Python `set_evaluator(dftb2)` handed the engine a misaligned
+/// Component.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEngine {
@@ -189,19 +187,18 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// A Frame always carries a `Box`, so the box alone cannot say whether the
     /// caller means a crystal or a molecule in a large empty cell; the method
-    /// has to be told, exactly as DFTB+ is told by the geometry type. The
-    /// default is `lattice` because a declared cell is a declared lattice —
-    /// an isolated molecule must **say so**, rather than relying on a cutoff
-    /// to hide its own images.
+    /// has to be told. The default is `lattice` because a declared cell is a
+    /// declared lattice — an isolated molecule must **say so**, rather than
+    /// relying on a cutoff to hide its own images.
     ///
     /// `k_mesh` beyond Γ requires `lattice` and throws under `cluster`.
     DftbBoundary boundary = DftbBoundary::lattice;
     /// @brief Ewald real-space cutoff for the periodic \(\gamma\) [Å].
     ///
-    /// Also fixes the splitting parameter \(\alpha\) through the LAMMPS
-    /// heuristic \(\alpha=(1.35-0.15\ln\varepsilon)/r_c\). Energy is
-    /// invariant to this choice; it trades real-space against reciprocal work.
-    /// Ignored under `cluster`.
+    /// Also fixes the splitting parameter \(\alpha\) through the heuristic
+    /// \(\alpha=(1.35-0.15\ln\varepsilon)/r_c\). Energy is invariant to this
+    /// choice; it trades real-space against reciprocal work. Ignored under
+    /// `cluster`.
     double ewald_cutoff = 10.0;
     /// @brief Ewald relative accuracy in (0, 1); sets the \(|k|\) cutoff.
     double ewald_accuracy = 1e-8;
@@ -224,9 +221,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// A cluster retains every two-body term only when the cutoff covers
     /// all pair distances. Coordination numbers and each of the three
     /// Axilrod–Teller–Muto edges use the smaller of this cutoff and 40 Bohr.
-    /// The default is 49.8485 Å (94.2 Bohr, the legacy dftd3 convention).
-    /// Match the reference cutoff when comparing lattice sums. For example,
-    /// simple-dftd3 defaults to 60 Bohr for the two-body term.
+    /// The default is 49.8485 Å (94.2 Bohr). Match the reference cutoff when
+    /// comparing lattice sums.
     double d3_cutoff = 49.84849326866401;
     /// @brief D3 C6 scale (dimensionless). DFTB3-D3(BJ) default = 1.
     double d3_s6 = 1.0;
@@ -239,10 +235,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Monkhorst–Pack mesh subdivisions per reciprocal axis
     ///        (dimensionless). Default `{1,1,1}` = Γ only (real solver).
     ///
-    /// CP2K/DFTB+ convention: \(\kappa_d = (2r - N_d - 1)/(2 N_d)\),
-    /// \(r = 1..N_d\). Any \(N_d < 1\) throws. Multi-k MioSketch delivers
-    /// energy, analytic nuclear forces, and analytic cell stress for closed
-    /// shell **and** collinear open shell. `ThreeOb` throws.
+    /// Mesh convention: \(\kappa_d = (2r - N_d - 1)/(2 N_d)\), \(r = 1..N_d\).
+    /// Any \(N_d < 1\) throws. Multi-k MioSketch delivers energy, analytic
+    /// nuclear forces, and analytic cell stress for closed shell **and**
+    /// collinear open shell. `ThreeOb` throws.
     std::array<int, 3> k_mesh{{1, 1, 1}};
     /// @brief Fold \(\pm\mathbf{k}\) pairs (double weight). Default true.
     ///        Exact for real-Hamiltonian closed-shell densities.
@@ -269,8 +265,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// multi-k throw when any \(U_{\mathrm{eff}}\) is nonzero.
     std::array<double, 96> u_eff{};
 
-    /// @brief Per-element collinear spin constants \(W^A_{ll'}\)
-    ///        [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
+    /// @brief Per-element collinear spin constants \(W^A_{ll'}\) [Ha] (atomic
+    ///        units — NOT eV).
     ///
     /// Empty = unset. Required when the spin channel is taken
     /// (`multiplicity != 1` on `launch()`, or `TdDftbChannel::triplet` on
@@ -287,8 +283,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// \]
     ///
     /// with \(W_A\) that HOAO scalar [eV] and
-    /// \(m_A=N_{\alpha,A}-N_{\beta,A}\) the Mulliken spin population [e].
-    /// This is the default (DFTB+ ShellResolvedSpin = No).
+    /// \(m_A=N_{\alpha,A}-N_{\beta,A}\) the Mulliken spin population [e]. This
+    /// is the default.
     std::vector<basis_data::DftbSpinConstant> spin_w_ha{};
 
     /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
@@ -442,21 +438,20 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\) [eV].
     ///
-    /// The same quantity DFTB+ prints as `Band energy` in `detailed.out`,
-    /// k-weighted on a mesh and summed over both spin channels when open
-    /// shell. It is **not** \(\mathrm{Tr}(\rho H^0)\): the SCC shift is in
-    /// \(H\), so this carries \(\sum_A V_A q_A\) on the gross Mulliken
-    /// population. Exposed so an oracle residual can be bisected term by term
-    /// rather than only on the total.
+    /// The band energy, k-weighted on a mesh and summed over both spin channels
+    /// when open shell. It is **not** \(\mathrm{Tr}(\rho H^0)\): the SCC shift
+    /// is in \(H\), so this carries \(\sum_A V_A q_A\) on the gross Mulliken
+    /// population. Exposed so a difference to a reference can be bisected term
+    /// by term rather than only on the total.
     double last_e_band() const { return e_band_; }
 
     /// @brief Last second-order SCC energy \(\tfrac12\sum_{AB}\gamma_{AB}
-    ///        \Delta q_A\Delta q_B\) [eV] — DFTB+ `Energy SCC`.
+    ///        \Delta q_A\Delta q_B\) [eV].
     double last_e_scc() const { return e_scc_; }
 
-    /// @brief Last pair repulsive energy [eV] — DFTB+ `Repulsive energy`.
+    /// @brief Last pair repulsive energy [eV].
     ///
-    /// Without +U, DFTB+'s `Total Electronic energy` is
+    /// Without +U, the total electronic energy is
     /// `internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return e_rep_; }
 
@@ -493,9 +488,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// magnetization kernel). \(W_A\) [eV] is the highest-occupied atomic
     /// orbital (HOAO) diagonal of `spin_w_ha` (H \(W_{ss}\), C/N/O
     /// \(W_{pp}\)) converted Ha→eV with `units::kHartreeInEv`; `spin_w_ha`
-    /// itself is
-    /// [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
-    /// The Hermitian eigenproblem \(\Omega F=\omega^2 F\) with
+    /// itself is [Ha] (atomic units — NOT eV). The Hermitian eigenproblem
+    /// \(\Omega F=\omega^2 F\) with
     /// \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
     /// +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     /// \sqrt{\varepsilon_b-\varepsilon_j}\) is solved densely.
@@ -507,8 +501,8 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// **Energies + oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
-    /// collapse of the published PBE table); empty `spin_w_ha` throws.
-    /// For DFTB+/mio-1-1 excitation energy checks see
+    /// collapse of the published PBE table); empty `spin_w_ha` throws. For
+    /// checks of the excitation energies see
     /// `regressions/semiempirical/td-dftb/`.
     ///
     /// @param frame          Geometry in Frame units (Å if unspecified) and

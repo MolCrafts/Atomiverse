@@ -256,23 +256,23 @@ Occupancy resolve_occupancy(double n_elec, int multiplicity) {
     return occ;
 }
 
-/// @brief The three energy lines DFTB+ prints in `detailed.out`, in ATV units.
+/// @brief Three parts of the energy.
 ///
 /// Carried out of the launch paths purely so a caller can bisect a residual
 /// against the oracle term by term. All [eV].
 struct EnergyTerms {
-    double band = 0;      ///< Σ_i n_i ε_i — DFTB+ "Band energy"
-    double scc = 0;       ///< ½ Σ γ Δq Δq — DFTB+ "Energy SCC"
-    double repulsive = 0; ///< pair repulsive — DFTB+ "Repulsive energy"
+    double band = 0;      ///< Σ_i n_i ε_i , band energy
+    double scc = 0;       ///< ½ Σ γ Δq Δq , SCC energy
+    double repulsive = 0; ///< pair repulsive energy
 };
 
 struct SccResult {
     double energy = 0;
-    /// Σ_i n_i ε_i [eV] — the DFTB+ `detailed.out` "Band energy" line.
+    /// Σ_i n_i ε_i [eV], the band energy.
     double e_band = 0;
-    /// ½ Σ_AB γ_AB Δq_A Δq_B [eV] — DFTB+ "Energy SCC".
+    /// ½ Σ_AB γ_AB Δq_A Δq_B [eV], the SCC energy.
     double e_scc = 0;
-    /// Pair repulsive sum [eV] — DFTB+ "Repulsive energy".
+    /// Pair repulsive sum [eV].
     double e_rep = 0;
     double residual = 0;
     int iterations = 0;
@@ -407,7 +407,7 @@ void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S,
 
 // ── Multi-k (Bloch) restricted SCC ──────────────────────────────────────
 
-/// CP2K / DFTB+ Monkhorst–Pack: κ_d = (2r − N − 1)/(2N), r = 1..N.
+/// Monkhorst–Pack: κ_d = (2r − N − 1)/(2N), r = 1..N.
 std::vector<KPoint> monkhorst_pack_mesh(const int mesh[3], bool time_reversal) {
     for (int d = 0; d < 3; ++d)
         if (mesh[d] < 1)
@@ -940,9 +940,8 @@ void analytic_forces_stress(
 /// Δq and fixed Bloch densities. F = −∇E [eV/Å].
 ///
 /// Elstner et al., Phys. Rev. B **58**, 7260 (1998) Eq. (15) carried to k ≠ Γ
-/// (DFTB+ periodic force module, Hourahine et al., J. Chem. Phys. **152**,
-/// 124101 (2020)). Substituting the Bloch sum
-/// H⁰(k)_{μa,νb} = Σ_T e^{2πi κ·n_T} h_{μν}(R_b + T − R_a) into
+/// (Hourahine et al., J. Chem. Phys. **152**, 124101 (2020)). Substituting the
+/// Bloch sum H⁰(k)_{μa,νb} = Σ_T e^{2πi κ·n_T} h_{μν}(R_b + T − R_a) into
 /// E_band = Σ_k w_k Re Tr[P(k)H⁰(k)] and using P(k)† = P(k) collapses the band
 /// energy onto **real** image-resolved blocks
 ///
@@ -1278,11 +1277,11 @@ double gamma_ab_ha(double r_bohr, double ua_ha, double ub_ha) {
 
 struct Scc3obResult {
     double energy_ha = 0;
-    /// Σ_i n_i ε_i [Ha] — DFTB+ "Band energy".
+    /// Σ_i n_i ε_i [Ha], the band energy.
     double e_band_ha = 0;
-    /// ½ Σ_AB γ_AB Δq_A Δq_B [Ha] — DFTB+ "Energy SCC".
+    /// ½ Σ_AB γ_AB Δq_A Δq_B [Ha], the SCC energy.
     double e_scc_ha = 0;
-    /// Pair repulsive sum [Ha] — DFTB+ "Repulsive energy".
+    /// Pair repulsive sum [Ha].
     double e_rep_ha = 0;
     double residual = 0;
     int iterations = 0;
@@ -1302,8 +1301,8 @@ struct DFTB2::Workspace {
     void prepare_dispersion(const Frame& frame) {
         if (!owner->d3)
             return;
-        // The compact CP2K table lacks C and N. Complete the ordered SK
-        // pairs once from the in-tree simple-dftd3 reference states.
+        // The compact table lacks C and N. Complete the ordered SK pairs once
+        // from the full reference states.
         static const auto params = [] {
             dispersion::D3Params p;
             const auto& ref = gpw::d3_molecular_reference();
@@ -2205,9 +2204,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     residual = outcome.residual;
     require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
 
-    // Final densities + energy-weighted W(k) at converged (dq, m).
-    // Σ_i n_i ε_i (k-weighted, both spin channels) — the DFTB+
-    // "Band energy" line; NOT the Tr(ρH⁰) that assembles the total.
+    // Final densities + energy-weighted W(k) at converged (dq, m). Σ_i n_i ε_i
+    // (k-weighted, both spin channels) — the band energy, NOT the Tr(ρH⁰) that
+    // assembles the total.
     double e_band_neps = 0;
     {
         std::vector<double> dVc(n, 0.0), dVs(n, 0.0);
@@ -2603,7 +2602,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
                      * dq[static_cast<std::size_t>(b)];
         }
 
-    // E_elec = Tr(P H0) + E_scc  (DFTB2; matches DFTB+ double-counting)
+    // E_elec = Tr(P H0) + E_scc (DFTB2 double-counting)
     const double e_h0 = trace_product(P, H0);
 
     double e_repulsive = 0;
@@ -3120,7 +3119,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     e_scc_ = terms.scc;
     e_rep_ = terms.repulsive;
 
-    // DFTB+U (Dudarev equal-filling on atomic Mulliken n) — post-SCC additive.
+    // Hubbard U (Dudarev equal-filling on atomic Mulliken n) — post-SCC
+    // additive.
     if (any_u) {
         // Resolve Frame columns once at this launch boundary (13.7× rule).
         const int n_at = f.nlocal();
@@ -3291,8 +3291,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             if (!(vol > 0.0))
                 throw std::runtime_error(
                     "DFTB2 D3: non-positive box volume for stress");
-            // Analytic pair virial from dftd3 (image-aware when periodic).
-            // W [Ha] from Bohr·(Ha/Bohr); σ [eV/Å³] = W·(Ha→eV) / V_Å³.
+            // Analytic pair virial from D3 (image-aware when periodic). W [Ha]
+            // from Bohr·(Ha/Bohr); σ [eV/Å³] = W·(Ha→eV) / V_Å³.
             const double w2e = units::kHartreeInEv / vol;
             for (std::size_t v = 0; v < last_stress_.size(); ++v)
                 last_stress_[v] += res.virial[v] * w2e;
@@ -3575,9 +3575,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                     * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
     }
 
-    // Pair-major buffers are column-major X^T, Y^T to BLAS.
-    // X = sqrt(D) Q, Y = X G. Restricted full response has A+B = D+4K
-    // (DFTB+ linrespcommon.F90, actionAplusB). Compute both triangles.
+    // Pair-major buffers are column-major X^T, Y^T to BLAS. X = sqrt(D) Q, Y =
+    // X G. Restricted full response has A+B = D+4K. Compute both triangles.
     auto weighted = out.transition_charge;
     for (int p = 0; p < n_pair; ++p) {
         const double scale = std::sqrt(de[p]);

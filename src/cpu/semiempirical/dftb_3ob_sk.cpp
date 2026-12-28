@@ -3,10 +3,10 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include <algorithm>
 #include <cmath>
-// Column-major GEMM. Spelled out here rather than reached through
-// xtensor-blas for the same reason `eigensolve.h` declares its LAPACK entry
-// points by hand: these are rank-k updates on raw buffers in the SCC inner
-// loop, and they must not go through an expression-template temporary.
+// Column-major GEMM. Spelled out here rather than reached through an array
+// library for the same reason `eigensolve.h` declares its LAPACK entry points
+// by hand: these are rank-k updates on raw buffers in the SCC inner loop, and
+// they must not go through an expression-template temporary.
 extern "C" {
 void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
             const int* k, const double* alpha, const double* a, const int* lda,

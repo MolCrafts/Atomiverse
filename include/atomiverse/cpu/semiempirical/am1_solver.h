@@ -41,7 +41,7 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
     /// @brief Energy residual tolerance [eV].
     double energy_tol = 1.0e-10;
 
-    /// @brief Use AmberTools SQM STO-6G and electrostatic constants (CHNO).
+    /// @brief Use STO-6G overlaps and rounded electrostatic constants (CHNO).
     const bool sqm;
 
     /// @brief Construct with SCF parameters assigned immediately.
@@ -51,7 +51,8 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
     /// @param max_iter SCF iteration cap (dimensionless).
     /// @param density_tol Density residual tolerance (dimensionless).
     /// @param energy_tol Energy residual tolerance [eV].
-    /// @param sqm Select SQM conventions in place of analytic Slater overlaps.
+    /// @param sqm Select STO-6G conventions in place of analytic Slater
+    /// overlaps.
     explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200,
                  double density_tol = 1.0e-8, double energy_tol = 1.0e-10,
                  bool sqm = false);

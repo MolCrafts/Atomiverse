@@ -3,12 +3,9 @@
 ///
 /// Transcribed offline from DFTB.org / dftbparams mio-1-1 `H-H.skf`
 /// (Elstner et al., Phys. Rev. B 58, 7260 (1998)). In-tree data only —
-/// no runtime `.skf` parser. Distances in the SK grid and repulsive
-/// splines are in **Bohr**; integral energies in **Hartree** (DFTB+
-/// convention). Public ATV conversion to eV/Å is done at use site.
-///
-/// Pin path: `regressions/semiempirical/dftb2/` vs
-/// DFTB+ 24.1 + mio-1-1.
+/// no runtime `.skf` parser. Distances in the SK grid and repulsive splines are
+/// in **Bohr**; integral energies in **Hartree**. Public ATV conversion to eV/Å
+/// is done at use site.
 #pragma once
 
 #include <cstddef>
@@ -18,7 +15,7 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief Hartree → eV (CODATA-consistent with DFTB+ printout).
+/// @brief Hartree → eV (CODATA value).
 inline constexpr double kHaToEV = 27.211386245988;
 /// @brief Bohr → Å.
 inline constexpr double kBohrToA = 0.529177210903;
@@ -36,9 +33,9 @@ inline constexpr double kMioH_U_eV = kMioH_U_Ha * kHaToEV;
 
 /// @brief SK radial grid spacing [Bohr].
 inline constexpr double kMioHH_gridDist_Bohr = 2.0000000000000000e-02;
-/// @brief Number of SK grid points (DFTB+ nGrid = fileN - 1).
+/// @brief Number of SK grid points (nGrid = file count - 1).
 inline constexpr std::size_t kMioHH_nGrid = 499;
-/// @brief New-style SK interpolation fudge [Bohr] (DFTB+ distFudge).
+/// @brief New-style SK interpolation fudge [Bohr].
 inline constexpr double kMioHH_distFudge_Bohr = 1.0;
 
 inline constexpr double kMioHH_Hss_Ha[] = {
@@ -381,7 +378,7 @@ inline constexpr double kMioHH_Sss[] = {
     -9.4621858538710001e-05,
 };
 
-/// @brief Repulsive spline (DFTB+ TSplineRep; distances [Bohr], energy [Ha]).
+/// @brief Repulsive spline (distances [Bohr], energy [Ha]).
 inline constexpr std::size_t kMioHH_nSpline = 16;
 inline constexpr double kMioHH_repCutoff_Bohr = 2.0800000000000001e+00;
 inline constexpr double kMioHH_expCoeffs[3] = {

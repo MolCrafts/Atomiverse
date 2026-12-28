@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_hcore.cpp
-/// @brief NDDO reference hcore.F90 one-center initialization port.
+/// @brief One-center terms of the NDDO core Hamiltonian.
 
 #include "atomiverse/cpu/semiempirical/nddo_hcore.h"
 

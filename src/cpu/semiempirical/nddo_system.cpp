@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_system.cpp
-/// @brief NDDO reference-shaped NDDO system indexing and population helpers.
+/// @brief NDDO system indexing and population helpers.
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
@@ -29,8 +29,8 @@ double am1_core_charge(int z) noexcept {
 }
 
 namespace {
-// calpar.F90 dipole and quadrupole screening roots at 27.21 eV/Hartree
-// (same five secant updates as tests/semiempirical/calpar_helpers.h).
+// Dipole and quadrupole screening roots at 27.21 eV/Hartree (same five secant
+// updates as tests/semiempirical/calpar_helpers.h).
 const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
     static const auto table = [] {
         std::array<ATV::semiempirical::AM1Parameter, 9> rows{};

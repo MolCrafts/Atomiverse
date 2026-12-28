@@ -85,7 +85,7 @@ NDDOMatrixBuilder::dense_to_packed(const cpu::linalg::RealMatrix& dense) const {
 
 void NDDODiagonalizer::build(int n) {
     // syevd('V') needs at least 1 + 6*n + 2*n*n double workspace entries.
-    // Reject dimensions that overflow the same integer ABI as xtensor-blas.
+    // Reject dimensions that overflow the same integer ABI as LAPACK.
     if (n <= 0
         || 1.0 + 6.0 * n + 2.0 * n * n > static_cast<double>(
                std::numeric_limits<xt::blas_index_t>::max()))

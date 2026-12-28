@@ -30,8 +30,7 @@ namespace semiempirical {
 /// only. Frame energy and forces use the run units. The method reports
 /// energies in eV and entropy in units of the Boltzmann constant.
 ///
-/// Oracle: **xtb** (never OpenMOPAC / DFTB+). Pins:
-/// `regressions/semiempirical/gfn1-xtb/` (energy),
+/// Regressions: `regressions/semiempirical/gfn1-xtb/` (energy),
 /// `regressions/semiempirical/gfn1-xtb/` (forces),
 /// `regressions/semiempirical/gfn2-xtb/` (FD Hessian).
 ///

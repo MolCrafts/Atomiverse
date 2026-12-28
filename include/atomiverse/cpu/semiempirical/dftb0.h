@@ -25,9 +25,8 @@ namespace semiempirical {
 /// (`basis_data/dftb_mio_sk_tables.h` via `internal/mio_sk_table.h` /
 /// `MioSketchPair`). Supported Z: 1, 6, 7, 8; any other element throws.
 ///
-/// Oracle for pins: **DFTB+** 24.1 (non-SCC / DFTB0 path). For a homonuclear
-/// diatomic the Mulliken fluctuations vanish by symmetry, so DFTB2 reduces to
-/// DFTB0 and both pin the same DFTB+ number — see
+/// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
+/// DFTB2 reduces to DFTB0 and both give the same energy — see
 /// `regressions/semiempirical/dftb0/`. Units on the public surface:
 /// energy [eV], positions [Å], forces [eV/Å].
 ///

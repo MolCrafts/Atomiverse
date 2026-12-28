@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/nddo_hcore.h
-/// @brief NDDO reference-shaped AM1/NDDO one-electron core matrix builder.
+/// @brief AM1/NDDO one-electron core matrix builder.
 #pragma once
 
 #include <vector>
@@ -17,10 +17,10 @@ struct NDDOHCoreResult {
     bool includes_two_center_terms = false;
 };
 
-/// @brief Builds the NDDO one-electron matrix in NDDO reference hcore.F90 order.
+/// @brief Builds the NDDO one-electron matrix.
 class NDDOHCoreBuilder {
   public:
-    /// @brief Port of hcore.F90 for AM1 one-center plus s/p two-center terms.
+    /// @brief AM1 one-center plus s/p two-center terms.
     ///
     /// Resolves x/y/z once then delegates to the raw-pointer overload (13.7×).
     NDDOHCoreResult build(const NDDOSystem& system,
@@ -31,7 +31,7 @@ class NDDOHCoreBuilder {
                           const StorageReal* sp_y,
                           const StorageReal* sp_z) const;
 
-    /// @brief Port of hcore.F90's same-atom `uspd` diagonal initialization.
+    /// @brief Same-atom diagonal terms.
     NDDOHCoreResult build_one_center(const NDDOSystem& system) const;
 };
 

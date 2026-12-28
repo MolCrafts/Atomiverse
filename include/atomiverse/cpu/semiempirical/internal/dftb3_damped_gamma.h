@@ -18,8 +18,8 @@ struct DampedGamma {
         double gu = 0, gur = 0;
         const double mean = (a + b) * 0.5;
         if (std::abs(a - b) < dftb_gamma::kMinHubDiff) {
-            // DFTB+ 26.1 shortpT_2 differentiates the common exponent.
-            // Only the damping factor uses the single-site mean derivative.
+            // The common exponent is differentiated. Only the damping factor
+            // uses the single-site mean derivative.
             const double x = 3.2 * mean * r;
             const double f = -3.2 * std::exp(-x) / 48;
             gu = f * (15 + 15 * x + 6 * x * x + x * x * x);

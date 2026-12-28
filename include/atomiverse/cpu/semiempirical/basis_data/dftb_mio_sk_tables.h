@@ -5,12 +5,12 @@
 /// dftbparams mio-1-1 `*.skf` (Elstner et al., Phys. Rev. B 58, 7260
 /// (1998)). Do not edit by hand — re-run the generator.
 ///
-/// In-tree data only — no runtime `.skf` parser. SK grid distances in
-/// **Bohr**; integral energies in **Hartree** (DFTB+ convention).
-/// Public ATV conversion to eV/Å is done in `internal/mio_sk_table.h`.
+/// In-tree data only — no runtime `.skf` parser. SK grid distances in **Bohr**;
+/// integral energies in **Hartree**. Public ATV conversion to eV/Å is done in
+/// `internal/mio_sk_table.h`.
 ///
-/// Column channels (sp subset of the SKF 10-pack): ssσ, spσ, ppσ, ppπ.
-/// nGrid = fileN − 1 (DFTB+); distFudge handled at evaluation time.
+/// Column channels (sp subset of the SKF 10-pack): ssσ, spσ, ppσ, ppπ. nGrid =
+/// fileN − 1; distFudge handled at evaluation time.
 #pragma once
 
 #include <cstddef>
@@ -20,13 +20,13 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief Hartree → eV (CODATA-consistent with DFTB+ printout).
+/// @brief Hartree → eV (CODATA value).
 inline constexpr double kMioSk_HaToEV = 27.211386245988;
 /// @brief Bohr → Å.
 inline constexpr double kMioSk_BohrToA = 0.529177210903;
 /// @brief Å → Bohr.
 inline constexpr double kMioSk_AToBohr = 1.0 / kMioSk_BohrToA;
-/// @brief New-style SK interpolation fudge [Bohr] (DFTB+ distFudge).
+/// @brief New-style SK interpolation fudge [Bohr].
 inline constexpr double kMioSk_distFudge_Bohr = 1.0;
 
 /// @brief One ordered element pair of transcribed mio-1-1 tables.

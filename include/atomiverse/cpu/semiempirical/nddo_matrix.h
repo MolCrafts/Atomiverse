@@ -12,7 +12,7 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 
-/// @brief Matrix utilities for NDDO reference packed lower-triangle storage.
+/// @brief Matrix utilities for packed lower-triangle storage.
 class NDDOMatrixBuilder {
   public:
     /// @brief Expand packed symmetric values into caller-owned column-major storage.
@@ -40,11 +40,10 @@ class NDDODiagonalizer {
     void diagonalize_packed(const std::vector<double>& packed,
                             std::vector<double>& coefficients_row_major);
 
-    /// @brief One BLAS-3 pseudo-diagonalization step (MOPAC's idea, done as
-    ///        matrix products): rotate the orbitals of the previous solve by
-    ///        first-order occupied-virtual mixing κ_ia = F_ia / (ε_i − ε_a)
-    ///        in that orbital basis, then re-orthonormalize (Cholesky) the
-    ///        occupied set and the virtual complement.
+    /// @brief One BLAS-3 pseudo-diagonalization step: rotate the orbitals of
+    ///        the previous solve by first-order occupied-virtual mixing κ_ia =
+    ///        F_ia / (ε_i − ε_a) in that orbital basis, then re-orthonormalize
+    ///        (Cholesky) the occupied set and the virtual complement.
     ///
     /// The orbitals are not eigenvectors, but their occupied space moves
     /// toward the one that makes F_ov vanish, which is all the density needs;

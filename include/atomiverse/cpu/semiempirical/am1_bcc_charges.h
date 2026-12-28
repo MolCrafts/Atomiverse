@@ -15,8 +15,8 @@ namespace ATV::cpu::semiempirical {
 ///
 /// The chemical graph retains its formal charges, bond orders and properties.
 /// Assignment returns charges in graph atom order and never changes the graph.
-/// The current geometry is used without optimization. To match antechamber's
-/// default optimized geometry, optimize separately with AM1 first.
+/// The current geometry is used without optimization. For charges of the
+/// AM1-optimized geometry, optimize with AM1 first.
 class AM1BCCCharges {
   public:
     /// @brief Select a closed-shell charge model at fixed geometry.

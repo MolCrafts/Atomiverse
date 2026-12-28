@@ -120,7 +120,7 @@ lattice_images_for(const cpu::Box& box,
     return enumerate_lattice(box.cell(), max_cut);
 }
 
-/// DFTB+ Elstner γ(R) [eV] at one separation (not lattice-summed).
+/// Elstner γ(R) [eV] at one separation (not lattice-summed).
 double gamma1(double r, double ua, double ub) {
     return internal::dftb_gamma::gamma_eV(r, ua, ub);
 }

@@ -1,9 +1,8 @@
 /// @file cpu/semiempirical/basis_data/gfn1_tables.h
 /// @brief Static GFN1-xTB organic (H/C/N/O) parameters.
 ///
-/// Transcribed from tblite `src/tblite/xtb/gfn1.f90` (LGPL-3.0-or-later),
-/// which is bit-identical to xtb `param_gfn1-xtb.txt` (Grimme, Bannwarth,
-/// Shushkov, JCTC 2017, DOI 10.1021/acs.jctc.7b00118). No runtime parser.
+/// Grimme, Bannwarth, Shushkov, JCTC 2017, DOI 10.1021/acs.jctc.7b00118. No
+/// runtime parser.
 #pragma once
 
 #include <cstddef>
@@ -13,7 +12,7 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief tblite eV→Hartree used when the GFN1 tables were published.
+/// @brief eV→Hartree used when the GFN1 tables were published.
 inline constexpr double kGfn1EvToHa = 1.0 / 27.21138505;
 
 /// @brief One GFN1 element row (organic CHNO).
@@ -31,7 +30,7 @@ struct Gfn1Element {
     double lgam[2] = {1, 1};    ///< Shell hardness scale (dimensionless).
     bool valence[2] = {true, true}; ///< False = polarization (H 2s).
     double gam = 0;     ///< Atomic chemical hardness η [Hartree].
-    double gam3 = 0;    ///< Third-order Γ [Hartree] (tblite ×0.1 of GAM3).
+    double gam3 = 0;    ///< Third-order Γ [Hartree].
     double zeff = 0;    ///< Repulsive effective charge (dimensionless).
     double alpha = 0;   ///< Repulsive exponent α [1/Bohr].
     double en = 0;      ///< Pauling electronegativity (dimensionless).
@@ -131,14 +130,14 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
 inline constexpr std::size_t kGfn1NElements =
     sizeof(kGfn1Elements) / sizeof(kGfn1Elements[0]);
 
-/// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers (tblite gfn1.f90).
+/// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kGfn1Ks = 1.85;
 inline constexpr double kGfn1Kp = 2.25;
 inline constexpr double kGfn1Ksp = 2.08;
 inline constexpr double kGfn1Kdiff = 2.85;      ///< Polarization-shell k.
 inline constexpr double kGfn1KEn = -7.0e-3;     ///< Electronegativity scale.
 inline constexpr double kGfn1KHH = 0.96;        ///< H–H pair k.
-inline constexpr double kGfn1KNH = 1.04;        ///< N–H pair k (tblite).
+inline constexpr double kGfn1KNH = 1.04;        ///< N–H pair k.
 inline constexpr double kGfn1GExp = 2.0;        ///< Klopman–Ohno exponent.
 inline constexpr double kGfn1RepKExp = 1.5;     ///< Repulsion R^kexp.
 inline constexpr double kGfn1D3s6 = 1.0;

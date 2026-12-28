@@ -2,16 +2,14 @@
 /// @brief Reader for the transcribed mio-1-1 H–H Slater–Koster tables.
 ///
 /// Internal — not a public API. The data itself lives in
-/// `basis_data/dftb_mio_hh_sk.h` (SK grid in Bohr, integrals in Hartree,
-/// DFTB+ convention). This header owns the one **interpolation + unit
-/// convention** every DFTB method must share when it reads that grid:
-/// DFTB+ `polyInterU1` Neville interpolation on the uniform Bohr grid, the
-/// 5th-order taper over `distFudge` past the last point, and the
-/// cubic / 5th-order repulsive spline. Methods differ in what they do with
-/// H⁰/S (SCC or not) — never in how the parameters are read.
+/// `basis_data/dftb_mio_hh_sk.h` (SK grid in Bohr, integrals in Hartree). This
+/// header owns the one **interpolation + unit convention** every DFTB method
+/// must share when it reads that grid: Neville interpolation on the uniform
+/// Bohr grid, the 5th-order taper past the last point, and the cubic /
+/// 5th-order repulsive spline. Methods differ in what they do with H⁰/S (SCC or
+/// not) — never in how the parameters are read.
 ///
-/// Pinned against DFTB+ 24.1 + mio-1-1 by
-/// `regressions/semiempirical/dftb2/` (SCC) and
+/// Checked by `regressions/semiempirical/dftb2/` (SCC) and
 /// `regressions/semiempirical/dftb0/` (non-SCC).
 #pragma once
 
@@ -36,7 +34,7 @@ class MioHHTable {
   public:
     MioHHTable() = default;
 
-    /// @brief Range of the tabulated H⁰/S grid, including the DFTB+ taper.
+    /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
     double cutoff() const {
         return (static_cast<double>(basis_data::kMioHH_nGrid)
@@ -167,8 +165,7 @@ class MioHHTable {
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 
-    /// @brief Neville polynomial interpolation on a uniform abscissa
-    ///        (DFTB+ `polyInterU1`).
+    /// @brief Neville polynomial interpolation on a uniform abscissa.
     static double poly_interp(const double* xp, const double* yp, int nn,
                               double xx) {
         std::vector<double> X(static_cast<std::size_t>(nn + 1));
@@ -211,7 +208,7 @@ class MioHHTable {
         return yy;
     }
 
-    /// @brief DFTB+ "new" SK grid interpolation of one integral column.
+    /// @brief SK grid interpolation of one integral column.
     /// @param tab Tabulated column on the uniform Bohr grid (Ha or dimensionless).
     /// @param r_bohr Nuclear separation [Bohr] — the grid's own unit.
     /// @return Interpolated value in the column's own unit; zero past the taper.

@@ -12,10 +12,10 @@
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
-// Column-major GEMM. Declared here rather than pulled in through
-// xtensor-blas for the same reason `eigensolve.h` spells out its LAPACK
-// bindings by hand: this is one call on raw buffers and it must accumulate
-// (beta = 1) straight into γ instead of materialising an N×N temporary.
+// Column-major GEMM. Declared here rather than pulled in through an array
+// library for the same reason `eigensolve.h` spells out its LAPACK bindings by
+// hand: this is one call on raw buffers and it must accumulate (beta = 1)
+// straight into γ instead of materialising an N×N temporary.
 extern "C" {
 void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
             const int* k, const double* alpha, const double* a, const int* lda,
@@ -455,10 +455,10 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy,
             // −2k_i k_j and ∂(1/V)/∂ε_ij = −δ_ij/V, giving
             //   ∂E_k/∂ε_ij = −U_k (δ_ij + kvterm_k k_i k_j).
             // Note the **minus**: `EwaldSum::reciprocal_energy_virial` returns
-            // the same bracket without it, because that one is a LAMMPS-style
-            // virial (−∂E/∂ε) while `dE_de` here is +∂E/∂ε. Getting this
-            // backwards is invisible on any homonuclear system, where Δq ≡ 0
-            // kills the whole γ stress.
+            // the same bracket without it, because that one is a virial
+            // (−∂E/∂ε) while `dE_de` here is +∂E/∂ε. Getting this backwards is
+            // invisible on any homonuclear system, where Δq ≡ 0 kills the whole
+            // γ stress.
             const double uk = e_pref * kw[k] * (sr * sr + si * si);
             dE_de[0] -= uk * (1.0 + kvt[k] * kx[k] * kx[k]);
             dE_de[1] -= uk * (1.0 + kvt[k] * ky[k] * ky[k]);

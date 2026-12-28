@@ -103,7 +103,7 @@ double hscale_pair(const IpeaElement& ea, int ish, const IpeaElement& eb,
     return kIpeaKdiff;
 }
 
-// Stewart STO-nG (JCP 52, 431 (1970)) as used by tblite basis/slater.f90.
+// Stewart STO-nG (JCP 52, 431 (1970)).
 void sto_ng(int ng, int n, int l, double zeta, std::vector<double>& alpha,
             std::vector<double>& coeff) {
     alpha.assign(static_cast<std::size_t>(ng), 0.0);
@@ -246,7 +246,7 @@ void fill_shell_prims(Shell& sh, const IpeaElement& el, int ish,
         orthogonalize_s(sh.prim, ortho_against->prim);
 }
 
-// xtb scf_module.F90 intcut at accuracy <= 1. Use the same primitive
+// Integral cutoff of the published default accuracy. Use the same primitive
 // pairs for the overlap and its derivative.
 bool screened(double a, double b, double r2) {
     return a * b * r2 > 25. * (a + b);
@@ -395,8 +395,8 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
     sys.n_sh = static_cast<int>(sys.sh.size());
     sys.n_ao = ao;
 
-    // Extra (n+1)s is Gram–Schmidt against the atom's valence s (tblite
-    // orthogonalize). Redo after the vector is stable.
+    // Extra (n+1)s is Gram–Schmidt against the atom's valence s. Redo after the
+    // vector is stable.
     for (int a = 0; a < n_at; ++a) {
         const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
         const int ns = sys.atom_nsh[static_cast<std::size_t>(a)];
@@ -508,9 +508,9 @@ void update_geometry(IpeaSystem& sys, const StorageReal* x,
     }
 }
 
-// xtb 6.8.0 disp/cutoff.f90 smooth_cutoff. The shared workspace takes
-// a hard cutoff. Leave only the switching interval to this contraction,
-// using its normalized C6 weights and their CN derivatives.
+// Smooth cutoff. The shared workspace takes a hard cutoff. Leave only the
+// switching interval to this contraction, using its normalized C6 weights and
+// their CN derivatives.
 constexpr double pair_cutoff = 50., switch_width = .05;
 double switched_dispersion(const gpw::D3MolecularWorkspace& d3,
                            std::vector<std::array<double, 3>>& forces,
@@ -584,12 +584,12 @@ double repulsive_e(const IpeaSystem& sys) {
 
 /// Aufbau (kT=0) or degenerate-shell sharing (ionized ΔSCC).
 ///
-/// xtb `--vip` Fermi-smears the CH4 cation t2 hole to 5/3 each at 300 K
-/// because its integrals keep Td degeneracy. ATV's Stewart/intcut residual
-/// splits that t2 by ≫ kT, so 300 K Fermi collapses to 2+2+1 and drops
-/// E(N-1) by ~0.1 eV. Sharing remaining electrons equally across MOs
-/// within `deg_tol` (0.05 Eh, between intra-t2 noise and the ~0.23 Eh
-/// a1–t2 gap) recovers xtb's 1.6667 occupations.
+/// The hole of the CH4 cation is shared by the three t2 orbitals (5/3 each) at
+/// 300 K while the integrals keep Td degeneracy. The residual of the Stewart
+/// fit and the integral cutoff splits t2 by ≫ kT, so 300 K Fermi occupation
+/// collapses to 2+2+1 and drops E(N-1) by ~0.1 eV. Sharing the remaining
+/// electrons equally across MOs within `deg_tol` (0.05 Eh, between intra-t2
+/// noise and the ~0.23 Eh a1–t2 gap) restores the occupations 1.6667.
 void occupations(const linalg::RealVector& eps, int n_ao, int n_elec,
                  double kT_ha, std::vector<double>& n) {
     std::fill(n.begin(), n.end(), 0.);
@@ -681,8 +681,8 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
     else
         std::fill(q.begin(), q.end(), 0.);
     auto& V = out.V;
-    // x = population - reference = -q_xtb. Return the electrostatic
-    // energy and retain its derivative for both H and the overlap force.
+    // x = population - reference = -q. Return the electrostatic energy and
+    // retain its derivative for both H and the overlap force.
     auto electrostatic = [&](const std::vector<double>& x) {
         double energy = 0;
         std::fill(q_at.begin(), q_at.end(), 0.);
@@ -705,7 +705,7 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
     double previous = std::numeric_limits<double>::infinity();
     int occupied = 0;
     SccDriver scc;
-    scc.energy_tol_ = 1e-8; // Hartree, xtb --acc 0.01
+    scc.energy_tol_ = 1e-8; // Hartree
     const SccOutcome outcome = scc.solve(
         host, max_scc, scc_tol,
         [&] {

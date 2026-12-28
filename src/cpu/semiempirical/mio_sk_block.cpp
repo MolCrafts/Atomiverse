@@ -54,8 +54,8 @@ void MioSketchPair::add_block(double dx, double dy, double dz, double r,
         add_hs(0, 3, n * Hsp_ab, n * Ssp_ab);
     }
     if (a_.n_ao == 4 && b_.n_ao >= 1) {
-        // pA–sB: DFTB+ takes spσ from the reverse ordered table with a bond-
-        // direction sign flip (same convention as the legacy sketch path).
+        // pA–sB: take spσ from the reverse ordered table with a bond- direction
+        // sign flip (same convention as the legacy sketch path).
         add_hs(1, 0, -l * Hsp_ba, -l * Ssp_ba);
         add_hs(2, 0, -m * Hsp_ba, -m * Ssp_ba);
         add_hs(3, 0, -n * Hsp_ba, -n * Ssp_ba);

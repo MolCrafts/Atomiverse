@@ -25,9 +25,8 @@ namespace semiempirical {
 /// static 3ob-3-1 or mio-style tables (no runtime
 /// `.skf` parser, no public factory). Third-order Hubbard derivatives
 /// \(U^{\mathrm d}=dU/dq\) are **not** in that table — they are explicit
-/// `hubbard_du_ha` input
-/// [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
-/// Supported Z: 1, 6, 7, 8; any other element or missing pair throws.
+/// `hubbard_du_ha` input [Ha] (atomic units — NOT eV). Supported Z: 1, 6, 7, 8;
+/// any other element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
 /// \f$V_A=\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$, so the band
@@ -84,13 +83,14 @@ class DFTB3 : public cpu::Semiempirical {
 
     /// @brief Static SK parameter set. Sentinel `Unset` — DFTB3 will not pick
     ///        one. `launch()` throws `std::invalid_argument` if left `Unset`.
-    ///        Declare `DftbSkSet::MioSketch` (mixed-set warning: 3ob
-    ///        \(U^{\mathrm d}\) on mio SK must not be labelled `oracle: dftb+`)
-    ///        or `ThreeOb` (cluster or lattice, DampXH exponent 4).
+    ///        Declare `DftbSkSet::MioSketch` (a mixed set: 3ob
+    ///        \(U^{\mathrm d}\) on mio SK is not comparable to a published
+    ///        parameterization) or `ThreeOb` (cluster or lattice, DampXH
+    ///        exponent 4).
     const DftbSkSet sk_set;
 
-    /// @brief Per-Z DFTB3 Hubbard derivatives \(U^{\mathrm d}=dU/dq\)
-    ///        [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
+    /// @brief Per-Z DFTB3 Hubbard derivatives \(U^{\mathrm d}=dU/dq\) [Ha]
+    ///        (atomic units — NOT eV).
     ///
     /// Index = atomic number \(Z\) (dimensionless). Zero / non-finite = unset.
     /// Required on `launch()` for every \(Z\) present in the Frame; missing

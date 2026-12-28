@@ -444,8 +444,8 @@ void NDDOSolver::scf_check() {
     scf_energy_delta_ = energy_delta;
     if (scf_delta_ <= config_.density_tol
         && energy_delta <= config_.energy_tol) {
-        // MOPAC ΔHf: (E_elec + E_nuc − Σ eisol)·(eV→kcal) + Σ atomic ΔHf
-        // (openmopac.net/Manual/calc_of_hof.html).
+        // Heat of formation: (E_elec + E_nuc − Σ eisol)·(eV→kcal) + Σ atomic
+        // ΔHf.
         double sum_eisol = 0.0;
         double sum_atheat = 0.0;
         for (const auto& atom : system_.atoms) {

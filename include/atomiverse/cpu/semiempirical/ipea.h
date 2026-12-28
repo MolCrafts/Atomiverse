@@ -28,14 +28,13 @@ namespace semiempirical {
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear
 /// Hessian is a 6N central FD of that analytic \(G\) via `cpu::vib::Hessian`
 /// (`with_forces = true`). N-electron ground state is closed shell only.
-/// Vertical IP/EA (`compute_vip` / `compute_vea`) are xtb `--vip`/`--vea`
-/// ΔSCC at charge ±1 with degenerate-shell occupations (xtb 300 K Fermi
-/// on a Td-degenerate t2) minus `kIpeaShiftEv`.
-/// Units on the public surface: energy [eV], positions [Å], forces [eV/Å],
-/// Hessian [eV/Å²], IP/EA [eV].
+/// Vertical IP/EA (`compute_vip` / `compute_vea`) are ΔSCC energies at charge
+/// ±1 with degenerate-shell occupations (300 K Fermi occupation on a
+/// Td-degenerate t2) minus `kIpeaShiftEv`. Units on the public surface: energy
+/// [eV], positions [Å], forces [eV/Å], Hessian [eV/Å²], IP/EA [eV].
 ///
 /// Oracle records for energies, forces, Hessian and ΔSCC IP/EA are in
-/// `regressions/semiempirical/ipea-xtb/` (xtb 6.7.1 and 6.8.0).
+/// `regressions/semiempirical/ipea-xtb/`.
 ///
 /// @code
 ///   cpu::semiempirical::IPEA ipea;
@@ -58,10 +57,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     /// @brief When true, write analytic forces F=−∇E [eV/Å] on launch.
     bool with_forces = false;
     /// @brief When true, run the N−1 electron SCC and store IP_v [eV]
-    ///        (`E(N-1)-E(N)` minus `kIpeaShiftEv`; xtb `--vip`).
+    ///        (`E(N-1)-E(N)` minus `kIpeaShiftEv`).
     bool compute_vip = false;
     /// @brief When true, run the N+1 electron SCC and store EA_v [eV]
-    ///        (`E(N)-E(N+1)` minus `kIpeaShiftEv`; xtb `--vea`).
+    ///        (`E(N)-E(N+1)` minus `kIpeaShiftEv`).
     bool compute_vea = false;
 
     /// @brief IPEA-xTB.

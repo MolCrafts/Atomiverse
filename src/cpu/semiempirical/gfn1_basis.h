@@ -35,7 +35,7 @@ inline double pyykko_rcov_A(int z) {
     }
 }
 
-// tblite exp CN uses mctc get_covalent_rad = (4/3) Pyykkö, k=16.
+// The exponential CN uses covalent radii (4/3) Pyykkö, k=16.
 inline double d3_rcov_bohr(int z) {
     return (4.0 / 3.0) * pyykko_rcov_A(z) * kA2Bohr;
 }
@@ -71,7 +71,7 @@ inline double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb,
     return kGfn1Kdiff;
 }
 
-// Stewart STO-nG (JCP 52, 431 (1970)) as used by tblite basis/slater.f90.
+// Stewart STO-nG (JCP 52, 431 (1970)).
 inline void sto_ng(int ng, int n, int l, double zeta,
                    std::vector<double>& alpha, std::vector<double>& coeff) {
     alpha.assign(static_cast<std::size_t>(ng), 0.0);
@@ -212,7 +212,7 @@ inline void fill_shell_prims(Shell& sh, const Gfn1Element& el, int ish,
     sh.prim.resize(alpha.size());
     for (std::size_t i = 0; i < alpha.size(); ++i)
         sh.prim[i] = {alpha[i], coeff[i]};
-    // tblite leaves Stewart+primitive-norm contractions as-is; only the
+    // Contractions of normalized primitives stay as they are; only the
     // Gram–Schmidt 2s (H polarization) is re-normalized.
     if (ortho_against)
         orthogonalize_s(sh.prim, ortho_against->prim);

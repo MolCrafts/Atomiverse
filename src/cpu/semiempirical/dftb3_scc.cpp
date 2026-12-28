@@ -83,9 +83,9 @@ void Dftb3Scc::refresh(const std::vector<double>& u,
         if (value == 0 || !std::isfinite(value))
             throw std::invalid_argument(
                 "Dftb3Scc: Hubbard derivative must be filled and all nonzero");
-    // DFTB+ 26.1 expGammaCutoff brackets the 1e-10 Ha crossing
-    // and stops when the variation across the bracket is below 1e-10.
-    // Cache this once per species pair. The unscreened tail never ends.
+    // Bracket the 1e-10 Ha crossing and stop when the variation across the
+    // bracket is below 1e-10. Cache this once per species pair. The unscreened
+    // tail never ends.
     double cut[9][9]{};
     for (int z : species)
         if (z != 1 && z != 6 && z != 7 && z != 8)
@@ -151,7 +151,7 @@ double Dftb3Scc::gamma(int a, int b) const {
     const std::size_t ib = static_cast<std::size_t>(b);
     if (a == b)
         return u_[ia];
-    // DFTB+ Elstner form (same kernel as DFTB2) — see internal/dftb_gamma.h.
+    // Elstner form (same kernel as DFTB2) — see internal/dftb_gamma.h.
     return dftb_gamma::gamma_eV(r_[ia * static_cast<std::size_t>(n_) + ib],
                                 u_[ia], u_[ib]);
 }

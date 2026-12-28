@@ -19,17 +19,13 @@
 /// exponentially and is safe to truncate. The \f$1/R\f$ piece is **not**: its
 /// lattice sum is only conditionally convergent, so cutting it at a sphere
 /// leaves a \f$\gamma\f$ that is not positive definite. Doing that gave
-/// \f$E^{(2)}<0\f$ and a 37 eV error on a 24-atom water cell against DFTB+.
-/// The \f$1/R\f$ lattice sum is therefore taken as a standard Ewald sum with a
-/// neutralising background, reusing `ATV::longrange::EwaldSum` for the
-/// reciprocal tables.
+/// \f$E^{(2)}<0\f$ and a 37 eV error on a 24-atom water cell. The \f$1/R\f$
+/// lattice sum is therefore taken as a standard Ewald sum with a neutralising
+/// background, reusing `ATV::longrange::EwaldSum` for the reciprocal tables.
 ///
-/// Derived from the published DFTB2 functional (Elstner et al., *Phys. Rev. B*
-/// **58**, 7260 (1998), DOI 10.1103/PhysRevB.58.7260) and Ewald's lattice sum
-/// (P. P. Ewald, *Ann. Phys.* **369**, 253 (1921), DOI
-/// 10.1002/andp.19213690304) — not transcribed from DFTB+, which is LGPL-3.0
-/// and so cannot be absorbed by this GPL-2.0-only tree. DFTB+ is the numerical
-/// oracle for these terms, never the source.
+/// From the published DFTB2 functional (Elstner et al., *Phys. Rev. B* **58**,
+/// 7260 (1998), DOI 10.1103/PhysRevB.58.7260) and Ewald's lattice sum (P. P.
+/// Ewald, *Ann. Phys.* **369**, 253 (1921), DOI 10.1002/andp.19213690304).
 ///
 /// ## Matrix assembly
 ///
@@ -53,9 +49,8 @@
 /// ## Cluster mode
 ///
 /// `periodic = false` reproduces an isolated molecule: no images, no Ewald,
-/// \f$\gamma_{AB}=\gamma(R_{AB})\f$ directly. That is DFTB+'s `C` geometry,
-/// and it is a different Hamiltonian from a supercell — not an approximation
-/// of one.
+/// \f$\gamma_{AB}=\gamma(R_{AB})\f$ directly. It is a different Hamiltonian
+/// from a supercell — not an approximation of one.
 ///
 /// ## Cost
 ///
@@ -91,8 +86,8 @@ class GammaLattice {
     /// @param box          Cell; read only when @p periodic.
     /// @param periodic     True for a 3-D lattice (Ewald), false for an
     ///                     isolated cluster (no images).
-    /// @param real_cutoff  Ewald real-space cutoff [Å]; must be > 0. Also sets
-    ///                     \f$\alpha\f$ through the LAMMPS heuristic.
+    /// @param real_cutoff Ewald real-space cutoff [Å]; must be > 0. Also sets
+    ///                     \f$\alpha\f$ through the usual heuristic.
     /// @param accuracy     Ewald relative accuracy in (0, 1), sets \f$|k|\f$.
     /// @throws std::invalid_argument on a non-positive count or cutoff, or an
     ///         accuracy outside (0, 1).

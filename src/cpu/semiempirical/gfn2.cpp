@@ -90,7 +90,7 @@ int n_ao_of(const Gfn2ElementRow& e) {
     return n;
 }
 
-// Stewart STO-nG (tblite basis/slater.f90). 1s n=3; 2s/2p n=4.
+// Stewart STO-nG. 1s n=3; 2s/2p n=4.
 void sto_ng(int n_prim, int pqn, int l, double zeta, double* alpha,
             double* coeff) {
     const double z2 = zeta * zeta;
@@ -705,7 +705,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                                - el[static_cast<std::size_t>(b)]->en;
             const double enp = 1.0 + kGfn2Enscale * den * den;
             const double hsc = zij * k_shell(si.l, sj.l) * enp;
-            // On-site: ½(εi+εj) S, no k-scale (tblite get_hamiltonian).
+            // On-site: ½(εi+εj) S, no k-scale.
             const double hij = 0.5
                                * (selfe[static_cast<std::size_t>(ish)]
                                   + selfe[static_cast<std::size_t>(jsh)])
@@ -771,7 +771,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
                 if (r < 1e-12)
                     continue;
-                // tblite: kexp unless *both* partners have Z≤2 (then kexplight).
+                // kexp unless *both* partners have Z≤2 (then kexplight).
                 const double kexp =
                     (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
                 const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);

@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/nddo_fock.h
-/// @brief NDDO reference-shaped one-center Fock and electronic energy helpers.
+/// @brief One-center Fock and electronic energy helpers.
 #pragma once
 
 #include <span>
@@ -21,13 +21,13 @@ struct NDDOOneCenterIntegrals {
     double at(int row, int col) const;
 };
 
-/// @brief Builds NDDO reference `wstore` one-center electron-repulsion matrices.
+/// @brief Builds one-center electron-repulsion matrices.
 class NDDOOneCenterIntegralBuilder {
   public:
     NDDOOneCenterIntegrals build(const NDDOAtom& atom) const;
 };
 
-/// @brief Builds Fock matrices using NDDO reference `fock1` one-center accumulation.
+/// @brief Builds Fock matrices by one-center accumulation.
 ///
 /// The two-center pair loop runs on the OpenMP threads (thread-private Fock
 /// accumulators summed once per build); the builder retains those
@@ -122,7 +122,7 @@ class NDDOFockBuilder {
     int cached_atoms_ = -1;
 };
 
-/// @brief Port of NDDO reference `helect`: electronic energy in eV.
+/// @brief Electronic energy in eV.
 double electronic_energy_ev(int n_orbitals, const std::vector<double>& density,
                             const std::vector<double>& hcore,
                             const std::vector<double>& fock);

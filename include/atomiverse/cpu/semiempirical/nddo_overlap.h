@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/nddo_overlap.h
-/// @brief NDDO reference-shaped diatomic overlap and h1elec helpers.
+/// @brief Diatomic overlap and two-center one-electron helpers.
 #pragma once
 
 #include <array>
@@ -17,7 +17,7 @@ struct NDDOLocalMatrix9 {
     double& at(int row, int col);
 };
 
-/// @brief Port of AM1 reference `diat`: local AO overlap for a two-atom vector.
+/// @brief Local AO overlap for a two-atom vector.
 NDDOLocalMatrix9 diatomic_overlap(const ATV::semiempirical::AM1Parameter& pi,
                                   const ATV::semiempirical::AM1Parameter& pj,
                                   const std::array<double, 3>& x_j_minus_i);
@@ -26,7 +26,7 @@ NDDOLocalMatrix9 diatomic_overlap(const ATV::semiempirical::AM1Parameter& pi,
 NDDOLocalMatrix9 diatomic_overlap(int z_i, int z_j,
                                   const std::array<double, 3>& x_j_minus_i);
 
-/// @brief Port of AM1 reference `h1elec`: two-center one-electron matrix block.
+/// @brief Two-center one-electron matrix block.
 NDDOLocalMatrix9
 one_electron_two_center(const ATV::semiempirical::AM1Parameter& pi,
                         const ATV::semiempirical::AM1Parameter& pj,

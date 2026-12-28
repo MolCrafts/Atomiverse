@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/nddo_two_electron.h
-/// @brief NDDO reference-shaped two-center two-electron integral blocks.
+/// @brief Two-center two-electron integral blocks.
 #pragma once
 
 #include <array>
@@ -23,7 +23,7 @@ struct NDDOTwoCenterIntegralBlock {
     double at(int pair_i, int pair_j) const;
 };
 
-/// @brief Port of AM1 reference `reppd/rotatd/w2mat` for AM1 s/p atoms.
+/// @brief Two-center block of s/p atoms: local integrals, rotation and packing.
 ///
 /// Takes the caller-hoisted coordinate spans (x/y/z [Angstrom]) instead of
 /// the Frame: this runs per atom PAIR per SCF iteration, and resolving
