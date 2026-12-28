@@ -56,19 +56,6 @@ cpu::Frame silicon(double a0, int n_cell, double jitter)
     return f;
 }
 
-/// Single-point SW energy — one call per FD displacement, i.e. many.
-double energy_of(cpu::Frame& f)
-{
-    const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
-    cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
-    eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_profiling(ATV::ProfileLevel::off);
-    eval.build();
-    eval.run(f);
-    return f.meta.get(ATV::kEnergy);
-}
-
 } // namespace
 
 TEST(SWPotential, ConstructorThrowsOnUnsupportedElementOrParameterization)

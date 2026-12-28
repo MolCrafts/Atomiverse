@@ -110,7 +110,9 @@ TEST(Driver, PollCriteriaPropagatesStopFromAnyRank)
         }
         EXPECT_EQ(driver.poll_criteria_(1, frame, context), Verdict::Stop);
         if (context.mpi_rank != 0)
+        {
             EXPECT_EQ(driver.mutable_outer_status().reason, "criterion stop on another rank");
+        }
         EXPECT_FALSE(driver.mutable_outer_status().converged);
         EXPECT_TRUE(driver.mutable_outer_status().stop_requested);
     }

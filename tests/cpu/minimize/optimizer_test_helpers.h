@@ -80,7 +80,9 @@ void expect_projected_step()
         EXPECT_EQ(metrics.max_force, bits == 3 ? 0 : bits ? 3 : 12);
         EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(bits == 3 ? 0. : bits ? 3. : 153. / 6));
         if (bits)
+        {
             EXPECT_NEAR(metrics.rms_displacement, dx / std::sqrt(3.), 1e-14);
+        }
         f.span(kAtom_fx)[0] = std::numeric_limits<double>::infinity();
         EXPECT_THROW(optimizer.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0}), std::runtime_error);
         optimizer.destroy({ctx, f});
@@ -126,7 +128,9 @@ void expect_fixed_rollback()
     EXPECT_TRUE(status.stop_requested);
     EXPECT_EQ(f.span(kAtom_fx)[0], 100);
     if constexpr (requires { optimizer.line_search_recoveries(); })
+    {
         EXPECT_EQ(optimizer.line_search_recoveries(), 1);
+    }
     EXPECT_EQ(f.span(kAtom_fx)[1], 0.5);
     EXPECT_EQ(f.span(kAtom_x)[1], origin);
     EXPECT_EQ(f.meta.get(kStress)[2], 5);

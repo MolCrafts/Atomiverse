@@ -159,7 +159,7 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
 {
     struct Layer : cpu::QmEvaluator
     {
-        explicit Layer(double value) : value(value) {}
+        explicit Layer(double constant) : value(constant) {}
         double value;
         int prepared = 0;
         [[nodiscard]] std::string qm_evaluator_name() const override { return "constant"; }

@@ -1,7 +1,8 @@
 /// @file tests/cpu/scf/test_rys_roots.cpp
 /// @brief Validation of native::rys_roots across the domain used by CPU SCF.
 ///
-/// Check iterative orders 6 through 9 against the Boys moment identity.
+/// Check the closed-form orders 1 through 5 and the iterative orders 6 through 9 against the
+/// Boys moment identity.
 
 #ifdef ATV_HAS_HF
 
@@ -48,8 +49,6 @@ const std::vector<double> kIterX = {
     69.999, 70.,    70.001, 74.999, 75.,      75.001, 79.999, 80., 80.001, 90., 150.,
 };
 
-constexpr double kTol = 2e-14; // element-wise absolute tolerance vs libcint.
-
 /// @brief Numerically stable Boys function F_m(x) for the moment-identity
 ///        reference. ATV::boys_fn uses an upward recurrence that suffers
 ///        catastrophic cancellation for small x (the (2m-1)F_{m-1}-e
@@ -93,12 +92,12 @@ double boys_ref(int m, double x)
 // where t_i^2 = u[i] / (1 + u[i]) is the squared raw Rys root and F_m is
 // the Boys function. In exact arithmetic an N-point Rys quadrature is
 // exact up to m = 2N-1. Use the stable series above near zero.
-TEST(RysRoots, RysRootsSatisfiesMomentIdentityForIterativeOrders)
+TEST(RysRoots, RysRootsSatisfiesMomentIdentity)
 {
     constexpr double kMomentTol = 1e-10;
-    for (int nroots = 6; nroots <= 9; ++nroots)
+    for (int nroots = 1; nroots <= 9; ++nroots)
     {
-        for (double x : kIterX)
+        for (double x : nroots <= 5 ? kSampleX : kIterX)
         {
             double u[9] = {};
             double w[9] = {};

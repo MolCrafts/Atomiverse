@@ -64,7 +64,9 @@ TEST(AspcPredictor, KolafaAspcWeightsPreserveConstantsAndLinearTrends)
         }
         EXPECT_NEAR(sum, 1.0, 1e-12) << "n=" << n;
         if (n >= 2)
+        {
             EXPECT_NEAR(first_moment, 0.0, 1e-12) << "n=" << n;
+        }
     }
 }
 

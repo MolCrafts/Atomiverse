@@ -74,10 +74,14 @@ TEST(GroundState, SolveGroundStateFreezesPotentialOfFinalDensity)
                 EXPECT_NEAR(std::abs(ws.V_H_G[ig] - 4 * std::numbers::pi / g2 * ws.rho_G[ig]), 0, 1e-12);
             }
             if (spin)
+            {
                 EXPECT_NEAR(std::abs(ws.rho_G[ig] - ws.rho_spin_G[0][ig] - ws.rho_spin_G[1][ig]), 0, 1e-14);
+            }
         }
         if (spin)
+        {
             EXPECT_GT(xt::amax(xt::abs(ground.v_eff_r[0] - ground.v_eff_r[1]))(), 1e-3);
+        }
     }
 }
 

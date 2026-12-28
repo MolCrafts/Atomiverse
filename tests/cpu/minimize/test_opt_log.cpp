@@ -57,7 +57,9 @@ TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce)
         const double want = mo::energy_after(static_cast<int>(step));
         EXPECT_NEAR(e, want, 1e-5 * std::abs(want)) << "step " << step;
         if (step == 0)
+        {
             EXPECT_EQ(dx, 0.0);
+        }
     }
     EXPECT_EQ(steps, (std::vector<long long>{0, 1, 2, 3, 4, 5}));
     std::error_code ec;

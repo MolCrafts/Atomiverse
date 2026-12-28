@@ -139,7 +139,8 @@ TEST(Plan, PhaseNameReturnsStampedNameOrSlotIndex)
     plan.phase_names = phase_names(ATV::md::Phase{}); // ADL: md::phase_names
     EXPECT_EQ(plan.phase_name(ATV::slot_of(ATV::md::Phase::force)), "force");
     EXPECT_EQ(plan.phase_name(-1), "-1");
-    EXPECT_EQ(plan.phase_name(1000), "1000");
+    const int past_the_end = static_cast<int>(plan.phase_names.size());
+    EXPECT_EQ(plan.phase_name(past_the_end), std::to_string(past_the_end));
 }
 
 TEST(Plan, NodeNameIsLowerCaseWorkflowKind)

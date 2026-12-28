@@ -361,6 +361,8 @@ TEST(ConfigurationalTemperature, LaunchAveragesRatioOfMeansOverEachRun)
         // averages differ, so the check above tells them apart; the second
         // run continues it and averages only its own steps.
         if (steps == 30)
+        {
             EXPECT_GT(std::fabs(sums.sum().temperature / steps - t_conf), 1e-3 * t_conf);
+        }
     }
 }

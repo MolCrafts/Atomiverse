@@ -10,7 +10,9 @@ TEST(NeutralAtom, EvaluatePreservesKnotsSlopesAndSupport)
         {
             auto sample = atom.evaluate(r);
             if (r == atom.first)
+            {
                 EXPECT_DOUBLE_EQ(sample.density, atom.samples.front().density);
+            }
             if (r > atom.last)
             {
                 EXPECT_EQ(sample.density, 0);

@@ -20,8 +20,9 @@ TEST(UhfTda, GeometryPlacesSixteenPairsWithOneStretchedBond)
             EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[i], 3. * pair);
             EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[i], 0.);
         }
-        EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[2 * pair], 0.);
-        EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[2 * pair + 1], pair == 0 ? 1.1 : .74);
+        const int first = 2 * pair;
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[first], 0.);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[first + 1], pair == 0 ? 1.1 : .74);
     }
 }
 

@@ -356,7 +356,9 @@ TEST(OrbitalHessian, SigmaAMatchesDenseA)
                 }
                 EXPECT_EQ(W(0, 0), 3.);
                 if (end < 5)
+                {
                     EXPECT_EQ(W(0, end), 3.);
+                }
             }
         }
     }

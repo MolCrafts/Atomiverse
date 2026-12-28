@@ -380,7 +380,9 @@ TEST(PackPlan, PackGathersEverySendIndex)
         {
             EXPECT_DOUBLE_EQ(f.span(kAtom_x)[5 + k], send[k] + shift[0]);
             if (kind == cpu::comm::PackKind::Border)
+            {
                 EXPECT_EQ(f.span(kAtom_tag)[5 + k], 500 + send[k]);
+            }
         }
     }
 }

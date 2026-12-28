@@ -655,26 +655,22 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
             return block.l == l && ((x > 0) - (x < 0)) == side;
         });
     };
-    const auto d = find_shell(2, 0);
+    const auto d_bra = find_shell(2, 0);
     const auto p_bra = find_shell(1, 1);
     const auto s_bra = find_shell(0, 1);
     const auto p_ket = find_shell(1, 0);
     const auto s_ket = find_shell(0, -1);
-    ASSERT_NE(d, pairs.blocks.end());
+    ASSERT_NE(d_bra, pairs.blocks.end());
     ASSERT_NE(p_bra, pairs.blocks.end());
     ASSERT_NE(s_bra, pairs.blocks.end());
     ASSERT_NE(p_ket, pairs.blocks.end());
     ASSERT_NE(s_ket, pairs.blocks.end());
 
     const native::ShellBlock* quartets[][4] = {
-        {&*d, &*s_bra, &*p_ket, &*s_ket},
-        {&*d, &*p_bra, &*p_ket, &*s_ket},
-        {&*d, &*d, &*d, &*p_bra},
-        {&*d, &*d, &*d, &*d},
-        {&*s_bra, &*s_ket, &*p_bra, &*p_ket},
-        {&*p_bra, &*s_ket, &*p_ket, &*s_bra},
-        {&*p_bra, &*s_ket, &*p_bra, &*p_ket},
-        {&*p_bra, &*p_ket, &*s_bra, &*s_ket},
+        {&*d_bra, &*s_bra, &*p_ket, &*s_ket}, {&*d_bra, &*p_bra, &*p_ket, &*s_ket},
+        {&*d_bra, &*d_bra, &*d_bra, &*p_bra}, {&*d_bra, &*d_bra, &*d_bra, &*d_bra},
+        {&*s_bra, &*s_ket, &*p_bra, &*p_ket}, {&*p_bra, &*s_ket, &*p_ket, &*s_bra},
+        {&*p_bra, &*s_ket, &*p_bra, &*p_ket}, {&*p_bra, &*p_ket, &*s_bra, &*s_ket},
         {&*p_bra, &*p_ket, &*p_ket, &*s_bra},
     };
     for (const auto& shells : quartets)

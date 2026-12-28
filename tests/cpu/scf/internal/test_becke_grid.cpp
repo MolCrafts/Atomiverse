@@ -178,7 +178,9 @@ void check_spice_grid(bool moving)
                 }
             }
             if (moving)
+            {
                 ASSERT_GT(best_response, 1e-4);
+            }
         }
         EXPECT_EQ(sequence, raw.size());
         EXPECT_EQ(retained_sequence, grid.points.size());

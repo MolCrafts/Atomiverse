@@ -56,7 +56,9 @@ void expect_response(const OverlapResponse& e, const response_fixture::Basis& b,
     EXPECT_LE(cart_error, 1e-10);
     EXPECT_LE(pulay_error, 3e-6);
     if (sph)
+    {
         EXPECT_LE(response_fixture::error(response_values(e.spherical_blocks(), e.spherical_size()), pin.sph), 1e-10);
+    }
     const auto blocks = blocks_from_shells(b.shells.shells);
     EXPECT_LE(response_fixture::translation(cart, blocks), 1e-10);
     for (int d = 0; d < 3; ++d)
@@ -83,7 +85,9 @@ void expect_response(const OverlapResponse& e, const response_fixture::Basis& b,
     }
     EXPECT_EQ(co, e.cartesian_size());
     if (sph)
+    {
         EXPECT_EQ(so, e.spherical_size());
+    }
     std::ostringstream measured;
     measured << std::scientific << std::setprecision(16) << cart_error;
     ::testing::Test::RecordProperty("cartesian_max_abs_error", measured.str());

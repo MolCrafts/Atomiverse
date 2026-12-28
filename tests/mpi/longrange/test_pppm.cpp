@@ -353,8 +353,10 @@ TEST(KSpacePPPM, ComputeLeavesSameReducedEnergyEverywhereOnTwoOrFourRanks)
     MPI_Allreduce(MPI_IN_PLACE, &e_min, 1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
     MPI_Allreduce(MPI_IN_PLACE, &e_max, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
     if (subgroup)
+    {
         EXPECT_EQ(run.arm, cpu::PppmMeshArm::BrickSubgroup)
             << "fft_ranks=3 is not the subgroup arm: " << arm_label(run.arm);
+    }
     EXPECT_NEAR(e_min, e_max, kRankAgreeRel * std::max(1.0, std::fabs(run.energy)))
         << "ranks disagree on the reduced energy (missing/duplicated reduce, "
            "or non-member rank left out?)";
