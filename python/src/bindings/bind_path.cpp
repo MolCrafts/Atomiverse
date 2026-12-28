@@ -188,7 +188,7 @@ struct NEB
     double max_step;
     int memory;
     nb::object evaluator;
-    int iterations = 0;
+    BigInt iterations = 0;
     bool converged = false;
     int climbing_image = -1;
     nb::tuple images;
@@ -220,7 +220,7 @@ struct NEB
         evaluator = std::move(value);
     }
 
-    int run(const nb::object& start, int budget)
+    BigInt run(const nb::object& start, BigInt budget)
     {
         if (!evaluator || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
@@ -263,7 +263,7 @@ struct NEB
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
         driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
-        int steps = 0;
+        BigInt steps = 0;
         {
             nb::gil_scoped_release release;
             driver.build();

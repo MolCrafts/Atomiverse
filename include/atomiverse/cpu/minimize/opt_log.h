@@ -66,7 +66,7 @@ class OptLog : public cpu::Recorder
     void destroy(const cpu::DestroyContext& ctx) override;
 
     /// @brief Number of rows written (excluding header).
-    int n_rows() const { return n_rows_; }
+    BigInt n_rows() const { return n_rows_; }
 
   private:
     std::string filename_;
@@ -76,7 +76,7 @@ class OptLog : public cpu::Recorder
     std::vector<double> y_prev_;
     std::vector<double> z_prev_;
     bool has_prev_ = false;
-    int n_rows_ = 0;
+    BigInt n_rows_ = 0;
     /// @brief Last observed `dd->neighbor_generation` (row-reshuffle signal).
     std::uint64_t last_generation_ = ~std::uint64_t{0};
     BigInt last_step_ = -1; ///< last row written

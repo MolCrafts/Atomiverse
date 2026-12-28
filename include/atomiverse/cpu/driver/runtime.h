@@ -168,7 +168,7 @@ class Runtime
     }
 
     /// @brief Execute multiple simulation steps.
-    void run(int n_steps);
+    void run(BigInt n_steps);
 
     /// @brief Destroy all components in reverse Plan order.
     void destroy_components();

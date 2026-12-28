@@ -45,7 +45,7 @@ class PathDriver final : public Driver<path::Phase>
     /// @param expansion Linear interpolation or identity replication.
     /// @param max_iter Maximum number of band force evaluations.
     /// @return Completed evaluations.
-    int run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, int max_iter);
+    BigInt run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, BigInt max_iter);
 
   private:
     void validate_components() const override;

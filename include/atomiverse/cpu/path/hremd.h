@@ -99,12 +99,12 @@ class HRemd
     /// Receives slot-zero coordinates in caller tag
     /// order and their potential under lambdas()[0] in kEnergy (run units).
     /// @param n_exchanges Number of rounds, starting on even edges.
-    void run(cpu::Frame& frame, int n_exchanges);
+    void run(cpu::Frame& frame, BigInt n_exchanges);
 
     /// @return Cumulative number of attempted pair exchanges.
-    [[nodiscard]] int exchange_attempts() const { return attempts_; }
+    [[nodiscard]] BigInt exchange_attempts() const { return attempts_; }
     /// @return Cumulative number of accepted pair exchanges.
-    [[nodiscard]] int exchange_accepts() const { return accepts_; }
+    [[nodiscard]] BigInt exchange_accepts() const { return accepts_; }
 
   private:
     void ensure_built_(cpu::Frame& frame);
@@ -127,8 +127,8 @@ class HRemd
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     std::mt19937_64 exchange_rng_;
     bool built_ = false;
-    int attempts_ = 0;
-    int accepts_ = 0;
+    BigInt attempts_ = 0;
+    BigInt accepts_ = 0;
 };
 
 } // namespace ATV::cpu::path

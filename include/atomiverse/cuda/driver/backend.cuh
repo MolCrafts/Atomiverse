@@ -162,7 +162,7 @@ class Backend
 
     /// @brief Execute multiple simulation steps.
     /// @param n_steps Number of steps to execute.
-    void run(int n_steps);
+    void run(BigInt n_steps);
 
     /// @brief Destroy all components in reverse Plan order (calls Component::destroy).
     void destroy_components();

@@ -224,12 +224,12 @@ void Remd::exchange_round_(bool even_edges)
         *band_, units_.boltzmann_constant(), even_edges, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
 }
 
-void Remd::run(cpu::Frame& frame, int n_exchanges)
+void Remd::run(cpu::Frame& frame, BigInt n_exchanges)
 {
     if (n_exchanges < 1)
         throw std::invalid_argument("Remd::run: n_exchanges must be ≥ 1");
     ensure_built_(frame);
-    for (int r = 0; r < n_exchanges; ++r)
+    for (BigInt r = 0; r < n_exchanges; ++r)
     {
         propagate_();
         exchange_round_(/*even_edges=*/(r % 2 == 0));

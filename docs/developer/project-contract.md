@@ -826,9 +826,8 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   XL-BOMD) on GPW run only through `GPWEvaluator`, which also duplicates the
   BO write-back of a mounted `GpwDft`; QM/MM drives its engine on a private
   Context. Plan: [es-unification.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/specs/es-unification.md).
-- **Residual `int` step counters:** `Runtime::run(int)`, `Driver::run_nested`
-  / `run_nested_erased` budgets, PhaseBuilder budgets,
-  `Runtime::comm_refresh_(int slot, int step)` (truncates).
+- **Residual `int` step counters:** a nested loop takes its budget as `int`
+  (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
 - **ES public shapes** diverge across families:
   [es-architecture-debt.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/es-architecture-debt.md).
 - Namespaces are not aligned to directories; aligning them is a deliberate

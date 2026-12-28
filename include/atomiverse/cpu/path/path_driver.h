@@ -110,7 +110,7 @@ class PathDriver : public Driver<ATV::path::Phase>
     /// @param expansion The strategy that generates the band. Borrowed for the call.
     /// @param max_iter Iteration budget for the whole chain.
     /// @return Iterations actually executed.
-    int run(cpu::Frame& frame, const ReplicaExpansion& expansion, int max_iter)
+    BigInt run(cpu::Frame& frame, const ReplicaExpansion& expansion, BigInt max_iter)
     {
         ReplicaSet band(frame, expansion);
 
@@ -132,8 +132,8 @@ class PathDriver : public Driver<ATV::path::Phase>
         ctx.path.replicas = &band;
         setup_pass(band.frame(0));
 
-        int iters = 0;
-        for (int s = 0; s < max_iter; ++s)
+        BigInt iters = 0;
+        for (BigInt s = 0; s < max_iter; ++s)
         {
             mutable_outer_status().reset();
 

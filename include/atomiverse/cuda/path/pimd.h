@@ -39,7 +39,7 @@ class Pimd
     /// @brief Advance from the supplied centroid or continue the resident modes.
     /// @param frame Same ordered equal-mass atoms, receiving centroid positions.
     /// @param n_blocks Positive number of blocks to advance.
-    void run(cpu::Frame& frame, int n_blocks);
+    void run(cpu::Frame& frame, BigInt n_blocks);
     /// @return Number of beads per atom.
     [[nodiscard]] int n_beads() const { return beads_; }
     /// @return Temperature [run units].

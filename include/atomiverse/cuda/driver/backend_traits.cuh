@@ -34,7 +34,7 @@ struct backend_traits<cuda::device_tag>
     static constexpr const char* profile_clock = "cuda_event";
 
     static void run(backend_type& backend, frame_type& frame, const Plan<component_type>& plan,
-                    const units::UnitSystem& units, int steps)
+                    const units::UnitSystem& units, BigInt steps)
     {
         if (!ATV::units::has_frame_units(frame))
             ATV::units::annotate(frame, units.name());

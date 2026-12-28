@@ -347,7 +347,7 @@ class Driver
     /// to the concrete backend driver so lifecycle and termination cannot be bypassed.
     /// @param frame Host-side frame used as input and final output.
     /// @param n_steps Number of steps to dispatch.
-    void run(frame_type& frame, int n_steps);
+    void run(frame_type& frame, BigInt n_steps);
 
     // Internals are protected (not private) so the backend loop node
     // (cpu::Driver / cuda::Driver) can drive the per-iteration loop itself.

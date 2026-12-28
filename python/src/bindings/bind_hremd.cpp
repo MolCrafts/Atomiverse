@@ -55,7 +55,7 @@ struct HRemdHandle
             this);
     }
 
-    void run(nb::object frame, int rounds)
+    void run(nb::object frame, BigInt rounds)
     {
         auto ref = borrow_molpy_frame(frame);
         const auto* const style = driver.units().name();

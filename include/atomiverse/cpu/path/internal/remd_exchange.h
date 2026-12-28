@@ -18,7 +18,7 @@ void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame
 
 // Draw once per edge, including certain exchanges, to keep streams reproducible.
 template <class Draw>
-void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, int& attempts, int& accepts)
+void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, BigInt& attempts, BigInt& accepts)
 {
     // Validate even unpaired slots before any draws or state changes.
     for (int i = 0; i < band.size(); ++i)
