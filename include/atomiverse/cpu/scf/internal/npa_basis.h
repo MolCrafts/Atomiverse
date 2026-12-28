@@ -38,10 +38,10 @@ struct NpaBasis
     NpaGroup& group(GroupIndex& index, int atom, int l);
     static void validate_columns(Frame& frame);
     static void publish(Frame& frame, const std::vector<int>& species, const std::vector<std::array<double, 2>>& values,
-                        int electrons, int charge, int polarization);
+                        int expected, int net, int polarization);
     void update(const IntegralView& ints);
     // Per-atom alpha and beta electron counts.
-    [[nodiscard]] std::vector<std::array<double, 2>> populations(const RealMatrix& overlap,
+    [[nodiscard]] std::vector<std::array<double, 2>> populations(const RealMatrix& s,
                                                                  const SlaterDeterminant& det) const;
 };
 } // namespace ATV::cpu::scf::internal

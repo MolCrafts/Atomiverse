@@ -116,6 +116,11 @@ class UCphfPack
     /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
     void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
 
+    /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
+    void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
+                        const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,
+                        const xt::xtensor<double, 4>& vooo_other);
+
     /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
     [[nodiscard]] RealVector diagonal_lhs_() const;
 

@@ -12,6 +12,7 @@
 #include <omp.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -95,6 +96,7 @@ constexpr int kSideDim = 2 * kMaxLOrbital + 3; // 9 for f-shells
 /// translational invariance. One shared R-table (built to Ltot+2) and the
 /// bumped Hermite E tables serve every element; nothing four-index is
 /// materialized beyond this quartet block.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the primitives, Cartesian components and Hermite indices of one quartet
 void quartet_second_derivatives(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& C,
                                 const native::ShellBlock& D, std::vector<double>& out, std::vector<double>& R_scratch)
 {
@@ -105,10 +107,10 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     const int n_combo = na * nb * nc * nd;
     out.assign(static_cast<std::size_t>(n_combo) * kSuper * kSuper, 0.0);
 
-    int compsA[kMaxNCart][3];
-    int compsB[kMaxNCart][3];
-    int compsC[kMaxNCart][3];
-    int compsD[kMaxNCart][3];
+    int compsA[kMaxNCart][3] = {};
+    int compsB[kMaxNCart][3] = {};
+    int compsC[kMaxNCart][3] = {};
+    int compsD[kMaxNCart][3] = {};
     fill_cart_comps(A.l, compsA);
     fill_cart_comps(B.l, compsB);
     fill_cart_comps(C.l, compsC);
@@ -594,260 +596,116 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     }
 }
 
+/// Adds Σ pair_factor(mult, i, j, k, l) ∂²(ij|kl) over the unique shell quartets.
+/// @param density_bound Largest density element, for the Schwarz screen.
+template <class PairFactor>
+void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals, double density_bound,
+                         const PairFactor& pair_factor)
+{
+    const auto t_total = LogClock::now();
+    const int natm = static_cast<int>(integrals.atoms.size());
+    const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
+    const int n_bpairs = static_cast<int>(bpl.pairs.size());
+    const auto atom_of_block = [&](int block) { return integrals.shell_atom[bpl.blocks[block].ao_start]; };
+    const double schwarz_tol = 1e-14;
+    std::vector<xt::xtensor<double, 2>> hess_local(omp_get_max_threads(), xt::zeros<double>({3 * natm, 3 * natm}));
+
+    // One AO tuple: spread its 12 x 12 supermatrix over the atoms.
+    const auto scatter = [](xt::xtensor<double, 2>& H, const std::array<int, 4>& atoms, double factor,
+                            const double* M) {
+        for (int su = 0; su < kSuper; ++su)
+        {
+            const int row = 3 * atoms[su / 3] + su % 3;
+            for (int sv = 0; sv < kSuper; ++sv)
+                H(row, 3 * atoms[sv / 3] + sv % 3) += factor * M[su * kSuper + sv];
+        }
+    };
+
+#pragma omp parallel for schedule(dynamic)
+    for (int left = 0; left < n_bpairs; ++left)
+    {
+        auto& Hl = hess_local[omp_get_thread_num()];
+        std::vector<double> d2buf;
+        std::vector<double> R_scratch;
+        const auto& bra = bpl.pairs[left];
+        const auto& BA = bpl.blocks[bra.si];
+        const auto& BB = bpl.blocks[bra.sj];
+        for (int right = 0; right <= left; ++right)
+        {
+            const auto& ket = bpl.pairs[right];
+            if (bra.schwarz * ket.schwarz * density_bound < schwarz_tol)
+                continue;
+            const auto& BC = bpl.blocks[ket.si];
+            const auto& BD = bpl.blocks[ket.sj];
+            const int mult = (bra.si == bra.sj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2);
+            const std::array atoms{atom_of_block(bra.si), atom_of_block(bra.sj), atom_of_block(ket.si),
+                                   atom_of_block(ket.sj)};
+            quartet_second_derivatives(BA, BB, BC, BD, d2buf, R_scratch);
+
+            const double* M = d2buf.data();
+            for (int i = BA.ao_start; i < BA.ao_start + BA.n_cart; ++i)
+            {
+                for (int j = BB.ao_start; j < BB.ao_start + BB.n_cart; ++j)
+                {
+                    for (int k = BC.ao_start; k < BC.ao_start + BC.n_cart; ++k)
+                    {
+                        for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart; ++l, M += kSuper * kSuper)
+                        {
+                            const double factor = pair_factor(mult, i, j, k, l);
+                            if (std::abs(factor) >= 1e-18)
+                                scatter(Hl, atoms, factor, M);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (const auto& Hl : hess_local)
+        hess += Hl;
+
+    ATV_DEBUG("[hessian] two_e second-derivative done blocks={} block_pairs={} ms={:.1f}", bpl.blocks.size(), n_bpairs,
+              elapsed_ms(t_total));
+}
+
+double largest_element(const xt::xtensor<double, 2>& P, double bound)
+{
+    for (const double x : P)
+        bound = std::max(bound, std::abs(x));
+    return bound;
+}
+
 } // namespace
 
 void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
                                      const xt::xtensor<double, 2>& P_total, double alpha_hf)
 {
-    const auto t_total = LogClock::now();
-    const int natm = static_cast<int>(integrals.atoms.size());
-    const int n = integrals.n_basis;
-    (void)n;
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
     {
         throw std::invalid_argument("accumulate_two_electron_hessian: alpha_hf = " + std::to_string(alpha_hf) +
                                     " outside [0, 1]");
     }
-
-    const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
-    const int n_bpairs = static_cast<int>(bpl.pairs.size());
-
-    std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-    for (std::size_t b = 0; b < bpl.blocks.size(); ++b)
-    {
-        const auto& Bl = bpl.blocks[b];
-        for (int a = 0; a < natm; ++a)
-        {
-            const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
-            const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
-            const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20)
-            {
-                block_to_atom[b] = a;
-                break;
-            }
-        }
-    }
-
-    double D_max = 0.0;
-    for (std::size_t i = 0; i < P_total.size(); ++i)
-        D_max = std::max(D_max, std::abs(P_total.data()[i]));
-    D_max = std::max(D_max, 1.0);
-    const double schwarz_tol = 1e-14;
-
-    const int nT = omp_get_max_threads();
-    std::vector<xt::xtensor<double, 2>> hess_local(nT, xt::zeros<double>({3 * natm, 3 * natm}));
-
-    ATV_DEBUG("[hessian] two_e second-derivative start blocks={} "
-              "block_pairs={}",
-              bpl.blocks.size(), n_bpairs);
-
-#pragma omp parallel for schedule(dynamic)
-    for (int left = 0; left < n_bpairs; ++left)
-    {
-        const int tid = omp_get_thread_num();
-        auto& Hl = hess_local[tid];
-        std::vector<double> d2buf;
-        std::vector<double> R_scratch;
-        const auto& bp_l = bpl.pairs[left];
-        const auto& BA = bpl.blocks[bp_l.si];
-        const auto& BB = bpl.blocks[bp_l.sj];
-        const int na = BA.n_cart;
-        const int nb = BB.n_cart;
-        const int i0 = BA.ao_start;
-        const int j0 = BB.ao_start;
-        const bool diag_bra = (bp_l.si == bp_l.sj);
-
-        for (int right = 0; right <= left; ++right)
-        {
-            const auto& bp_r = bpl.pairs[right];
-            if (bp_l.schwarz * bp_r.schwarz * D_max < schwarz_tol)
-                continue;
-
-            const auto& BC = bpl.blocks[bp_r.si];
-            const auto& BD = bpl.blocks[bp_r.sj];
-            const int nc = BC.n_cart;
-            const int nd = BD.n_cart;
-            const int k0 = BC.ao_start;
-            const int l0 = BD.ao_start;
-            const bool diag_ket = (bp_r.si == bp_r.sj);
-            const bool same_pair = (left == right);
-            const int mult = (diag_bra ? 1 : 2) * (diag_ket ? 1 : 2) * (same_pair ? 1 : 2);
-
-            const int atom_of[4] = {block_to_atom[bp_l.si], block_to_atom[bp_l.sj], block_to_atom[bp_r.si],
-                                    block_to_atom[bp_r.sj]};
-
-            quartet_second_derivatives(BA, BB, BC, BD, d2buf, R_scratch);
-
-            for (int ia = 0; ia < na; ++ia)
-            {
-                const int i = i0 + ia;
-                for (int ib = 0; ib < nb; ++ib)
-                {
-                    const int j = j0 + ib;
-                    for (int ic = 0; ic < nc; ++ic)
-                    {
-                        const int k = k0 + ic;
-                        for (int id = 0; id < nd; ++id)
-                        {
-                            const int l = l0 + id;
-                            const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
-                            const double factor_K =
-                                alpha_hf == 0.0 ? 0.0
+    accumulate_quartets(hess, integrals, largest_element(P_total, 1.0), [&](int mult, int i, int j, int k, int l) {
+        const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
+        const double factor_K = alpha_hf == 0.0 ? 0.0
                                                 : -0.25 * mult * 0.5 * alpha_hf *
                                                       (P_total(i, k) * P_total(j, l) + P_total(j, k) * P_total(i, l));
-                            const double factor = factor_J + factor_K;
-                            if (std::abs(factor) < 1e-18)
-                                continue;
-                            const int combo = ((ia * nb + ib) * nc + ic) * nd + id;
-                            const double* M = &d2buf[static_cast<std::size_t>(combo) * kSuper * kSuper];
-                            for (int su = 0; su < kSuper; ++su)
-                            {
-                                const int row = 3 * atom_of[su / 3] + su % 3;
-                                for (int sv = 0; sv < kSuper; ++sv)
-                                {
-                                    const int col = 3 * atom_of[sv / 3] + sv % 3;
-                                    Hl(row, col) += factor * M[su * kSuper + sv];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (const auto& Hl : hess_local)
-        hess += Hl;
-
-    ATV_DEBUG("[hessian] two_e second-derivative done ms={:.1f}", elapsed_ms(t_total));
+        return factor_J + factor_K;
+    });
 }
 
 void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
                                          const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb)
 {
-    const auto t_total = LogClock::now();
-    const int natm = static_cast<int>(integrals.atoms.size());
-    const int n = integrals.n_basis;
-    (void)n;
     const xt::xtensor<double, 2> P_total = Pa + Pb;
-
-    const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
-    const int n_bpairs = static_cast<int>(bpl.pairs.size());
-
-    std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-    for (std::size_t b = 0; b < bpl.blocks.size(); ++b)
-    {
-        const auto& Bl = bpl.blocks[b];
-        for (int a = 0; a < natm; ++a)
-        {
-            const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
-            const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
-            const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20)
-            {
-                block_to_atom[b] = a;
-                break;
-            }
-        }
-    }
-
-    double D_max = 0.0;
-    for (std::size_t i = 0; i < P_total.size(); ++i)
-        D_max = std::max(D_max, std::abs(P_total.data()[i]));
-    for (std::size_t i = 0; i < Pa.size(); ++i)
-        D_max = std::max(D_max, std::abs(Pa.data()[i]));
-    for (std::size_t i = 0; i < Pb.size(); ++i)
-        D_max = std::max(D_max, std::abs(Pb.data()[i]));
-    D_max = std::max(D_max, 1.0);
-    const double schwarz_tol = 1e-14;
-
-    const int nT = omp_get_max_threads();
-    std::vector<xt::xtensor<double, 2>> hess_local(nT, xt::zeros<double>({3 * natm, 3 * natm}));
-
-    ATV_DEBUG("[hessian] two_e second-derivative UHF start blocks={} "
-              "block_pairs={}",
-              bpl.blocks.size(), n_bpairs);
-
-#pragma omp parallel for schedule(dynamic)
-    for (int left = 0; left < n_bpairs; ++left)
-    {
-        const int tid = omp_get_thread_num();
-        auto& Hl = hess_local[tid];
-        std::vector<double> d2buf;
-        std::vector<double> R_scratch;
-        const auto& bp_l = bpl.pairs[left];
-        const auto& BA = bpl.blocks[bp_l.si];
-        const auto& BB = bpl.blocks[bp_l.sj];
-        const int na = BA.n_cart;
-        const int nb = BB.n_cart;
-        const int i0 = BA.ao_start;
-        const int j0 = BB.ao_start;
-        const bool diag_bra = (bp_l.si == bp_l.sj);
-
-        for (int right = 0; right <= left; ++right)
-        {
-            const auto& bp_r = bpl.pairs[right];
-            if (bp_l.schwarz * bp_r.schwarz * D_max < schwarz_tol)
-                continue;
-
-            const auto& BC = bpl.blocks[bp_r.si];
-            const auto& BD = bpl.blocks[bp_r.sj];
-            const int nc = BC.n_cart;
-            const int nd = BD.n_cart;
-            const int k0 = BC.ao_start;
-            const int l0 = BD.ao_start;
-            const bool diag_ket = (bp_r.si == bp_r.sj);
-            const bool same_pair = (left == right);
-            const int mult = (diag_bra ? 1 : 2) * (diag_ket ? 1 : 2) * (same_pair ? 1 : 2);
-
-            const int atom_of[4] = {block_to_atom[bp_l.si], block_to_atom[bp_l.sj], block_to_atom[bp_r.si],
-                                    block_to_atom[bp_r.sj]};
-
-            quartet_second_derivatives(BA, BB, BC, BD, d2buf, R_scratch);
-
-            for (int ia = 0; ia < na; ++ia)
-            {
-                const int i = i0 + ia;
-                for (int ib = 0; ib < nb; ++ib)
-                {
-                    const int j = j0 + ib;
-                    for (int ic = 0; ic < nc; ++ic)
-                    {
-                        const int k = k0 + ic;
-                        for (int id = 0; id < nd; ++id)
-                        {
-                            const int l = l0 + id;
-                            // ½ Σ P P ĵ − ½ Σ_σ P^σ P^σ k̂ (factor-1 spins).
-                            const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
-                            const double factor_K =
-                                -0.5 * mult * 0.5 *
-                                (Pa(i, k) * Pa(j, l) + Pa(j, k) * Pa(i, l) + Pb(i, k) * Pb(j, l) + Pb(j, k) * Pb(i, l));
-                            const double factor = factor_J + factor_K;
-                            if (std::abs(factor) < 1e-18)
-                                continue;
-                            const int combo = ((ia * nb + ib) * nc + ic) * nd + id;
-                            const double* M = &d2buf[static_cast<std::size_t>(combo) * kSuper * kSuper];
-                            for (int su = 0; su < kSuper; ++su)
-                            {
-                                const int row = 3 * atom_of[su / 3] + su % 3;
-                                for (int sv = 0; sv < kSuper; ++sv)
-                                {
-                                    const int col = 3 * atom_of[sv / 3] + sv % 3;
-                                    Hl(row, col) += factor * M[su * kSuper + sv];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (const auto& Hl : hess_local)
-        hess += Hl;
-
-    ATV_DEBUG("[hessian] two_e second-derivative UHF done ms={:.1f}", elapsed_ms(t_total));
+    const double bound = largest_element(Pb, largest_element(Pa, largest_element(P_total, 1.0)));
+    accumulate_quartets(hess, integrals, bound, [&](int mult, int i, int j, int k, int l) {
+        // ½ Σ P P ĵ − ½ Σ_σ P^σ P^σ k̂ (factor-1 spins).
+        const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
+        const double factor_K =
+            -0.5 * mult * 0.5 * (Pa(i, k) * Pa(j, l) + Pa(j, k) * Pa(i, l) + Pb(i, k) * Pb(j, l) + Pb(j, k) * Pb(i, l));
+        return factor_J + factor_K;
+    });
 }
 
 } // namespace ATV::cpu::scf

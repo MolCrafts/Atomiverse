@@ -30,6 +30,40 @@ namespace
 /// Channel weight of the Coulomb term 4(ai|bj) in (A+B): 4 for singlet,
 /// 0 for triplet. The exchange terms −(ij|ab) − (aj|bi) are shared.
 double coulomb_weight(Channel ch) { return (ch == Channel::singlet) ? 4.0 : 0.0; }
+
+/// (ij|ab) of an engine without a tensor cache.
+xt::xtensor<double, 4> direct_exchange(const ExactJK& engine, const xt::xtensor<double, 2>& Co,
+                                       const xt::xtensor<double, 2>& Cv)
+{
+    // Pair symmetry gives (ij|ab)μ = [Cvᵀ Jμ(Co_i Co_jᵀ) Cv]ab.
+    // Reuse each shell pass across all virtual pairs, with O(n²) scratch.
+    const int n = static_cast<int>(Co.shape(0));
+    const int no = static_cast<int>(Co.shape(1));
+    const int nv = static_cast<int>(Cv.shape(1));
+    xt::xtensor<double, 4> exchange = xt::empty<double>({no, no, nv, nv});
+    RealMatrix density = xt::empty<double>({n, n});
+    RealMatrix J = xt::empty<double>({n, n});
+    const JKRequest request{&density, &J};
+    for (int i = 0; i < no; ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+        {
+            for (int r = 0; r < n; ++r)
+            {
+                for (int c = 0; c < n; ++c)
+                    density(r, c) = 0.5 * (Co(r, i) * Co(c, j) + Co(r, j) * Co(c, i));
+            }
+            engine.compute({&request, 1});
+            const RealMatrix projected = xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(J, Cv));
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int b = 0; b < nv; ++b)
+                    exchange(i, j, a, b) = exchange(j, i, a, b) = projected(a, b);
+            }
+        }
+    }
+    return exchange;
+}
 } // namespace
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<double, 4>& eri_ao, const ExactJK* cache,
@@ -126,30 +160,7 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
         }
         else
         {
-            // Pair symmetry gives (ij|ab)μ = [Cvᵀ Jμ(Co_i Co_jᵀ) Cv]ab.
-            // Reuse each shell pass across all virtual pairs, with O(n²) scratch.
-            lr_exchange_ = xt::empty<double>({no_, no_, nv_, nv_});
-            RealMatrix density = xt::empty<double>({n, n});
-            RealMatrix J = xt::empty<double>({n, n});
-            const JKRequest request{&density, &J};
-            for (int i = 0; i < no_; ++i)
-            {
-                for (int j = 0; j <= i; ++j)
-                {
-                    for (int r = 0; r < n; ++r)
-                    {
-                        for (int c = 0; c < n; ++c)
-                            density(r, c) = 0.5 * (Co(r, i) * Co(c, j) + Co(r, j) * Co(c, i));
-                    }
-                    lr->compute({&request, 1});
-                    const RealMatrix projected = xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(J, Cv));
-                    for (int a = 0; a < nv_; ++a)
-                    {
-                        for (int b = 0; b < nv_; ++b)
-                            lr_exchange_(i, j, a, b) = lr_exchange_(j, i, a, b) = projected(a, b);
-                    }
-                }
-            }
+            lr_exchange_ = direct_exchange(*lr, Co, Cv);
         }
         lr_exchange_ *= beta;
     }
@@ -207,6 +218,7 @@ void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first, int 
     // so each integral is read once per block, independent of root count.
     constexpr int rows = 32;
 #pragma omp parallel if (n > rows)
+    // NOLINTNEXTLINE(openmp-exception-escape): only an allocation can throw, and the run cannot go on without memory
     {
         RealMatrix strip = xt::empty<double>({n, std::min(n, rows)});
 #pragma omp for schedule(static)
@@ -249,8 +261,10 @@ void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus, RealMatri
     const double cw = coulomb_weight(ch);
     constexpr int rows = 16;
 #pragma omp parallel if (n > rows)
+    // NOLINTNEXTLINE(openmp-exception-escape): only an allocation can throw, and the run cannot go on without memory
     {
-        RealMatrix P = xt::empty<double>({n, std::min(n, rows)}), Q = xt::empty<double>({n, std::min(n, rows)});
+        RealMatrix P = xt::empty<double>({n, std::min(n, rows)});
+        RealMatrix Q = xt::empty<double>({n, std::min(n, rows)});
 #pragma omp for schedule(static)
         for (int start = 0; start < n; start += rows)
         {

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -53,6 +54,47 @@ StabilityAnalysis::Root StabilityAnalysis::solve_dense_(Channel ch) const
 
 namespace
 {
+double inner(const RealVector& a, const RealVector& b)
+{
+    return std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
+}
+
+/// Diagonal (Davidson) preconditioner with a clamped denominator.
+RealVector precondition(const RealVector& residual, const RealVector& diag, double theta)
+{
+    RealVector t = residual;
+    for (std::size_t r = 0; r < t.size(); ++r)
+    {
+        double denom = theta - diag(r);
+        if (std::abs(denom) < 1e-8)
+            denom = (denom < 0.0) ? -1e-8 : 1e-8;
+        t(r) /= denom;
+    }
+    return t;
+}
+
+/// Orthonormalize `t` against the basis (two MGS passes).
+void orthonormalize(const std::vector<RealVector>& basis, RealVector& t)
+{
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (const RealVector& v : basis)
+        {
+            const double projection = inner(v, t);
+            for (std::size_t r = 0; r < t.size(); ++r)
+                t(r) -= projection * v(r);
+        }
+    }
+    const double norm = std::sqrt(inner(t, t));
+    if (norm < 1e-12)
+    {
+        throw std::runtime_error("StabilityAnalysis: Davidson correction "
+                                 "vanished before convergence");
+    }
+    for (double& x : t)
+        x /= norm;
+}
+
 template <class Apply>
 StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
 {
@@ -87,12 +129,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
         for (int q = known; q < m; ++q)
         {
             for (int p = 0; p <= q; ++p)
-            {
-                double sum = 0;
-                for (int r = 0; r < n; ++r)
-                    sum += V[p](r) * W[q](r);
-                projected(p, q) = projected(q, p) = sum;
-            }
+                projected(p, q) = projected(q, p) = inner(V[p], W[q]);
         }
         known = m;
         const RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
@@ -116,37 +153,21 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
             return std::pair{std::move(v), std::move(y)};
         };
         auto [x, Ax] = ritz(0);
-        RealVector rvec = Ax - theta * x;
-        double rnorm = 0.0;
-        for (int r = 0; r < n; ++r)
-            rnorm += rvec(r) * rvec(r);
-        rnorm = std::sqrt(rnorm);
+        const RealVector rvec = Ax - theta * x;
+        const double rnorm = std::sqrt(inner(rvec, rvec));
 
         const bool stagnant = have_old && std::abs(theta - theta_old) < theta_tol;
         if (rnorm < res_tol || (stagnant && rnorm < 1e-7) || m == n)
         {
             // Normalize the Ritz vector (V is orthonormal, so ‖x‖ ≈ 1).
-            double xn = 0.0;
-            for (int r = 0; r < n; ++r)
-                xn += x(r) * x(r);
-            xn = std::sqrt(xn);
-            for (int r = 0; r < n; ++r)
-                x(r) /= xn;
+            x /= std::sqrt(inner(x, x));
             ATV_INFO("[stability] Davidson iterations={} residual={:.3e}", iter + 1, rnorm);
             return {theta, std::move(x)};
         }
         theta_old = theta;
         have_old = true;
 
-        // Diagonal (Davidson) preconditioner with a clamped denominator.
-        RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
-        for (int r = 0; r < n; ++r)
-        {
-            double denom = theta - diag(r);
-            if (std::abs(denom) < 1e-8)
-                denom = (denom < 0.0) ? -1e-8 : 1e-8;
-            t(r) = rvec(r) / denom;
-        }
+        RealVector t = precondition(rvec, diag, theta);
 
         // Retain nearby Ritz pairs through restarts so clustered roots do
         // not have to be separated again from a single vector.
@@ -168,29 +189,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
             known = 0;
         }
 
-        // Orthogonalize the correction against the subspace (two MGS passes).
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (const RealVector& v : V)
-            {
-                double proj = 0.0;
-                for (int r = 0; r < n; ++r)
-                    proj += v(r) * t(r);
-                for (int r = 0; r < n; ++r)
-                    t(r) -= proj * v(r);
-            }
-        }
-        double tn = 0.0;
-        for (int r = 0; r < n; ++r)
-            tn += t(r) * t(r);
-        tn = std::sqrt(tn);
-        if (tn < 1e-12)
-        {
-            throw std::runtime_error("StabilityAnalysis: Davidson correction "
-                                     "vanished before convergence");
-        }
-        for (int r = 0; r < n; ++r)
-            t(r) /= tn;
+        orthonormalize(V, t);
         V.push_back(t);
         W.push_back(apply(t));
     }

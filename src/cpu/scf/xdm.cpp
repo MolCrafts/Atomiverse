@@ -195,6 +195,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
     det.validate(internal::IntegralWorkspace::overlap(shells));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the radial shells, their points and the atom pairs
 double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
 {
     // The same image of each atom as in the SCF that made the determinant.
@@ -323,18 +324,26 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
         a.volume += p.volume;
         a.population += p.population;
     }
+    return pair_energy_(std::move(result), input, quadrature);
+}
+
+double XDM::pair_energy_(std::vector<Atom> atoms, const internal::XDMInput& input,
+                         const internal::XDMQuadrature& quadrature)
+{
+    const auto& centers = input.mol.atoms;
+    const auto n = atoms.size();
     std::vector<Vec> forces(n);
     double energy = 0;
-    for (int i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < n; ++i)
     {
-        auto& a = result[i];
-        a.alpha = a.volume * refs[i]->alpha / refs[i]->volume;
+        auto& a = atoms[i];
+        a.alpha = a.volume * input.refs[i]->alpha / input.refs[i]->volume;
         if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0) || !std::isfinite(a.m1 + a.m2 + a.m3 + a.alpha))
             throw std::runtime_error("XDM invalid integrated atom or hole root");
-        for (int j = 0; j < i; ++j)
+        for (std::size_t j = 0; j < i; ++j)
         {
-            const auto p = math::xdm_pair<Pair>(a, result[j], a1_, a2_);
-            const double r = sep[i * n + j];
+            const auto p = math::xdm_pair<Pair>(a, atoms[j], a1_, a2_);
+            const double r = quadrature.sep[i * n + j];
             const auto [e, force] = math::damped_pair(p, r * r);
             energy += e;
             for (int k = 0; k < 3; ++k)
@@ -347,7 +356,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     }
     if (!std::isfinite(energy))
         throw std::runtime_error("XDM nonfinite pair energy");
-    atoms_ = std::move(result);
+    atoms_ = std::move(atoms);
     forces_ = std::move(forces);
     return energy;
 }

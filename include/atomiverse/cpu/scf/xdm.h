@@ -8,6 +8,12 @@
 
 namespace ATV::cpu::scf
 {
+namespace internal
+{
+struct XDMInput;
+struct XDMQuadrature;
+} // namespace internal
+
 /// @brief Isolated two-body XDM(BJ) for neutral restricted H/O molecules.
 class XDM
 {
@@ -55,6 +61,10 @@ class XDM
     [[nodiscard]] Pair pair(std::size_t i, std::size_t j) const;
 
   private:
+    /// Sets the polarizabilities and keeps the atoms and forces.
+    double pair_energy_(std::vector<Atom> atoms, const internal::XDMInput& input,
+                        const internal::XDMQuadrature& quadrature);
+
     BasisSet basis_;
     double a1_, a2_;
     std::vector<Reference> references_;
