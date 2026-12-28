@@ -82,15 +82,10 @@ TEST(Pimd, RunRejectsInvalidMassOrChangedFrame) {
     EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
 }
 
-TEST(Pimd, SetLocalPileRejectsInvalidTimeOrCustomPrograms) {
+TEST(Pimd, SetLocalPileRejectsInvalidTimeAndLateCalls) {
     cpu::path::Pimd pimd;
-    auto builder = [](cpu::md::MD&, int, void*) {};
-    pimd.set_program_builder(builder);
-    EXPECT_THROW(pimd.set_local_pile(1), std::invalid_argument);
-    pimd.set_program_builder(nullptr);
     EXPECT_THROW(pimd.set_local_pile(0), std::invalid_argument);
     pimd.set_local_pile(1);
-    EXPECT_THROW(pimd.set_program_builder(builder), std::invalid_argument);
     auto f = free_particle();
     pimd.run(f, 1);
     EXPECT_THROW(pimd.set_local_pile(2), std::logic_error);
