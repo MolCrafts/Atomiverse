@@ -73,12 +73,14 @@ class CphfPack
 
     /// @brief Relative CG residual tolerance ‖r‖/max(1, ‖b‖)
     ///        (dimensionless).
-    double cg_tol = 1e-12;
+    static constexpr double cg_tol = 1e-12;
     /// @brief CG iteration budget per right-hand side (dimensionless).
-    int cg_max_iter = 400;
-    /// @brief Use the dense direct solve when n_ov ≤ this (dimensionless);
-    ///        0 forces the iterative path, a large value forces dense.
-    int dense_threshold = 256;
+    static constexpr int cg_max_iter = 400;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 256); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief The CPHF LHS action — literally the link-08 kernel's singlet
     ///        σ₊, no reimplementation (`oh.sigma_plus(v, Channel::singlet)`).
@@ -157,6 +159,7 @@ class CphfPack
     xt::xtensor<double, 2> U_;    ///< Response U^x [3N, n_ov].
     bool solved_ = false;         ///< `solve()` completed.
     int iterations_ = 0;          ///< RHS solved by the iterative PCG path.
+    int dense_threshold_ = 256;
 };
 
 } // namespace ATV::cpu::scf::internal

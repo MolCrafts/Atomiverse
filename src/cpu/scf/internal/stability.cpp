@@ -21,6 +21,13 @@
 namespace ATV::cpu::scf::internal
 {
 
+void StabilityAnalysis::set_dense_threshold(int n_rotations)
+{
+    if (n_rotations < 0)
+        throw std::invalid_argument("StabilityAnalysis: dense_threshold must be >= 0");
+    dense_threshold_ = n_rotations;
+}
+
 double StabilityAnalysis::lowest(Channel ch) const { return lowest_pair(ch).value; }
 
 double StabilityAnalysis::lowest_dense(Channel ch) const { return solve_dense_(ch).value; }
@@ -29,7 +36,7 @@ double StabilityAnalysis::lowest_davidson(Channel ch) const { return solve_david
 
 StabilityAnalysis::Root StabilityAnalysis::lowest_pair(Channel ch) const
 {
-    return (hessian_.n_ov() <= dense_threshold) ? solve_dense_(ch) : solve_davidson_(ch);
+    return (hessian_.n_ov() <= dense_threshold_) ? solve_dense_(ch) : solve_davidson_(ch);
 }
 
 StabilityAnalysis::Root StabilityAnalysis::solve_dense_(Channel ch) const

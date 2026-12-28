@@ -20,7 +20,7 @@ TEST(CphfPack, ContractDensityResponseMatchesForwardOverlapAndRotation)
     cp.solve();
     for (int threshold : {0, 256})
     {
-        cp.dense_threshold = threshold;
+        cp.set_dense_threshold(threshold);
         auto grad = cp.contract_density_response(v);
         for (int x = 0; x < 3; ++x)
         {
@@ -55,13 +55,13 @@ TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation)
     df(0, 0, 1, 0) = df(0, 0, 0, 1) = .3;
     df(0, 1, 2, 0) = df(0, 1, 0, 2) = -.4;
     internal::CphfPack cp(det, oh, pack, pack.ERI, ds, df);
-    cp.dense_threshold = 0;
+    cp.set_dense_threshold(0);
     cp.solve();
     EXPECT_EQ(cp.iterations(), 2);
     for (int x = 0; x < 3; ++x)
     {
         const auto lhs = cp.apply_lhs({cp.response()(x, 0), cp.response()(x, 1)});
         for (int p = 0; p < 2; ++p)
-            EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), cp.cg_tol);
+            EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), CphfPack::cg_tol);
     }
 }

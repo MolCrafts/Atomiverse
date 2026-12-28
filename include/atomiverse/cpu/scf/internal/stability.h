@@ -25,14 +25,15 @@ class StabilityAnalysis
     /// @param hessian Orbital Hessian kernel (borrowed; must outlive this).
     explicit StabilityAnalysis(const OrbitalHessian& hessian) : hessian_(hessian) {}
 
-    /// @brief Rotation-space size at or below which `lowest` uses the dense
-    ///        eigensolve; above it, the matrix-free Davidson path
-    ///        (dimensionless; member, not a config bag).
     static constexpr int default_dense_threshold = 512;
-    int dense_threshold = default_dense_threshold;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 512); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief Lowest eigenvalue of (A + B)_ch — dense for
-    ///        n_ov ≤ dense_threshold, Davidson otherwise.
+    ///        n_ov ≤ `dense_threshold()`, Davidson otherwise.
     /// @param ch Excitation channel.
     /// @return λ_min [Hartree].
     [[nodiscard]] double lowest(Channel ch) const;
@@ -68,6 +69,7 @@ class StabilityAnalysis
     [[nodiscard]] Root solve_davidson_(Channel ch) const; ///< Matrix-free lowest root.
 
     const OrbitalHessian& hessian_; ///< Borrowed kernel.
+    int dense_threshold_ = default_dense_threshold;
 };
 
 class ExactJK;

@@ -254,10 +254,11 @@ def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference, const
 @pytest.mark.parametrize("reference", [scf.UHF, scf.ROHF])
 def test_mp2_open_shell_scales_spins_and_rejects_frozen_core(reference):
     method = scf.MP2(reference("STO-3G", 1, 1))
-    plain = method.calc_energy(h2_frame()).e_corr
     method.set_spin_scaling(1.2, 1 / 3)
+    result = method.calc_energy(h2_frame())
     # One pair of opposite spins, so only that scale enters.
-    assert method.calc_energy(h2_frame()).e_corr == pytest.approx(1.2 * plain, abs=1e-10)
+    assert result.e_corr == pytest.approx(1.2 * result.e_corr_os, abs=1e-14)
+    assert result.e_corr < result.e_corr_os < 0
     with pytest.raises(ValueError, match="frozen"):
         method.set_frozen(-1)
     method.set_frozen(1)

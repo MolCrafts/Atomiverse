@@ -15,8 +15,7 @@ namespace ATV::cpu::scf
 ///
 /// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum. The reported `e_corr`
-/// applies optional Grimme scales from the method members `os_scale` /
-/// `ss_scale`:
+/// applies optional Grimme scales from `MP2::set_spin_scaling`:
 ///
 /// \f[
 ///   E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}}

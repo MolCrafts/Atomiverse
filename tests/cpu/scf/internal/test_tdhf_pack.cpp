@@ -390,7 +390,7 @@ TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations)
         for (int threshold : {0, h.n_ov()})
         {
             TDHFPack pack{h, ch};
-            pack.dense_threshold = threshold;
+            pack.set_dense_threshold(threshold);
             const auto roots = pack.rpa(3);
             for (int s = 0; s < 3; ++s)
             {
@@ -460,7 +460,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     }
     OrbitalHessian frontier{det, eri};
     TDHFPack one{frontier, Channel::singlet, 0.0};
-    one.dense_threshold = 0;
+    one.set_dense_threshold(0);
     EXPECT_NEAR(one.tda(1).omega(0), 1.1, 1e-12);
 
     // The 1 Ha gap is an exact eigenvector at 1.2 Ha after Coulomb
@@ -472,7 +472,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     TDHFPack lowest{separated, Channel::singlet};
     const double dense_root = lowest.tda(1).omega(0);
     EXPECT_NEAR(dense_root, 1.01, 1e-12);
-    lowest.dense_threshold = 0;
+    lowest.set_dense_threshold(0);
     EXPECT_NEAR(lowest.tda(1).omega(0), dense_root, 1e-12);
 
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
@@ -481,7 +481,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     {
         TDHFPack dense{h, ch};
         TDHFPack davidson{h, ch};
-        davidson.dense_threshold = 0;
+        davidson.set_dense_threshold(0);
         const auto td_d = dense.tda(3);
         const auto td_i = davidson.tda(3);
         for (int s = 0; s < 3; ++s)
@@ -494,7 +494,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     OrbitalHessian large{coupled.det, coupled.eri};
     TDHFPack direct{large, Channel::singlet};
     TDHFPack iterative{large, Channel::singlet};
-    iterative.dense_threshold = 0;
+    iterative.set_dense_threshold(0);
     const auto exact = direct.tda(4);
     const auto restarted = iterative.tda(4);
     for (int s = 0; s < 4; ++s)
@@ -509,7 +509,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     {
         TDHFPack reference{cluster, ch};
         TDHFPack solver{cluster, ch};
-        solver.dense_threshold = 0;
+        solver.set_dense_threshold(0);
         const auto exact = reference.tda(8);
         const auto restarted = solver.tda(8);
         const RealMatrix A = cluster.dense_A(ch, 1.);
@@ -542,7 +542,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
-        davidson.dense_threshold = 0;
+        davidson.set_dense_threshold(0);
         const auto a = dense.tda(3);
         const auto b = davidson.tda(3);
         for (int s = 0; s < 3; ++s)
@@ -560,7 +560,7 @@ TEST(TDHFPack, TdaRejectsUnconvergedFullSpace)
     eri(0, 0, 1, 2) = 0.1;
     OrbitalHessian h{det, eri};
     TDHFPack solver{h, Channel::triplet};
-    solver.dense_threshold = 0;
+    solver.set_dense_threshold(0);
     EXPECT_THROW(solver.tda(2), std::runtime_error);
 }
 
@@ -572,7 +572,7 @@ TEST(TDHFPack, RpaDavidsonMatchesDense)
     {
         TDHFPack dense{h, ch};
         TDHFPack davidson{h, ch};
-        davidson.dense_threshold = 0;
+        davidson.set_dense_threshold(0);
         const auto rp_d = dense.rpa(3);
         const auto rp_i = davidson.rpa(3);
         for (int s = 0; s < 3; ++s)
@@ -588,7 +588,7 @@ TEST(TDHFPack, RpaDavidsonMatchesDense)
         const auto ch = Channel::singlet;
         TDHFPack reference{cluster, ch};
         TDHFPack solver{cluster, ch};
-        solver.dense_threshold = 0;
+        solver.set_dense_threshold(0);
         const auto exact = reference.rpa(8);
         const auto roots = solver.rpa(8);
         for (int s = 0; s < 8; ++s)
@@ -615,7 +615,7 @@ TEST(TDHFPack, RpaDavidsonMatchesDense)
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
-        davidson.dense_threshold = 0;
+        davidson.set_dense_threshold(0);
         const auto c = dense.rpa(3);
         const auto d = davidson.rpa(3);
         for (int s = 0; s < 3; ++s)

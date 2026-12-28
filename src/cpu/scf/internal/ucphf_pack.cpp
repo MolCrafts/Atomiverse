@@ -351,13 +351,20 @@ RealMatrix UCphfPack::dense_lhs_() const
     return A;
 }
 
+void UCphfPack::set_dense_threshold(int n_rotations)
+{
+    if (n_rotations < 0)
+        throw std::invalid_argument("UCphfPack: dense_threshold must be >= 0");
+    dense_threshold_ = n_rotations;
+}
+
 void UCphfPack::solve()
 {
     const int n3 = 3 * natm_;
     U_ = xt::zeros<double>({n3, n_rot_});
     iterations_ = 0;
 
-    if (n_rot_ <= dense_threshold)
+    if (n_rot_ <= dense_threshold_)
     {
         const RealMatrix Aplus = dense_lhs_();
         RealMatrix rhs = xt::zeros<double>({n_rot_, n3});

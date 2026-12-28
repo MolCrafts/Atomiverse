@@ -57,11 +57,12 @@ class TDHFPack
     {
     }
 
-    /// @brief Rotation-space size at or below which the solvers build the
-    ///        dense matrices. Full RPA spectra always use dense matrices.
-    ///        (dimensionless; member, not a config bag —
-    ///        `StabilityAnalysis::dense_threshold` precedent).
-    int dense_threshold = 512;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    ///        A full RPA spectrum always uses one.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 512); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief Lowest excitation roots of one solve.
     struct Roots
@@ -114,6 +115,7 @@ class TDHFPack
     Channel ch_;                            ///< Bound excitation channel.
     double alpha_hf_ = 1.0;                 ///< Exact-exchange fraction.
     const XcResponseKernel* fxc_ = nullptr; ///< Optional f^xc (borrowed).
+    int dense_threshold_ = 512;
 };
 
 } // namespace ATV::cpu::scf::internal

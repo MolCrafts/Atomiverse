@@ -180,6 +180,13 @@ bool TdhfResidual::converged(bool singlet, int root, int count) const
     return std::abs(metric - 1) <= 1e-10 && plus < 1e-9 && minus < 1e-9 && full < 1e-9 && scaled < 1e-9;
 }
 
+void TDHFPack::set_dense_threshold(int n_rotations)
+{
+    if (n_rotations < 0)
+        throw std::invalid_argument("TDHFPack: dense_threshold must be >= 0");
+    dense_threshold_ = n_rotations;
+}
+
 void TDHFPack::check_n_states_(int n_states) const
 {
     if (n_states < 1 || n_states > hessian_.n_ov())
@@ -201,7 +208,7 @@ RealVector TDHFPack::minus_(const RealVector& v) const { return hessian_.sigma_m
 TDHFPack::Roots TDHFPack::tda(int n_states) const
 {
     check_n_states_(n_states);
-    return (hessian_.n_ov() <= dense_threshold) ? tda_dense_(n_states) : tda_davidson_(n_states);
+    return (hessian_.n_ov() <= dense_threshold_) ? tda_dense_(n_states) : tda_davidson_(n_states);
 }
 
 TDHFPack::Roots TDHFPack::rpa(int n_states, std::span<const Transition> pairs) const
@@ -228,8 +235,8 @@ TDHFPack::Roots TDHFPack::rpa(int n_states, std::span<const Transition> pairs) c
     }
     check_n_states_(n_states);
     // A complete spectrum would seed Davidson with the entire basis.
-    return (n_states == hessian_.n_ov() || hessian_.n_ov() <= dense_threshold) ? rpa_dense_(n_states)
-                                                                               : rpa_davidson_(n_states);
+    return (n_states == hessian_.n_ov() || hessian_.n_ov() <= dense_threshold_) ? rpa_dense_(n_states)
+                                                                                : rpa_davidson_(n_states);
 }
 
 TDHFPack::Roots TDHFPack::tda_dense_(int n_states) const
