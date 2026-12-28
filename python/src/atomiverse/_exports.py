@@ -19,6 +19,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "AngleCV": ("atomiverse.bias", "AngleCV", "cpu::bias::AngleCV"),
     "AngleFourier": ("atomiverse.potentials.angle", "Fourier", "cpu::AngleFourier"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic", "cpu::AngleHarmonic"),
+    "AngleSDK": ("atomiverse.potentials.angle", "SDK", "cpu::AngleSDK"),
     "AngleTable": ("atomiverse.potentials.angle", "Table", "cpu::AngleTable"),
     "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax", "cpu::minimizer::AnisotropicCellRelax"),
     "AtomIdentityExchangeMove": ("atomiverse.montecarlo", "AtomIdentityExchangeMove", "cpu::mc::AtomIdentityExchangeMove"),

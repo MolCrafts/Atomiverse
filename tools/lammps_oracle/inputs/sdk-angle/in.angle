@@ -1,0 +1,19 @@
+clear
+units lj
+atom_style molecular
+region box block 0 20 0 20 0 20
+create_box {nt} box bond/types 1 angle/types {na} extra/bond/per/atom 2 extra/angle/per/atom 1 extra/special/per/atom 3
+{atoms}
+mass * 1
+bond_style zero
+bond_coeff 1
+angle_style sdk
+{angles}
+pair_style lj/spica 2.5
+{pairs}
+special_bonds lj 0 {weight} 1
+{topology}
+compute pv all pressure NULL virial
+thermo_style custom step pe eangle evdwl c_pv[1]
+thermo_modify norm no
+run 0 post no

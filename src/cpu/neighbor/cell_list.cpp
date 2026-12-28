@@ -7,6 +7,7 @@
 /// flat stencil offsets, triclinic full stencils and tag ownership follow src/nstencil_bin.cpp and
 /// src/npair_bin.cpp; full-to-half assembly follows src/npair_halffull.cpp
 /// (e8c4c278a8).
+/// Serial row compaction follows src/npair_bin.cpp at e8c4c278a8.
 /// Copyright (2003) Sandia Corporation. Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software. Distributed under the GNU General
@@ -574,28 +575,35 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
                 const double dz = zi - z_ptr[j];
 
                 double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 < rc_sq) {
-                    append(j);
-                }
+                append(j, r2 < rc_sq);
             }
         }
     };
 
     if (n_threads == 1 || n < n_threads) {
-        const std::size_t want = static_cast<std::size_t>(n) * 32u;
-        if (result.neighbors.capacity() < want)
-            result.neighbors.reserve(want);
-        result.neighbors.clear();
+        // NPairBin writes into a page and advances only for accepted pairs.
+        // A row visits each binned atom at most once. Reserve a full row
+        // for speculative stores even if only a subset of centres is active.
+        const std::size_t binned =
+            n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
+        ensure_at_least(result.neighbors, static_cast<std::size_t>(n) * 32u);
         int cursor = 0;
         for (int i = 0; i < n; ++i) {
             result.firstneigh[i] = cursor;
-            if (i < n_owned_rows)
-                enumerate_row(i, [&](int j) {
-                    result.neighbors.push_back(j);
-                    ++cursor;
+            if (i < n_owned_rows) {
+                if (static_cast<std::size_t>(cursor) + binned
+                    > result.neighbors.size())
+                    result.neighbors.resize(
+                        std::max(result.neighbors.size() * 2, cursor + binned));
+                auto* out = result.neighbors.data();
+                enumerate_row(i, [&](int j, bool accepted) {
+                    out[cursor] = j;
+                    cursor += accepted;
                 });
+            }
             result.numneigh[i] = cursor - result.firstneigh[i];
         }
+        result.neighbors.resize(cursor);
         result.total_pairs = cursor;
         return;
     }
@@ -640,7 +648,10 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         const int end = std::min(begin + chunk, n_owned_rows);
         for (int i = begin; i < end; ++i) {
             result.firstneigh[i] = static_cast<int>(my_neighbors.size());
-            enumerate_row(i, [&](int j) { my_neighbors.push_back(j); });
+            enumerate_row(i, [&](int j, bool accepted) {
+                if (accepted)
+                    my_neighbors.push_back(j);
+            });
             result.numneigh[i] =
                 static_cast<int>(my_neighbors.size()) - result.firstneigh[i];
         }

@@ -21,6 +21,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "AngleCV": ("atomiverse.bias", "AngleCV"),
     "AngleFourier": ("atomiverse.potentials.angle", "Fourier"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
+    "AngleSDK": ("atomiverse.potentials.angle", "SDK"),
     "AngleTable": ("atomiverse.potentials.angle", "Table"),
     "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax"),
     "AtomIdentityExchangeMove": ("atomiverse.montecarlo", "AtomIdentityExchangeMove"),
