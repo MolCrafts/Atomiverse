@@ -36,6 +36,7 @@ struct Work
 // One warp reads a full cluster row. Individual masks encode only a
 // single image and may exclude bonded partners, so do not consult them.
 template <bool fill>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one warp walks one cluster row, counting or filling.
 __global__ void discover(Tiles t, Work w)
 {
     using warp::shuffle_converged;
@@ -196,7 +197,7 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
     if (s < t.clusters * width && !*w.error && t.index[s] >= 0)
     {
         const int i = t.index[s];
-        const int a = t.species && t.species[i] == 7;
+        const int a = static_cast<int>(t.species != nullptr && t.species[i] == 7);
         const auto end = w.offset[s] + w.count[s];
         double3 center{};
         auto moment = [&](long long q, double3 f) {
@@ -213,7 +214,7 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
         for (auto q = w.offset[s] + threadIdx.x % width; q < end; q += width)
         {
             const int j = legs.row[q];
-            const int b = t.species && t.species[j] == 7;
+            const int b = static_cast<int>(t.species != nullptr && t.species[j] == 7);
             const double x = legs.x[q];
             const double y = legs.y[q];
             const double z = legs.z[q];
@@ -233,12 +234,12 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
                 for (auto r = q + 1; r < end; ++r)
                 {
                     const int k = legs.row[r];
-                    const int c = t.species && t.species[k] == 7;
+                    const int c = static_cast<int>(t.species != nullptr && t.species[k] == 7);
                     const auto& angle = w.table->angle[a][b][c];
                     const double u = legs.x[r];
                     const double y2 = legs.y[r];
                     const double z2 = legs.z[r];
-                    SWAngle::Coefficients coeff;
+                    SWAngle::Coefficients coeff{};
                     e += angle.three_body(x * u + y * y2 + z * z2, {inv, legs.g[q], legs.radial[q]},
                                           {legs.inv[r], legs.g[r], legs.radial[r]}, &coeff);
                     fj.x += x * coeff.left - u * coeff.cross;
@@ -277,7 +278,7 @@ struct StillingerWeber::State
     thrust::device_vector<int> row, error;
     thrust::device_vector<double> values, partial;
     thrust::device_vector<unsigned char> scan;
-    int n;
+    int n = 0;
 };
 
 StillingerWeber::StillingerWeber(const cpu::SWPotential& /*unused*/, bool threebody)
@@ -337,7 +338,7 @@ void StillingerWeber::launch(const LaunchContext& ctx)
         throw std::runtime_error("StillingerWeber: rebuild after resizing");
     if (!s.n)
         return;
-    const int slots = s.count.size();
+    const int slots = static_cast<int>(s.count.size());
     if (!p || !p->cl_row_ptr || p->num_clusters != slots / width)
         throw std::runtime_error("StillingerWeber: rebuild the cluster list");
     Tiles t{p->cl_orig_index,
@@ -351,7 +352,7 @@ void StillingerWeber::launch(const LaunchContext& ctx)
             p->num_clusters,
             p->cluster_pair_capacity,
             ctx.runtime.host_box};
-    const long long cap = s.row.size();
+    const auto cap = static_cast<long long>(s.row.size());
     double* v = s.values.data().get();
     Work w{s.table.data().get(),
            s.count.data().get(),

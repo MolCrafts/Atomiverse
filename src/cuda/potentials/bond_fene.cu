@@ -18,6 +18,8 @@ namespace ATV::cuda
 {
 namespace kernels
 {
+namespace
+{
 
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, const pos_t* __restrict__ xc,
@@ -97,6 +99,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     adds.check(fault);
 }
 
+} // namespace
 } // namespace kernels
 
 struct BondFene::State

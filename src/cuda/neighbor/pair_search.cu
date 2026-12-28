@@ -17,6 +17,8 @@ namespace ATV::cuda::md::nlist
 // Device: Minimum AABB distance² between two clusters
 // ---------------------------------------------------------------------------
 
+namespace
+{
 // Templated on `bool Ortho` so the triclinic min_image branch is
 // dead-eliminated from the orthorhombic specialization
 // (cuda-md-review-cleanup-04-box-by-value-pbc).
@@ -61,12 +63,15 @@ __device__ T min_aabb_dist_sq(T ci_min_x, T ci_min_y, T ci_min_z, T ci_max_x, T 
     T gz = fmax(T(0), fabs(dz) - hz_i - hz_j);
     return gx * gx + gy * gy + gz * gz;
 }
+} // namespace
 
 // Coarse AABBs over 32 blocks reject most candidates, followed by warp-parallel
 // block AABB rejection. A centroid grid with an atom-cutoff stencil is not
 // conservative: a cluster can extend outside its center's cell by arbitrarily
 // many bins.
 
+namespace
+{
 __global__ void large_cluster_bounds_k(ClusterBounds b, int num_clusters,
                                        force_t* __restrict__ large_bounds ATV_REBUILD_GATE_PARAM)
 {
@@ -101,6 +106,7 @@ __global__ void large_cluster_bounds_k(ClusterBounds b, int num_clusters,
         large_bounds[5 * num_groups + group] = hi_z;
     }
 }
+} // namespace
 
 void launch_large_cluster_bounds(ClusterBounds bounds, int num_clusters, force_t* large_bounds,
                                  cudaStream_t stream ATV_REBUILD_GATE_PARAM)
@@ -114,6 +120,8 @@ void launch_large_cluster_bounds(ClusterBounds bounds, int num_clusters, force_t
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace
+{
 // Conservative periodic lower bound for skew cells. Any separation q − p of
 // points in the two boxes is d + e with d the center difference and
 // |e_j| <= h_j (summed half-extents). Lattice vectors are the cell columns,
@@ -147,7 +155,9 @@ __device__ T skew_periodic_lower_bound_sq(T ci_min_x, T ci_min_y, T ci_min_z, T 
 #pragma unroll
     for (int k = 0; k < 3; ++k)
     {
-        T s = T(0), r = T(0), norm2 = T(0);
+        T s = T(0);
+        T r = T(0);
+        T norm2 = T(0);
 #pragma unroll
         for (int j = 0; j < 3; ++j)
         {
@@ -286,6 +296,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void fill_pairs(
             pair_counts[ci] = count;
     }
 }
+} // namespace
 
 template <typename T>
 void launch_fill_cluster_pairs(ClusterBounds bounds, const force_t* large_bounds, int num_clusters, bool periodic,
@@ -335,6 +346,8 @@ void launch_count_cluster_pairs(ClusterBounds bounds, const force_t* large_bound
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace
+{
 __global__ void close_csr_k(int* __restrict__ row_ptr, const int* __restrict__ pair_counts, int num_clusters,
                             int capacity, int* __restrict__ overflow, ForceFault* fault ATV_REBUILD_GATE_PARAM)
 {
@@ -346,6 +359,7 @@ __global__ void close_csr_k(int* __restrict__ row_ptr, const int* __restrict__ p
     if (outgrown)
         raise_capacity_fault(fault, total);
 }
+} // namespace
 
 void launch_close_csr(int* row_ptr, const int* pair_counts, int num_clusters, int capacity, int* overflow,
                       ForceFault* fault, cudaStream_t stream ATV_REBUILD_GATE_PARAM)

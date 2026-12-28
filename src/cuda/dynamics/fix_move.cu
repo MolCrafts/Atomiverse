@@ -42,7 +42,7 @@ __global__ void drift(Frame::Atoms a, int n, int type, Box cell, const internal:
                                 [](const internal::MoveOrigin& origin, std::int64_t tag) { return origin.tag < tag; });
         if (found == origins + count || found->tag != a.tag[i])
             return; // Structural edits are rejected at the run boundary.
-        j = found - origins;
+        j = static_cast<int>(found - origins);
     }
     const auto& r = origins[j];
     const double t = static_cast<double>(current_step(device_step, step) - start + 1) * dt;
@@ -102,7 +102,7 @@ void FixMove::build(const BuildContext& ctx)
         host, n, type_, [&](int row, TagInt tag, const auto& r) { selected.push_back({tag, r[0], r[1], r[2], row}); });
     if (selected.empty())
         throw std::runtime_error("FixMove: no atoms of requested type");
-    std::sort(selected.begin(), selected.end(), [](const auto& a, const auto& b) { return a.tag < b.tag; });
+    std::ranges::sort(selected, [](const auto& a, const auto& b) { return a.tag < b.tag; });
     std::vector<int> index(n, -1);
     for (int j = 0; j < static_cast<int>(selected.size()); ++j)
     {

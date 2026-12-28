@@ -168,6 +168,8 @@ class NeighborList : public Component, public NeighborProvider
                           bool check = true);
 
     ~NeighborList() override;
+    NeighborList(const NeighborList&) = delete;
+    NeighborList& operator=(const NeighborList&) = delete;
     NeighborList(NeighborList&&) noexcept;
     NeighborList& operator=(NeighborList&&) noexcept;
 

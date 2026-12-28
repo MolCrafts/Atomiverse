@@ -121,6 +121,8 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     }
 
     ~NoseHooverNH() override;
+    NoseHooverNH(const NoseHooverNH&) = delete;
+    NoseHooverNH& operator=(const NoseHooverNH&) = delete;
     NoseHooverNH(NoseHooverNH&&) noexcept;
     NoseHooverNH& operator=(NoseHooverNH&&) noexcept;
     /// @brief Every kernel reads the device step; the run span is a kernel

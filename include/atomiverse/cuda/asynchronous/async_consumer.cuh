@@ -43,6 +43,10 @@ namespace ATV::cuda
 class AsyncConsumer : public Component, public CaptureSink
 {
   public:
+    ~AsyncConsumer() override = default;
+    AsyncConsumer(const AsyncConsumer&) = delete;
+    AsyncConsumer& operator=(const AsyncConsumer&) = delete;
+
     /// @brief Captured-state consumers (writers) report under Output.
     /// @return `ProfileCategory::output`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::output; }

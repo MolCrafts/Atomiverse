@@ -26,6 +26,9 @@ class PressureSeries : public AsyncRecorder
 {
   public:
     PressureSeries(std::string path, int every, double epsilon_ev, int direction);
+    ~PressureSeries() override = default;
+    PressureSeries(const PressureSeries&) = delete;
+    PressureSeries& operator=(const PressureSeries&) = delete;
     PressureSeries(PressureSeries&&) noexcept = default;
     PressureSeries& operator=(PressureSeries&&) noexcept = default;
 

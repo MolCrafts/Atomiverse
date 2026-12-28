@@ -67,7 +67,7 @@ struct MrecRecorder::Impl
         order.resize(static_cast<std::size_t>(n));
         std::iota(order.begin(), order.end(), 0);
         if (!std::is_sorted(tag, tag + n))
-            std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return tag[a] < tag[b]; });
+            std::ranges::stable_sort(order, [&](int a, int b) { return tag[a] < tag[b]; });
 
         cpu::Frame& f = host_frame;
         StorageReal* x = f.span(kAtom_x).data();
@@ -247,7 +247,7 @@ void MrecRecorder::consume(const CaptureView& view)
 
 void MrecRecorder::append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time)
 {
-    std::lock_guard<std::mutex> lk(impl_->writer_mtx);
+    std::scoped_lock lk(impl_->writer_mtx);
     impl_->writer.append(frame, step, time, has_time);
 }
 
@@ -260,7 +260,7 @@ void MrecRecorder::flush()
         ATV_CUDA_CHECK(cudaStreamSynchronize(s.compute));
         buffer->drain(/*raise=*/true);
     }
-    std::lock_guard<std::mutex> lk(s.writer_mtx);
+    std::scoped_lock lk(s.writer_mtx);
     s.writer.flush();
 }
 
@@ -286,7 +286,7 @@ void MrecRecorder::close_(bool raise)
     s.closed.store(true, std::memory_order_release);
     std::exception_ptr storage;
     {
-        std::lock_guard<std::mutex> lk(s.writer_mtx);
+        std::scoped_lock lk(s.writer_mtx);
         if (!s.writer.closed())
         {
             if (buffer)
@@ -353,7 +353,7 @@ std::uint64_t MrecRecorder::n_frames_written() const { return impl_->written.loa
 
 std::uint64_t MrecRecorder::n_frames_committed() const
 {
-    std::lock_guard<std::mutex> lk(impl_->writer_mtx);
+    std::scoped_lock lk(impl_->writer_mtx);
     return impl_->writer.committed();
 }
 

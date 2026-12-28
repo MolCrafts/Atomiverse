@@ -56,8 +56,8 @@ __host__ __device__ __forceinline__ void split_position(mixed_t value, pos_t& pr
 /// @param value Coordinate [Angstrom].
 __host__ __device__ __forceinline__ void store_position(pos_t* primary, pos_t* correction, int i, mixed_t value)
 {
-    pos_t hi;
-    pos_t lo = pos_t(0);
+    pos_t hi = 0;
+    auto lo = static_cast<pos_t>(0);
     split_position(value, hi, lo);
     primary[i] = hi;
     if constexpr (kPositionCorrection)

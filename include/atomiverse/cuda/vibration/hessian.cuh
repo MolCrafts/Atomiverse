@@ -31,7 +31,8 @@ class Hessian final : public Driver<ATV::vib::Phase>
     /// @param pressure Pressure in bar.
     /// @param multiplicity Spin multiplicity (2S+1).
     /// @param symmetry_number Rotational symmetry number.
-    Hessian(double temperature = 298.15, double pressure = 1.01325, int multiplicity = 1, int symmetry_number = 1);
+    explicit Hessian(double temperature = 298.15, double pressure = 1.01325, int multiplicity = 1,
+                     int symmetry_number = 1);
     ~Hessian() override;
     /// @brief Evaluate all displacements and the equilibrium geometry.
     /// @param frame Molecular coordinates (Å in metal units), atomic numbers, charges and topology. Preserved.

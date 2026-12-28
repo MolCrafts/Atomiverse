@@ -47,6 +47,8 @@ class PairBorn : public Pair, public CurvatureSource
     ///         rho <= 0, A < 0, C < 0 or cutoff <= 0.
     PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff);
     ~PairBorn() override;
+    PairBorn(const PairBorn&) = delete;
+    PairBorn& operator=(const PairBorn&) = delete;
     PairBorn(PairBorn&&) noexcept;
     PairBorn& operator=(PairBorn&&) noexcept;
 

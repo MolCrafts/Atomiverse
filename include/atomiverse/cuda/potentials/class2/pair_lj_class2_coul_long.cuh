@@ -39,6 +39,8 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant
     PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha, double cutoff, std::array<double, 3> lj_weights,
                          std::array<double, 3> coul_weights, bool tail);
     ~PairLJClass2CoulLong() override;
+    PairLJClass2CoulLong(const PairLJClass2CoulLong&) = delete;
+    PairLJClass2CoulLong& operator=(const PairLJClass2CoulLong&) = delete;
     PairLJClass2CoulLong(PairLJClass2CoulLong&&) noexcept;
     PairLJClass2CoulLong& operator=(PairLJClass2CoulLong&&) noexcept;
 

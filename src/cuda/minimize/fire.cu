@@ -14,7 +14,7 @@ namespace internal
 {
 struct FireState
 {
-    mixed_t dt, alpha;
+    mixed_t dt = 0, alpha = 0;
     BigInt positive = 0;
     mixed_t retain = 0, scale = 0;
     acc_t dots[3]{};
@@ -107,7 +107,8 @@ __global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step, Box bo
     mixed_t pos[] = {load_position(a.x, a.x_corr, i), load_position(a.y, a.y_corr, i), load_position(a.z, a.z_corr, i)};
     const mixed_t f[] = {decode_force<mixed_t>(a.fx[i]), decode_force<mixed_t>(a.fy[i]),
                          decode_force<mixed_t>(a.fz[i])};
-    mixed_t dx[3], norm2 = 0;
+    mixed_t dx[3];
+    mixed_t norm2 = 0;
 #pragma unroll
     for (int c = 0; c < 3; ++c)
     {

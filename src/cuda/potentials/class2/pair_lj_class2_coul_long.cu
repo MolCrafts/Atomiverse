@@ -48,7 +48,7 @@ PairLJClass2CoulLong::PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double
         lj_[d + 1] = lj_weights[d];
         coul_[d + 1] = coul_weights[d];
     }
-    cutoff_ = std::max(cutoff, table_.max_cutoff());
+    set_pair_cutoff(std::max(cutoff, table_.max_cutoff()));
 }
 PairLJClass2CoulLong::~PairLJClass2CoulLong() = default;
 PairLJClass2CoulLong::PairLJClass2CoulLong(PairLJClass2CoulLong&&) noexcept = default;
@@ -77,7 +77,7 @@ void PairLJClass2CoulLong::build(const BuildContext& ctx)
     state_ = std::make_unique<State>();
     const potentials::CoulKernel coul{ctx.runtime.units.coulomb_constant(), alpha_, cut_coul_ * cut_coul_};
     const tile::Coulomb coulomb{coul, f.atoms.charge,
-                                /*masked=*/cut_coul_ < cutoff_};
+                                /*masked=*/cut_coul_ < pair_cutoff()};
     state_->tiles.build(ctx, table_, types, lj_, coul_, who,
                         [&](const tile::TypedPairCoeff* table) { return Term{{table, nt, f.atoms.type}, coulomb}; });
 }
@@ -94,7 +94,7 @@ void PairLJClass2CoulLong::compute(const LaunchContext& ctx)
     if (!internal::screened_pair_ready(ctx, "cuda::PairLJClass2CoulLong"))
         return;
     auto& f = ctx.frame;
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_ * cutoff_), alpha_,
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff() * pair_cutoff()), alpha_,
                           static_cast<force_t>(cut_coul_ * cut_coul_));
     if (tail_)
     {

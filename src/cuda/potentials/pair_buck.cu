@@ -27,7 +27,7 @@ void PairBuck::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy();
 
 void PairBuck::compute(const LaunchContext& ctx)
 {
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
 }
 
 } // namespace ATV::cuda

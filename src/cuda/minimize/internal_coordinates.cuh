@@ -64,7 +64,7 @@ struct WilsonLayout
                 for (int i = 0; i < count; ++i)
                 {
                     auto& row = result[first + i];
-                    row.count = columns.size();
+                    row.count = static_cast<int>(columns.size());
                     row.atom[leg] = indices[i];
                 }
                 ++leg;
@@ -91,7 +91,7 @@ struct WilsonLayout
             int& id = group[roots[i]];
             if (id < 0)
             {
-                id = fragments.size();
+                id = static_cast<int>(fragments.size());
                 fragments.push_back({});
             }
             local[i] = fragments[id].atoms++;
@@ -165,10 +165,10 @@ template <bool Grid = false>
 struct WilsonBlock
 {
     static constexpr int threads = 32;
-    int n, m; // Cartesian and primitive dimensions
-    const WilsonRow* rows;
-    const int *offsets, *incidence;
-    double *jacobian, *scratch;
+    int n = 0, m = 0; // Cartesian and primitive dimensions
+    const WilsonRow* rows = nullptr;
+    const int *offsets = nullptr, *incidence = nullptr;
+    double *jacobian = nullptr, *scratch = nullptr;
     double scale = 0;
     long long iterations = 0;
 

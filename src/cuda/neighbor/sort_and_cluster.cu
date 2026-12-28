@@ -24,6 +24,8 @@ namespace ATV::cuda::md::nlist
 // Kernel: Compute Hilbert keys from SoA positions
 // ---------------------------------------------------------------------------
 
+namespace
+{
 template <typename T>
 __global__ void compute_spatial_keys(const pos_t* __restrict__ pos_x, const pos_t* __restrict__ pos_y,
                                      const pos_t* __restrict__ pos_z, int num_atoms, const int* __restrict__ live_atoms,
@@ -68,6 +70,7 @@ __global__ void compute_spatial_keys(const pos_t* __restrict__ pos_x, const pos_
     spatial_keys[i] = hilbert_from_frac(frac.x, frac.y, frac.z);
     atom_indices[i] = i;
 }
+} // namespace
 
 template <typename T>
 void launch_compute_spatial_keys(const pos_t* pos_x, const pos_t* pos_y, const pos_t* pos_z, int num_atoms,
@@ -253,6 +256,8 @@ CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters)
 // Fused kernel: Scatter to cluster SoA + AABB (replaces separate K4+K5)
 // ---------------------------------------------------------------------------
 
+namespace
+{
 template <typename T>
 __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const pos_t* __restrict__ src_x,
                                  const pos_t* __restrict__ src_y, const pos_t* __restrict__ src_z, int num_rows,
@@ -340,6 +345,7 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
         max_z[ci] = hi_z;
     }
 }
+} // namespace
 
 template <typename T>
 void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x, const pos_t* pos_y, const pos_t* pos_z,

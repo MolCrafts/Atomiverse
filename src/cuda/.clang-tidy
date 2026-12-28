@@ -2,7 +2,10 @@
 InheritParentConfig: true
 Checks: >
   -bugprone-implicit-widening-of-multiplication-result,
+  -clang-analyzer-core.NonNullParamChecker,
 # Index products in kernels are int by the integer roles of AGENTS.md; 64-bit ones cost time.
+# The second check: reading one element of a thrust::device_vector passes a null system object
+# inside Thrust, which only selects an overload.
 CheckOptions:
   # blockIdx, threadIdx and the dimensions of the grid are unsigned.
   cppcoreguidelines-narrowing-conversions.IgnoreConversionFromTypes: 'unsigned int'

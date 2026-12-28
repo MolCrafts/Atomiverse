@@ -258,7 +258,7 @@ struct Coulomb
         const force_t c = static_cast<force_t>(potentials::CoulKernel::kEwaldF) * alpha;
         const force_t qq = static_cast<force_t>(kernel.qqr2e) * a.q * b.q;
         const force_t r = sqrt(r2);
-        const force_t inv_r = force_t(1) / r;
+        const force_t inv_r = static_cast<force_t>(1) / r;
         const force_t e = exp(-alpha * alpha * r2);
         const force_t erfc_r = erfc(alpha * r) - excluded;
         const force_t ce = c * e;
@@ -303,7 +303,7 @@ struct TypedBorn
             return {0, 0};
         // −U′/r = (A/ρ) e^{(σ−r)/ρ} / r − 6C/r⁸ + 8D/r¹⁰.
         const force_t r = sqrt(r2);
-        const force_t inv_r2 = force_t(1) / r2;
+        const force_t inv_r2 = static_cast<force_t>(1) / r2;
         const force_t inv_r6 = inv_r2 * inv_r2 * inv_r2;
         const force_t inv_r8 = inv_r6 * inv_r2;
         const force_t inv_rho = __ldg(&c->inv_rho);
@@ -323,7 +323,7 @@ struct TypedBorn
         if (!__ldg(&c->set))
             return {0, 0, 0, 0};
         const force_t r = sqrt(r2);
-        const force_t inv_r = force_t(1) / r;
+        const force_t inv_r = static_cast<force_t>(1) / r;
         const force_t inv_r2 = inv_r * inv_r;
         const force_t inv_r6 = inv_r2 * inv_r2 * inv_r2;
         const force_t inv_r8 = inv_r6 * inv_r2;
@@ -346,7 +346,7 @@ struct TypedBorn
 struct LJSoft
 {
     potentials::internal::BeutlerKernel law{1, 0, 1};
-    force_t sigma6, eps4, shift;
+    force_t sigma6 = 0, eps4 = 0, shift = 0;
     using Param = LJ::Param;
     __device__ Param param(int /*unused*/) const { return {}; }
     __device__ static Param shfl(Param p, int /*unused*/) { return p; }
@@ -362,8 +362,8 @@ struct LJSoft
 struct CoulSoft
 {
     potentials::internal::BeutlerKernel law{1, 0, 1};
-    const force_t* charge;
-    force_t k, inv_rc;
+    const force_t* charge = nullptr;
+    force_t k = 0, inv_rc = 0;
     using Param = Coulomb::Param;
     __device__ Param param(int row) const { return {charge[row]}; }
     __device__ static Param shfl(Param p, int lane) { return Coulomb::shfl(p, lane); }

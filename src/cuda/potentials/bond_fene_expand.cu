@@ -114,8 +114,9 @@ __global__ void fene_expand_k(Frame::Atoms a, BondList bonds, int count, int cap
 }
 } // namespace
 
-BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0, std::vector<double> epsilon,
-                               std::vector<double> sigma, std::vector<double> delta)
+BondFeneExpand::BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0,
+                               const std::vector<double>& epsilon, const std::vector<double>& sigma,
+                               const std::vector<double>& delta)
 {
     ATV::internal::prepare_fene_expand(coeffs_, K, R0, epsilon, sigma, delta);
 }

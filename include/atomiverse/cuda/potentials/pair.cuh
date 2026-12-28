@@ -57,6 +57,11 @@ class Pair : public cuda::Potential, public NeighborConsumer
     /// @brief Hot-path override — derived class launches its CUDA kernel.
     virtual void compute(const LaunchContext& ctx) = 0;
 
+    /// @brief Publish a new range, for styles whose type table sets it.
+    /// @param cutoff Largest pair cutoff of the table [Å].
+    void set_pair_cutoff(double cutoff) { cutoff_ = cutoff; }
+
+  private:
     double cutoff_ = 0.0;
 };
 

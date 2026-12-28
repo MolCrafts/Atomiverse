@@ -71,6 +71,8 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     /// @param max_iter Sweeps per stage before the cluster faults.
     explicit DistanceConstraints(double dt, double tolerance, int max_iter, bool velocity_projection);
     ~DistanceConstraints() override;
+    DistanceConstraints(const DistanceConstraints&) = delete;
+    DistanceConstraints& operator=(const DistanceConstraints&) = delete;
     DistanceConstraints(DistanceConstraints&&) noexcept;
     DistanceConstraints& operator=(DistanceConstraints&&) noexcept;
 

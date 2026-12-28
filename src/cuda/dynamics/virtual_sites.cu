@@ -37,7 +37,10 @@ __global__ void apply_sites(Frame::Atoms atoms, const Site* sites, int count, Bo
         const auto box = cell.current();
         pos_t* x[] = {atoms.x, atoms.y, atoms.z};
         pos_t* corr[] = {atoms.x_corr, atoms.y_corr, atoms.z_corr};
-        double r[3], u[3], v[3], n[3];
+        double r[3];
+        double u[3];
+        double v[3];
+        double n[3];
 #pragma unroll
         for (int d = 0; d < 3; ++d)
         {
@@ -69,7 +72,9 @@ __global__ void apply_sites(Frame::Atoms atoms, const Site* sites, int count, Bo
         else
         {
             fixed_t* force[] = {atoms.fx, atoms.fy, atoms.fz};
-            double f[3], t1[3]{}, t2[3]{};
+            double f[3];
+            double t1[3]{};
+            double t2[3]{};
 #pragma unroll
             for (int d = 0; d < 3; ++d)
                 f[d] = decode_force<double>(force[d][s.site]);
@@ -123,7 +128,10 @@ struct VirtualSites::State
     const std::int64_t* tags = nullptr;
     Site* rows = nullptr;
     int count = 0;
+    State() = default;
     ~State() { cudaFree(rows); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 void VirtualSites::add_weighted3(TagInt site, TagInt p0, TagInt p1, TagInt p2, double alpha)

@@ -91,6 +91,8 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     /// @param every Sampling stride in steps (>= 1).
     explicit ConfigurationalTemperature(int every = 1);
     ~ConfigurationalTemperature() override;
+    ConfigurationalTemperature(const ConfigurationalTemperature&) = delete;
+    ConfigurationalTemperature& operator=(const ConfigurationalTemperature&) = delete;
     ConfigurationalTemperature(ConfigurationalTemperature&& /*other*/) noexcept;
     ConfigurationalTemperature& operator=(ConfigurationalTemperature&& /*other*/) noexcept;
 

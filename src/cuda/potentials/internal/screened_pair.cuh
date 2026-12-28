@@ -38,6 +38,7 @@
 
 namespace ATV::cuda::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
 namespace
 {
 
@@ -229,8 +230,10 @@ class ScreenedExceptions
                     continue; // an ordinary pair: stays in the tiles
                 partners.push_back(j);
                 if (i < j)
+                {
                     pairs.push_back({i, j, types[i] * n_types + types[j], static_cast<force_t>(lj[d]),
                                      static_cast<force_t>(coul[d])});
+                }
             }
             offsets[i + 1] = static_cast<int>(partners.size());
         }

@@ -91,12 +91,15 @@ struct PairLJCutCoulLong::State
     template <class Term>
     using Tiles = internal::ScreenedTiles<Term, tile::Repulsion126>;
     std::variant<Tiles<FusedTerm>, Tiles<TypedTerm>, Tiles<SwitchedTerm>> tiles;
+    State() = default;
     ~State()
     {
         cudaFree(sigma);
         cudaFree(epsilon);
         cudaFree(switches);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff)
     : Pair(cutoff),
@@ -117,7 +120,7 @@ void PairLJCutCoulLong::refresh_cutoff_()
 {
     // The pair cutoff is max(cut_lj[i][j], cut_coul); the neighbor list and the
     // tile cutoff test cover the largest of those.
-    cutoff_ = std::max(cut_coul_, table_.max_cutoff());
+    set_pair_cutoff(std::max(cut_coul_, table_.max_cutoff()));
 }
 void PairLJCutCoulLong::set_special_bonds_amber()
 {
@@ -185,7 +188,7 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
     // into the partial slots after the tiles.
     const potentials::CoulKernel coul{ctx.runtime.units.coulomb_constant(), alpha_, cut_coul_ * cut_coul_};
     const tile::Coulomb coulomb{coul, f.atoms.charge,
-                                /*masked=*/typed_ && cut_coul_ < cutoff_};
+                                /*masked=*/typed_ && cut_coul_ < pair_cutoff()};
     if (switched)
     {
         std::vector<SwitchRow> rows;
@@ -245,7 +248,7 @@ void PairLJCutCoulLong::compute(const LaunchContext& ctx)
     // sits at the global cutoff, which is the Coulomb cutoff, so that is its
     // pair cutoff. The reported cutoff can only be larger through epsilon = 0
     // rows, which must not extend Coulomb (or any LJ pair) beyond cut_coul.
-    const double pair_cut = typed_ ? cutoff_ : cut_coul_;
+    const double pair_cut = typed_ ? pair_cutoff() : cut_coul_;
     const auto cut2 = static_cast<force_t>(pair_cut * pair_cut);
     const auto coul_cut2 = static_cast<force_t>(cut_coul_ * cut_coul_);
     std::visit([&](auto& tiles) { tiles.compute(ctx, cut2, alpha_, coul_cut2); }, s.tiles);

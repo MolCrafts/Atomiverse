@@ -40,8 +40,8 @@ __global__ void structure(Frame::Atoms a, int n, const Mode* modes, Factor* sums
     for (int i = threadIdx.x; i < n; i += block)
     {
         const double u = k.t * (static_cast<double>(a.z[i]) - a.z[0]);
-        double s;
-        double c;
+        double s = 0;
+        double c = 0;
         sincos(Zero ? u : k.x * a.x[i] + k.y * a.y[i] + u, &s, &c);
         if constexpr (Zero)
         {
@@ -93,7 +93,7 @@ __global__ void gather(Frame::Atoms a, int n, const Mode* modes, const Factor* s
     const int i = blockIdx.x * width + lane;
     const double x = i < n ? a.x[i] : 0;
     const double y = i < n ? a.y[i] : 0;
-    const double z = i < n ? double(a.z[i]) - a.z[0] : 0;
+    const double z = i < n ? static_cast<double>(a.z[i]) - a.z[0] : 0;
     Force f{};
     for (int base = blockIdx.y * width; base < count; base += gridDim.y * width)
     {
@@ -109,8 +109,8 @@ __global__ void gather(Frame::Atoms a, int n, const Mode* modes, const Factor* s
             for (int j = 0; j < width && base + j < count; ++j)
             {
                 const auto k = tile[j];
-                double s;
-                double c;
+                double s = 0;
+                double c = 0;
                 sincos(k.x * x + k.y * y + k.t * z, &s, &c);
                 const double d = s * k.re - c * k.im;
                 f.x += d * k.x;
@@ -165,7 +165,8 @@ struct Ewald2D::State
     Mode* modes = nullptr;
     Factor* sums = nullptr;
     Force* forces = nullptr;
-    int count, zero, parts, n;
+    int count = 0, zero = 0, parts = 0, n = 0;
+    State() = default;
     ~State()
     {
         cudaFree(open_z);
@@ -173,6 +174,8 @@ struct Ewald2D::State
         cudaFree(sums);
         cudaFree(forces);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 Ewald2D::Ewald2D(double alpha, double cutoff, double accuracy) : Pair(cutoff), alpha_(alpha), accuracy_(accuracy)
@@ -192,7 +195,7 @@ void Ewald2D::build(const BuildContext& ctx)
     const int n = ctx.frame.n_local();
     if (ctx.frame.row_counts)
         throw std::invalid_argument("Ewald2D: require one GPU");
-    ATV::longrange::internal::validate_slab(box.ortho, n, lx, ly, lz, cutoff_);
+    ATV::longrange::internal::validate_slab(box.ortho, n, lx, ly, lz, pair_cutoff());
     const auto& a = ctx.frame.atoms;
     std::vector<force_t> x(n);
     std::vector<force_t> y(n);
@@ -217,8 +220,8 @@ void Ewald2D::build(const BuildContext& ctx)
     auto& s = *state_;
     s.n = n;
     ATV_CUDA_CHECK(device_malloc(&s.open_z, n * sizeof(pos_t)));
-    s.count = grid.modes.size() * grid.nodes.size();
-    s.zero = grid.nodes.size();
+    s.count = static_cast<int>(grid.modes.size() * grid.nodes.size());
+    s.zero = static_cast<int>(grid.nodes.size());
     s.parts = std::min(256, grid_size(s.count, width));
     std::vector<Mode> modes(s.count);
     int next = s.zero;
@@ -238,7 +241,7 @@ void Ewald2D::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(s.modes, modes.data(), modes.size() * sizeof(Mode), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(device_malloc(&s.sums, modes.size() * sizeof(Factor)));
     ATV_CUDA_CHECK(device_malloc(&s.forces, std::size_t(n) * s.parts * sizeof(Force)));
-    const potentials::CoulKernel kernel{ke, alpha_, cutoff_ * cutoff_};
+    const potentials::CoulKernel kernel{ke, alpha_, pair_cutoff() * pair_cutoff()};
     s.tiles.build(ctx, tile::Coulomb{kernel, a.charge}, grid_size(s.count) + grid_size(n));
 }
 
@@ -255,7 +258,7 @@ void Ewald2D::compute(const LaunchContext& ctx)
     const auto& tiles = s.tiles;
     const double self = ATV::longrange::self_energy_prefactor(alpha_, ctx.runtime.units.coulomb_constant());
     auto run = [&]<bool E, bool V> {
-        tiles.tiles<E, V>(ctx, static_cast<force_t>(cutoff_ * cutoff_), nullptr, s.open_z);
+        tiles.tiles<E, V>(ctx, static_cast<force_t>(pair_cutoff() * pair_cutoff()), nullptr, s.open_z);
         structure<true><<<s.zero, 128, 0, stream>>>(a, s.n, s.modes, s.sums);
         if (s.count > s.zero)
             structure<false><<<s.count - s.zero, 128, 0, stream>>>(a, s.n, s.modes + s.zero, s.sums + s.zero);

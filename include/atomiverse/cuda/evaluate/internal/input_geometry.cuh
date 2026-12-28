@@ -29,6 +29,7 @@ struct InputGeometry
             for (int i = 0; i < f.nlocal(); ++i)
                 positions[i] = {{x[i], y[i], z[i]}};
         }
+        // NOLINTNEXTLINE(bugprone-exception-escape): the constructor has already read these columns.
         ~Snapshot()
         {
             auto x = frame.span(kAtom_x);
@@ -41,6 +42,8 @@ struct InputGeometry
                 z[i] = positions[i].x[2];
             }
         }
+        Snapshot(const Snapshot&) = delete;
+        Snapshot& operator=(const Snapshot&) = delete;
     };
     virtual ~InputGeometry() = default;
     virtual void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) = 0;

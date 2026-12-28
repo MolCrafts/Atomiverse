@@ -17,17 +17,17 @@ __host__ __device__ inline uint32_t hilbert_3d(uint32_t x, uint32_t y, uint32_t 
     for (uint32_t level = top; level > 1; level >>= 1)
     {
         const uint32_t lower = level - 1;
-        for (int d = 0; d < 3; ++d)
+        for (uint32_t& value : axis)
         {
-            if (axis[d] & level)
+            if (value & level)
             {
                 axis[0] ^= lower;
             }
             else
             {
-                const uint32_t exchange = (axis[0] ^ axis[d]) & lower;
+                const uint32_t exchange = (axis[0] ^ value) & lower;
                 axis[0] ^= exchange;
-                axis[d] ^= exchange;
+                value ^= exchange;
             }
         }
     }

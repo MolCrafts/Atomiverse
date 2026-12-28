@@ -47,6 +47,8 @@ class Deform : public Component, public TimestepConsumer
     /// @param axis Deformed axis: 0 = x, 1 = y, 2 = z.
     Deform(Mode mode, double rate, double dt, int axis = 0);
     ~Deform() override;
+    Deform(const Deform&) = delete;
+    Deform& operator=(const Deform&) = delete;
     Deform(Deform&&) noexcept;
     Deform& operator=(Deform&&) noexcept;
 
@@ -85,7 +87,8 @@ class Deform : public Component, public TimestepConsumer
 
   private:
     Mode mode_;
-    double rate_, dt_;
+    double rate_;
+    double dt_ = 0;
     int axis_;
     struct State;
     std::unique_ptr<State> state_;

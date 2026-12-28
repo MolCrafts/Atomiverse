@@ -22,6 +22,8 @@ class ImproperHarmonic final : public Potential
     /// @throws std::invalid_argument for empty, mismatched or non-finite inputs.
     ImproperHarmonic(std::vector<double> K, std::vector<double> chi0);
     ~ImproperHarmonic() override;
+    ImproperHarmonic(const ImproperHarmonic&) = delete;
+    ImproperHarmonic& operator=(const ImproperHarmonic&) = delete;
     ImproperHarmonic(ImproperHarmonic&&) noexcept;
     ImproperHarmonic& operator=(ImproperHarmonic&&) noexcept;
 

@@ -20,6 +20,8 @@ class FixFreeze : public cuda::Constraint, public cuda::ConstraintProvider
     /// @param type_id Force-field type index in kAtom_type (dimensionless).
     explicit FixFreeze(int type_id);
     ~FixFreeze() override;
+    FixFreeze(const FixFreeze&) = delete;
+    FixFreeze& operator=(const FixFreeze&) = delete;
     FixFreeze(FixFreeze&&) noexcept;
     FixFreeze& operator=(FixFreeze&&) noexcept;
 

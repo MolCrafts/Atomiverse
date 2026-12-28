@@ -127,6 +127,7 @@ struct NeighborList::State
         step_graph.reset();
         key = {};
     }
+    State() = default;
     ~State()
     {
         release_graph();
@@ -135,6 +136,8 @@ struct NeighborList::State
         if (h_cluster_pair_count)
             cudaFreeHost(h_cluster_pair_count);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 // ============================================================================

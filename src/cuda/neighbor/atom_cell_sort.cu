@@ -93,7 +93,8 @@ void permute_rows(T* arr, const int* order, int n, int cols, DeviceVector<T>& st
         stage.resize(count);
     const auto map =
         thrust::make_transform_iterator(thrust::counting_iterator<std::size_t>(0), RowPermutation{order, cols});
-    thrust::gather(thrust::cuda::par_nosync.on(stream), map, map + count, arr, stage.data());
+    thrust::gather(thrust::cuda::par_nosync.on(stream), map, map + static_cast<std::ptrdiff_t>(count), arr,
+                   stage.data());
     ATV_CUDA_CHECK(cudaMemcpyAsync(arr, stage.data(), count * sizeof(T), cudaMemcpyDeviceToDevice, stream));
 }
 

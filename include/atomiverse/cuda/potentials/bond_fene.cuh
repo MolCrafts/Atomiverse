@@ -18,6 +18,8 @@ class BondFene : public Bond
     /// @param R0 Maximum extensions per bond type [Å].
     BondFene(std::vector<double> K, std::vector<double> R0);
     ~BondFene() override;
+    BondFene(const BondFene&) = delete;
+    BondFene& operator=(const BondFene&) = delete;
     BondFene(BondFene&&) noexcept;
     BondFene& operator=(BondFene&&) noexcept;
 

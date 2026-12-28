@@ -85,6 +85,9 @@ class PimInducedDipole final : public Potential, public NeighborConsumer
     void on_retrieve(const BuildContext& /*ctx*/) override;
     void destroy(const DestroyContext& /*ctx*/) override;
     ~PimInducedDipole() override;
+    PimInducedDipole(const PimInducedDipole&) = delete;
+    PimInducedDipole& operator=(const PimInducedDipole&) = delete;
+    PimInducedDipole& operator=(PimInducedDipole&&) = delete;
     PimInducedDipole(PimInducedDipole&&) noexcept;
 
   private:

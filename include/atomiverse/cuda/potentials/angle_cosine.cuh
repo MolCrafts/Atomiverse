@@ -28,6 +28,8 @@ class AngleCosine : public Angle
     /// @throws std::invalid_argument on an empty or non-finite K.
     explicit AngleCosine(std::vector<double> K);
     ~AngleCosine() override;
+    AngleCosine(const AngleCosine&) = delete;
+    AngleCosine& operator=(const AngleCosine&) = delete;
     AngleCosine(AngleCosine&&) noexcept;
     AngleCosine& operator=(AngleCosine&&) noexcept;
 

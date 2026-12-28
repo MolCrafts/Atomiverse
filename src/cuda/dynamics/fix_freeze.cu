@@ -80,11 +80,14 @@ struct FixFreeze::State
     Position* positions = nullptr;
     int count = 0;
 
+    State() = default;
     ~State()
     {
         cudaFree(positions);
         cudaFree(tags);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 
     void apply(const LaunchContext& ctx, int type, Projection action) const
     {
@@ -145,8 +148,8 @@ void FixFreeze::build(const BuildContext& ctx)
     if (!count)
         return;
     tags.resize(count);
-    std::sort(tags.begin(), tags.end());
-    if (std::adjacent_find(tags.begin(), tags.end()) != tags.end())
+    std::ranges::sort(tags);
+    if (std::ranges::adjacent_find(tags) != tags.end())
         throw std::invalid_argument("FixFreeze requires unique frozen atom tags");
     state_->count = count;
     const auto bytes = count * sizeof(std::int64_t);

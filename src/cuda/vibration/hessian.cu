@@ -301,7 +301,7 @@ struct Workspace
         solver_check(cusolverDnDgeqrf(solver, n, r, qr, n, tau, scratch, lwork, info));
     }
 
-    void finish()
+    void finish() const
     {
         dim3 tile(16, 16);
         dim3 grid(grid_size(n, 16), grid_size(n, 16));
@@ -373,7 +373,7 @@ struct Workspace
         std::vector<int> order(m);
         std::iota(order.begin(), order.end(), 0);
         const double* values = host + (freq_offset - supplied_elements);
-        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return values[a] < values[b]; });
+        std::ranges::stable_sort(order, [&](int a, int b) { return values[a] < values[b]; });
         for (int j = 0; j < m; ++j)
         {
             output.frequencies(j) = values[order[j]];
@@ -408,7 +408,7 @@ struct Hessian::Pass final : Component
         int blocks = grid_size(n / 3);
         if (ctx.at(Phase::displace))
         {
-            displace<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ws->ref, n, ctx.step);
+            displace<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ws->ref, n, static_cast<int>(ctx.step));
         }
         else
         {
@@ -417,7 +417,8 @@ struct Hessian::Pass final : Component
             if (ctx.step == 2 * n)
                 return;
             difference<<<blocks, kDefaultBlock, 0, ws->stream>>>(ctx.frame.atoms, ctx.frame.force_fault,
-                                                                 ctx.runtime.device_step, n, ctx.step, ws->matrix);
+                                                                 ctx.runtime.device_step, n, static_cast<int>(ctx.step),
+                                                                 ws->matrix);
         }
         ATV_CUDA_CHECK(cudaGetLastError());
     }
@@ -442,9 +443,12 @@ void Hessian::validate_components() const
                                     "Add hessian.set_neighbor(cuda::NeighborList{cutoff}).");
     // Only the tile slots may move. Frame rows index both the displacements
     // and the tag-resolved bonded endpoints for the entire pass.
-    bool forces = false, energy = false, stress = false;
+    bool forces = false;
+    bool energy = false;
+    bool stress = false;
 #ifdef ATV_HAS_NEIGHBOR
-    double list_cutoff = 0, required_cutoff = 0;
+    double list_cutoff = 0;
+    double required_cutoff = 0;
 #endif
     for (const auto& b : pending_)
     {
@@ -567,7 +571,7 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame)
             {
                 backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
         }

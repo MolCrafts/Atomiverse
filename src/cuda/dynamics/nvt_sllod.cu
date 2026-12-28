@@ -174,9 +174,9 @@ __global__ void measure_thermostat(mixed_t* __restrict__ vx, mixed_t* __restrict
             uz = static_cast<double>(vz[i]);
         }
         const SllodFlow& flow = d->flow;
-        double bx;
-        double by;
-        double bz;
+        double bx = 0;
+        double by = 0;
+        double bz = 0;
         ATV::md::sllod_deform_bias(load_position(x, xc, i), load_position(y, yc, i), load_position(z, zc, i),
                                    flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
         const double px = ux - bx;
@@ -379,7 +379,10 @@ struct NvtSllod::State
         device = nullptr;
         chain = nullptr;
     }
+    State() = default;
     ~State() { release(); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain)

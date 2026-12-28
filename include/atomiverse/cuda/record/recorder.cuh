@@ -44,13 +44,15 @@ namespace ATV::cuda
 class XyzRecorder : public AsyncRecorder
 {
   public:
-    XyzRecorder(std::string filename, int every = 1) : filename_(std::move(filename)), every_(every)
+    explicit XyzRecorder(std::string filename, int every = 1) : filename_(std::move(filename)), every_(every)
     {
         if (every_ < 1)
             throw std::invalid_argument("cuda::XyzRecorder: every must be >= 1 step, got " + std::to_string(every_));
     }
 
     ~XyzRecorder() override = default;
+    XyzRecorder(const XyzRecorder&) = delete;
+    XyzRecorder& operator=(const XyzRecorder&) = delete;
     XyzRecorder(XyzRecorder&&) noexcept = default;
     XyzRecorder& operator=(XyzRecorder&&) noexcept = default;
 

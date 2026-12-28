@@ -19,6 +19,8 @@ class PairBuck : public Pair
     /// @param cutoff Pair cutoff [Å] (must be > 0).
     PairBuck(double A, double rho, double C, double cutoff);
     ~PairBuck() override;
+    PairBuck(const PairBuck&) = delete;
+    PairBuck& operator=(const PairBuck&) = delete;
     PairBuck(PairBuck&&) noexcept;
     PairBuck& operator=(PairBuck&&) noexcept;
 

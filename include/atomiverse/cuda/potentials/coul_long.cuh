@@ -31,6 +31,8 @@ class CoulLong : public Pair, public LongRangeParticipant, public CurvatureSourc
     /// @param s14 Dimensionless weight at three bonds.
     void set_special_bonds(double s12, double s13, double s14);
     ~CoulLong() override;
+    CoulLong(const CoulLong&) = delete;
+    CoulLong& operator=(const CoulLong&) = delete;
     CoulLong(CoulLong&&) noexcept;
     CoulLong& operator=(CoulLong&&) noexcept;
 

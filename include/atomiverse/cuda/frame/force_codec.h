@@ -68,7 +68,7 @@ ATV_FORCE_HD bool encode_force(T value, Word& encoded)
     const auto coarse = static_cast<long long>(scaled);
     if constexpr (std::is_same_v<Word, ForceWords>)
     {
-        const double remainder = ::fma(double(value), kForceFixedScale, -double(coarse));
+        const double remainder = ::fma(static_cast<double>(value), kForceFixedScale, -static_cast<double>(coarse));
         // Near the limit the product can round by 512 coarse ticks.
         // Split after rounding so even a carry from the last bit is included.
         const auto ticks = ::llrint(remainder * kResidualScale);

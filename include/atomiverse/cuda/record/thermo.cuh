@@ -50,12 +50,15 @@ class Thermo : public AsyncRecorder
     /// @param keywords column keywords; empty selects the default
     ///        `step temp pe ke etotal`.
     /// @param filename Optional second sink for the same lines.
-    explicit Thermo(int every = 1, std::vector<std::string> keywords = {}, std::string filename = "")
+    explicit Thermo(int every = 1, const std::vector<std::string>& keywords = {}, std::string filename = "")
         : every_(every), style_(keywords.empty() ? ThermoStyle{} : ThermoStyle{keywords}),
           filename_(std::move(filename))
     {
     }
 
+    ~Thermo() override = default;
+    Thermo(const Thermo&) = delete;
+    Thermo& operator=(const Thermo&) = delete;
     Thermo(Thermo&&) noexcept = default;
     Thermo& operator=(Thermo&&) noexcept = default;
 

@@ -46,6 +46,9 @@ class ProjectedGradient final : public Optimizer
     explicit ProjectedGradient(std::map<int, double> targets, double scale = 0.1, double max_step = 0.2,
                                double tolerance = 1e-12, int projections = 32, int trials = 32);
     ~ProjectedGradient() override;
+    ProjectedGradient(const ProjectedGradient&) = delete;
+    ProjectedGradient& operator=(const ProjectedGradient&) = delete;
+    ProjectedGradient& operator=(ProjectedGradient&&) = delete;
     ProjectedGradient(ProjectedGradient&&) noexcept;
     /// @brief Identify the optimizer.
     /// @return Driver name.

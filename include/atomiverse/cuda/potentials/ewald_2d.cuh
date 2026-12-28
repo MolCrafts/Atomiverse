@@ -18,6 +18,9 @@ class Ewald2D final : public Pair
     /// @param accuracy Dimensionless reciprocal Gaussian tail threshold.
     Ewald2D(double alpha, double cutoff, double accuracy = 1e-16);
     ~Ewald2D() override;
+    Ewald2D(const Ewald2D&) = delete;
+    Ewald2D& operator=(const Ewald2D&) = delete;
+    Ewald2D& operator=(Ewald2D&&) = delete;
     Ewald2D(Ewald2D&&) noexcept;
     /// @brief Identify the interaction.
     /// @return Component name.

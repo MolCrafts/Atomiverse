@@ -17,6 +17,8 @@ class DampedPair final : public Potential, public NeighborConsumer
     /// @param cutoff Positive truncation radius [run length].
     DampedPair(double alpha, double cutoff);
     ~DampedPair() override;
+    DampedPair(const DampedPair&) = delete;
+    DampedPair& operator=(const DampedPair&) = delete;
     DampedPair(DampedPair&&) noexcept;
     DampedPair& operator=(DampedPair&&) noexcept;
     /// @brief Subtract the unweighted fraction of bare Coulomb inside the cutoff.

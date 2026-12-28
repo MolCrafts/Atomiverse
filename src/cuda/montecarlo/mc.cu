@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 
 #include "atomiverse/core/driver_template_impl.h"
@@ -117,12 +118,14 @@ __global__ void internal::resolve(Transaction* tx, Frame::Atoms a, SystemScalars
     if (row < 0)
         return;
     pos_t* p[]{a.x, a.y, a.z};
-    pos_t* c[]{a.x_corr, a.y_corr, a.z_corr};
     for (int k = 0; k < 3; ++k)
     {
         p[k][row] = tx->position[k];
         if constexpr (kPositionCorrection)
+        {
+            pos_t* c[]{a.x_corr, a.y_corr, a.z_corr};
             c[k][row] = tx->correction[k];
+        }
         a.image[3 * row + k] = tx->image[k];
     }
 }
@@ -242,17 +245,11 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
             throw std::invalid_argument("Invalid replay row or uniform");
     }
     DispatchGuard dispatch{*this};
-    struct RunCleanup
-    {
-        MC& chain;
-        TranslateMove& move;
-        ~RunCleanup()
-        {
-            move.transaction_ = nullptr;
-            if (chain.backend_)
-                chain.backend_->set_report_step(-1);
-        }
-    } cleanup{*this, move};
+    const ATV::detail::ScopeExit cleanup([this, &move] {
+        move.transaction_ = nullptr;
+        if (backend_)
+            backend_->set_report_step(-1);
+    });
     try
     {
         setup_pass(frame);
@@ -315,7 +312,7 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
             {
                 backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
             }
         }

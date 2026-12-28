@@ -48,10 +48,10 @@ __global__ void conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __re
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    acc_t f2 = acc_t(0);
-    acc_t fmag = acc_t(0);
-    acc_t d2 = acc_t(0);
-    acc_t dmax = acc_t(0);
+    auto f2 = static_cast<acc_t>(0);
+    auto fmag = static_cast<acc_t>(0);
+    auto d2 = static_cast<acc_t>(0);
+    auto dmax = static_cast<acc_t>(0);
     if (i < n && (!fixed || !fixed[i]))
     {
         const auto fxi = decode_force<acc_t>(fx[i]);
@@ -66,9 +66,9 @@ __global__ void conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __re
             mixed_t dz = load_position(z, zc, i) - x_prev[2 * n + i];
             if (!image_aligned)
                 box.min_image(dx, dy, dz);
-            const acc_t ax = acc_t(dx);
-            const acc_t ay = acc_t(dy);
-            const acc_t az = acc_t(dz);
+            const auto ax = static_cast<acc_t>(dx);
+            const auto ay = static_cast<acc_t>(dy);
+            const auto az = static_cast<acc_t>(dz);
             d2 = ax * ax + ay * ay + az * az;
             dmax = fmax(fabs(ax), fmax(fabs(ay), fabs(az)));
         }

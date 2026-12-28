@@ -15,6 +15,9 @@ class InternalCoordinates final : public cuda::Optimizer
     /// @param max_step Positive Cartesian and primitive step bound [length].
     explicit InternalCoordinates(double inverse_curvature = 0.01, double max_step = 0.2);
     ~InternalCoordinates() override;
+    InternalCoordinates(const InternalCoordinates&) = delete;
+    InternalCoordinates& operator=(const InternalCoordinates&) = delete;
+    InternalCoordinates& operator=(InternalCoordinates&&) = delete;
     InternalCoordinates(InternalCoordinates&&) noexcept;
     /// @brief Identify the optimizer.
     /// @return Component name.

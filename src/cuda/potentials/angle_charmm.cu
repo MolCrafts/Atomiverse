@@ -11,13 +11,16 @@ struct AngleCharmm::State
 {
     std::vector<force_t> coefficients;
     force_t* device = nullptr;
-    int types;
-    bool endpoint;
+    int types = 0;
+    bool endpoint = false;
+    State() = default;
     ~State()
     {
         if (device)
             cudaFree(device);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub,
@@ -26,7 +29,7 @@ AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0, std:
 {
     ATV::internal::validate_angle_charmm(K, theta0, Kub, r0);
     state_->types = static_cast<int>(K.size());
-    state_->endpoint = std::any_of(Kub.begin(), Kub.end(), [](double k) { return k != 0; });
+    state_->endpoint = std::ranges::any_of(Kub, [](double k) { return k != 0; });
     auto& table = state_->coefficients;
     table.reserve(K.size() * (state_->endpoint ? 4 : 2));
     table.insert(table.end(), K.begin(), K.end());

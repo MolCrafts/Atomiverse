@@ -47,8 +47,10 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
     /// @param dt Positive finite timestep in run units (fs in real units).
     /// @param d_oh O–H distance [Å] (TIP3P default 0.9572).
     /// @param d_hh H–H distance [Å] (TIP3P default 1.5139).
-    FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
+    explicit FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
     ~FixSettle() override;
+    FixSettle(const FixSettle&) = delete;
+    FixSettle& operator=(const FixSettle&) = delete;
     FixSettle(FixSettle&&) noexcept;
     FixSettle& operator=(FixSettle&&) noexcept;
 
@@ -87,7 +89,7 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
     {
         TagInt o, h1, h2;
     };
-    double dt_;
+    double dt_ = 0;
     double d_oh_, d_hh_;
     std::vector<Water> waters_;
     struct State;

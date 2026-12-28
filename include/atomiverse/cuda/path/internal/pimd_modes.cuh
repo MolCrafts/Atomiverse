@@ -22,7 +22,7 @@ class PimdModes
     [[nodiscard]] double* velocities() const { return v_; }
 
   private:
-    double *q_, *v_;
+    double *q_ = nullptr, *v_ = nullptr;
     std::vector<TagInt> tags;
     std::unique_ptr<double, decltype(&cudaFree)> storage_{nullptr, cudaFree};
     int beads_, width_, count_;

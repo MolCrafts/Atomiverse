@@ -113,7 +113,7 @@ EventRing::Ticket EventRing::begin(cudaStream_t stream, SiteId site, std::uint8_
     }
     if (capture_)
     {
-        const cudaEvent_t mark = mark_();
+        auto* const mark = mark_();
         ATV_CUDA_CHECK(cudaEventRecordWithFlags(mark, stream, cudaEventRecordExternal));
         GraphBrackets::Bracket b;
         b.site = site;
@@ -148,7 +148,7 @@ void EventRing::end(Ticket ticket, cudaStream_t stream)
         const std::size_t i = ticket & ~kCaptureBit;
         if (!capture_ || i >= capture_->brackets_.size())
             return;
-        const cudaEvent_t mark = mark_();
+        auto* const mark = mark_();
         ATV_CUDA_CHECK(cudaEventRecordWithFlags(mark, stream, cudaEventRecordExternal));
         capture_->brackets_[i].stop_mark = mark;
         return;
@@ -237,9 +237,9 @@ void EventRing::end_capture(cudaGraph_t graph)
     ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nullptr, &n));
     std::vector<cudaGraphNode_t> nodes(n);
     ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nodes.data(), &n));
-    for (const cudaGraphNode_t node : nodes)
+    for (auto* const node : nodes)
     {
-        cudaGraphNodeType type;
+        cudaGraphNodeType type{};
         ATV_CUDA_CHECK(cudaGraphNodeGetType(node, &type));
         if (type != cudaGraphNodeTypeEventRecord)
             continue;
@@ -389,7 +389,7 @@ ProfileScope::~ProfileScope()
     {
         ring_->end(ticket_, stream_);
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): a destructor must not throw
     {
         // A failed stop record leaves the interval open; harvest_all counts
         // it as dropped. A destructor must not throw.

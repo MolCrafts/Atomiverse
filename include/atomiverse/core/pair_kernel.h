@@ -419,7 +419,7 @@ struct CoulKernel
     ATV_PAIR_HD [[nodiscard]] double cutoff() const { return cutoff_sq; }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2, T qi, T qj, T excluded = T(0)) const
+    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2, T qi, T qj, T excluded = static_cast<T>(0)) const
     {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         // One reciprocal square root instead of a square root and two

@@ -108,7 +108,10 @@ struct PairGaussianCoul::State
     internal::ClusterTileEngine<Gaussian> tiles;
     force_t* widths = nullptr;
     Gaussian term{};
+    State() = default;
     ~State() { cudaFree(widths); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 PairGaussianCoul::PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self)
@@ -169,7 +172,7 @@ void PairGaussianCoul::invalidate_inputs(InputChange changes, const BuildContext
 
 void PairGaussianCoul::compute(const LaunchContext& ctx)
 {
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
     const auto& f = ctx.frame;
     if (include_self_ && ctx.energy_requested && state_->widths && f.capacity() > 0)
     {

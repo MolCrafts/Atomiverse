@@ -16,8 +16,10 @@ class DihedralMultiHarmonic : public Dihedral
 {
   public:
     /// @param C Per-type arrays of 5 coefficients {C0..C4} [eV].
-    DihedralMultiHarmonic(std::vector<std::array<double, 5>> C);
+    explicit DihedralMultiHarmonic(std::vector<std::array<double, 5>> C);
     ~DihedralMultiHarmonic() override;
+    DihedralMultiHarmonic(const DihedralMultiHarmonic&) = delete;
+    DihedralMultiHarmonic& operator=(const DihedralMultiHarmonic&) = delete;
     DihedralMultiHarmonic(DihedralMultiHarmonic&&) noexcept;
     DihedralMultiHarmonic& operator=(DihedralMultiHarmonic&&) noexcept;
 

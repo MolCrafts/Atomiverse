@@ -9,7 +9,7 @@ namespace ATV::python
 struct PythonCG
 {
     cpu::task::CGParams params;
-    bool fixed_fletcher_reeves;
+    bool fixed_fletcher_reeves = false;
 };
 
 } // namespace ATV::python

@@ -22,6 +22,8 @@ class DihedralClass2 final : public Dihedral
     ///        type ID (the CPU `DihedralClass2` rows).
     explicit DihedralClass2(std::vector<DihedralClass2Coeff> rows);
     ~DihedralClass2() override;
+    DihedralClass2(const DihedralClass2&) = delete;
+    DihedralClass2& operator=(const DihedralClass2&) = delete;
     DihedralClass2(DihedralClass2&&) noexcept;
     DihedralClass2& operator=(DihedralClass2&&) noexcept;
 

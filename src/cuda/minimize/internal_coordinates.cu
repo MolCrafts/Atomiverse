@@ -143,7 +143,7 @@ __device__ void slopes(View v, int index, WilsonStep<Grid> s, Box box, double ca
         if (v.fixed && v.fixed[row])
             continue;
         // Round the candidate to integration precision before testing motion.
-        double delta = double(mixed_t(s.x[k])) - s.origin[k];
+        double delta = static_cast<double>(static_cast<mixed_t>(s.x[k])) - s.origin[k];
         double g = Endpoint ? -decode_force<double, true>(force[k % 3][row]) : s.g[k];
         slope += g * delta;
         peak = fmax(peak, fabs(delta));
@@ -342,7 +342,7 @@ struct WilsonTrials::Storage
     thrust::device_vector<WilsonTeam> teams;
     GraphRing proposal, endpoint;
 
-    bool launch_trial(GraphRing& ring, cudaStream_t stream)
+    bool launch_trial(GraphRing& ring, cudaStream_t stream) const
     {
         if (!view.batch || !ring.ready() || !stream || graph_capture::active(stream))
             return false;
@@ -353,13 +353,13 @@ struct WilsonTrials::Storage
     template <Stage stage>
     void enqueue(cudaStream_t stream, Box box = {}, double cap = 0)
     {
-        int end = fragments.size();
+        int end = static_cast<int>(fragments.size());
         const Summary* gradient = total.data().get();
         if (small)
             process<stage, false><<<small, WilsonBlock<>::threads, 0, stream>>>(view, 0, small, box, cap, gradient);
         if (blocks)
         {
-            void* args[] = {&view, &small, &end, &box, &cap, &gradient};
+            void* args[] = {&view, &small, &end, &box, &cap, static_cast<void*>(&gradient)};
 #ifdef ATV_GPU_HIP
             ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(process<stage, true>), blocks,
                                                       WilsonBlock<>::threads, args, 0, stream));
@@ -399,20 +399,20 @@ struct WilsonTrials::Storage
                f.n_atoms()}
     {
         auto& groups = layout.fragments;
-        auto split = std::partition(groups.begin(), groups.end(),
-                                    [](Fragment f) { return std::max(3 * f.atoms, f.rows) <= WilsonBlock<>::threads; });
-        small = split - groups.begin();
+        const auto large = std::ranges::partition(
+            groups, [](Fragment f) { return std::max(3 * f.atoms, f.rows) <= WilsonBlock<>::threads; });
+        small = static_cast<int>(large.begin() - groups.begin());
         fragments = groups;
         view.fragments = fragments.data().get();
-        if (split != groups.end())
+        if (!large.empty())
         {
-            int device;
-            int sms;
+            int device = 0;
+            int sms = 0;
             ATV_CUDA_CHECK(cudaGetDevice(&device));
             ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
             int tiles = 0;
-            for (auto it = split; it != groups.end(); ++it)
-                tiles = std::max(tiles, cuda::grid_size(std::max(3 * it->atoms, it->rows), WilsonBlock<>::threads));
+            for (const Fragment& f : large)
+                tiles = std::max(tiles, cuda::grid_size(std::max(3 * f.atoms, f.rows), WilsonBlock<>::threads));
             blocks = std::numeric_limits<int>::max();
             limit<Stage::save>(sms);
             limit<Stage::direction>(sms);
@@ -424,7 +424,7 @@ struct WilsonTrials::Storage
                 throw std::runtime_error("Wilson cooperative grid cannot reside on this device");
             int count = 1;
 #ifndef ATV_GPU_HIP
-            count = std::min(static_cast<int>(groups.end() - split), std::max(1, blocks / 2));
+            count = std::min(static_cast<int>(large.size()), std::max(1, blocks / 2));
 #endif
             view.team_size = std::min(tiles, blocks / count);
             blocks = count * view.team_size;
@@ -577,11 +577,14 @@ struct InternalCoordinates::State
         conv.image_aligned_ = true;
     }
     ~State() { conv.destroy(); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
-InternalCoordinates::InternalCoordinates(double inverse, double cap) : inverse_(inverse), cap_(cap)
+InternalCoordinates::InternalCoordinates(double inverse_curvature, double max_step)
+    : inverse_(inverse_curvature), cap_(max_step)
 {
-    ATV::minimizer::internal::validate_wilson_step(inverse, cap);
+    ATV::minimizer::internal::validate_wilson_step(inverse_curvature, max_step);
 }
 InternalCoordinates::~InternalCoordinates() = default;
 InternalCoordinates::InternalCoordinates(InternalCoordinates&&) noexcept = default;

@@ -128,7 +128,7 @@ __global__ void interpolate(Mesh m, Frame::Atoms atoms, int n, const Stencil* si
         for (int a = 0; a < m.channels; ++a)
         {
             const double v = w * weights[static_cast<std::size_t>(atoms.type[i]) * m.channels + a];
-            if (!v)
+            if (v == 0)
                 continue;
             if constexpr (Gather)
             {
@@ -143,8 +143,8 @@ __global__ void interpolate(Mesh m, Frame::Atoms atoms, int n, const Stencil* si
     }
     if constexpr (Gather)
     {
-        for (int d = 0; d < 3; ++d)
-            f[d] = warp::reduce(group, f[d], [](double x, double y) { return x + y; });
+        for (double& component : f)
+            component = warp::reduce(group, component, [](double x, double y) { return x + y; });
         if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
         {
             add_force_owned(atoms.fx, i, static_cast<force_t>(f[0]), fault);
@@ -247,6 +247,7 @@ struct PairLJPME::State
     double *weights = nullptr, *coupling = nullptr, *field = nullptr, *partial = nullptr;
     Complex *rho = nullptr, *gradient = nullptr;
     cufftHandle forward{}, inverse{};
+    State() = default;
     ~State()
     {
         if (forward)
@@ -264,6 +265,8 @@ struct PairLJPME::State
         cudaFree(rho);
         cudaFree(gradient);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
     void plan(int n, cudaStream_t stream)
     {
         auto& m = mesh;
@@ -290,19 +293,19 @@ struct PairLJPME::State
 
 PairLJPME::PairLJPME(PairLJPME&&) noexcept = default;
 PairLJPME::~PairLJPME() = default;
-PairLJPME::PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha, std::array<int, 3> mesh, int order,
-                     longrange::LJMix mix, longrange::LJPart part, std::array<double, 3> special)
+PairLJPME::PairLJPME(const std::vector<LJTypeCoeff>& rows, double cutoff, double alpha, std::array<int, 3> mesh,
+                     int order, longrange::LJMix mix, longrange::LJPart part, std::array<double, 3> special)
     : Pair(cutoff), table_(rows, cutoff), alpha_(alpha), mesh_(mesh), order_(order), mix_(mix), part_(part),
-      special_(special)
+      special_(special),
+      cross_(longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha, mesh, order, mix, special))
 {
-    cross_ = longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha, mesh, order, mix, special);
 }
 void PairLJPME::build(const BuildContext& ctx)
 {
     const std::string who = "cuda::PairLJPME";
     const auto& box = ctx.runtime.host_box;
     if (!box.ortho || !std::isfinite(box.volume()) ||
-        !(box.length(0) > 2 * cutoff_ && box.length(1) > 2 * cutoff_ && box.length(2) > 2 * cutoff_))
+        !(box.length(0) > 2 * pair_cutoff() && box.length(1) > 2 * pair_cutoff() && box.length(2) > 2 * pair_cutoff()))
         throw std::invalid_argument(who + ": require orthorhombic lengths > twice the cutoff");
     auto types = internal::host_types(ctx.frame, who);
     const auto counts = longrange::internal::lj_type_counts(table_, types);
@@ -316,7 +319,7 @@ void PairLJPME::build(const BuildContext& ctx)
         internal::upload_rows(s.weights, mix.weights);
         internal::upload_rows(s.coupling, mix.coupling);
         auto& m = s.mesh;
-        std::copy(mesh_.begin(), mesh_.end(), m.k);
+        std::ranges::copy(mesh_, m.k);
         m.order = order_;
         m.alpha = alpha_;
         m.channels = mix.channels;
@@ -348,10 +351,10 @@ void PairLJPME::compute(const LaunchContext& ctx)
     auto& f = ctx.frame;
     const auto energy = energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested);
     auto* stress = ctx.stress_requested ? f.scalars->stress : nullptr;
-    refresh<<<1, 1, 0, stream>>>(box, s.revision, cutoff_, f.force_fault);
+    refresh<<<1, 1, 0, stream>>>(box, s.revision, pair_cutoff(), f.force_fault);
     if (s.coeff && internal::screened_pair_ready(ctx, "lj/pme"))
     {
-        const auto cut2 = static_cast<force_t>(cutoff_ * cutoff_);
+        const auto cut2 = static_cast<force_t>(pair_cutoff() * pair_cutoff());
         auto run = [&](auto e, auto v) {
             constexpr bool E = decltype(e)::value;
             constexpr bool V = decltype(v)::value;

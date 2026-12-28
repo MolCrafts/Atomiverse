@@ -61,6 +61,8 @@ class MC final : public Driver<sampling::Phase>
     /// @param seed Random stream seed.
     MC(double temperature, std::uint64_t seed);
     ~MC() override;
+    MC(const MC&) = delete;
+    MC& operator=(const MC&) = delete;
 
     /// @brief Install the translation component.
     /// @param move Owned single-row proposer.

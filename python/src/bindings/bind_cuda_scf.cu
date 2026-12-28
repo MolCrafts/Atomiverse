@@ -53,7 +53,7 @@ class CudaHfHandle
             throw std::runtime_error("CUDA HF methods do not support MPI launcher tasks");
     }
 
-    void run(nb::object frame_obj)
+    void run(const nb::object& frame_obj)
     {
         require_local();
         auto frame = borrow_molpy_frame(frame_obj);
@@ -66,7 +66,7 @@ class CudaHfHandle
         ATV::cpu::to_molpy(work, *frame);
     }
 
-    ForceArray forces(nb::object frame_obj)
+    ForceArray forces(const nb::object& frame_obj)
     {
         require_local();
         auto frame = borrow_molpy_frame(frame_obj);
@@ -169,11 +169,11 @@ void bind_cuda_scf(nb::module_& m)
             nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "calc_energy",
-            [](FullCI& method, nb::object frame) {
+            [](FullCI& method, const nb::object& frame) {
                 CudaHfHandle<RHF>::require_local();
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
-                ATV::cpu::scf::FCIResult result;
+                ATV::cpu::scf::FCIResult result{};
                 {
                     nb::gil_scoped_release release;
                     result = method.calc_energy(work);

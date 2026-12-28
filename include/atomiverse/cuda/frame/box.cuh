@@ -236,7 +236,8 @@ struct Box : BoxGeometry<geom_t>
                 fabs(cell[5]) < kOrthoEps && fabs(cell[6]) < kOrthoEps && fabs(cell[7]) < kOrthoEps;
         for (int axis = 0; axis < 3; ++axis)
         {
-            const geom_t length = cell[4 * axis];
+            const int diagonal = 4 * axis;
+            const geom_t length = cell[diagonal];
             inv_l[axis] = length > static_cast<geom_t>(0) ? static_cast<geom_t>(1) / length : static_cast<geom_t>(0);
             half_l[axis] = static_cast<geom_t>(0.5) * length;
         }

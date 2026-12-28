@@ -75,6 +75,7 @@ class StressConverged final : public Criterion
   private:
     friend class minimizer::Minimize;
     double target_, tolerance_;
+    // NOLINTNEXTLINE(modernize-use-default-member-init,cppcoreguidelines-use-default-member-init): set from arguments.
     bool axes_[3];
 };
 
@@ -91,7 +92,7 @@ enum class CellMode
 struct CellState;
 struct CellRule
 {
-    double target, tolerance;
+    double target = 0, tolerance = 0;
     bool axes[3]{}; // No axes selects the mean pressure.
     Criterion::DevicePolicy bind(const CellState* state) const;
 };
@@ -113,6 +114,7 @@ class CellRelax final : public Optimizer
     /// @brief Set target and step size.
     /// @param target Target in run pressure units.
     /// @param step Dimensionless gain or joint atomic step [run length].
+    // NOLINTNEXTLINE(modernize-avoid-c-style-cast): the default argument has no cast.
     explicit CellRelax(double target = 0, double step = mode == Mode::joint ? 0.01 : 0.05) : P_target_(target)
     {
         ATV::minimizer::internal::require_target_pressure(kName, target);

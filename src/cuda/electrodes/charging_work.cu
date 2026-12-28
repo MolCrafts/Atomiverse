@@ -47,11 +47,14 @@ struct ChargingWork::State
 {
     Applied* groups = nullptr;
     double* last = nullptr;
+    State() = default;
     ~State()
     {
         cudaFree(groups);
         cudaFree(last);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 ChargingWork::ChargingWork(std::vector<int> types, std::vector<double> potentials)
     : types_(std::move(types)), volts_(std::move(potentials))
@@ -71,7 +74,7 @@ void ChargingWork::build(const BuildContext& ctx)
         groups.push_back({types_[g], ctx.runtime.units.electric_potential(volts_[g])});
     if (!groups.empty())
     {
-        std::sort(groups.begin(), groups.end());
+        std::ranges::sort(groups, {}, &Applied::type);
         auto bytes = groups.size() * sizeof(Applied);
         ATV_CUDA_CHECK(device_malloc(&state_->groups, bytes));
         ATV_CUDA_CHECK(cudaMemcpy(state_->groups, groups.data(), bytes, cudaMemcpyHostToDevice));
@@ -85,7 +88,7 @@ void ChargingWork::launch(const LaunchContext& ctx)
     if (types_.empty() || !ctx.frame.n_local())
         return;
     work<<<grid_size(ctx.frame.n_local()), kDefaultBlock, 0, stream>>>(
-        ctx.frame.atoms, ctx.frame.n_local(), state_->groups, types_.size(), state_->last,
+        ctx.frame.atoms, ctx.frame.n_local(), state_->groups, static_cast<int>(types_.size()), state_->last,
         energy_term(ctx.frame.scalars, EnergyKind::ChargingWork, ctx.energy_requested));
     ATV_CUDA_CHECK(cudaGetLastError());
 }

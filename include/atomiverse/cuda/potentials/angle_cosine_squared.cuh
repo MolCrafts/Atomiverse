@@ -14,9 +14,11 @@ class AngleCosineSquared : public Potential
     /// @param K Bend stiffness [energy].
     /// @param theta0 Equilibrium angle [rad].
     /// @throws std::invalid_argument for invalid or empty tables.
-    AngleCosineSquared(std::vector<double> K, std::vector<double> theta0);
+    AngleCosineSquared(std::vector<double> K, const std::vector<double>& theta0);
 
     ~AngleCosineSquared() override;
+    AngleCosineSquared(const AngleCosineSquared&) = delete;
+    AngleCosineSquared& operator=(const AngleCosineSquared&) = delete;
     AngleCosineSquared(AngleCosineSquared&&) noexcept;
     AngleCosineSquared& operator=(AngleCosineSquared&&) noexcept;
     /// @brief Identify this style.

@@ -21,7 +21,7 @@ void bind_cuda_xc(nb::module_& m)
         .value("RawFunctional", SpinDensityPolicy::RawFunctional);
     m.def(
         "xc_pbe_spin_grid",
-        [](const std::string& xc, Grid input, SpinDensityPolicy policy, PbeEndpoint endpoint) {
+        [](const std::string& xc, const Grid& input, SpinDensityPolicy policy, PbeEndpoint endpoint) {
             const auto type = xc_from_name(xc);
             const auto n = input.shape(1);
             if (!n || n > std::numeric_limits<int>::max())

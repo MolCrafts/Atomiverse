@@ -28,9 +28,9 @@ class FixOscillatingEfield : public cuda::Potential, public cuda::TimestepConsum
     /// @param dt Positive timestep [run time].
     /// @param phase Phase offset [rad].
     FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.)
+        : timestep_(dt)
     {
         ATV::md::internal::validate_oscillating_timestep(dt);
-        timestep_ = dt;
         set_field(Ex0, Ey0, Ez0);
         set_waveform(period, phase);
     }

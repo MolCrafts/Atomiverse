@@ -83,6 +83,7 @@ __global__ void check_rows(const int* rows, int n, double* result)
 
 // One cooperative block keeps the entire fit on chip. Striding permits
 // selections larger than a block without a fixed atom-count limit.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one cooperative block, stage by stage.
 __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* reference, double* residual, double k,
                          double target, double* result, acc_t* energy, bool forces, acc_t* stress, ForceFault* fault)
 {
@@ -236,12 +237,13 @@ struct Record
     int count;
     double k, center;
     double cv = 0, energy = 0;
-    enum
+    enum class Error
     {
         ok,
         invalid_tag,
         undefined_cv
-    } error = ok;
+    };
+    Error error = Error::ok;
 };
 } // namespace internal
 namespace
@@ -278,7 +280,7 @@ __device__ bool resolve(Record& rec, const std::int64_t* tags, int n)
     if (__syncthreads_or(static_cast<int>(duplicate || (lane < rec.count && found[lane] < 0))))
     {
         if (lane == 0)
-            rec.error = Record::invalid_tag;
+            rec.error = Record::Error::invalid_tag;
         return false;
     }
     if (lane < rec.count)
@@ -300,7 +302,7 @@ __global__ void restrain(Record* state, Frame::Atoms a, int n, Box box_arg, Forc
                          acc_t* energy, acc_t* stress)
 {
     auto& rec = *state;
-    if (rec.error != Record::ok || !resolve(rec, a.tag, n) || threadIdx.x)
+    if (rec.error != Record::Error::ok || !resolve(rec, a.tag, n) || threadIdx.x)
         return;
     double r[N][3];
 #pragma unroll
@@ -317,7 +319,7 @@ __global__ void restrain(Record* state, Frame::Atoms a, int n, Box box_arg, Forc
             r, [&box](double& x, double& y, double& z) { box.min_image(x, y, z); }, forces || stress, g) ||
         !isfinite(g.value))
     {
-        rec.error = Record::undefined_cv;
+        rec.error = Record::Error::undefined_cv;
         return;
     }
     const double d = g.value - rec.center;
@@ -373,7 +375,7 @@ void HarmonicBias::build(const BuildContext& ctx)
         sorted.reserve(n);
         for (const auto& [tag, index] : cv_->selection_)
             sorted.push_back({tag, index});
-        std::sort(sorted.begin(), sorted.end());
+        std::ranges::sort(sorted, {}, &internal::SelectedTag::tag);
         // Last RMSD, last energy, sticky failure flag, then reference and scratch.
         std::vector<double> upload(3 + 3 * n);
         for (std::size_t i = 0; i < n; ++i)
@@ -493,9 +495,9 @@ void HarmonicBias::on_retrieve(const BuildContext& /*ctx*/)
     }
     Record host{};
     ATV_CUDA_CHECK(cudaMemcpy(&host, record_, sizeof(host), cudaMemcpyDeviceToHost));
-    if (host.error == Record::invalid_tag)
+    if (host.error == Record::Error::invalid_tag)
         throw std::runtime_error("HarmonicBias: provide each selected tag exactly once locally");
-    if (host.error == Record::undefined_cv)
+    if (host.error == Record::Error::undefined_cv)
         throw std::runtime_error("HarmonicBias: undefined CV geometry");
     last_cv_ = host.cv;
     last_u_ = host.energy;

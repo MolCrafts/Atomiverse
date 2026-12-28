@@ -47,6 +47,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///         non-positive / non-finite α or cutoff.
     PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff);
     ~PairLJCutCoulLong() override;
+    PairLJCutCoulLong(const PairLJCutCoulLong&) = delete;
+    PairLJCutCoulLong& operator=(const PairLJCutCoulLong&) = delete;
     PairLJCutCoulLong(PairLJCutCoulLong&&) noexcept;
     PairLJCutCoulLong& operator=(PairLJCutCoulLong&&) noexcept;
 

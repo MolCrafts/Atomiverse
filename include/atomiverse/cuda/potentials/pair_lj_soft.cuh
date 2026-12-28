@@ -22,6 +22,8 @@ class PairLJSoft : public Pair
     /// @throws std::invalid_argument if any length/energy/α/p is non-positive.
     PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0);
     ~PairLJSoft() override;
+    PairLJSoft(const PairLJSoft&) = delete;
+    PairLJSoft& operator=(const PairLJSoft&) = delete;
     PairLJSoft(PairLJSoft&&) noexcept;
     PairLJSoft& operator=(PairLJSoft&&) noexcept;
 

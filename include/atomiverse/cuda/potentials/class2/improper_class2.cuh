@@ -26,6 +26,8 @@ class ImproperClass2 final : public Dihedral
     ///        type ID (the CPU `ImproperClass2` rows).
     explicit ImproperClass2(std::vector<ImproperClass2Coeff> rows);
     ~ImproperClass2() override;
+    ImproperClass2(const ImproperClass2&) = delete;
+    ImproperClass2& operator=(const ImproperClass2&) = delete;
     ImproperClass2(ImproperClass2&&) noexcept;
     ImproperClass2& operator=(ImproperClass2&&) noexcept;
 

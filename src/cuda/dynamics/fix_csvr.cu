@@ -188,8 +188,9 @@ FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std:
     require_positive(T_start, "T_start");
     require_positive(tau, "tau");
     require_positive(dt, "dt");
-    std::sort(types_.begin(), types_.end());
-    types_.erase(std::unique(types_.begin(), types_.end()), types_.end());
+    std::ranges::sort(types_);
+    const auto repeated = std::ranges::unique(types_);
+    types_.erase(repeated.begin(), repeated.end());
     for (int t : types_)
     {
         if (t < 0)

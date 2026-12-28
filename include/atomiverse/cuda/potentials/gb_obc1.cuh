@@ -55,6 +55,9 @@ class GbObc1 final : public Potential, public NeighborConsumer
     void on_retrieve(const BuildContext& /*ctx*/) override;
     void destroy(const DestroyContext& /*ctx*/) override;
     ~GbObc1() override;
+    GbObc1(const GbObc1&) = delete;
+    GbObc1& operator=(const GbObc1&) = delete;
+    GbObc1& operator=(GbObc1&&) = delete;
     GbObc1(GbObc1&&) noexcept;
 
   private:

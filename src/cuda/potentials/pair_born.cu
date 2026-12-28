@@ -133,7 +133,7 @@ void PairBorn::build(const BuildContext& ctx)
                                     static_cast<force_t>(c.sigma),
                                     static_cast<force_t>(c.C),
                                     static_cast<force_t>(c.D),
-                                    static_cast<force_t>(energy_shift_ ? shift_of(c, cutoff_) : 0.0),
+                                    static_cast<force_t>(energy_shift_ ? shift_of(c, pair_cutoff()) : 0.0),
                                     1};
         host[static_cast<std::size_t>(c.type_i) * nt + c.type_j] = e;
         host[static_cast<std::size_t>(c.type_j) * nt + c.type_i] = e;
@@ -155,7 +155,7 @@ void PairBorn::build(const BuildContext& ctx)
             {
                 if (!row[ti * nt + tj])
                     continue;
-                const LJTail t = born_tail(*row[ti * nt + tj], cutoff_, counts[ti], counts[tj]);
+                const LJTail t = born_tail(*row[ti * nt + tj], pair_cutoff(), counts[ti], counts[tj]);
                 etail_pref_ += t.energy;
                 ptail_pref_ += t.virial;
             }
@@ -183,7 +183,7 @@ void PairBorn::compute(const LaunchContext& ctx)
     if (!pairs || pairs->num_clusters <= 0)
         return;
     auto& frame = ctx.frame;
-    const force_t cut2 = static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_);
+    const force_t cut2 = static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff());
     const bool energy = ctx.energy_requested;
     const bool virial = ctx.stress_requested;
     acc_t* const stress = virial ? &frame.scalars->stress[0] : nullptr;
@@ -222,7 +222,7 @@ void PairBorn::compute(const LaunchContext& ctx)
 
 void PairBorn::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
 {
-    state_->tiles.curvature(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_), rows);
+    state_->tiles.curvature(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()), rows);
 }
 
 } // namespace ATV::cuda

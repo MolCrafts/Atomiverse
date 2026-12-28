@@ -8,9 +8,7 @@
 #pragma once
 #include "atomiverse/core/input_change.h"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class Context;
@@ -21,7 +19,7 @@ class DriverNode
 {
   public:
     virtual ~DriverNode() = default;
-    virtual bool uses_electronic_frame() const { return false; }
+    [[nodiscard]] virtual bool uses_electronic_frame() const { return false; }
 
     /// @brief Prepare this loop's Plan and workspace using the parent execution.
     /// Geometry-dependent values are refreshed when the loop runs.
@@ -40,7 +38,7 @@ class DriverNode
 
     /// @brief Finalize deferred results after the parent checks device faults.
     /// @param ctx Parent context at the retrieval boundary.
-    virtual void retrieve_nested(Context& ctx) {}
+    virtual void retrieve_nested(Context& /*ctx*/) {}
 
     /// @brief Release this loop's attachment to the parent execution.
     /// Method-owned reusable workspace may survive this detach.
@@ -50,14 +48,13 @@ class DriverNode
 
     /// @brief Nested budget when the caller passes `< 0`.
     /// @return Preset default (0 unless overridden).
-    virtual int default_budget() const { return 0; }
+    [[nodiscard]] virtual int default_budget() const { return 0; }
 
-    virtual bool supports_input_changes(InputChange changes) const
+    [[nodiscard]] virtual bool supports_input_changes(InputChange changes) const
     {
         return !has_input_change(changes, InputChange::Identity);
     }
-    virtual void invalidate_inputs(InputChange, Context&, Frame&) {}
+    virtual void invalidate_inputs(InputChange /*changes*/, Context& /*ctx*/, Frame& /*frame*/) {}
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

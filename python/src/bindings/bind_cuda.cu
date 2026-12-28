@@ -206,6 +206,7 @@ void require_local_cuda()
     if (cpu::task::LauncherGate{}.active())
         throw std::runtime_error("CUDA Python drivers do not support MPI launcher tasks");
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 struct CudaEvaluateHandle
 {
 #ifdef ATV_HAS_MD
@@ -227,7 +228,7 @@ struct CudaEvaluateHandle
                                      "new driver to change its plan");
         }
     }
-    void run(nb::object obj)
+    void run(const nb::object& obj)
     {
 #ifdef ATV_HAS_MD
         python::SoftRun soft_run(soft_terms);
@@ -564,11 +565,14 @@ struct CudaMdHandle
     using Spring = cuda::md::FixSpringSelf;
     inline static std::set<Spring*> attached_springs;
     std::vector<Spring*> springs;
+    CudaMdHandle() = default;
     ~CudaMdHandle()
     {
         for (auto* spring : springs)
             attached_springs.erase(spring);
     }
+    CudaMdHandle(const CudaMdHandle&) = delete;
+    CudaMdHandle& operator=(const CudaMdHandle&) = delete;
     // Native MD retains a pointer to its host boundary across chunks. Preserve
     // that Frame address and its Python owner until after the driver dies.
     // Langevin and the MTK NPT integrator are declared before the driver so
@@ -604,7 +608,7 @@ struct CudaMdHandle
                                      "driver to change its plan");
         }
     }
-    void run(nb::object obj, BigInt steps)
+    void run(const nb::object& obj, BigInt steps)
     {
         python::SoftRun soft_run(soft_terms);
         require_local_cuda();
@@ -696,7 +700,7 @@ struct CudaMdHandle
                 {
                     rec->flush();
                 }
-                catch (...)
+                catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
                 {
                 }
             }
@@ -828,6 +832,7 @@ void bind_cuda_nemd(nb::module_& m)
 }
 #endif
 #ifdef ATV_HAS_MINIMIZER
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 struct CudaMinimizeHandle
 {
     cuda::minimizer::Minimize driver;
@@ -878,7 +883,7 @@ struct CudaMinimizeHandle
                                      "new driver to change its plan");
         }
     }
-    cpu::task::TaskResult run(nb::object obj, BigInt steps)
+    cpu::task::TaskResult run(const nb::object& obj, BigInt steps)
     {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);

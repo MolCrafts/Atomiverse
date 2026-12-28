@@ -175,6 +175,7 @@ __global__ void initialize(Work w, const Param* params, int count, const int* ty
 
 // Slot order changes at rebuild. All Krylov vectors stay in Frame order.
 // Every lane participates in the broadcasts, including padding lanes.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one warp walks one cluster row, stage by stage.
 __global__ void multiply(Work w, PairList list, Box geometry, double k, double rc2, bool check)
 {
     if (!check && !w.c->active[0] && !w.c->active[1])
@@ -341,7 +342,10 @@ struct QEq::State
         solution = nullptr;
         w = {};
     }
+    State() = default;
     ~State() { release(); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 QEq::QEq(double cutoff, double qtot) : cutoff_(cutoff), qtot_(qtot), state_(std::make_unique<State>())
@@ -541,7 +545,7 @@ __global__ void product(Work w, Edges edges, bool check)
 __global__ void gate(Control* c, cudaGraphConditionalHandle handle)
 {
     cudaGraphSetConditional(handle,
-                            static_cast<unsigned int>(!c->failed && (c->active[0] || c->active[1]) &&
+                            static_cast<unsigned int>(c->failed == 0 && (c->active[0] || c->active[1]) &&
                                                       max(c->iterations[0], c->iterations[1]) < pcg::max_iterations));
 }
 
@@ -570,6 +574,7 @@ struct IterationGraph
     cudaStream_t stream{}, side{};
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
+    IterationGraph() = default;
     ~IterationGraph()
     {
         if (exec)
@@ -581,6 +586,8 @@ struct IterationGraph
         if (stream)
             cudaStreamDestroy(stream);
     }
+    IterationGraph(const IterationGraph&) = delete;
+    IterationGraph& operator=(const IterationGraph&) = delete;
 };
 void solver_check(cusolverStatus_t status)
 {
@@ -594,11 +601,11 @@ void direct(Work w, Geometry g)
     solver_check(cusolverDnCreate(&handle));
     std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>, decltype(&cusolverDnDestroy)> owner(handle,
                                                                                                    cusolverDnDestroy);
-    thrust::device_vector<double> matrix(size_t(n) * n);
+    thrust::device_vector<double> matrix(static_cast<size_t>(n) * n);
     thrust::device_vector<double> rhs(2 * n);
     thrust::device_vector<int> info(1);
-    auto a = matrix.data().get();
-    auto b = rhs.data().get();
+    auto* a = matrix.data().get();
+    auto* b = rhs.data().get();
     int size = 0;
     solver_check(cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n, a, n, &size));
     thrust::device_vector<double> scratch(size);
@@ -647,7 +654,7 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
     for (int i = 0; i < n; ++i)
     {
         const int t = types[i];
-        if (std::none_of(params.begin(), params.end(), [&](Param p) { return p.type == t; }))
+        if (std::ranges::none_of(params, [&](Param p) { return p.type == t; }))
             throw std::runtime_error("QEq: no set_type parameters for atom type " + std::to_string(t));
     }
     State work;
@@ -682,8 +689,8 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
         cpu::internal::MicMatrix q;
         cpu::internal::MicMatrix r;
         cpu::internal::mic_reduce(frame.box.cell(), q, r);
-        std::copy(q.begin(), q.end(), geometry.q);
-        std::copy(r.begin(), r.end(), geometry.r);
+        std::ranges::copy(q, geometry.q);
+        std::ranges::copy(r, geometry.r);
     }
     thrust::device_vector<Vec> scratch(grid_size(blocks));
     auto reduce = [&](Stage stage, cudaStream_t stream = nullptr) {
@@ -698,7 +705,7 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
         }
         finish<<<1, B, 0, stream>>>(current, count, stage, qtot_);
     };
-    initialize<<<blocks, B>>>(w, work.types, params.size(), ids.data().get());
+    initialize<<<blocks, B>>>(w, work.types, static_cast<int>(params.size()), ids.data().get());
     reduce(Stage::initial);
     bool sparse = false;
     if (periodic && n >= 16 && length(span) * (1. - 1e-10) >= 4 * cutoff_)
@@ -802,7 +809,7 @@ void QEq::set_type(int type, double chi, double eta)
     if (state_->types)
         throw std::logic_error("QEq: register types before building the run");
     auto& params = state_->params;
-    auto it = std::find_if(params.begin(), params.end(), [&](Param p) { return p.type == type; });
+    auto it = std::ranges::find_if(params, [&](Param p) { return p.type == type; });
     if (it == params.end())
     {
         params.push_back({type, chi, eta});
@@ -834,7 +841,7 @@ void QEq::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(types.data(), ctx.frame.atoms.type, n * sizeof(int), cudaMemcpyDeviceToHost));
     for (int type : types)
     {
-        if (std::none_of(s.params.begin(), s.params.end(), [&](Param p) { return p.type == type; }))
+        if (std::ranges::none_of(s.params, [&](Param p) { return p.type == type; }))
             throw std::runtime_error("QEq: missing set_type for type " + std::to_string(type));
     }
     s.release();
@@ -858,7 +865,8 @@ void QEq::launch(const LaunchContext& ctx)
     const auto& list = *ctx.runtime.md.pair_list;
     const double k = ctx.runtime.units.coulomb_constant();
     auto reduce = [&](Stage stage) { finish<<<1, kDefaultBlock, 0, stream>>>(w, s.blocks, stage, qtot_); };
-    initialize<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.types, s.params.size(), ctx.frame.atoms.type);
+    initialize<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.types, static_cast<int>(s.params.size()),
+                                                       ctx.frame.atoms.type);
     reduce(Stage::initial);
     // A fixed graph shape. Inactive right-hand sides stay frozen independently.
     for (int iter = 0; iter < pcg::max_iterations; ++iter)

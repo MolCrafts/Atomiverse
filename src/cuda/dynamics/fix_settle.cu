@@ -163,8 +163,8 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
     const V3 b0{r[0], r[1], r[2]};
     const V3 c0{r[3], r[4], r[5]};
 
-    V3 ez;
-    V3 ex;
+    V3 ez{};
+    V3 ex{};
     if (!normalized(cross(b0, c0), ez) || !normalized(cross(a1, ez), ex))
     {
         raise_force_fault(fault, ForceFault::kConstraint, o);
@@ -240,6 +240,7 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
     place(xc3d, yc3d, zc1d, c1, pb, b);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one thread solves one water from start to end.
 __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
                                   mixed_t* __restrict__ vz, const mixed_t* __restrict__ mass,
                                   const int3* __restrict__ rows, int n_waters, mixed_t resolution, cuda::Box box,
@@ -352,7 +353,7 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
         mixed_t speed = 0;
         if (!(coincident[0] && coincident[1]))
         {
-            V3 normal;
+            V3 normal{};
             if (!normalized(cross({e[0][0], e[0][1], e[0][2]}, {e[1][0], e[1][1], e[1][2]}), normal))
             {
                 raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
@@ -451,7 +452,7 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
 
 FixSettle::FixSettle(double dt, double d_oh, double d_hh) : d_oh_(d_oh), d_hh_(d_hh), state_(std::make_unique<State>())
 {
-    set_timestep(dt);
+    FixSettle::set_timestep(dt);
     if (!(d_oh > 0.0) || !(d_hh > 0.0))
         throw std::invalid_argument("cuda::md::FixSettle: distances must be > 0");
     if (d_hh >= 2.0 * d_oh)

@@ -44,6 +44,7 @@ class StringMethod : public Driver<ATV::evaluate::Phase>
     BigInt run(const cpu::Frame& start, const cpu::Frame& end);
     /// @brief Inspect the last update.
     /// @return Whether its maximum perpendicular force fell below f_tol.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the band also asks whether it has run.
     bool converged() const { return ready_ && Driver::converged(); }
     /// @brief Inspect one final energy.
     /// @param i Zero-based image index.

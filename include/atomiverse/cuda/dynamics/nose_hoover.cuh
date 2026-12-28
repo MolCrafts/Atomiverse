@@ -46,6 +46,8 @@ class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
     ~NoseHoover() override;
+    NoseHoover(const NoseHoover&) = delete;
+    NoseHoover& operator=(const NoseHoover&) = delete;
     NoseHoover(NoseHoover&&) noexcept;
     NoseHoover& operator=(NoseHoover&&) noexcept;
 

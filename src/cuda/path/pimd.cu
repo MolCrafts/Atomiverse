@@ -7,10 +7,10 @@
 
 namespace ATV::cuda::path
 {
-Pimd::Pimd(int beads, double temperature, double dt, BigInt steps, std::uint64_t seed, double trap)
-    : beads_(beads), temperature_(temperature), dt_(dt), steps_(steps), seed_(seed), trap_(trap)
+Pimd::Pimd(int n_beads, double temperature, double dt, BigInt steps_per_block, std::uint64_t seed, double k_external)
+    : beads_(n_beads), temperature_(temperature), dt_(dt), steps_(steps_per_block), seed_(seed), trap_(k_external)
 {
-    ATV::path::internal::validate_pimd(beads, temperature, dt, steps, trap);
+    ATV::path::internal::validate_pimd(n_beads, temperature, dt, steps_per_block, k_external);
 }
 Pimd::~Pimd() = default;
 
@@ -30,7 +30,8 @@ void Pimd::run(cpu::Frame& frame, int n_blocks)
     const double spring = ATV::path::internal::pimd_spring(temperature_, beads_, mass, units_);
     const double effective = units_.kinetic_energy.scale() * mass;
     const double time = dt_ * steps_ * n_blocks;
-    const double link = 2 * std::sin(units::pi * (beads_ / 2) / beads_);
+    const int highest = beads_ / 2; // the stiffest normal mode of the ring
+    const double link = 2 * std::sin(units::pi * highest / beads_);
     const double fastest = std::sqrt((trap_ + spring * link * link) / effective);
     if (!(spring > 0) || !std::isfinite(time) || !std::isfinite(time * fastest))
         throw std::invalid_argument("Pimd: invalid spring, frequency or elapsed time");

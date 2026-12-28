@@ -163,7 +163,7 @@ inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
 ///        instead of costing a separate launch.
 inline void splice(cudaStream_t stream, cudaGraph_t child)
 {
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;
@@ -185,7 +185,7 @@ template <typename Gate, typename Body>
 void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
                         Body&& body)
 {
-    cudaStreamCaptureStatus status;
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;

@@ -18,10 +18,10 @@ using Selection = cub::KeyValuePair<int, double>;
 
 struct Progress
 {
-    long long completed;
-    int satisfied;
+    long long completed = 0;
+    int satisfied = 0;
     Selection selected;
-    std::int64_t step;
+    std::int64_t step = 0;
 };
 
 struct Energy
@@ -45,6 +45,7 @@ struct Storage
         allocations.back() = p;
         return p;
     }
+    Storage() = default;
     ~Storage()
     {
         if (exec)
@@ -54,6 +55,8 @@ struct Storage
         for (auto* p : allocations)
             cudaFree(p);
     }
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
 };
 
 __global__ void initialize(ReplicaBand band, Frame initial, std::int64_t step, double* linear_params)
@@ -129,6 +132,17 @@ __global__ void gather(ReplicaBand band, Progress* p, Frame out, int n)
         b.z_corr[i] = a.z_corr[i];
     }
 }
+
+/// Position and value of the largest item. The call is deprecated in CUB, but
+/// the HIP library only has this form.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+template <class Items>
+void arg_max(void* scratch, size_t& bytes, Items items, Selection* selected, int count, cudaStream_t stream)
+{
+    ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(scratch, bytes, items, selected, count, stream));
+}
+#pragma GCC diagnostic pop
 } // namespace
 
 PathDriver::PathDriver() { on(Phase::force).add(ZeroForces{}, -1000).add(ZeroEnergy{}, -999).add(ZeroStress{}, -998); }
@@ -148,7 +162,10 @@ void PathDriver::validate_components() const
                              : dynamic_cast<const BandOperation*>(&c) != nullptr;
         if (!supported || !c.graph_capturable() || c.frequency() > 1 || c.frequency_phase() != 0 ||
             c.scheduling() != Scheduling::blocking || c.changes_box(binding.phase))
+        {
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): c is a reference, only the cast above may give null.
             throw std::invalid_argument("Unsupported CUDA path component: " + c.name());
+        }
     }
 }
 
@@ -242,7 +259,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
         auto energies = thrust::make_transform_iterator(scalars, Energy{});
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, band.converged, &p->satisfied, m, stream));
         if (linear)
-            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(nullptr, max_bytes, energies, &p->selected, m, stream));
+            arg_max(nullptr, max_bytes, energies, &p->selected, m, stream);
         auto* scratch = storage.allocate<char>(std::max(sum_bytes, max_bytes));
         runtime.replicas = &band;
         runtime.device_step = &p->completed;
@@ -288,7 +305,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
         ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
         // CUB ArgMax returns the first occurrence on equal energies.
         if (linear)
-            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(scratch, max_bytes, energies, &p->selected, m, stream));
+            arg_max(scratch, max_bytes, energies, &p->selected, m, stream);
         gather<<<tiles, 256, 0, stream>>>(band, p, owner, n);
         ATV_CUDA_CHECK(cudaGetLastError());
         teardown_pass(staging, false);
@@ -302,7 +319,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
             {
                 backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
             {
                 // Preserve the original capture, execution or retrieval error.
             }

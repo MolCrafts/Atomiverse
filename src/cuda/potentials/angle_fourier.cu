@@ -31,8 +31,10 @@ struct AngleFourier::State
     {
         rows.reserve(validated.size());
         for (const auto& p : validated)
+        {
             rows.push_back({static_cast<force_t>(p.scale), static_cast<force_t>(p.c0), static_cast<force_t>(p.c1),
                             static_cast<force_t>(p.c2)});
+        }
     }
 
     std::vector<FourierRow> rows;
@@ -105,7 +107,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
             const force_t a11 = g * c / aa;
             const force_t a22 = g * c / bb;
             const force_t a12 = -g / ab;
-            force_t f1[3], f3[3];
+            force_t f1[3];
+            force_t f3[3];
 #pragma unroll
             for (int d = 0; d < 3; ++d)
             {

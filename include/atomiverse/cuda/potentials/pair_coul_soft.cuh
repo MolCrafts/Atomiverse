@@ -21,6 +21,8 @@ class PairCoulSoft : public Pair
     /// @throws std::invalid_argument if any length/α/p is non-positive.
     PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0);
     ~PairCoulSoft() override;
+    PairCoulSoft(const PairCoulSoft&) = delete;
+    PairCoulSoft& operator=(const PairCoulSoft&) = delete;
     PairCoulSoft(PairCoulSoft&&) noexcept;
     PairCoulSoft& operator=(PairCoulSoft&&) noexcept;
 
