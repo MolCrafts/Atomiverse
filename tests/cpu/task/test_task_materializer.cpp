@@ -747,6 +747,19 @@ TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter) {
         EXPECT_EQ(am1.energy_tol, 1e-9);
     }
 }
+
+/// AM1 H2 has two orbitals, fixed by symmetry.
+TEST(TaskMaterializer, RunPublishesSinglePointEnergyInMetalUnits) {
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_z)[1] = 0.74;
+    frame.box = cpu::Box::cubic(20.0);
+    cpu::Frame direct = frame;
+    TaskMaterializer(TaskSpec(SinglePointTask{AM1Params{}})).run(frame);
+    cpu::semiempirical::AM1 am1;
+    am1.build(direct);
+    EXPECT_EQ(frame.meta.get(kEnergy), am1.run(direct).total_energy_ev);
+}
 #else
 // Gating contract, same shape as the PW one below: `AM1Params` and
 // `SinglePointTask` decode on an SE-less build and must be refused at
