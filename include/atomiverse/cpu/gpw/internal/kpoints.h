@@ -101,13 +101,6 @@ std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list);
 std::vector<KPoint> sample_kpoints(
     const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling);
 
-/// Energy-weighted density from flattened occupied Bloch orbitals.
-CplxMatrix energy_weighted_from_occ(const std::vector<std::complex<double>>& C_occ, const std::vector<double>& eps,
-                                    int nb, int n_occ, double occ = 2.0);
-
-CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<double>& eps,
-                                     const std::vector<double>& occupations);
-
 /// @brief Physical reciprocal-space data for one AO Fourier-overlap link.
 struct FourierOverlapLink
 {
@@ -205,7 +198,7 @@ void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::arra
 /// Per (basis function, atom) the projector overlaps are Bloch-accumulated
 /// over the μ-image sweep once (phase conj(e^{2πi κ·t})), then the separable
 /// assembly conj(O_μ)·h·O_ν fills every pair — the same
-/// O(nb·prim·proj) precompute shape as the Γ `add_nonlocal_kb`.
+/// O(nb·prim·proj) precompute shape as the Γ matrices.
 ///
 /// @param V_k   In/out: per-k matrices to add V_nl^k onto.
 /// @param basis Global contracted basis.

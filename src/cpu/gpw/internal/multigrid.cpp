@@ -12,8 +12,6 @@
 #include <array>
 #include <cmath>
 #include <complex>
-#include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -1265,26 +1263,6 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     std::vector<double> rho(npts, 0.0);
     const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
-    if (std::getenv("ATV_GPW_PROF"))
-    {
-        static thread_local long printed = 0;
-        if (printed < 20)
-        {
-            long maxg = 0;
-            long sumg = 0;
-            for (const auto& t : tasks)
-            {
-                const long n = static_cast<long>(t.end - t.beg);
-                maxg = std::max(maxg, n);
-                sumg += n;
-            }
-            std::fprintf(stderr,
-                         "[mg coll] npts=%ld products=%ld tasks=%ld "
-                         "avg_g=%.1f max_g=%ld\n",
-                         grid.npts(), np, nt, nt > 0 ? static_cast<double>(sumg) / static_cast<double>(nt) : 0.0, maxg);
-            ++printed;
-        }
-    }
     // Shell task list (built once in build_products): density weights →
     // task-parallel collocate on contiguous monom ranges (no geometry re-scan,
     // no index packing). Same private-grid reduction as before.
@@ -1458,29 +1436,6 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     std::vector<double> rho(npts, 0.0);
     const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
-    if (std::getenv("ATV_GPW_PROF"))
-    {
-        // Always print large grids (MAIN class); cap small-grid spam.
-        static thread_local long printed_c = 0;
-        const bool big = grid.npts() >= 10000;
-        if (big || printed_c < 8)
-        {
-            long maxg = 0;
-            long sumg = 0;
-            for (const auto& t : tasks)
-            {
-                const long n = static_cast<long>(t.end - t.beg);
-                maxg = std::max(maxg, n);
-                sumg += n;
-            }
-            std::fprintf(stderr,
-                         "[mg coll_cells] npts=%ld products=%ld tasks=%ld "
-                         "avg_g=%.2f max_g=%ld\n",
-                         grid.npts(), np, nt, nt > 0 ? static_cast<double>(sumg) / static_cast<double>(nt) : 0.0, maxg);
-            if (!big)
-                ++printed_c;
-        }
-    }
     std::vector<double> wts(static_cast<std::size_t>(np), 0.0);
 #pragma omp parallel for schedule(dynamic, 64)
     for (long g = 0; g < nt; ++g)

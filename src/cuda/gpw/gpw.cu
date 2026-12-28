@@ -175,18 +175,8 @@ __global__ void finish_energy(Energy* energy, KsEnergyView grid, double self, do
     energy->total = energy->kinetic + energy->potential + energy->electrostatic + energy->xc;
 }
 
-// Analytic core self-energy of one normalized Gaussian core: z²/(2 rloc √π).
-double core_self_energy(const GpwAtom& a) { return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI)); }
-
-// Γ nonlocal GTH onto Vpp when local_pp_on_grid (local SR is on the grid).
-//
-// Uses the same separable Kleinman–Bylander assembly as CPU Γ
-// (`add_nonlocal_kb`) via the shared multi-k path at κ=0. The previous
-// per-pair `gth_nonlocal` form only lattice-imaged the ket and missed
-// bra-image / Bloch projector sums — H₂ (empty NL) and large-cell water
-// hid it; Si-class GTH nonlocal first-iter E was ~2× CPU (tip GH200
-// 1144059 / 1144870; primary residual for product-si-gate +
-// multigrid-si-energy-path).
+// Nonlocal GTH matrix at Γ, added to Vpp: the Bloch matrix at κ = 0, which sums
+// over the images of the projectors for both functions.
 void add_nonlocal_contracted(RealMatrix& Vpp, const std::vector<GridBasisFunction>& basis,
                              const std::vector<GpwAtom>& atoms, const std::vector<double>& radii, const double cell[3],
                              const int mimg[3])
@@ -1198,9 +1188,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
 
     std::vector<double> v_locsr;
     const auto n_ion = cpu::gpw::internal::ionic_density(grid, atoms, true, &v_locsr);
-    double e_self = 0.0;
-    for (const auto& a : atoms)
-        e_self += core_self_energy(a);
+    const double e_self = cpu::gpw::internal::core_self_energy(atoms);
     const double e_overlap = cpu::gpw::internal::core_overlap_energy(atoms, cfg.cell_, true);
     auto& device = *device_;
     device.upload_fields(n_ion, v_locsr, stream);
@@ -1798,9 +1786,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
 
     const auto& n_ion = assembly.n_ion;
     const auto& v_locsr = assembly.v_locsr;
-    double e_self = 0.0;
-    for (const auto& a : atoms)
-        e_self += core_self_energy(a);
+    const double e_self = cpu::gpw::internal::core_self_energy(atoms);
     const auto core_overlap = cpu::gpw::internal::make_core_overlap_model(atoms, cell_, periodic);
     const double e_overlap = cpu::gpw::internal::core_overlap_energy(core_overlap);
 

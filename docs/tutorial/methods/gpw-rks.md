@@ -847,7 +847,7 @@ DZV-GTH-PADE is not in CP2K `BASIS_MOLOPT`, so the staged CP2K 2026.1
 | Check | Result | Notes |
 | ----- | -----: | ----- |
 | max\|F_analytic − F_fd\| | **\(5.98\times 10^{-6}\)** Ha/Bohr | Off-symmetry geometry; \(h=10^{-3}\) Bohr; 120 Ry; OMP=8 |
-| Explicit-Γ vs real Γ forces | **\(1.1\times 10^{-10}\)** Ha/Bohr | Complex k machinery at \(\kappa=0\) vs `assemble_gpw_forces` |
+| Explicit-Γ vs real Γ forces | **\(1.1\times 10^{-10}\)** Ha/Bohr | Complex k machinery at \(\kappa=0\) vs `gpw_forces_from_scf` |
 | \|∑F\| | \(\sim 3\times 10^{-14}\) Ha/Bohr | Exact Newton-3 |
 
 | Quantity | Atomiverse | Tol |

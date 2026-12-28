@@ -626,9 +626,9 @@ perf_exempt (no fair QS `STRESS_TENSOR` wall on the pin host). Measured walls
 `three_body = false`, via `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)` (roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds two-body D4
-into `assemble_gpw_forces` ([gpw-d4-forces](#gpw-d4-forces)); on the multi-k
-path the same geometry-only \(F_{\mathrm{disp}} = -\nabla E_2\) is added in
-`assemble_gpw_forces_kpoints` with `D4`:
+into `gpw_forces_from_scf` ([gpw-d4-forces](#gpw-d4-forces)); on the multi-k
+path the same function adds the same geometry-only
+\(F_{\mathrm{disp}} = -\nabla E_2\):
 
 \[
 \mathbf{F}_A^{\mathrm{tot}}

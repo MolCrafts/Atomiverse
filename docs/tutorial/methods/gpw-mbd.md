@@ -82,8 +82,7 @@ lattice-sum mesh) are independent.
 **Ionic forces.** \(\mathbf{F}_A^{\mathrm{MBD}} = -\partial
 E_{\mathrm{disp}}/\partial \mathbf{R}_A\) [Ha/Bohr] is a high-order central
 finite difference of the same energy kernel (product step \(h = 10^{-4}\)
-Bohr), not a closed-form libMBD gradient. `assemble_gpw_forces` (Γ) and
-`assemble_gpw_forces_kpoints` (multi-k) add it to the electronic force:
+Bohr), not a closed-form libMBD gradient. `gpw_forces_from_scf` adds it to the electronic force:
 
 \[
 \mathbf{F}_A
@@ -388,7 +387,7 @@ multi-SCF FD twin on this small cell; the advantage grows with atom count.
 ## gpw-mbd-kpoint-forces — multi-k analytic forces + MBD {#gpw-mbd-kpoint-forces}
 
 Monkhorst–Pack multi-k GPW ionic forces with free-atom MBD folded in by
-`assemble_gpw_forces_kpoints`: the multi-k SCF supplies \(P_k\), \(W_k\); the
+`gpw_forces_from_scf`: the multi-k SCF supplies \(P_k\), \(W_k\); the
 k-summed Hellmann–Feynman / Pulay assembly is that of
 [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces); \(F_{\mathrm{MBD}}\) from
 `mbd_rsscs_pbe` is added with the same BC switch as Γ. Because free-atom MBD

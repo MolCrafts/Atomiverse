@@ -1,10 +1,21 @@
 /// GPW adapter for the shared immutable Gaussian-core pair geometry.
 #pragma once
+#include <cmath>
+#include <numbers>
+
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/electronic/gaussian_core.h"
 
 namespace ATV::cpu::gpw::internal
 {
+/// Hartree self energy of the Gaussian cores, z² / (2 r_loc √π) each [Hartree].
+inline double core_self_energy(const std::vector<GpwAtom>& atoms)
+{
+    double energy = 0;
+    for (const GpwAtom& atom : atoms)
+        energy += atom.z_val * atom.z_val / (2.0 * atom.rloc * std::sqrt(std::numbers::pi));
+    return energy;
+}
 inline gaussian_core::Model make_core_overlap_model(const std::vector<GpwAtom>& atoms, const double* cell,
                                                     bool periodic)
 {

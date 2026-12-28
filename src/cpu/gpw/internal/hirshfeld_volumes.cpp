@@ -4,12 +4,11 @@
 #include "atomiverse/cpu/gpw/internal/hirshfeld_volumes.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <stdexcept>
 #include <string>
+
+#include "atomiverse/cpu/gpw/internal/stage_timer.h"
 
 namespace ATV::cpu::gpw
 {
@@ -23,8 +22,7 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
                                             const std::vector<int>& Z,
                                             const std::vector<std::array<double, 3>>& pos_bohr, bool periodic)
 {
-    const bool prof = std::getenv("ATV_GPW_PROF") != nullptr;
-    const auto start = std::chrono::steady_clock::now();
+    internal::StageTimer timer("[gpw hirshfeld]");
     const std::size_t n = Z.size();
     if (pos_bohr.size() != n)
         throw std::runtime_error("GPW Hirshfeld: Z and pos size mismatch");
@@ -153,11 +151,7 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
         }
         ratios[a] = v;
     }
-    if (prof)
-    {
-        std::fprintf(stderr, "[gpw hirshfeld] atoms=%zu ngrid=%ld partition=%.0f ms\n", n, grid.npts(),
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-    }
+    timer.mark("partition");
     return ratios;
 }
 

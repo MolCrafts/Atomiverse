@@ -64,6 +64,8 @@ namespace ATV::cpu::gpw
 
 namespace internal
 {
+struct BlochGuess;
+struct GammaGuess;
 struct GpwGeometry;
 } // namespace internal
 
@@ -261,6 +263,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
+    // NOLINTNEXTLINE(bugprone-exception-escape,*-noexcept-move-operations,performance-noexcept-move-constructor): a bound driver refuses the move
     GpwDft(GpwDft&&);
     GpwDft& operator=(GpwDft&&) = delete;
 
@@ -528,11 +531,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @throws std::invalid_argument on the Γ path.
     std::vector<linalg::CplxMatrix> overlap_k_atoms_(const std::vector<internal::GpwAtom>& atoms) const;
 
-    /// @brief Full SCF body (was free `run_gpw_scf_impl`); owns path dispatch.
+    /// @brief Refuse guesses of the wrong path or with one spin missing.
+    void check_guesses_(const internal::GammaGuess& gamma, const internal::BlochGuess& bloch) const;
+
+    /// @brief Terms of the ions, then the solver of the path.
     GpwResult run_impl_(const internal::GpwGeometry& geometry, internal::GpwWorkspace& workspace,
-                        const linalg::RealMatrix* guess_C, const linalg::RealMatrix* guess_P,
-                        const linalg::RealMatrix* guess_P_beta, const std::vector<linalg::CplxMatrix>* guess_P_k,
-                        const std::vector<linalg::CplxMatrix>* guess_P_k_beta);
+                        const internal::GammaGuess& gamma, const internal::BlochGuess& bloch);
 
     /// @brief Wire path-local stage Ops + compile Plan (rebinds after move).
     /// @param ks   `gpw::Phase::ks_build` body: publishes energy and residual.
@@ -549,53 +553,38 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
         std::function<std::tuple<KsBuildStage::Op, MixStage::Op, DiagonalizeStage::Op, DensityStage::Op>(
             double& e_total, double& err_norm, const double& prev_energy)>;
 
-    /// @brief Wire factory Ops onto the published values and run the loop.
+    /// @brief Run mixing iterations.
     /// @param factory Builds path Ops that write energy and residual.
-    /// @param tol Energy change threshold [Ha].
-    /// @param residual_tol Residual threshold [Ha].
-    /// @param max_iter SCF iteration budget (dimensionless).
-    /// @param res Result buffer (writes iters / e_total / converged).
-    /// @return True when the loop's criteria converged.
-    bool drive_path_diis_(PathOpFactory factory, double tol, double residual_tol, int max_iter, GpwResult& res);
+    /// @param res Receives the iteration count, energy and convergence.
+    /// @return Whether the criteria converged.
+    bool drive_path_diis_(const PathOpFactory& factory, GpwResult& res);
 
     /// @brief One OT measurement and orbital-update operation per Driver step.
     /// Measurement returns the physical residual and its limit this step.
-    /// Update returns true only for an exhausted bounded polish, never success.
+    /// Update returns true to give up at its own step limit, never for success.
     using OtMeasure = std::function<OtResidual(int)>;
     using OtUpdate = std::function<bool(int)>;
-    bool drive_path_ot_(OtMeasure measure, OtUpdate update, double tol, int max_iter, GpwResult& res);
+    bool drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res);
+
+    /// @brief Run the wired stages and drop them, also after an error.
+    bool run_stages_(GpwResult& res);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
 
-    /// @brief setup_pass → step_once × max_iter → poll_criteria → teardown.
-    /// @param max_iter SCF iteration budget (dimensionless).
-    /// @param res Result buffer (writes iters / e_total / converged).
-    /// @return true if the residual gate fired (Driver converged).
-    bool drive_stage_loop_(int max_iter, GpwResult& res);
+    /// @brief Iteration limit of this solve: `max_iter()`, or the smaller
+    ///        budget of a nested one.
+    [[nodiscard]] int step_limit_() const;
+
+    /// @brief Run the stages on the parent Runtime, or on an own one.
+    /// @return Whether the criteria converged.
+    bool drive_stage_loop_(GpwResult& res);
+
+    /// @brief Step and ask the criteria, up to the limit.
+    void iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, GpwResult& res);
 
     /// @brief Stages fixed by ensure; nothing user-suppliable.
     void validate_components() const override {}
-
-    /// @brief Γ RKS DIIS: seed RealMatrix loop state, wire Ops, drive stages.
-    /// @return true if the residual gate fired (Driver converged).
-    bool drive_gamma_rks_diis_(
-        linalg::RealMatrix P, const linalg::RealMatrix& S, const linalg::RealMatrix& X, linalg::RealMatrix C_prev,
-        int n_occ, int nb, bool use_diis, double mix, double level_shift, int max_iter, double tol, double diis_err_tol,
-        int diis_depth,
-        std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H, double& e_total)> build_H,
-        GpwResult& res);
-
-    /// @brief Γ UKS DIIS: wire dual-spin Ops, drive stages.
-    /// @return true if the residual gate fired (Driver converged).
-    bool drive_gamma_uks_diis_(linalg::RealMatrix& Pa, linalg::RealMatrix& Pb, linalg::RealMatrix& Ca_prev,
-                               linalg::RealMatrix& Cb_prev, const linalg::RealMatrix& S, const linalg::RealMatrix& X,
-                               int n_alpha, int n_beta, int nb, bool use_diis, double mix, double level_shift,
-                               int max_iter, double tol, double diis_err_tol, int diis_depth, bool do_dftu,
-                               std::function<std::tuple<linalg::RealMatrix, linalg::RealMatrix, double>(
-                                   const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb)>
-                                   build_uks_H,
-                               GpwResult& res);
 
     std::array<double, 3> cell_{}; ///< Orthorhombic cell [Bohr] (from Frame box).
     std::unique_ptr<const internal::GpwGeometry> geometry_;
@@ -613,14 +602,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     bool nested_active_ = false;
     int nested_budget_ = -1; ///< Call-scoped cap below `max_iter()`.
 
-    // ── Published loop values + Γ RKS loop matrices (path Ops capture) ──
-    linalg::RealMatrix loop_P_;
-    linalg::RealMatrix loop_S_;
-    linalg::RealMatrix loop_X_;
-    linalg::RealMatrix loop_H_;
-    linalg::RealMatrix loop_H_ext_;
-    linalg::RealMatrix loop_err_;
-    linalg::RealMatrix loop_C_;
+    // ── Published loop values ──
     double loop_e_total_ = 0;
     double loop_err_norm_ = 0;
     double loop_prev_energy_ = std::numeric_limits<double>::quiet_NaN();

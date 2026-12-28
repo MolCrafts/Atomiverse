@@ -762,6 +762,18 @@ TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands)
     EXPECT_EQ(p(1, 0), Cplx(1, 2));
 }
 
+/// Methfessel-Paxton occupations below the Fermi level can exceed 2, and the
+/// negative ones above it restore the electron count.
+TEST(Kpoints, OccupiedDensityKKeepsNegativeOccupations)
+{
+    const CplxMatrix c = xt::eye<Cplx>(3);
+    const std::array occ{2.1, -0.1, 0.0};
+    const auto p = ATV::cpu::gpw::internal::occupied_density_k(c, occ);
+    EXPECT_EQ(p(0, 0), Cplx(2.1));
+    EXPECT_EQ(p(1, 1), Cplx(-0.1));
+    EXPECT_EQ(p(2, 2), Cplx(0.0));
+}
+
 TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder)
 {
     std::array<int, 5> visited{};

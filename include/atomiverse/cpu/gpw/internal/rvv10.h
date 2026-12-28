@@ -41,16 +41,6 @@ struct Rvv10Result
     std::vector<double> v_r;
 };
 
-/// @brief Compute saturated q₀(ρ, |∇ρ|²) for rVV10 at every grid point.
-///
-/// @param rho   Total density [e/Bohr³], length N.
-/// @param sigma |∇ρ|² [e²/Bohr⁸], length N.
-/// @param q0    Output q₀ [1/Bohr], length N (resized).
-/// @param b     rVV10 b parameter (default 6.3).
-/// @param C     rVV10 C parameter (default 0.0093).
-void rvv10_q0(const std::vector<double>& rho, const std::vector<double>& sigma, std::vector<double>& q0,
-              double b = kRvv10B, double C = kRvv10C);
-
 /// @brief Nonlocal rVV10 energy (+ optional potential) on a periodic grid.
 ///
 /// @param grid       Uniform orthorhombic cell (Bohr).

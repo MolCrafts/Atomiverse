@@ -2,7 +2,7 @@
 /// @brief Device force kernels of the Γ RKS GPW forces.
 ///
 /// All scientific grid loops run on device — no host loop over grid points
-/// in the force hot path. Formulas match CPU `assemble_gpw_forces` grid terms.
+/// in the force hot path. Formulas match CPU `gpw_forces_from_scf` grid terms.
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"

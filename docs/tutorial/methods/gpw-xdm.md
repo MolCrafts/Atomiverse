@@ -12,7 +12,7 @@ electronic forces.
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
 arguments; `build(frame)` → `calc_energy(frame)`). Dispersion is reported on
 `GpwResult::e_disp` [Hartree] and folded into `e_total`; with forces requested,
-`assemble_gpw_forces` adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
+`gpw_forces_from_scf` adds \(\mathbf F^{\mathrm{XDM}}\) to the electronic
 forces. Driver work binds the configured `GpwDft` through
 `cpu::gpw::GPWEvaluator` (pass `compute_forces=true` for forces). The sections below
 are CPU-only and cover the periodic dispersion energy (`gpw-xdm-ice`) and the

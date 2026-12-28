@@ -1,12 +1,7 @@
-#include "atomiverse/cpu/units/frame.h"
 /// @file cpu/gpw/bands_dos.cpp
 /// @brief Band-structure and multi-k DOS post-processing on GPW.
 
 #include "atomiverse/cpu/gpw/bands_dos.h"
-
-#include "atomiverse/cpu/electronic/spectrum.h"
-#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
-#include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +12,14 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "atomiverse/cpu/electronic/spectrum.h"
+#include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
+#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
+#include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
+#include "atomiverse/cpu/gpw/internal/kpoints.h"
+#include "atomiverse/cpu/gpw/internal/multigrid.h"
+#include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::gpw
 {
@@ -60,23 +63,14 @@ bool is_gamma_mesh(const GpwDft& method)
     return mesh != nullptr && mesh->mesh == std::array{1, 1, 1};
 }
 
-constexpr double kBuildScreen = 1e-12;
-
-std::vector<KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac,
-                                      const std::vector<double>& weights)
+/// The points of a path. Their weights do not matter for a spectrum.
+std::vector<KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac)
 {
-    std::vector<KPoint> kpts;
-    kpts.reserve(kfrac.size());
-    for (std::size_t i = 0; i < kfrac.size(); ++i)
-    {
-        KPoint kp;
-        kp.frac[0] = kfrac[i][0];
-        kp.frac[1] = kfrac[i][1];
-        kp.frac[2] = kfrac[i][2];
-        kp.weight = weights.empty() ? 1.0 / static_cast<double>(kfrac.size()) : weights[i];
-        kpts.push_back(kp);
-    }
-    return kpts;
+    std::vector<KPoint> kpoints;
+    kpoints.reserve(kfrac.size());
+    for (const auto& k : kfrac)
+        kpoints.push_back({{k[0], k[1], k[2]}, 1.0 / static_cast<double>(kfrac.size())});
+    return kpoints;
 }
 
 void reject_unsupported(const GpwDft& m)
@@ -101,6 +95,80 @@ void reject_unsupported(const GpwDft& m)
         throw std::invalid_argument("gpw::Bands: the band path supports D2 dispersion only");
     }
 }
+
+/// Occupied orbitals per k point, of the fuller spin channel.
+int occupied_bands(const GpwDft& m) { return m.is_uks() ? std::max(m.n_alpha(), m.n_beta()) : m.n_occ(); }
+
+/// Refuse a band count that leaves out occupied orbitals.
+void require_bands(const GpwDft& m, int n_bands)
+{
+    if (m.is_uks() && (m.n_alpha() < 1 || m.n_beta() < 1))
+        throw std::invalid_argument("gpw::Bands::compute: UKS requires n_alpha, n_beta >= 1");
+    if (n_bands < occupied_bands(m))
+        throw std::invalid_argument("gpw::Bands::compute: n_bands must cover the occupied orbitals");
+}
+
+/// The Hamiltonians of a converged potential at k points of a path.
+class PathHamiltonian
+{
+  public:
+    PathHamiltonian(const GpwDft& method, const std::vector<KPoint>& path)
+        : geometry_(internal::GpwDftAccess::geometry(method)), nb_(geometry_.ao.nb())
+    {
+        const auto& ao = geometry_.ao;
+        const double* cell = geometry_.cell.data();
+        const double eps = method.eps_default();
+        const double orbital_eps = method.local_pp_on_grid() ? 0 : eps;
+        internal::build_overlap_kinetic_k(ao.basis, ao.radii, cell, ao.mimg, internal::kBuildScreen, path, S_, T_,
+                                          orbital_eps);
+        V_.assign(path.size(), CplxMatrix(xt::zeros<Cplx>({nb_, nb_})));
+        internal::add_nonlocal_kb_k(V_, ao.basis, geometry_.atoms, ao.radii, cell, ao.mimg, internal::kBuildScreen,
+                                    path, orbital_eps);
+        if (!method.local_pp_on_grid())
+            internal::add_local_k(V_, ao.basis, geometry_.atoms, cell, path, eps);
+
+        const auto& ws = internal::GpwDftAccess::workspace(method);
+        if (method.is_uks())
+        {
+            potentials_ = {&ws.veff_a, &ws.veff_b};
+        }
+        else
+        {
+            potentials_ = {&ws.veff};
+        }
+        if (geometry_.product_grid.levels.empty())
+        {
+            functions_ = internal::build_kpoint_basis_grid(geometry_.grid, ao.basis, path, eps);
+            return;
+        }
+        phases_ = internal::build_bloch_cell_phases(path, geometry_.products.cells);
+        for (const auto* potential : potentials_)
+        {
+            cells_.push_back(
+                multigrid_integrate_veff_cells(geometry_.product_grid, geometry_.products, nb_, *potential, eps));
+        }
+    }
+
+    [[nodiscard]] const CplxMatrix& overlap(int k) const { return S_[k]; }
+
+    [[nodiscard]] CplxMatrix at(int k, int spin) const
+    {
+        return T_[k] + V_[k] +
+               (cells_.empty() ? internal::integrate_potential_k(functions_, k, *potentials_[spin])
+                               : internal::phase_bloch_potential(nb_, cells_[spin], phases_[k]));
+    }
+
+  private:
+    const internal::GpwGeometry& geometry_;
+    int nb_;
+    std::vector<CplxMatrix> S_;
+    std::vector<CplxMatrix> T_;
+    std::vector<CplxMatrix> V_; ///< Pseudopotential matrices.
+    std::vector<const std::vector<double>*> potentials_;
+    internal::KpointBasisGrid functions_;                 ///< Single grid.
+    std::vector<std::vector<Cplx>> phases_;               ///< Product grids.
+    std::vector<std::vector<std::vector<double>>> cells_; ///< Product grids: [spin][cell].
+};
 
 /// Write the edges [Ha]. A spectrum without empty states has no gap.
 void publish(const electronic::BandEdges& edges, auto& out)
@@ -140,27 +208,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     internal::GpwDftAccess::require_built(method, "gpw::Bands::compute");
     const bool uks = method.is_uks();
     const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
-    if (!uks)
-    {
-        if (n_bands_ < method.n_occ())
-        {
-            throw std::invalid_argument("gpw::Bands::compute: n_bands must be >= n_occ so the gap is "
-                                        "defined");
-        }
-    }
-    else
-    {
-        if (method.n_alpha() < 1 || method.n_beta() < 1)
-            throw std::invalid_argument("gpw::Bands::compute: UKS requires n_alpha, n_beta >= 1");
-        const int n_need = std::max(method.n_alpha(), method.n_beta());
-        if (n_bands_ < n_need)
-            throw std::invalid_argument("gpw::Bands::compute: n_bands must cover max(n_alpha, n_beta)");
-    }
+    require_bands(method, n_bands_);
     reject_unsupported(method);
 
-    const auto& path = kfrac_;
-
-    // ── 1. Multi-k SCF density ──────────────────────────────────────────
     // The Γ path leaves no P_k; the same point as an explicit list does.
     std::optional<KPointLoan> gamma;
     if (is_gamma_mesh(method))
@@ -168,102 +218,33 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     const GpwResult& scf = method.calc_energy(frame);
     gamma.reset();
 
-    if (scf.P_k.empty() || scf.k_frac.empty() || static_cast<int>(scf.P_k.size()) != scf.n_kpts)
-    {
-        throw std::runtime_error("gpw::Bands::compute: SCF did not populate multi-k P_k");
-    }
-    if (uks && (scf.P_k_beta.empty() || static_cast<int>(scf.P_k_beta.size()) != scf.n_kpts))
-        throw std::runtime_error("gpw::Bands::compute: UKS SCF did not populate multi-k P_k_beta");
-
-    // Freeze the same KS potential used for the accepted mesh orbitals.
-    const auto& geometry = internal::GpwDftAccess::geometry(method);
-    const auto& ws = internal::GpwDftAccess::workspace(method);
-    const auto& atoms = geometry.atoms;
-    const auto& basis = geometry.ao.basis;
-    const auto& radii = geometry.ao.radii;
-    const auto* mimg = geometry.ao.mimg;
-    const int nb = geometry.ao.nb();
-    const auto& grid = geometry.grid;
-    const auto& veff = ws.veff;
-    const auto& veff_a = ws.veff_a;
-    const auto& veff_b = ws.veff_b;
-
-    // ── 3. NSCF diagonalization on the path ─────────────────────────────
-    std::vector<double> path_w(path.size(), 1.0 / static_cast<double>(path.size()));
-    std::vector<KPoint> path_kpts = kpoints_from_frac(path, path_w);
-    const int nk = static_cast<int>(path_kpts.size());
-
-    std::vector<CplxMatrix> S_k;
-    std::vector<CplxMatrix> T_k;
-    internal::build_overlap_kinetic_k(basis, radii, method.cell_bohr().data(), mimg, kBuildScreen, path_kpts, S_k, T_k,
-                                      method.local_pp_on_grid() ? 0 : method.eps_default());
-    std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, method.cell_bohr().data(), mimg, kBuildScreen, path_kpts,
-                                method.local_pp_on_grid() ? 0 : method.eps_default());
-
-    if (!method.local_pp_on_grid())
-        internal::add_local_k(Vnl_k, basis, atoms, method.cell_bohr().data(), path_kpts, method.eps_default());
-    const bool products = !geometry.product_grid.levels.empty();
-    internal::KpointBasisGrid kbg_path;
-    std::vector<std::vector<Cplx>> phases;
-    using Blocks = std::vector<std::vector<double>>;
-    Blocks alpha;
-    Blocks beta;
-    if (products)
-    {
-        phases = internal::build_bloch_cell_phases(path_kpts, geometry.products.cells);
-        auto integrate = [&](const auto& potential) {
-            return multigrid_integrate_veff_cells(geometry.product_grid, geometry.products, nb, potential,
-                                                  method.eps_default());
-        };
-        alpha = integrate(uks ? veff_a : veff);
-        if (uks)
-            beta = integrate(veff_b);
-    }
-    else
-    {
-        kbg_path = internal::build_kpoint_basis_grid(grid, basis, path_kpts, method.eps_default());
-    }
-
+    const std::vector<KPoint> path = kpoints_from_frac(kfrac_);
+    const PathHamiltonian hamiltonian(method, path);
+    const int nk = static_cast<int>(path.size());
     BandsResult out;
-    out.kfrac = path;
+    out.kfrac = kfrac_;
     out.nspin = uks ? 2 : 1;
     out.scf_converged = scf.converged;
     out.energy_ha = scf.e_total;
     out.e_fermi_ha = use_smear ? scf.e_fermi : 0.0;
-    out.eigenvalues_ha.resize(static_cast<std::size_t>(nk));
+    out.eigenvalues_ha.resize(path.size());
     if (uks)
-        out.eigenvalues_beta_ha.resize(static_cast<std::size_t>(nk));
+        out.eigenvalues_beta_ha.resize(path.size());
 
-    const int n_occ_min = uks ? std::max(method.n_alpha(), method.n_beta()) : method.n_occ();
-
+    const int n_occ_min = occupied_bands(method);
     internal::for_each_k(0, nk, 1, [&](int ik) {
-        internal::KOrth orth(S_k[static_cast<std::size_t>(ik)], method.lindep_threshold());
-        auto diag_channel = [&](const std::vector<double>& v_eff, const Blocks& blocks, std::vector<double>& row) {
-            const CplxMatrix Vg = products ? internal::phase_bloch_potential(nb, blocks, phases[ik])
-                                           : internal::integrate_potential_k(kbg_path, ik, v_eff);
-            const CplxMatrix H = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
-            auto [eps, C] = internal::diagonalize_k(H, orth);
-            (void)C;
-            const int m = static_cast<int>(eps.size());
-            const int nrep = std::min(n_bands_, m);
-            if (nrep < n_occ_min)
+        const internal::KOrth orth(hamiltonian.overlap(ik), method.lindep_threshold());
+        for (int s = 0; s < out.nspin; ++s)
+        {
+            std::vector<double> levels = internal::diagonalize_k(hamiltonian.at(ik, s), orth).first;
+            if (std::cmp_less(levels.size(), n_occ_min))
             {
-                throw std::runtime_error("gpw::Bands::compute: only " + std::to_string(m) +
+                throw std::runtime_error("gpw::Bands::compute: only " + std::to_string(levels.size()) +
                                          " independent directions at path k #" + std::to_string(ik) +
                                          " but need >= " + std::to_string(n_occ_min));
             }
-            row.assign(eps.begin(), eps.begin() + nrep);
-        };
-
-        if (uks)
-        {
-            diag_channel(veff_a, alpha, out.eigenvalues_ha[static_cast<std::size_t>(ik)]);
-            diag_channel(veff_b, beta, out.eigenvalues_beta_ha[static_cast<std::size_t>(ik)]);
-        }
-        else
-        {
-            diag_channel(veff, alpha, out.eigenvalues_ha[static_cast<std::size_t>(ik)]);
+            levels.resize(std::min(levels.size(), static_cast<std::size_t>(n_bands_)));
+            (s == 0 ? out.eigenvalues_ha : out.eigenvalues_beta_ha)[ik] = std::move(levels);
         }
     });
 

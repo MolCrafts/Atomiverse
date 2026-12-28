@@ -524,8 +524,8 @@ Dudarev DFT+U on multi-k collinear UKS GPW (`set_k_points`, `set_spin`,
 ([gpw-dftu-nio](#gpw-dftu-nio)) and multi-k UKS without U
 ([gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks)). The k-summed occupations and
 the same \(V^\sigma\) on **every** \(H_k^\sigma\) are in **Common method**
-(`apply_dft_plus_u_k`; SCF wire-up `run_gpw_scf_kpoints` / `_uks` in
-`src/cpu/gpw/gpw.cpp`). The multi-k forces and stress sections exercise
+(`apply_dft_plus_u_k`; SCF wire-up `solve_kpoints` in
+`src/cpu/gpw/internal/kpoint_scf.cpp`). The multi-k forces and stress sections exercise
 this SCF. **`perf_exempt`**.
 
 ```cpp

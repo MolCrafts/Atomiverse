@@ -88,7 +88,7 @@ gradient:
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
    the SC total density → `GpwResult::e_disp`; fold into `e_total`.
 3. **Forces:** rebuild \(V_{\mathrm{nl}}\) on the SC density and include it in
-   the veff piece of `assemble_gpw_forces` (`GpwDft::calc_forces`).
+   the veff piece of `gpw_forces_from_scf` (`GpwDft::calc_forces`).
 
 RPS costs \(O(N_g \log N_g \times n_\alpha)\) with \(n_\alpha = 20\) spline
 channels per evaluation, i.e. \(O(N_{\mathrm{SCF}}\times n_\alpha)\) FFT stacks

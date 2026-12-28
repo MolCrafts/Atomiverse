@@ -311,7 +311,7 @@ geometry-only TS contribution without double-counting or omission.
 (`gpw::TS` + a k mesh, `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds TS into
-`assemble_gpw_forces` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
+`gpw_forces_from_scf` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
 matching `calc_stress(frame)` path. On the multi-k force path the same
 geometry-only
 
@@ -319,7 +319,7 @@ geometry-only
 F_{\mathrm{TS}} = -\nabla E_{\mathrm{disp}}^{\mathrm{TS}}
 \]
 
-is added in `assemble_gpw_forces_kpoints` with `TS`:
+is added in `gpw_forces_from_scf` with `TS`:
 
 \[
 \mathbf{F}_A^{\mathrm{tot}}

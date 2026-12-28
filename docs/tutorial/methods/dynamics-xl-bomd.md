@@ -150,8 +150,8 @@ Sources: `xl_bomd.h` + `src/cpu/electronic/xl_bomd.cpp` (propagators),
 (`XlBomdMethod`), `gpw_evaluator.h` + `src/cpu/gpw/gpw_evaluator.cpp`
 (GPW XL advance, `guess_P_k`, warm shadow paths),
 `src/cpu/gpw/internal/gpw_forces.cpp` (`internal::gpw_forces_at_density`,
-`assemble_gpw_forces_kpoints`), `src/cpu/gpw/gpw.cpp`
-(`run_gpw_scf_kpoints_uks`).
+`gpw_forces_from_scf`), `src/cpu/gpw/internal/kpoint_scf.cpp`
+(`solve_kpoints`).
 
 **Unit coverage.** No unit test in the tree gates the XL path (GPW, the
 Gaussian-SCF seam, or the propagator coefficients). Its stated properties:
@@ -627,7 +627,7 @@ C_k^{\mathrm{occ}})\) payload — since the \(C_k\) are exact eigenvectors of
 \(W = C (C^\dagger H C) C^\dagger\) reduces to the standard
 \(\sum_i f \varepsilon_i C C^\dagger\) the k assembly builds. Then
 `XlBomdCplx::advance(D_k^σ)` per (k, σ) with Table-I \(K = 5\). The UKS leg uses
-the `max_iter == 0` dual-spin fixed-density branch of `run_gpw_scf_kpoints_uks`
+the `max_iter == 0` dual-spin fixed-density branch of `solve_kpoints`
 (the k-UKS sibling of the multi-k RKS CPMD eval) and the `H_ks_k_beta` payload
 of `GpwResult`.
 

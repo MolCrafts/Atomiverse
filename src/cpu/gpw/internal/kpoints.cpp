@@ -144,55 +144,6 @@ std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& samplin
     return folded;
 }
 
-/// Energy-weighted density \(W = \mathrm{occ}\sum_o \varepsilon_o c_o c_o^\dagger\).
-CplxMatrix energy_weighted_from_occ(const std::vector<Cplx>& C_occ, const std::vector<double>& eps, int nb, int n_occ,
-                                    double occ)
-{
-    if (C_occ.size() != static_cast<std::size_t>(nb) * n_occ || eps.size() < static_cast<std::size_t>(n_occ))
-    {
-        throw std::invalid_argument("GPW Bloch occupied orbitals and energies "
-                                    "do not match the AO basis");
-    }
-    CplxMatrix W = xt::zeros<Cplx>({nb, nb});
-    if (n_occ <= 0)
-        return W;
-    for (int o = 0; o < n_occ; ++o)
-    {
-        const double w = occ * eps[static_cast<std::size_t>(o)];
-        for (int i = 0; i < nb; ++i)
-        {
-            const Cplx ci = w * C_occ[static_cast<std::size_t>(i) * n_occ + static_cast<std::size_t>(o)];
-            for (int j = 0; j < nb; ++j)
-                W(i, j) += ci * std::conj(C_occ[static_cast<std::size_t>(j) * n_occ + static_cast<std::size_t>(o)]);
-        }
-    }
-    return W;
-}
-
-/// Energy-weighted density from full Bloch MOs + fractional occupations
-/// \(W=\sum_b f_b\varepsilon_b c_b c_b^\dagger\).
-CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<double>& eps, const std::vector<double>& f)
-{
-    const int nb = static_cast<int>(C.shape(0));
-    const int m = static_cast<int>(C.shape(1));
-    const int nfill = std::min({m, static_cast<int>(eps.size()), static_cast<int>(f.size())});
-    CplxMatrix W = xt::zeros<Cplx>({nb, nb});
-    for (int o = 0; o < nfill; ++o)
-    {
-        const double fo = f[static_cast<std::size_t>(o)];
-        if (!(std::abs(fo) > 1e-14))
-            continue;
-        const double w = fo * eps[static_cast<std::size_t>(o)];
-        for (int i = 0; i < nb; ++i)
-        {
-            const Cplx ci = w * C(i, o);
-            for (int j = 0; j < nb; ++j)
-                W(i, j) += ci * std::conj(C(j, o));
-        }
-    }
-    return W;
-}
-
 std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)
 {
     const auto& [points, weights] = list;
@@ -1400,13 +1351,10 @@ CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ)
 {
     const auto nb = C.shape(0);
     const auto nfill = std::min(C.shape(1), occ.size());
-    std::size_t active = 0;
-    for (double f : occ.first(nfill))
-    {
-        if (f > 1e-14)
-            ++active;
-    }
-    if (!active)
+    // Methfessel-Paxton smearing has negative occupations, which count too.
+    const auto counts = [](double f) { return std::abs(f) > 1e-14; };
+    const auto active = static_cast<std::size_t>(std::ranges::count_if(occ.first(nfill), counts));
+    if (active == 0)
         return xt::zeros<Cplx>({nb, nb});
     // Pack only contributing columns. The left factor carries the occupation
     // once, preserving the scalar contraction's screening and phase convention.
@@ -1417,7 +1365,7 @@ CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ)
         std::size_t b = 0;
         for (std::size_t o = 0; o < nfill; ++o)
         {
-            if (!(occ[o] > 1e-14))
+            if (!counts(occ[o]))
                 continue;
             weighted(i, b) = occ[o] * C(i, o);
             adjoint(b++, i) = std::conj(C(i, o));
