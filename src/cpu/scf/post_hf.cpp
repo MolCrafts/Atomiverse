@@ -19,6 +19,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
+#include "atomiverse/cpu/scf/internal/casscf_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
@@ -686,13 +687,14 @@ void CASSCF<Method>::require_reference(const char* what) const {
 
 template <typename Method>
 CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
-                                   cpu::Context* nested) {
+                                   cpu::Context* nested,
+                                   GradientResult* gradient) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (nested && nested->exec.runtime)
                 binding.emplace(*nested->exec.runtime, native);
-            return solve(native, write, cap, nested);
+            return solve(native, write, cap, nested, gradient);
         });
     require_reference("CASSCF::run");
     if (!(orb_tol > 0.0) || cap < 1)
@@ -708,7 +710,13 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
     }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
                              mf.energy(), ncas, nelecas, cache);
-    return iterate(frame, write, cap, nested, prior);
+    auto result = iterate(frame, write, cap, nested, prior);
+    if (gradient) {
+        *gradient = internal::casscf_gradient(*loop_->cycle, result.density);
+        internal::add_dispersion_forces(frame, mf.d4, *gradient);
+        write_gradient(frame, *gradient);
+    }
+    return result;
 }
 
 template <typename Method>
@@ -737,6 +745,13 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
         this->teardown_pass();
         throw;
     }
+}
+
+template <typename Method>
+GradientResult CASSCF<Method>::forces(Frame& frame) {
+    GradientResult gradient;
+    solve(frame, Write::None, max_macro, nullptr, &gradient);
+    return gradient;
 }
 
 template <typename Method>

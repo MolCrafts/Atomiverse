@@ -47,7 +47,7 @@ struct CasscfIntegrals {
 void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one,
                  const xt::xtensor<double, 4>& two, int core,
                  std::span<double> integrals, std::span<double> density,
-                 xt::xtensor<double, 2>& F);
+                 xt::xtensor<double, 2>& F, bool complete = false);
 
 /// @brief Fixed-CI diagonal orbital Hessian at the starting orbitals.
 /// @param mo Inactive and active-pair MO blocks [Ha].

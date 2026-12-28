@@ -171,7 +171,7 @@ class CASCI {
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy`
 /// with the correlated total [eV]. Hartree stays on `CASSCFResult`.
-/// Nuclear forces are not implemented.
+/// Standalone forces require a stationary single root.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is
 ///         not owned and must outlive `*this`.
 template <typename Method>
@@ -215,7 +215,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief Nuclear forces are not implemented.
+    /// @brief Nested force evaluations are unsupported.
     bool provides_force() const override { return false; }
 
     /// @brief Whole-molecule evaluator.
@@ -241,11 +241,15 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @param frame Geometry [Å], read only.
     /// @return Total and correlation energy [Hartree].
     CASSCFResult run(const Frame& frame);
+    /// @brief Analytic single-root forces for Cartesian RHF orbitals.
+    /// @param frame Molecular geometry in run units. Receives energy and forces.
+    /// @return Total energy [eV] and forces [eV/Å].
+    GradientResult forces(Frame& frame);
 
     /// @brief One CASSCF on the parent's Runtime.
     ///
     /// Energy is accumulated onto `kEnergy` [eV]. A parent that requests
-    /// forces is refused: this method has no nuclear gradient.
+    /// forces is refused: only standalone gradients are supported.
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
     /// @param budget Macro iterations; `<= 0` uses `max_macro`.
@@ -281,8 +285,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @brief Reference SCF, then the orbital driver. A null `nested`
     ///        walks this object's Runtime; otherwise `Driver::run_nested`
     ///        on the parent.
-    CASSCFResult solve(Frame& frame, Write write, int cap,
-                       cpu::Context* nested);
+    CASSCFResult solve(Frame& frame, Write write, int cap, cpu::Context* nested,
+                       GradientResult* gradient = nullptr);
     /// @brief Drive an open orbital cycle while its caller retains the state.
     CASSCFResult iterate(Frame& frame, Write write, int cap,
                          cpu::Context* nested, const PriorEnergy& prior);

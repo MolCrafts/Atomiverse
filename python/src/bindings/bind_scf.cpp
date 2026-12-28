@@ -1417,6 +1417,18 @@ void bind_scf(nb::module_& m) {
         .def(nb::init<MethodHandle<RHF>&, int, int, double, int>(),
              nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
              nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def(
+            "forces",
+            [](CasscfHandle& self, nb::object frame) {
+                auto result = self.invoke(frame, [&](auto& work) {
+                    return self.solver.forces(work);
+                });
+                return to_force_array(std::span<const double>(
+                    result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"),
+            "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
+            "Writes energy and forces in Frame units.")
         .def("run", &CasscfHandle::run<>, nb::arg("frame"),
              "Solve RHF afresh and optimize the orbitals. Write the correlated "
              "total in Frame units and return CASSCFResult. RHF populations "
