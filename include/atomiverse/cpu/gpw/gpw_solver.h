@@ -429,7 +429,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        density-dependent). Requires `ts` or `mbd`. RKS and UKS (Γ and
     ///        multi-k); UKS uses \(\rho=\rho_\alpha+\rho_\beta\). Free-atom
     ///        path remains the default when false.
-    bool hirshfeld = false; ///< Hirshfeld volume ratios for TS/MBD.
+    bool hirshfeld =
+        false; ///< Hirshfeld volume ratios for TS/MBD. Gives an energy only.
     /// @brief OT minimizer instead of diagonalization (Γ RKS / Γ UKS,
     ///        including Γ-UKS + Dudarev DFT+U via `plus_u`, multi-k
     ///        closed-shell RKS, multi-k RKS + metallic FD/MP smearing,
