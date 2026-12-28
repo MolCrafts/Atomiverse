@@ -351,6 +351,18 @@ TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
         EXPECT_NEAR(actual[i], expected[i], 1e-13);
 }
 
+TEST(Collocate, IntegratePotentialOwnsSparseRowsAcrossBands) {
+    CompactBasisGrid grid;
+    grid.weight = 0.5;
+    grid.tiles.push_back({{0}, {1, 255, 256, 511}, {1, 2, 3, 4}});
+    grid.tiles.push_back({{1}, {1, 511}, {2, 1}});
+    const auto v = integrate_potential(grid, 512, {2, -4});
+    EXPECT_DOUBLE_EQ(v[512 + 511], 0);
+    EXPECT_DOUBLE_EQ(v[255 * 512 + 256], 6);
+    EXPECT_DOUBLE_EQ(v[511 * 512 + 256], 12);
+    EXPECT_DOUBLE_EQ(v[511 * 512 + 511], 14);
+}
+
 TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
     // At x=4, exp(-16) is screened but 8 exp(-16) survives.
     const UniformGrid grid{{16, 1, 1}, {16, 16, 16}};

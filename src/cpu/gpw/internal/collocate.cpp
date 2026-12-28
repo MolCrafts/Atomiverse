@@ -832,35 +832,55 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     // Triangle accumulate (upper + diagonal) then symmetrize: halves the
     // φφᵀ work vs the full double loop. Deterministic at any thread count;
     // not bit-identical to the pre-triangle full-loop form.
-    const device::ChunkedRange range(
-        na, device::block_reduce_chunks(nn * sizeof(double)));
+    const long capacity = device::block_reduce_chunks(nn * sizeof(double));
+    const device::ChunkedRange range(na, capacity);
+    // Large matrices exhaust the partial-sum budget with few grid chunks.
+    // Give workers disjoint upper-triangle rows within each chunk. Sorted
+    // panel indices allow skipping unowned columns before the GEMM.
+    constexpr int block = 48;
+    const device::ChunkedRange bands(
+        std::max(1, nbasis),
+        cbg.tiles.empty()
+            ? 1
+            : std::min<long>((nbasis + block - 1) / block,
+                             device::block_reduce_chunks(sizeof(double))
+                                 / capacity));
+    const long parts = std::max(1L, bands.chunks());
     const long nc = range.chunks();
     double* part = g_cbg_integrate_part.ensure(nc, nn);
 #pragma omp parallel
     {
         SparseBasisTile tile(nbasis);
 #pragma omp for schedule(dynamic, 1)
-        for (long c = 0; c < nc; ++c) {
+        for (long job = 0; job < nc * parts; ++job) {
+            const long c = job / parts;
             double* Vloc = &part[static_cast<std::size_t>(c) * nn];
             const long alo = range.begin(c), ahi = range.end(c);
             if (!cbg.tiles.empty()) {
+                const long band = job % parts;
+                const long lo = bands.begin(band), hi = bands.end(band);
                 std::vector<double> weighted, local;
                 for (long t = alo; t < ahi; ++t) {
                     const auto& tile = cbg.tiles[t];
                     const int m = tile.points.size(), n = tile.functions.size();
-                    if (!n)
+                    const auto& ids = tile.functions;
+                    const auto begin =
+                        std::lower_bound(ids.begin(), ids.end(), lo);
+                    const auto end = std::lower_bound(begin, ids.end(), hi);
+                    if (begin == end)
                         continue;
                     double v[extent[0] * extent[1] * extent[2]];
                     for (int i = 0; i < m; ++i)
                         v[i] = w * V_r[tile.points[i]];
                     // Each GEMM covers a dense diagonal block and the rows below
                     // it. Weight just this strip of columns (the potential is signed).
-                    constexpr int block = 48;
+                    const int limit = end - ids.begin();
                     weighted.resize(m * std::min(block, n));
                     local.resize(static_cast<std::size_t>(n)
                                  * std::min(block, n));
-                    for (int first = 0; first < n; first += block) {
-                        const int cols = std::min(block, n - first);
+                    for (int first = begin - ids.begin(); first < limit;
+                         first += block) {
+                        const int cols = std::min(block, limit - first);
                         const int rows = n - first;
                         const double* values = tile.values.data() + first * m;
                         for (int j = 0; j < cols; ++j)
