@@ -10,19 +10,24 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import atomiverse as av
+import molpy
 import numpy as np
 import pytest
 from atomiverse._binding import DOMAINS, has_domain
 from systems import (
     System,
     argon,
+    branched_chain,
     chain,
     charged_chain,
     hydrogen_cell,
     polar_water,
     salt,
+    salt_film,
     silicon,
     silicon_cell,
+    three_atoms,
+    tip4p_pair,
     water,
     water_box,
     water_pair,
@@ -110,9 +115,9 @@ def solver(make: Callable[[], object]):
     return solve
 
 
-def ionic(reciprocal: Callable[[], object]):
+def ionic(reciprocal: Callable[[], object], repulsion=lambda: av.PairBuck(1000.0, 0.3, 0.0, 5.0)):
     """A salt with the reciprocal part of the Coulomb sum from ``reciprocal``."""
-    return classical(5.0, lambda: av.PairBuck(1000.0, 0.3, 0.0, 5.0), lambda: av.CoulLong(0.7, 5.0), reciprocal)
+    return classical(5.0, repulsion, lambda: av.CoulLong(0.7, 5.0), reciprocal)
 
 
 def energy_only(energy: Callable[[object], float]):
@@ -170,6 +175,57 @@ def _d4(frame, want):
     frame.meta["energy"] = method.energy(frame) * HARTREE
 
 
+def _class2():
+    """Every term of the class II force field, cross terms included."""
+    bond = av.BondClass2Coeff(1, 1.53, 13.0, -20.0, 30.0)
+    angle = av.AngleClass2Coeff(1, 1.95, 2.0, -0.5, 0.3, 0.4, 1.5, 1.52, 0.5, 0.6, 1.5, 1.52)
+    dihedral = av.DihedralClass2Coeff(
+        1, [0.03, 0.02, 0.05], [0.0, 0.1, 0.2], [0.1, 0.05, 0.02], 1.52, [0.06, 0.04, 0.03], [0.05, 0.02, 0.01],
+        1.5, 1.54, [0.07, 0.03, 0.02], [0.04, 0.05, 0.01], 1.95, 1.9, 0.2, 1.95, 1.9, 0.3, 1.5, 1.54,
+    )
+    improper = av.ImproperClass2Coeff(1, 0.5, 0.1, 0.2, 0.3, 0.1, 1.9, 2.0, 2.1)
+    return bond, angle, dihedral, improper
+
+
+def _start(frame, *evaluators, units="metal", observers=()):
+    """The forces at the start of a trajectory, for terms that only ``MD`` takes."""
+    driver = av.MD(units=units)
+    driver.enable_profiling("off")
+    driver.set_integrator(av.VelocityVerlet(0.001))
+    driver.set_neighbor(av.NeighborList(5.0, 0.3))
+    for term in evaluators:
+        driver.set_evaluator(term)
+    for observer in observers:
+        driver.set_observer(observer)
+    driver.run(frame, 0)
+
+
+def _displacement_field(frame, want):
+    field = av.md.FixDfield(0.01, -0.02, 0.015)
+    field.polarization_feedback = True
+    for k in "xyz":  # the dipole moment of the cell needs the unwrapped positions
+        frame["atoms"].insert("i" + k, np.zeros(len(frame["atoms"]["x"]), dtype=np.int32))
+    _start(frame, field)
+
+
+def _tied_atoms(frame, want):
+    """Springs from the atoms to points of a stretched bar along x."""
+    nodes, elements = molpy.Block(), molpy.Block()
+    for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]])):
+        nodes.insert(k, column)
+    nodes.insert("ux", np.array([0.2, 0.0]))
+    nodes.insert("ux_load", np.zeros(2))
+    nodes.insert("ux_held", np.array([0, 1], dtype=np.int32))
+    elements.insert("nodes", np.array([[0, 1]], dtype=np.uint64))
+    frame["nodes"], frame["elements"] = nodes, elements
+    segment = av.finite_element.LinearSegment()
+    av.multiscale.add_ties(frame, segment, [1, 2, 3], [[x, 5.0, 5.0] for x in (4.1, 6.0, 7.8)])
+    solid = av.multiscale.ElasticSolid(1.5)
+    solid.set_element(segment)
+    solid.set_weak_form(av.finite_element.AxialBar(8.0))
+    _start(frame, av.PairLJCut(0.0, 1.0, 5.0), units="lj", observers=(solid, av.multiscale.ContinuumTie(5.0)))
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -214,6 +270,41 @@ METHODS = [
     ), _ISOLATED, (_FF,)),
     Method("tersoff", silicon, classical(3.2, lambda: av.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, (_FF,)),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: av.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, (_FF,)),
+    *(
+        Method(name, argon, classical(8.5, term), _CRYSTAL, (_FF,))
+        for name, term in {
+            "wca": lambda: av.PairWCA(0.0104, 3.4),
+            "yukawa": lambda: av.PairYukawa(2000.0, 3.0, 8.5),
+            "morse": lambda: av.PairMorse(0.0124, 1.4, 3.9, 8.5),
+            "sdk": lambda: av.PairSDK(0.0104, 3.4, 8.5, shift=True),
+            "zbl": lambda: av.PairZBL(3.0, 6.0),
+            "dpd": lambda: av.PairDpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
+        }.items()
+    ),
+    *(
+        Method(name, branched_chain, classical(4.0, term), _ISOLATED, (_FF,))
+        for name, term in {
+            "angle-cosine": lambda: av.AngleCosine([0.0, 1.5]),
+            "dihedral-charmm": lambda: av.DihedralCharmm([0.0, 0.06], [1, 3], [0.0, 0.4]),
+            "dihedral-multi-harmonic": lambda: av.DihedralMultiHarmonic([[], [0.05, 0.04, -0.03, 0.06]]),
+            "improper-harmonic": lambda: av.ImproperHarmonic([0.0, 0.8], [0.0, 0.2]),
+            "improper-cvff": lambda: av.ImproperCvff([0.0, 0.3], [1, -1], [1, 2]),
+        }.items()
+    ),
+    Method("class2", branched_chain, classical(
+        4.0,
+        lambda: av.BondClass2([_class2()[0]]),
+        lambda: av.AngleClass2([_class2()[1]]),
+        lambda: av.DihedralClass2([_class2()[2]]),
+        lambda: av.ImproperClass2([_class2()[3]]),
+    ), _ISOLATED, (_FF, "ATV_BUILD_CLASS2")),
+    Method("born", salt, ionic(lambda: av.KSpaceEwald(0.7), lambda: av.PairBorn([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (_FF, "ATV_BUILD_KSPACE")),
+    Method("gaussian-charges", polar_water, classical(12.0, lambda: av.PairGaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, (_FF,)),
+    Method("tip4p", tip4p_pair, classical(12.3, lambda: av.PairLJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), (_FF,)),
+    Method("born-solvent-obc1", polar_water, classical(None, lambda: av.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
+    Method("ewald-slab", salt_film, classical(5.0, lambda: av.PairBuck(1000.0, 0.3, 0.0, 5.0), lambda: av.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), (_FF,)),
+    Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: av.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: av.KSpaceEwald(0.7)), _CRYSTAL, (_FF, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: av.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (_FF, "ATV_BUILD_KSPACE"), grid=1e-4),

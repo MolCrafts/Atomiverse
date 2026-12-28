@@ -59,6 +59,13 @@ def _constrained(dt):
     return driver
 
 
+def _multiple_steps(dt):
+    """Four steps of the bonds and the angles in one of the pairs."""
+    oxygen = av.PairLJCut([av.LJTypeCoeff(8, 8, 0.0066, 3.15)], 6.0)
+    bond, angle = av.BondHarmonic([0.0, 22.965], [0.0, 0.9572]), av.AngleHarmonic([0.0, 1.476], [0.0, 1.8242])
+    return _md(dt, oxygen, bond, angle, cutoff=6.0).set_respa([4], {"bond": 1, "angle": 1, "pair": 2})
+
+
 @dataclass(frozen=True)
 class Dynamics:
     name: str
@@ -73,6 +80,7 @@ class Dynamics:
 ROWS = [
     Dynamics("force-field", lambda: _with_velocities(argon(), 94.4), _classical, 0.010, 400, 1e-4),
     Dynamics("electronic-structure", lambda: _with_velocities(water(), 300), _electronic, 0.0004, 400, 1e-3, ("ATV_BUILD_SEMIEMPIRICAL",)),
+    Dynamics("multiple-steps", lambda: _with_velocities(rigid_waters(), 300), _multiple_steps, 0.002, 500, 5e-4),
     Dynamics("constraints", lambda: _with_velocities(rigid_waters(), 300), _constrained, 0.002, 500, 1e-4),
 ]
 
