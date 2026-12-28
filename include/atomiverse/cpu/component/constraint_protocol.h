@@ -83,6 +83,10 @@ class ConstraintProvider {
     virtual void
     count_constraints_by_type(const cpu::Context& ctx, const cpu::Frame& frame,
                               std::vector<BigInt>& by_type) const = 0;
+
+    /// @brief Atoms of zero mass whose positions this component sets.
+    /// @return Global count; 0 for a constraint between atoms with mass.
+    virtual int n_massless_sites() const { return 0; }
 };
 
 } // namespace cpu

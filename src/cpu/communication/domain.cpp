@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <limits>
 #include <unordered_set>
+#include <utility>
 
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -32,7 +33,7 @@ void DomainDecomposition::bind(const Frame& frame) {
     // pairwise systems never query it. Skipping the fill (and freeing any
     // prior buckets) saves ~50 B/atom of hash-node heap.
     if (frame.has_bonded()) {
-        const TagInt* __restrict sp_tag = frame.span(kAtom_tag);
+        const TagInt* __restrict sp_tag = std::as_const(frame).span(kAtom_tag);
         // A new Frame may have the same ordering. Check the inverse mapping
         // directly, without hashing or allocating a node per atom. Distinct
         // keys matching n in-range rows necessarily cover every row once.
@@ -326,7 +327,7 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame) {
         tag_to_local.reserve(static_cast<std::size_t>(n_local));
         // Re-resolved: `set_capacity` just above may have reallocated the
         // SoA, invalidating the `sp_tag` resolved earlier in this function.
-        const TagInt* __restrict sp_tag2 = frame.span(kAtom_tag);
+        const TagInt* __restrict sp_tag2 = std::as_const(frame).span(kAtom_tag);
         for (int i = 0; i < n_local; ++i) {
             tag_to_local.emplace(sp_tag2[i], i);
         }

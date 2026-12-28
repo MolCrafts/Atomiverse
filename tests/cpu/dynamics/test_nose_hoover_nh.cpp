@@ -283,3 +283,13 @@ TEST(NoseHooverNH, LaunchConservesTheExtendedEnergyToSecondOrder) {
         EXPECT_NEAR(coarse / conserved_drift(0.01, axes), 4, 0.2);
     }
 }
+
+TEST(NoseHooverNH, BuildRejectsZeroMass) {
+    ATV::cpu::Context context;
+    ATV::cpu::Frame frame = moving_pair(context, 2);
+    frame.span(ATV::kAtom_mass)[1] = 0;
+    // A declared site does not help: every row is divided by its mass.
+    context.md.n_massless_sites = 1;
+    ATV::cpu::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
+    EXPECT_THROW(npt.build({context, frame}), std::invalid_argument);
+}

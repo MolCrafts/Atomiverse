@@ -6,7 +6,8 @@
 /// The `to_molpy` field contract (arch-refactor-06-frame §2): x/v/f/charge,
 /// image (ImageInt = i32 ix/iy/iz, exact both ways), tag (TagInt -> i32
 /// checked narrowing, overflow throws), the box (a barostat makes the cell an
-/// output) and typed metadata ARE written back; type / mass / topology are
+/// output) and typed metadata ARE written back, except a column the source
+/// lacks and no one computed; type / mass / topology are
 /// static run inputs and keep their pre-materialize molpy values.
 
 #include <array>
@@ -16,6 +17,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1277,6 +1279,35 @@ TEST(MolpyExchange, ToMolpySkipsSingularBoxOfMinimalFrame) {
     ASSERT_EQ(cf.nlocal(), 2);
 
     EXPECT_NO_THROW(to_molpy(cf, *fr));
+}
+
+TEST(MolpyExchange, ToMolpyWritesOnlySuppliedOrComputedColumns) {
+    const std::vector<const char*> optional = {
+        "vx", "vy", "vz", "fx", "fy", "fz", "charge", "ix", "iy", "iz", "tag"};
+    auto fr = make_minimal_frame();
+    const auto present = [&] {
+        std::set<std::string> found;
+        for (const auto& name : molrs::frame_block_columns(*fr, "atoms"))
+            for (const char* key : optional)
+                if (std::string(name) == key)
+                    found.insert(key);
+        return found;
+    };
+    Frame cf = from_molpy(*fr);
+    to_molpy(cf, *fr);
+    EXPECT_TRUE(present().empty());
+
+    for (const auto& key : {ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz})
+        cf.span(key)[1] = 2;
+    to_molpy(cf, *fr);
+    EXPECT_EQ(present(), (std::set<std::string>{"fx", "fy", "fz"}));
+
+    cf = from_molpy(*fr);
+    cf.span(ATV::kAtom_image)(0, 1) = 3;
+    to_molpy(cf, *fr);
+    EXPECT_EQ(present(),
+              (std::set<std::string>{"fx", "fy", "fz", "ix", "iy", "iz"}));
+    EXPECT_EQ(std::as_const(cf).span(ATV::kAtom_fx)[1], 2);
 }
 
 // A tag that does not fit i32 must fail loud (std::runtime_error naming the

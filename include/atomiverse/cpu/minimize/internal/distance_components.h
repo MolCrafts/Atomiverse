@@ -4,6 +4,7 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include <map>
+#include <utility>
 
 namespace ATV::cpu::minimizer::internal {
 using ATV::minimizer::kDistanceReaction;
@@ -42,7 +43,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets,
     mobile.resize(n);
     coords.resize(n);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     const auto& index = f.meta.get(kTagIndex);
     const auto nb = f.span(kAtom_num_bond), type = f.span(kAtom_bond_type);
     const auto partner = f.span(kAtom_bond_atom);

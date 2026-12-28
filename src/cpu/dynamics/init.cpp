@@ -9,10 +9,12 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <utility>
 #include <vector>
 
 #ifdef _OPENMP
@@ -139,6 +141,8 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
     // does not require callers to seed velocities before partitioning.
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
+    internal::require_masses(f, ctx.runtime.md.n_massless_sites,
+                             "InitVelocity");
 
     // Hoisted once for the whole function -- every step below (draw,
     // COM removal, rescale) reads/writes the same mass/v columns.
@@ -158,10 +162,11 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
                                static_cast<unsigned>(ctx.runtime.mpi_rank)};
         rng.seed(sequence);
     }
-    const std::vector<double> draws =
-        ATV::md::velocity_create_draws(rng, dist_, f.span(kAtom_tag).data(), n);
+    const std::vector<double> draws = ATV::md::velocity_create_draws(
+        rng, dist_, std::as_const(f).span(kAtom_tag).data(), n);
     for (int i = 0; i < n; ++i) {
-        const double s = 1.0 / std::sqrt(sp_mass[i]);
+        // A virtual site moves with its parents and has no velocity.
+        const double s = sp_mass[i] > 0 ? 1.0 / std::sqrt(sp_mass[i]) : 0.0;
         sp_vx[i] = draws[3 * i] * s;
         sp_vy[i] = draws[3 * i + 1] * s;
         sp_vz[i] = draws[3 * i + 2] * s;
@@ -193,6 +198,8 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
         vcm_y /= mtot;
         vcm_z /= mtot;
         for (int i = 0; i < n; ++i) {
+            if (sp_mass[i] == 0)
+                continue;
             sp_vx[i] -= vcm_x;
             sp_vy[i] -= vcm_y;
             sp_vz[i] -= vcm_z;

@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 
@@ -24,4 +26,12 @@ TEST(ParrinelloRahmanNPT, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
 TEST(ParrinelloRahmanNPT, RequiresSystemStressIsTrue) {
     cpu::md::ParrinelloRahmanNPT pr{300.0, 0.0, 100.0, 1000.0, 1.0};
     EXPECT_TRUE(pr.requires_system_stress());
+}
+
+TEST(ParrinelloRahmanNPT, BuildRejectsZeroMass) {
+    cpu::Context context;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    cpu::md::ParrinelloRahmanNPT pr{300.0, 0.0, 100.0, 1000.0, 1.0};
+    EXPECT_THROW(pr.build({context, frame}), std::invalid_argument);
 }

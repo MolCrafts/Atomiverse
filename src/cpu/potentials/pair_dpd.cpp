@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/dpd.h"
 #include "atomiverse/core/frame_schema.h"
@@ -42,7 +43,7 @@ void PairDpd::compute(const LaunchContext& ctx) {
     // The single-amplitude form needs no force-field type; only the
     // per-type `a_matrix` form reads (and so requires) the column.
     const int* type = a_mat_.empty() ? nullptr : f.span(kAtom_type).data();
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
 
     // Pair virial, Voigt xx yy zz xy xz yz — Σ Δr ⊗ F^C, positive under
     // repulsion (PairTermX::fvirial below).

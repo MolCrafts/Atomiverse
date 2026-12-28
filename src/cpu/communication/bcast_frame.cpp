@@ -456,12 +456,22 @@ void bcast_frame(Frame& frame, int root, bool adopt_source_meta) {
         }
     }
 
+    std::vector<int> unset(fields.size());
+    if (rank == root)
+        for (std::size_t i = 0; i < fields.size(); ++i)
+            unset[i] = frame.block("atoms").unset(fields[i].key);
+    MPI_Bcast(unset.data(), static_cast<int>(unset.size()), MPI_INT, root,
+              MPI_COMM_WORLD);
+
     if (rank == root)
         return;
     frame.set_nlocal(atom_count);
     frame.set_nghost(0);
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, atom_count);
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        if (unset[i])
+            frame.block("atoms").mark_unset(fields[i].key);
 }
 
 } // namespace comm

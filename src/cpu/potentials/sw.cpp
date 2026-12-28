@@ -75,7 +75,7 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
     const StorageReal* __restrict x_ptr = f.span(kAtom_x);
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
-    const TagInt* __restrict tag_ptr = f.span(kAtom_tag);
+    const TagInt* __restrict tag_ptr = std::as_const(f).span(kAtom_tag);
     md::ForcePass forces(ctx);
     // One chunk per thread (static loop): thread t owns force slot t and sum
     // slot t, summed in slot order — deterministic per thread count.

@@ -342,7 +342,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
                 "QEq: rebuild after losing unique periodic images");
     }
     const ResolveView owners(ctx);
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     auto walk = [&](auto visit) {
         list->for_each_pair([&](int i, int row) {

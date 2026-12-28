@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/communication/domain.h"
@@ -125,7 +126,7 @@ DistanceConstraints::discover_local_(const cpu::Context& ctx,
     const auto num_angle = frame.span(kAtom_num_angle);
     const auto angle_type = frame.span(kAtom_angle_type);
     const auto angle_atom = frame.span(kAtom_angle_atom);
-    const auto tag = frame.span(kAtom_tag);
+    const auto tag = std::as_const(frame).span(kAtom_tag);
 
     // Only OWNED rows are scanned, and that is exactly right: bond ownership
     // gives every bond to its first endpoint, and every angle to its centre atom, so
@@ -191,7 +192,7 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
     const cpu::Context& rt = ctx.runtime;
     const cpu::Frame& frame = ctx.frame;
     const int n_own = frame.nlocal();
-    const auto tag = frame.span(kAtom_tag);
+    const auto tag = std::as_const(frame).span(kAtom_tag);
     const auto mass = frame.span(kAtom_mass);
 
     // ── The constraint table must be GLOBAL, not this rank's share ──────
@@ -460,7 +461,7 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     const cpu::Frame& f = ctx.frame;
     const auto* dd = ctx.runtime.md.dd;
     const bool multi = cpu::multi_rank_dd(ctx.runtime);
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
     auto row_of = [&](TagInt t) -> int {
         if (multi) {
             const auto it = dd->tag_to_local.find(static_cast<std::int64_t>(t));

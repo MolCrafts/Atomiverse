@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
@@ -101,7 +102,7 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
     AccReal* __restrict sp_fy = f.span(kAtom_fy);
     AccReal* __restrict sp_fz = f.span(kAtom_fz);
@@ -240,7 +241,7 @@ void KSpaceEwald::add_curvature(const LaunchContext& ctx,
     const StorageReal* x = f.span(kAtom_x).data();
     const StorageReal* y = f.span(kAtom_y).data();
     const StorageReal* z = f.span(kAtom_z).data();
-    const StorageReal* q = f.span(kAtom_charge).data();
+    const StorageReal* q = std::as_const(f).span(kAtom_charge).data();
     const std::size_t nk = sum_.size();
     tr_.resize(nk);
     ti_.resize(nk);

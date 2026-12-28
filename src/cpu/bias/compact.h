@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include "../../core/bias/geometry.h"
@@ -191,7 +192,7 @@ struct OwnedTagSnapshot {
         // execution thread can always use the ordinary resolution path.
         if (previous && n > tags.capacity())
             return false;
-        const auto* ids = frame.span(kAtom_tag).data();
+        const auto* ids = std::as_const(frame).span(kAtom_tag).data();
         if (previous && n == tags.size()
             && std::equal(tags.begin(), tags.end(), ids)) {
             identical_predecessor = current;
@@ -213,7 +214,7 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         revision = frame.row_revision();
         return;
     }
-    const auto* ids = frame.span(kAtom_tag).data();
+    const auto* ids = std::as_const(frame).span(kAtom_tag).data();
     const int n = frame.nlocal();
     // Frame indices may be partial, stale or include ghosts. Even a valid
     // hit needs a uniqueness check: rebuild_tag_index uses emplace.

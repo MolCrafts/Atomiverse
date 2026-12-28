@@ -158,6 +158,11 @@ struct DynamicsServices {
     /// the wrong setpoint. Rigid water would run ~33 % cold.
     int n_dof_global = 0;
 
+    /// @brief Zero-mass atoms placed by a component
+    ///        (`ConstraintProvider::n_massless_sites`), published with
+    ///        `n_dof_global`. An integrator refuses any other zero mass.
+    int n_massless_sites = 0;
+
     /// @brief Global constraint count per owning-atom type
     ///        (`ConstraintProvider::count_constraints_by_type`, summed over
     ///        ranks), published with `n_dof_global`. A group thermostat's

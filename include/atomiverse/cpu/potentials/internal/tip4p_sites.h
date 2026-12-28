@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 namespace ATV::cpu::internal {
 struct Tip4pSites {
@@ -36,7 +37,7 @@ struct Tip4pSites {
     void refresh(const Frame& f, int n, int type_O_, int type_H_, double alpha_,
                  const md::PairList* pairs) {
         const int* type = f.span(kAtom_type).data();
-        const TagInt* tag = f.span(kAtom_tag).data();
+        const TagInt* tag = std::as_const(f).span(kAtom_tag).data();
         const auto& index = f.meta.get(kTagIndex);
         const StorageReal* x = f.span(kAtom_x).data();
         const StorageReal* y = f.span(kAtom_y).data();

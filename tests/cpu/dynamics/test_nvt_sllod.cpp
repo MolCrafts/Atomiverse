@@ -5,6 +5,7 @@
 ///        launches (component level).
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -295,4 +296,12 @@ TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift) {
             EXPECT_NEAR(f.span(kAtom_x)[0], 3. + vx - sign * .04, 1e-12);
         }
     }
+}
+
+TEST(NvtSllod, BuildRejectsZeroMass) {
+    cpu::Frame frame = small_input(Mat3::diagonal(10.0, 9.0, 8.0));
+    frame.span(kAtom_mass)[3] = 0;
+    cpu::Context context;
+    cpu::md::NvtSllod sllod(300, 20, 1, 0.02, md::kFlowX, 3);
+    EXPECT_THROW(sllod.build({context, frame}), std::invalid_argument);
 }

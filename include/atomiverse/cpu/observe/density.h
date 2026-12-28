@@ -48,10 +48,7 @@ struct DensityGrid {
 ///
 /// The grid bounds are determined from atom positions +/- padding.
 /// Element coverage follows the canonical STO-3G table
-/// (`scf/basis_data/sto3g.h`, currently H through O, s and p shells);
-/// returns an empty DensityGrid (rho.empty() == true) if any atom's Z
-/// has no entry there, or if `n_basis` does not match the STO-3G AO
-/// count of the geometry.
+/// (`scf/basis_data/sto3g.h`).
 ///
 /// @param type_id   Atomic numbers [n_atoms].
 /// @param x         Atom x positions [n_atoms, Angstrom].
@@ -63,7 +60,10 @@ struct DensityGrid {
 /// @param ny        Grid points along y.
 /// @param nz        Grid points along z.
 /// @param padding   Extra padding around atom bounds [Angstrom].
-/// @return Populated DensityGrid (rho in e/Bohr^3), or empty on failure.
+/// @return Populated DensityGrid (rho in e/Bohr^3).
+/// @throws std::runtime_error / std::invalid_argument for an element without
+///         STO-3G data, an `n_basis` that is not the STO-3G AO count of the
+///         geometry, or invalid sizes.
 DensityGrid eval_density_grid(const std::vector<int>& type_id,
                               const std::vector<double>& x,
                               const std::vector<double>& y,

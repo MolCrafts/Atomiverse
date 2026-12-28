@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <stdexcept>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -20,7 +21,7 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
     auto z = f.span(kAtom_z);
-    auto q = f.span(kAtom_charge);
+    auto q = std::as_const(f).span(kAtom_charge);
     auto fx = f.span(kAtom_fx);
     auto fy = f.span(kAtom_fy);
     auto fz = f.span(kAtom_fz);

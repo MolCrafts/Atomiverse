@@ -1,6 +1,6 @@
 /// @file tests/cpu/dynamics/test_init.cpp
-/// @brief Unit tests of `cpu::md::ZeroMomentum` (cpu/dynamics/init.h): the
-///        interval check and the LAMMPS `fix momentum N linear 1 1 1`
+/// @brief Unit tests of `cpu::md::InitVelocity` (the mass check) and
+///        `cpu::md::ZeroMomentum` (cpu/dynamics/init.h): the interval check and the LAMMPS `fix momentum N linear 1 1 1`
 ///        cadence, which keys on the MD step (`ntimestep % N`).
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/init.h"
@@ -46,4 +46,22 @@ TEST(ZeroMomentum, LaunchRemovesDriftOnlyOnStepsDivisibleByInterval) {
         zero.launch({context, frame, slot, step});
         EXPECT_NEAR(momentum_x(frame), 0, 1e-15) << "step " << step;
     }
+}
+
+TEST(InitVelocity, BuildLeavesOnlyADeclaredMasslessSiteAtRest) {
+    ATV::cpu::Frame frame(3);
+    for (int i = 0; i < 3; ++i)
+        frame.span(ATV::kAtom_tag)[i] = i + 1;
+    frame.span(ATV::kAtom_mass)[0] = 1;
+    frame.span(ATV::kAtom_mass)[1] = 3;
+    ATV::cpu::Context context;
+    context.md.n_dof_global = 3;
+    ATV::cpu::md::InitVelocity init(1.5, 11);
+    EXPECT_THROW(init.build({context, frame}), std::invalid_argument);
+    context.md.n_massless_sites = 1;
+    init.build({context, frame});
+    EXPECT_NEAR(momentum_x(frame), 0, 1e-14);
+    EXPECT_NE(frame.span(ATV::kAtom_vx)[0], 0);
+    for (const auto& key : {ATV::kAtom_vx, ATV::kAtom_vy, ATV::kAtom_vz})
+        EXPECT_EQ(frame.span(key)[2], 0);
 }

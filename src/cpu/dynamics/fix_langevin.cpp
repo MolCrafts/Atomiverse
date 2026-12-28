@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -50,7 +51,7 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
 
     // Hoisted once before the parallel region -- never span() inside
     // #pragma omp parallel.
-    const TagInt* __restrict sp_tag = f.span(kAtom_tag);
+    const TagInt* __restrict sp_tag = std::as_const(f).span(kAtom_tag);
     const StorageReal* __restrict sp_mass = f.span(kAtom_mass);
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);

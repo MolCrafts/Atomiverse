@@ -8,6 +8,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -21,11 +22,8 @@ namespace md {
 VelocityVerlet::VelocityVerlet(double dt) : dt_(dt) {}
 
 void VelocityVerlet::build(const BuildContext& ctx) {
-    const auto mass = ctx.frame.span(kAtom_mass);
-    for (int i = 0; i < ctx.frame.nlocal(); ++i)
-        if (mass[i] < 0 || !std::isfinite(mass[i]))
-            throw std::invalid_argument(
-                "VelocityVerlet: set finite nonnegative masses");
+    internal::require_masses(ctx.frame, ctx.runtime.md.n_massless_sites,
+                             "VelocityVerlet");
 }
 
 void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {

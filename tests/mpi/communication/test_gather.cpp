@@ -179,3 +179,24 @@ TEST(Gather, ToFrameLeavesAbsentIdentityColumnOutOnOneRank) {
     EXPECT_TRUE(roundtrip.has("atoms", "type"));
     EXPECT_FALSE(roundtrip.has("atoms", "atomic_number"));
 }
+
+// A column stays unset only while no rank wrote it.
+TEST(Gather, ToFrameKeepsColumnsUnsetThatNoRankWrote) {
+    auto frame = make_grid_frame(30.0, 3);
+    cpu::Runtime backend;
+    backend.init();
+    backend.set_frame(frame);
+    auto* dd = backend.context().md.dd;
+    ASSERT_NE(dd, nullptr);
+    frame.block("atoms").mark_unset("charge");
+    frame.block("atoms").mark_unset("image");
+    if (world_rank() == world_size() - 1)
+        frame.span(ATV::kAtom_image)(0, 1) = 5;
+    const auto g = cpu::md::mpi::gather_to_root(frame, *dd);
+    backend.shutdown();
+    if (world_rank() != 0)
+        return;
+    const cpu::Frame roundtrip = cpu::md::mpi::to_frame(g);
+    EXPECT_TRUE(roundtrip.block("atoms").unset("charge"));
+    EXPECT_FALSE(roundtrip.block("atoms").unset("image"));
+}

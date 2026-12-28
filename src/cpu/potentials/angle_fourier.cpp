@@ -26,7 +26,7 @@ void AngleFourier::build(const BuildContext& ctx) {
 
 void AngleFourier::launch(const LaunchContext& ctx) {
     internal::angle_loop(
-        ctx, cache_, drops_, coeffs_.size(), "AngleFourier",
+        ctx, cache_, coeffs_.size(), "AngleFourier",
         [&]<bool Gradient>(int type, double cosine) {
             const auto& p = coeffs_[type];
             const double e =
@@ -38,11 +38,7 @@ void AngleFourier::launch(const LaunchContext& ctx) {
         });
 }
 
-void AngleFourier::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("AngleFourier");
-    drops_.reset();
-    cache_.clear();
-}
+void AngleFourier::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
 } // namespace cpu
 } // namespace ATV

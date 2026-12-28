@@ -1,6 +1,8 @@
 /// @brief Cache the bond-graph tier of every pair on each neighbor rebuild.
 #include "atomiverse/cpu/potentials/internal/screened_lj_walk.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+
+#include <utility>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -37,7 +39,7 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     const int n = pairs.inum;
     const auto nspecial = f.span(kAtom_nspecial);
     const auto special = f.span(kAtom_special);
-    const TagInt* __restrict tag = f.span(kAtom_tag);
+    const TagInt* __restrict tag = std::as_const(f).span(kAtom_tag);
 
     // Owner → (partner tag, tier) CSR. kAtom_special lists 1-2, then 1-3,
     // then 1-4 partners, so a ring atom seen at two tiers keeps the nearer one

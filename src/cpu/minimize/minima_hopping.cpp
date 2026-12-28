@@ -3,6 +3,8 @@
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/minimize/internal/escape_minimum.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+
+#include <utility>
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -214,8 +216,8 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             || units::for_frame(local_.units(), direction).reference()
                    != context.units.reference())
             throw std::invalid_argument("Incompatible velocity Frame");
-        const auto tags = frame.span(kAtom_tag);
-        const auto direction_tags = direction.span(kAtom_tag);
+        const auto tags = std::as_const(frame).span(kAtom_tag);
+        const auto direction_tags = std::as_const(direction).span(kAtom_tag);
         const auto direction_masses = direction.span(kAtom_mass);
         const auto velocities = {direction.span(kAtom_vx),
                                  direction.span(kAtom_vy),
@@ -315,9 +317,9 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             // Minimize disables neighbor sorting. Check this invariant before
             // copying the saved rows or comparing with tag-aligned history.
             if (trial.nlocal() != n
-                || !std::equal(frame.span(kAtom_tag).data(),
-                               frame.span(kAtom_tag).data() + n,
-                               trial.span(kAtom_tag).data()))
+                || !std::equal(std::as_const(frame).span(kAtom_tag).data(),
+                               std::as_const(frame).span(kAtom_tag).data() + n,
+                               std::as_const(trial).span(kAtom_tag).data()))
                 throw std::runtime_error("Escape changed atom tag order");
             auto src = stop.valley.begin();
             for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {

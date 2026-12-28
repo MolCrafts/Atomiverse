@@ -53,7 +53,7 @@ struct SpecialScaleTable {
 
         const auto nspecial = f.span(kAtom_nspecial);
         const auto special = f.span(kAtom_special);
-        const TagInt* tag = f.span(kAtom_tag);
+        const TagInt* tag = std::as_const(f).span(kAtom_tag);
 
         for (int i = 0; i < n_owners; ++i) {
             tag_to_owner[tag[i]] = i;

@@ -10,6 +10,7 @@
 #include "internal/periodicity.h"
 #include <complex>
 #include <string>
+#include <utility>
 
 namespace ATV::cpu {
 namespace {
@@ -296,9 +297,11 @@ void PairLJPME::compute(const LaunchContext& ctx) {
         const auto* pairs = ctx.runtime.md.pair_list;
         if (!pairs)
             throw std::runtime_error("PairLJPME: add a NeighborList");
-        const RealKernel kernel{
-            table_, s.special, type,
-            s.special.active() ? f.span(kAtom_tag).data() : nullptr, alpha_};
+        const RealKernel kernel{table_, s.special, type,
+                                s.special.active()
+                                    ? std::as_const(f).span(kAtom_tag).data()
+                                    : nullptr,
+                                alpha_};
         const auto sums = s.loop.run(ctx, md::PairRows::of(*pairs), kernel);
         energy += sums.energy;
         if (ctx.stress_requested)

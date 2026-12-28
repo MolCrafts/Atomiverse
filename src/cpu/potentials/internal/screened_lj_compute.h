@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -170,7 +171,7 @@ void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table,
     LJCoulLongKernel<Repulsion> kernel{repulsion};
     kernel.switches = switches;
     kernel.switch_inner = switch_inner;
-    kernel.q = f.span(kAtom_charge);
+    kernel.q = std::as_const(f).span(kAtom_charge);
     kernel.type = f.span(kAtom_type);
     kernel.tab = table.pairs().data();
     kernel.tier = any_special_ ? pair_tier_.data() : nullptr;

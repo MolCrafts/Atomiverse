@@ -63,16 +63,20 @@ TEST(VelocityVerlet, LaunchSkipsBothKicksAndDriftForMasslessRows) {
     }
 }
 
-TEST(VelocityVerlet, BuildRejectsNegativeOrNonfiniteMass) {
+TEST(VelocityVerlet, BuildRejectsMassThatIsNotPositive) {
     using namespace ATV;
     cpu::Context context;
     cpu::Frame f(1);
     cpu::md::VelocityVerlet vv(kDt);
-    for (double mass : {-1., std::numeric_limits<double>::quiet_NaN(),
+    for (double mass : {0., -1., std::numeric_limits<double>::quiet_NaN(),
                         std::numeric_limits<double>::infinity()}) {
         f.span(kAtom_mass)[0] = mass;
         EXPECT_THROW(vv.build({context, f}), std::invalid_argument);
     }
+    // The one zero that VirtualSites declares.
+    f.span(kAtom_mass)[0] = 0;
+    context.md.n_massless_sites = 1;
+    EXPECT_NO_THROW(vv.build({context, f}));
 }
 
 TEST(VelocityVerlet, LaunchInitialKickDriftsWithHalfStepVelocity) {

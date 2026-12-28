@@ -70,7 +70,6 @@ class AngleCharmm : public Potential {
     std::vector<double> K_, theta0_, Kub_, r0_;
     bool bend_ = false, ub_ = false;
 
-    md::DropTally drops_;
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
     md::BondedTupleCache cache_;
 };

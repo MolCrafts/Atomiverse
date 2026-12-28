@@ -26,7 +26,7 @@ namespace ATV {
 ///
 /// Streams velocities from each captured `FrameSnapshot` into the molpy VACF
 /// accumulator; `finalize()` reads the mean-subtracted, unbiased,
-/// DOF-averaged VACF(t) over lags `0..=resolution` and writes it to file.
+/// DOF-averaged VACF(t) over lags `0..=resolution`. It writes no file.
 /// Requires a constant atom count across the captured window (single-rank /
 /// no migration).
 class VACF : public cpu::md::AsyncObserver {
@@ -38,10 +38,8 @@ class VACF : public cpu::md::AsyncObserver {
     ///                   refuses a lag with no origin rather than clamping it.
     /// @param freq       sample cadence [steps]: the state after every `freq`-th
     ///              completed step, step 0 included (0 = every step).
-    /// @param output_file VACF(t) output path.
     /// @throws std::invalid_argument when `dt <= 0` or `resolution < 1`.
-    explicit VACF(double dt, int resolution = 256, int freq = 0,
-                  std::string output_file = "vacf.dat");
+    explicit VACF(double dt, int resolution = 256, int freq = 0);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
     bool requires_full_frame() const override { return true; }
@@ -62,13 +60,14 @@ class VACF : public cpu::md::AsyncObserver {
     /// @brief The VACF(t) curve [(Å/fs)²] over lags `0..=resolution`; empty
     /// until a successful `finalize()`. For inspection/tests.
     const std::vector<double>& curve() const { return vacf_curve_; }
+    /// @brief Lag times [fs] of `curve()`.
+    const std::vector<double>& lag_times() const { return lag_times_; }
     int n_frames() const { return n_frames_; }
 
   private:
     double dt_;
     int resolution_;
     int freq_;
-    std::string output_file_;
 
     cpu::CorrelationInput input_;
     bool invalid_input_ = false;
@@ -78,6 +77,7 @@ class VACF : public cpu::md::AsyncObserver {
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming VACF state
     int n_frames_ = 0;
     std::vector<double> vacf_curve_;
+    std::vector<double> lag_times_;
 };
 
 } // namespace ATV

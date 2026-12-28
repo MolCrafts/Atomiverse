@@ -350,6 +350,22 @@ void Block::erase(std::string_view key) {
     bump_generation_();
 }
 
+void Block::mark_unset(std::string_view key) {
+    auto it = columns_.find(key);
+    if (it == columns_.end())
+        throw column_error("Frame block has no column '" + std::string(key)
+                           + "'");
+    it->second.set_unset(true);
+}
+
+bool Block::unset(std::string_view key) const {
+    const auto it = columns_.find(key);
+    if (it == columns_.end())
+        throw column_error("Frame block has no column '" + std::string(key)
+                           + "'");
+    return it->second.unset();
+}
+
 void Block::set_rows(int new_rows) {
     if (new_rows < 0)
         throw std::invalid_argument("Block row count must be non-negative");
@@ -884,7 +900,7 @@ void Frame::grow_group(ColGroup group, int count) {
 TagInt Frame::acquire_tag() {
     auto next = meta.ref(kNextTag);
     if (next.get() < 0) {
-        const TagInt* tags = span(kAtom_tag).data();
+        const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
         TagInt top = -1;
         for (int i = 0; i < n_total(); ++i)
             top = std::max(top, tags[i]);
@@ -910,7 +926,7 @@ void Frame::rebuild_tag_index(int begin, int end) {
         throw std::out_of_range("Frame tag-index range is invalid");
     touch_rows_();
     auto& index = meta.get(kTagIndex);
-    const TagInt* tags = span(kAtom_tag).data();
+    const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
     index.reserve(index.size() + static_cast<std::size_t>(end - begin));
     for (int i = begin; i < end; ++i)
         index.emplace(tags[i], i);
@@ -1111,7 +1127,7 @@ void Frame::build_special_list() {
             std::rethrow_exception(error);
 
     grow_maxspecial(widest);
-    const TagInt* tags = span(kAtom_tag).data();
+    const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
     auto nspecial = span(kAtom_nspecial);
     auto values = span(kAtom_special);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
@@ -1132,7 +1148,7 @@ void Frame::reshuffle_topology_to_tags() {
     if (!has_bonded())
         return;
     const int n = nlocal();
-    const TagInt* tags = span(kAtom_tag).data();
+    const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
     std::vector<int> source(static_cast<std::size_t>(n), -1);
     for (int row = 0; row < n; ++row) {
         if (tags[row] < 0 || tags[row] >= n)
@@ -1171,7 +1187,7 @@ bool Frame::restore_import_order(const TagInt* original, int n) {
     if (original == nullptr || n != nlocal() || n <= 1)
         return false;
 
-    const TagInt* tags = span(kAtom_tag).data();
+    const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
     std::unordered_map<TagInt, int> row_of;
     row_of.reserve(static_cast<std::size_t>(n));
     for (int row = 0; row < n; ++row) {
@@ -1276,6 +1292,8 @@ Frame Frame::clone_structure(int rows) const {
         if (source_atoms.columns().find(field.key)
             == source_atoms.columns().end())
             target_atoms.erase(field.key);
+        else if (source_atoms.unset(field.key))
+            target_atoms.mark_unset(field.key);
     for (const auto& [key, source_block] : blocks) {
         if (key == "atoms")
             continue;

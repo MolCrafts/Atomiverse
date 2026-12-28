@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <cmath>
+#include <utility>
 
 namespace ATV::cpu {
 PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d,
@@ -56,8 +57,8 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
     auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
     const auto& owners = f.meta.get(kTagIndex);
-    auto tag = f.span(kAtom_tag);
-    auto q = f.span(kAtom_charge);
+    auto tag = std::as_const(f).span(kAtom_tag);
+    auto q = std::as_const(f).span(kAtom_charge);
     const double qq = ctx.runtime.units.coulomb_constant();
     double lj = 0, coul = 0;
     md::Voigt6 vir{};

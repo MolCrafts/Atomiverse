@@ -31,7 +31,8 @@ namespace ATV {
 /// Streams positions + cell from each captured `FrameSnapshot` into the molpy
 /// MSD accumulator; `finalize()` reads the all-origins MSD(t) curve over lags
 /// `0..=window`, composes the Einstein D = slope / (2·3) from a molpy
-/// `LinearFit` over the 20–80 % lag window, and writes both to file.
+/// `LinearFit` over the 20–80 % lag window. The caller reads both here; the
+/// observer writes no file.
 ///
 /// The positions must be continuous across periodic boundaries: the cell is
 /// passed with every frame, so molpy refuses a frame whose step from the
@@ -43,7 +44,7 @@ namespace ATV {
 /// cpu::md::MD sim;
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
 /// sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-/// MSD msd{/*dt_between_frames=*/0.1, /*freq=*/100, "msd.dat"};
+/// MSD msd{/*dt_between_frames=*/0.1, /*freq=*/100};
 /// sim.set_observer_ref(msd);
 /// sim.build();  sim.run(frame, 100'000);
 /// @endcode
@@ -53,15 +54,13 @@ class MSD : public cpu::md::AsyncObserver {
     ///                    > 0).
     /// @param freq        sample cadence [steps]: the state after every `freq`-th
     ///              completed step, step 0 included (0 = every step).
-    /// @param output_file MSD(t) output path.
     /// @param window      max lag [captured frames] of the curve and the
     ///                    Einstein fit (>= 1); bounds the position ring to
     ///                    O(window · n_atoms) memory. The run must capture at
     ///                    least `window + 1` frames — molpy refuses a lag with
     ///                    no origin rather than clamping it.
     /// @throws std::invalid_argument when `dt <= 0` or `window < 1`.
-    explicit MSD(double dt, int freq = 0, std::string output_file = "msd.dat",
-                 int window = 256);
+    explicit MSD(double dt, int freq = 0, int window = 256);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
     bool requires_full_frame() const override { return true; }
@@ -82,16 +81,16 @@ class MSD : public cpu::md::AsyncObserver {
     /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0);
     /// empty until a successful `finalize()`. For inspection/tests.
     const std::vector<double>& curve() const { return msd_curve_; }
+    /// @brief Lag times [fs] of `curve()`.
+    const std::vector<double>& lag_times() const { return lag_times_; }
     /// @brief Einstein diffusion coefficient D [Å²/fs] from the last
     /// `finalize()`; NaN until one succeeds.
     double diffusion() const { return d_; }
     int n_frames() const { return n_frames_; }
-    const std::string& output_file() const { return output_file_; }
 
   private:
     double dt_;
     int freq_;
-    std::string output_file_;
     int window_;
 
     cpu::CorrelationInput input_;
@@ -102,6 +101,7 @@ class MSD : public cpu::md::AsyncObserver {
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming MSD state
     int n_frames_ = 0;
     std::vector<double> msd_curve_;
+    std::vector<double> lag_times_;
     double d_; ///< Einstein D from the last finalize() (NaN until then)
 };
 

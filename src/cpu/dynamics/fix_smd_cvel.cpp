@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cpu::md {
 FixSmdCvel::FixSmdCvel(double K, double velocity,
@@ -70,7 +71,7 @@ void FixSmdCvel::build(const BuildContext& ctx) {
     if (requires_tag_index()) {
         const auto values =
             group_mask_ ? f.span(kAtomGroupMask) : f.span(kAtom_type);
-        const auto tags = f.span(kAtom_tag);
+        const auto tags = std::as_const(f).span(kAtom_tag);
         const auto& index = f.meta.get(kTagIndex);
         for (int i = 0; i < n; ++i) {
             if (group_mask_ && values[i] < 0)
@@ -113,7 +114,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
     const int n = selected ? static_cast<int>(rows_.size()) : owned_count(ctx);
     if (selected && revision_ != f.row_revision()) {
         const ResolveView view(ctx);
-        const auto tags = f.span(kAtom_tag);
+        const auto tags = std::as_const(f).span(kAtom_tag);
         for (int a = 0; a < n; ++a) {
             int i = view.resolve(tags_[a]);
             if (i < 0 || i >= view.n_local() || tags[i] != tags_[a])

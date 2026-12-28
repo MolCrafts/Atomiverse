@@ -79,7 +79,7 @@ Vec3 gaussian_vector(Random& rng, double sigma) {
 struct Topology {
     explicit Topology(Frame& frame)
         : neighbors(frame.nlocal()), points(frame.nlocal()) {
-        const auto tag = frame.span(kAtom_tag);
+        const auto tag = std::as_const(frame).span(kAtom_tag);
         const auto xs = frame.span(kAtom_x);
         const auto ys = frame.span(kAtom_y);
         const auto zs = frame.span(kAtom_z);
@@ -147,7 +147,7 @@ struct ParticleIdentity {
           elements(frame.has("atoms", kAtom_atomic_number.key)
                        ? frame.span(kAtom_atomic_number).data()
                        : nullptr),
-          charges(frame.span(kAtom_charge).data()),
+          charges(std::as_const(frame).span(kAtom_charge).data()),
           masses(frame.span(kAtom_mass).data()) {}
 
     bool same(int a, int b) const {
@@ -227,7 +227,7 @@ void record_displacement(Frame& frame, Transaction& txn,
                          std::vector<std::array<ImageInt, 3>>& images) {
     txn.begin(Transaction::Verb::Displace, frame,
               static_cast<int>(rows.size()));
-    const auto image = frame.span(kAtom_image);
+    const auto image = std::as_const(frame).span(kAtom_image);
     points.resize(rows.size());
     images.resize(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -452,7 +452,7 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     const ParticleIdentity identity(frame);
     std::optional<int> first;
     int kind = 0;
-    const auto tags = frame.span(kAtom_tag);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto partners = frame.span(kAtom_angle_atom);
     const auto types = frame.span(kAtom_angle_type);
     std::optional<int> angle_type;
@@ -533,7 +533,7 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     auto& txn = *ctx.runtime.mc.proposal;
     const auto shell = frame.span(kAtom_nspecial);
     const auto special = frame.span(kAtom_special);
-    const auto tags = frame.span(kAtom_tag);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto& index = frame.meta.get(kTagIndex);
     endpoints_.clear();
     for (int row = 0; row < frame.nlocal(); ++row)
@@ -1082,7 +1082,7 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
     auto& frame = ctx.frame;
     auto& txn = *ctx.runtime.mc.proposal;
     const auto& tags = pairs_[pick(*ctx.runtime.mc.rng, pairs_.size())];
-    const auto owned = frame.span(kAtom_tag);
+    const auto owned = std::as_const(frame).span(kAtom_tag);
     const auto& index = frame.meta.get(kTagIndex);
     const int n = frame.nlocal();
     const auto row_for = [&](TagInt tag) {

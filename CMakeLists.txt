@@ -480,7 +480,6 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/dipole_electrode_joint_ewald.cpp
         src/cpu/dynamics/fix_freeze.cpp
         src/cpu/dynamics/piston_electrode.cpp
-        src/cpu/dynamics/const_potential.cpp
         src/cpu/dynamics/brownian.cpp
         src/cpu/dynamics/barostat.cpp
         src/cpu/dynamics/deform.cpp

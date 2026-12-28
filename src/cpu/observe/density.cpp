@@ -13,9 +13,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
+#include <string>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/basis_data/sto3g.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
@@ -24,19 +25,6 @@ namespace ATV {
 namespace cpu {
 
 namespace {
-
-// True when every atomic number has STO-3G data in the canonical table.
-// Preserves the documented empty-grid contract of eval_density_grid
-// (build_shell_list throws on unsupported Z instead of returning empty).
-bool sto3g_covers(const std::vector<int>& type_id) {
-    const auto& table = scf::basis_data::sto3g();
-    for (const int Z : type_id) {
-        if (Z < 1 || Z >= static_cast<int>(table.size())
-            || table[static_cast<std::size_t>(Z)].shells.empty())
-            return false;
-    }
-    return true;
-}
 
 // Resolve the STO-3G shell list for the given geometry via the shared
 // builder. Positions arrive in Angstrom; shells live in Bohr.
@@ -68,15 +56,24 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id,
                               const std::vector<double>& z, const double* P,
                               int n_basis, int nx, int ny, int nz,
                               double padding) {
-    DensityGrid grid;
-    if (nx <= 0 || ny <= 0 || nz <= 0 || n_basis <= 0 || type_id.empty())
-        return grid;
-    if (!sto3g_covers(type_id))
-        return grid;
+    if (nx <= 0 || ny <= 0 || nz <= 0)
+        throw std::invalid_argument(
+            "eval_density_grid: supply positive grid dimensions");
+    if (type_id.empty() || x.size() != type_id.size()
+        || y.size() != type_id.size() || z.size() != type_id.size())
+        throw std::invalid_argument(
+            "eval_density_grid: supply one position per atom and at least one "
+            "atom");
 
+    // Throws for an element without STO-3G data.
     const scf::ShellList shell_list = sto3g_shells(type_id, x, y, z);
     if (shell_list.n_basis != n_basis)
-        return grid;
+        throw std::invalid_argument(
+            "eval_density_grid: the density matrix has "
+            + std::to_string(n_basis) + " basis functions but STO-3G gives "
+            + std::to_string(shell_list.n_basis)
+            + " for this geometry; only an STO-3G density can be sampled");
+    DensityGrid grid;
 
     // Grid bounds from atom positions + padding
     double min_x = std::numeric_limits<double>::max();

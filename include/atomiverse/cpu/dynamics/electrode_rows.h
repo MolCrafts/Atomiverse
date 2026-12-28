@@ -17,6 +17,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -38,7 +39,7 @@ class ElectrodeRows {
     static std::vector<int> owned_by_tag(const Frame& frame) {
         std::vector<int> rows(static_cast<std::size_t>(frame.nlocal()));
         std::iota(rows.begin(), rows.end(), 0);
-        const TagInt* tag = frame.span(kAtom_tag);
+        const TagInt* tag = std::as_const(frame).span(kAtom_tag);
         std::sort(rows.begin(), rows.end(),
                   [tag](int a, int b) { return tag[a] < tag[b]; });
         return rows;
@@ -48,7 +49,7 @@ class ElectrodeRows {
     /// @param frame Frame the rows index.
     /// @param rows Site rows, in site order.
     void bind(const Frame& frame, const std::vector<int>& rows) {
-        const TagInt* tag = frame.span(kAtom_tag);
+        const TagInt* tag = std::as_const(frame).span(kAtom_tag);
         tags_.resize(rows.size());
         for (std::size_t a = 0; a < rows.size(); ++a)
             tags_[a] = tag[rows[a]];
@@ -67,7 +68,7 @@ class ElectrodeRows {
         // Rows unchanged (no sort / migration since bind): keep them. This
         // is also the path of a component launched directly, outside a
         // Runtime, where no tag index has been built.
-        const TagInt* tag = ctx.frame.span(kAtom_tag);
+        const TagInt* tag = std::as_const(ctx.frame).span(kAtom_tag);
         const int n_local = ctx.frame.nlocal();
         bool same = rows.size() == tags_.size();
         for (std::size_t a = 0; same && a < rows.size(); ++a)

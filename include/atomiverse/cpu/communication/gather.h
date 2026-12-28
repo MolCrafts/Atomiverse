@@ -95,6 +95,9 @@ struct GatheredFrame {
     /// (`Block::resolve_columns`); no gather-only field list, and no
     /// borrowed wire plan.
     std::vector<GatheredColumn> runtime_columns;
+    /// Schema columns whose zeros mean "not given" on every rank
+    /// (`Column::unset`); `to_frame` keeps the mark.
+    std::vector<std::string> unset;
     /// @brief Simulation cell (replicated to every rank from the local frame).
     Mat3 box{};
 };
