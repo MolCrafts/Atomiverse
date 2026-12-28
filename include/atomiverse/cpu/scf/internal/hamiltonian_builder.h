@@ -122,8 +122,8 @@ class HamiltonianBuilder {
     ExactJK exact_;    ///< Bare Coulomb and exchange.
     ExactJK exact_lr_; ///< Attenuated exchange for range-separated hybrids.
     bool mpi_ = false; ///< ExactJK MPI distribution from prepare().
-    VV10 nlc_;
-    RealMatrix potential_;
+    mutable VV10 nlc_;
+    mutable RealMatrix potential_;
     MolecularGrid grid_; ///< KS XC grid (empty for HF).
     /// Geometry-fixed, block-compacted AO-on-grid basis (values, and
     /// gradients for GGA), rebuilt only per geometry: `prepare()` invalidates
