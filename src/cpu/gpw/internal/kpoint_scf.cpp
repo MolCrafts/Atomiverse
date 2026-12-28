@@ -398,7 +398,7 @@ KpointScf::KpointScf(const GpwGeometry& geometry, const GpwDft& cfg, const Ionic
       shells_(plus_u_shells(geometry.atoms, cfg.plus_u()))
 {
     weights_.reserve(geometry.kpoints.size());
-    for (const KPoint& k : geometry.kpoints)
+    for (const electronic::KPoint& k : geometry.kpoints)
         weights_.push_back(k.weight);
     const auto spins = static_cast<std::size_t>(spins_);
     const auto nk = static_cast<std::size_t>(nk_);
@@ -1111,7 +1111,7 @@ void KpointScf::line_search_(double step)
 
 void KpointScf::store_mesh_()
 {
-    for (const KPoint& k : geometry_.kpoints)
+    for (const electronic::KPoint& k : geometry_.kpoints)
         res_.k_frac.push_back({k.frac[0], k.frac[1], k.frac[2]});
     res_.k_weights = weights_;
 }

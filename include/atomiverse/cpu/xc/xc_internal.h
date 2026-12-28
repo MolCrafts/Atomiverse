@@ -23,9 +23,9 @@ namespace ATV::cpu::xc
 
 namespace internal
 {
-constexpr bool supports_endpoint(XCType type, electronic::PbeEndpoint endpoint)
+constexpr bool supports_endpoint(XCType type, ATV::electronic::PbeEndpoint endpoint)
 {
-    using electronic::PbeEndpoint;
+    using ATV::electronic::PbeEndpoint;
     return endpoint == PbeEndpoint::Native || (endpoint == PbeEndpoint::LowDensity && type == XCType::PBE);
 }
 } // namespace internal

@@ -108,7 +108,7 @@ struct GridEnergy
 
 double xc_energy(const UniformGrid& grid, const GridDensity& rho, xc::XCType xc)
 {
-    using electronic::XcOrder;
+    using ATV::electronic::XcOrder;
     if (rho.spin_resolved())
     {
         return xc == xc::XCType::PADE
@@ -182,7 +182,7 @@ double plus_u_energy_k(const GpwGeometry& geometry, const GpwDft& cfg, const Blo
         return 0.0;
     std::vector<double> weights;
     weights.reserve(geometry.kpoints.size());
-    for (const KPoint& k : geometry.kpoints)
+    for (const electronic::KPoint& k : geometry.kpoints)
         weights.push_back(k.weight);
     const auto energy = [&](const std::vector<CplxMatrix>& P) {
         RealMatrix potential;

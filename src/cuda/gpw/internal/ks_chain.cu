@@ -76,7 +76,7 @@ __global__ void n_tot_kernel(const double* __restrict__ rho, const double* __res
     {
         double alpha = 0.5 * rho[i];
         double beta = alpha;
-        electronic::prepare_gpw_pbe_spin_density(alpha, beta);
+        ATV::electronic::prepare_gpw_pbe_spin_density(alpha, beta);
         pbe_density[i] = alpha + beta;
     }
 }
@@ -158,7 +158,7 @@ __global__ void sum_spin_fields(const double* a, const double* b, double* total,
     total[i] = alpha + beta;
     if constexpr (PreparePbe)
     {
-        electronic::prepare_gpw_pbe_spin_density(alpha, beta);
+        ATV::electronic::prepare_gpw_pbe_spin_density(alpha, beta);
         xc_a[i] = alpha;
         xc_b[i] = beta;
     }

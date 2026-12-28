@@ -99,7 +99,8 @@ std::array<Member, 4> obtuse_superbase(const Mat3& cell)
     return e;
 }
 
-std::vector<StarVector> selling_star(const Mat3& cell, int mesh)
+/// Star of the reciprocal lattice of `cell`.
+std::vector<StarVector> selling_star(const Mat3& cell)
 {
     const Vec a[3] = {
         {static_cast<double>(cell(0, 0)), static_cast<double>(cell(1, 0)), static_cast<double>(cell(2, 0))},
@@ -109,7 +110,7 @@ std::vector<StarVector> selling_star(const Mat3& cell, int mesh)
     const double size = std::sqrt(dot(a[0], a[0]) * dot(a[1], a[1]) * dot(a[2], a[2]));
     if (!(std::abs(volume) > 1e-10 * size))
         throw std::invalid_argument("WannierMesh: singular cell");
-    const double unit = 2 * units::pi / mesh; // b = unit · dual vector
+    const double unit = 2 * units::pi; // b = unit · dual vector
     const auto e = obtuse_superbase(cell);
     std::vector<StarVector> star;
     for (int i = 0; i < 4; ++i)
@@ -217,21 +218,36 @@ void check_links(const WannierMesh& mesh, std::span<const CplxMatrix> overlaps)
 
 } // namespace
 
-WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh, const Mat3& cell)
+WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, const std::array<int, 3>& mesh,
+                         const Mat3& cell)
     : n_kpts(static_cast<int>(k_frac.size()))
 {
-    if (mesh < 1 || k_frac.size() != static_cast<std::size_t>(mesh) * mesh * mesh)
-        throw std::invalid_argument("WannierMesh: need mesh³ k-points");
-    star = selling_star(cell, mesh);
+    std::size_t n_mesh = 1;
+    Mat3 supercell = cell;
+    for (int d = 0; d < 3; ++d)
+    {
+        if (mesh[d] < 1)
+            throw std::invalid_argument("WannierMesh: every axis of the mesh needs at least one point");
+        n_mesh *= static_cast<std::size_t>(mesh[d]);
+        for (int c = 0; c < 3; ++c)
+            supercell(c, d) *= mesh[d];
+    }
+    if (k_frac.size() != n_mesh)
+        throw std::invalid_argument("WannierMesh: need every k-point of the mesh");
+    star = selling_star(supercell);
 
-    const auto wrap = [mesh](int i) { return ((i % mesh) + mesh) % mesh; };
+    const auto wrap = [&mesh](Step p) {
+        for (int d = 0; d < 3; ++d)
+            p[d] = ((p[d] % mesh[d]) + mesh[d]) % mesh[d];
+        return p;
+    };
     std::vector<Step> position(k_frac.size());
     std::map<Step, int> index;
     for (int ik = 0; ik < n_kpts; ++ik)
     {
         for (int d = 0; d < 3; ++d)
         {
-            const double x = (k_frac[ik][d] - k_frac[0][d]) * mesh;
+            const double x = (k_frac[ik][d] - k_frac[0][d]) * mesh[d];
             position[ik][d] = static_cast<int>(std::lround(x));
             if (!(std::abs(x - position[ik][d]) < 1e-6))
             {
@@ -239,8 +255,7 @@ WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh
                                             "one uniform mesh");
             }
         }
-        const auto& p = position[ik];
-        if (!index.emplace(Step{wrap(p[0]), wrap(p[1]), wrap(p[2])}, ik).second)
+        if (!index.emplace(wrap(position[ik]), ik).second)
             throw std::invalid_argument("WannierMesh: repeated k-point");
     }
     links.reserve(k_frac.size() * star.size());
@@ -249,9 +264,9 @@ WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh
         for (int s = 0; s < static_cast<int>(star.size()); ++s)
         {
             const Step target = sum(position[ik], star[s].step);
-            WannierLink link{ik, index.at({wrap(target[0]), wrap(target[1]), wrap(target[2])}), s, {}};
+            WannierLink link{ik, index.at(wrap(target)), s, {}};
             for (int d = 0; d < 3; ++d)
-                link.umklapp[d] = (target[d] - position[link.to][d]) / mesh;
+                link.umklapp[d] = (target[d] - position[link.to][d]) / mesh[d];
             links.push_back(link);
         }
     }

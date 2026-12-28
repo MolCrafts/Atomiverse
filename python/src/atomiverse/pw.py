@@ -114,6 +114,7 @@ Bands = _cpp.Bands
 BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
 DosResult = _cpp.DosResult
+MonkhorstPack = _cpp.MonkhorstPack
 __all__ = [
     "D2",
     "PW",
@@ -127,6 +128,7 @@ __all__ = [
     "Dos",
     "DosResult",
     "GthPseudopotential",
+    "MonkhorstPack",
     "NormConservingPotential",
     "PWResult",
     "PeriodicWannier",

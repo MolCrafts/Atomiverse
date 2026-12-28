@@ -50,22 +50,23 @@ struct WannierLink
 /// @brief Finite-difference star and links of a uniform k-mesh.
 ///
 /// \(\sum_{\mathbf b} w_b\,b_\alpha b_\beta=\delta_{\alpha\beta}\)
-/// holds exactly for every cell. The star is the Selling decomposition of the
-/// metric: with an obtuse superbase \(\mathbf e_0\ldots\mathbf e_3\) of the
-/// lattice, each pair \(i<j\) contributes the reciprocal vector orthogonal to
+/// holds exactly for every cell and mesh. The star is the Selling
+/// decomposition of the metric of the supercell \(N_i\mathbf a_i\), whose
+/// reciprocal lattice is the mesh: with an obtuse superbase
+/// \(\mathbf e_0\ldots\mathbf e_3\) of it, each pair \(i<j\) contributes the reciprocal vector orthogonal to
 /// the other two members with weight \(-\mathbf e_i\cdot\mathbf e_j\ge0\).
 /// Orthorhombic cells keep the three axis pairs with \(w=1/(2b^2)\), and no
 /// cell needs more than six pairs.
 struct WannierMesh
 {
     /// @brief Build the star and find the neighbours.
-    /// @param k_frac Fractional k-points of a complete `mesh`³ mesh, any order
+    /// @param k_frac Fractional k-points of the complete `mesh`, any order
     ///        and any common shift (dimensionless).
-    /// @param mesh Subdivisions per reciprocal axis (≥ 1).
+    /// @param mesh Subdivisions of each reciprocal axis (≥ 1).
     /// @param cell Lattice vectors as columns [Å].
     /// @throws std::invalid_argument for a singular cell or when `k_frac` is
     ///         not such a mesh.
-    WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh, const Mat3& cell);
+    WannierMesh(std::span<const std::array<double, 3>> k_frac, const std::array<int, 3>& mesh, const Mat3& cell);
 
     /// Star vectors. The steps of the first three form a basis of the mesh.
     std::vector<StarVector> star;

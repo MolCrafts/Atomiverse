@@ -101,7 +101,7 @@ CorrelationOrbitals<Cplx> bloch_orbitals(const GpwDft& method, const OrbitalRequ
     const internal::GpwGeometry& geometry = internal::GpwDftAccess::geometry(method);
     // Momentum conservation needs both points of a pair ±k.
     const auto equal = [&](double w) { return std::abs(w * static_cast<double>(result.k_frac.size()) - 1.0) < 1e-8; };
-    const auto* mesh = std::get_if<electronic::MonkhorstPack>(&method.k_points());
+    const auto* mesh = std::get_if<ATV::electronic::MonkhorstPack>(&method.k_points());
     if (!std::ranges::all_of(result.k_weights, equal) ||
         (mesh != nullptr && std::cmp_less(result.k_frac.size(), mesh->mesh[0] * mesh->mesh[1] * mesh->mesh[2])))
     {
@@ -111,7 +111,7 @@ CorrelationOrbitals<Cplx> bloch_orbitals(const GpwDft& method, const OrbitalRequ
     CorrelationOrbitals<Cplx> out;
     out.grid = make_uniform_grid(geometry.cell.data(), method.cutoff_ry());
     out.k_frac = result.k_frac;
-    std::vector<internal::KPoint> kpoints(result.k_frac.size());
+    std::vector<electronic::KPoint> kpoints(result.k_frac.size());
     for (std::size_t k = 0; k < kpoints.size(); ++k)
     {
         std::ranges::copy(result.k_frac[k], kpoints[k].frac);
@@ -272,7 +272,7 @@ const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_sca
 const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
 {
     check_correlation_("GpwDft::direct_rpa", max_virt, ri);
-    if (smearing() != electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
+    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
     {
         throw std::invalid_argument("GpwDft::direct_rpa requires fixed occupations: run the SCF again "
                                     "without smearing");

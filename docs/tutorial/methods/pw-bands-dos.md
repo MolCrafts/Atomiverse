@@ -10,7 +10,7 @@ Monkhorst–Pack mesh and returns a `DosResult`. Both first run the `PW` SCF
 Fermi–Dirac metallic occupations — `PW::set_smearing`,
 `PW::set_extra_bands`), freeze \(V_\mathrm{eff}\) (per spin), then recompute
 eigenvalues. `Bands` takes `set_n_bands` and `set_path` or
-`set_diamond_path(n_seg)`; `Dos` takes `set_k_mesh`, `set_n_bands`,
+`set_diamond_path(n_seg)`; `Dos` takes `set_k_points`, `set_n_bands`,
 `set_broadening` and `set_energy_axis`. Results are owned structs in Ry,
 not Frame meta. The sections cover diamond Si on the CPU backend: bands and DOS
 for every combination of restricted / collinear spin and fixed / metallic
@@ -51,7 +51,7 @@ miss the original limit of \(0.1\,\mathrm{tol}\) Hartree.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import Bands, Dos, PW, UpfPseudopotential
+from atomiverse.pw import Bands, Dos, MonkhorstPack, PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -75,7 +75,7 @@ bands = Bands()
 bands.set_diamond_path(4)
 path = bands.compute(pw, frame)
 dos = Dos()
-dos.set_k_mesh(4)
+dos.set_k_points(MonkhorstPack((4, 4, 4), gamma_centered=True))
 dos.set_broadening(0.05)  # Gaussian width in Ry, finite and positive
 mesh = dos.compute(pw, frame)
 assert path.scf_converged and mesh.scf_converged
@@ -286,7 +286,7 @@ bands.set_diamond_path(4);              // Γ–X–W–L–Γ–K
 const BandsResult br = bands.compute(method, frame);
 
 Dos dos;
-dos.set_k_mesh(4);
+dos.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 dos.set_n_bands(8);
 dos.set_broadening(0.05);
 dos.set_energy_axis(200);

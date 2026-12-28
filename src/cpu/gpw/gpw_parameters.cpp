@@ -147,7 +147,7 @@ void GpwParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 
 void GpwParameters::set_k_points(ATV::electronic::KPointList list)
 {
-    (void)internal::sample_kpoints(list);
+    (void)electronic::sample_kpoints(list);
     k_points_ = std::move(list);
     ++revision_;
 }

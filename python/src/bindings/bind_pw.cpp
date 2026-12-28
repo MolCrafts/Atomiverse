@@ -39,6 +39,7 @@
 
 #include "bind_modules.h"
 #include "force_array.h"
+#include "k_points.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -526,8 +527,8 @@ void bind_method(nb::module_& m, const char* name)
 /// @param m The extension module under construction.
 void bind_pw(nb::module_& m)
 {
-
 #ifdef ATV_HAS_PW
+    bind_monkhorst_pack(m);
     using ATV::cpu::pw::PeriodicWannier;
     using ATV::cpu::pw::PeriodicWannierResult;
     nb::class_<PeriodicWannierResult>(m, "PeriodicWannierResult",
@@ -550,9 +551,10 @@ void bind_pw(nb::module_& m)
         .def_ro("n_wann", &PeriodicWannierResult::n_wann, "Occupied band count.");
     nb::class_<PeriodicWannier>(m, "PeriodicWannier", "Localize the occupied bands of a restricted insulator.")
         .def(nb::init<>())
-        .def("set_k_mesh", &PeriodicWannier::set_k_mesh, nb::arg("points"),
-             "Localization mesh per axis, at least 1 (default 2), independent of the SCF mesh.")
-        .def_prop_ro("k_mesh", &PeriodicWannier::k_mesh, "Localization mesh per axis.")
+        .def("set_k_points", &PeriodicWannier::set_k_points, nb::arg("mesh"),
+             "MonkhorstPack mesh of the localization with time_reversal=False (default 2x2x2 with Gamma), "
+             "independent of the SCF mesh.")
+        .def_prop_ro("k_points", &PeriodicWannier::k_points, "MonkhorstPack mesh of the localization.")
         .def("set_convergence", &PeriodicWannier::set_convergence, nb::arg("tol"),
              "Stop when the largest gradient element [Å²] is below tol > 0 (default 1e-8).")
         .def_prop_ro("tol", &PeriodicWannier::tol, "Limit of the largest gradient element [Å²].")
@@ -816,8 +818,9 @@ void bind_pw(nb::module_& m)
     using ATV::cpu::pw::Dos;
     nb::class_<Dos>(m, "Dos", "Gaussian density of states with width and window in Ry.")
         .def(nb::init<>())
-        .def("set_k_mesh", &Dos::set_k_mesh, nb::arg("points"), "DOS k-points per axis, at least 1 (default 4).")
-        .def_prop_ro("k_mesh", &Dos::k_mesh, "DOS k-points per axis.")
+        .def("set_k_points", &Dos::set_k_points, nb::arg("mesh"),
+             "MonkhorstPack mesh of the DOS (default 4x4x4 with Gamma), independent of the SCF mesh.")
+        .def_prop_ro("k_points", &Dos::k_points, "MonkhorstPack mesh of the DOS.")
         .def("set_n_bands", &Dos::set_n_bands, nb::arg("count"), "Bands per k-point, at least 2 (default 8).")
         .def_prop_ro("n_bands", &Dos::n_bands, "Bands per k-point.")
         .def("set_broadening", &Dos::set_broadening, nb::arg("sigma_ry"),

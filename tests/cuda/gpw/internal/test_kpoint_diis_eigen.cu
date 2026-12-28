@@ -24,6 +24,7 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
+using ATV::cpu::electronic::KPoint;
 using ATV::cpu::gpw::GaussianBasis;
 using ATV::cpu::gpw::GridBasisFunction;
 using ATV::cpu::gpw::GthPotential;
@@ -35,7 +36,6 @@ using ATV::cpu::gpw::internal::CplxMatrix;
 using ATV::cpu::gpw::internal::diagonalize_k;
 using ATV::cpu::gpw::internal::k_diis_error;
 using ATV::cpu::gpw::internal::KOrth;
-using ATV::cpu::gpw::internal::KPoint;
 using ATV::cpu::gpw::internal::KpointBasisGrid;
 using ATV::cuda::gpw::internal::KpointBasisDevice;
 using ATV::cuda::gpw::internal::KpointDiisEigenDevice;

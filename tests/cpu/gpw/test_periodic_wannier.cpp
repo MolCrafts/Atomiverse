@@ -40,7 +40,8 @@ TEST(PeriodicWannier, SettersRejectValuesOutsideTheirRangeForGpw)
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     PeriodicWannier wannier;
-    EXPECT_THROW(wannier.set_k_mesh(1), std::invalid_argument);
+    EXPECT_THROW(wannier.set_k_points({{2, 1, 2}, false, false}), std::invalid_argument);
+    EXPECT_THROW(wannier.set_k_points({{2, 2, 2}, false, true}), std::invalid_argument);
     EXPECT_THROW(wannier.set_max_iter(-1), std::invalid_argument);
     EXPECT_THROW(wannier.set_convergence(0), std::invalid_argument);
     EXPECT_THROW(wannier.set_convergence(nan), std::invalid_argument);

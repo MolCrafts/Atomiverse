@@ -21,6 +21,7 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
+using ATV::cpu::electronic::KPoint;
 using ATV::cpu::gpw::basis_function_radius;
 using ATV::cpu::gpw::GaussianBasis;
 using ATV::cpu::gpw::GridBasisFunction;
@@ -28,7 +29,6 @@ using ATV::cpu::gpw::GthPotential;
 using ATV::cpu::gpw::pair_image_counts;
 using ATV::cpu::gpw::internal::build_overlap_kinetic_k;
 using ATV::cpu::gpw::internal::CplxMatrix;
-using ATV::cpu::gpw::internal::KPoint;
 using ATV::cuda::gpw::internal::KpointStvnlDevice;
 
 namespace

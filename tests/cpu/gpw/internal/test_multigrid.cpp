@@ -30,6 +30,7 @@
 
 #include "cpu/gpw/internal/thread_width_helpers.h"
 
+using ATV::cpu::electronic::KPoint;
 using ATV::cpu::gpw::assign_levels;
 using ATV::cpu::gpw::build_products;
 using ATV::cpu::gpw::collocate_products;
@@ -140,7 +141,7 @@ struct KpointPhaseCase
     std::vector<GridBasisFunction> basis;
     int nb = 0;
     ProductSet ps;
-    std::vector<ATV::cpu::gpw::internal::KPoint> kpts;
+    std::vector<KPoint> kpts;
     ATV::cpu::gpw::internal::KpointBasisGrid kbg;
     ATV::cpu::gpw::internal::CplxMatrix P;
     std::vector<std::complex<double>> phase;

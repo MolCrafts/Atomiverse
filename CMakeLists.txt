@@ -1273,6 +1273,7 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/convergence.cpp
             src/cpu/planewave/internal/occupied_overlap.cpp
             src/cpu/electronic/berry_phase.cpp
+            src/cpu/electronic/k_points.cpp
             src/cpu/electronic/smearing.cpp
             src/cpu/electronic/wannier_localization.cpp
             src/cpu/planewave/internal/restricted_bands.cpp

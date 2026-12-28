@@ -518,8 +518,8 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
     }
     if (any_nl)
     {
+        using cpu::electronic::KPoint;
         using cpu::gpw::internal::CplxMatrix;
-        using cpu::gpw::internal::KPoint;
         using Cplx = std::complex<double>;
         std::vector<KPoint> kpts(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik)

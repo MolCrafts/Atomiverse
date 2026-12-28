@@ -187,7 +187,7 @@ method.set_convergence(1e-6);
 method.set_max_iter(50);
 
 PeriodicWannier mlwf;
-mlwf.set_k_mesh(2);                // MLWF MP mesh (independent of SCF)
+mlwf.set_k_points({{2, 2, 2}, /*gamma_centered=*/true, /*time_reversal=*/false});  // independent of the SCF
 mlwf.set_max_iter(200);
 mlwf.set_convergence(1e-10);
 mlwf.set_step(0.15);

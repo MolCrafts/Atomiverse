@@ -6,7 +6,7 @@ the spread functional \(\Omega\) minimized by conjugate gradients after a
 projection start, and centers from the Berry-phase (diagonal-phase) formula.
 The minimization is shared with the
 [plane-wave method](pw-wannier.md#method) and described there.
-`cpu::gpw::PeriodicWannier` (`set_k_mesh`, `set_max_iter`, `set_convergence`,
+`cpu::gpw::PeriodicWannier` (`set_k_points`, `set_max_iter`, `set_convergence`,
 `set_step`, `set_projection`) takes a built `cpu::gpw::GpwDft`
 and the Frame and returns `centers[i]` [Å] and `spreads[i]` [Å²].
 
