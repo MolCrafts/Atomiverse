@@ -212,19 +212,14 @@ void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus,
             const int count = std::min(rows, n - start);
             for (int r = 0; r < count; ++r) {
                 const int p = start + r, a = p / no_, i = p % no_;
-                for (int j = 0; j < no_; ++j)
-                    for (int b = 0; b < nv_; ++b) {
+                for (int b = 0; b < nv_; ++b)
+                    for (int j = 0; j < no_; ++j) {
                         const int q = b * no_ + j;
                         const double D = oovv_(i, j, a, b),
                                      E = ovov_(a, j, b, i);
-                        P(q, r) = -alpha_hf * (D + E);
+                        P(q, r) = cw * ovov_(a, i, b, j) - alpha_hf * (D + E);
                         Q(q, r) = alpha_hf * (E - D);
                     }
-                // Stream the Coulomb row separately, as in sigma_A, so b
-                // traverses contiguous (ij|ab) entries in the exchange loop.
-                if (cw != 0.)
-                    for (int q = 0; q < n; ++q)
-                        P(q, r) += cw * ovov_.data()[std::size_t(p) * n + q];
                 const double gap = eps_virt_(a) - eps_occ_(i);
                 P(p, r) += gap;
                 Q(p, r) += gap;
