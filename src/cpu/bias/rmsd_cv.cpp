@@ -105,7 +105,8 @@ double RmsdCV::evaluate(const Frame& frame, double* grad) const {
     if (!ATV::bias::internal::rmsd_fit(c, rotation))
         throw std::runtime_error(
             "RmsdCV: nonfinite covariance or unconverged rotation");
-    if (grad)
+    // Every selected row is overwritten below. Only a subset leaves gaps.
+    if (grad && rows_.size() < static_cast<std::size_t>(frame.nlocal()))
         std::fill_n(grad, 3 * frame.nlocal(), 0.0);
     // Direct residual avoids cancellation near rigid fits. Save it in the
     // output buffer until its normalization is known.

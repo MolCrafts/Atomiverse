@@ -239,3 +239,14 @@ def test_rmsd_driver_retains_window_and_checks_current_tags():
         driver.run(_rmsd_frame([3, 6], xyz))
     with pytest.raises(RuntimeError, match="duplicate atom tag"):
         driver.run(_rmsd_frame([3, 3], xyz))
+
+
+@needs("ATV_BUILD_PATH")
+def test_rmsd_converts_si_reference_to_angstroms():
+    reference = _rmsd_frame([3, 5], [[0, 0, 0], [2e-10, 0, 0]])
+    reference.meta["units_style"] = "si"
+    window = av.HarmonicBias(av.RmsdCV(reference), 2, 0.5)
+    current = _rmsd_frame([5, 3], [[4, 0, 0], [0, 0, 0]])
+    av.Evaluate(units="metal").set_evaluator(window).run(current)
+    assert window.last_cv() == pytest.approx(1)
+    assert current.meta["energy"] == pytest.approx(0.25)

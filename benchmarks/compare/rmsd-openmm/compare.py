@@ -19,6 +19,7 @@ root = Path(__file__).resolve().parents[3]
 
 def oracle():
     import openmm as mm
+    from openmm import unit
 
     sys.path.insert(0, str(root / "tools/openmm_oracle"))
     from pin_rmsd import KJ_MOL_PER_EV
@@ -39,8 +40,10 @@ def oracle():
         start = perf_counter()
         context.setPositions(nm)
         state = context.getState(getEnergy=True, getForces=True)
-        energy = state.getPotentialEnergy()._value
-        forces = state.getForces(asNumpy=True)._value
+        energy = state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+        forces = state.getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer
+        )
         result = dict(seconds=perf_counter() - start, version=mm.version.full_version)
         if i == 0:
             result.update(
