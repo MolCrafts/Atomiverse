@@ -326,8 +326,7 @@ std::vector<double> MKCharges::fit(scf::RHF& method,
                                    const cpu::Frame& frame) const {
     // The probes surround the same whole molecule that the HF run solves.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     scf::internal::EspGrid probes(whole, *this);
     return scf::internal::EspFit(whole, probes).molecular(method);
 }
@@ -348,8 +347,7 @@ std::vector<double> ChelpgCharges::fit(scf::RHF& method,
                                        const cpu::Frame& frame) const {
     // The probes surround the same whole molecule that the HF run solves.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     scf::internal::EspGrid probes(whole, *this);
     return scf::internal::EspFit(whole, probes).molecular(method);
 }

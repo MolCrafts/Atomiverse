@@ -918,7 +918,6 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
                                    ///< (mutating entries; forces path writes
                                    ///< its own energy).
         bool forces = false;       ///< Compute + write analytic forces.
-        bool unwrap = true;        ///< Unwrap positions (mutating paths only).
         int max_iter = -1;         ///< Budget override; <0 ⇒ member `max_iter`.
         double tol_override = -1;  ///< |ΔE| tol override; <0 ⇒ member `tol`.
         bool apply_aspc = true; ///< ASPC front/back; false on recursive call.

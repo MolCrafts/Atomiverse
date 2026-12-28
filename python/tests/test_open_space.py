@@ -147,3 +147,43 @@ def test_wrapped_input_with_image_flags(run):
     assert got == pytest.approx(energy, abs=1e-7)
     np.testing.assert_allclose(got_forces, forces, atol=1e-6)
     np.testing.assert_allclose(wrapped["atoms"]["x"], torn, atol=1e-6)
+
+
+def _chain(box):
+    """Four waters in a row, 12 Å long, with atoms in a cubic cell of ``box`` Å."""
+    frame = molpy.Frame()
+    atoms = molpy.Block()
+    positions = np.concatenate([WATER + [4.0 * i, 0, 0] for i in range(4)]) + [1.0, 1.0, 1.0]
+    for column, k in zip(positions.T, "xyz"):
+        atoms.insert(k, column.copy())
+    atoms.insert("atomic_number", np.array([8, 1, 1] * 4, dtype=np.uint64))
+    atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 4))
+    atoms.insert("charge", np.zeros(12))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(box)
+    frame.meta["units_style"] = "metal"
+    return frame
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
+        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.DFTB0(), f, "cpu"), id="DFTB0-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu"), id="GFN2-cpu", marks=_SQM),
+        pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
+        pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
+        pytest.param(lambda f: _run(atv.semiempirical.AM1(device="cuda"), f, "cuda"), id="AM1-cuda",
+                     marks=_cuda("_CudaAM1", "ATV_BUILD_SEMIEMPIRICAL")),
+        pytest.param(lambda f: _run(atv.semiempirical.DFTB0(device="cuda"), f, "cuda"), id="DFTB0-cuda",
+                     marks=_cuda("_CudaDFTB0", "ATV_BUILD_SEMIEMPIRICAL")),
+    ],
+)
+def test_cluster_wider_than_half_the_cell(run):
+    """The cell does not fold a cluster in open space onto itself."""
+    energy, forces = run(_chain(200.0))
+    got, got_forces = run(_chain(17.0))
+    assert abs(energy) > 1e-6
+    assert got == pytest.approx(energy, abs=1e-6)
+    np.testing.assert_allclose(got_forces, forces, atol=1e-6)

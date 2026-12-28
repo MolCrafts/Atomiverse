@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
@@ -113,14 +114,10 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
     if (a >= b)
         return;
     Site A = sites[a], B = sites[b];
-    auto x = atoms.x, y = atoms.y, z = atoms.z;
-    double dx =
-        load_position(x, atoms.x_corr, b) - load_position(x, atoms.x_corr, a);
-    double dy =
-        load_position(y, atoms.y_corr, b) - load_position(y, atoms.y_corr, a);
-    double dz =
-        load_position(z, atoms.z_corr, b) - load_position(z, atoms.z_corr, a);
-    box.current().min_image(dx, dy, dz);
+    const Box cell = box.current();
+    const auto rb = cuda::internal::open_position(atoms, cell, b),
+               ra = cuda::internal::open_position(atoms, cell, a);
+    double dx = rb.x - ra.x, dy = rb.y - ra.y, dz = rb.z - ra.z;
     // Match CPU DFTB0 rounding before differencing the radial interpolant.
     double r = sqrt(fma(dz, dz, fma(dx, dx, dy * dy)));
     if (!(r > 1e-12) || !isfinite(r)) {

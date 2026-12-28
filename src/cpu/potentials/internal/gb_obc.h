@@ -68,7 +68,7 @@ struct ObcWalk {
         // pairs of the whole solute instead.
         std::optional<OpenPositions> open;
         if (self.model_.mode != Mode::CutoffPeriodic) {
-            open.emplace(f, OpenPositions::From::images);
+            open.emplace(f);
             if (open->moved())
                 list = nullptr;
         }

@@ -598,8 +598,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
             positions.resize(3 * frame.nlocal());
             // The integrals see the molecule whole; the Frame keeps its coordinates.
             cpu::Frame whole(frame);
-            const cpu::internal::OpenPositions open(
-                whole, cpu::internal::OpenPositions::From::first_atom);
+            const cpu::internal::OpenPositions open(whole);
             auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
                  z = whole.span(kAtom_z);
             for (size_t i = 0; i < frame.nlocal(); ++i) {

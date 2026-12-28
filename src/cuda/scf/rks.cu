@@ -234,8 +234,7 @@ void RKS::calc_energy(cpu::Frame& frame) {
             "Invalid CUDA RKS size or convergence settings");
     // The integrals see the molecule whole; the Frame keeps its coordinates.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     std::vector<int> z(na);
     std::vector<cpu::scf::native::Atom> atoms(na);
     for (int i = 0; i < na; ++i) {

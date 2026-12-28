@@ -4,6 +4,7 @@
 /// Pulay + repulsive). There is no SCC shift and no γ term.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #ifdef _OPENMP
@@ -118,8 +119,8 @@ bool DFTB0::Workspace::matches(const Frame& f) const {
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
-/// \f$E = \sum_i 2\varepsilon_i + E_\mathrm{rep}\f$ [eV]. One min-image per
-/// pair — the same geometry the force walk differentiates.
+/// \f$E = \sum_i 2\varepsilon_i + E_\mathrm{rep}\f$ [eV]. The Frame
+/// holds the whole molecule.
 void DFTB0::Workspace::assemble(const Frame& f) {
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     const auto type = f.span(kAtom_atomic_number);
@@ -131,7 +132,6 @@ void DFTB0::Workspace::assemble(const Frame& f) {
         dx = static_cast<double>(x[j] - x[i]);
         dy = static_cast<double>(y[j] - y[i]);
         dz = static_cast<double>(z[j] - z[i]);
-        f.box.min_image(dx, dy, dz);
         return std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
     };
 
@@ -194,7 +194,6 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
             throw std::invalid_argument("DFTB0: non-finite position");
         for (int b = a + 1; b < n_at; ++b) {
             double dx = x[b] - x[a], dy = y[b] - y[a], dz = z[b] - z[a];
-            f.box.min_image(dx, dy, dz);
             if (!(dx * dx + dy * dy + dz * dz > 1e-24))
                 throw std::invalid_argument("DFTB0: coincident atoms");
         }
@@ -315,7 +314,6 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
             double dx = static_cast<double>(x[b] - x[a]);
             double dy = static_cast<double>(y[b] - y[a]);
             double dz = static_cast<double>(z[b] - z[a]);
-            f.box.min_image(dx, dy, dz);
             const double r =
                 std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
             if (r < 1e-12) {
@@ -416,7 +414,11 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const {
         (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_;
 }
 
-void DFTB0::calc_energy(const Frame& frame) { evaluate(frame, false); }
+void DFTB0::calc_energy(const Frame& frame) {
+    Frame whole(frame);
+    const cpu::internal::OpenPositions open(whole);
+    evaluate(whole, false);
+}
 
 void DFTB0::calc_energy(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
@@ -425,6 +427,7 @@ void DFTB0::calc_energy(Frame& frame) {
         accept_results_(frame);
         return;
     }
+    const cpu::internal::OpenPositions open(frame);
     evaluate(frame, false);
     publish(frame, false, false);
 }
@@ -436,6 +439,7 @@ void DFTB0::calc_forces(Frame& frame) {
         accept_results_(frame);
         return;
     }
+    const cpu::internal::OpenPositions open(frame);
     evaluate(frame, true);
     publish(frame, true, false);
 }
@@ -453,6 +457,7 @@ void DFTB0::launch(const LaunchContext& ctx) {
         return;
     }
 
+    const cpu::internal::OpenPositions open(ctx.frame);
     evaluate(ctx.frame, ctx.forces_requested);
     publish(ctx.frame, ctx.forces_requested, true);
 }

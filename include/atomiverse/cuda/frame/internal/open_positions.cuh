@@ -6,7 +6,7 @@
 /// whole through these functions into its own coordinates. The Frame columns
 /// stay as they are, because other terms of the step read them.
 ///
-/// @see cpu::internal::OpenPositions for the CPU guard with the same two rules
+/// @see cpu::internal::OpenPositions for the CPU guard with the same rule
 #pragma once
 
 #include "atomiverse/cuda/frame/box.cuh"
@@ -42,25 +42,6 @@ __device__ __forceinline__ double3 open_position(const Frame::Atoms& a,
     return {load_position(a.x, a.x_corr, i) + shift.x,
             load_position(a.y, a.y_corr, i) + shift.y,
             load_position(a.z, a.z_corr, i) + shift.z};
-}
-
-/// @brief Periodic image of atom `i` nearest to atom 0. Also joins a molecule
-///        that the caller gave torn, but is wrong for one wider than half the
-///        cell.
-/// @copydetails open_position
-__device__ __forceinline__ double3 position_near_first(const Frame::Atoms& a,
-                                                       const Box& box, int i) {
-    const double3 r = {load_position(a.x, a.x_corr, i),
-                       load_position(a.y, a.y_corr, i),
-                       load_position(a.z, a.z_corr, i)};
-    if (!(box.length(0) > 0 && box.length(1) > 0 && box.length(2) > 0))
-        return r;
-    const double dx = r.x - load_position(a.x, a.x_corr, 0),
-                 dy = r.y - load_position(a.y, a.y_corr, 0),
-                 dz = r.z - load_position(a.z, a.z_corr, 0);
-    double sx = dx, sy = dy, sz = dz;
-    box.min_image(sx, sy, sz);
-    return {r.x + (sx - dx), r.y + (sy - dy), r.z + (sz - dz)};
 }
 
 } // namespace ATV::cuda::internal

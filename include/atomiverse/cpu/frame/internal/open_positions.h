@@ -25,55 +25,34 @@ inline Vec3 image_offset(const Box& box, Span<const ImageInt> image, int i) {
 ///
 /// A driver with a pair list puts every atom back into the cell, which tears a
 /// molecule that crosses a face apart. A term without lattice sums needs the
-/// molecule whole. The coordinates change in place, so spans held elsewhere
-/// stay valid, and the destructor puts the wrapped ones back bit for bit.
+/// molecule whole. The image flags of the atoms give the caller's own geometry
+/// back, continued, for any size of molecule or cluster. The coordinates
+/// change in place, so spans held elsewhere stay valid. The flags are zero
+/// meanwhile, so a second guard or a copy of the Frame moves nothing again. The
+/// destructor puts coordinates and flags back bit for bit.
 class OpenPositions {
   public:
-    /// @brief Where the whole molecule comes from.
-    enum class From {
-        /// The image flags of the atoms: the caller's own geometry, continued.
-        /// Right for any size of molecule or cluster.
-        images,
-        /// The periodic image of each atom nearest to atom 0. Also joins a
-        /// molecule that the caller gave torn, but is wrong for one wider than
-        /// half the cell.
-        first_atom,
-    };
-
     /// @param frame Frame whose owned positions are rewritten.
-    /// @param from Source of the shifts.
-    OpenPositions(Frame& frame, From from) : frame_(frame) {
-        const int n = frame.nlocal();
-        const auto& box = frame.box;
-        const bool flags = from == From::images && frame.has("atoms", "image")
-                           && !frame.block("atoms").unset("image");
-        const bool near = from == From::first_atom && n > 1 && box.length(0) > 0
-                          && box.length(1) > 0 && box.length(2) > 0;
-        if (!flags && !near)
+    explicit OpenPositions(Frame& frame) : frame_(frame) {
+        if (!frame.has("atoms", "image") || frame.block("atoms").unset("image"))
             return;
+        const auto& box = frame.box;
         const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
                    z = frame.span(kAtom_z);
-        const auto image = flags ? std::as_const(frame).span(kAtom_image)
-                                 : Span<const ImageInt>{};
-        for (int i = 0; i < n; ++i) {
-            Vec3 shift{0, 0, 0};
-            if (flags) {
-                shift = image_offset(box, image, i);
-            } else {
-                const double rx = x[i] - x[0], ry = y[i] - y[0],
-                             rz = z[i] - z[0];
-                double sx = rx, sy = ry, sz = rz;
-                box.min_image(sx, sy, sz);
-                shift[0] = sx - rx;
-                shift[1] = sy - ry;
-                shift[2] = sz - rz;
-            }
+        const auto image = frame.span(kAtom_image);
+        const auto flags = std::as_const(frame).span(kAtom_image);
+        for (int i = 0; i < frame.nlocal(); ++i) {
+            const Vec3 shift = image_offset(box, flags, i);
             if (shift[0] == 0 && shift[1] == 0 && shift[2] == 0)
                 continue;
-            moved_.push_back({i, {x[i], y[i], z[i]}});
+            moved_.push_back({i,
+                              {x[i], y[i], z[i]},
+                              {image(i, 0), image(i, 1), image(i, 2)}});
             x[i] += shift[0];
             y[i] += shift[1];
             z[i] += shift[2];
+            for (int d = 0; d < 3; ++d)
+                image(i, d) = 0;
         }
     }
     ~OpenPositions() {
@@ -81,10 +60,13 @@ class OpenPositions {
             return;
         const auto x = frame_.span(kAtom_x), y = frame_.span(kAtom_y),
                    z = frame_.span(kAtom_z);
-        for (const auto& [i, r] : moved_) {
+        const auto image = frame_.span(kAtom_image);
+        for (const auto& [i, r, flags] : moved_) {
             x[i] = r[0];
             y[i] = r[1];
             z[i] = r[2];
+            for (int d = 0; d < 3; ++d)
+                image(i, d) = flags[d];
         }
     }
     /// @brief Whether any atom stood in another periodic image.
@@ -97,6 +79,7 @@ class OpenPositions {
     struct Moved {
         int row;
         StorageReal wrapped[3];
+        ImageInt image[3];
     };
     Frame& frame_;
     std::vector<Moved> moved_;

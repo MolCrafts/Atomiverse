@@ -96,8 +96,7 @@ void D3BJ::invalidate_inputs(InputChange, const BuildContext& ctx) {
     build(ctx);
 }
 void D3BJ::launch(const LaunchContext& ctx) {
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
     evaluate_(ctx.frame, impl_->mounted.to_bohr);
     publish_(ctx.frame,
              ctx.forces_requested && ctx.runtime.exec.forces_requested, true);

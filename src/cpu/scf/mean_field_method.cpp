@@ -396,7 +396,6 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
         // force-path gate of the same knob) is the one that speaks.
         validate_cpmd_config_();
         DriveOpts opts;
-        opts.unwrap = true;
         opts.nested = true;
         opts.apply_aspc =
             !(ctx.exec.initializing_forces || ctx.exec.trial_evaluation);
@@ -425,7 +424,6 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
         return iterations_;
     }
     DriveOpts opts;
-    opts.unwrap = true;
     opts.nested = true;
     // Force preparation is an evaluation, not a tick of the nuclear clock.
     // Bypass both history-based guesses and all predictor/XL history writes.
@@ -779,9 +777,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
     // ── Prologue: per-run assembly ────────────────────────────────────────────
-    std::optional<cpu::internal::OpenPositions> open;
-    if (opts.unwrap)
-        open.emplace(frame, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(frame);
 
     restricted_ = (spin_ == SpinType::Restricted);
     is_hf_ = (method_ == MeanFieldType::HF);
@@ -1785,8 +1781,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     // density" (the loop body would never run, so no Fock would be built).
     // Drive `internal::HamiltonianBuilder` directly — the precedent is the
     // de-shift epilogue in drive_scf_core_.
-    const cpu::internal::OpenPositions open(
-        frame, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(frame);
 
     // Preparing forces must not change the electronic trajectory, even when
     // geometry transport changes C or the tangent velocity. Work on copies
@@ -1935,10 +1930,6 @@ void MeanFieldMethod<D>::calc_energy(Frame& frame,
                                      const SCFInitialGuess* guess) {
     refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
     DriveOpts opts;
-    // A molecular single point evaluates the supplied geometry, matching
-    // the const and force entries. A box alone does not identify bonded
-    // images: anchor minimum-image changes a cluster wider than half a cell.
-    opts.unwrap = false;
     opts.write_energy = true; // Frame-out: the mutating entry always writes.
     opts.forces = false;
     drive_scf_(frame, guess, opts);
@@ -1948,16 +1939,12 @@ template <typename D>
 void MeanFieldMethod<D>::calc_energy(const Frame& frame,
                                      const SCFInitialGuess* guess) {
     refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
-    // SCF is read-only w.r.t. the frame: the stages compute on private member
-    // matrices, never frame fields; this entry unwraps nothing and writes
-    // nothing back. The const_cast is therefore never a mutation of the
-    // caller's object (the backend only binds the pointer and touches the
-    // const-qualified resolution window).
+    // The SCF writes no field, but it moves wrapped atoms while it runs.
+    Frame whole(frame);
     DriveOpts opts;
-    opts.unwrap = false;
     opts.write_energy = false;
     opts.forces = false;
-    drive_scf_(const_cast<Frame&>(frame), guess, opts);
+    drive_scf_(whole, guess, opts);
 }
 
 template <typename D>
@@ -1965,7 +1952,6 @@ GradientResult MeanFieldMethod<D>::calc_forces(Frame& frame,
                                                const SCFInitialGuess* guess) {
     refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_forces");
     DriveOpts opts;
-    opts.unwrap = false;
     opts.write_energy = false;
     opts.forces = true;
     opts.unconverged = Unconverged::refuse;
@@ -2060,7 +2046,6 @@ void MeanFieldMethod<D>::evaluate(const cpu::LaunchContext& qm_ctx) {
     opts.apply_aspc = !(qm_ctx.runtime.exec.initializing_forces
                         || qm_ctx.runtime.exec.trial_evaluation);
     opts.warm_start = opts.apply_aspc || qm_ctx.runtime.opt.line_search_trial;
-    opts.unwrap = true;
     // Standalone-style overwrite of energy/forces on the private QM frame
     // (couplings pre-zero the channels).
     opts.accumulate = false;

@@ -142,8 +142,7 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx,
         throw std::logic_error("NddoMethod: already nested on another Runtime");
     auto& frame = ctx.frame;
     // NDDO has no lattice sums.
-    const cpu::internal::OpenPositions open(
-        frame, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(frame);
     struct Restore {
         NddoMethod& self;
         cpu::Runtime* host;

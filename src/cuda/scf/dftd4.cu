@@ -489,8 +489,7 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const {
     auto& w = *workspace_;
     // The box holds no lattice sum here, so the molecule must be whole.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(whole);
     auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
          posz = whole.span(kAtom_z);
     for (int i = 0; i < n; ++i) {

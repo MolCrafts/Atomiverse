@@ -443,8 +443,7 @@ void GFN1::destroy(const DestroyContext& ctx) {
 
 void GFN1::launch(const LaunchContext& ctx) {
     clear_results_();
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)

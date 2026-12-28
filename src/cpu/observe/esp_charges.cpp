@@ -186,8 +186,7 @@ std::vector<double> fit_molecular(const Model& model,
     }
     // The probes surround the same whole molecule that the SCF solved.
     Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     const EspSites sites{whole};
     const double q_tot = check_handle_q_tot(outputs, sites);
     const auto g = model.grid(whole);

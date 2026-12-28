@@ -1778,8 +1778,7 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces) {
         return res;
 
     Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(whole);
     const auto type = whole.span(kAtom_atomic_number);
     const auto x = whole.span(kAtom_x);
     const auto y = whole.span(kAtom_y);

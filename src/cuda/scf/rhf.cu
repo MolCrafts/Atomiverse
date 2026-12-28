@@ -289,8 +289,7 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
         positions.resize(3 * frame.nlocal());
         // The integrals see the molecule whole; the Frame keeps its coordinates.
         cpu::Frame whole(frame);
-        const cpu::internal::OpenPositions open(
-            whole, cpu::internal::OpenPositions::From::first_atom);
+        const cpu::internal::OpenPositions open(whole);
         const auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
                    z = whole.span(kAtom_z);
         for (std::size_t i = 0; i < frame.nlocal(); ++i) {
@@ -673,8 +672,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     response.positions_bohr.resize(3 * frame.nlocal());
     // The integrals see the molecule whole; the Frame keeps its coordinates.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     double total = 0;
     for (int z : host_Z_)
         total += z;

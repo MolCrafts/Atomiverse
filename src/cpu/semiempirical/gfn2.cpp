@@ -579,7 +579,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             double dx = static_cast<double>(xA[a] - xA[b]);
             double dy = static_cast<double>(yA[a] - yA[b]);
             double dz = static_cast<double>(zA[a] - zA[b]);
-            f.box.min_image(dx, dy, dz);
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
             const double r0 =
                 rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
@@ -703,7 +702,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 double dx = static_cast<double>(xA[a] - xA[b]);
                 double dy = static_cast<double>(yA[a] - yA[b]);
                 double dz = static_cast<double>(zA[a] - zA[b]);
-                f.box.min_image(dx, dy, dz);
                 r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
             }
             const double gexp = kGfn2Gexp;
@@ -728,7 +726,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 double dx = static_cast<double>(xA[a] - xA[b]);
                 double dy = static_cast<double>(yA[a] - yA[b]);
                 double dz = static_cast<double>(zA[a] - zA[b]);
-                f.box.min_image(dx, dy, dz);
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
                 if (r < 1e-12)
                     continue;
@@ -1233,7 +1230,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             double dx = static_cast<double>(xA[a] - xA[b]);
             double dy = static_cast<double>(yA[a] - yA[b]);
             double dz = static_cast<double>(zA[a] - zA[b]);
-            f.box.min_image(dx, dy, dz);
             const double dv[3] = {dx * kBohr, dy * kBohr, dz * kBohr};
             const double r = std::sqrt(dot3(dv, dv));
             if (r < 1e-12)
@@ -1508,8 +1504,7 @@ void GFN2::launch(const LaunchContext& ctx) {
         accept_results_(ctx.frame);
         return;
     }
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
 
     clear_results_();
     auto& f = ctx.frame;

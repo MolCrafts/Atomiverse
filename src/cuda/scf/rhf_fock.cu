@@ -78,7 +78,7 @@ pack_atom_pos_bohr_kernel(prec_t* __restrict__ atom_pos, // [natm * 3] Bohr
     const int a = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (a >= natm)
         return;
-    const auto r = cuda::internal::position_near_first(atoms, box.current(), a);
+    const auto r = cuda::internal::open_position(atoms, box.current(), a);
     const int o = a * 3;
     atom_pos[o + 0] = static_cast<prec_t>(r.x) * a2b;
     atom_pos[o + 1] = static_cast<prec_t>(r.y) * a2b;

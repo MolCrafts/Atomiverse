@@ -55,10 +55,9 @@ SCFInitialGuess UHF::initial_density(const Frame& frame,
     start.n_radial = n_radial;
     start.n_angular = n_angular;
     DriveOpts opts;
-    opts.unwrap = false;
-    opts.seed_only = true;
-    // Same read-only Frame contract as calc_energy(const Frame&).
-    start.drive_scf_core_(const_cast<Frame&>(frame), nullptr, opts);
+    opts.seed_only = true; // Writes nothing to the Frame.
+    Frame whole(frame);
+    start.drive_scf_core_(whole, nullptr, opts);
     if (overlap)
         *overlap = std::move(start.S_);
     return {start.P_alpha_, start.P_beta_, true, true};

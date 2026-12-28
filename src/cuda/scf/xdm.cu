@@ -389,8 +389,7 @@ double XDM::calc_energy(const cpu::Frame& frame,
                         const cpu::scf::SlaterDeterminant& det) {
     // The same image of each atom as in the HF run that made the determinant.
     cpu::Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     const Input in(whole, det, basis_, references_);
     const int n = frame.nlocal(), nao = in.shells.n_basis, no = in.no;
     if (nao > 65535)

@@ -39,8 +39,7 @@ void D3Zero::invalidate_inputs(InputChange, const BuildContext& ctx) {
 }
 
 void D3Zero::launch(const LaunchContext& ctx) {
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
     auto& frame = ctx.frame;
     auto& ws = impl_->workspace;
     const auto n = frame.nlocal();

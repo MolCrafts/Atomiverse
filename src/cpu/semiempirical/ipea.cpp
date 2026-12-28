@@ -378,8 +378,7 @@ void IPEA::launch(const LaunchContext& ctx) {
         accept_results_(ctx.frame);
         return;
     }
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
 
     clear_results_();
     vip_ = vea_ = std::numeric_limits<double>::quiet_NaN();

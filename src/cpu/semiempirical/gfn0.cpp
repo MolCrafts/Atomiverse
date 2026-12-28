@@ -723,8 +723,7 @@ void GFN0::launch(const LaunchContext& ctx) {
         accept_results_(ctx.frame);
         return;
     }
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
 
     clear_results_();
     auto& f = ctx.frame;

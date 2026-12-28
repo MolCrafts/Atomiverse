@@ -72,8 +72,7 @@ void PbSphere::build(const BuildContext& ctx) {
 }
 
 void PbSphere::launch(const LaunchContext& ctx) {
-    const cpu::internal::OpenPositions open(
-        ctx.frame, cpu::internal::OpenPositions::From::images);
+    const cpu::internal::OpenPositions open(ctx.frame);
     auto& f = ctx.frame;
     const int n = f.nlocal();
     const auto q = std::as_const(f).span(kAtom_charge);

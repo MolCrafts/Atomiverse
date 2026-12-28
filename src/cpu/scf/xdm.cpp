@@ -176,8 +176,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input,
 double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det) {
     // The same image of each atom as in the SCF that made the determinant.
     Frame whole(frame);
-    const cpu::internal::OpenPositions open(
-        whole, cpu::internal::OpenPositions::From::first_atom);
+    const cpu::internal::OpenPositions open(whole);
     const auto input = internal::XDMInput(whole, det, basis_, references_);
     const auto quadrature = internal::XDMQuadrature(input, det);
     // Plain names: Apple clang cannot capture a structured binding in OpenMP.

@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -53,17 +54,12 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     const auto type = frame.span(kAtom_atomic_number);
-    // OpenPositions restores the input positions before
-    // finalize. Use the same images as the retained electronic basis.
-    const bool unwrap = frame.box.length(0) > 0 && frame.box.length(1) > 0
-                        && frame.box.length(2) > 0;
+    // The retained electronic basis stands on the whole molecule.
+    const cpu::internal::OpenPositions open(frame);
     const auto nucleus = [&](int i) {
-        double dx = x[i] - x[0], dy = y[i] - y[0], dz = z[i] - z[0];
-        if (unwrap)
-            frame.box.min_image(dx, dy, dz);
-        return std::array<double, 3>{position_to_bohr_(x[0] + dx),
-                                     position_to_bohr_(y[0] + dy),
-                                     position_to_bohr_(z[0] + dz)};
+        return std::array<double, 3>{position_to_bohr_(x[i]),
+                                     position_to_bohr_(y[i]),
+                                     position_to_bohr_(z[i])};
     };
     double zsum = 0.0, origin[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < natm; ++i) {
