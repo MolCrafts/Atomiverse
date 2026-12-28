@@ -290,6 +290,8 @@ set(ATOMIVERSE_SRCS
     # Kolafa ASPC extrapolation: used by Gaussian SCF and GPW for the density
     # and by DFTB2 for the charges in builds without HF, so it is not gated.
     src/cpu/electronic/aspc_predictor.cpp
+    # Regular k meshes of the plane-wave, GPW and DFTB2 methods.
+    src/cpu/electronic/k_points.cpp
     src/cpu/io/lammps_data.cpp
     src/cpu/io/lammps_coeffs.cpp
     # molpy-backed IO / ANALYSIS / exchange — gated below (ATV_BUILD_*)
@@ -1285,7 +1287,6 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/convergence.cpp
             src/cpu/planewave/internal/occupied_overlap.cpp
             src/cpu/electronic/berry_phase.cpp
-            src/cpu/electronic/k_points.cpp
             src/cpu/electronic/smearing.cpp
             src/cpu/electronic/wannier_localization.cpp
             src/cpu/planewave/internal/restricted_bands.cpp

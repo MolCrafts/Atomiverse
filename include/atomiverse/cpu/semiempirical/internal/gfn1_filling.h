@@ -21,7 +21,7 @@ class Gfn1Filling
         double value;
     };
     Gfn1Filling(int orbitals, int pairs, double kelvin, int unpaired = 0)
-        : Gfn1Filling(orbitals, pairs, HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)}, unpaired)
+        : Gfn1Filling(orbitals, pairs, HartreeWidth{ATV::electronic::internal::Gfn1Fermi::width(kelvin)}, unpaired)
     {
         // Open shells use the k_B [Eh/K] of the reference data.
         // Preserve the existing paired GFN1 and DFTB width convention.
@@ -136,10 +136,10 @@ class Gfn1Filling
             std::ranges::fill(out, count ? degeneracy : 0);
             return 0;
         }
-        constexpr auto fd = electronic::Smearing::fermi_dirac;
+        constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        ATV::electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
         for (int step = 0; step < 64; ++step)
         {
             long double residual = 0;
@@ -148,12 +148,12 @@ class Gfn1Filling
             for (std::size_t i = 0; i < occ_.size(); ++i)
             {
                 const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
-                const double tail = std::abs(x) > 50 ? 0 : electronic::smear_f_spinless(std::abs(x), fd);
+                const double tail = std::abs(x) > 50 ? 0 : ATV::electronic::smear_f_spinless(std::abs(x), fd);
                 out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
                 residual += out[i] - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
                 slope += degeneracy * tail * (1 - tail);
-                spin_entropy += degeneracy == 2 ? electronic::smear_entropy_band(x, 0, 1, fd)
-                                                : electronic::smear_entropy_spinor(x, 0, 1, fd);
+                spin_entropy += degeneracy == 2 ? ATV::electronic::smear_entropy_band(x, 0, 1, fd)
+                                                : ATV::electronic::smear_entropy_spinor(x, 0, 1, fd);
             }
             if (std::abs(residual) <= 1e-13)
                 return spin_entropy;

@@ -787,8 +787,8 @@ S^{k}_{\mu\nu}
     S^{\mathrm{SK}}_{\mu\nu}\big(|\mathbf{R}_\nu+\mathbf{T}-\mathbf{R}_\mu|\big),
 \]
 
-with the Γ-path shell enumeration (`monkhorst_pack_mesh`,
-`fill_sk_block_phased`). Mesh (CP2K / DFTB+ convention, `MonkhorstPack{.mesh = {N_0, N_1, N_2}}`):
+with the Γ-path shell enumeration (`fill_sk_block_phased`). Mesh (CP2K / DFTB+ convention, `MonkhorstPack{.mesh = {N_0, N_1, N_2}}`,
+sampled by `cpu::electronic::sample_kpoints`):
 \(\kappa_d = (2r - N_d - 1)/(2 N_d)\), \(r = 1,\ldots,N_d\), uniform weight
 \(1/(N_0 N_1 N_2)\) before folding. `gamma_centered = true` shifts every axis with an even
 \(N_d\) by \(1/(2 N_d)\), so that the mesh contains Γ. `time_reversal = true` (default) folds
