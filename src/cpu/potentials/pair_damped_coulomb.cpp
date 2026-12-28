@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/ewald_erfc.h"
 
+#include <utility>
+
 namespace ATV::cpu {
 namespace {
 template <bool DSF, bool Special>
@@ -99,17 +101,18 @@ void DampedPair<DSF>::launch(const LaunchContext& ctx) {
         throw std::runtime_error("Add a NeighborList before damped Coulomb");
     const auto rows = md::PairRows::of(*ctx.runtime.md.pair_list);
     const Frame& frame = f;
-    const StorageReal* q = frame.span(kAtom_charge);
+    const StorageReal* q = std::as_const(frame).span(kAtom_charge);
     const double k = law_.constant(ctx.runtime.units);
     const auto sums = [&] {
         if (!frame.has_bonded() || excluded_ == std::array<double, 3>{})
             return loop_.run(ctx, rows,
                              DampedKernel<DSF, false>{law_, q, k, excluded_});
-        return loop_.run(ctx, rows,
-                         DampedKernel<DSF, true>{law_, q, k, excluded_,
-                                                 frame.span(kAtom_tag).data(),
-                                                 frame.span(kAtom_nspecial),
-                                                 frame.span(kAtom_special)});
+        return loop_.run(
+            ctx, rows,
+            DampedKernel<DSF, true>{law_, q, k, excluded_,
+                                    std::as_const(frame).span(kAtom_tag).data(),
+                                    frame.span(kAtom_nspecial),
+                                    frame.span(kAtom_special)});
     }();
     // Count isolated owners too, and never count periodic images.
     const int owned = owned_count(ctx);

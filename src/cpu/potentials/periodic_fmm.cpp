@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include <limits>
 #include <numbers>
+#include <utility>
 #include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu {
@@ -146,7 +147,7 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     if (special_.active() && special_.tag_to_owner.size() != size_t(count_))
         throw std::invalid_argument("PeriodicFMM: provide unique tags");
     if (special_.active()) {
-        const TagInt* tags = f.span(kAtom_tag);
+        const TagInt* tags = std::as_const(f).span(kAtom_tag);
         tags_.assign(tags, tags + count_);
         for (int i = 0; i < count_; ++i)
             for (auto [partner, scale] : special_.by_owner[i]) {
@@ -293,7 +294,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         side[d] = box_[d] / length;
     }
     const double ke = ctx.runtime.units.coulomb_constant() / length;
-    const StorageReal* q = f.span(kAtom_charge);
+    const StorageReal* q = std::as_const(f).span(kAtom_charge);
     const StorageReal* xyz[] = {f.span(kAtom_x), f.span(kAtom_y),
                                 f.span(kAtom_z)};
     const int g = grid_, cells = g * g * g, size = solid_ncoef(p_);
@@ -509,7 +510,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     for (int h = 0; h < 6; ++h)
         totals.virial.v[h] += w[h];
     if (special_.active()) {
-        const TagInt* tags = f.span(kAtom_tag);
+        const TagInt* tags = std::as_const(f).span(kAtom_tag);
         for (auto& entry : special_.tag_to_owner)
             entry.second = -1;
         for (int i = 0; i < count_; ++i) {

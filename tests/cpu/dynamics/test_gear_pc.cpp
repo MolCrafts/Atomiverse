@@ -8,6 +8,7 @@
 ///        The core law itself is tested in tests/core.
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -277,4 +278,12 @@ TEST(GearPC, LaunchIntegratesConfigurationalThermostatWithCoreLaw) {
 TEST(GearPC,
      LaunchIntegratesConfigurationalThermostatThroughNegativeLaplacian) {
     expect_configurational_steps_match_reference(-kSpring, 20);
+}
+
+TEST(GearPC, BuildRejectsZeroMass) {
+    cpu::Frame frame = tethered_atoms();
+    frame.span(kAtom_mass)[1] = 0;
+    cpu::Context context;
+    cpu::md::GearPC gear{0.002};
+    EXPECT_THROW(gear.build({context, frame}), std::invalid_argument);
 }

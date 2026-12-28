@@ -5,15 +5,13 @@
 #include "atomiverse/cpu/observe/rdf.h"
 
 #include <exception>
-#include <utility>
 
 #include "atomiverse/core/log.h"
-#include "atomiverse/cpu/observe/rdf_curve.h"
 
 namespace ATV {
 
-RDF::RDF(double r_max, int n_bins, int freq, std::string output_file)
-    : freq_(freq), output_file_(std::move(output_file)),
+RDF::RDF(double r_max, int n_bins, int freq)
+    : freq_(freq),
       acc_(cpu::compute::RDF{n_bins, r_max, /*r_min=*/0.0}.accumulator()) {}
 
 void RDF::on_snapshot(const cpu::FrameSnapshot& snap) {
@@ -51,9 +49,9 @@ void RDF::finalize() {
     try {
         const cpu::compute::RDFResult result = acc_.finish();
         gr_ = result.rdf;
-        cpu::rdf_write_curve(output_file_, result.bin_centers, gr_);
+        bin_centers_ = result.bin_centers;
     } catch (const std::exception& e) {
-        ATV_WARN("[rdf] {} not written: {}", output_file_, e.what());
+        ATV_WARN("[rdf] no result: {}", e.what());
     }
 }
 

@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cpu {
 static constexpr int kChargesPerThread = 16;
@@ -72,7 +73,7 @@ void PbSphere::build(const BuildContext& ctx) {
 void PbSphere::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    const auto q = f.span(kAtom_charge);
+    const auto q = std::as_const(f).span(kAtom_charge);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     // Normalizing first can round a boundary point into the interior.
     const long double radius = radius_;

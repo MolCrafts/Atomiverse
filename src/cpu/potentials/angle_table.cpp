@@ -111,8 +111,8 @@ void AngleTable::launch(const LaunchContext& ctx) {
     const double inv_step = 1 / step_;
     auto evaluate = [&]<bool Spline>() {
         internal::angle_loop(
-            ctx, cache_, drops_, intervals_.size() / knots_.size(),
-            "AngleTable", [&]<bool Gradient>(int type, double cosine) {
+            ctx, cache_, intervals_.size() / knots_.size(), "AngleTable",
+            [&]<bool Gradient>(int type, double cosine) {
                 const auto* grid = intervals_.data() + type * knots_.size();
                 const double theta = std::acos(cosine);
                 // Measure from the nearest knot in radians. Scaling theta
@@ -144,9 +144,5 @@ void AngleTable::launch(const LaunchContext& ctx) {
         evaluate.operator()<false>();
 }
 
-void AngleTable::destroy(const DestroyContext&) {
-    drops_.report("AngleTable");
-    drops_.reset();
-    cache_.clear();
-}
+void AngleTable::destroy(const DestroyContext&) { cache_.clear(); }
 } // namespace ATV::cpu

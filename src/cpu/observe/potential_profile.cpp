@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include <cmath>
+#include <utility>
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -20,7 +21,7 @@ namespace cpu {
 void PotentialProfile::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict z = f.span(kAtom_z);
 
     const std::size_t nb = static_cast<std::size_t>(n_bins_);

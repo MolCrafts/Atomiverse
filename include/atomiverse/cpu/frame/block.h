@@ -40,6 +40,14 @@ class Block {
     void insert(std::string key, ColumnSpec spec);
     void erase(std::string_view key);
 
+    /// @brief Declare that the source had no column `key`: its zeros stand
+    ///        for "not given". Mutable `span` access ends that state, so
+    ///        read such a column through a const Frame.
+    /// @param key Column key; must exist.
+    void mark_unset(std::string_view key);
+    /// @return `Column::unset` of column `key`; throws when it is missing.
+    bool unset(std::string_view key) const;
+
     /// Reallocate every column to exactly new_rows, preserving the common
     /// prefix.  Every resolved Span/ColumnRef becomes stale.
     void set_rows(int new_rows);
@@ -88,6 +96,7 @@ class Block {
         if (col.dtype() != key.dtype || !dtype_matches_<U>(key.dtype))
             throw column_error("Frame column dtype mismatch for '"
                                + std::string(key.key) + "'");
+        col.set_unset(false);
         return Span<T>{static_cast<T*>(col.data()), col.cols(), &generation_,
                        generation_};
     }

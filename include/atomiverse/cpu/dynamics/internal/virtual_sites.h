@@ -7,6 +7,7 @@
 
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 namespace ATV::cpu::md::internal {
 
@@ -27,7 +28,7 @@ void tally_site_constraints(const Sites& sites, const Frame& frame,
     if (sites.empty())
         return;
     const auto targets = site_tags(sites);
-    const auto tags = frame.span(kAtom_tag);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto types = frame.span(kAtom_type);
     for (int i = 0; i < frame.nlocal(); ++i)
         if (targets.contains(tags[i]))

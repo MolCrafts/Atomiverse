@@ -11,9 +11,7 @@
 
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -53,10 +51,6 @@ struct BallisticFrame {
         snap.z = z;
     }
 };
-
-std::string scratch_path(const char* name) {
-    return (std::filesystem::temp_directory_path() / name).string();
-}
 } // namespace
 
 // The observer streams blocked x|y|z + cell into molpy and composes
@@ -66,10 +60,8 @@ std::string scratch_path(const char* name) {
 TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots) {
     const double a = 1.0, b = 2.0, dt = 2.0, c = (a * a + b * b) / 2.0;
     const int window = 4, n_frames = 7;
-    const std::string out = scratch_path("atv_test_msd_observer.dat");
-    std::filesystem::remove(out);
 
-    ATV::MSD msd{dt, /*freq=*/0, out, window};
+    ATV::MSD msd{dt, /*freq=*/0, window};
     for (int t = 0; t < n_frames; ++t)
         msd.on_snapshot(BallisticFrame(a, b, t, /*box=*/100.0).snap);
     msd.finalize();
@@ -79,42 +71,36 @@ TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots) {
     ASSERT_EQ(curve.size(), static_cast<std::size_t>(window + 1));
     for (int t = 0; t <= window; ++t)
         EXPECT_NEAR(curve[t], c * t * t, 1e-9) << "lag " << t;
+    EXPECT_EQ(msd.lag_times(), (std::vector<double>{0, 2, 4, 6, 8}));
 
     const auto fit = LinearFit{0.2, 0.8}.compute(
         ballistic_curve(ATV::cpu::compute::MSD{window}, a, b, n_frames, dt));
     EXPECT_NEAR(msd.diffusion(),
                 c * (fit.fit_start + fit.fit_end) / dt / (2.0 * 3), 1e-9);
-    EXPECT_TRUE(std::filesystem::exists(out));
-    std::filesystem::remove(out);
 }
 
 // Fewer than window + 1 frames: molpy refuses the unresolved lags, so the
-// observer writes nothing and leaves curve empty / D NaN (finalize never
+// observer leaves curve empty / D NaN (finalize never
 // throws — it runs on the Runtime's shutdown path).
-TEST(MSD, FinalizeWritesNothingForTooShortRun) {
-    const std::string out = scratch_path("atv_test_msd_observer_short.dat");
-    std::filesystem::remove(out);
-    ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, out, /*window=*/5};
+TEST(MSD, FinalizeLeavesNoResultForTooShortRun) {
+    ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/5};
     for (int t = 0; t < 3; ++t)
         msd.on_snapshot(BallisticFrame(1.0, 2.0, t, 100.0).snap);
     EXPECT_NO_THROW(msd.finalize());
     EXPECT_TRUE(msd.curve().empty());
     EXPECT_TRUE(std::isnan(msd.diffusion()));
-    EXPECT_FALSE(std::filesystem::exists(out));
 }
 
 // A step longer than half the cell height is a wrapped trajectory: molpy
 // refuses that snapshot and the observer counts only accepted frames.
 TEST(MSD, OnSnapshotSkipsWrappedStep) {
-    ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, "unused_msd.dat", /*window=*/1};
+    ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/1};
     msd.on_snapshot(BallisticFrame(1.0, 2.0, 0, /*box=*/10.0).snap);
     msd.on_snapshot(BallisticFrame(6.0, 0.0, 1, /*box=*/10.0).snap); // 6 Å > 5
     EXPECT_EQ(msd.n_frames(), 1);
 }
 
 TEST(MSD, ConstructorRejectsNonPositiveDtOrWindow) {
-    EXPECT_THROW((ATV::MSD{0.0, 0, "unused_msd.dat", 4}),
-                 std::invalid_argument);
-    EXPECT_THROW((ATV::MSD{1.0, 0, "unused_msd.dat", 0}),
-                 std::invalid_argument);
+    EXPECT_THROW((ATV::MSD{0.0, 0, 4}), std::invalid_argument);
+    EXPECT_THROW((ATV::MSD{1.0, 0, 0}), std::invalid_argument);
 }

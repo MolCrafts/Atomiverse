@@ -186,21 +186,5 @@ forces_from_dV_dcos(const Geometry& g, double dV_dcos, double& f1x, double& f1y,
     f3z = -gz - f4z;
 }
 
-/// @brief Convert dE/dφ → dE/dcos(φ) with a stable limit at sin φ → 0.
-///
-/// d(cos)/dφ = −sin φ ⇒ dE/dcos = (dE/dφ) / (−sin φ).
-ATV_GEOM_HD inline double dV_dcos_from_dE_dphi(double dE_dphi, double sin_phi,
-                                               double cos_phi,
-                                               double d2E_dphi2) {
-    constexpr double kSinEps = 1e-10;
-    if (fabs(sin_phi) > kSinEps)
-        return -dE_dphi / sin_phi;
-    // L'Hôpital: d/dφ [dE/dφ] / d/dφ [−sin φ] = (d²E/dφ²) / (−cos φ)
-    // when sin φ = 0 and cos φ = ±1.
-    if (fabs(cos_phi) > kSinEps)
-        return -d2E_dphi2 / cos_phi;
-    return 0.0;
-}
-
 } // namespace dihedral_geom
 } // namespace ATV

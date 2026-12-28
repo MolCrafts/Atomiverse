@@ -111,6 +111,7 @@ class VirtualSites {
         int n_constraints(const Context&, const Frame&) const override {
             return 3 * table_->size();
         }
+        int n_massless_sites() const override { return table_->size(); }
         void
         count_constraints_by_type(const Context&, const Frame& frame,
                                   std::vector<BigInt>& by_type) const override;

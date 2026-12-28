@@ -6,6 +6,7 @@
 #include <cmath>
 #include <random>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
@@ -55,7 +56,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx) {
         throw std::invalid_argument(
             "InsertDeleteMove requires atom type or element identity");
     const auto masses = frame.span(kAtom_mass);
-    const auto charges = frame.span(kAtom_charge);
+    const auto charges = std::as_const(frame).span(kAtom_charge);
     const auto* types = has_type ? frame.span(kAtom_type).data() : nullptr;
     const auto* elements =
         has_element ? frame.span(kAtom_atomic_number).data() : nullptr;

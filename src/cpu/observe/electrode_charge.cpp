@@ -46,7 +46,7 @@ void ElectrodeChargeObserver::prepare(BigInt steps, bool continued) {
 void ElectrodeChargeObserver::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx); // ghosts would double-count owners' charge
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const int* __restrict type = f.span(kAtom_type);
 
     const std::size_t ne = electrode_types_.size();

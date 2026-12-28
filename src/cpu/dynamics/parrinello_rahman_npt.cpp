@@ -7,6 +7,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,7 @@ ParrinelloRahmanNPT::ParrinelloRahmanNPT(double T_target, double P_target,
       dt_(dt), W_override_(W_cell) {}
 
 void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx) {
+    internal::require_masses(ctx.frame, 0, "ParrinelloRahmanNPT");
     // Driver publishes the constraint-aware global DOF count before build.
     n_dof_ = ctx.runtime.md.n_dof_global;
     kT_ = ctx.runtime.units.boltzmann_constant() * T_target_;

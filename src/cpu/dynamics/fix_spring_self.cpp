@@ -5,6 +5,7 @@
 
 #include "atomiverse/core/internal/spring_self.h"
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
@@ -29,7 +30,7 @@ void FixSpringSelf::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "FixSpringSelf: supply atoms.type_id for type selection");
     const int n = owned_count(ctx);
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     const auto& index = f.meta.get(kTagIndex);
     for (int i = 0; i < n; ++i) {
         const auto it = index.find(tags[i]);
@@ -68,7 +69,7 @@ void FixSpringSelf::launch(const LaunchContext& ctx) {
     const int n = static_cast<int>(tags_.size());
     if (revision_ != f.row_revision()) {
         const ResolveView view(ctx);
-        const auto tags = f.span(kAtom_tag);
+        const auto tags = std::as_const(f).span(kAtom_tag);
         contiguous_ = true;
         for (int a = 0; a < n; ++a) {
             const int i = view.resolve(tags_[a]);

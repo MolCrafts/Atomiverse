@@ -605,17 +605,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         this->backend_->step(iter_index);
     }
 
-    /// Normal phase dispatch for workflows with an inter-stage decision.
-    void step_stage_once(PhaseEnum phase, int iter_index) {
-        struct Guard {
-            bool& flag;
-            bool saved;
-            explicit Guard(bool& f) : flag(f), saved(f) { flag = true; }
-            ~Guard() { flag = saved; }
-        } guard(launching_);
-        this->backend_->step_stage(ATV::slot_of(phase), iter_index);
-    }
-
     // ── Continuation (MD and MC; the other presets run fresh each call) ─────
     //
     // `run()` is continuable for the time-like loops: consecutive calls extend ONE
@@ -1398,8 +1387,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param frame The frame whose atom count sets `3N`.
     void publish_dof_(cpu::Frame& frame, cpu::Context& context) {
         int n_con = 0;
-        for (const cpu::ConstraintProvider* cp : constraint_providers_)
+        context.md.n_massless_sites = 0;
+        for (const cpu::ConstraintProvider* cp : constraint_providers_) {
             n_con += cp->n_constraints(context, frame);
+            context.md.n_massless_sites += cp->n_massless_sites();
+        }
         cpu::publish_global_dof(context, frame, n_con);
         // Per-type attribution for group thermostats. Without a `type`
         // column there is nothing to key on: zero constraints is still

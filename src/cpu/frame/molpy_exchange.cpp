@@ -282,6 +282,17 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
             image[3 * std::size_t(i) + d] = data[i];
     }
 
+    // An evaluator may still sum into these columns, so they stay allocated;
+    // the mark keeps their zeros from reading as given values on export.
+    auto& atoms = frame.block("atoms");
+    for (const char* key :
+         {"vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "tag"})
+        if (!has_column(columns, key))
+            atoms.mark_unset(key);
+    if (std::ranges::none_of(
+            axes, [&](const char* axis) { return has_column(columns, axis); }))
+        atoms.mark_unset("image");
+
     frame.box = Box{};
     if (molrs::frame_has_box(src)) {
         const auto box_data = molrs::frame_box(src);
@@ -468,7 +479,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     const int na = topology_rows(src, "angles");
     const int nd = topology_rows(src, "dihedrals");
     const int ni = topology_rows(src, "impropers");
-    const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), count);
+    const std::span<const TagInt> tags(
+        std::as_const(frame).span(kAtom_tag).data(), count);
     // Strictly increasing tags prove uniqueness without a hash table. For
     // topology-free runs the runtime builds an index on demand if a
     // mounted component requires one. Standalone imports keep their index.

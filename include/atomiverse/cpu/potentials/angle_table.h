@@ -61,6 +61,5 @@ class AngleTable final : public Potential {
     double step_;
     bool spline_;
     md::BondedTupleCache cache_;
-    md::DropTally drops_;
 };
 } // namespace ATV::cpu

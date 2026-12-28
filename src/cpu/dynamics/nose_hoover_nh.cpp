@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 #include <algorithm>
 #include <array>
@@ -78,6 +79,7 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
 
 /// Sets the masses of the barostat and of both chains.
 void NoseHooverNH::build(const cpu::BuildContext& ctx) {
+    internal::require_masses(ctx.frame, 0, "NoseHooverNH");
     // Driver publishes the constraint-aware global DOF count before build.
     n_dof_ = ctx.runtime.md.n_dof_global;
     // MTK denominators use the global atom count, independent of

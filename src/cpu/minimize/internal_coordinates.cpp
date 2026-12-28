@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include <limits>
 #include <unordered_map>
+#include <utility>
 
 namespace ATV::cpu::minimizer {
 namespace {
@@ -144,7 +145,7 @@ void InternalCoordinates::build(const BuildContext& ctx) {
         s.reactions.force.resize(3 * n);
     if (!f.has_bonded())
         return;
-    auto tags = f.span(kAtom_tag);
+    auto tags = std::as_const(f).span(kAtom_tag);
     s.tags.assign(tags.data(), tags.data() + n);
     std::unordered_map<TagInt, int> index;
     for (int i = 0; i < n; ++i)
@@ -209,7 +210,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
     if (s.position.size() != size_t(3 * n)
         || (!s.tags.empty()
             && !std::equal(s.tags.begin(), s.tags.end(),
-                           f.span(kAtom_tag).data())))
+                           std::as_const(f).span(kAtom_tag).data())))
         throw std::runtime_error(
             "InternalCoordinates cannot migrate or reorder atoms");
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
@@ -227,7 +228,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
         double sum, max, ds, dm;
         force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, mask);
         // Express the origin in the same image as the accepted position.
-        auto image = f.span(kAtom_image);
+        const auto image = std::as_const(f).span(kAtom_image);
         auto& cell = f.box.cell();
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < 3; ++j) {
@@ -257,7 +258,8 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
     if (ctx.at(Phase::search_direction)) {
         rows.capture(s.position.data(), s.gradient.data(), s.reactions, f);
         s.reactions.stress = f.meta.get(kStress);
-        std::copy_n(f.span(kAtom_image).data(), 3 * n, s.images.data());
+        std::copy_n(std::as_const(f).span(kAtom_image).data(), 3 * n,
+                    s.images.data());
         s.energy = energy;
         s.step = 0;
         double peak = 0;

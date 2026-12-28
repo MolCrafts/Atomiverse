@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -34,7 +35,7 @@ void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f) {
     if (rows_.empty())
         return;
 
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
@@ -147,7 +148,7 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions) {
     auto vy = f.span(kAtom_vy);
     auto vz = f.span(kAtom_vz);
     const auto mass = f.span(kAtom_mass);
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
 
     double M = 0.0;
     double cz = 0.0;

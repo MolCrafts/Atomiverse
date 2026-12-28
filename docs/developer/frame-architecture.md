@@ -254,6 +254,11 @@ The division of labour:
   `species` fallback;
 - write-back writes the result columns and serializable meta named in the
   current boundary contract, with an explicit range check on tag narrowing;
+- a v, f, mass, charge, image or tag column the source lacks is allocated as
+  zeros and marked `Block::unset`. A mutable `span` ends the mark, a const one
+  does not, and write-back skips an unset column: read such a column through a
+  const Frame. An MD run always writes v, f, image and tag, the state a later
+  run continues from;
 - CPU-local population, capacity, stride and the tag index are never
   serialized;
 - the Box crosses as explicit cell data, never as copied C++ object memory.

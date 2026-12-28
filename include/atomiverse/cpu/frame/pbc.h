@@ -36,6 +36,7 @@ inline void wrap_owned(cpu::Frame& frame, int n_owned) {
     StorageReal* __restrict sp_x = frame.span(kAtom_x);
     StorageReal* __restrict sp_y = frame.span(kAtom_y);
     StorageReal* __restrict sp_z = frame.span(kAtom_z);
+    const bool no_images = frame.block("atoms").unset("image");
     ImageInt* __restrict image = frame.span(kAtom_image).data();
     // A row is one wrap: a thread needs thousands before the team pays for
     // its fork and join (`device::team_for`).
@@ -49,6 +50,12 @@ inline void wrap_owned(cpu::Frame& frame, int n_owned) {
         sp_y[i] = y;
         sp_z[i] = z;
     }
+    // Image flags the caller did not give are a result only once an atom
+    // crossed a face.
+    if (no_images
+        && std::all_of(image, image + 3 * static_cast<std::size_t>(n_owned),
+                       [](ImageInt n) { return n == 0; }))
+        frame.block("atoms").mark_unset("image");
 }
 
 } // namespace md

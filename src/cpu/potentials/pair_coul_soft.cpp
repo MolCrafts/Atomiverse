@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -61,11 +62,12 @@ void PairCoulSoft::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    const CoulSoftKernel kernel{ctx.frame.span(kAtom_charge).data(),
-                                cutoff_ * cutoff_,
-                                coeffs_.inv_rc,
-                                ctx.runtime.units.coulomb_constant(),
-                                {lambda, coeffs_.alpha_sigma6, coeffs_.power}};
+    const CoulSoftKernel kernel{
+        std::as_const(ctx.frame).span(kAtom_charge).data(),
+        cutoff_ * cutoff_,
+        coeffs_.inv_rc,
+        ctx.runtime.units.coulomb_constant(),
+        {lambda, coeffs_.alpha_sigma6, coeffs_.power}};
     const md::PairTotals sums = loop_.run(ctx, md::PairRows::of(pairs), kernel);
     sums.flush_to(ctx);
     dU_dlambda_ = sums.extra;

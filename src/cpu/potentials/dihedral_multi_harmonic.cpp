@@ -81,7 +81,6 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(type);
             }
         }
-        drops_.dropped += cache_.dropped_at_build;
     }
     // Even ranks with a current or empty cache must join the same verdict.
     // One reduction on success. Only a failed rebuild needs the shared
@@ -209,13 +208,9 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
     f.meta.get(kEnergyDihedral) += energy_total;
     if (ctx.stress_requested)
         vir.flush_to(f.meta.get(kStress));
-
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
 void DihedralMultiHarmonic::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("DihedralMultiHarmonic");
-    drops_.reset();
     cache_.clear();
 }
 

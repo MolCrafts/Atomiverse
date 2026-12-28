@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -136,8 +137,9 @@ void CoulLong::launch(const LaunchContext& ctx) {
     }
 
     CoulLongKernel kernel;
-    kernel.q = f.span(kAtom_charge);
-    kernel.tag = any_special_ ? f.span(kAtom_tag).data() : nullptr;
+    kernel.q = std::as_const(f).span(kAtom_charge);
+    kernel.tag =
+        any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
     kernel.special = any_special_ ? &special_ : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;
@@ -219,8 +221,9 @@ void CoulLong::add_curvature(const LaunchContext& ctx,
                              const CurvatureRows& rows) {
     const Frame& f = ctx.frame;
     CoulLongCurvature kernel;
-    kernel.q = f.span(kAtom_charge).data();
-    kernel.tag = any_special_ ? f.span(kAtom_tag).data() : nullptr;
+    kernel.q = std::as_const(f).span(kAtom_charge).data();
+    kernel.tag =
+        any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
     kernel.special = any_special_ ? &special_ : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;

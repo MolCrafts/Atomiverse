@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <array>
+#include <utility>
 
 namespace ATV::cpu::md::internal {
 
@@ -19,7 +20,7 @@ inline Vec3 image_offset(const Box& box, Span<ImageInt> image, int i) {
 template <class Store>
 void for_each_move_origin(Frame& frame, int n, int type_id, Store store) {
     const auto type = frame.span(kAtom_type);
-    const auto tags = frame.span(kAtom_tag);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto image = frame.span(kAtom_image);
     const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
                z = frame.span(kAtom_z);

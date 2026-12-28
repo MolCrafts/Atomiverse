@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -442,7 +443,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
     // Ghost ownership follows the Newton-on rule, independent of rank count.
     if (n_local < 0)
         n_local = frame.nlocal();
-    const TagInt* __restrict tag_ptr = frame.span(kAtom_tag);
+    const TagInt* __restrict tag_ptr = std::as_const(frame).span(kAtom_tag);
     const double rc_sq = cutoff_skin_ * cutoff_skin_;
 
     // Hoisted ONCE at the launch boundary, dominating both the serial and
@@ -822,7 +823,7 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active,
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
-    const TagInt* tags = frame.span(kAtom_tag);
+    const TagInt* tags = std::as_const(frame).span(kAtom_tag);
     // NPairHalffull assembly: owned pairs use row order; orthogonal ghost
     // pairs use image coordinates. Triclinic rows reuse NPairBin's tag parity
     // ownership so direct half and full-derived half share the same rule.

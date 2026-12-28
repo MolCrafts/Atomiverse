@@ -7,6 +7,8 @@
 #include "atomiverse/core/internal/electrode_sites.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
+#include <utility>
+
 namespace ATV {
 namespace cpu {
 namespace electrodes {
@@ -28,7 +30,7 @@ void ChargingWork::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const auto type = f.span(kAtom_type);
-    const auto charge = f.span(kAtom_charge);
+    const auto charge = std::as_const(f).span(kAtom_charge);
 
     double work = 0.0;
     for (int i = 0; i < n; ++i) {

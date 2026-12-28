@@ -68,7 +68,6 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             }
         }
         cache_.mark_built(ctx);
-        drops_.dropped += cache_.dropped_at_build;
     }
     cache_.require_complete(ctx, "ImproperHarmonic");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
@@ -147,13 +146,9 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
     f.meta.get(kEnergyImproper) += energy_total;
     if (ctx.stress_requested)
         vir.flush_to(f.meta.get(kStress));
-
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
 void ImproperHarmonic::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("ImproperHarmonic");
-    drops_.reset();
     cache_.clear();
 }
 

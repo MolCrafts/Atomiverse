@@ -22,10 +22,10 @@
 
 /// @brief Does `block` of a molpy Frame carry the column `key`?
 ///
-/// The molpy boundary is the only place where a column's *absence* is still
-/// visible: `cpu::from_molpy` allocates every optional per-atom column and
-/// leaves an absent one zero-filled, so an evaluator downstream cannot tell
-/// "no charges were given" from "every charge is 0 e".
+/// Check absence here, before the import: `cpu::from_molpy` zero-fills an
+/// absent optional column, and an evaluator reads those zeros as values. A
+/// run leaves a column it did not compute absent (`Block::unset`), so the
+/// answer is the same on the next run.
 ///
 /// @param frame Borrowed molpy Frame handle.
 /// @param block Block name, e.g. `"atoms"`.

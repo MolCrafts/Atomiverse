@@ -84,6 +84,7 @@
 #include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
@@ -591,6 +592,10 @@ struct MdHandle {
         auto fref = borrow_molpy_frame(frame_obj);
         require_charge_column(*fref);
         cpu::Frame work = cpu::from_molpy_for_run(*fref, driver.units().name());
+        // Checked before the dispatch: a rank that owns a massless atom would
+        // throw alone while the others wait in a collective call. No mirrored
+        // component places a zero-mass site or does without the masses.
+        cpu::md::internal::require_masses(work, 0, "MD.run");
         const int n_import = work.nlocal();
         std::vector<TagInt> import_tags(
             static_cast<std::size_t>(std::max(n_import, 0)));

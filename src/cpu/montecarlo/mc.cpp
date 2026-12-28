@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/montecarlo/gcmc.h"
@@ -185,7 +186,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
         const int n = frame.nlocal();
         if (index.empty() || index.size() != static_cast<std::size_t>(n))
             return false;
-        const auto tags = frame.span(kAtom_tag);
+        const auto tags = std::as_const(frame).span(kAtom_tag);
         return std::ranges::all_of(index, [&](const auto& entry) {
             const auto [tag, row] = entry;
             return row >= 0 && row < n && tags[row] == tag;

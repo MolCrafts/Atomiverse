@@ -9,6 +9,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 #include <cmath>
 #include <cstdint>
@@ -77,6 +78,7 @@ NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs,
 }
 
 void NvtSllod::build(const cpu::BuildContext& ctx) {
+    internal::require_masses(ctx.frame, 0, "NvtSllod");
     n_dof_ = static_cast<int>(ctx.runtime.md.n_dof_global);
     armed_ = false;
     kicked_ = false;

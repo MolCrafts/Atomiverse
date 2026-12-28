@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/observe/classical_polarization.h"
 
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/domain.h"
@@ -22,11 +23,11 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx) {
             "ClassicalPolarization: box volume must be positive");
     }
 
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
 
     double mx = 0.0, my = 0.0, mz = 0.0;
 #pragma omp parallel for reduction(+ : mx, my, mz) schedule(static)

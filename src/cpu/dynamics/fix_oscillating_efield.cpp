@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/oscillating_efield.h"
@@ -37,7 +38,7 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     const double ly = f.box.length(1);
     const double lz = f.box.length(2);
 
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);

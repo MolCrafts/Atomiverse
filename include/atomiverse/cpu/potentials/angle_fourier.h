@@ -61,7 +61,6 @@ class AngleFourier : public Potential {
 
   private:
     std::vector<ATV::internal::FourierRow> coeffs_;
-    md::DropTally drops_;
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
     md::BondedTupleCache cache_;
 };

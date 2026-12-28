@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/potentials/pair_loop.h"
@@ -34,7 +35,7 @@ class SpecialPairRows {
 
   public:
     Topology topology(const Frame& f) const {
-        return {f.span(kAtom_tag), f.span(kAtom_nspecial),
+        return {std::as_const(f).span(kAtom_tag), f.span(kAtom_nspecial),
                 f.span(kAtom_special), weights_};
     }
 

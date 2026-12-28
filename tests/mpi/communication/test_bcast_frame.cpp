@@ -344,6 +344,17 @@ TEST(BcastFrame, BcastFrameAdoptsRootIdentityColumns) {
         EXPECT_EQ(frame.span(ATV::kAtom_type)[i], 7 + i);
 }
 
+TEST(BcastFrame, BcastFrameCarriesUnsetMarks) {
+    cpu::Frame frame(3);
+    if (world_rank() == 0)
+        for (const char* key : {"charge", "image", "vx"})
+            frame.block("atoms").mark_unset(key);
+    cpu::comm::bcast_frame(frame, /*root=*/0);
+    for (const char* key : {"charge", "image", "vx"})
+        EXPECT_TRUE(frame.block("atoms").unset(key)) << key;
+    EXPECT_FALSE(frame.block("atoms").unset("vy"));
+}
+
 // ── (e-i) Exchanged extension column rides the roundtrip exactly ────────────
 //
 // Precondition of bcast_frame: exchanged extension-column registration must

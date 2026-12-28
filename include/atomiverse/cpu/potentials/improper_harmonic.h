@@ -41,7 +41,6 @@ class ImproperHarmonic : public Improper {
     std::vector<double> K_;
     std::vector<double> chi0_;
 
-    md::DropTally drops_;
     md::BondedTupleCache cache_;
 };
 

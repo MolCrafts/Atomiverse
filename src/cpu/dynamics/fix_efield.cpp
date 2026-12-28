@@ -5,6 +5,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
+#include <utility>
+
 namespace ATV {
 namespace cpu {
 namespace md {
@@ -24,7 +26,7 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
     const double h10 = h(1, 0), h11 = h(1, 1), h12 = h(1, 2);
     const double h20 = h(2, 0), h21 = h(2, 1), h22 = h(2, 2);
 
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
@@ -67,7 +69,7 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
 
 void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n,
                                      double* fx, double* fy, double* fz) const {
-    const StorageReal* q = ctx.frame.span(kAtom_charge).data();
+    const StorageReal* q = std::as_const(ctx.frame).span(kAtom_charge).data();
     const double ex = field_units_(Ex);
     const double ey = field_units_(Ey);
     const double ez = field_units_(Ez);

@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <stdexcept>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -51,7 +52,7 @@ void FixMove::launch(const LaunchContext& ctx) {
             "FixMove: spatial decomposition is unsupported; "
             "trajectory origins are not migrated");
     const int n = owned_count(ctx);
-    const auto tags = ctx.frame.span(kAtom_tag);
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const auto type = ctx.frame.span(kAtom_type);
     // Resolve current rows by tag on every call: sorting cannot reassign an
     // existing origin to a different atom. New selected identities need build.

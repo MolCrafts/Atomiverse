@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -36,7 +37,7 @@ void Brownian::launch(const cpu::LaunchContext& ctx) {
     const auto fy = f.span(kAtom_fy);
     const auto fz = f.span(kAtom_fz);
 
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     // Reject before moving any atom. Every spatial rank participates so a bad
     // force cannot leave the other ranks proceeding into the next halo exchange.
     int invalid = 0;

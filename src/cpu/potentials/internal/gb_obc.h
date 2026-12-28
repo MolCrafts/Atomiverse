@@ -7,6 +7,7 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cpu::internal {
 struct ObcWalk {
@@ -70,8 +71,8 @@ struct ObcWalk {
                 std::string(name)
                 + ": rebuild after changing atom or thread count");
         const auto type = f.span(kAtom_type);
-        const auto tag = f.span(kAtom_tag);
-        const auto q = f.span(kAtom_charge);
+        const auto tag = std::as_const(f).span(kAtom_tag);
+        const auto q = std::as_const(f).span(kAtom_charge);
         const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                    z = f.span(kAtom_z);
         for (int i = 0; i < n; ++i) {

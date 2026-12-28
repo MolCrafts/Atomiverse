@@ -10,6 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/asynchronous/async_consumer.h"
@@ -232,7 +233,8 @@ void CaptureBuffer::capture(AsyncConsumer& consumer, const Frame& frame,
                     un);
     }
     if (columns_.charges)
-        copy_column(f64(layout_.charges), frame.span(kAtom_charge).data(), un);
+        copy_column(f64(layout_.charges),
+                    std::as_const(frame).span(kAtom_charge).data(), un);
     if (columns_.masses)
         copy_column(f64(layout_.masses), frame.span(kAtom_mass).data(), un);
     if (columns_.types)
@@ -240,10 +242,10 @@ void CaptureBuffer::capture(AsyncConsumer& consumer, const Frame& frame,
                     frame.span(kAtom_type).data(), un);
     if (columns_.tags)
         copy_column(reinterpret_cast<std::int64_t*>(base + layout_.tags),
-                    frame.span(kAtom_tag).data(), un);
+                    std::as_const(frame).span(kAtom_tag).data(), un);
     if (columns_.images)
         copy_column(reinterpret_cast<ImageInt*>(base + layout_.images),
-                    frame.span(kAtom_image).data(), 3 * un);
+                    std::as_const(frame).span(kAtom_image).data(), 3 * un);
     published_.store(join.ticket.index + 1, std::memory_order_release);
     ledger_.notify_published();
 }
