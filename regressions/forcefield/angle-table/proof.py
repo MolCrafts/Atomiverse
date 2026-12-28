@@ -32,10 +32,14 @@ def evaluate(case, driver_type, control=None):
     angles.insert("type_id", rows)
     frame["angles"] = angles
 
-    points, mode = case["params"]
-    x = [[0, 32, 95, 132, 180], [0, 72, 117, 180]]
-    energy = [[2.1, 1.7, 0.1, 0.7, 2.3], [1, 2, 1.2, 0.5]]
-    force = [[0.014, 0.02, -0.003, -0.019, -0.025], [-0.01, 0.03, 0.009, -0.013]]
+    points, mode, sections = case["params"]
+    x, energy, force = [], [], []
+    for section in sections:
+        knots, values, forces = zip(*section["samples"], strict=True)
+        x.append(list(knots))
+        energy.append(list(values))
+        force.append(list(forces))
+    fp = [section["fp"] for section in sections]
     if control == "interior":
         force[0][2] += 0.001
     if control == "invert":
@@ -47,9 +51,7 @@ def evaluate(case, driver_type, control=None):
             force[i] = np.interp(grid, knots, force[i]).tolist()
             x[i] = grid.tolist()
     driver = driver_type(device="cpu", units=case["units"])
-    driver.set_evaluator(
-        Table(x, energy, force, points, mode, [[0.0004, -0.0003], None])
-    )
+    driver.set_evaluator(Table(x, energy, force, points, mode, fp))
     if driver_type is MD:
         driver.set_integrator(VelocityVerlet(0.001))
         driver.enable_profiling("off")

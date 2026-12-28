@@ -19,6 +19,20 @@ def pins(sim):
     deck = SINGLE.replace("angle/types 1", "angle/types 2").replace(
         "NULL virial", "NULL angle"
     )
+    lines = [line.split() for line in TABLE.read_text().splitlines() if line.strip()]
+    sections = []
+    for key in ("BEND", "OTHER"):
+        start = lines.index([key]) + 1
+        header = lines[start]
+        rows = lines[start + 1 : start + 1 + int(header[1])]
+        fp = None
+        if "FP" in header:
+            i = header.index("FP") + 1
+            fp = list(map(float, header[i : i + 2]))
+        sections.append(
+            dict(name=key, samples=[list(map(float, row[1:])) for row in rows], fp=fp)
+        )
+    points = 13
     for mode in ("linear", "spline"):
         for name, xyz in [
             ("knot", RIGHT[:3]),
@@ -30,14 +44,19 @@ def pins(sim):
         ]:
             interaction = f"""pair_style zero 8
 pair_coeff * *
-angle_style table {mode} 13
+angle_style table {mode} {points}
 angle_coeff 1 "{TABLE}" BEND
 angle_coeff 2 "{TABLE}" OTHER
 create_bonds single/angle 1 1 2 3"""
             if name == "mixed":
                 interaction += "\ncreate_bonds single/angle 2 2 3 4"
             yield run(
-                sim, f"table-{mode}-{name}", xyz, [13, mode], interaction, deck=deck
+                sim,
+                f"table-{mode}-{name}",
+                xyz,
+                [points, mode, sections],
+                interaction,
+                deck=deck,
             )
 
 
