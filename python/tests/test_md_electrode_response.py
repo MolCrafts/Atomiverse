@@ -11,6 +11,7 @@ skip_module_unless("ATV_BUILD_MD")
 from atomiverse import units
 from atomiverse.md import (
     MD,
+    ChargeASPC,
     ChargeChargeAutocorr,
     ConstPotBO,
     ElastanceObserver,
@@ -181,3 +182,77 @@ def test_run_rejects_conflicting_electrode_controls(charge_first):
         ValueError, match="duplicate electrode type 1.*register each type once"
     ):
         sim.run(cell(), 0)
+
+
+@pytest.mark.parametrize("cg, order", [(False, 0), (True, 0), (True, 5)])
+def test_run_gaussian_pair(cg, order):
+    frame = cell()
+    bo = ConstPotBO(1).add_electrode(1, 0).add_electrode(2, 1)
+    assert (bo.use_cg, bo.cg_tol, bo.max_cg_iters, bo.predictor_order) == (False, 1e-10, 500, 0)
+    bo.use_cg = cg
+    bo.cg_tol = 1e-13
+    bo.predictor_order = order
+    sim = MD(units="metal").set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0)).set_observer(bo)
+    # Isolated Gaussian pair in regressions/md/constant-potential/REFERENCE.md.
+    q = 0.06337479825781812
+    for step in range(13):
+        if step == 8:
+            bo.predictor_order = 2 if order else 0
+        if step == 12:
+            bo.predictor_order = 0
+        sim.run(frame, int(step > 0))
+        predicted = order > 0 and step in (7, 11)
+        assert bo.last_used_predictor is predicted
+        assert (bo.last_iters > 0) if cg and not predicted else (bo.last_iters == 0)
+        for charges in (frame["atoms"]["charge"], [bo.total_charge(0), bo.total_charge(1)]):
+            np.testing.assert_allclose(charges, [-q, q], rtol=0, atol=1e-10)
+
+
+def test_run_cg_iteration_cap():
+    bo = ConstPotBO(1).add_electrode(1, 0).add_electrode(2, 1)
+    bo.use_cg = True
+    bo.max_cg_iters = 1
+    sim = MD(units="metal").set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0)).set_observer(bo)
+    with pytest.raises(RuntimeError, match="CG failed to converge"):
+        sim.run(cell(), 0)
+
+
+@pytest.mark.parametrize("option, value", [("use_cg", True), ("predictor_order", 5)])
+def test_run_slab_rejects_iterative_options(option, value):
+    bo = ConstPotBO(1, 0.25, 15, 1e-18).add_electrode(1, 0).add_electrode(2, 1)
+    setattr(bo, option, value)
+    sim = MD(units="metal").set_integrator(VelocityVerlet(0.1))
+    sim.set_observer(bo)
+    with pytest.raises(ValueError, match="slab requires dense"):
+        sim.run(cell(), 0)
+
+
+def test_predict_metalwalls_history():
+    history = ChargeASPC(order=5)
+    # MetalWalls c8ad175d electrode_charge.F90, B1 through B6, newest first.
+    weights = np.array([22 / 7, -55 / 14, 55 / 21, -22 / 21, 5 / 21, -1 / 42])
+    row = np.array([history.coefficient(5 - j) for j in range(6)])
+    assert abs(row.sum() - 1) <= 1e-14
+    for _ in range(2):
+        assert history.history_size == 0
+        for _ in range(2):
+            for vector in np.eye(6)[::-1]:
+                if history.history_size < 6:
+                    assert history.predict() is None
+                history.record(vector.tolist())
+            for actual in (row, history.predict()):
+                np.testing.assert_allclose(actual, weights, atol=0, rtol=1e-15)
+                np.testing.assert_allclose(actual, weights, atol=1e-14, rtol=0)
+        assert history.history_size == 7
+        history.reset()
+
+
+def test_predict_linear_and_quadratic():
+    history = ChargeASPC()
+    assert history.order == 2
+    assert [history.coefficient(k) for k in range(3)] == [0.5, -2, 2.5]
+    for n in range(3):
+        history.record([n, n * n])
+    np.testing.assert_allclose(history.predict(), [3, 8], atol=1e-12, rtol=0)
