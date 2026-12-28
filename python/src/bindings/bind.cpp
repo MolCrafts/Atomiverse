@@ -673,8 +673,11 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_neighbor",
         [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
-            self.driver.set_neighbor(
-                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+            // A single pass would immediately undo the spatial permutation
+            // to restore molpy row order and topology on writeback.
+            ATV::cpu::md::NeighborList<> list{p.cutoff, p.skin};
+            list.forbid_row_reordering();
+            self.driver.set_neighbor(std::move(list));
         },
         nb::arg("comp"));
 #endif
