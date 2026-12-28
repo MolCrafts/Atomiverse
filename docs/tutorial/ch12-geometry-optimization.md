@@ -481,6 +481,8 @@ print(result.iterations, optimizer.inner_iterations)
 In metal units the default inverse curvature is 0.01 Å²/eV and the
 default step bound is 0.2 Å. Both must be finite and positive. The read-only
 `inner_iterations` counts LSQR iterations across connected fragments.
+A fragment solved directly by banded Cholesky adds zero to this count,
+so use `result.iterations` to check the number of outer steps.
 The optional scalar int32 `fixed` column holds each marked atom in place.
 Its reaction force remains available even though only mobile forces count
 toward convergence. Remove this minimizer-specific column before passing

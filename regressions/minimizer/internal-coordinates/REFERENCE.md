@@ -84,6 +84,21 @@ by Armijo with coefficient 1e-4. When predicted and observed changes are
 within 8 machine epsilons times max(1, |E|), also accept continued descent
 at the trial endpoint. Only the Cartesian criterion judges convergence.
 
+For narrow mobile Jacobians the CPU first tries a banded Cholesky solve
+of H = BᵀB. For Bx = b solve Hx = Bᵀb. For Bᵀx = b solve Hy = P b
+and return By, where P projects onto the mobile row space of B.
+Fixed columns contribute nothing. One missing pivot can represent rotation
+around the anchor axis. Back substitution from that pivot gives a candidate
+unit null vector z. Require ‖Bz‖ ≤ τ and project out z from the Cartesian
+right-hand side or solution to obtain the minimum-norm result. Both solves
+must pass the same explicit stationarity test as LSQR.
+
+For n Cartesian components and band width w, factorization takes O(nw²)
+work after linear assembly and uses O(nw) storage. Reuse the factor until
+the next Jacobian update. Limit band storage to nine doubles per mobile
+incidence. Wider bands, multiple missing pivots and failed residual checks
+use the iterative solver.
+
 Use zero-start LSQR (Paige and Saunders, ACM TOMS 8, 43–71, 1982,
 DOI 10.1145/355984.355989). For A = B or Bᵀ the numerical cutoff is
 τ = 1e-12 times the largest mobile row norm of B. Require
