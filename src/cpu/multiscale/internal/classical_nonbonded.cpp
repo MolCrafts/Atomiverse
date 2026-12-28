@@ -5,6 +5,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -64,7 +65,7 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
         return 0.0;
 
     const auto type = frame.span(kAtom_type);
-    const auto charge = frame.span(kAtom_charge);
+    const auto charge = std::as_const(frame).span(kAtom_charge);
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);

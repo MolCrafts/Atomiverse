@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <atomic>
 #include <set>
+#include <utility>
 
 namespace ATV::cpu::path {
 namespace {
@@ -40,7 +41,7 @@ struct alignas(64) Trial {
         stress = {};
         for (const auto& t : trials)
             t.virial.flush_to(stress);
-        const auto tags = out.span(kAtom_tag);
+        const auto tags = std::as_const(out).span(kAtom_tag);
         const int n = out.nlocal();
         for (int i = 0; i < n; ++i) {
             const int j = rows ? rows->at(tags[i]) : i;
@@ -210,8 +211,8 @@ struct Rest2::Pairs final : PairPotential {
                                                                       : first,
                       owner,
                       f.span(kAtomSolute),
-                      f.span(kAtom_charge),
-                      f.span(kAtom_tag),
+                      std::as_const(f).span(kAtom_charge),
+                      std::as_const(f).span(kAtom_tag),
                       f.span(kAtom_nspecial),
                       f.span(kAtom_special)};
         md::PairLoop loop;
@@ -307,7 +308,8 @@ struct Rest2::State {
             throw std::invalid_argument("Rest2 topology differs");
         const auto mask = f.span(kAtomSolute),
                    omask = other.f.span(kAtomSolute);
-        const auto q = f.span(kAtom_charge), oq = other.f.span(kAtom_charge);
+        const auto q = std::as_const(f).span(kAtom_charge),
+                   oq = std::as_const(other.f).span(kAtom_charge);
         const auto m = f.span(kAtom_mass), om = other.f.span(kAtom_mass);
         bool aligned = true;
         for (auto [tag, i] : rows) {
@@ -330,8 +332,8 @@ struct Rest2::State {
                              pairs,
                              nullptr,
                              f.span(kAtomSolute),
-                             f.span(kAtom_charge),
-                             f.span(kAtom_tag),
+                             std::as_const(f).span(kAtom_charge),
+                             std::as_const(f).span(kAtom_tag),
                              std::as_const(f).span(kAtom_nspecial),
                              std::as_const(f).span(kAtom_special)};
         auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);

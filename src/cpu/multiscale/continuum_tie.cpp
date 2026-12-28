@@ -10,6 +10,7 @@
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
+#include <utility>
 #endif
 
 #include "atomiverse/core/stage.h"
@@ -135,7 +136,7 @@ void ContinuumTie::build(const BuildContext& ctx) {
     if (node.cols() != weight.cols())
         throw std::invalid_argument(
             "ContinuumTie: 'nodes' and 'weights' of the ties differ in width");
-    const TagInt* tag = frame.span(kAtom_tag).data();
+    const TagInt* tag = std::as_const(frame).span(kAtom_tag).data();
     const std::unordered_set<TagInt> owned(tag, tag + frame.nlocal());
     std::vector<int> exists(ties);
     for (int t = 0; t < ties; ++t)

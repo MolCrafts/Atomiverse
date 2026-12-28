@@ -13,6 +13,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 namespace ATV::cpu::frame::internal {
 // Restore values in the original buffers, including non-migrating columns.
@@ -127,7 +128,7 @@ std::vector<size_t> free_axes(const Frame& f) {
     const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
     TagIndex rows;
     std::vector<std::array<bool, 3>> frozen(f.nlocal());
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     for (int i = 0; i < f.nlocal(); ++i) {
         if (f.blocks.contains("fixed_axes") && !rows.emplace(tags[i], i).second)
             throw std::invalid_argument("Supply unique atom tags");

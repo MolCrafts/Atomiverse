@@ -124,7 +124,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
         revision_ = f.row_revision();
     }
     const auto mass = f.span(kAtom_mass);
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     double sx = 0, sy = 0, sz = 0;
     [[maybe_unused]] const int team = device::team_for(n, 4096);

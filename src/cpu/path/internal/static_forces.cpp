@@ -16,7 +16,7 @@ StaticForces::Session::Session(StaticForces& forces, const Frame& like)
     forces.build();
     // The previous copy is released only now, after its components.
     forces.frame_.emplace(like);
-    const auto tags = like.span(kAtom_tag);
+    const auto tags = std::as_const(like).span(kAtom_tag);
     forces.tags_.assign(tags.data(), tags.data() + like.nlocal());
     forces.setup_pass(*forces.frame_);
 }
@@ -62,7 +62,8 @@ void StaticForces::evaluate(Frame& at, BigInt step) {
     step_once(step);
 
     if (work.nlocal() != n
-        || (!std::equal(tags_.begin(), tags_.end(), work.span(kAtom_tag).data())
+        || (!std::equal(tags_.begin(), tags_.end(),
+                        std::as_const(work).span(kAtom_tag).data())
             && !work.restore_import_order(tags_.data(), n)))
         throw std::domain_error("Path: evaluator changed atom identities");
     if (!std::isfinite(work.meta.get(kEnergy)))

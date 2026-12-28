@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -151,8 +152,8 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     require_finite_inputs(frame);
     resolve_mask_(frame);
 
-    const auto charge = frame.span(kAtom_charge);
-    const auto tags = frame.span(kAtom_tag);
+    const auto charge = std::as_const(frame).span(kAtom_charge);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     if (require_embedding) {
         // Exclusion invariant: QM charges must be 0 for electrostatic paths.
         std::ostringstream bad;
@@ -251,7 +252,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 
 void QmSubsystem::refresh_(Frame& frame) {
     // The prepared basis and cap slots follow the original tag order.
-    const auto tags = frame.span(kAtom_tag);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto mask = frame.span(mask_);
     const auto species = frame.span(kAtom_atomic_number);
     const int n = static_cast<int>(frame.nlocal());
@@ -384,8 +385,8 @@ void QmSubsystem::collect_sites_(const Frame& frame) {
         return;
     }
     const int n = static_cast<int>(frame.nlocal());
-    const auto tags = frame.span(kAtom_tag);
-    const auto charge = frame.span(kAtom_charge);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto charge = std::as_const(frame).span(kAtom_charge);
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);

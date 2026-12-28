@@ -5,6 +5,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 
@@ -83,7 +84,7 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
     }
 
     const StorageReal* charge =
-        coulomb == 0 ? nullptr : frame.span(kAtom_charge).data();
+        coulomb == 0 ? nullptr : std::as_const(frame).span(kAtom_charge).data();
     const bool image = !frame.box.is_orthorhombic() || frame.box.length(0) > 0
                        || frame.box.length(1) > 0 || frame.box.length(2) > 0;
     double lj = 0, electrostatic = 0;

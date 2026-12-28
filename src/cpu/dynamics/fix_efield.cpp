@@ -30,7 +30,7 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
     AccReal* __restrict fx = f.span(kAtom_fx);
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);

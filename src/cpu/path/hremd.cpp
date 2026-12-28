@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -116,7 +117,7 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
     // rows at its own cadence in each — so two replicas that started identical
     // do not stay row-aligned. A row-wise swap would then hand replica i atom
     // 7's coordinates under atom 3's tag. (Same defect, same fix, as `Remd`.)
-    const auto tag_j = fj.span(kAtom_tag);
+    const auto tag_j = std::as_const(fj).span(kAtom_tag);
     TagIndex row_of_j;
     row_of_j.reserve(static_cast<std::size_t>(nloc));
     for (int b = 0; b < nloc; ++b)
@@ -127,7 +128,7 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
 void internal::swap_configurations(Frame& fi, Frame& fj,
                                    const TagIndex& row_of_j) {
     const int nloc = fi.nlocal();
-    const auto tag_i = fi.span(kAtom_tag);
+    const auto tag_i = std::as_const(fi).span(kAtom_tag);
     // Resolve columns once, independent of replica size.
     const auto columns = [](Frame& f) {
         return std::array{f.span(kAtom_x),  f.span(kAtom_y),  f.span(kAtom_z),
@@ -152,8 +153,9 @@ std::vector<Replica> internal::ordered_output(const ReplicaSet& band,
     const int n = frame.nlocal();
     if (first.nlocal() != n)
         throw std::invalid_argument("HRemd: output atom count changed");
-    const auto tags = frame.span(kAtom_tag);
-    if (std::equal(tags.data(), tags.data() + n, first.span(kAtom_tag).data()))
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    if (std::equal(tags.data(), tags.data() + n,
+                   std::as_const(first).span(kAtom_tag).data()))
         return {};
     std::vector<Replica> output;
     output.push_back({first, band.parameter(0)});

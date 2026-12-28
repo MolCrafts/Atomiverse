@@ -83,7 +83,7 @@ void FixMove::launch(const LaunchContext& ctx) {
     auto vx_a = ctx.frame.span(kAtom_vx);
     auto vy_a = ctx.frame.span(kAtom_vy);
     auto vz_a = ctx.frame.span(kAtom_vz);
-    const auto image = ctx.frame.span(kAtom_image);
+    const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
     const double t =
         static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * dt;

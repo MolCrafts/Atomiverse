@@ -6,6 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -172,7 +173,7 @@ void QmmmPolarizable::launch(const LaunchContext& ctx) {
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
     const StorageReal* z = f.span(kAtom_z);
-    const auto q_user = f.span(kAtom_charge);
+    const auto q_user = std::as_const(f).span(kAtom_charge);
     const StorageReal* qx = fqm->span(kAtom_x);
     const StorageReal* qy = fqm->span(kAtom_y);
     const StorageReal* qz = fqm->span(kAtom_z);

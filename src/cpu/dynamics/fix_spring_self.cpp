@@ -49,7 +49,7 @@ void FixSpringSelf::build(const BuildContext& ctx) {
     if (type_) {
         internal::for_each_move_origin(f, n, *type_, save);
     } else {
-        const auto image = f.span(kAtom_image);
+        const auto image = std::as_const(f).span(kAtom_image);
         const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                    z = f.span(kAtom_z);
         for (int i = 0; i < n; ++i) {
@@ -81,7 +81,7 @@ void FixSpringSelf::launch(const LaunchContext& ctx) {
         }
         revision_ = f.row_revision();
     }
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
                fz = f.span(kAtom_fz);

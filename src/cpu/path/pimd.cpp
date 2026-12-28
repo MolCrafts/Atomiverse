@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
@@ -44,7 +45,7 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         throw std::invalid_argument("Pimd: spring must be finite and positive");
     const double modal_mass = units.kinetic_energy.scale() * mass;
     const double thermal_energy = units.thermal_energy(temperature);
-    const auto tags = frame.span(kAtom_tag).data();
+    const auto tags = std::as_const(frame).span(kAtom_tag).data();
     if (built_) {
         if (owner_ != &frame || static_cast<std::size_t>(n) != mode_tags_.size()
             || n_beads != n_beads_count() || mass != mass_amu_
