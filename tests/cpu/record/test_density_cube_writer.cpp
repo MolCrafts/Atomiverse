@@ -44,13 +44,17 @@ TEST(DensityCubeWriter, LaunchWritesDensityOfTheDeterminant) {
     cpu::recorder::DensityCubeWriter writer{gaussians.outputs(), path,
                                             /*padding=*/5.0, /*spacing=*/0.25};
     cube_test::drive_output(writer, 1, false);
-    cube_test::expect_samples(cube_test::parse_cube(path),
-                              [&](double x, double y, double z) {
-                                  const double g = gaussians.value(0, x, y, z);
-                                  return 2 * g * g;
-                              });
-    // Two electrons; the trapezoidal sum of a Gaussian converges exponentially.
-    EXPECT_NEAR(writer.last_integrated_density(), 2.0, 1e-9);
+    const auto cube = cube_test::parse_cube(path);
+    cube_test::expect_samples(cube, [&](double x, double y, double z) {
+        const double g = gaussians.value(0, x, y, z);
+        return 2 * g * g;
+    });
+    // Two electrons; the sum over a Gaussian converges exponentially, down to
+    // the digits the file carries.
+    double electrons = 0;
+    for (double v : cube.values)
+        electrons += v * 0.25 * 0.25 * 0.25;
+    EXPECT_NEAR(electrons, 2.0, 1e-6);
     std::filesystem::remove(path);
 }
 
