@@ -995,7 +995,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW same-element species | ✓ | ○ | [evidence](../../regressions/pw/same-element-species) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [evidence](../../regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
-| Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
+| Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂ and H₄ pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../regressions/gpw/periodic-rpa) Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [evidence](../../regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. |
 | GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |
@@ -1041,7 +1041,7 @@ of solver, functional, spin, grid, dispersion and k-mesh.
 | Dispersion / vdW | ◐ | §3: energy pins for several methods; XDM oracle and public force/stress coverage remain open |
 | Bands / DOS / Berry / MLWF | ✓ | [gpw/bands-dos][gpw-bands], [gpw/berry-phase][gpw-berry], [gpw/wannier][gpw-wannier]; recorded spin/metallic sections |
 | BOMD / CPMD / SGCP / XL-BOMD | ✓ | [dynamics/bomd][bomd], [dynamics/car-parrinello][cpmd], [dynamics/second-gen-cpmd][sgcp], [dynamics/xl-bomd][xlbomd]; see [MD § AIMD](molecular-dynamics.md#5-ab-initio-md) |
-| Periodic correlated | ◐ | RI-MP2 / SCS-MP2 at Γ pinned; RPA, GW, UMP2, multi-k not (§4 table) |
+| Periodic correlated | ◐ | RI-MP2, SCS-MP2 and restricted dRPA at Γ pinned. GW, UMP2, URPA and multi-k remain open (§4 table) |
 
 For collinear H₃ UKS, CP2K 2026.2 accepts explicit Γ and (0, 0, ½)
 points with relative weights. The 1:3 input and its normalized form

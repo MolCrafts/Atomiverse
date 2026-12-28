@@ -131,6 +131,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "GHF": ("atomiverse.scf", "GHF"),
     "GpwDft": ("atomiverse.gpw", "GpwDft"),
     "GpwResult": ("atomiverse.gpw", "GpwResult"),
+    "GpwRpaResult": ("atomiverse.gpw", "GpwRpaResult"),
     "HarmonicBias": ("atomiverse.bias", "HarmonicBias"),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),

@@ -129,6 +129,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "GHF": ("atomiverse.scf", "GHF", "cpu::scf::GHF"),
     "GpwDft": ("atomiverse.gpw", "GpwDft", "cpu::gpw::GpwDft"),
     "GpwResult": ("atomiverse.gpw", "GpwResult", "cpu::gpw::GpwResult"),
+    "GpwRpaResult": ("atomiverse.gpw", "GpwRpaResult", "cpu::gpw::RpaResult"),
     "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential", "cpu::pw::GthPseudopotential"),
     "HarmonicBias": ("atomiverse.bias", "HarmonicBias", "cpu::bias::HarmonicBias"),
     "Hessian": ("atomiverse.vibration", "Hessian", "cpu::vib::Hessian"),

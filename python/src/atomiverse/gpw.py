@@ -6,6 +6,7 @@ require_domain(__name__, "gpw")
 Kind = _cpp.Kind
 GpwDft = _cpp.GpwDft
 GpwResult = _cpp.GpwResult
+GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
 BandsResult = _cpp.GpwBandsResult
 Dos = _cpp.GpwDos
@@ -15,6 +16,7 @@ __all__ = [
     "Kind",
     "GpwDft",
     "GpwResult",
+    "GpwRpaResult",
     "Bands",
     "BandsResult",
     "Dos",

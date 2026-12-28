@@ -5873,6 +5873,8 @@ gpw_forces_fd(const Frame& frame, const GpwDft& method, double h) {
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
 void GpwDft::build(const Frame& reference) {
+    // A previous SCF cannot qualify a newly built reference for correlation.
+    internal::GpwDftAccess::invalidate_reference(*this);
     if (units::needs_conversion(reference, "electronic")) {
         const auto native = units::convert(reference, "electronic");
         build(native);
@@ -5917,6 +5919,8 @@ GpwResult& GpwDft::run(const Frame& frame) {
         throw std::logic_error(
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
+    // A failed solve must not leave old orbitals usable with the new cell.
+    internal::GpwDftAccess::invalidate_reference(*this);
     cell_ = internal::cell_from_box(frame.box);
     return run_atoms_(&frame,
                       internal::GpwDftAccess::atoms_from_frame(*this, frame));
@@ -5997,6 +6001,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         throw std::runtime_error("GpwDft: independent serial replicas under "
                                  "multi-rank MPI are unsupported; GPW "
                                  "collective execution uses MPI_COMM_WORLD");
+    const bool warm_start = std::exchange(result_.converged, false);
     // Variable-cell paths write the cell between launches; re-read it.
     cell_ = internal::cell_from_box(frame.box);
     const std::vector<GpwAtom> atoms =
@@ -6021,7 +6026,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         guess_C = result_.C;
         pC = &guess_C;
     }
-    if (result_.converged && result_.n_kpts == 0 && result_.P.size() > 0
+    if (warm_start && result_.n_kpts == 0 && result_.P.size() > 0
         && (!uks || result_.P_beta.size() > 0)) {
         guess_P = result_.P;
         pP = &guess_P;
@@ -6030,7 +6035,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
             pPb = &guess_P_beta;
         }
     }
-    if (result_.converged && result_.n_kpts > 0
+    if (warm_start && result_.n_kpts > 0
         && static_cast<int>(result_.P_k.size()) == result_.n_kpts
         && (!uks
             || static_cast<int>(result_.P_k_beta.size()) == result_.n_kpts)) {
@@ -6139,6 +6144,10 @@ std::array<double, 3> cell_from_box(const Box& box) {
     return {box.length(0) * units::kAngstromInBohr,
             box.length(1) * units::kAngstromInBohr,
             box.length(2) * units::kAngstromInBohr};
+}
+
+void GpwDftAccess::invalidate_reference(GpwDft& m) {
+    m.result_.converged = false;
 }
 
 void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) {
