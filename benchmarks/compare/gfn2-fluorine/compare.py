@@ -69,11 +69,11 @@ if __name__ == "__main__":
     times = []
     for run in range(6):
         frame = molecule(symbols, xyz)
+        start = perf_counter()
         method = atv.GFN2()
         method.with_forces = True
         method.max_scc = SETTINGS["max-iter"]
         method.scc_tol = scc_tol
-        start = perf_counter()
         atv.single_point(frame, method)
         cpu = perf_counter() - start
         messages = []

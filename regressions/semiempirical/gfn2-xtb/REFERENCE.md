@@ -33,6 +33,20 @@ total energy, 1e-6 e per atom for both Frame and method charges and
 1e-5 eV/Å per signed force component. Substituting the 0.64 Å CN radius
 for the 0.60 Å polynomial radius fails the stretched HF check.
 
+The additional [XYZ pins](tblite-f.jsonl) cover distorted HF, asymmetric
+CH₃F and a 194-atom C₆₄H₁₂₈F₂ chain with one terminal F displaced by
+0.12 Å out of the carbon plane. Regenerate with tblite 0.8.0 in Bash.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_gfn2_f.py \
+  tools/tb_oracle/inputs/xtb/{hf,ch3f,difluoroalkane}_gfn2_grad \
+  > regressions/semiempirical/gfn2-xtb/tblite-f.jsonl
+```
+
+These runs use accuracy 0.001, 250 cycles maximum, temperature 1e-6 Eh
+and annealing off. The recorded occupations are exactly 0 or 2, matching
+the integer filling in GFN2. The same public replay and error limits apply.
+
 With both packages installed, run
 `python benchmarks/compare/gfn2-fluorine/compare.py` for a neutral,
 closed-shell all-trans F(CH₂)ₙF chain. The default n = 167 is the largest
