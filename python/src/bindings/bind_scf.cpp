@@ -512,6 +512,20 @@ struct ScfHessian {
     }
 };
 
+template <typename Method>
+void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
+    using Handle = MethodHandle<Method>;
+    cls.def_prop_rw(
+           "vv10", [](const Handle& self) { return self.method.vv10; },
+           [](Handle& self, bool enabled) { self.method.vv10 = enabled; },
+           "Include VV10 for standalone WB97M energies with native exchange. "
+           "hybrid_alpha_override must be negative (zero is rejected).")
+        .def(
+            "nonlocal_energy",
+            [](const Handle& self) { return self.method.nonlocal_energy(); },
+            "Last converged VV10 energy in Hartree.");
+}
+
 /// Named quadrature policy shared by the Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
@@ -2008,20 +2022,7 @@ void bind_scf(nb::module_& m) {
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M omits VV10 by default. Set vv10=True for WB97M-V energies.");
-    rks.def_prop_rw(
-           "vv10",
-           [](const MethodHandle<RKS>& self) { return self.method.vv10; },
-           [](MethodHandle<RKS>& self, bool enabled) {
-               self.method.vv10 = enabled;
-           },
-           "Include VV10 for standalone WB97M energies with native exchange. "
-           "hybrid_alpha_override must be negative (zero is rejected).")
-        .def(
-            "nonlocal_energy",
-            [](const MethodHandle<RKS>& self) {
-                return self.method.nonlocal_energy();
-            },
-            "Last converged VV10 energy in Hartree.");
+    bind_vv10(rks);
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis,
@@ -2158,20 +2159,7 @@ void bind_scf(nb::module_& m) {
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M omits VV10 by default. Set vv10=True for WB97M-V energies.");
-    uks.def_prop_rw(
-           "vv10",
-           [](const MethodHandle<UKS>& self) { return self.method.vv10; },
-           [](MethodHandle<UKS>& self, bool enabled) {
-               self.method.vv10 = enabled;
-           },
-           "Include VV10 for standalone WB97M energies with native exchange. "
-           "hybrid_alpha_override must be negative (zero is rejected).")
-        .def(
-            "nonlocal_energy",
-            [](const MethodHandle<UKS>& self) {
-                return self.method.nonlocal_energy();
-            },
-            "Last converged VV10 energy in Hartree.");
+    bind_vv10(uks);
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
