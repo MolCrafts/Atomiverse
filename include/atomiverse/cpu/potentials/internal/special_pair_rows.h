@@ -1,6 +1,7 @@
 /// @brief Cached special-bond filtering for cutoff pair styles.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -122,23 +123,43 @@ class SpecialPairRows {
         const auto owners = topology(f);
         neighbors_.clear();
         scale_.clear();
+        // A prefix of excluded tiers needs only a tag membership test.
+        int excluded = 0;
+        while (excluded < 3 && weights_[excluded] == 0)
+            ++excluded;
+        const bool prefix =
+            excluded > 0
+            && std::all_of(weights_.begin() + excluded, weights_.end(),
+                           [](double weight) { return weight == 1; });
         for (int ii = 0; ii < pairs.inum; ++ii) {
             const int i = pairs.ilist[ii];
             const int off = pairs.firstneigh[i];
             const int jn = pairs.numneigh[i];
             firstneigh_[i] = static_cast<int>(neighbors_.size());
-            for (int jj = 0; jj < jn; ++jj) {
-                const int j = pairs.neighbors[off + jj];
-                const double sc = owners.scale(i, j);
-                if (sc == 0.0)
-                    continue;
-                // Materialize the reserved weights only for a non-unit survivor.
-                if (sc != 1.0 && scale_.empty())
-                    scale_.resize(neighbors_.size(), 1.0);
-                if (sc != 1.0 || !scale_.empty())
-                    scale_.push_back(sc);
-                neighbors_.push_back(j);
-            }
+            if (prefix) {
+                const int count = owners.counts(i, excluded - 1);
+                for (int jj = 0; jj < jn; ++jj) {
+                    const int j = pairs.neighbors[off + jj];
+                    const auto tag = owners.tags[j];
+                    int k = 0;
+                    while (k < count && owners.partners(i, k) != tag)
+                        ++k;
+                    if (k == count || tag == owners.tags[i])
+                        neighbors_.push_back(j);
+                }
+            } else
+                for (int jj = 0; jj < jn; ++jj) {
+                    const int j = pairs.neighbors[off + jj];
+                    const double sc = owners.scale(i, j);
+                    if (sc == 0.0)
+                        continue;
+                    // Materialize the reserved weights only for a non-unit survivor.
+                    if (sc != 1.0 && scale_.empty())
+                        scale_.resize(neighbors_.size(), 1.0);
+                    if (sc != 1.0 || !scale_.empty())
+                        scale_.push_back(sc);
+                    neighbors_.push_back(j);
+                }
             numneigh_[i] = static_cast<int>(neighbors_.size()) - firstneigh_[i];
         }
     }
