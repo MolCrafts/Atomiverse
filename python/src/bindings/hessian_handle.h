@@ -25,7 +25,6 @@ struct HessianHandle
     ~HessianHandle() = default;
     HessianHandle(const HessianHandle&) = delete;
     HessianHandle& operator=(const HessianHandle&) = delete;
-    ~HessianHandle() = default;
 
     /// @brief The driver this handle runs.
     [[nodiscard]] Driver& driver() { return driver_; }

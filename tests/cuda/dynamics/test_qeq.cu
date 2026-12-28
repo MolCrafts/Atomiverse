@@ -294,6 +294,7 @@ TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers)
         y[i] = i % 2 ? 4 : 1;
     ASSERT_EQ(cudaMemcpy(device.frame().atoms.y, y.data(), n * sizeof(gpu::pos_t), cudaMemcpyHostToDevice),
               cudaSuccess);
+    neighbors.launch(ctx);
     qeq.launch(ctx);
     device.sync();
     qeq.on_retrieve(build);
