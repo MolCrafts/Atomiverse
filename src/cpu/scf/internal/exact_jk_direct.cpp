@@ -297,15 +297,27 @@ void ExactJK::prepare_direct(double available_bytes) {
             density_offsets_[a * ns + b] = offset;
             offset += pairs_.blocks[a].n_cart * pairs_.blocks[b].n_cart;
         }
-    // Global order also sorts each bucket. Keep only whole rows that fit
-    // after accounting for the ready flags and row descriptors. No quartet
-    // is evaluated until it passes the normal density-dependent screen.
-    std::stable_sort(
-        pairs_.pairs.begin(), pairs_.pairs.end(),
-        [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
     const auto width_of = [&](const ShellBlockPair& p) -> std::size_t {
         return pairs_.blocks[p.si].n_cart * pairs_.blocks[p.sj].n_cart;
     };
+    // Rank cache candidates by primitive products per stored Cartesian
+    // value. Logarithmic headroom over the screening threshold discounts
+    // weak pairs that drop out as the incremental density shrinks.
+    const auto priority = [&](const ShellBlockPair& p) {
+        if (available_bytes <= 0)
+            return p.schwarz;
+        const auto& a = pairs_.blocks[p.si];
+        const auto& b = pairs_.blocks[p.sj];
+        const double weight = pairs_.threshold > 0
+                                  ? std::log1p(p.schwarz / pairs_.threshold)
+                                  : 1.;
+        return weight * a.n_prim * b.n_prim / width_of(p);
+    };
+    std::stable_sort(pairs_.pairs.begin(), pairs_.pairs.end(),
+                     [&](const auto& a, const auto& b) {
+                         return priority(a) > priority(b);
+                     });
+    // Admit only whole rows, including ready flags and row descriptors.
     std::size_t prefix = 0, flags = 0, rows = 0;
     for (const auto& pair : pairs_.pairs) {
         const auto width = width_of(pair);
@@ -318,7 +330,7 @@ void ExactJK::prepare_direct(double available_bytes) {
         flags += ++rows;
         prefix += width;
     }
-    // Group the admitted prefix by tile, retaining descending Schwarz
+    // Group the admitted prefix by tile, retaining cache priority
     // order within each tile. The triangle size is permutation invariant.
     const auto tile = [&](const ShellBlockPair& p) {
         return shell_block_[p.si] * nb + shell_block_[p.sj];
@@ -351,6 +363,12 @@ void ExactJK::prepare_direct(double available_bytes) {
         bucket.pairs.push_back(i);
         bucket.schwarz = std::max(bucket.schwarz, p.schwarz);
     }
+    // The inner screening loop breaks at the first rejected bound.
+    for (auto& bucket : pair_buckets_)
+        std::stable_sort(
+            bucket.pairs.begin(), bucket.pairs.end(), [&](int i, int j) {
+                return pairs_.pairs[i].schwarz > pairs_.pairs[j].schwarz;
+            });
     // Products refer to the final shell order, including the cached prefix.
     direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
