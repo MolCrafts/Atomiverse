@@ -65,3 +65,10 @@ field at factors 1, 2 and 4. Require coarse to quarter-step error at
 most 4/3 of coarse to half-step error plus 1e−9 times peak magnitude.
 Successive differences and peak absolute drift of the effective
 Hamiltonian must shrink by factors in [3.8, 4.2] on halving the step.
+
+Run `python -B check_contraction.py` here with the public package installed.
+The replay interpolates the isolated OpenMM force samples by their discrete
+Fourier coefficients. It also checks zero-rest forces, their mean and the
+extensive potential against the analytic polynomial with an additional
+absolute ceiling of 1e−10. The trajectory comparison uses the same
+1e−9 relative and 1e−12 exact-zero bounds as the physical RPMD replay.

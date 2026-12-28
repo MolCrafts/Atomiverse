@@ -143,7 +143,7 @@ cluster hardware.
 | ---------- | :-: | :--: | ----- |
 | PIMD skeleton | ✓ | ✓ | Ring springs + IdentityReplication Exact free and per-bead harmonic modes, equal masses, centroid positions and finite-P squared gyration radius. [evidence](../../regressions/path/pimd) |
 | Periodic Lennard-Jones RPMD | ✓ | ○ | Single-type, fixed orthorhombic cell. Explicit images or unambiguous shortest links. [evidence](../../regressions/path/rpmd) |
-| RPMD / PILE / contraction | ◐ | ○ | Local PILE for equal-mass free and harmonically trapped modes only. [evidence](../../regressions/path/pimd) Microcanonical RPMD for free, trapped or harmonically bonded nonperiodic systems. No contraction. [evidence](../../regressions/path/rpmd) Pimd production also supports periodic single-type Lennard-Jones liquids. |
+| RPMD / PILE / contraction | ◐ | ○ | Local PILE for equal-mass free and harmonically trapped modes only. [evidence](../../regressions/path/pimd) Microcanonical RPMD for free, trapped or harmonically bonded nonperiodic systems. Rpmd supports harmonic bond contraction without traps. [evidence](../../regressions/path/rpmd) Pimd production also supports periodic single-type Lennard-Jones liquids. |
 | FSSH / Ehrenfest | ○ | ○ | NAC vectors ship; no dynamics consumer |
 
 ## 7. Vibrations

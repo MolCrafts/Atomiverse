@@ -101,7 +101,7 @@ def replay(records):
             errors.append(check(value, r[name]))
             state.append(value)
         states[-1].append(state)
-    for x in (*np.moveaxis(np.array(states), 2, 0),):
+    for x in np.moveaxis(np.array(states), 2, 0):
         a, b = np.max(abs(np.diff(x, axis=0)).reshape(2, -1), axis=1)
         assert 3.8 <= a / b <= 4.2
         assert np.max(abs(x[0] - x[2])) <= 4 * a / 3 + 1e-9 * np.max(abs(x))
