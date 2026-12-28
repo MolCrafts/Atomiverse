@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
+#include "bind_modules.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"

@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "bind_modules.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "path_evaluator.h"
@@ -194,7 +195,7 @@ struct RpmdHandle
     }
 };
 } // namespace
-static void bind_rpmd(nb::module_& m)
+void bind_rpmd(nb::module_& m)
 {
     using H = RpmdHandle;
     nb::class_<RpmdBead> bead(m, "_RpmdBead");
