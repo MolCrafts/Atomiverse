@@ -16,4 +16,4 @@ CheckOptions:
   # Kernels take the workspace, a set of device pointers, by value.
   performance-unnecessary-value-param.AllowedTypes: 'SCFWorkspace'
   # The runtime reports a full card only through the result. (Freeing cannot be handled, so it may stay unchecked.)
-  bugprone-unused-return-value.CheckedFunctions: '^::cudaMalloc.*$;^::cudaMem(cpy|set).*$;^::cudaStream(Create|BeginCapture).*$;^::cudaGraph(Launch|Add|Instantiate|ExecLaunch).*$;^::cu(blas|fft)(Create|Set|Plan|Exec|[SD][a-z]).*$;^::cusolverDn(Create|Set|X|[SD][a-df-z]|Dorm|Sorm).*$'
+  bugprone-unused-return-value.CheckedFunctions: '^::cudaMalloc.*$;^::cudaMem(cpy|set).*$;^::cudaStream(Create|BeginCapture).*$;^::cudaGraph(Launch|Add|Instantiate|ExecLaunch).*$;^::cublas(Create|Set|[SD][a-df-z]).*$;^::cufft(Create|Set|Plan|Make|Exec).*$;^::cusolverDn(Create|Set|X|[SD][a-df-z]|Dorm|Sorm).*$'
