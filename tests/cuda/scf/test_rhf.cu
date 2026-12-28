@@ -13,7 +13,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #ifdef ATV_HAS_EVALUATE
 #include "atomiverse/cpu/units/frame.h"
@@ -109,9 +108,14 @@ TEST(RHF, ForcesRejectsUnsupportedEcp) {
 #ifdef ATV_HAS_EVALUATE
 // Nested in a `real`-unit Evaluate, the method runs in electronic units behind
 // the nested slot's unit boundary (it declares `uses_electronic_frame()`) and
-// publishes energy and forces in run units: converted back, they equal the CPU
-// RHF on H2 / STO-3G after one SCF iteration.
-TEST(RHF, RunNestedInRealUnitsMatchesCpuEnergyAndForces) {
+// publishes energy and forces in run units. The device method refuses an
+// unconverged result, so it runs to convergence: two basis functions whose
+// orbitals are fixed by symmetry.
+// PySCF 2.15.1 RHF, H 0 0 0; H 0.8 0 0 [Å], sto-3g, conv_tol 1e-14;
+// 1 Ha = 27.211386245988 eV, 1 Bohr = 0.52917721092 Å.
+TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces) {
+    constexpr double energy = -30.227779227245; // [eV]
+    constexpr double force = 3.794071650809;    // on atom 0, along x [eV/Å]
     cpu::Frame reference(2);
     units::annotate(reference, "electronic");
     reference.span(kAtom_x)[1] = .8;
@@ -120,23 +124,18 @@ TEST(RHF, RunNestedInRealUnitsMatchesCpuEnergyAndForces) {
         reference.span(kAtom_atomic_number)[i] = 1;
     }
     reference.box = cpu::Box::cubic(20.);
-    cpu::scf::RHF cpu_method{cpu::scf::BasisSet::STO3G};
-    cpu_method.max_iter = 1;
-    cpu_method.forces(reference);
     auto work = units::convert(reference, "real");
     cuda::Evaluate evaluation;
     evaluation.set_units("real");
     cuda::scf::RHF method{cpu::scf::BasisSet::STO3G};
-    method.max_iter = 1;
     method.set_units("real");
     evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
     evaluation.build();
     evaluation.run(work);
     auto result = units::convert(work, "electronic");
-    EXPECT_NEAR(result.meta.get(kEnergy), reference.meta.get(kEnergy), 1.e-7);
-    for (int i = 0; i < 2; ++i)
-        EXPECT_NEAR(result.span(kAtom_fx)[i], reference.span(kAtom_fx)[i],
-                    1.e-6);
+    EXPECT_NEAR(result.meta.get(kEnergy), energy, 1.e-7);
+    EXPECT_NEAR(result.span(kAtom_fx)[0], force, 1.e-6);
+    EXPECT_NEAR(result.span(kAtom_fx)[1], -force, 1.e-6);
 }
 #endif // ATV_HAS_EVALUATE
 
