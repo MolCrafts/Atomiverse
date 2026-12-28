@@ -36,7 +36,7 @@
 ///   dft.set_spin(8, 8);   // collinear UKS (M = 0): 8↑ + 8↓
 ///   dft.build(frame);
 ///
-///   cpu::gpw::PeriodicWannier mlwf;   // set_k_mesh, set_projection, …
+///   cpu::gpw::PeriodicWannier mlwf;   // set_k_points, set_projection, …
 ///   auto r = mlwf.compute(dft, frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²], r.n_wann_up / r.n_wann_dn
 /// @endcode
@@ -96,13 +96,15 @@ struct PeriodicWannierResult
 class PeriodicWannier
 {
   public:
-    /// @brief Monkhorst–Pack mesh of the SCF and the localization.
-    /// @param points Points per dimension, >= 2: a single point has no
-    ///        neighbor. Default 2.
-    /// @throws std::invalid_argument when @p points < 2.
-    void set_k_mesh(int points);
-    /// @brief k points per dimension.
-    [[nodiscard]] int k_mesh() const { return k_mesh_; }
+    /// @brief k points of the SCF and the localization.
+    /// @param mesh Mesh given to the method by `compute`, with at least two
+    ///        points on every axis: a single point has no neighbor. The
+    ///        localization needs every point, so `time_reversal` must be
+    ///        false. Default 2×2×2.
+    /// @throws std::invalid_argument for any other mesh.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Mesh of the SCF and the localization.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)|\) falls below @p tol.
     /// @param tol Largest gradient element [Å²], > 0. Default 1e-8.
@@ -139,9 +141,8 @@ class PeriodicWannier
 
     /// @brief Multi-k SCF + MLWF for the geometry in `frame`.
     ///
-    /// Gives the method the mesh without time-reversal folding, runs
-    /// `method.calc_energy(frame)`, then localizes the occupied Bloch
-    /// manifold from `last_result()` (RKS: one channel; UKS: α then β).
+    /// Gives the method the mesh, runs `method.calc_energy(frame)`, then
+    /// localizes the occupied Bloch manifold from `last_result()` (RKS: one channel; UKS: α then β).
     ///
     /// @param method GPW DFT method (`build()` already done). It keeps the
     ///               mesh.
@@ -154,7 +155,7 @@ class PeriodicWannier
     [[nodiscard]] PeriodicWannierResult compute(GpwDft& method, Frame& frame) const;
 
   private:
-    int k_mesh_ = 2;
+    ATV::electronic::MonkhorstPack k_points_{{2, 2, 2}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int max_iter_ = 200;
     double tol_ = 1e-8;
     double step_ = 0.5;

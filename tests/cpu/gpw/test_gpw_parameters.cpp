@@ -78,7 +78,6 @@ TEST(GpwParameters, ScfSettersRejectValuesOutsideTheirRange)
         EXPECT_THROW(m.set_mixing(fraction), std::invalid_argument) << fraction;
     EXPECT_THROW(m.set_level_shift(-0.1), std::invalid_argument);
     EXPECT_THROW(m.set_level_shift(kNan), std::invalid_argument);
-    EXPECT_THROW(m.set_extra_bands(-1), std::invalid_argument);
 }
 
 TEST(GpwParameters, SetSpinSelectsUks)

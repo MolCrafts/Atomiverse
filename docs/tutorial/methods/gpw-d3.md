@@ -526,7 +526,7 @@ cpu::gpw::GpwDft dft{{O, H}, 150.0, cpu::xc::XCType::PBE};
 dft.set_max_iter(200);
 dft.set_convergence(1e-6);
 dft.set_mixing(0.3);
-dft.set_dispersion(ATV::gpw::D3{.three_body = true, .cutoff_bohr = 2.0 * 10.0 * 1.8897259885789});  // CP2K R_CUTOFF 10.0 twin
+dft.set_dispersion(ATV::gpw::D3{.three_body = true, .cutoff_bohr = 2.0 * 10.0 * ATV::units::kAngstromInBohr});  // CP2K R_CUTOFF 10.0 twin
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.set_compute_stress(true);
 // … cpu::Evaluate as in Method; eval.last_stress_ha_bohr3() [Ha/Bohr³]

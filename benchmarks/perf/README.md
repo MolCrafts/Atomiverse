@@ -117,6 +117,14 @@ highest excitation and total oscillator strength.
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
 | `pw.si-supercell` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
 
+### gpw
+
+| Case | Source | Gate | Variants | One sample; checks |
+| --- | --- | --- | --- | --- |
+| `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
+| `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
+| `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
+
 ### semiempirical
 
 Every semiempirical case requires `--threads 1` (one OpenMP and BLAS

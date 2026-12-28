@@ -232,7 +232,6 @@ def test_forces_weighted_fermi_snapshot(h):
     points = [(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)]
     method.set_k_points(KPointList(points, weights=[1, 1, 2, 2]))
     method.set_smearing("fermi_dirac", width_ry=0.2)
-    method.set_extra_bands(2)
     method.set_local_pp_on_grid(False)
     method.build(frame)
     forces = method.calc_forces(frame)
@@ -638,7 +637,6 @@ def test_direct_rpa_rejects_smearing(h):
     method = GpwDft([h], 80, "PBE")
     method.set_k_points(KPointList([(0, 0, 0)], weights=[1.0]))
     method.set_smearing("fermi_dirac", width_ry=0.5)
-    method.set_extra_bands(3)
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged and 0 < result.f_k[0][0] < 2

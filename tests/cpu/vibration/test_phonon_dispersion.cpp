@@ -71,10 +71,12 @@ TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma)
     PhononDispersion path;
     path.set_diamond_path(3);
     // 5 segments × (3-1) + 1 start = 5*2 + 1 = 11 points
-    EXPECT_EQ(path.qfrac().size(), 11u);
-    EXPECT_NEAR(path.qfrac().front()[0], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac().front()[1], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac().front()[2], 0.0, 1e-15);
+    ASSERT_EQ(path.qfrac().size(), 11u);
+    const std::array<double, 3> gamma{0.0, 0.0, 0.0};
+    const std::array<double, 3> k{0.375, 0.375, 0.75};
+    EXPECT_EQ(path.qfrac().front(), gamma);
+    EXPECT_EQ(path.qfrac().back(), k);
+    EXPECT_THROW(path.set_diamond_path(1), std::invalid_argument);
 }
 
 TEST(PhononDispersion, SetQfracRejectsNonfiniteCoordinates)

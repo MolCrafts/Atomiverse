@@ -42,6 +42,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
@@ -55,8 +56,8 @@ using ATV::cpu::linalg::RealMatrix;
 namespace
 {
 
-constexpr double kAng = 1.8897259885789; // Å -> Bohr
-constexpr double kEps = 1e-8;            // GpwDft eps default
+constexpr double kAng = ATV::units::kAngstromInBohr; // Å -> Bohr
+constexpr double kEps = 1e-8;                        // GpwDft eps default
 
 /// Build the Γ-point overlap for H atoms at the given fractional positions in a
 /// cubic cell of edge L [Å], exactly as the solver does.

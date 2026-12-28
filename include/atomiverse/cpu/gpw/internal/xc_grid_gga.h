@@ -34,7 +34,7 @@ namespace ATV::cpu::gpw
 ///              requests skip the potential's divergence FFTs.
 /// @return XC energy [Ha]; potential [Ha] is empty for an Energy request.
 XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, cpu::xc::XCType xc,
-                     electronic::XcOrder order = electronic::XcOrder::First);
+                     ATV::electronic::XcOrder order = ATV::electronic::XcOrder::First);
 
 /// @brief PBE GGA on the grid (`xc_grid_gga` with `XCType::PBE`).
 XcOnGrid xc_grid_pbe(const UniformGrid& grid, const std::vector<double>& rho_r);
@@ -70,7 +70,7 @@ XcOnGrid xc_grid_optb88_vdw(const UniformGrid& grid, const std::vector<double>& 
 /// @return XC energy [Ha]; both potentials [Ha] are empty for Energy requests.
 XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                               const std::vector<double>& rho_b, cpu::xc::XCType xc,
-                              electronic::XcOrder order = electronic::XcOrder::First);
+                              ATV::electronic::XcOrder order = ATV::electronic::XcOrder::First);
 
 /// @brief Spin-resolved PBE (`xc_grid_gga_spin` with `XCType::PBE`).
 XcOnGridSpin xc_grid_pbe_spin(const UniformGrid& grid, const std::vector<double>& rho_a,

@@ -25,7 +25,7 @@
 ///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
 ///   pw.set_spin(true);             // M = 0 closed-shell collinear
 ///
-///   cpu::pw::PeriodicWannier mlwf;   // optional: mlwf.set_k_mesh(4), …
+///   cpu::pw::PeriodicWannier mlwf;   // optional: mlwf.set_k_points({{4, 4, 4}, true, false}), …
 ///   auto r = mlwf.compute(pw, frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²], r.n_wann_up / r.n_wann_dn
 /// @endcode
@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::pw
 {
@@ -88,12 +89,14 @@ struct PeriodicWannierResult
 class PeriodicWannier
 {
   public:
-    /// @brief Monkhorst–Pack mesh of the localization, independent of the SCF mesh.
-    /// @param points Points per dimension, >= 1. Default 2.
-    /// @throws std::invalid_argument when @p points < 1.
-    void set_k_mesh(int points);
-    /// @brief k-points of the localization per dimension.
-    [[nodiscard]] int k_mesh() const { return k_mesh_; }
+    /// @brief k points of the localization, independent of the SCF mesh.
+    /// @param mesh Mesh with at least one point on every axis. The
+    ///        localization needs every point, so `time_reversal` must be
+    ///        false. Default 2×2×2 with Γ.
+    /// @throws std::invalid_argument for any other mesh.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Mesh of the localization.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)|\) falls below @p tol.
     /// @param tol Largest gradient element [Å²], > 0. Default 1e-8.
@@ -135,7 +138,7 @@ class PeriodicWannier
     [[nodiscard]] PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
 
   private:
-    int k_mesh_ = 2;
+    ATV::electronic::MonkhorstPack k_points_{{2, 2, 2}, /*gamma_centered=*/true, /*time_reversal=*/false};
     int max_iter_ = 200;
     double tol_ = 1e-8;
     double step_ = 0.5;

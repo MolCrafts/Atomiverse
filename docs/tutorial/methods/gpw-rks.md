@@ -894,13 +894,12 @@ E_{\mathrm{entropy}} = -TS = -\sigma\sum_{k,b} w_k\, s_{kb},
 
 with FD entropy \(s = -2[f\ln f+(1-f)\ln(1-f)]\) in band form; `e_total` [Ha]
 is \(F\), `e_entropy` the \(-TS\) piece, `e_fermi` \(\mu\) [Ha], `n_elec_occ`
-\(\sum w f\). `extra_bands` mirrors CP2K `ADDED_MOS` (GPW diagonalizes the full
-AO spectrum). `Smearing::none` keeps integer fillings. Metallic smearing is
-the multi-k closed-shell RKS path only; `build()` throws for UKS
-(`n_alpha` / `n_beta`), OT (it needs integer occupations),
-`degauss <= 0` with smearing on, or Methfessel–Paxton with `mp_order < 1`. No
-cold / Marzari–Vanderbilt or Gaussian enum on GPW. UKS + smearing is the PW
-case [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing).
+\(\sum w f\). GPW fills the full AO spectrum, so there is no number of empty
+bands to choose. `Smearing::none` keeps integer fillings. Smearing
+uses Bloch orbitals at any sampling, for closed and open shells and with OT.
+`set_smearing` throws for a width that is not positive, an order below 1 and
+Gaussian smearing, which GPW does not have. Plane waves:
+[pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing).
 
 References: N. D. Mermin, *Phys. Rev.* **137**, A1441 (1965); M. Methfessel,
 A. T. Paxton, *Phys. Rev. B* **40**, 3616 (1989).
@@ -916,7 +915,6 @@ m.set_eps_default(1e-7);
 m.set_mixing(0.4);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (≈ CP2K ELECTRONIC_TEMPERATURE 3157.75 K)
-m.set_extra_bands(4);  // CP2K ADDED_MOS
 m.build(frame);
 const auto& r = m.calc_energy(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
 ```
@@ -976,7 +974,6 @@ method = GpwDft([Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3")], 300, "PBE")
 points = [(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)]
 method.set_k_points(KPointList(points, weights=[1, 1, 2, 2]))
 method.set_smearing("fermi_dirac", width_ry=2 * 3.166811563e-6 * 3000)
-method.set_extra_bands(46)
 method.set_eps_default(1e-13)
 method.set_convergence(tol=1e-10, residual=1e-8)
 method.set_mixing(0.3)

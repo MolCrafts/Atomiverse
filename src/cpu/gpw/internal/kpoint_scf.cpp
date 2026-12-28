@@ -14,6 +14,7 @@
 #include <complex>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
 #include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
@@ -211,45 +213,6 @@ double band_energy(const CplxMatrix& H, const CplxMatrix& C, const std::vector<d
     return total;
 }
 
-/// Rotate C to the eigenvectors of C†HC and return the eigenvalues.
-std::vector<double> diagonalize_subspace(CplxMatrix& C, const CplxMatrix& H, const CplxMatrix& S)
-{
-    const std::size_t nb = C.shape(0);
-    const std::size_t n = C.shape(1);
-    CplxMatrix h = xt::zeros<Cplx>({n, n});
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        for (std::size_t j = 0; j < n; ++j)
-        {
-            Cplx s(0, 0);
-            for (std::size_t mu = 0; mu < nb; ++mu)
-            {
-                Cplx hc(0, 0);
-                for (std::size_t nu = 0; nu < nb; ++nu)
-                    hc += H(mu, nu) * C(nu, j);
-                s += std::conj(C(mu, i)) * hc;
-            }
-            h(i, j) = s;
-        }
-    }
-    std::vector<double> energies;
-    CplxMatrix U;
-    linalg::eigh_hermitian(h, energies, U);
-    CplxMatrix rotated = xt::zeros<Cplx>({nb, n});
-    for (std::size_t mu = 0; mu < nb; ++mu)
-    {
-        for (std::size_t o = 0; o < n; ++o)
-        {
-            Cplx s(0, 0);
-            for (std::size_t p = 0; p < n; ++p)
-                s += C(mu, p) * U(p, o);
-            rotated(mu, o) = s;
-        }
-    }
-    C = linalg::lowdin_orthonormalize_k(rotated, S);
-    return energies;
-}
-
 /// Löwdin orthonormalization that accepts a spin channel without orbitals.
 CplxMatrix orthonormal(const CplxMatrix& C, const CplxMatrix& S)
 {
@@ -318,6 +281,7 @@ class KpointScf
     void minimize_plus_u_(const OtDrive& ot);
     void minimize_(const OtDrive& ot);
     void refresh_occupations_();
+    bool move_to_lowest_orbitals_();
     void density_of_orbitals_();
     OtResidual measure_gradient_(int iter);
     void search_direction_();
@@ -377,6 +341,7 @@ class KpointScf
     SpinMatrices direction_;
     double previous_norm_ = 1.0;
     bool has_direction_ = false;
+    double stationary_energy_ = std::numeric_limits<double>::infinity(); ///< Lowest one that was left [Ha].
     bool hamiltonian_is_current_ = false;
     double slope_ = 0.0;
     double e_total_ = 0.0;
@@ -398,7 +363,7 @@ KpointScf::KpointScf(const GpwGeometry& geometry, const GpwDft& cfg, const Ionic
       shells_(plus_u_shells(geometry.atoms, cfg.plus_u()))
 {
     weights_.reserve(geometry.kpoints.size());
-    for (const KPoint& k : geometry.kpoints)
+    for (const electronic::KPoint& k : geometry.kpoints)
         weights_.push_back(k.weight);
     const auto spins = static_cast<std::size_t>(spins_);
     const auto nk = static_cast<std::size_t>(nk_);
@@ -931,22 +896,69 @@ void KpointScf::density_of_orbitals_()
     }
 }
 
-/// Make the orbitals of each k point eigenvectors within their own space, and
-/// fill them anew when the occupations are smeared.
+/// Fill the eigenvectors of the Hamiltonian within the space of the orbitals
+/// anew when the occupations are smeared. Equal occupations do not depend on
+/// the choice of orbitals in that space.
 void KpointScf::refresh_occupations_()
 {
-    if (!smear_ && spins_ == 2)
+    if (!smear_)
         return;
     SpinBands energies(H_.size(), std::vector<std::vector<double>>(static_cast<std::size_t>(nk_)));
     for (int s = 0; s < spins_; ++s)
     {
         for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
-            energies[s][ik] = diagonalize_subspace(C_[s][ik], H_[s][ik], S_[ik]);
-        if (smear_)
-            ranks_.share(energies[s], static_cast<std::size_t>(n_active_[s]));
+        {
+            // The conjugate directions belong to these orbitals.
+            std::vector<CplxMatrix*> attached;
+            if (has_direction_ && n_active_[s] > 0)
+                attached = {&direction_[s][ik], &previous_preconditioned_[s][ik]};
+            energies[s][ik] = diagonalize_subspace_k(C_[s][ik], H_[s][ik], S_[ik], attached);
+        }
+        ranks_.share(energies[s], static_cast<std::size_t>(n_active_[s]));
     }
-    if (smear_)
-        occupations_ = fill_(energies);
+    occupations_ = fill_(energies);
+}
+
+/// The gradient also vanishes when a lower orbital is empty that symmetry
+/// keeps out of the occupied space, as the orbitals of the core Hamiltonian
+/// can. Put the electrons into the lowest orbitals of the current Hamiltonian
+/// then, unless an earlier move from such a state did not lower the energy.
+/// @return Whether the orbitals changed.
+bool KpointScf::move_to_lowest_orbitals_()
+{
+    constexpr double kExcess = 1e-6; // of the band energy of one k point [Ha]
+    SpinMatrices lowest(H_.size(), BlochMatrices(static_cast<std::size_t>(nk_)));
+    double excess = 0.0;
+    for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
+    {
+        for (int s = 0; s < spins_; ++s)
+        {
+            const auto n = static_cast<std::size_t>(n_active_[s]);
+            if (n == 0)
+                continue;
+            const auto [energies, C] = diagonalize_k(H_[s][ik], orth_[ik]);
+            const double bands =
+                std::accumulate(energies.begin(), energies.begin() + static_cast<std::ptrdiff_t>(n), 0.0);
+            excess = std::max(excess, band_energy(H_[s][ik], C_[s][ik], std::vector<double>(n, 1.0)) - bands);
+            lowest[s][ik] = orthonormal(columns(C, 0, n), S_[ik]);
+        }
+    }
+    if (ranks_.max(excess) < kExcess)
+        return false;
+    if (!(e_total_ < stationary_energy_ - cfg_.tol()))
+    {
+        ATV_WARN("GPW k points: the orbital transformation found no minimum with the lowest orbitals occupied");
+        return false;
+    }
+    stationary_energy_ = e_total_;
+    for (int s = 0; s < spins_; ++s)
+    {
+        if (n_active_[s] > 0)
+            C_[s] = std::move(lowest[s]);
+    }
+    hamiltonian_is_current_ = false;
+    has_direction_ = false;
+    return true;
 }
 
 OtResidual KpointScf::measure_gradient_(int iter)
@@ -997,7 +1009,10 @@ OtResidual KpointScf::measure_gradient_(int iter)
     const bool soft = smear_ || !shells_.empty();
     if (soft && iter > 15)
         return {largest, std::numeric_limits<double>::infinity()};
-    return {largest, soft ? 5e-4 : 1e-5};
+    const double limit = soft ? 5e-4 : 1e-5;
+    if (!smear_ && largest < limit && move_to_lowest_orbitals_())
+        return measure_gradient_(iter);
+    return {largest, limit};
 }
 
 /// Polak-Ribière direction for all k points and spins together.
@@ -1111,7 +1126,7 @@ void KpointScf::line_search_(double step)
 
 void KpointScf::store_mesh_()
 {
-    for (const KPoint& k : geometry_.kpoints)
+    for (const electronic::KPoint& k : geometry_.kpoints)
         res_.k_frac.push_back({k.frac[0], k.frac[1], k.frac[2]});
     res_.k_weights = weights_;
 }

@@ -325,7 +325,7 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g)
 {
-    FftBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
+    device::FftBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
     pw_apply_h(ws, psi_g, hpsi_g, buf.data());
 }
 

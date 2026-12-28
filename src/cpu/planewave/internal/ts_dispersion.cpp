@@ -1,6 +1,6 @@
 /// @brief Periodic Tkatchenko–Scheffler dispersion for PBE.
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
-#include "atomiverse/cpu/planewave/rounded_units.h"
+#include "atomiverse/core/unit_constants.h"
 #include <algorithm>
 #include <numbers>
 
@@ -147,13 +147,13 @@ void visit_shell(int shell, Image image)
 
 TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell, const Vec3& position_bohr, const int (&dims)[3]) const
 {
-    const auto pos = cell.to_fractional(position_bohr / rounded_units::angstrom_to_bohr);
+    const auto pos = cell.to_fractional(position_bohr / units::kAngstromInBohr);
     CutoffBox box{};
     for (int k = 0; k < 3; ++k)
     {
         const double x = pos[k] - std::floor(pos[k]);
         box.pos[k] = x;
-        const double range = cutoff / (cell.face_height(k) * rounded_units::angstrom_to_bohr);
+        const double range = cutoff / (cell.face_height(k) * units::kAngstromInBohr);
         // The box covers the whole sphere. In a cell narrower than the sphere
         // it meets a grid point once for every image of the atom in reach.
         box.lo[k] = static_cast<int>(std::ceil((x - range) * dims[k]));
@@ -164,7 +164,7 @@ TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell, const Vec3& position_b
 }
 
 TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double tolerance)
-    : cell_(frame.box.cell() * rounded_units::angstrom_to_bohr), tolerance_(tolerance)
+    : cell_(frame.box.cell() * units::kAngstromInBohr), tolerance_(tolerance)
 {
     const auto& ions = setup.ions;
     const int count = frame.nlocal();
@@ -260,7 +260,7 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup, double tole
     // A shell has 24s²+2 images, all at least (s-1/2) h away. Estimate
     // storage using free C6. This sizes a cache, never truncates the sum.
     min_height_ = std::min({frame.box.face_height(0), frame.box.face_height(1), frame.box.face_height(2)}) *
-                  rounded_units::angstrom_to_bohr;
+                  units::kAngstromInBohr;
     double strength = 0;
     for (const auto& pair : pairs_)
         strength += pair.c6;

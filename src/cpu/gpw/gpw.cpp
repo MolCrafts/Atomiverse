@@ -187,7 +187,7 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         mt_wrap_products());
     if (kpath)
     {
-        geometry->assemble_bloch_grid(internal::sample_kpoints(k_points()), eps_default());
+        geometry->assemble_bloch_grid(electronic::sample_kpoints(k_points()), eps_default());
     }
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, {guess_C, guess_P, guess_P_beta}, {guess_P_k, guess_P_k_beta});
@@ -301,7 +301,7 @@ std::vector<linalg::CplxMatrix> GpwDft::overlap_k_atoms_(const std::vector<GpwAt
     std::vector<linalg::CplxMatrix> S_k;
     std::vector<linalg::CplxMatrix> T_k;
     internal::build_overlap_kinetic_k(setup.basis, setup.radii, cell_.data(), setup.mimg, internal::kBuildScreen,
-                                      internal::sample_kpoints(k_points()), S_k, T_k,
+                                      electronic::sample_kpoints(k_points()), S_k, T_k,
                                       local_pp_on_grid() ? 0 : eps_default());
     return S_k;
 }

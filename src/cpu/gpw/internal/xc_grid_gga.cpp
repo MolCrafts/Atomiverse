@@ -34,11 +34,11 @@ constexpr long kXcChunks = 256;
 } // namespace
 
 XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, cpu::xc::XCType xc,
-                     electronic::XcOrder order)
+                     ATV::electronic::XcOrder order)
 {
-    if (order != electronic::XcOrder::Energy && order != electronic::XcOrder::First)
+    if (order != ATV::electronic::XcOrder::Energy && order != ATV::electronic::XcOrder::First)
         throw std::invalid_argument("xc_grid_gga: unsupported derivative order");
-    const bool potential = order == electronic::XcOrder::First;
+    const bool potential = order == ATV::electronic::XcOrder::First;
     if (!cpu::xc::is_gga(xc) || cpu::xc::hybrid_exchange_fraction(xc) != 0.0)
     {
         throw std::invalid_argument("xc_grid_gga: only pure GGA XCType (PBE, PBEsol, BLYP, …) "
@@ -88,7 +88,7 @@ XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, 
             double ra = 0.5 * rho;
             double rb = 0.5 * rho;
             if (pbe)
-                electronic::prepare_gpw_pbe_spin_density(ra, rb);
+                ATV::electronic::prepare_gpw_pbe_spin_density(ra, rb);
             const double s = 0.25 * sigma;
             const ATV::cpu::xc::XCOutput xco = ATV::cpu::xc::evaluate_xc(xc, ra, rb, s, s, s);
             acc += w * xco.energy_density;
@@ -151,11 +151,11 @@ XcOnGrid xc_grid_optb88_vdw(const UniformGrid& grid, const std::vector<double>& 
 
 // Spin-resolved GGA: v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
-                              const std::vector<double>& rho_b, cpu::xc::XCType xc, electronic::XcOrder order)
+                              const std::vector<double>& rho_b, cpu::xc::XCType xc, ATV::electronic::XcOrder order)
 {
-    if (order != electronic::XcOrder::Energy && order != electronic::XcOrder::First)
+    if (order != ATV::electronic::XcOrder::Energy && order != ATV::electronic::XcOrder::First)
         throw std::invalid_argument("xc_grid_gga_spin: unsupported derivative order");
-    const bool potential = order == electronic::XcOrder::First;
+    const bool potential = order == ATV::electronic::XcOrder::First;
     if (!cpu::xc::is_gga(xc) || cpu::xc::hybrid_exchange_fraction(xc) != 0.0)
     {
         throw std::invalid_argument("xc_grid_gga_spin: only pure GGA XCType (PBE, PBEsol, BLYP, …) "
@@ -200,7 +200,7 @@ XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>
             double ra = rho_a[static_cast<std::size_t>(g)];
             double rb = rho_b[static_cast<std::size_t>(g)];
             if (pbe)
-                electronic::prepare_gpw_pbe_spin_density(ra, rb);
+                ATV::electronic::prepare_gpw_pbe_spin_density(ra, rb);
             const double gax = ga[0][g];
             const double gay = ga[1][g];
             const double gaz = ga[2][g];

@@ -11,14 +11,14 @@
 #include <optional>
 #include <variant>
 
-#include "atomiverse/core/dispersion/bohr.h"
 #include "atomiverse/core/planewave/dispersion.h"
+#include "atomiverse/core/unit_constants.h"
 
 namespace ATV::gpw
 {
 
 /// @brief Default pair and triple cutoff of D3 [Bohr]: 40 Å, about 75.59 Bohr.
-inline constexpr double kD3CutoffBohr = 2.0 * 20.0 / dispersion::kBohrInAngstrom;
+inline constexpr double kD3CutoffBohr = 40.0 * units::kAngstromInBohr;
 
 /// @brief Grimme DFT-D3 with the PBE parameters.
 struct D3

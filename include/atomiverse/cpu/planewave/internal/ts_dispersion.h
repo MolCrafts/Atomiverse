@@ -2,6 +2,7 @@
 #pragma once
 
 #include "atomiverse/core/planewave/internal/ts.h"
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
@@ -62,8 +63,8 @@ class TsDispersion : private TsGeometry
     std::vector<Moment> moments_;
     std::vector<double> radius_, adjoint_;
     DispersionTerm term_;
-    FftBuffer<fftw_complex> spectrum_;
-    FftBuffer<AccReal> density_, potential_;
+    device::FftBuffer<fftw_complex> spectrum_;
+    device::FftBuffer<AccReal> density_, potential_;
     void sum_images(const PWResult& result);
     /// Unit-C6 moments of every pair over one saturated image shell.
     void fill_moments_(int shell, Moment* moments) const;

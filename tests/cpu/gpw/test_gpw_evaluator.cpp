@@ -15,6 +15,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/electronic/car_parrinello.h"
 #include "atomiverse/cpu/electronic/second_gen_cp.h"
@@ -31,18 +32,17 @@ namespace
 cpu::Frame make_h2()
 {
     cpu::Frame f(2);
-    constexpr double bohr2ang = 0.52917720859;
-    const double x[2] = {5.5 * bohr2ang, 6.5 * bohr2ang};
+    const double x[2] = {5.5 * units::kBohrInAngstrom, 6.5 * units::kBohrInAngstrom};
     for (int i = 0; i < 2; ++i)
     {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_mass)[i] = 1.008;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_x)[i] = x[i];
-        f.span(kAtom_y)[i] = 6.0 * bohr2ang;
-        f.span(kAtom_z)[i] = 6.0 * bohr2ang;
+        f.span(kAtom_y)[i] = 6.0 * units::kBohrInAngstrom;
+        f.span(kAtom_z)[i] = 6.0 * units::kBohrInAngstrom;
     }
-    f.box = cpu::Box::cubic(12.0 * bohr2ang);
+    f.box = cpu::Box::cubic(12.0 * units::kBohrInAngstrom);
     return f;
 }
 

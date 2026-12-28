@@ -5,9 +5,6 @@
 namespace ATV::cpu::pw::rounded_units
 {
 
-/// 1 Bohr = 0.5291772083 Angstrom.
-inline constexpr double angstrom_to_bohr = 1.8897259886;
-
 /// Exact Rydberg-to-Hartree factor.
 inline constexpr double rydberg_to_hartree = 0.5;
 

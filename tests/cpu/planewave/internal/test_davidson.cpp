@@ -21,6 +21,7 @@
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
 
+using ATV::cpu::device::FftBuffer;
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 

@@ -44,7 +44,7 @@ struct BlochImages
     std::vector<LatticeImage> images;
     std::vector<std::vector<Cplx>> phases; ///< [k][image].
 
-    BlochImages(std::span<const KPoint> kpts, const int m[3], const double L[3])
+    BlochImages(std::span<const electronic::KPoint> kpts, const int m[3], const double L[3])
         : images(lattice_images(m, L)), phases(kpts.size())
     {
         for (std::size_t ik = 0; ik < kpts.size(); ++ik)
@@ -59,128 +59,6 @@ struct BlochImages
         }
     }
 };
-
-} // namespace
-
-std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling)
-{
-    const auto& mesh = sampling.mesh;
-    if (std::ranges::any_of(mesh, [](int points) { return points < 1; }))
-        throw std::invalid_argument("GPW: every axis of the k mesh needs at least one point");
-
-    std::vector<KPoint> full;
-    const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
-    for (int r0 = 1; r0 <= mesh[0]; ++r0)
-    {
-        for (int r1 = 1; r1 <= mesh[1]; ++r1)
-        {
-            for (int r2 = 1; r2 <= mesh[2]; ++r2)
-            {
-                KPoint kp;
-                const int r[3] = {r0, r1, r2};
-                for (int d = 0; d < 3; ++d)
-                {
-                    // Centering adds half a mesh spacing on even axes.
-                    const int shift = sampling.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
-                    double f = (2.0 * r[d] - mesh[d] - 1.0 + shift) / (2.0 * static_cast<double>(mesh[d]));
-                    // Canonicalize to (-1/2, 1/2].
-                    f -= std::floor(f + 0.5);
-                    if (f <= -0.5)
-                        f += 1.0;
-                    kp.frac[d] = f;
-                }
-                kp.weight = w0;
-                full.push_back(kp);
-            }
-        }
-    }
-
-    if (!sampling.time_reversal)
-        return full;
-
-    // Fold kappa and -kappa (mod 1): keep the first of each pair, double its
-    // weight. Self-paired points (kappa == -kappa mod 1: components 0 or 1/2)
-    // keep weight w0.
-    std::vector<KPoint> folded;
-    std::vector<bool> used(full.size(), false);
-    const double tol = 1e-12;
-    auto same = [&](const double a[3], const double b[3]) {
-        for (int d = 0; d < 3; ++d)
-        {
-            double diff = a[d] - b[d];
-            diff -= std::nearbyint(diff); // mod 1
-            if (std::abs(diff) > tol)
-                return false;
-        }
-        return true;
-    };
-    for (std::size_t i = 0; i < full.size(); ++i)
-    {
-        if (used[i])
-            continue;
-        used[i] = true;
-        KPoint kp = full[i];
-        double neg[3] = {-kp.frac[0], -kp.frac[1], -kp.frac[2]};
-        for (std::size_t j = i + 1; j < full.size(); ++j)
-        {
-            if (used[j])
-                continue;
-            if (same(full[j].frac, neg))
-            {
-                used[j] = true;
-                kp.weight += full[j].weight;
-                break; // MP meshes have no duplicate points
-            }
-        }
-        folded.push_back(kp);
-    }
-    return folded;
-}
-
-std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)
-{
-    const auto& [points, weights] = list;
-    if (points.empty())
-        throw std::invalid_argument("GPW: the k-point list is empty");
-    if (points.size() != weights.size())
-        throw std::invalid_argument("GPW: the k-point list needs one weight per point");
-    double scale = 0;
-    for (std::size_t i = 0; i < points.size(); ++i)
-    {
-        if (!std::ranges::all_of(points[i], [](double coordinate) { return std::isfinite(coordinate); }))
-            throw std::invalid_argument("GPW: k points must be finite");
-        if (!std::isfinite(weights[i]))
-            throw std::invalid_argument("GPW: k-point weights must be finite");
-        scale = std::max(scale, std::abs(weights[i]));
-    }
-    long double total = 0;
-    if (scale > 0)
-    {
-        for (const double weight : weights)
-            total += static_cast<long double>(weight) / scale;
-    }
-    if (total == 0)
-        throw std::invalid_argument("GPW: the k-point weights add up to zero");
-    std::vector<KPoint> sampled;
-    sampled.reserve(points.size());
-    for (std::size_t i = 0; i < points.size(); ++i)
-    {
-        const auto weight = static_cast<double>((static_cast<long double>(weights[i]) / scale) / total);
-        if (!std::isfinite(weight))
-            throw std::invalid_argument("GPW: a normalized k-point weight exceeds double precision range");
-        sampled.push_back({{points[i][0], points[i][1], points[i][2]}, weight});
-    }
-    return sampled;
-}
-
-std::vector<KPoint> sample_kpoints(
-    const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling)
-{
-    return std::visit([](const auto& points) { return sample_kpoints(points); }, sampling);
-}
-
-namespace
-{
 void check_link_arguments(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
                           const double L[3], const int m[3], double screen)
 {
@@ -318,7 +196,7 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
     return operators;
 }
 
-std::vector<std::vector<Cplx>> build_bloch_cell_phases(std::span<const KPoint> kpoints,
+std::vector<std::vector<Cplx>> build_bloch_cell_phases(std::span<const electronic::KPoint> kpoints,
                                                        std::span<const std::array<int, 3>> cells)
 {
     std::vector<std::vector<Cplx>> phases(kpoints.size(), std::vector<Cplx>(cells.size()));
@@ -442,8 +320,9 @@ void supported_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, 
 } // namespace
 
 void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
-                             const double L[3], const int m[3], double screen, const std::vector<KPoint>& kpts,
-                             std::vector<CplxMatrix>& S_k, std::vector<CplxMatrix>& T_k, double eps_default)
+                             const double L[3], const int m[3], double screen,
+                             const std::vector<electronic::KPoint>& kpts, std::vector<CplxMatrix>& S_k,
+                             std::vector<CplxMatrix>& T_k, double eps_default)
 {
     const OrbitalSupport support(basis, eps_default);
     const int nb = static_cast<int>(basis.size());
@@ -726,7 +605,7 @@ struct LocalImages
         }
     }
     static void integrate(const GpwAtom& atom, const std::vector<Image>& bra, const std::vector<Image>& ket,
-                          const std::vector<KPoint>& kpts, std::vector<Cplx>& values)
+                          const std::vector<electronic::KPoint>& kpts, std::vector<Cplx>& values)
     {
         std::ranges::fill(values, Cplx{});
         for (const auto& a : bra)
@@ -749,7 +628,8 @@ struct LocalImages
 } // namespace
 
 void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisFunction>& basis,
-                 const std::vector<GpwAtom>& atoms, const double L[3], const std::vector<KPoint>& kpts, double eps)
+                 const std::vector<GpwAtom>& atoms, const double L[3], const std::vector<electronic::KPoint>& kpts,
+                 double eps)
 {
     const OrbitalSupport support(basis, eps);
     for (const auto& atom : atoms)
@@ -823,7 +703,8 @@ void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::arra
 
 void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k, const std::vector<GridBasisFunction>& basis,
                        const std::vector<GpwAtom>& atoms, const std::vector<double>& radii, const double L[3],
-                       const int mimg[3], double screen, const std::vector<KPoint>& kpts, double eps_default)
+                       const int mimg[3], double screen, const std::vector<electronic::KPoint>& kpts,
+                       double eps_default)
 {
     const OrbitalSupport support(basis, eps_default);
     const int nb = static_cast<int>(basis.size());
@@ -874,7 +755,7 @@ void projector_force_rows(const GpwGeometry& geometry, const std::vector<std::ar
     const OrbitalSupport support(geometry.ao.basis, eps_default);
     const auto& ao = geometry.ao;
     // Real Γ geometries have no Bloch grid. Their single phase is unity.
-    static const std::vector<KPoint> gamma{KPoint{}};
+    static const std::vector<electronic::KPoint> gamma{electronic::KPoint{}};
     const auto& kpts = geometry.kpoints.empty() ? gamma : geometry.kpoints;
     if (nk_density != kpts.size())
         throw std::invalid_argument("GPW projector forces require one density per k-point");
@@ -978,7 +859,8 @@ long image_index(long i, long n) { return (i - wrap_index(i, n)) / n; }
 /// Phases of the images a window covers: [k][axis][image - first image].
 using WindowPhases = std::vector<std::array<std::vector<Cplx>, 3>>;
 
-WindowPhases window_phases(const GaussianWindow& window, const UniformGrid& grid, const std::vector<KPoint>& kpts)
+WindowPhases window_phases(const GaussianWindow& window, const UniformGrid& grid,
+                           const std::vector<electronic::KPoint>& kpts)
 {
     WindowPhases phases(kpts.size());
     for (std::size_t k = 0; k < kpts.size(); ++k)
@@ -1049,7 +931,7 @@ void sum_line_images(const GridBasisFunction& bf, const GaussianWindow& window, 
 } // namespace
 
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                        const std::vector<KPoint>& kpts, double eps)
+                                        const std::vector<electronic::KPoint>& kpts, double eps)
 {
     KpointBasisGrid kbg;
     const int nb = static_cast<int>(basis.size());

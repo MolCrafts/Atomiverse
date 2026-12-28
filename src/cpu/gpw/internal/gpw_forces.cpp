@@ -511,10 +511,11 @@ Forces gamma_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GammaS
 // ── k points ────────────────────────────────────────────────────────────────
 
 /// Phase factors exp(2πi κ·T) of one lattice image per k point.
-void bloch_phases(const std::vector<KPoint>& kpoints, const std::array<int, 3>& image, std::vector<Cplx>& phases)
+void bloch_phases(const std::vector<electronic::KPoint>& kpoints, const std::array<int, 3>& image,
+                  std::vector<Cplx>& phases)
 {
     phases.clear();
-    for (const KPoint& k : kpoints)
+    for (const electronic::KPoint& k : kpoints)
     {
         const double arg =
             2.0 * std::numbers::pi * (k.frac[0] * image[0] + k.frac[1] * image[1] + k.frac[2] * image[2]);
@@ -530,7 +531,7 @@ struct BlochPair
     std::vector<Cplx> phases;
 
     void evaluate(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3],
-                  double reach, const std::vector<KPoint>& kpoints, const OrbitalSupport& support)
+                  double reach, const std::vector<electronic::KPoint>& kpoints, const OrbitalSupport& support)
     {
         s.assign(kpoints.size(), Cplx(0, 0));
         t.assign(kpoints.size(), Cplx(0, 0));
@@ -594,7 +595,7 @@ void subtract_plus_u(const GpwGeometry& geometry, const GpwDft& cfg, const Bloch
                             geometry.kpoints, S, T, cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
     std::vector<double> weights;
     weights.reserve(geometry.kpoints.size());
-    for (const KPoint& k : geometry.kpoints)
+    for (const electronic::KPoint& k : geometry.kpoints)
         weights.push_back(k.weight);
     const auto fold = [&](const std::vector<CplxMatrix>& P, double scale) {
         subtract_dftu_pulay_k(W, P, S, weights, scale, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys);

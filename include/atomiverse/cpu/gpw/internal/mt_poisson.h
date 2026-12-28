@@ -23,6 +23,13 @@
 namespace ATV::cpu::gpw
 {
 
+/// @brief Fourier coefficients of 1/r between nearest images: the interaction
+///        ends at the boundary of the cell, so G = 0 is finite.
+/// @param grid Orthorhombic grid of the cell.
+/// @return n0 · n1 · (n2/2 + 1) coefficients [Hartree Bohr³], even in every
+///         component of G.
+std::vector<double> mt_kernel(const UniformGrid& grid);
+
 /// @brief Solve the isolated (non-periodic) Poisson equation for the Hartree
 ///        potential via the Martyna–Tuckerman kernel.
 /// @param grid Uniform orthorhombic grid with vacuum padding on every axis.

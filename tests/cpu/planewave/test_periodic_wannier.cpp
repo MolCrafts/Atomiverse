@@ -33,7 +33,8 @@ TEST(PeriodicWannier, SettersRejectValuesOutsideTheirRange)
 {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
     PeriodicWannier wannier;
-    EXPECT_THROW(wannier.set_k_mesh(0), std::invalid_argument);
+    EXPECT_THROW(wannier.set_k_points({{2, 0, 2}, true, false}), std::invalid_argument);
+    EXPECT_THROW(wannier.set_k_points({{2, 2, 2}, true, true}), std::invalid_argument);
     EXPECT_THROW(wannier.set_max_iter(-1), std::invalid_argument);
     EXPECT_NO_THROW(wannier.set_max_iter(0));
     for (const double bad : {0.0, -1.0, nan})

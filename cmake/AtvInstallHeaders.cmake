@@ -56,7 +56,7 @@ function(atv_install_headers target)
             APPEND excluded
             "^(cpu|cuda)/planewave/"
             "^electronic/norm_conserving_potential\\.h$"
-            "^cpu/electronic/(berry_phase|spectrum|wannier_localization)\\.h$"
+            "^cpu/electronic/(berry_phase|k_points|spectrum|wannier_localization)\\.h$"
         )
     endif()
     if(NOT ATV_BUILD_GPW)

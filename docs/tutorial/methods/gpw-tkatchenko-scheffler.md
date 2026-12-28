@@ -95,7 +95,7 @@ materialized on a real `GpwResult` and included in `e_total`. Absolute QS
 | Basis / PP | `DZVP-MOLOPT-SR-GTH` + `GTH-PBE-q6` (O) / `GTH-PBE-q1` (H) (E_disp / F_TS basis-independent) |
 | XC + disp | PBE host + free-atom TS (\(s_R=0.94\), \(d=20\), rcut 50 Å) |
 | Occupations | RKS, 16 valence e⁻ → `n_occ = 8` |
-| Å→Bohr | `1/0.52917720859` (ATV) |
+| Å→Bohr | `units::kAngstromInBohr` |
 
 Mounted on a driver (same member):
 
@@ -260,7 +260,7 @@ const auto ts_iso = ts_pbe(Z, pos, cell0, /*periodic=*/false);
 // max |F − FD(h=1e-5)| ≤ 1e-6 Ha/Bohr; |∑F| ≤ 1e-8 Ha/Bohr
 
 // Periodic pure-RS pin (rcut 50 Å)
-const double L = 12.0 * kA2B;            // kA2B = 1.0 / 0.52917720859
+const double L = 12.0 * kA2B;            // kA2B = units::kAngstromInBohr
 const double cell[3] = {L, L, L};
 const auto ts_per = ts_pbe(Z, pos, cell, /*periodic=*/true, 50.0 * kA2B);
 // |ts_per.energy + 6.099630773386013e-4| ≤ 1e-8 Ha

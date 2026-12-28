@@ -7,11 +7,11 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
-#include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -157,11 +157,16 @@ std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang)
 
 // ── Controls ──────────────────────────────────────────────────────────────
 
-void PeriodicWannier::set_k_mesh(int points)
+void PeriodicWannier::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    if (points < 1)
-        throw std::invalid_argument("PeriodicWannier: k_mesh must be >= 1 (got " + std::to_string(points) + ")");
-    k_mesh_ = points;
+    if (std::ranges::any_of(mesh.mesh, [](int points) { return points < 1; }))
+        throw std::invalid_argument("PeriodicWannier: every axis of the k mesh needs at least one point");
+    if (mesh.time_reversal)
+    {
+        throw std::invalid_argument("PeriodicWannier: the localization needs every k point; set "
+                                    "time_reversal = false in the mesh");
+    }
+    k_points_ = mesh;
 }
 
 void PeriodicWannier::set_convergence(double tol)
@@ -214,12 +219,14 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
         throw std::invalid_argument("PeriodicWannier::compute: requires an insulator (no metallic "
                                     "smearing)");
     }
-    const auto kpoints = internal::generate_mp_mesh(k_mesh_, k_mesh_, k_mesh_).kpoints;
     std::vector<std::array<double, 3>> k_frac;
-    k_frac.reserve(kpoints.size());
-    for (const auto& k : kpoints)
-        k_frac.push_back({static_cast<double>(k[0]), static_cast<double>(k[1]), static_cast<double>(k[2])});
-    const electronic::WannierMesh links(k_frac, k_mesh_, frame.box.cell());
+    std::vector<Vec3> kpoints;
+    for (const auto& k : electronic::sample_kpoints(k_points_))
+    {
+        k_frac.push_back({k.frac[0], k.frac[1], k.frac[2]});
+        kpoints.emplace_back(k.frac[0], k.frac[1], k.frac[2]);
+    }
+    const electronic::WannierMesh links(k_frac, k_points_.mesh, frame.box.cell());
 
     const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
     if (n_elec < 1)

@@ -4,7 +4,7 @@
 /// GPW Poisson / GGA / multigrid would otherwise plan and allocate on every
 /// transform. Geometry is fixed for a `calc_energy()`, and SCF reuses the same few grid
 /// shapes (primary + multigrid levels). This cache mirrors the plane-wave
-/// `FFTPlan3D` / `FftBuffer` pattern without a public API: one r2c/c2r (or
+/// `FFTPlan3D` pattern without a public API: one r2c/c2r (or
 /// c2c) plan pair per thread per `(n0,n1,n2)`, with reusable aligned scratch.
 /// Plan creation is mutex-guarded (the planner is not thread-safe); execute
 /// uses the new-array calls so multi-alpha callers can point at their own
@@ -17,66 +17,13 @@
 /// multi-out plans are lazy on first many_* use.
 #pragma once
 
+#include "atomiverse/cpu/device/fft_buffer.h"
+
 #include <cstddef>
 #include <fftw3.h>
-#include <new>
 
 namespace ATV::cpu::gpw
 {
-
-/// @brief RAII `fftw_malloc` buffer (SIMD-aligned). Idempotent `resize`.
-/// @tparam T Element type (`double` or `fftw_complex`).
-template <typename T>
-class FftBuffer
-{
-    T* p_ = nullptr;
-    std::size_t n_ = 0;
-
-  public:
-    FftBuffer() = default;
-    explicit FftBuffer(std::size_t n) { resize(n); }
-    ~FftBuffer()
-    {
-        if (p_)
-            fftw_free(p_);
-    }
-    FftBuffer(const FftBuffer&) = delete;
-    FftBuffer& operator=(const FftBuffer&) = delete;
-    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_)
-    {
-        o.p_ = nullptr;
-        o.n_ = 0;
-    }
-    FftBuffer& operator=(FftBuffer&& o) noexcept
-    {
-        if (this != &o)
-        {
-            if (p_)
-                fftw_free(p_);
-            p_ = o.p_;
-            n_ = o.n_;
-            o.p_ = nullptr;
-            o.n_ = 0;
-        }
-        return *this;
-    }
-
-    /// @brief Ensure capacity for `n` elements (no-op when unchanged).
-    void resize(std::size_t n)
-    {
-        if (n == n_)
-            return;
-        if (p_)
-            fftw_free(p_);
-        p_ = static_cast<T*>(fftw_malloc(sizeof(T) * n));
-        if (!p_ && n > 0)
-            throw std::bad_alloc();
-        n_ = n;
-    }
-    T* data() { return p_; }
-    [[nodiscard]] const T* data() const { return p_; }
-    [[nodiscard]] std::size_t size() const { return n_; }
-};
 
 /// @brief Cached r2c + c2r plans and primary scratch for shape `(n0,n1,n2)`.
 ///
@@ -153,12 +100,12 @@ class R2cFft
     fftw_plan bwd_ = nullptr;
     fftw_plan many_fwd_ = nullptr;
     fftw_plan many_bwd_ = nullptr;
-    FftBuffer<double> r_;
-    FftBuffer<fftw_complex> c_;
-    FftBuffer<double> r2_;
-    FftBuffer<fftw_complex> c2_;
-    FftBuffer<double> r_many_;
-    FftBuffer<fftw_complex> c_many_;
+    device::FftBuffer<double> r_;
+    device::FftBuffer<fftw_complex> c_;
+    device::FftBuffer<double> r2_;
+    device::FftBuffer<fftw_complex> c2_;
+    device::FftBuffer<double> r_many_;
+    device::FftBuffer<fftw_complex> c_many_;
 };
 
 /// @brief Cached out-of-place c2c forward/backward plans for multigrid DFT.
@@ -192,8 +139,8 @@ class C2cFft
     long ntot_ = 0;
     fftw_plan fwd_ = nullptr;
     fftw_plan bwd_ = nullptr;
-    FftBuffer<fftw_complex> in_;
-    FftBuffer<fftw_complex> out_;
+    device::FftBuffer<fftw_complex> in_;
+    device::FftBuffer<fftw_complex> out_;
 };
 
 } // namespace ATV::cpu::gpw

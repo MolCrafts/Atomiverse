@@ -86,10 +86,9 @@ class PhononDispersion
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K.
     ///
-    /// Waypoints match `cpu::pw::Bands::set_diamond_path` (fractional of the
-    /// primitive reciprocal lattice).
-    ///
-    /// @param n_seg Samples per segment (including shared endpoints once).
+    /// The path of the band structures, `cpu::electronic::fcc_band_path`.
+    /// @param n_seg Samples per segment (including shared endpoints once), >= 2.
+    /// @throws std::invalid_argument when @p n_seg < 2.
     void set_diamond_path(int n_seg = 4);
 
     /// @brief \(\omega(\mathbf{q})\) for every point in `qfrac`.

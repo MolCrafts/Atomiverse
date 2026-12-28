@@ -293,9 +293,11 @@ dRPA screening above; the diagonal correlation self-energy
 transition densities (same form as molecular `G0W0<RHF>::run` / PySCF
 `GWExact`), with spectral broadening \(\eta = 10^{-8}\) Ha (`kBroadening` in
 `src/cpu/gpw/internal/correlation.cpp`). Exact-exchange diagonals \(\Sigma_{x,p}\) use
-**Martyna–Tuckerman truncated Coulomb**, so the path is G=0-safe without a
-periodic-HF operator; on a mesh they include the occupied orbitals of the same
-\(k\) only. \(v_{\mathrm{xc},p}\) is the SCF functional's local
+the Coulomb interaction cut off at the boundary of the crystal of the mesh
+(\(N_1\times N_2\times N_3\) cells, Martyna–Tuckerman kernel), so
+\(q+G=0\) is finite and the sum converges fast with the mesh. They sum the
+occupied orbitals of all \(k\) points, which needs a mesh along the axes of the
+cell. \(v_{\mathrm{xc},p}\) is the SCF functional's local
 potential on the (BZ-weighted) density. Each MO is solved by Newton iteration
 (residual tol \(10^{-8}\) Ha), **not** the linearized \(Z\)-factor form:
 
@@ -350,7 +352,8 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
   \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\) on the same host and core
   count.
 - **Unit tier** (not e2e), on model orbitals: two k points ≡ Γ of the doubled
-  cell for MP2, dRPA and the \(G_0W_0\) screening (\(10^{-8}\) relative); two
+  cell for MP2 and dRPA (\(10^{-8}\) relative) and for \(G_0W_0\) levels
+  (\(10^{-6}\) Ha); two
   equal spins ≡ closed shell; stored (RI) ≡ direct (Poisson) assembly; one pair
   ≡ the plasmon formula; quasiparticle levels ≡ under orbital phases; guard
   throws.
@@ -860,8 +863,8 @@ const G0W0Result& gw = mk.g0w0();   // gw.gap_ev, gw.mf_gap_ev, gw.ip_ev, gw.ea_
 | SCF | converged; `n_kpts = 2`; `C_k.size() = 2` | hard | |
 | \(E_{\mathrm{SCF}}\) | **−15.5751660198 Ha** (7 iters) | setup | |
 | KS min-direct gap | **1.561055 eV** | finite > 0 | |
-| **QP min-direct gap** | **10.820328 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
+| **QP min-direct gap** | **10.332326 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.056105 / +0.435811 Ha | HOMO < LUMO | report \(k\) |
 | Newton | `converged == true` | hard | all orbits, all \(k\) |
 | RI / counts | `ri == true`; `n_occ = 8`; `n_virt = 2` | hard | |
 | Wall (SCF + G0W0, OMP=4) | ~10 s | ≤ 60 s | `perf_exempt` |
@@ -925,8 +928,8 @@ const G0W0Result& gw = mk.g0w0();   // gw.n_kpts == 2; gw.gap_ev = min_k direct 
 | -------- | -----------------: | --- | ----- |
 | \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | **−15.5751660198 Ha** | info | 7 iters; ≡ RKS multi-k |
 | KS min-direct gap α | **1.561055 eV** | > 0 | ≡ RKS multi-k |
-| **min-direct QP gap α** | **10.820328 eV** | \|gap − 10.820328\| ≤ **0.5 eV** | equal to the RKS value ([periodic-gw-finite-q](#periodic-gw-finite-q)) |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
+| **min-direct QP gap α** | **10.332326 eV** | \|gap − 10.332326\| ≤ **0.5 eV** | equal to the RKS value ([periodic-gw-finite-q](#periodic-gw-finite-q)) |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.056105 / +0.435811 Ha | HOMO < LUMO | report \(k\) |
 | \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / `n_kpts` / `ri` / Newton | 8 / 4 / 2 / true / converged | exact | `C_k.size()==C_k_beta.size()==n_kpts` |
 | Wall (SCF + UGW) | **~16 s** | ≤ 60 s | `perf_exempt` |
 

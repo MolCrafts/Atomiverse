@@ -392,9 +392,41 @@ TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
     method.set_max_iter(1);
     method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
     method.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.5);
-    method.set_extra_bands(2);
     method.build(frame);
     const auto& r = method.calc_energy(frame);
     EXPECT_FALSE(r.converged);
     EXPECT_LT(r.e_total, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
+}
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
+{
+    // The k points keep the mirror plane between the two atoms. The gradient
+    // of the odd orbital has no even part there, so only the occupation of the
+    // lowest orbital tells this stationary state from the minimum.
+    const auto atoms = h2_atoms();
+    const auto solve = [&](bool transformation, const std::vector<CplxMatrix>* guess) {
+        GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/40.0, ATV::cpu::xc::XCType::PADE};
+        GpwDftAccess::set_cell(method, {8.0, 8.0, 8.0});
+        method.set_orbital_transformation(transformation);
+        method.set_convergence(1e-8);
+        method.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
+        GpwDftAccess::build(method, atoms);
+        return GpwDftAccess::run(method, atoms, nullptr, nullptr, nullptr, guess);
+    };
+    const GpwResult ground = solve(false, nullptr);
+    ASSERT_TRUE(ground.converged);
+    std::vector<CplxMatrix> odd;
+    for (const CplxMatrix& C : ground.C_k)
+    {
+        CplxMatrix P = CplxMatrix::from_shape({C.shape(0), C.shape(0)});
+        for (std::size_t mu = 0; mu < C.shape(0); ++mu)
+        {
+            for (std::size_t nu = 0; nu < C.shape(0); ++nu)
+                P(mu, nu) = 2.0 * C(mu, 1) * std::conj(C(nu, 1));
+        }
+        odd.push_back(std::move(P));
+    }
+    const GpwResult result = solve(true, &odd);
+    EXPECT_TRUE(result.converged);
+    EXPECT_NEAR(result.e_total, ground.e_total, 1e-7);
 }

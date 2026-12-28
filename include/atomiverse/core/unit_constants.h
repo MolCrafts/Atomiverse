@@ -19,8 +19,9 @@
 /// Base units (first enumerator in each dimension):
 ///   Length: Bohr      Energy: Hartree      Angle: Rad      Force: Hartree/Bohr
 ///
-/// CODATA 2006 round-trip values (BOHR = 0.52917721092 Å, HARTREE2EV =
-/// 27.211386245988) are pinned: every reference integral was made with them.
+/// The Bohr radius of CODATA 2010 (0.52917721092 Å) and the Hartree energy of
+/// CODATA 2018 (27.211386245988 eV) are pinned: every reference integral was
+/// made with them.
 #pragma once
 
 #include "atomiverse/core/quantity.h"

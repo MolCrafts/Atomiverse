@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -362,6 +363,18 @@ linalg::CplxMatrix ot_parameterize_k(const linalg::CplxMatrix& C0, const linalg:
     const linalg::CplxMatrix sincU =
         linalg::herm_function(G, [](double t) { return c_sinc(std::sqrt(std::max(t, 0.0))); });
     return linalg::c_mul(C0, cosU) + linalg::c_mul(x, sincU);
+}
+
+std::vector<double> diagonalize_subspace_k(linalg::CplxMatrix& C, const linalg::CplxMatrix& H,
+                                           const linalg::CplxMatrix& S, std::span<linalg::CplxMatrix* const> attached)
+{
+    std::vector<double> energies;
+    linalg::CplxMatrix U;
+    linalg::eigh_hermitian(linalg::c_dagger_mul(C, linalg::c_mul(H, C)), energies, U);
+    C = linalg::lowdin_orthonormalize_k(linalg::c_mul(C, U), S);
+    for (linalg::CplxMatrix* matrix : attached)
+        *matrix = linalg::c_mul(*matrix, U);
+    return energies;
 }
 
 OtPrecondSingleInverseK::OtPrecondSingleInverseK(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,

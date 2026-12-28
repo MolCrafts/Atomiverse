@@ -28,7 +28,6 @@ namespace
 {
 
 using internal::CplxMatrix;
-using internal::KPoint;
 using Cplx = std::complex<double>;
 
 /// Gives a method other k points and takes them back at the end of the scope,
@@ -64,9 +63,9 @@ bool is_gamma_mesh(const GpwDft& method)
 }
 
 /// The points of a path. Their weights do not matter for a spectrum.
-std::vector<KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac)
+std::vector<electronic::KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac)
 {
-    std::vector<KPoint> kpoints;
+    std::vector<electronic::KPoint> kpoints;
     kpoints.reserve(kfrac.size());
     for (const auto& k : kfrac)
         kpoints.push_back({{k[0], k[1], k[2]}, 1.0 / static_cast<double>(kfrac.size())});
@@ -112,7 +111,7 @@ void require_bands(const GpwDft& m, int n_bands)
 class PathHamiltonian
 {
   public:
-    PathHamiltonian(const GpwDft& method, const std::vector<KPoint>& path)
+    PathHamiltonian(const GpwDft& method, const std::vector<electronic::KPoint>& path)
         : geometry_(internal::GpwDftAccess::geometry(method)), nb_(geometry_.ao.nb())
     {
         const auto& ao = geometry_.ao;
@@ -218,7 +217,7 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     const GpwResult& scf = method.calc_energy(frame);
     gamma.reset();
 
-    const std::vector<KPoint> path = kpoints_from_frac(kfrac_);
+    const std::vector<electronic::KPoint> path = kpoints_from_frac(kfrac_);
     const PathHamiltonian hamiltonian(method, path);
     const int nk = static_cast<int>(path.size());
     BandsResult out;
@@ -307,7 +306,7 @@ void flatten_spectrum(const std::vector<std::vector<double>>& evals, const std::
 void Dos::set_k_points(std::optional<ATV::electronic::MonkhorstPack> mesh)
 {
     if (mesh)
-        (void)internal::sample_kpoints(*mesh);
+        (void)electronic::sample_kpoints(*mesh);
     k_points_ = mesh;
 }
 

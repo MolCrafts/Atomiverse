@@ -22,10 +22,7 @@
 ///     ρ_k(g) = Σ_μν P^k_μν χ_μ^k(g) conj(χ_ν^k(g));
 ///     V^k(μν) = Σ_g w V(g) conj(χ_μ^k(g)) χ_ν^k(g).
 ///
-/// Monkhorst-Pack mesh: κ_d = (2r − N_d − 1)/(2N_d), r = 1..N_d (even N ⇒
-/// Γ-avoiding mesh, e.g. N=2 → ±1/4). Optional time-reversal folding keeps one
-/// of each ±κ pair with doubled weight (exact for RKS: the density uses only Re
-/// P_k).
+/// The points come from `cpu::electronic::sample_kpoints`.
 #pragma once
 
 #include <array>
@@ -40,9 +37,9 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/gpw/gpw.h"           // internal::GpwAtom, GridBasisFunction
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
-#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::gpw::internal
 {
@@ -76,30 +73,6 @@ void for_each_k(int first, int nk, int stride, Op op)
 
 /// Bloch density C diag(f) C† for the supplied occupied or fractional bands.
 CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ);
-
-/// @brief One sampled k-point: fractional coordinates and quadrature weight.
-struct KPoint
-{
-    double frac[3] = {0, 0, 0}; ///< κ, fractional reciprocal coordinates.
-    double weight = 1.0;        ///< Σ w = 1 over the sampled set.
-};
-
-/// @brief The points of a regular mesh, canonicalized to (−1/2, 1/2].
-/// @param sampling Mesh, centering, and whether to keep one point of each
-///        pair ±k with the weight of both.
-/// @return Fractional reciprocal coordinates with weights that sum to 1.
-/// @throws std::invalid_argument when an axis has less than one point.
-std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling);
-
-/// @brief The points of an explicit list, in its order.
-/// @param list Finite points and one finite weight each, with a nonzero total.
-/// @return The points with weights that sum to 1.
-/// @throws std::invalid_argument for any other list.
-std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list);
-
-/// @brief The points of either kind of sampling.
-std::vector<KPoint> sample_kpoints(
-    const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling);
 
 /// @brief Physical reciprocal-space data for one AO Fourier-overlap link.
 struct FourierOverlapLink
@@ -143,7 +116,7 @@ void accumulate_bloch_density_stack(const CplxMatrix& P, double weight, std::spa
                                     std::vector<std::vector<double>>& density_stack);
 
 /// Collocation phases in the order of the supplied k points and image cells.
-std::vector<std::vector<std::complex<double>>> build_bloch_cell_phases(std::span<const KPoint> kpoints,
+std::vector<std::vector<std::complex<double>>> build_bloch_cell_phases(std::span<const electronic::KPoint> kpoints,
                                                                        std::span<const std::array<int, 3>> cells);
 
 /// Real-space density stack from the selected rank-local or complete k set.
@@ -180,12 +153,14 @@ struct OrbitalSupport
 /// @param S_k   Out: per-k overlap, resized to kpts.size() (nb × nb).
 /// @param T_k   Out: per-k kinetic energy [Hartree].
 void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
-                             const double L[3], const int m[3], double screen, const std::vector<KPoint>& kpts,
-                             std::vector<CplxMatrix>& S_k, std::vector<CplxMatrix>& T_k, double eps_default = 0);
+                             const double L[3], const int m[3], double screen,
+                             const std::vector<electronic::KPoint>& kpts, std::vector<CplxMatrix>& S_k,
+                             std::vector<CplxMatrix>& T_k, double eps_default = 0);
 
 /// Add the analytic GTH short-range potential to each Bloch matrix.
 void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisFunction>& basis,
-                 const std::vector<GpwAtom>& atoms, const double L[3], const std::vector<KPoint>& kpts, double eps);
+                 const std::vector<GpwAtom>& atoms, const double L[3], const std::vector<electronic::KPoint>& kpts,
+                 double eps);
 
 /// Differentiate the screened local operator using translation invariance.
 void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
@@ -209,7 +184,8 @@ void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::arra
 /// @param kpts  Sampled k-points.
 void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k, const std::vector<GridBasisFunction>& basis,
                        const std::vector<GpwAtom>& atoms, const std::vector<double>& radii, const double L[3],
-                       const int mimg[3], double screen, const std::vector<KPoint>& kpts, double eps_default = 0);
+                       const int mimg[3], double screen, const std::vector<electronic::KPoint>& kpts,
+                       double eps_default = 0);
 
 /// Stream Γ force coefficients in atomic units before the density is known.
 /// The callback receives atom, Cartesian axis, AO row, AO column and the
@@ -250,7 +226,7 @@ struct KpointBasisGrid
 /// @param grid Uniform density grid. @param basis Global basis.
 /// @param kpts Sampled k-points. @param eps Gaussian tail drop threshold.
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                        const std::vector<KPoint>& kpts, double eps);
+                                        const std::vector<electronic::KPoint>& kpts, double eps);
 
 /// @brief Accumulate w_k · ρ_k(r) into `rho` (length npts) from Hermitian P_k.
 /// @param kbg Pre-summed basis grid. @param ik k index into kbg.chi.

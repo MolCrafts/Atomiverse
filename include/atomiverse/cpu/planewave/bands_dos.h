@@ -22,7 +22,7 @@
 ///   // then NSCF path; br.e_fermi_ry. Both together: shared μ, free M.
 ///
 ///   cpu::pw::Dos dos;
-///   dos.set_k_mesh(4);
+///   dos.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 ///   dos.set_n_bands(8);
 ///   dos.set_broadening(0.05);
 ///   auto dr = dos.compute(pw, frame);     // dos, n_elec_to_vbm
@@ -39,6 +39,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::pw
 {
@@ -142,7 +143,8 @@ class Bands
     /// @throws std::invalid_argument when @p kfrac is empty.
     void set_path(std::vector<std::array<double, 3>> kfrac);
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K.
-    /// @param n_seg Number of samples per segment (including endpoints once).
+    /// @param n_seg Number of samples per segment (including endpoints once), >= 2.
+    /// @throws std::invalid_argument when @p n_seg < 2.
     void set_diamond_path(int n_seg = 4);
     /// @brief Fractional k-points of the path.
     [[nodiscard]] const std::vector<std::array<double, 3>>& kfrac() const { return kfrac_; }
@@ -177,12 +179,12 @@ class Bands
 class Dos
 {
   public:
-    /// @brief Monkhorst-Pack mesh of the DOS, independent of the SCF mesh.
-    /// @param points Points per dimension, >= 1. Default 4.
-    /// @throws std::invalid_argument when @p points < 1.
-    void set_k_mesh(int points);
-    /// @brief DOS k-points per dimension.
-    [[nodiscard]] int k_mesh() const { return k_mesh_; }
+    /// @brief k points of the DOS, independent of the SCF mesh.
+    /// @param mesh Mesh. Default 4×4×4 with Γ, one point of each pair ±k.
+    /// @throws std::invalid_argument when an axis has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Mesh of the DOS.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief Bands per k-point (must cover valence + some conduction).
     /// @param count >= 2. Default 8.
@@ -217,7 +219,7 @@ class Dos
     [[nodiscard]] DosResult compute(const PW& method, const cpu::Frame& frame) const;
 
   private:
-    int k_mesh_ = 4;
+    ATV::electronic::MonkhorstPack k_points_{{4, 4, 4}, /*gamma_centered=*/true, /*time_reversal=*/true};
     int n_bands_ = 8;
     double sigma_ry_ = 0.05;
     int n_bins_ = 200;

@@ -5,14 +5,14 @@
 /// This is the core GPW bridge (spec D2): the density matrix in the contracted
 /// Gaussian basis is mapped to ρ(r) on a uniform grid (`collocate_density`), and
 /// a real-space potential V(r) is integrated back to V_μν = ∫ φ_μ V φ_ν dr
-/// (`integrate_potential`). The FFT Poisson step that turns ρ into V_Hartree is
-/// added on top in a later task; this module is FFT-free and validated by the
-/// round trips ∫ρ = Tr(P S) and integrate(V≡1) = S.
+/// (`integrate_potential`). `poisson_fft.h` turns ρ into V_Hartree; this module
+/// is FFT-free and validated by the round trips ∫ρ = Tr(P S) and
+/// integrate(V≡1) = S.
 ///
-/// Phase 1 scope: orthorhombic cell, isolated/non-periodic evaluation (Gaussians
-/// assumed well inside the box — periodic image sums are a documented TODO for
-/// the periodic Ar/H2 milestone). Dense evaluation, suited to the small systems
-/// of the early milestones.
+/// The cell is orthorhombic. The solvers use the compact representation
+/// (`build_compact_basis_grid`), which adds up every periodic image that
+/// reaches a grid point, or keeps the Gaussians of an isolated system as they
+/// are. The dense functions (`eval_basis_on_grid`) are for isolated systems.
 #pragma once
 
 #include <array>
@@ -124,7 +124,9 @@ double basis_function_radius(const GridBasisFunction& bf, double eps);
 /// @param eps drop a function at a point when |φ| <= eps; chosen tight enough
 ///        (default 1e-12) that the dropped Gaussian tails are below the SCF
 ///        energy tolerance, so collocation/integration are bit-equivalent to the
-///        dense path. @param periodic see `eval_basis_on_grid`.
+///        dense path.
+/// @param periodic Add up all periodic images, wherever the atoms are. False
+///        cuts the Gaussians of an isolated system at the box.
 CompactBasisGrid build_compact_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
                                           bool periodic, double eps = 1e-12);
 
@@ -148,14 +150,10 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
 void integrate_potential_spin(const CompactBasisGrid& cbg, int nbasis, const std::vector<double>& V_a,
                               const std::vector<double>& V_b, std::vector<double>& out_a, std::vector<double>& out_b);
 
-/// @brief Evaluate every basis function at every grid point.
-/// @param periodic When true, the Gaussian-to-grid displacement uses the
-///        minimum image per axis, so atoms outside [0,L) (unwrapped periodic
-///        slab atoms) collocate through their nearest image. False = isolated
-///        (Martyna-Tuckerman); raw displacement, Gaussians assumed inside the box.
+/// @brief Evaluate every basis function of an isolated system at every grid
+///        point, without periodic images.
 /// @return Row-major (npts x nbasis) matrix Phi, Phi[g*nbasis + u] = φ_u(r_g).
-std::vector<double> eval_basis_on_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                       bool periodic = false);
+std::vector<double> eval_basis_on_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis);
 
 /// @brief Collocate the electron density ρ(r) = Σ_uv P_uv φ_u(r) φ_v(r).
 /// @param P Symmetric density matrix, row-major nbasis x nbasis.

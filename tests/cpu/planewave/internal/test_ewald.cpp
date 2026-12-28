@@ -51,7 +51,7 @@ TEST(EwaldSummation, ForcesBohrMatchesEnergyFiniteDifference)
     const double to_ev_a = units::convert(1.0, units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
     // FD of energy [Ha] w.r.t. R [Å]: F_Ha/Å = -dE/dR_Å;
     // convert to Ha/Bohr: F_Ha/Bohr = F_Ha/Å / a2b
-    const double a2b = 1.8897259886;
+    const double a2b = units::kAngstromInBohr;
 
     for (int ia = 0; ia < 2; ++ia)
     {
@@ -121,7 +121,7 @@ TEST(EwaldSummation, TotalEnergyMatchesChargedCubicMadelungWithBackground)
     // Makov & Payne, Phys. Rev. B 51, 4014 (1995), cubic Madelung constant.
     // This analytic pin includes the background, independent of a PW solver.
     constexpr auto alpha_m = static_cast<AccReal>(2.837297479480619);
-    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
+    constexpr auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     const cpu::Box box = cpu::Box::cubic(6);
     const EwaldSummation e({{0, 0, 0}}, {1}, box);
     EXPECT_NEAR(e.total_energy(), -alpha_m / (AccReal(2) * 6 * a2b), 1e-12);
@@ -142,7 +142,7 @@ TEST(EwaldSummation, TotalEnergyMatchesNeutralRockSaltMadelung)
     // Rock-salt conventional cube: four ion pairs, nearest distance L/2.
     // The analytic lattice constant is M_NaCl=1.7475645946331821906...
     constexpr auto madelung = static_cast<AccReal>(1.7475645946331821906);
-    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
+    constexpr auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     const AccReal side = 5.64;
     std::vector<Vec3> pos{{0, 0, 0},    {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0},
                           {.5, .5, .5}, {.5, 0, 0},  {0, .5, 0},  {0, 0, .5}};

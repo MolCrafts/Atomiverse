@@ -404,7 +404,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         // Fixed closed shells certify against the requested density grid.
         // Other paths reuse the alias-free orbital grid for the scalar FFT.
         auto& check = !spin && !smear ? ws : orbitals;
-        FftBuffer<fftw_complex> residual_work(static_cast<std::size_t>(check.nr));
+        device::FftBuffer<fftw_complex> residual_work(static_cast<std::size_t>(check.nr));
         for (int s = 0; s < ns; ++s)
         {
             ws.bind({grid.modes});

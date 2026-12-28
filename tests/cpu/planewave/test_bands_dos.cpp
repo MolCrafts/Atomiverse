@@ -51,7 +51,7 @@ TEST(Dos, SettersRejectValuesOutsideTheirRange)
 {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
     Dos dos;
-    EXPECT_THROW(dos.set_k_mesh(0), std::invalid_argument);
+    EXPECT_THROW(dos.set_k_points({{4, 0, 4}}), std::invalid_argument);
     EXPECT_THROW(dos.set_n_bands(1), std::invalid_argument);
     for (const double sigma : {0.0, -0.05, nan, std::numeric_limits<double>::infinity()})
         EXPECT_THROW(dos.set_broadening(sigma), std::invalid_argument);

@@ -118,7 +118,7 @@ H-bonded water dimer of [`gpw-ts-ice`](gpw-tkatchenko-scheffler.md#gpw-ts-ice)
 | H2 | 3.758602 | 0.000000 | 0.504284 |
 | H3 | 3.758602 | 0.000000 | −0.504284 |
 
-Cell ABC **12.0 12.0 12.0 Å**, PERIODIC XYZ; Å→Bohr \(1/0.52917720859\) (ATV).
+Cell ABC **12.0 12.0 12.0 Å**, PERIODIC XYZ; Å→Bohr `units::kAngstromInBohr`.
 Basis / PP `DZVP-MOLOPT-SR-GTH` + `GTH-PBE-q6` (O) / `GTH-PBE-q1` (H); PBE; RKS,
 16 valence e⁻ → `n_occ = 8`. For free-atom MBD, \(E_{\mathrm{disp}}\) and
 \(\mathbf F^{\mathrm{MBD}}\) are basis-independent; the short SCF only
@@ -307,7 +307,7 @@ forces}`) against the libMBD energy pin and an independent central FD
 [`gpw-d4-forces`](gpw-d4.md#gpw-d4-forces).
 
 ```cpp
-std::vector<int> Z = {8, 1, 1, 8, 1, 1};   // pos in Bohr, kA2B = 1.0 / 0.52917720859
+std::vector<int> Z = {8, 1, 1, 8, 1, 1};   // pos in Bohr, kA2B = units::kAngstromInBohr
 const double cell0[3] = {0.0, 0.0, 0.0};
 const MbdResult mbd = mbd_rsscs_pbe(Z, pos, cell0, /*periodic=*/false);
 // mbd.energy [Ha] ↔ libMBD pin; mbd.forces [Ha/Bohr] ↔ independent FD

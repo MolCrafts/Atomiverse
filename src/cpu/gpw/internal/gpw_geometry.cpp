@@ -123,7 +123,7 @@ GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms, std::array<double,
     }
 }
 
-void GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled, double eps)
+void GpwGeometry::assemble_bloch_grid(std::vector<electronic::KPoint> sampled, double eps)
 {
     kpoints = std::move(sampled);
     if (product_grid.levels.empty())

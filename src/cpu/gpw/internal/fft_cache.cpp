@@ -64,8 +64,8 @@ void R2cFft::ensure_backward_plan()
     // MEASURE may destroy both arrays. A caller can already have populated
     // primary, alternate or external buffers, so none may be planning scratch.
     // Execution always uses the new-array call after these buffers are freed.
-    FftBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
-    FftBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
+    device::FftBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
+    device::FftBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
     std::scoped_lock lock(device::fft_planner_mutex());
     if (bwd_)
         return;

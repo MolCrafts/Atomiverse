@@ -6,8 +6,7 @@ manifold \(C^\dagger S C = I\) instead of a dense generalized eigensolve +
 Pulay DIIS every outer step. The only switch is
 `cpu::gpw::GpwDft::set_orbital_transformation` (default off). It
 combines with open-shell fillings (`set_spin`), Bloch sampling
-(`set_k_points`), Dudarev `set_plus_u`, and metallic `set_smearing` /
-`set_extra_bands`. The sections bind the configured method through
+(`set_k_points`), Dudarev `set_plus_u`, and metallic `set_smearing`. The sections bind the configured method through
 `cpu::gpw::GPWEvaluator(std::move(dft), …)` and run `cpu::single_point(frame,
 eval)`; the no-section variants call the method directly (`build(frame)` →
 `calc_energy(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
@@ -86,6 +85,10 @@ density until residual / energy criteria meet `tol`. Algorithm by combination:
 - Γ RKS / UKS, multi-k RKS / UKS without U: joint Polak–Ribière+ CG with Armijo
   line search on the rebuilt total energy (one step per outer; joint over the
   concatenated spin × k variables on multi-k UKS).
+- multi-k with integer occupations: the gradient also vanishes in a state that
+  leaves a lower orbital of another symmetry empty. At convergence the occupied
+  bands are compared with the lowest ones of the final Hamiltonian; if they
+  differ, the minimization goes on from the lowest ones.
 - multi-k with `plus_u`, integer occupations: CP2K-style OUTER_SCF — rebuild
   every \(H_k^\sigma\) (including \(V_U^\sigma\)) from the k-summed density, then
   a **fixed-H** OT band minimize on each local \((k,\sigma)\)
@@ -150,8 +153,7 @@ E_{\mathrm{entropy}} = -\sigma\sum_{\sigma kb} w_k\, s_{\sigma kb},\qquad
 \texttt{e\_fermi} = \mu .
 \]
 
-`extra_bands` adds empty MOs above \(n_{\mathrm{occ}}\) (API parity with CP2K
-`ADDED_MOS` / PW `extra_bands`); under UKS smearing `n_alpha` / `n_beta` only
+The orbitals span the whole basis; under UKS smearing `n_alpha` / `n_beta` only
 seed the initial density and the magnetization is free.
 
 ## Common systems
@@ -161,8 +163,7 @@ seed the initial density and the magnetization is free.
 (Frame in Å via `units::kBohrInAngstrom`), DZV-GTH-PADE / GTH-PADE-q1, PADE,
 **100 Ry** single density grid (`NGRIDS 1` on the twins). +U variants: H
 \(L=0\), \(U-J=4.0\) eV, `PLUS_U_METHOD MULLIKEN`. Smearing variants:
-Fermi–Dirac `degauss = 0.02` Ry (CP2K \(T_e = 3157.75\) K), `extra_bands = 2` /
-`ADDED_MOS 2`, explicit \(\kappa = (1/4,0,0)\) with weight 1.
+Fermi–Dirac `degauss = 0.02` Ry (CP2K \(T_e = 3157.75\) K, `ADDED_MOS 2`), explicit \(\kappa = (1/4,0,0)\) with weight 1.
 
 ```cpp
 constexpr double b2a = units::kBohrInAngstrom;  // Frame is Å
@@ -184,7 +185,7 @@ const cpu::gpw::Kind H{molrs::Element::H,
 2 Na at (0,0,0) and (½,½,½) = (2.1125, 2.1125, 2.1125) Å, `DZVP-MOLOPT-SR-GTH` /
 `GTH-PBE-q9` (\(Z_{\mathrm{val}}=9\) → \(N_e=18\)), PADE, **150 Ry**,
 Monkhorst–Pack \(2\times2\times2\) with time-reversal fold, Fermi–Dirac
-`degauss = 0.02` Ry, `extra_bands = 4`, `tol=1e-6`, `eps_default=1e-7`,
+`degauss = 0.02` Ry, `tol=1e-6`, `eps_default=1e-7`,
 a DIIS history of 6, mixing 0.4, OT `max_iter=200` (DIIS 120). CP2K 2026.1 DIIS +
 FERMI_DIRAC twin (`na_ot_fermi_dirac.inp`; ADDED_MOS 4, \(T_e = 3157.75\) K):
 example \(E_{\mathrm{tot}}\) **−92.76593904 Ha** (not an ATV pin), wall
@@ -215,7 +216,6 @@ m.set_eps_default(1e-7);
 m.set_mixing(0.4);
 m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
-m.set_extra_bands(4);
 m.set_orbital_transformation(true);
 ```
 
@@ -562,7 +562,6 @@ m.set_convergence(1e-7);
 m.set_mixing(0.35);
 m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (CP2K Te ≈ 3157.75 K)
-m.set_extra_bands(2);
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.set_orbital_transformation(true);
 m.build(frame);
@@ -742,7 +741,6 @@ m.set_convergence(1e-7);
 m.set_mixing(0.35);
 m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
-m.set_extra_bands(2);
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.set_orbital_transformation(true);
 m.build(frame);

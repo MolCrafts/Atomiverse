@@ -31,7 +31,8 @@
 ///   - PW86PBE: Perdew and Wang, PRB 33, 8800 (1986), original PW86
 ///     exchange with PBE correlation, evaluated on the plane-wave grid.
 ///   - OptB88VdW semi-local: optimized B88 exchange (Klimeš et al., J. Phys.:
-///     Condens. Matter 22, 022201 (2010)) + PW92 LDA correlation. Pair with GPW
+///     Condens. Matter 22, 022201 (2010)) + PW92 LDA correlation in the
+///     original rounding. Pair with GPW
 ///     `vdw_df` (DRSLL) for full optB88-vdW.
 ///   - B3LYP: Stephens, Devlin, Chabalowski, Frisch, J. Phys. Chem. 98, 11623 (1994)
 ///   - PBE0: Adamo, Barone, J. Chem. Phys. 110, 6158 (1999)

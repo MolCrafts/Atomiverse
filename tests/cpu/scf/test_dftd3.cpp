@@ -69,9 +69,8 @@ TEST(D3BJ, CompleteReferenceTablesAndConventions)
             EXPECT_TRUE(any_positive) << a << ' ' << b;
         }
     }
-    // The molecular model keeps simple-dftd3's k2-folded mctc radii, distinct
-    // from the CP2K radii of the periodic dispersion::D3Params consumers.
-    EXPECT_NE(p.rcov[1], (4.0 / 3.0) * .32 / 0.52917720859);
+    // Covalent radii in Bohr with the factor k2 = 4/3.
+    EXPECT_DOUBLE_EQ(p.rcov[1], (4.0 / 3.0) * .32 * units::kAngstromInBohr);
 }
 
 TEST(D3BJ, SmallCoordinationTailsAndNormalizedDerivatives)

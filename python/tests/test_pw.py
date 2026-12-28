@@ -41,6 +41,7 @@ if _HAS_PW:
         BerryPolarization,
         BerryPolarizationResult,
         GthPseudopotential,
+        MonkhorstPack,
         PeriodicWannier,
         PeriodicWannierResult,
         PWResult,
@@ -692,7 +693,7 @@ class TestSpectra:
         bands = Bands()
         bands.set_path([[0, 0, 0]])
         dos = Dos()
-        dos.set_k_mesh(1)
+        dos.set_k_points(MonkhorstPack((1, 1, 1)))
         for consumer in (bands, dos):
             with pytest.raises(ValueError, match="not closed-shell"):
                 consumer.compute(method, _h_atom_frame())
@@ -716,7 +717,7 @@ class TestSpectra:
         assert path.scf_converged
         assert len(path.eigenvalues_ry[0]) == 8
         dos = Dos()
-        dos.set_k_mesh(1)
+        dos.set_k_points(MonkhorstPack((1, 1, 1)))
         dos.set_n_bands(9)
         result = dos.compute(method, frame)
         assert isinstance(result, DosResult)
@@ -765,7 +766,7 @@ class TestSpectra:
         method = _si2_method("LSDA")
         method.set_spin(True, multiplicity=3)
         dos = Dos()
-        dos.set_k_mesh(1)
+        dos.set_k_points(MonkhorstPack((1, 1, 1)))
         dos.set_n_bands(5)
         result = dos.compute(method, _si2_frame(_STRETCH))
         assert result.magnetization == pytest.approx(2)
@@ -929,7 +930,7 @@ class TestBerryPolarization:
 class TestPeriodicWannier:
     def test_parameters_and_cartesian_trials(self):
         mlwf = PeriodicWannier()
-        assert (mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == (2, 200, 1e-8, 0.5)
+        assert (mlwf.k_points.mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == ([2, 2, 2], 200, 1e-8, 0.5)
         assert mlwf.projection == (1.0, [])
         trials = [[0.4, -0.3, 0.2], [-1.5, 0.0, 1.0]]
         mlwf.set_projection(0.8, centers=trials)
@@ -938,11 +939,11 @@ class TestPeriodicWannier:
         np.testing.assert_array_equal(centers, trials)
         mlwf.set_projection(None)
         assert mlwf.projection is None
-        mlwf.set_k_mesh(3)
+        mlwf.set_k_points(MonkhorstPack((3, 2, 4), time_reversal=False))
         mlwf.set_max_iter(15)
         mlwf.set_convergence(1e-7)
         mlwf.set_step(0.15)
-        assert (mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == (3, 15, 1e-7, 0.15)
+        assert (mlwf.k_points.mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == ([3, 2, 4], 15, 1e-7, 0.15)
 
     def test_set_projection_rejects_centers_without_gaussians(self):
         with pytest.raises(ValueError, match="alpha_ang"):
@@ -1019,5 +1020,7 @@ class TestPeriodicWannier:
         ts = PW(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=1, xc="PBE", dispersion=TS())
         with pytest.raises(ValueError, match="TS dispersion"):
             mlwf.compute(ts, frame)
-        with pytest.raises(ValueError, match="k_mesh"):
-            mlwf.set_k_mesh(0)
+        with pytest.raises(ValueError, match="k mesh"):
+            mlwf.set_k_points(MonkhorstPack((2, 0, 2), time_reversal=False))
+        with pytest.raises(ValueError, match="time_reversal"):
+            mlwf.set_k_points(MonkhorstPack((2, 2, 2)))

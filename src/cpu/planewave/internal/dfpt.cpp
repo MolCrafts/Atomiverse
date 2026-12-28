@@ -384,7 +384,7 @@ struct IonLattice
     IonLattice(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& ionic_charges, const cpu::Box& cell)
         : ewald(pos_ang, ionic_charges, cell), charges(ionic_charges)
     {
-        box.set_cell(cell.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
+        box.set_cell(cell.cell() * static_cast<AccReal>(units::kAngstromInBohr));
     }
 
     [[nodiscard]] int count() const { return static_cast<int>(charges.size()); }
@@ -536,7 +536,7 @@ void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, c
 void restore_atomic_gauge(CoordinateMatrix<Cx>& C, const IonLattice& ions, const std::vector<Vec3>& pos_ang,
                           const Vec3& q)
 {
-    const auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
+    const auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     std::vector<Cx> image_phase;
     for (int i = 0; i < ions.count(); ++i)
     {
@@ -898,7 +898,7 @@ class XcKernel
     void tabulate_(const PWWorkspace& ws, const GVectorList& gv0)
     {
         const auto nr = static_cast<std::size_t>(ws.nr);
-        FftBuffer<fftw_complex> work(nr);
+        device::FftBuffer<fftw_complex> work(nr);
         std::vector<std::vector<AccReal>> rho(channels_, std::vector<AccReal>(nr));
         for (int s = 0; s < channels_; ++s)
         {
@@ -964,7 +964,7 @@ std::vector<std::vector<Scalar>> bare_local_perturbations(const PWWorkspace& ws,
                                                           const GVectorList& shifted, const PWIons& ions,
                                                           std::span<const std::vector<AccReal>> form_factors)
 {
-    FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+    device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
     std::vector<std::vector<Scalar>> out;
     std::vector<Cx> dv_g(static_cast<std::size_t>(gv0.count()));
     for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
@@ -1086,7 +1086,7 @@ class FrozenGroundState
     {
         auto& ws = *ground.workspace;
         cpu::Box box;
-        box.set_cell(frame.box.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
+        box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
         // Δψ at q = 0 also stands for its time-reversed partner. At finite q
         // the partner is the separate perturbation −q.
@@ -1526,7 +1526,7 @@ class PerturbationSolver
     AccReal point_volume_;
     XCBuilder builder_;
     ResponseMixer mixer_;
-    FftBuffer<fftw_complex> orbital_, response_;
+    device::FftBuffer<fftw_complex> orbital_, response_;
     Fields dn_, dn_new_, dv_, dv_xc_; // one field per spin channel
     std::vector<Scalar> dv_hartree_, dn_total_;
     std::vector<Cx> dn_g_;

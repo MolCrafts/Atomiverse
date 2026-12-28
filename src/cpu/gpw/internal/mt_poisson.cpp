@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -23,80 +24,22 @@ namespace ATV::cpu::gpw
 namespace
 {
 
-// MT kernel cache: v(G) depends only on grid shape, box and fixed alpha*L.
-// SCF reuses the same isolated grid every step; rebuild only on shape change.
+// v(G) depends only on the grid shape and the box. SCF reuses the same isolated
+// grid every step; rebuild only on shape change.
 struct MtKernelCache
 {
-    int n0 = 0, n1 = 0, n2 = 0;
-    double L0 = 0, L1 = 0, L2 = 0;
+    std::array<int, 3> n{};
+    std::array<double, 3> L{};
     std::vector<double> f; ///< Hermitian length n0*n1*(n2/2+1)
-    [[nodiscard]] bool matches(int a, int b, int c, double l0, double l1, double l2) const
+    const std::vector<double>& on(const UniformGrid& grid)
     {
-        return n0 == a && n1 == b && n2 == c && L0 == l0 && L1 == l1 && L2 == l2;
-    }
-    void rebuild(int a, int b, int c, double l0, double l1, double l2)
-    {
-        n0 = a;
-        n1 = b;
-        n2 = c;
-        L0 = l0;
-        L1 = l1;
-        L2 = l2;
-        const int n2c = c / 2 + 1;
-        const long nc = static_cast<long>(a) * b * n2c;
-        f.resize(static_cast<std::size_t>(nc));
-        // alpha*min(L)=7. Sample the smooth long-range part at a finer cutoff,
-        // then retain the original reciprocal-space modes.
-        const double alpha = 7.0 / std::min({l0, l1, l2});
-        const double alpha2 = alpha * alpha;
-        const int aa = 2 * a;
-        const int bb = 2 * b;
-        const int cc = 2 * c;
-        const int cc2 = cc / 2 + 1;
-        auto& auxiliary = R2cFft::for_shape(aa, bb, cc);
-        double* values = auxiliary.r();
-        const double volume = l0 * l1 * l2;
-        const double dv = volume / (static_cast<double>(aa) * bb * cc);
-#pragma omp parallel for schedule(static) collapse(2)
-        for (int i = 0; i < aa; ++i)
+        if (!std::ranges::equal(n, grid.n) || !std::ranges::equal(L, grid.L))
         {
-            for (int j = 0; j < bb; ++j)
-            {
-                const double x = std::min(i, aa - i) * l0 / aa;
-                const double y = std::min(j, bb - j) * l1 / bb;
-                for (int k = 0; k < cc; ++k)
-                {
-                    const double z = std::min(k, cc - k) * l2 / cc;
-                    const double r = std::sqrt(x * x + y * y + z * z);
-                    values[(static_cast<long>(i) * bb + j) * cc + k] =
-                        r > 0 ? std::erf(alpha * r) / r : 2 * alpha / std::sqrt(M_PI);
-                }
-            }
+            f = mt_kernel(grid);
+            std::ranges::copy(grid.n, n.begin());
+            std::ranges::copy(grid.L, L.begin());
         }
-        auxiliary.execute_r2c();
-        const fftw_complex* transformed = auxiliary.c();
-#pragma omp parallel for schedule(static) collapse(2)
-        for (int i = 0; i < a; ++i)
-        {
-            for (int j = 0; j < b; ++j)
-            {
-                const int mi = i <= a / 2 ? i : i - a;
-                const int mj = j <= b / 2 ? j : j - b;
-                const int ai = mi < 0 ? aa + mi : mi;
-                const int aj = mj < 0 ? bb + mj : mj;
-                const double gx = 2 * M_PI * mi / l0;
-                const double gy = 2 * M_PI * mj / l1;
-                for (int k = 0; k < n2c; ++k)
-                {
-                    const double gz = 2 * M_PI * k / l2;
-                    const double g2 = gx * gx + gy * gy + gz * gz;
-                    const double complement = g2 > 0 ? -4 * M_PI / g2 * std::expm1(-g2 / (4 * alpha2)) : M_PI / alpha2;
-                    const long idx = (static_cast<long>(i) * b + j) * n2c + k;
-                    const long aux = (static_cast<long>(ai) * bb + aj) * cc2 + k;
-                    f[static_cast<std::size_t>(idx)] = transformed[aux][0] * dv + complement;
-                }
-            }
-        }
+        return f;
     }
 };
 
@@ -108,6 +51,72 @@ MtKernelCache& mt_kernel_cache()
 
 } // namespace
 
+std::vector<double> mt_kernel(const UniformGrid& grid)
+{
+    const int a = grid.n[0];
+    const int b = grid.n[1];
+    const int c = grid.n[2];
+    const double l0 = grid.L[0];
+    const double l1 = grid.L[1];
+    const double l2 = grid.L[2];
+    const int n2c = c / 2 + 1;
+    const long nc = static_cast<long>(a) * b * n2c;
+    std::vector<double> f(static_cast<std::size_t>(nc));
+    // alpha*min(L)=7. Sample the smooth long-range part at a finer cutoff,
+    // then retain the original reciprocal-space modes.
+    const double alpha = 7.0 / std::min({l0, l1, l2});
+    const double alpha2 = alpha * alpha;
+    const int aa = 2 * a;
+    const int bb = 2 * b;
+    const int cc = 2 * c;
+    const int cc2 = cc / 2 + 1;
+    auto& auxiliary = R2cFft::for_shape(aa, bb, cc);
+    double* values = auxiliary.r();
+    const double volume = l0 * l1 * l2;
+    const double dv = volume / (static_cast<double>(aa) * bb * cc);
+#pragma omp parallel for schedule(static) collapse(2)
+    for (int i = 0; i < aa; ++i)
+    {
+        for (int j = 0; j < bb; ++j)
+        {
+            const double x = std::min(i, aa - i) * l0 / aa;
+            const double y = std::min(j, bb - j) * l1 / bb;
+            for (int k = 0; k < cc; ++k)
+            {
+                const double z = std::min(k, cc - k) * l2 / cc;
+                const double r = std::sqrt(x * x + y * y + z * z);
+                values[(static_cast<long>(i) * bb + j) * cc + k] =
+                    r > 0 ? std::erf(alpha * r) / r : 2 * alpha / std::sqrt(M_PI);
+            }
+        }
+    }
+    auxiliary.execute_r2c();
+    const fftw_complex* transformed = auxiliary.c();
+#pragma omp parallel for schedule(static) collapse(2)
+    for (int i = 0; i < a; ++i)
+    {
+        for (int j = 0; j < b; ++j)
+        {
+            const int mi = i <= a / 2 ? i : i - a;
+            const int mj = j <= b / 2 ? j : j - b;
+            const int ai = mi < 0 ? aa + mi : mi;
+            const int aj = mj < 0 ? bb + mj : mj;
+            const double gx = 2 * M_PI * mi / l0;
+            const double gy = 2 * M_PI * mj / l1;
+            for (int k = 0; k < n2c; ++k)
+            {
+                const double gz = 2 * M_PI * k / l2;
+                const double g2 = gx * gx + gy * gy + gz * gz;
+                const double complement = g2 > 0 ? -4 * M_PI / g2 * std::expm1(-g2 / (4 * alpha2)) : M_PI / alpha2;
+                const long idx = (static_cast<long>(i) * b + j) * n2c + k;
+                const long aux = (static_cast<long>(ai) * bb + aj) * cc2 + k;
+                f[static_cast<std::size_t>(idx)] = transformed[aux][0] * dv + complement;
+            }
+        }
+    }
+    return f;
+}
+
 PoissonResult solve_poisson_mt(const UniformGrid& grid, const std::vector<double>& rho_r)
 {
     const int n0 = grid.n[0];
@@ -117,10 +126,7 @@ PoissonResult solve_poisson_mt(const UniformGrid& grid, const std::vector<double
     const int n2c = n2 / 2 + 1;
     const long nc = static_cast<long>(n0) * n1 * n2c;
 
-    MtKernelCache& ker = mt_kernel_cache();
-    if (!ker.matches(n0, n1, n2, grid.L[0], grid.L[1], grid.L[2]))
-        ker.rebuild(n0, n1, n2, grid.L[0], grid.L[1], grid.L[2]);
-    const double* fker = ker.f.data();
+    const double* fker = mt_kernel_cache().on(grid).data();
 
     R2cFft& fft = R2cFft::for_shape(n0, n1, n2);
     double* rbuf = fft.r();

@@ -190,11 +190,16 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
 
 // ── Main compute ──────────────────────────────────────────────────────────
 
-void PeriodicWannier::set_k_mesh(int points)
+void PeriodicWannier::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    if (points < 2)
-        throw std::invalid_argument("gpw::PeriodicWannier: k_mesh must be >= 2 (got " + std::to_string(points) + ")");
-    k_mesh_ = points;
+    if (std::ranges::any_of(mesh.mesh, [](int points) { return points < 2; }))
+        throw std::invalid_argument("gpw::PeriodicWannier: every axis of the k mesh needs at least 2 points");
+    if (mesh.time_reversal)
+    {
+        throw std::invalid_argument("gpw::PeriodicWannier: the localization needs every k point; set "
+                                    "time_reversal = false in the mesh");
+    }
+    k_points_ = mesh;
 }
 
 void PeriodicWannier::set_convergence(double tol)
@@ -242,8 +247,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     if (method.nonperiodic())
         throw std::invalid_argument("PeriodicWannier::compute: requires a periodic cell");
 
-    const int N = k_mesh_;
-    method.set_k_points(ATV::electronic::MonkhorstPack{{N, N, N}, /*gamma_centered=*/false, /*time_reversal=*/false});
+    method.set_k_points(k_points_);
 
     const GpwResult& res = method.calc_energy(frame);
     PeriodicWannierResult out;
@@ -258,11 +262,6 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     {
         throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run");
     }
-    if (res.n_kpts != N * N * N)
-    {
-        throw std::runtime_error("PeriodicWannier::compute: expected N³ k-points with TR off, got " +
-                                 std::to_string(res.n_kpts));
-    }
 
     const int n_up = uks ? method.n_alpha() : method.n_occ();
     const int n_dn = uks ? method.n_beta() : 0;
@@ -273,7 +272,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     Mat3 cell;
     for (int d = 0; d < 3; ++d)
         cell(d, d) = geometry.cell[d] * a0;
-    const electronic::WannierMesh mesh(res.k_frac, N, cell);
+    const electronic::WannierMesh mesh(res.k_frac, k_points_.mesh, cell);
     std::vector<internal::KpointLink> steps;
     steps.reserve(mesh.links.size());
     for (const auto& link : mesh.links)

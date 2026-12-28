@@ -30,7 +30,6 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/core/dispersion/bohr.h"
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 

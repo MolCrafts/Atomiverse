@@ -23,9 +23,9 @@ namespace ATV::cpu::xc
 
 namespace internal
 {
-constexpr bool supports_endpoint(XCType type, electronic::PbeEndpoint endpoint)
+constexpr bool supports_endpoint(XCType type, ATV::electronic::PbeEndpoint endpoint)
 {
-    using electronic::PbeEndpoint;
+    using ATV::electronic::PbeEndpoint;
     return endpoint == PbeEndpoint::Native || (endpoint == PbeEndpoint::LowDensity && type == XCType::PBE);
 }
 } // namespace internal
@@ -72,8 +72,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a, d
 /// @param[out] vrho_s    d(rho_s*eps_x)/drho_s, exchange potential
 ///                       [Hartree].
 /// @param[out] vsigma_ss d(rho_s*eps_x)/dsigma_ss [Hartree*Bohr^5].
-/// @param beta     B88 beta (default 0.0042; optB88-vdW uses 0.003368671161).
-/// @param gamma    B88 gamma (default 6.0; optB88-vdW uses 6.981317007977318).
+/// @param beta     B88 beta (default 0.0042; optB88-vdW uses 0.00336865923905927).
+/// @param gamma    B88 gamma (default 6.0; optB88-vdW uses 6.98131700797731).
 void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s, double& vrho_s, double& vsigma_ss,
                        double beta = 0.0042, double gamma = 6.0);
 

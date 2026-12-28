@@ -1,3 +1,4 @@
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/scf/xdm.h"
 #include <gtest/gtest.h>
 namespace
@@ -37,7 +38,7 @@ TEST(XDM, RunPartitionsBothSpinsAndAttracts)
     RealMatrix c = xt::zeros<double>({2, 1});
     c(0, 0) = 0.15432897070298 / 0.15432897;
     SlaterDeterminant d(c, RealVector{0.}, RealVector{1.}, 1);
-    XDM x(BasisSet::STO3G, 0, 0.52917720859, {{1, 1, 1, {{0, 0, 1, 0}}}});
+    XDM x(BasisSet::STO3G, 0, units::kBohrInAngstrom, {{1, 1, 1, {{0, 0, 1, 0}}}});
     EXPECT_LT(x.calc_energy(f, d), 0);
     auto a = x.atoms();
     EXPECT_NEAR(a[0].population + a[1].population, 2, 1e-4);

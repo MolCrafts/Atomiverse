@@ -17,6 +17,7 @@
 /// + v_{\sigma_{\uparrow\downarrow}}\nabla\rho_{\bar\sigma})\).
 #pragma once
 
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <array>
@@ -111,7 +112,7 @@ class XCBuilder
     /// Physical G vectors and cell volume are read each call.
     std::unique_ptr<PrunedFFT3D> local_quadrature_fft_;
     std::unique_ptr<PrunedFFT3D> gradient_quadrature_fft_;
-    FftBuffer<AccReal> restricted_vxc_r_;
+    device::FftBuffer<AccReal> restricted_vxc_r_;
     void check_prepared(const PWWorkspace& ws) const;
     void project_to_base(const PWWorkspace& ws, const xt::xarray<std::complex<AccReal>>& potential,
                          std::span<AccReal> output);
@@ -123,32 +124,32 @@ class XCBuilder
     std::array<std::vector<std::complex<AccReal>>, 2> response_reference_;
     std::vector<int> response_h_, response_k_, response_l_;
     std::vector<Vec3> response_metric_;
-    std::array<FftBuffer<AccReal>, 2> response_density_;
-    std::array<std::array<FftBuffer<AccReal>, 3>, 2> response_gradient_;
+    std::array<device::FftBuffer<AccReal>, 2> response_density_;
+    std::array<std::array<device::FftBuffer<AccReal>, 3>, 2> response_gradient_;
     std::array<xt::xarray<std::complex<AccReal>>, 2> response_potential_G_;
-    std::array<FftBuffer<fftw_complex>, 4> field_half_;
-    FftBuffer<AccReal> rho_r_;
-    FftBuffer<AccReal> point_energy_; // per-point e_xc before the sum
+    std::array<device::FftBuffer<fftw_complex>, 4> field_half_;
+    device::FftBuffer<AccReal> rho_r_;
+    device::FftBuffer<AccReal> point_energy_; // per-point e_xc before the sum
     // GGA scratch (sized in prepare; unused for pure LDA).
     // Restricted step + spin-up channel of step_spin reuse these three.
-    FftBuffer<AccReal> grad_x_;
-    FftBuffer<AccReal> grad_y_;
-    FftBuffer<AccReal> grad_z_;
-    FftBuffer<AccReal> flux_x_;
-    FftBuffer<AccReal> flux_y_;
-    FftBuffer<AccReal> flux_z_;
+    device::FftBuffer<AccReal> grad_x_;
+    device::FftBuffer<AccReal> grad_y_;
+    device::FftBuffer<AccReal> grad_z_;
+    device::FftBuffer<AccReal> flux_x_;
+    device::FftBuffer<AccReal> flux_y_;
+    device::FftBuffer<AccReal> flux_z_;
     // Collinear spin real-space densities / potentials.
-    FftBuffer<AccReal> rho_up_r_;
-    FftBuffer<AccReal> rho_dn_r_;
-    FftBuffer<AccReal> vxc_up_r_;
-    FftBuffer<AccReal> vxc_dn_r_;
+    device::FftBuffer<AccReal> rho_up_r_;
+    device::FftBuffer<AccReal> rho_dn_r_;
+    device::FftBuffer<AccReal> vxc_up_r_;
+    device::FftBuffer<AccReal> vxc_dn_r_;
     // Spin-GGA: down-channel gradients and both-channel fluxes for div.
-    FftBuffer<AccReal> grad_dn_x_;
-    FftBuffer<AccReal> grad_dn_y_;
-    FftBuffer<AccReal> grad_dn_z_;
-    FftBuffer<AccReal> flux_dn_x_;
-    FftBuffer<AccReal> flux_dn_y_;
-    FftBuffer<AccReal> flux_dn_z_;
+    device::FftBuffer<AccReal> grad_dn_x_;
+    device::FftBuffer<AccReal> grad_dn_y_;
+    device::FftBuffer<AccReal> grad_dn_z_;
+    device::FftBuffer<AccReal> flux_dn_x_;
+    device::FftBuffer<AccReal> flux_dn_y_;
+    device::FftBuffer<AccReal> flux_dn_z_;
 };
 
 /// @brief Smaller-grid PBE predictor for the non-accepting sweeps of a

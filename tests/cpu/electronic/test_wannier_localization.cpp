@@ -37,15 +37,15 @@ Mat3 cell_of(const std::array<std::array<double, 3>, 3>& a)
 Mat3 fcc() { return cell_of({{{0, 2.7, 2.7}, {2.7, 0, 2.7}, {2.7, 2.7, 0}}}); }
 Mat3 triclinic() { return cell_of({{{3.1, 0, 0}, {2.6, 4.2, 0}, {1.9, -1.4, 5.3}}}); }
 
-std::vector<std::array<double, 3>> uniform_mesh(int n, double shift = 0)
+std::vector<std::array<double, 3>> uniform_mesh(const std::array<int, 3>& n, double shift = 0)
 {
     std::vector<std::array<double, 3>> k;
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n[0]; ++i)
     {
-        for (int j = 0; j < n; ++j)
+        for (int j = 0; j < n[1]; ++j)
         {
-            for (int l = 0; l < n; ++l)
-                k.push_back({(i + shift) / n, (j + shift) / n, (l + shift) / n});
+            for (int l = 0; l < n[2]; ++l)
+                k.push_back({(i + shift) / n[0], (j + shift) / n[1], (l + shift) / n[2]});
         }
     }
     return k;
@@ -89,13 +89,14 @@ struct Orbitals
 
 } // namespace
 
-TEST(WannierMesh, StarIsCompleteForEveryCell)
+TEST(WannierMesh, StarIsCompleteForEveryCellAndMesh)
 {
     const Mat3 cells[] = {fcc(), triclinic(), cell_of({{{3, 0, 0}, {-1.5, 1.5 * std::numbers::sqrt3, 0}, {0, 0, 5}}}),
                           cell_of({{{3, 0, 0}, {8.9, 2, 0}, {0.1, 7, 4}}})};
-    for (const auto& cell : cells)
+    for (int c = 0; c < 8; ++c)
     {
-        const WannierMesh mesh(uniform_mesh(2), 2, cell);
+        const std::array n = c < 4 ? std::array{2, 2, 2} : std::array{2, 1, 3};
+        const WannierMesh mesh(uniform_mesh(n), n, cells[c % 4]);
         EXPECT_LE(mesh.star.size(), 6u);
         for (int a = 0; a < 3; ++a)
         {
@@ -114,7 +115,7 @@ TEST(WannierMesh, StarIsCompleteForEveryCell)
 
 TEST(WannierMesh, OrthorhombicStarKeepsAxisPairs)
 {
-    const WannierMesh mesh(uniform_mesh(3), 3, cell_of({{{3, 0, 0}, {0, 4, 0}, {0, 0, 5}}}));
+    const WannierMesh mesh(uniform_mesh({3, 3, 3}), {3, 3, 3}, cell_of({{{3, 0, 0}, {0, 4, 0}, {0, 0, 5}}}));
     ASSERT_EQ(mesh.star.size(), 3u);
     for (const auto& s : mesh.star)
     {
@@ -127,15 +128,16 @@ TEST(WannierMesh, LinksReachNeighborModuloReciprocalVector)
 {
     for (const double shift : {0.0, 0.5})
     {
-        const auto k = uniform_mesh(3, shift);
-        const WannierMesh mesh(k, 3, triclinic());
+        const std::array n{3, 1, 4};
+        const auto k = uniform_mesh(n, shift);
+        const WannierMesh mesh(k, n, triclinic());
         EXPECT_EQ(mesh.links.size(), k.size() * mesh.star.size());
         for (const auto& link : mesh.links)
         {
             for (int d = 0; d < 3; ++d)
             {
-                EXPECT_NEAR(k[link.from][d] + mesh.star[link.star].step[d] / 3.0, k[link.to][d] + link.umklapp[d],
-                            1e-14);
+                EXPECT_NEAR(k[link.from][d] + mesh.star[link.star].step[d] / static_cast<double>(n[d]),
+                            k[link.to][d] + link.umklapp[d], 1e-14);
             }
         }
     }
@@ -143,21 +145,23 @@ TEST(WannierMesh, LinksReachNeighborModuloReciprocalVector)
 
 TEST(WannierMesh, RejectsIncompleteMeshAndSingularCell)
 {
-    auto k = uniform_mesh(2);
-    EXPECT_THROW(WannierMesh(k, 2, Mat3{}), std::invalid_argument);
+    auto k = uniform_mesh({2, 2, 2});
+    EXPECT_THROW(WannierMesh(k, {2, 2, 2}, Mat3{}), std::invalid_argument);
+    EXPECT_THROW(WannierMesh(k, {2, 2, 1}, fcc()), std::invalid_argument);
+    EXPECT_THROW(WannierMesh(k, {-2, -2, 2}, fcc()), std::invalid_argument);
     k[3] = k[4];
-    EXPECT_THROW(WannierMesh(k, 2, fcc()), std::invalid_argument);
+    EXPECT_THROW(WannierMesh(k, {2, 2, 2}, fcc()), std::invalid_argument);
     k[3] = {0.3, 0, 0};
-    EXPECT_THROW(WannierMesh(k, 2, fcc()), std::invalid_argument);
+    EXPECT_THROW(WannierMesh(k, {2, 2, 2}, fcc()), std::invalid_argument);
     k.pop_back();
-    EXPECT_THROW(WannierMesh(k, 2, fcc()), std::invalid_argument);
+    EXPECT_THROW(WannierMesh(k, {2, 2, 2}, fcc()), std::invalid_argument);
 }
 
 // A centre beyond half the supercell puts the phases of different star vectors
 // on different branches.
 TEST(WannierLocalization, WannierSpreadRecoversPointOrbitals)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, fcc());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, fcc());
     const std::vector<std::array<double, 3>> centers{{0.4, -0.2, 0.3}, {2.5, 2.4, 2.6}};
     const Orbitals orbitals(mesh, centers, 1, false);
     const auto out = wannier_spread(mesh, orbitals.links);
@@ -176,7 +180,7 @@ TEST(WannierLocalization, WannierSpreadRecoversPointOrbitals)
 
 TEST(WannierLocalization, WannierSpreadCountsLostWeight)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, fcc());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, fcc());
     const Orbitals orbitals(mesh, {{0.4, -0.2, 0.3}}, 0.5, false);
     double weights = 0;
     for (const auto& s : mesh.star)
@@ -189,7 +193,7 @@ TEST(WannierLocalization, WannierSpreadCountsLostWeight)
 // must therefore enter the gradient beside the link phase.
 TEST(WannierLocalization, WannierGradientIsTranslationInvariant)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, triclinic());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, triclinic());
     std::mt19937 engine(11);
     Orbitals orbitals(mesh, {{0.1, 0.2, -0.1}, {0.5, -0.3, 0.2}}, 1, false);
     std::normal_distribution<double> noise(0, 0.1);
@@ -216,7 +220,7 @@ TEST(WannierLocalization, WannierGradientIsTranslationInvariant)
 
 TEST(WannierLocalization, WannierGradientIsSlopeOfSpread)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, fcc());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, fcc());
     std::mt19937 engine(3);
     Orbitals orbitals(mesh, {{0.6, 0.2, -0.1}, {-0.5, 0.8, 0.4}}, 1, false);
     std::normal_distribution<double> noise(0, 0.15);
@@ -256,7 +260,7 @@ TEST(WannierLocalization, WannierGradientIsSlopeOfSpread)
 
 TEST(WannierLocalization, WannierGradientRejectsVanishingDiagonal)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, fcc());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, fcc());
     Orbitals orbitals(mesh, {{0, 0, 0}}, 1, false);
     orbitals.links[4](0, 0) = 0;
     const auto spread = wannier_spread(mesh, orbitals.links);
@@ -272,7 +276,7 @@ TEST(WannierLocalization, LocalizeWannierUndoesMixing)
     const std::vector<std::array<double, 3>> centers{{0.7, 0.7, 0.7}, {0.7, -0.7, -0.7}, {-0.7, 0.7, -0.7}};
     for (const auto& cell : {fcc(), triclinic()})
     {
-        const WannierMesh mesh(uniform_mesh(2), 2, cell);
+        const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, cell);
         const Orbitals orbitals(mesh, centers, 1, true);
         std::mt19937 engine(5);
         std::normal_distribution<double> noise(0, 0.15);
@@ -306,7 +310,7 @@ TEST(WannierLocalization, LocalizeWannierUndoesMixing)
 
 TEST(WannierLocalization, WannierInvariantSpreadIgnoresGauge)
 {
-    const WannierMesh mesh(uniform_mesh(2), 2, fcc());
+    const WannierMesh mesh(uniform_mesh({2, 2, 2}), {2, 2, 2}, fcc());
     const std::vector<std::array<double, 3>> centers{{0, 0, 0}, {1, 0, 0}};
     EXPECT_NEAR(wannier_invariant_spread(mesh, Orbitals(mesh, centers, 0.8, true).links),
                 wannier_invariant_spread(mesh, Orbitals(mesh, centers, 0.8, false).links), 1e-12);

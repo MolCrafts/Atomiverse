@@ -427,8 +427,8 @@ plus `vdw_df` (DRSLL). Exchange parameters (libxc `GGA_X_OPTB88_VDW`, id 139):
 
 | Parameter | Value | Unit |
 | --------- | ----: | ---- |
-| \(\beta\) | 0.003368671161034469 | dimensionless |
-| \(\gamma\) | 6.981317007977318 | dimensionless |
+| \(\beta\) | 0.00336865923905927 | dimensionless |
+| \(\gamma\) | 6.98131700797731 | dimensionless |
 
 (Stock B88 uses \(\beta=0.0042\), \(\gamma=6\).) Implementation pieces:
 `XCType::OptB88VdW` (`xc_functional.h`), `xc_grid_optb88_vdw` / spin
@@ -465,7 +465,9 @@ so no absolute CP2K digits exist for this Γ twin. The recorded checks were
 (1) a semi-local dual gate versus PBE, (2) a frozen ATV value for full
 optB88-vdW, and (3) kernel-level pins of the optB88 exchange parameters and
 of DRSLL versus libvdwxc. Recorded values (DRSLL evaluated post-SCF on the
-converged optB88 density):
+converged optB88 density; measured before GPW took the library values of
+\(\beta\) and of the PW92 constants, which moves the energies by the order of
+\(10^{-6}\) to \(10^{-5}\) Ha):
 
 | Quantity | Value | Oracle / notes | Tol | Notes |
 | -------- | ----: | -------------: | --- | ----- |

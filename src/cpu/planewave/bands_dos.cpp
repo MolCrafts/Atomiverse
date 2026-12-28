@@ -10,10 +10,10 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
-#include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
@@ -33,11 +33,6 @@ namespace
 Vec3 arr_to_vec(const std::array<double, 3>& a)
 {
     return {static_cast<AccReal>(a[0]), static_cast<AccReal>(a[1]), static_cast<AccReal>(a[2])};
-}
-
-std::array<double, 3> vec_to_arr(const Vec3& v)
-{
-    return {static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2])};
 }
 
 /// Diagonalize `n_bands` states at every k on the requested mesh (NSCF).
@@ -84,7 +79,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
             // Empty states of a split spin manifold can require more expansions
             // than occupied SCF bands. Converged pairs still exit immediately.
             DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol), 100);
-            FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+            device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
             std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
 
@@ -257,11 +252,10 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const
     return out;
 }
 
-void Dos::set_k_mesh(int points)
+void Dos::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    if (points < 1)
-        throw std::invalid_argument("Dos: k_mesh must be >= 1 (got " + std::to_string(points) + ")");
-    k_mesh_ = points;
+    (void)cpu::electronic::sample_kpoints(mesh);
+    k_points_ = mesh;
 }
 
 void Dos::set_n_bands(int count)
@@ -308,13 +302,13 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
 
     // The DOS mesh is another explicit k-list. Let Bands own SCF, the
     // frozen potential, residual checks and the integer-seed gap for both.
-    const auto kg = internal::generate_mp_mesh(k_mesh_, k_mesh_, k_mesh_);
+    const auto kpoints = cpu::electronic::sample_kpoints(k_points_);
     Bands bands;
     bands.set_n_bands(n_bands_);
     std::vector<std::array<double, 3>> kfrac;
-    kfrac.reserve(kg.kpoints.size());
-    for (const auto& k : kg.kpoints)
-        kfrac.push_back(vec_to_arr(k));
+    kfrac.reserve(kpoints.size());
+    for (const auto& k : kpoints)
+        kfrac.push_back({k.frac[0], k.frac[1], k.frac[2]});
     bands.set_path(std::move(kfrac));
     const auto spectrum = bands.compute(method, frame);
     if (!use_smear && (spectrum.vbm_band < 0 || !std::isfinite(spectrum.e_vbm_ry)))
@@ -330,9 +324,9 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
 
     std::vector<double> energies[2];
     std::vector<double> weights;
-    weights.reserve(kg.weights.size() * n_bands_);
-    for (const auto w : kg.weights)
-        weights.insert(weights.end(), n_bands_, w);
+    weights.reserve(kpoints.size() * n_bands_);
+    for (const auto& k : kpoints)
+        weights.insert(weights.end(), n_bands_, k.weight);
     double emin = window_ry_ ? (*window_ry_)[0] : 0;
     double emax = window_ry_ ? (*window_ry_)[1] : 0;
     for (int spin = 0; spin < out.nspin; ++spin)

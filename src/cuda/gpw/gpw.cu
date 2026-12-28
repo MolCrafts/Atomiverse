@@ -186,10 +186,10 @@ void add_nonlocal_contracted(RealMatrix& Vpp, const std::vector<GridBasisFunctio
         return;
 
     const int nb = static_cast<int>(basis.size());
-    cpu::gpw::internal::KPoint g{};
+    cpu::electronic::KPoint g{};
     g.frac[0] = g.frac[1] = g.frac[2] = 0.0;
     g.weight = 1.0;
-    const std::vector<cpu::gpw::internal::KPoint> kpts{g};
+    const std::vector<cpu::electronic::KPoint> kpts{g};
     using Cplx = std::complex<double>;
     using cpu::gpw::internal::CplxMatrix;
     std::vector<CplxMatrix> V_k(1, xt::zeros<Cplx>({nb, nb}));
@@ -1556,7 +1556,7 @@ GpwDft::GpwGeometry GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const
                          tables, ngrids(), ngrids() == 1 ? cutoff_ry() : rel_cutoff(), progression_factor(),
                          subgrid_cutoffs_ry(), commensurate());
     if (kpath)
-        geometry.assemble_bloch_grid(cpu::gpw::internal::sample_kpoints(k_points()), eps_default());
+        geometry.assemble_bloch_grid(cpu::electronic::sample_kpoints(k_points()), eps_default());
     return geometry;
 }
 

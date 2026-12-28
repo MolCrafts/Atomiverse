@@ -26,6 +26,7 @@
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
 
+using ATV::cpu::device::FftBuffer;
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
@@ -140,7 +141,7 @@ TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce)
     const std::vector<AccReal> charges{1, -.7};
     const auto hessian = ewald_dynamical_matrix(pos, charges, box);
     constexpr auto step = static_cast<AccReal>(1e-4); // Angstrom.
-    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
+    constexpr auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
     auto plus = pos;
     auto minus = pos;
     plus[1][0] += step;

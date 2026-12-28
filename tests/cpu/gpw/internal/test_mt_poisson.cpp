@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -135,4 +136,15 @@ TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere)
     const double distance = 2 * std::numbers::sqrt2 * shift;
     const double expected = 2 * analytic_self_energy(sigma) + std::erf(distance / (2 * sigma)) / distance;
     EXPECT_NEAR(solve_poisson_mt(g, rho).e_hartree, expected, 1e-5);
+}
+
+/// The integral of 1/r over a cube of edge 1 is 3 ln((√3 + 1)/(√3 − 1)) − π/2.
+TEST(MtPoisson, MtKernelAtZeroIsTheIntegralOverTheCell)
+{
+    const double L = 6.0;
+    const double cell[3] = {L, L, L};
+    const std::vector<double> kernel = ATV::cpu::gpw::mt_kernel(make_uniform_grid(cell, 100.0));
+    const double root = std::numbers::sqrt3;
+    const double cube = 3.0 * std::log((root + 1.0) / (root - 1.0)) - 0.5 * std::numbers::pi;
+    EXPECT_NEAR(kernel[0] / (L * L * cube), 1.0, 1e-3);
 }
