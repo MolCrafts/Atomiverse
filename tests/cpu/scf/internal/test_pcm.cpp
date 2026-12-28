@@ -47,8 +47,9 @@ TEST(Pcm, UpdateNuclearOnlyIsSmoothInTheGeometry)
         };
         constexpr double h = 0.004;
         double largest = 0;
-        for (double z = 1.6; z < 2.2; z += h)
+        for (int i = 0; i < 150; ++i)
         {
+            const double z = 1.6 + i * h;
             const double third = energy(z + 3 * h) - 3 * energy(z + 2 * h) + 3 * energy(z + h) - energy(z);
             largest = std::max(largest, std::abs(third));
         }

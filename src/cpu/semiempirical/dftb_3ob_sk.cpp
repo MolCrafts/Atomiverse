@@ -437,8 +437,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
     if (!weighted_ready)
         weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
-    // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * units::kHartreePerBohrInEvPerAngstrom
-    const double fscale = third ? units::kHartreePerBohrInEvPerAngstrom : units::kHartreePerBohrInEvPerAngstrom;
+    constexpr double fscale = units::kHartreePerBohrInEvPerAngstrom;
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk

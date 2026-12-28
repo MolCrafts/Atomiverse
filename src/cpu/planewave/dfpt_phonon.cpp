@@ -82,9 +82,10 @@ xt::xtensor<double, 1> frequencies(int n, const int* types, const auto& force_co
     const double au2cm = vib::nist::au2wavenumber();
     xt::xtensor<double, 1> result = xt::zeros<double>({static_cast<std::size_t>(dim)});
     for (int k = 0; k < dim; ++k)
-        result(k) = std::copysign(std::sqrt(std::abs(squared[static_cast<std::size_t>(k)])),
-                                  squared[static_cast<std::size_t>(k)]) *
-                    au2cm;
+    {
+        const double value = squared[static_cast<std::size_t>(k)];
+        result(k) = std::copysign(std::sqrt(std::abs(value)), value) * au2cm;
+    }
     return result;
 }
 
