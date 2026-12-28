@@ -517,9 +517,9 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                                                       spin_polarized(), n_alpha, n_beta, n_elec, stream);
     }
     auto& den = *device_->density;
-    // The constructor threshold serves the resident graph and the
-    // fixed-threshold paths: the shared CPU/CUDA band residual target. The
-    // restricted smeared loop below schedules it with BandTolerance.
+    // The constructor threshold is the shared CPU/CUDA band residual target.
+    // The restricted loops, resident or host-stepped, approach it with
+    // BandTolerance; the spin-polarized ones solve every sweep to it.
     const double band_target = cpu::pw::internal::band_residual_target(tol());
     if (!device_->bands || !device_->bands->fits(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, stream, band_target))
     {
@@ -545,8 +545,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             std::move(device_->frozen));
         frozen = device_->frozen.get();
     }
-    if (use_smear || spin_polarized())
-        solver.ensure_ritz_cache(spin_polarized() ? 2 : 1);
+    solver.ensure_ritz_cache(spin_polarized() ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -826,12 +825,16 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     }
     else
     {
+        cpu::pw::internal::BandTolerance band_tol{tol()};
         loop_->veff = [&](int /*iter*/) {
             den.hartree();              // PoissonSolver::step
             den.exchange_correlation(); // XCBuilder::step(ws, xc)
             den.assemble_veff();        // VeffBuilder::step
         };
-        loop_->diagonalize = [&](int /*iter*/) {
+        // The schedule of the resident graph (begin_sweep): only a sweep at the
+        // final target may satisfy the density test, and the orbitals of the
+        // previous sweep seed every sweep after the first.
+        loop_->diagonalize = [&](int iter) {
             den.zero_accumulator(); // DensityBuilder::begin
 
             e_band = 0;
@@ -842,7 +845,9 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, cpu::pw::internal::fixed_band_solve_target(band_target), false, 0);
+                solver.solve(ws.eigenvalues, 40, cpu::pw::internal::fixed_band_solve_target(band_tol.current()),
+                             iter > 0, 0);
+                solver.stash_ritz(0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -881,7 +886,8 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             result_.energy = result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(static_cast<AccReal>(s.resid));
+            loop_->gate = conv.step(static_cast<AccReal>(s.resid)) && band_tol.at_target();
+            band_tol.tighten(static_cast<AccReal>(s.resid));
         };
         drive_stages_(ctx, device, budget);
     }

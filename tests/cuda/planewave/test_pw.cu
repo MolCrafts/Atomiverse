@@ -101,6 +101,15 @@ void expect_forces_reaches_empty_frame_gate(cuda::pw::PW& method, const char* wr
     }
 }
 
+/// Accepts every iterate; its presence makes the SCF host-stepped.
+class Observer final : public cuda::Criterion
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "observer"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override { return Verdict::Converged; }
+};
+
 } // namespace
 
 TEST(PW, ConstructorDefaultsXcToPbe)
@@ -266,6 +275,30 @@ TEST(PW, ForcesAndStressRejectUnconvergedScf)
             EXPECT_EQ(method.last_result().iterations, 1);
             EXPECT_EQ(frame.meta.get(kEnergy), 123);
             EXPECT_NO_THROW(method.calc_energy(std::as_const(frame)));
+        }
+    }
+}
+
+// The host-stepped closed-shell loop follows the band tolerance of the resident
+// graph, so both have the same energy after each number of iterations. Bands
+// solved to the final tolerance from the first iteration on form another
+// density, whose energy differs by more than the bound here.
+TEST(PW, HostSteppedClosedShellFollowsTheResidentBandTolerance)
+{
+    const auto frame = make_h2_cubic(6.0);
+    for (const int k_mesh : {1, 2})
+    {
+        for (const int iterations : {1, 2, 3})
+        {
+            SCOPED_TRACE(::testing::Message() << "k_mesh " << k_mesh << ", iterations " << iterations);
+            auto resident = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
+            auto stepped = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
+            resident.set_max_iter(iterations);
+            stepped.set_max_iter(iterations);
+            stepped.add_criterion(Observer{});
+            resident.calc_energy(frame);
+            stepped.calc_energy(frame);
+            EXPECT_NEAR(stepped.last_result().energy_ha, resident.last_result().energy_ha, 1e-11);
         }
     }
 }
