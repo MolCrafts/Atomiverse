@@ -472,10 +472,12 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/const_pot_bo.cpp
         src/cpu/dynamics/const_pot_bo_2d.cpp
         src/cpu/electrodes/gaussian_ewald_2d.cpp
+        src/cpu/electrodes/joint_radial.cpp
         src/cpu/dynamics/const_pot_cg.cpp
         src/cpu/dynamics/qeq.cpp
         src/cpu/dynamics/const_pot_maze.cpp
         src/cpu/dynamics/dipole_electrode_joint.cpp
+        src/cpu/dynamics/dipole_electrode_joint_ewald.cpp
         src/cpu/dynamics/fix_freeze.cpp
         src/cpu/dynamics/piston_electrode.cpp
         src/cpu/dynamics/const_potential.cpp
