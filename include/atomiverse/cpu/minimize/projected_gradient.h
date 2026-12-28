@@ -59,6 +59,8 @@ class ProjectedGradient final : public Optimizer
     std::optional<double> previous_energy_;
     double max_force_ = 0, slope_ = 0, fixed_residual_ = 0;
     bool project(const Box& box, bool tangent);
+    bool measure(std::span<Edge> group, const Box& box, bool tangent);
+    void correct(std::span<const Edge> group);
     bool solve(std::span<Edge> edges);
     void search(const LaunchContext& ctx);
 };

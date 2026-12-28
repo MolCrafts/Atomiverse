@@ -89,16 +89,17 @@ struct NextReplica final : Integrator
     }
 };
 } // namespace
-Rest2::Rest2(double t, double e, double s, double rc, double c, double k, double r)
-    : beta_(1 / (units::from_style("metal").boltzmann_constant() * t)), epsilon_(e), sigma_(s), cutoff_(rc),
-      coulomb_(c), spring_(k), length_(r)
+Rest2::Rest2(double temperature, double epsilon, double sigma, double cutoff, double coulomb, double spring,
+             double length)
+    : beta_(1 / (units::from_style("metal").boltzmann_constant() * temperature)), epsilon_(epsilon), sigma_(sigma),
+      cutoff_(cutoff), coulomb_(coulomb), spring_(spring), length_(length)
 {
-    for (double v : {beta_, e, s, rc, c, k, r})
+    for (double v : {beta_, epsilon, sigma, cutoff, coulomb, spring, length})
     {
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Rest2 requires finite nonnegative parameters");
     }
-    if (!(beta_ > 0 && s > 0 && rc > 0))
+    if (!(beta_ > 0 && sigma > 0 && cutoff > 0))
         throw std::invalid_argument("Rest2 requires positive temperature, sigma and cutoff");
 }
 
@@ -262,7 +263,7 @@ struct Rest2::State
     Channels energy{};
     Pairs::Buffers pairs;
     double other_pair = 0, other_bond = 0;
-    State(const Frame& source, const Rest2& h) : f(source)
+    State(Frame source, const Rest2& h) : f(std::move(source))
     {
         if (!f.has("atoms", "solute") || f.span(kAtomSolute).cols() != 1)
             throw std::invalid_argument("Rest2 requires binary atoms.solute");

@@ -62,7 +62,7 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx)
     const int n = owned_count(ctx);
     // Reject bad input collectively before changing the cell or any private
     // history. In particular, min/max must never hide a NaN pressure as a cap.
-    double invalid = static_cast<double>(internal::invalid_cell_state(ctx));
+    auto invalid = static_cast<double>(internal::invalid_cell_state(ctx));
     for (double stress : f.meta.get(kStress))
     {
         if (!std::isfinite(stress))

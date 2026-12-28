@@ -11,9 +11,9 @@ using namespace ATV;
 
 TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula)
 {
-    double hx;
-    double hy;
-    double hz;
+    double hx = 0;
+    double hy = 0;
+    double hz = 0;
     cpu::place_link_hydrogen(0, 0, 0, 2, 0, 0, 0.5, hx, hy, hz);
     EXPECT_NEAR(hx, 1.0, 1e-14);
     EXPECT_NEAR(hy, 0.0, 1e-14);

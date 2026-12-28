@@ -21,8 +21,11 @@ namespace
 {
 using Vector = std::vector<double>;
 
-double dot(const Vector& a, const Vector& b) { return cblas_ddot(a.size(), a.data(), 1, b.data(), 1); }
-double norm(const Vector& a) { return cblas_dnrm2(a.size(), a.data(), 1); }
+double dot(const Vector& a, const Vector& b)
+{
+    return cblas_ddot(static_cast<int>(a.size()), a.data(), 1, b.data(), 1);
+}
+double norm(const Vector& a) { return cblas_dnrm2(static_cast<int>(a.size()), a.data(), 1); }
 
 // Energy changes below this cannot be told from rounding.
 double noise(double energy) { return 32 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(energy)); }
@@ -82,7 +85,7 @@ class Irc::Path
         if (!std::isfinite(p.gradient))
             throw std::domain_error("Irc: nonfinite gradient");
         if (p.gradient > 0)
-            cblas_dscal(p.tangent.size(), 1 / p.gradient, p.tangent.data(), 1);
+            cblas_dscal(3 * n_, 1 / p.gradient, p.tangent.data(), 1);
     }
 
     // The pivot lies half a step down the old gradient. Minimize the energy
@@ -91,8 +94,8 @@ class Irc::Path
     bool advance(double step)
     {
         const double radius = step / 2;
-        const size_t dim = here_.q.size();
-        for (size_t j = 0; j < dim; ++j)
+        const int dim = 3 * n_;
+        for (int j = 0; j < dim; ++j)
         {
             pivot_[j] = here_.q[j] + radius * here_.tangent[j];
             next_.q[j] = here_.q[j] + step * here_.tangent[j];
@@ -100,16 +103,16 @@ class Irc::Path
         if (!place(next_.q))
             throw std::runtime_error("Irc: displacement below coordinate resolution");
         sample(next_);
-        minimizer::LbfgsHistory history(8, static_cast<int>(dim), [](double x) { return x; });
+        minimizer::LbfgsHistory history(8, dim, [](double x) { return x; });
         for (int k = 0; k < kMaxOptimizations; ++k)
         {
             if (next_.gradient == 0)
                 return true;
             // Gradient within the sphere, u = (q - pivot)/radius.
             double along = 0;
-            for (size_t j = 0; j < dim; ++j)
+            for (int j = 0; j < dim; ++j)
                 along += next_.tangent[j] * (next_.q[j] - pivot_[j]) / radius;
-            for (size_t j = 0; j < dim; ++j)
+            for (int j = 0; j < dim; ++j)
                 projected_[j] = next_.gradient * (along * (next_.q[j] - pivot_[j]) / radius - next_.tangent[j]);
             // Uphill along the sphere's axis: the step has passed a minimum.
             if (along <= 0)
@@ -126,10 +129,10 @@ class Irc::Path
             double scale = std::min(1.0, radius / (2 * length));
             for (bool rejected = false;; scale /= 2, rejected = true)
             {
-                for (size_t j = 0; j < dim; ++j)
+                for (int j = 0; j < dim; ++j)
                     trial_.q[j] = next_.q[j] + scale * direction_[j] - pivot_[j];
                 const double shrink = radius / norm(trial_.q);
-                for (size_t j = 0; j < dim; ++j)
+                for (int j = 0; j < dim; ++j)
                     trial_.q[j] = pivot_[j] + shrink * trial_.q[j];
                 if (!place(trial_.q))
                 {
@@ -181,13 +184,14 @@ class Irc::Path
                 throw std::invalid_argument("Irc: supply positive finite atoms.mass");
             weight_[i] = 1 / std::sqrt(mass[i]);
         }
+        const size_t dim = size_t{3} * n_;
         for (auto* p : {&here_, &next_, &trial_})
         {
-            p->q.resize(3 * n_);
-            p->tangent.resize(3 * n_);
+            p->q.resize(dim);
+            p->tangent.resize(dim);
         }
         for (auto* v : {&pivot_, &projected_, &direction_})
-            v->resize(3 * n_);
+            v->resize(dim);
     }
 
     double saddle_energy()
@@ -292,11 +296,12 @@ const Irc::Result& Irc::result_() const
 
 void Irc::image_(const Branch& branch, BigInt i, cpu::Frame& out) const
 {
-    const double energy = branch.energies.at(static_cast<size_t>(i));
+    const auto image = static_cast<size_t>(i);
+    const double energy = branch.energies.at(image);
     out = result_().saddle;
     out.meta.get(kEnergy) = energy;
     const size_t n = out.nlocal();
-    auto column = branch.samples.begin() + 6 * n * i;
+    const double* column = branch.samples.data() + 6 * n * image;
     for (const auto& keys : {internal::kPosition, internal::kForce})
     {
         for (auto key : keys)

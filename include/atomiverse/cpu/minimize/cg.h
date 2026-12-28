@@ -123,6 +123,9 @@ class CG : public cpu::Optimizer
     std::uint64_t last_generation_ = ~std::uint64_t{0};
 
     std::vector<ATV::minimizer::OptRecord> trace_;
+
+    /// @brief Choose the step length along the stored direction and move.
+    void line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& rows);
 };
 
 } // namespace ATV::cpu::minimizer

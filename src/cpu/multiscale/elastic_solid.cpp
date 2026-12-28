@@ -169,9 +169,10 @@ void ElasticSolid::launch(const LaunchContext& ctx)
         kick_(ctx);
         add_momentum_flux_(ctx);
     }
-    else if ((ctx.at(ATV::md::Phase::end_of_step)) && (box_moved_(ctx.frame.box)))
-
+    else if (ctx.at(ATV::md::Phase::end_of_step) && box_moved_(ctx.frame.box))
+    {
         carry_to_(ctx.frame.box, ctx.frame);
+    }
 }
 
 bool ElasticSolid::box_moved_(const Box& box)

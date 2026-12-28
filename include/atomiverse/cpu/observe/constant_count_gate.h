@@ -152,7 +152,7 @@ inline std::array<double, 9> cell_matrix(const Box& box)
     for (int i = 0; i < 3; ++i)
     {
         for (int j = 0; j < 3; ++j)
-            h[static_cast<std::size_t>(i * 3 + j)] = static_cast<double>(c(i, j));
+            h[i * 3 + j] = static_cast<double>(c(i, j));
     }
     return h;
 }

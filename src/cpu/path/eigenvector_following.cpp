@@ -38,10 +38,14 @@ std::vector<size_t> free_axes(const Frame& f)
     {
         const auto& block = f.block("fixed_axes");
         for (const auto& key : internal::fixed_axes)
+        {
             if (!f.has(key.block, key.key) || block.columns().at(key.key).cols() != 1 ||
                 block.columns().at(key.key).dtype() != key.dtype)
+            {
                 throw std::invalid_argument("Supply integer fixed_axes columns "
                                             "tag, fixed_x, fixed_y, fixed_z");
+            }
+        }
         std::unordered_set<int> seen;
         for (int i = 0; i < block.rows(); ++i)
         {
@@ -60,15 +64,19 @@ std::vector<size_t> free_axes(const Frame& f)
     }
     std::vector<size_t> axes;
     for (size_t i = 0; i < frozen.size(); ++i)
+    {
         for (size_t d = 0; d < 3; ++d)
+        {
             if (!frozen[i][d])
                 axes.push_back(3 * i + d);
+        }
+    }
     return axes;
 }
 
 double checked_norm(const Vector& v)
 {
-    double result = cblas_dnrm2(v.size(), v.data(), 1);
+    double result = cblas_dnrm2(static_cast<int>(v.size()), v.data(), 1);
     if (!std::isfinite(result))
         throw std::domain_error("Nonfinite search vector");
     return result;
@@ -87,7 +95,8 @@ bool saddle(double gradient, double tolerance, double curvature, double threshol
 // coefficients preserve orientation even when LAPACK rotates a repeated root.
 void track_mode(const Vector& values, Vector& overlap)
 {
-    size_t first = 0, last = 0;
+    size_t first = 0;
+    size_t last = 0;
     double best = 0;
     for (size_t i = 0; i < values.size();)
     {
@@ -115,7 +124,7 @@ void track_mode(const Vector& values, Vector& overlap)
 void modal_step(const Vector& values, const Vector& gradient, const Vector& mode, double floor, double radius,
                 Vector& numerator, Vector& p)
 {
-    const double climb = 2 * cblas_ddot(mode.size(), gradient.data(), 1, mode.data(), 1);
+    const double climb = 2 * cblas_ddot(static_cast<int>(mode.size()), gradient.data(), 1, mode.data(), 1);
 
     for (size_t i = 0; i < gradient.size(); ++i)
         numerator[i] = climb * mode[i] - gradient[i];
@@ -127,14 +136,19 @@ void modal_step(const Vector& values, const Vector& gradient, const Vector& mode
     };
     if (solve(0) > radius)
     {
-        double lo = 0, hi = checked_norm(numerator) / radius;
+        double lo = 0;
+        double hi = checked_norm(numerator) / radius;
         for (int i = 0; i < 60; ++i)
         {
             double mid = std::midpoint(lo, hi);
             if (solve(mid) > radius)
+            {
                 lo = mid;
+            }
             else
+            {
                 hi = mid;
+            }
         }
         solve(hi);
     }
@@ -147,8 +161,10 @@ EigenvectorFollowing::EigenvectorFollowing(double displacement, double radius, d
       curvature_tol_(curvature_tol), initial_mode_(initial_mode)
 {
     for (double p : {h_, radius_, max_radius_, gradient_tol_, curvature_tol_})
+    {
         if (!std::isfinite(p) || p <= 0)
             throw std::invalid_argument("Use positive finite search distances and tolerances");
+    }
     if (radius > max_radius || initial_mode < 0)
         throw std::invalid_argument("Require radius <= max_radius and a nonnegative initial mode");
 }
@@ -161,6 +177,7 @@ class EigenvectorFollowing::Step final : public Optimizer
     Frame trial;
     std::vector<size_t> axes;
     size_t n;
+    int dim_; // n for BLAS and LAPACK; run() bounds it
     std::vector<TagInt> tags;
     static constexpr std::array identity{kAtom_type, kAtom_atomic_number};
     std::array<std::vector<int>, 2> species;
@@ -184,9 +201,11 @@ class EigenvectorFollowing::Step final : public Optimizer
              !f.restore_import_order(tags.data(), f.nlocal())))
             throw std::domain_error("Evaluator changed atom identities");
         for (size_t d = 0; d < 3; ++d)
+        {
             if (!std::equal(coordinates.data() + d * tags.size(), coordinates.data() + (d + 1) * tags.size(),
                             f.span(positions[d]).data()))
                 throw std::domain_error("Evaluator moved atoms");
+        }
         for (size_t d = 0; d < identity.size(); ++d)
         {
             const auto key = identity[d];
@@ -199,28 +218,34 @@ class EigenvectorFollowing::Step final : public Optimizer
             throw std::domain_error("Supply finite energy");
         const std::array cols{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
         for (auto col : cols)
+        {
             for (int i = 0; i < f.nlocal(); ++i)
+            {
                 if (!std::isfinite(col[i]))
                     throw std::domain_error("Supply finite forces on every axis");
+            }
+        }
         for (size_t j = 0; j < n; ++j)
             gradient[j] = -cols[axes[j] % 3][axes[j] / 3];
     }
     void publish()
     {
         for (auto columns : {positions, forces})
+        {
             for (auto key : columns)
                 std::copy_n(trial.span(key).data(), tags.size(), frame.span(key).data());
+        }
         frame.meta.get(kEnergy) = trial.meta.get(kEnergy);
         frame.meta.get(kStress) = trial.meta.get(kStress);
     }
     bool advance()
     {
-        cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n, g.data(), 1, 0, b.data(), 1);
+        cblas_dgemv(CblasColMajor, CblasTrans, dim_, dim_, 1, H.data(), dim_, g.data(), 1, 0, b.data(), 1);
 
         for (int retry = 0; retry < 24; ++retry)
         {
             internal::modal_step(search.spectrum_, b, mode, search.curvature_tol_, radius, scratch, p);
-            cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n, p.data(), 1, 0, delta.data(), 1);
+            cblas_dgemv(CblasColMajor, CblasNoTrans, dim_, dim_, 1, H.data(), dim_, p.data(), 1, 0, delta.data(), 1);
             bool moved = false;
             for (size_t j = 0; j < n; ++j)
             {
@@ -238,7 +263,8 @@ class EigenvectorFollowing::Step final : public Optimizer
             evaluate(trial, work);
             for (size_t i = 0; i < n; ++i)
                 scratch[i] = search.spectrum_[i] * p[i];
-            cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n, scratch.data(), 1, 0, delta.data(), 1);
+            cblas_dgemv(CblasColMajor, CblasNoTrans, dim_, dim_, 1, H.data(), dim_, scratch.data(), 1, 0, delta.data(),
+                        1);
             for (size_t i = 0; i < n; ++i)
                 scratch[i] = work[i] - g[i] - delta[i];
             double error = checked_norm(scratch) / std::max(search.gradient_norm_, checked_norm(delta));
@@ -260,9 +286,9 @@ class EigenvectorFollowing::Step final : public Optimizer
 
   public:
     Step(EigenvectorFollowing& owner, Frame& input, std::vector<size_t> free)
-        : search(owner), frame(input), trial(input), axes(std::move(free)), n(axes.size()),
-          coordinates(3 * frame.nlocal()), g(n), work(n), scratch(n), mode(n), H(n * n), lapack(34 * n), b(n), p(n),
-          delta(n), radius(search.radius_)
+        : search(owner), frame(input), trial(input), axes(std::move(free)), n(axes.size()), dim_(static_cast<int>(n)),
+          coordinates(size_t{3} * frame.nlocal()), g(n), work(n), scratch(n), mode(n), H(n * n), lapack(34 * n), b(n),
+          p(n), delta(n), radius(search.radius_)
     {
     }
     [[nodiscard]] std::string name() const override { return "eigenvector_following"; }
@@ -272,19 +298,23 @@ class EigenvectorFollowing::Step final : public Optimizer
         tags.assign(ids.data(), ids.data() + frame.nlocal());
         base.resize(n);
         for (size_t d = 0; d < identity.size(); ++d)
+        {
             if (frame.has("atoms", identity[d].key))
             {
                 auto col = frame.span(identity[d]);
                 species[d].assign(col.data(), col.data() + frame.nlocal());
             }
+        }
         search.mode_.resize(n);
         search.spectrum_.resize(n);
         for (auto key : positions)
         {
             auto col = frame.span(key);
             for (int i = 0; i < frame.nlocal(); ++i)
+            {
                 if (!std::isfinite(col[i]))
                     throw std::domain_error("Nonfinite position");
+            }
         }
 
         evaluate(trial, g);
@@ -308,8 +338,10 @@ class EigenvectorFollowing::Step final : public Optimizer
             for (double scale : {1., .5})
             {
                 double h = search.h_ * scale;
-                const StorageReal plus = x + h, minus = x - h;
-                const double right = plus - x, left = x - minus;
+                const StorageReal plus = x + h;
+                const StorageReal minus = x - h;
+                const double right = plus - x;
+                const double left = x - minus;
                 const double product = left * right;
                 if (!(left > 0 && right > 0 && product > 0 && std::isfinite(product)) ||
                     (scale != 1 && product >= coarse))
@@ -331,6 +363,7 @@ class EigenvectorFollowing::Step final : public Optimizer
             trial.span(key)[row] = x;
         }
         for (size_t j = 0; j < n; ++j)
+        {
             for (size_t i = 0; i <= j; ++i)
             {
                 double v = std::midpoint(H[j * n + i], H[i * n + j]);
@@ -338,22 +371,27 @@ class EigenvectorFollowing::Step final : public Optimizer
                     throw std::domain_error("Nonfinite Hessian");
                 H[j * n + i] = H[i * n + j] = v;
             }
+        }
         // LAPACK replaces the symmetric Hessian by its column eigenvectors.
         auto& values = search.spectrum_;
-        const int dim = n, lwork = lapack.size();
+        const int lwork = 34 * dim_;
         int info = 0;
-        dsyev_("V", "U", &dim, H.data(), &dim, values.data(), lapack.data(), &lwork, &info);
+        dsyev_("V", "U", &dim_, H.data(), &dim_, values.data(), lapack.data(), &lwork, &info);
         auto finite = [](double x) { return std::isfinite(x); };
         if (info || !std::ranges::all_of(values, finite) || !std::ranges::all_of(H, finite))
             throw std::domain_error("Invalid Hessian eigensystem");
         if (ctx.step == 0)
+        {
             mode[search.initial_mode_] = 1;
+        }
         else
         {
-            cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n, search.mode_.data(), 1, 0, mode.data(), 1);
+            cblas_dgemv(CblasColMajor, CblasTrans, dim_, dim_, 1, H.data(), dim_, search.mode_.data(), 1, 0,
+                        mode.data(), 1);
             internal::track_mode(values, mode);
         }
-        cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n, mode.data(), 1, 0, search.mode_.data(), 1);
+        cblas_dgemv(CblasColMajor, CblasNoTrans, dim_, dim_, 1, H.data(), dim_, mode.data(), 1, 0, search.mode_.data(),
+                    1);
         search.curvature_ = 0;
         for (size_t i = 0; i < n; ++i)
             search.curvature_ += values[i] * mode[i] * mode[i];
@@ -419,8 +457,10 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter, SaddleConverged&
     if (n > std::numeric_limits<int>::max() / 34)
         throw std::length_error("Too many free axes for LAPACK");
     if (!evaluate_ || max_iter < 0 || static_cast<size_t>(initial_mode_) >= n)
+    {
         throw std::invalid_argument("Set a force function, nonnegative budget "
                                     "and a mode within the free axes");
+    }
     iterations_ = rejections_ = 0;
     converged_ = false;
 

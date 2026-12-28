@@ -20,6 +20,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace ATV::cpu::vib
 {
@@ -92,7 +93,7 @@ inline double mass_amu(int Z)
 /// @return IUPAC element symbol (e.g. `"C"`).
 /// @throws std::invalid_argument if `Z` is outside the supported range
 ///         (Python `ValueError`).
-inline std::string element_symbol(int Z)
+inline std::string_view element_symbol(int Z)
 {
     switch (Z)
     {

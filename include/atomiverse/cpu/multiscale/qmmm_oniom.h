@@ -48,7 +48,7 @@ class QmmmOniom : public Potential
     /// @param low_lj Low-level LJ diagonals/pairs (Lorentz–Berthelot fill).
     /// @param cutoff Low-level nonbonded cutoff [Å].
     /// @param with_coulomb Include classical Coulomb among low pairs.
-    QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_coulomb = false);
+    QmmmOniom(const std::vector<LJTypeCoeff>& low_lj, double cutoff, bool with_coulomb = false);
 
     std::string name() const override { return "qmmm_oniom"; }
 
@@ -99,7 +99,7 @@ class QmmmOniom : public Potential
 
     /// @brief Select the required Frame schema.
     /// @return True when atoms.qm_intermediate is required.
-    bool has_middle_evaluators() const { return bool(middle_); }
+    bool has_middle_evaluators() const { return middle_ != nullptr; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

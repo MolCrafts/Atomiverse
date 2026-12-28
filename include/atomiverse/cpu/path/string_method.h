@@ -90,6 +90,7 @@ class StringMethod : private internal::StaticForces
 
     std::vector<cpu::Frame> images_;
     std::vector<std::array<const StorageReal*, 3>> positions_;
+    std::vector<std::array<const AccReal*, 3>> forces_;
     std::vector<std::vector<StorageReal>> evolved_;
     std::vector<double> arc_;
     std::vector<std::vector<double>> projections_;

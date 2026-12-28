@@ -199,16 +199,136 @@ void MinimaHopping::validate_components() const
     }
 }
 
-BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> directions)
+namespace
+{
+void require_single_rank()
 {
 #ifdef ATV_HAS_MPI
-    int initialized = 0, ranks = 1;
+    int initialized = 0;
+    int ranks = 1;
     MPI_Initialized(&initialized);
     if (initialized)
         MPI_Comm_size(MPI_COMM_WORLD, &ranks);
     if (ranks != 1)
         throw std::invalid_argument("MinimaHopping requires a single rank");
 #endif
+}
+
+double total_mass(const Frame& frame)
+{
+    const auto masses = frame.span(kAtom_mass);
+    double total = 0;
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        if (!(masses[i] > 0 && std::isfinite(masses[i])))
+            throw std::invalid_argument("Expected finite positive masses");
+        total += masses[i];
+    }
+    if (!std::isfinite(total))
+        throw std::invalid_argument("Expected finite total mass");
+    return total;
+}
+
+void require_matching_velocities(const Frame& frame, const Frame& direction)
+{
+    const int n = frame.nlocal();
+    const auto tags = frame.span(kAtom_tag);
+    const auto masses = frame.span(kAtom_mass);
+    const auto direction_tags = direction.span(kAtom_tag);
+    const auto direction_masses = direction.span(kAtom_mass);
+    const auto velocities = {direction.span(kAtom_vx), direction.span(kAtom_vy), direction.span(kAtom_vz)};
+    bool relative = false;
+    for (int i = 0; i < n; ++i)
+    {
+        if (direction_tags[i] != tags[i] || direction_masses[i] != masses[i])
+            throw std::invalid_argument("Velocity Frame tags and masses must match");
+        for (const auto& v : velocities)
+        {
+            if (!std::isfinite(v[i]))
+                throw std::invalid_argument("Expected finite velocities");
+            relative |= v[i] != v[0];
+        }
+    }
+    if (!relative)
+        throw std::invalid_argument("Expected nonzero relative velocity");
+}
+
+// Open axes need positive lengths for halo setup. Size the bin grid
+// from coordinate spans without translating atoms or creating images.
+// CellList clamps outlying rows to edge bins and checks raw distances.
+void enclose(Frame& frame, double padding)
+{
+    auto extent = [&](auto key) {
+        const auto* q = frame.span(key).data();
+        const auto [lo, hi] = std::minmax_element(q, q + frame.nlocal());
+        return *hi - *lo + 2 * padding;
+    };
+    frame.box = Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y), extent(kAtom_z)), {false, false, false});
+}
+
+// Velocities without net momentum: those of direction, or drawn at a common
+// temperature. kinetic is their total energy in run units.
+template <class Draw>
+void launch_velocities(Frame& trial, const Frame* direction, double mass, double kinetic,
+                       const units::UnitSystem& system, Draw draw)
+{
+    const int n = trial.nlocal();
+    const auto masses = std::as_const(trial).span(kAtom_mass);
+    double sum = 0;
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+    {
+        auto v = trial.span(key);
+        const auto* velocity = direction ? direction->span(key).data() : nullptr;
+        double momentum = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            v[i] = velocity ? velocity[i] : draw() / std::sqrt(masses[i]);
+            momentum += masses[i] * v[i];
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            v[i] -= momentum / mass;
+            sum += masses[i] * v[i] * v[i];
+        }
+    }
+    if (!(sum > 0 && std::isfinite(sum)))
+        throw std::invalid_argument("Expected finite nonzero relative motion");
+    double scale = std::sqrt(2 * kinetic / system.kinetic_energy(sum));
+    if (!std::isfinite(scale) || scale <= 0)
+        throw std::invalid_argument("Expected a finite nonzero relative velocity");
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+    {
+        auto v = trial.span(key);
+        for (int i = 0; i < n; ++i)
+            v[i] *= scale;
+    }
+}
+} // namespace
+
+BigInt MinimaHopping::escape(Frame& trial, const Context& context, Criterion& stop)
+{
+    const auto& force = local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
+    md::MD dynamics;
+    dynamics.set_units(context.units.name());
+    dynamics.set_integrator(md::VelocityVerlet{dt_});
+    for (auto* c : local_.plan().components())
+    {
+        if (c->neighbor_provider())
+            dynamics.set_neighbor_ref(*c);
+    }
+    for (const auto& op : force.ops)
+    {
+        if (auto* potential = dynamic_cast<Potential*>(op.component))
+            dynamics.set_evaluator_ref(*potential);
+    }
+    dynamics.add_criterion_ref(stop);
+    dynamics.build();
+    return dynamics.run(trial, steps_);
+}
+
+BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> directions)
+{
+    require_single_rank();
     if (attempts < 0 || (!directions.empty() && directions.size() != static_cast<size_t>(attempts)))
         throw std::invalid_argument("Expected one velocity Frame per attempt");
     int n = frame.nlocal();
@@ -224,16 +344,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
     context.units = units::for_frame(local_.units(), frame);
     std::mt19937_64 rng(seed_);
     std::normal_distribution<double> gaussian;
-    const auto masses = frame.span(kAtom_mass);
-    double total = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        if (!(masses[i] > 0 && std::isfinite(masses[i])))
-            throw std::invalid_argument("Expected finite positive masses");
-        total += masses[i];
-    }
-    if (!std::isfinite(total))
-        throw std::invalid_argument("Expected finite total mass");
+    const double mass = total_mass(frame);
     for (const auto& direction : directions)
     {
         if (units::has_frame_units(direction))
@@ -241,44 +352,16 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
         if (direction.nlocal() != n ||
             units::for_frame(local_.units(), direction).reference() != context.units.reference())
             throw std::invalid_argument("Incompatible velocity Frame");
-        const auto tags = std::as_const(frame).span(kAtom_tag);
-        const auto direction_tags = std::as_const(direction).span(kAtom_tag);
-        const auto direction_masses = direction.span(kAtom_mass);
-        const auto velocities = {direction.span(kAtom_vx), direction.span(kAtom_vy), direction.span(kAtom_vz)};
-        bool relative = false;
-        for (int i = 0; i < n; ++i)
-        {
-            if (direction_tags[i] != tags[i] || direction_masses[i] != masses[i])
-                throw std::invalid_argument("Velocity Frame tags and masses must match");
-            for (const auto& v : velocities)
-            {
-                if (!std::isfinite(v[i]))
-                    throw std::invalid_argument("Expected finite velocities");
-                relative |= v[i] != v[0];
-            }
-        }
-        if (!relative)
-            throw std::invalid_argument("Expected nonzero relative velocity");
+        require_matching_velocities(frame, direction);
     }
-    const auto& force = local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
     Frame initial(frame);
-    // Open axes need positive lengths for halo setup. Size the bin grid
-    // from coordinate spans without translating atoms or creating images.
-    // CellList clamps outlying rows to edge bins and checks raw distances.
     if (initial.box.volume() == 0)
     {
         for (auto* component : local_.plan().components())
         {
             if (auto* neighbors = component->neighbor_provider())
             {
-                const double padding = neighbors->supported_cutoff();
-                auto extent = [&](auto key) {
-                    const auto* q = initial.span(key).data();
-                    const auto [lo, hi] = std::minmax_element(q, q + n);
-                    return *hi - *lo + 2 * padding;
-                };
-                initial.box =
-                    Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y), extent(kAtom_z)), {false, false, false});
+                enclose(initial, neighbors->supported_cutoff());
                 break;
             }
         }
@@ -291,54 +374,10 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
     for (BigInt step = 0; step < attempts; ++step)
     {
         Frame trial(snapshots.current);
-        const Frame* dir = directions.empty() ? nullptr : &directions[step];
-        double sum = 0;
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
-        {
-            auto v = trial.span(key);
-            const auto* velocity = dir ? dir->span(key).data() : nullptr;
-            double momentum = 0;
-            for (int i = 0; i < n; ++i)
-            {
-                v[i] = velocity ? velocity[i] : gaussian(rng) / std::sqrt(masses[i]);
-                momentum += masses[i] * v[i];
-            }
-            for (int i = 0; i < n; ++i)
-            {
-                v[i] -= momentum / total;
-                sum += masses[i] * v[i] * v[i];
-            }
-        }
-        if (!(sum > 0 && std::isfinite(sum)))
-            throw std::invalid_argument("Expected finite nonzero relative motion");
-        double scale = std::sqrt(2 * policy_.k / context.units.kinetic_energy(sum));
-        if (!std::isfinite(scale) || scale <= 0)
-            throw std::invalid_argument("Expected a finite nonzero relative velocity");
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
-        {
-            auto v = trial.span(key);
-            for (int i = 0; i < n; ++i)
-                v[i] *= scale;
-        }
+        launch_velocities(trial, directions.empty() ? nullptr : &directions[step], mass, policy_.k, context.units,
+                          [&] { return gaussian(rng); });
         internal::EscapeMinimum stop(count_, trial);
-        {
-            md::MD dynamics;
-            dynamics.set_units(context.units.name());
-            dynamics.set_integrator(md::VelocityVerlet{dt_});
-            for (auto* c : local_.plan().components())
-            {
-                if (c->neighbor_provider())
-                    dynamics.set_neighbor_ref(*c);
-            }
-            for (const auto& op : force.ops)
-            {
-                if (auto* potential = dynamic_cast<Potential*>(op.component))
-                    dynamics.set_evaluator_ref(*potential);
-            }
-            dynamics.add_criterion_ref(stop);
-            dynamics.build();
-            last_steps_ = dynamics.run(trial, steps_);
-        }
+        last_steps_ = escape(trial, context, stop);
         policy_.escaped = stop.remaining == 0;
         if (policy_.escaped)
         {

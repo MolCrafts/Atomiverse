@@ -64,7 +64,7 @@ class LbfgsHistory
     /// and migration reshuffles what row means. Curvature pairs from before the shuffle
     /// describe a different vector space. Keeping them does not throw — it quietly
     /// produces a garbage direction.
-    void reset();
+    void clear();
 
     /// @brief Fold the step just taken into the history.
     ///

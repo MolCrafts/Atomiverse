@@ -9,6 +9,7 @@ namespace
 {
 namespace gpu = ATV::cuda;
 using namespace ATV;
+using namespace atv_perf::minimize;
 using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"minimize.cell-cuda",

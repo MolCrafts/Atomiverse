@@ -13,6 +13,77 @@
 
 namespace ATV::cpu
 {
+namespace
+{
+// Atomic positions [Bohr], one array per axis.
+struct Sites
+{
+    std::vector<double> x, y, z;
+};
+
+// Inverse distances [1/Å] from one probe to every site. False when a distance
+// is zero or not finite.
+bool inverse_distances(const Sites& sites, double px, double py, double pz, double* column)
+{
+    using Batch = xsimd::batch<double>;
+    constexpr int width = Batch::size;
+    const int n = static_cast<int>(sites.x.size());
+    bool valid = true;
+    int i = 0;
+    for (; i <= n - width; i += width)
+    {
+        const auto dx = Batch(px) - Batch::load_unaligned(sites.x.data() + i);
+        const auto dy = Batch(py) - Batch::load_unaligned(sites.y.data() + i);
+        const auto dz = Batch(pz) - Batch::load_unaligned(sites.z.data() + i);
+        const auto r2 = dx * dx + dy * dy + dz * dz;
+        if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2)))
+        {
+            valid = false;
+            continue;
+        }
+        (Batch(units::kBohrInAngstrom) / xsimd::sqrt(r2)).store_unaligned(column + i);
+    }
+    for (; i < n; ++i)
+    {
+        const double dx = px - sites.x[i];
+        const double dy = py - sites.y[i];
+        const double dz = pz - sites.z[i];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (!(r2 > 0) || !std::isfinite(r2))
+        {
+            valid = false;
+            continue;
+        }
+        column[i] = units::kBohrInAngstrom / std::sqrt(r2);
+    }
+    return valid;
+}
+
+// Only exempt charges can vary along a null direction. Append the
+// total-charge row to their probe matrix A, giving Gram A^T A + 11^T.
+// LU alone can accept a roundoff-sized pivot in a singular system.
+void require_independent(const std::vector<double>& gram, std::size_t dim, const std::vector<int>& exempt,
+                         std::size_t probes)
+{
+    const auto h = exempt.size();
+    if (h <= 1)
+        return;
+    if (probes < h - 1)
+        throw std::runtime_error("Singular RESP system");
+    xt::xtensor<double, 2> constrained({h, h});
+    for (std::size_t i = 0; i < h; ++i)
+    {
+        const auto offset = static_cast<std::size_t>(exempt[i]) * dim;
+        for (std::size_t j = i; j < h; ++j)
+            constrained(j, i) = constrained(i, j) = gram[offset + exempt[j]] + 1.;
+    }
+    const auto eigenvalues = xt::linalg::eigvalsh(constrained);
+    const double tolerance = (probes + 1) * std::numeric_limits<double>::epsilon() * eigenvalues(h - 1);
+    if (eigenvalues(0) <= tolerance)
+        throw std::runtime_error("Singular RESP system");
+}
+} // namespace
+
 RESPCharges::RESPCharges(double qwt, bool ihfree) : qwt_(qwt), ihfree_(ihfree)
 {
     if (!std::isfinite(qwt) || qwt < 0)
@@ -43,24 +114,21 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
-    std::vector<double> sx(n);
-    std::vector<double> sy(n);
-    std::vector<double> sz(n);
+    Sites sites{std::vector<double>(n), std::vector<double>(n), std::vector<double>(n)};
     std::vector<double> weights(n);
     std::vector<int> exempt;
     for (int i = 0; i < n; ++i)
     {
         if (species[i] < 1 || species[i] > 118)
             throw std::invalid_argument("RESP requires atoms.atomic_number in 1..118");
-        sx[i] = site(x[i]);
-        sy[i] = site(y[i]);
-        sz[i] = site(z[i]);
+        sites.x[i] = site(x[i]);
+        sites.y[i] = site(y[i]);
+        sites.z[i] = site(z[i]);
         weights[i] = ihfree_ && species[i] == 1 ? 0. : qwt_;
         if (weights[i] == 0.)
             exempt.push_back(i);
     }
-    const auto h = exempt.size();
-    const bool restrained = h < weights.size();
+    const bool restrained = exempt.size() < weights.size();
     const int dim = n + 1;
     const std::size_t size = static_cast<std::size_t>(dim) * dim;
     std::vector<double> gram(restrained ? size : 0);
@@ -76,39 +144,9 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
         for (int k = 0; k < count; ++k)
         {
             const auto& p = grid[start + k];
-            const double px = probe(p[0]);
-            const double py = probe(p[1]);
-            const double pz = probe(p[2]);
             auto* column = panel.data() + static_cast<std::size_t>(k) * dim;
-            using Batch = xsimd::batch<double>;
-            constexpr int width = Batch::size;
-            int i = 0;
-            for (; i <= n - width; i += width)
-            {
-                const auto dx = Batch(px) - Batch::load_unaligned(sx.data() + i);
-                const auto dy = Batch(py) - Batch::load_unaligned(sy.data() + i);
-                const auto dz = Batch(pz) - Batch::load_unaligned(sz.data() + i);
-                const auto r2 = dx * dx + dy * dy + dz * dz;
-                if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2)))
-                {
-                    invalid = true;
-                    continue;
-                }
-                (Batch(units::kBohrInAngstrom) / xsimd::sqrt(r2)).store_unaligned(column + i);
-            }
-            for (; i < n; ++i)
-            {
-                const double dx = px - sx[i];
-                const double dy = py - sy[i];
-                const double dz = pz - sz[i];
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (!(r2 > 0) || !std::isfinite(r2))
-                {
-                    invalid = true;
-                    continue;
-                }
-                column[i] = units::kBohrInAngstrom / std::sqrt(r2);
-            }
+            if (!inverse_distances(sites, probe(p[0]), probe(p[1]), probe(p[2]), column))
+                invalid = true;
             column[n] = v[start + k];
         }
         if (invalid)
@@ -131,25 +169,7 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
         return q;
     }
 
-    // Only exempt charges can vary along a null direction. Append the
-    // total-charge row to their probe matrix A, giving Gram A^T A + 11^T.
-    // LU alone can accept a roundoff-sized pivot in a singular system.
-    if (h > 1)
-    {
-        if (grid.size() < h - 1)
-            throw std::runtime_error("Singular RESP system");
-        xt::xtensor<double, 2> constrained({h, h});
-        for (std::size_t i = 0; i < h; ++i)
-        {
-            const auto offset = static_cast<std::size_t>(exempt[i]) * dim;
-            for (std::size_t j = i; j < h; ++j)
-                constrained(j, i) = constrained(i, j) = gram[offset + exempt[j]] + 1.;
-        }
-        const auto eigenvalues = xt::linalg::eigvalsh(constrained);
-        const double tolerance = (grid.size() + 1) * std::numeric_limits<double>::epsilon() * eigenvalues(h - 1);
-        if (eigenvalues(0) <= tolerance)
-            throw std::runtime_error("Singular RESP system");
-    }
+    require_independent(gram, dim, exempt, grid.size());
 
     // Restrained normal equations with an exact zero in the multiplier
     // corner. Keep the unmodified lower triangle across solves.

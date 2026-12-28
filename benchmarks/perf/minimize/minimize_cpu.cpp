@@ -61,6 +61,7 @@ namespace
 
 using namespace ATV;
 using namespace atv_perf;
+using namespace atv_perf::minimize;
 using Clock = std::chrono::steady_clock;
 
 /// Force-phase launch counter and in-slot force time.
@@ -94,7 +95,8 @@ constexpr double kRosenA = 10.0;
 double rosenbrock(int n, const std::vector<double>& q)
 {
     double e = 0;
-    for (std::size_t k = 0; k + 1 < static_cast<std::size_t>(3 * n); ++k)
+    const std::size_t dim = std::size_t{3} * n;
+    for (std::size_t k = 0; k + 1 < dim; ++k)
     {
         const double t = q[k + 1] - q[k] * q[k];
         const double u = 1.0 - q[k];
@@ -107,7 +109,7 @@ double rosenbrock(const cpu::Frame& f)
 {
     std::vector<double> q;
     const StorageReal* r[3] = {f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
-    q.reserve(3 * f.nlocal());
+    q.reserve(std::size_t{3} * f.nlocal());
     for (int k = 0; k < 3 * f.nlocal(); ++k)
         q.push_back(r[k % 3][k / 3]);
     return rosenbrock(f.nlocal(), q);

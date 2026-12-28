@@ -11,8 +11,7 @@
 namespace ATV::cpu
 {
 
-QmmmMechanical::QmmmMechanical(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff)
-    : vdw_(std::move(cross_lj), lj_cutoff)
+QmmmMechanical::QmmmMechanical(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff) : vdw_(cross_lj, lj_cutoff)
 {
 }
 

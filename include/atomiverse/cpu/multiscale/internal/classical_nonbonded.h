@@ -21,7 +21,7 @@ class ClassicalNonbonded
     /// @param lj Type-pair / diagonal LJ table (Lorentz–Berthelot fill).
     /// @param cutoff Nonbonded cutoff [Å].
     /// @param with_coulomb When true, add \(k q_i q_j / r\) among the same pairs.
-    ClassicalNonbonded(std::vector<LJTypeCoeff> lj, double cutoff, bool with_coulomb = false);
+    ClassicalNonbonded(const std::vector<LJTypeCoeff>& lj, double cutoff, bool with_coulomb = false);
 
     /// @brief Energy [eV]; optional force accumulation scaled by `force_sign`
     ///        (+1 real, −1 model subtraction).

@@ -120,7 +120,7 @@ class BandLBFGS : public cpu::Optimizer
     ///        not the gradient of anything, so a line search has no energy to search on;
     ///        a trust-radius cap is the standard substitute.
     /// @param ftol Convergence: max |NEB force| on any interior image [eV/Å].
-    BandLBFGS(int memory = 8, double max_step = 0.05, double ftol = 0.05)
+    explicit BandLBFGS(int memory = 8, double max_step = 0.05, double ftol = 0.05)
         : memory_(memory), max_step_(max_step), ftol_(ftol)
     {
     }

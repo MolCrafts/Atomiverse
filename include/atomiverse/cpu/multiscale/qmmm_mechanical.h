@@ -32,7 +32,7 @@ class QmmmMechanical : public Potential
     /// @brief Couple real QM and MM sites with a single global cutoff.
     /// @param cross_lj QM–MM LJ table (Lorentz–Berthelot fill).
     /// @param lj_cutoff LJ and classical Coulomb cutoff in run length units.
-    QmmmMechanical(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff);
+    QmmmMechanical(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff);
 
     std::string name() const override { return "qmmm_mechanical"; }
 

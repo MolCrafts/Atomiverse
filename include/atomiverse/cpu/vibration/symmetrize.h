@@ -58,7 +58,7 @@ class Symmetrize : public cpu::Component
     void launch(const cpu::LaunchContext& ctx) override
     {
         const int dim = 3 * ws_->n_atoms;
-        if (ctx.step < 2 * dim)
+        if (ctx.step < BigInt{2} * dim)
             return; // not the finalize pass yet.
         for (int i = 0; i < dim; ++i)
         {

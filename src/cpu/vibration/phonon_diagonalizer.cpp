@@ -17,7 +17,7 @@ void PhononDiagonalizer::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return;
     if (!ws_->mass_weighted)
         return;

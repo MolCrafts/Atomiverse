@@ -19,7 +19,7 @@ namespace
 {
 class FIRE : public ::testing::Test
 {
-  protected:
+  public:
     cpu::Frame frame{2};
     cpu::Context context;
     ConvergenceMetrics metrics;

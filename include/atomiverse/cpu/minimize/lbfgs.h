@@ -82,7 +82,7 @@ class LBFGS : public cpu::Optimizer
     /// @param memory    Number of correction pairs to store (default 5).
     /// @param alpha0    Initial step size [Angstrom^2/eV] (default 0.01).
     /// @param max_ls    Maximum backtracking attempts per step (default 10).
-    LBFGS(int memory = 5, double alpha0 = 0.01, int max_ls = 10);
+    explicit LBFGS(int memory = 5, double alpha0 = 0.01, int max_ls = 10);
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
@@ -145,9 +145,8 @@ class LBFGS : public cpu::Optimizer
 
     /// @brief Curvature history + the two-loop recursion.
     ///
-    /// The algorithm itself, on a plain vector, knowing nothing about atoms. It used to
-    /// be inlined in `launch()` against `ctx.frame`; the band optimizer in `cpu/path/`
-    /// is its second caller, which is when extraction is due — not before.
+    /// Works on a plain vector and knows nothing about atoms: the band
+    /// optimizer in `cpu/path/` uses it too.
     std::unique_ptr<LbfgsHistory> hist_;
 
     std::vector<double> direction_; ///< Search direction (this component's own).
@@ -162,6 +161,9 @@ class LBFGS : public cpu::Optimizer
     /// Exists solely so `reduce_()` can reach MPI on behalf of `hist_`, whose Reducer
     /// must not know what a Context is. Never outlives the launch that set it.
     const cpu::LaunchContext* ls_ctx_ = nullptr;
+
+    /// @brief Choose the step length along `direction_` and move.
+    void line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& rows);
 
     /// @brief The all-reduce handed to `LbfgsHistory` — MPI under DD, identity serial.
     [[nodiscard]] double reduce_(double v) const;

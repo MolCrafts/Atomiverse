@@ -9,7 +9,7 @@ namespace
 {
 class Mulliken : public testing::Test
 {
-  protected:
+  public:
     scf::internal::IntegralWorkspace pack;
     void SetUp() override
     {

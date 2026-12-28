@@ -12,8 +12,8 @@
 namespace ATV::cpu
 {
 
-QmmmOniom::QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_coulomb)
-    : low_(std::move(low_lj), cutoff, with_coulomb)
+QmmmOniom::QmmmOniom(const std::vector<LJTypeCoeff>& low_lj, double cutoff, bool with_coulomb)
+    : low_(low_lj, cutoff, with_coulomb)
 {
 }
 

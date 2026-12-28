@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/asynchronous/capture_buffer.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -113,12 +114,7 @@ void CaptureBuffer::unsubscribe(AsyncConsumer& consumer)
 
 bool CaptureBuffer::has_consumers() const
 {
-    for (auto* s : ledger_.sinks())
-    {
-        if (s)
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(ledger_.sinks(), [](const auto* s) { return s != nullptr; });
 }
 
 void CaptureBuffer::stop() noexcept
@@ -131,6 +127,7 @@ void CaptureBuffer::stop() noexcept
     }
     catch (...)
     {
+        std::fputs("CaptureBuffer: the drain failed, captures that are not consumed are lost\n", stderr);
     }
     ledger_.stop();
 }

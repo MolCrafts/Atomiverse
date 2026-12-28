@@ -87,7 +87,7 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
                     if (sz_species)
                         sz_species[out] = uz_species[i];
                     sm[out] = um[i];
-                    stag[out] = static_cast<TagInt>(out + 1);
+                    stag[out] = static_cast<TagInt>(out) + 1;
                     ++out;
                 }
             }

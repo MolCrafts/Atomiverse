@@ -13,15 +13,17 @@ namespace ATV::cpu::minimizer::internal
 inline bool invalid_cell_state(const LaunchContext& ctx)
 {
     const auto& f = ctx.frame;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
     const int n = owned_count(ctx);
     int invalid = 0;
 #pragma omp parallel for simd schedule(static) reduction(| : invalid) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
+    {
         invalid |= static_cast<int>(!std::isfinite(x[i])) | static_cast<int>(!std::isfinite(y[i])) |
                    static_cast<int>(!std::isfinite(z[i]));
+    }
     const double volume = f.box.volume();
     return (invalid != 0) || !std::isfinite(f.meta.get(kEnergy)) || !(volume > 0) || !std::isfinite(volume);
 }

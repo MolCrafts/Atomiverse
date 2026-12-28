@@ -53,8 +53,9 @@ inline ATV::cpu::Frame cube(const ATV::cpu::fem::Element& element, std::span<con
         std::array<int, 3> axes{0, 1, 2};
         do
         {
+            const int layer = cell / (cells * cells);
             std::array<Vec3, 4> corner;
-            corner[0] = Vec3(cell / (cells * cells), cell / cells % cells, cell % cells);
+            corner[0] = Vec3(layer, cell / cells % cells, cell % cells);
             for (int a = 0; a < 3; ++a)
             {
                 corner[a + 1] = corner[a];

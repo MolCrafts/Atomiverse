@@ -40,9 +40,10 @@ void measure_lj(Session& s, auto& hessian)
     frame.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
+        const int layer = i / (side * side);
         frame.span(kAtom_x)[i] = spacing * (i % side + 0.5 + 0.015 * std::sin(i));
         frame.span(kAtom_y)[i] = spacing * ((i / side) % side + 0.5 + 0.015 * std::cos(i));
-        frame.span(kAtom_z)[i] = spacing * (i / (side * side) + 0.5);
+        frame.span(kAtom_z)[i] = spacing * (layer + 0.5);
         frame.span(kAtom_atomic_number)[i] = 6;
         frame.span(kAtom_mass)[i] = 12.011;
     }

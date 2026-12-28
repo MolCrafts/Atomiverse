@@ -75,13 +75,14 @@ class AccumulatingStub final : public cpu::Potential
 
     void launch(const cpu::LaunchContext& ctx) override
     {
-        ++launches;
+        ++launches_;
         ctx.frame.meta.get(kEnergy) += e_;
     }
 
-    int launches = 0;
+    [[nodiscard]] int launches() const { return launches_; }
 
   private:
+    int launches_ = 0;
     double e_;
     std::string tag_;
 };
@@ -139,12 +140,7 @@ std::vector<std::string> plan_names(const Plan<cpu::Component>& plan)
 
 bool has_name(const std::vector<std::string>& names, const std::string& want)
 {
-    for (const auto& n : names)
-    {
-        if (n == want)
-            return true;
-    }
-    return false;
+    return std::ranges::find(names, want) != names.end();
 }
 
 std::string dead_hit(const std::vector<std::string>& names)
@@ -238,8 +234,8 @@ TEST(Evaluate, RunSumsAccumulatingSourcesIntoEnergy)
     eval.build();
     eval.run(frame);
 
-    ASSERT_EQ(a.launches, 1);
-    ASSERT_EQ(b.launches, 1);
+    ASSERT_EQ(a.launches(), 1);
+    ASSERT_EQ(b.launches(), 1);
     EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergy)), 3.0 * kStubEnergy, kEnergyTol)
         << "two classical `+=` sources in one Evaluate pass did not sum — the "
            "harness (ZeroEnergy @ -999 + one pass) is broken";

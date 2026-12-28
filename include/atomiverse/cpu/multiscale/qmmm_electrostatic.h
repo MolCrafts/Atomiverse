@@ -33,7 +33,7 @@ class QmmmElectrostatic : public Potential
     /// @param cross_lj QM–MM LJ diagonals/off-diagonals (Lorentz–Berthelot fill).
     /// @param lj_cutoff LJ cutoff [run length].
     /// @param embed_cutoff Embedding site collection cutoff [run length].
-    QmmmElectrostatic(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff);
+    QmmmElectrostatic(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff, double embed_cutoff);
 
     std::string name() const override { return "qmmm_electrostatic"; }
 

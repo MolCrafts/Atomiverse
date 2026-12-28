@@ -21,7 +21,7 @@ class QmMmVdw
   public:
     /// @param cross_lj Explicit type-pair rows and/or diagonals.
     /// @param cutoff Pair cutoff [Å] (shifted potential).
-    QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff);
+    QmMmVdw(const std::vector<LJTypeCoeff>& cross_lj, double cutoff);
 
     /// @brief Energy and optional forces for QM–MM pairs only.
     /// @param frame User frame (positions, types, forces).

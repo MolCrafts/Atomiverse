@@ -196,7 +196,7 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     /// @brief The frame to write: owned rows in ascending tag order (row
     ///        identity stays fixed across frames although the engine sorts
     ///        atoms spatially). `src` itself when already in that order.
-    const cpu::Frame& tag_ordered_(const cpu::Frame& src);
+    const cpu::Frame* tag_ordered_(const cpu::Frame* src);
 };
 
 } // namespace ATV::cpu

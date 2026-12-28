@@ -35,7 +35,7 @@ cpu::ReplicaSet& band_of(const Context& ctx, const char* who)
 
 } // namespace
 
-void NebCoupling::build(const cpu::BuildContext& ctx) { tangent_.assign(ctx.frame.nlocal() * 3, 0.0); }
+void NebCoupling::build(const cpu::BuildContext& ctx) { tangent_.assign(std::size_t{3} * ctx.frame.nlocal(), 0.0); }
 
 void NebCoupling::launch(const cpu::LaunchContext& ctx)
 {

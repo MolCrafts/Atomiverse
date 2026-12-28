@@ -3,6 +3,8 @@
 
 namespace
 {
+using namespace ATV;
+using namespace atv_test::esp;
 template <class Device, class Host>
 void compare_potential(const Device& device, const Host& host)
 {

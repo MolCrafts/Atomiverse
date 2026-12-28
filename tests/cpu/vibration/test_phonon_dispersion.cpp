@@ -89,8 +89,8 @@ TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
     cpu::Frame unit = mono_cubic(5.0);
     xt::xtensor<double, 2> bad = xt::zeros<double>({3, 3});
     PhononDispersion path;
-    EXPECT_THROW(path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
-    EXPECT_THROW(path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
 }
 
 TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)

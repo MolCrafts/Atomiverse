@@ -43,9 +43,9 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift)
         const int p = static_cast<int>(pin.x.size());
         PimdModes modes(f, p, pin.mass, pin.thermal, pin.spring, pin.trap, 1);
         // A unit impulse at bead zero projects onto the cosine columns.
-        for (int j = 1; j < p; ++j)
+        for (std::size_t j = 1; j < pin.x.size(); ++j)
         {
-            const double projection = j > p / 2 ? 0 : std::sqrt((2 * j == p ? 1. : 2.) / p);
+            const double projection = j > pin.x.size() / 2 ? 0 : std::sqrt((2 * j == pin.x.size() ? 1. : 2.) / p);
             modes.positions()[3 * j] = 0.4 * projection;
             modes.velocities()[3 * j] = -0.35 * projection;
         }
@@ -54,9 +54,9 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift)
         {
             double x = 0;
             double vx = 0;
-            for (int j = 0; j < p; ++j)
+            for (std::size_t j = 0; j < pin.x.size(); ++j)
             {
-                const double b = modes.basis(s, j);
+                const double b = modes.basis(s, static_cast<int>(j));
                 x += b * modes.positions()[3 * j];
                 vx += b * modes.velocities()[3 * j];
             }

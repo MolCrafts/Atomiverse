@@ -167,7 +167,7 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
     if (!ws_->mass_weighted)
         return; // MassWeighting must run first.
@@ -193,7 +193,7 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
     using Matrix = xt::xtensor<double, 2, xt::layout_type::column_major>;
     Matrix qr = xt::empty<double>({dim, n_tr});
     for (int c = 0; c < n_tr; ++c)
-        std::copy_n(rigid.columns[c].data(), dim, qr.data() + c * dim);
+        std::copy_n(rigid.columns[c].data(), dim, qr.data() + static_cast<std::ptrdiff_t>(c) * dim);
     std::array<double, 6> tau{};
     if (xt::lapack::geqrf(qr, tau) != 0)
         throw std::runtime_error("Hessian: rigid basis QR failed");

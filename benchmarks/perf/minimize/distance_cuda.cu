@@ -5,6 +5,9 @@
 namespace
 {
 namespace gpu = ATV::cuda;
+using namespace ATV;
+using namespace atv_perf;
+using namespace atv_perf::minimize;
 ATV_PERF_CASE(s, {"minimize.distance-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,

@@ -22,7 +22,7 @@ void SteepestDescent::build(const BuildContext& ctx)
     auto& f = ctx.frame;
     mobile_ = internal::mobile_count(f, multi_rank_dd(ctx.runtime));
     const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
-    const auto mass = f.span(kAtom_mass);
+    const StorageReal* mass = f.span(kAtom_mass);
     bool invalid = false;
     for (int i = 0; i < owned_count(ctx); ++i)
     {
@@ -75,7 +75,7 @@ void SteepestDescent::launch(const LaunchContext& ctx)
     StorageReal* y = f.span(kAtom_y);
     StorageReal* z = f.span(kAtom_z);
     auto* image = f.span(kAtom_image).data();
-    const auto mass = f.span(kAtom_mass);
+    const StorageReal* mass = f.span(kAtom_mass);
     const double impulse = alpha_ * ctx.runtime.units.velocity_impulse.scale();
     const double limit = max_step_.value_or(0);
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
@@ -114,7 +114,7 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         double px = x[i] + scale * dx;
         double py = y[i] + scale * dy;
         double pz = z[i] + scale * dz;
-        f.box.wrap_into(px, py, pz, image + 3 * i);
+        f.box.wrap_into(px, py, pz, image + std::ptrdiff_t{3} * i);
         x[i] = px;
         y[i] = py;
         z[i] = pz;

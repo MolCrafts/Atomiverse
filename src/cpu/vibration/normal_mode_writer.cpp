@@ -29,7 +29,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
         return;
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
     // Atom symbols from each atom's atomic number (no-fallback table).

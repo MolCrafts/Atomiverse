@@ -13,6 +13,8 @@
 
 #include "esp_charges_helpers.h"
 
+using namespace ATV;
+using namespace atv_test::esp;
 using ATV::cpu::ChelpgCharges;
 using ATV::cpu::MKCharges;
 
@@ -34,7 +36,7 @@ TEST(MKCharges, FitPotentialRejectsMismatchedSamples) { check_mismatch(MKCharges
 
 TEST(MKCharges, GridRejectsElementWithoutBondiRadius)
 {
-    EXPECT_THROW(MKCharges{}.grid(gold_atom()), std::invalid_argument);
+    EXPECT_THROW((void)MKCharges{}.grid(gold_atom()), std::invalid_argument);
 }
 
 TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) { check_neutral(ChelpgCharges{}, 8485); }
@@ -77,12 +79,12 @@ TEST(ChelpgCharges, FitPotentialRejectsMismatchedSamples) { check_mismatch(Chelp
 
 TEST(ChelpgCharges, GridRejectsElementWithoutBondiRadius)
 {
-    EXPECT_THROW(ChelpgCharges{}.grid(gold_atom()), std::invalid_argument);
+    EXPECT_THROW((void)ChelpgCharges{}.grid(gold_atom()), std::invalid_argument);
 }
 
 TEST(ChelpgCharges, GridRejectsEmptyGeometry)
 {
-    EXPECT_THROW(ChelpgCharges{}.grid(ATV::cpu::Frame(0)), std::invalid_argument);
+    EXPECT_THROW((void)ChelpgCharges{}.grid(ATV::cpu::Frame(0)), std::invalid_argument);
 }
 
 TEST(MKCharges, ConstructorRejectsInvalidShells)
@@ -96,5 +98,5 @@ TEST(ChelpgCharges, ConstructorRejectsInvalidSpacingAndPadding)
 {
     EXPECT_THROW(ChelpgCharges(0.0), std::invalid_argument);
     EXPECT_THROW(ChelpgCharges(0.3, -1.0), std::invalid_argument);
-    EXPECT_THROW(ChelpgCharges(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW(ChelpgCharges{std::numeric_limits<double>::infinity()}, std::invalid_argument);
 }

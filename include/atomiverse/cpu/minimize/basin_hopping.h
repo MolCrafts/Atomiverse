@@ -19,6 +19,7 @@ struct BasinSnapshots
 } // namespace internal
 
 /// @brief Fixed-cell, single-rank Metropolis search over local minima.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class BasinHopping final : private Driver<ATV::sampling::Phase>
 {
   public:

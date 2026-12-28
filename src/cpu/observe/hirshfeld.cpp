@@ -108,11 +108,13 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g, s
 #pragma omp parallel num_threads(workers) reduction(|| : invalid)
     {
         auto& local = sums[omp_get_thread_num()];
-        std::vector<double> xy(n), weights(n);
+        std::vector<double> xy(n);
+        std::vector<double> weights(n);
 #pragma omp for schedule(static)
         for (std::size_t row = 0; row < rows; ++row)
         {
-            const double x = origin[0] + (row / ny) * step[0];
+            const auto ix = row / ny;
+            const double x = origin[0] + ix * step[0];
             const double y = origin[1] + (row % ny) * step[1];
             for (std::size_t a = 0; a < n; ++a)
             {

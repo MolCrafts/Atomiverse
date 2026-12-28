@@ -83,8 +83,8 @@ Hessian::Hessian(double temperature, double pressure, int multiplicity, int symm
     wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity, symmetry_number, "frequencies.tsv", "mode");
 }
 
-Hessian::Hessian(double temperature, double pressure, int multiplicity, int symmetry_number, std::string frequency_tsv,
-                 std::string mode_xyz_prefix)
+Hessian::Hessian(double temperature, double pressure, int multiplicity, int symmetry_number,
+                 const std::string& frequency_tsv, const std::string& mode_xyz_prefix)
 {
     wire_full_chain_(workspace_.get(), temperature, pressure, multiplicity, symmetry_number, frequency_tsv,
                      mode_xyz_prefix);
@@ -168,7 +168,7 @@ class CartesianFinalize : public Driver<ATV::vib::Phase>
     {
         this->build();
         setup_pass(frame);
-        step_once(6 * n_atoms); // components gate on step >= 6N
+        step_once(BigInt{6} * n_atoms); // components gate on step >= 6N
         teardown_pass();
     }
 
@@ -208,9 +208,10 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     auto z = frame.span(kAtom_z);
     for (int i = 0; i < n; ++i)
     {
-        ws.r0[static_cast<std::size_t>(3 * i + 0)] = static_cast<double>(x[i]);
-        ws.r0[static_cast<std::size_t>(3 * i + 1)] = static_cast<double>(y[i]);
-        ws.r0[static_cast<std::size_t>(3 * i + 2)] = static_cast<double>(z[i]);
+        const auto k = std::size_t{3} * i;
+        ws.r0[k] = static_cast<double>(x[i]);
+        ws.r0[k + 1] = static_cast<double>(y[i]);
+        ws.r0[k + 2] = static_cast<double>(z[i]);
     }
     ws.r0_ready = true;
 

@@ -11,8 +11,30 @@
 
 namespace ATV::cpu::multiscale::internal
 {
+namespace
+{
+// Many MM forces can cancel on one QM site. Neumaier summation
+// retains the low bits lost before the opposite terms arrive.
+struct ForceSum
+{
+    double sum = 0, correction = 0;
+    void add(double term)
+    {
+        const double next = sum + term;
+        correction += std::abs(sum) >= std::abs(term) ? (sum - next) + term : (term - next) + sum;
+        sum = next;
+    }
+    [[nodiscard]] double value() const { return sum + correction; }
+};
 
-QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff) : cutoff_(cutoff), cutoff2_(cutoff * cutoff)
+[[noreturn]] void report_coincident(int iq, int j)
+{
+    throw std::invalid_argument("QmMmVdw: coincident interacting sites at QM row " + std::to_string(iq) +
+                                " and MM row " + std::to_string(j));
+}
+} // namespace
+
+QmMmVdw::QmMmVdw(const std::vector<LJTypeCoeff>& cross_lj, double cutoff) : cutoff_(cutoff), cutoff2_(cutoff * cutoff)
 {
     if (!(cutoff > 0.0))
         throw std::invalid_argument("QmMmVdw: cutoff must be > 0");
@@ -65,6 +87,7 @@ double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows, bool force
     return cross(frame, qm_rows, forces_requested, 0).first;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pair loop over the intervals between QM rows.
 std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested,
                                          double coulomb) const
 {
@@ -98,19 +121,9 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
         const auto yi = y[iq];
         const auto zi = z[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
-        // Many MM forces can cancel on one QM site. Neumaier summation
-        // retains the low bits lost before the opposite terms arrive.
-        struct ForceSum
-        {
-            double sum = 0, correction = 0;
-            void add(double term)
-            {
-                const double next = sum + term;
-                correction += std::abs(sum) >= std::abs(term) ? (sum - next) + term : (term - next) + sum;
-                sum = next;
-            }
-            [[nodiscard]] double value() const { return sum + correction; }
-        } qx, qy, qz;
+        ForceSum qx;
+        ForceSum qy;
+        ForceSum qz;
         // Visit contiguous MM intervals between successive QM rows.
         int j = 0;
         for (std::size_t k = 0; k <= qm_rows.size(); ++k)
@@ -134,10 +147,7 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
                 if (r2 == 0.0)
                 {
                     if (p.eps != 0 || (qi != 0 && charge[j] != 0))
-                    {
-                        throw std::invalid_argument("QmMmVdw: coincident interacting sites at QM row " +
-                                                    std::to_string(iq) + " and MM row " + std::to_string(j));
-                    }
+                        report_coincident(iq, j);
                     continue;
                 }
                 const double inv2 = 1 / r2;

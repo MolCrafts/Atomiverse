@@ -13,10 +13,10 @@
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace
+namespace atv_perf::minimize
 {
 using namespace ATV;
-void interactions(auto& driver)
+inline void interactions(auto& driver)
 {
     driver.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3, 1, 0, true});
     driver.set_evaluator(cpu::PairLJCut{0.01, 1, 2.5}.set_special_bonds(0, 0, 0));
@@ -26,7 +26,7 @@ void interactions(auto& driver)
     driver.build();
 }
 
-ATV::cpu::Frame chains(int side)
+inline ATV::cpu::Frame chains(int side)
 {
     using namespace ATV;
     using namespace atv_perf;
@@ -122,4 +122,4 @@ void measure_chains(atv_perf::Session& s, Args... args)
     s.check_invariant("energy_increase", std::max(0., final - start.meta.get(kEnergy)), 0., "eV",
                       "Global energy must decrease");
 }
-} // namespace
+} // namespace atv_perf::minimize

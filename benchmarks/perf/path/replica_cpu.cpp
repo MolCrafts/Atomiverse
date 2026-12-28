@@ -5,6 +5,7 @@
 namespace
 {
 using namespace ATV;
+using namespace atv_perf::replica;
 class InteriorStep final : public cpu::Optimizer
 {
     int atoms_, budget_;

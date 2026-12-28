@@ -25,12 +25,13 @@ inline double thole_u(double r, double ai, double aj, double a)
     return a * r / aij;
 }
 
-void accumulate_T_mu(int n, const double* pos, const double* alpha, const double* mu, double thole_a, double* e_out)
+void accumulate_T_mu(std::size_t n, const double* pos, const double* alpha, const double* mu, double thole_a,
+                     double* e_out)
 {
-    for (int i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < n; ++i)
     {
         const double* ri = pos + 3 * i;
-        for (int j = 0; j < n; ++j)
+        for (std::size_t j = 0; j < n; ++j)
         {
             if (i == j)
                 continue;
@@ -82,27 +83,26 @@ double solve_induced_dipoles(int n, const double* pos, const double* alpha, cons
     if (!(tol > 0.0) || max_iter < 1)
         throw std::invalid_argument("solve_induced_dipoles: bad tol/max_iter");
 
-    mu.assign(static_cast<std::size_t>(3 * n), 0.0);
-    std::vector<double> e_tot(static_cast<std::size_t>(3 * n), 0.0);
-    std::vector<double> mu_new(static_cast<std::size_t>(3 * n), 0.0);
+    const auto sites = static_cast<std::size_t>(n);
+    mu.assign(3 * sites, 0.0);
+    std::vector<double> e_tot(3 * sites, 0.0);
+    std::vector<double> mu_new(3 * sites, 0.0);
 
     int it = 0;
     bool ok = false;
     for (; it < max_iter; ++it)
     {
-        std::ranges::fill(e_tot, 0.0);
-        for (int k = 0; k < 3 * n; ++k)
-            e_tot[static_cast<std::size_t>(k)] = e_perm[static_cast<std::size_t>(k)];
-        accumulate_T_mu(n, pos, alpha, mu.data(), thole_a, e_tot.data());
+        std::copy_n(e_perm, e_tot.size(), e_tot.begin());
+        accumulate_T_mu(sites, pos, alpha, mu.data(), thole_a, e_tot.data());
 
         double dmax = 0.0;
-        for (int i = 0; i < n; ++i)
+        for (std::size_t i = 0; i < sites; ++i)
         {
-            for (int c = 0; c < 3; ++c)
+            for (std::size_t c = 0; c < 3; ++c)
             {
-                const double m = alpha[i] * e_tot[static_cast<std::size_t>(3 * i + c)];
-                mu_new[static_cast<std::size_t>(3 * i + c)] = m;
-                dmax = std::max(dmax, std::fabs(m - mu[static_cast<std::size_t>(3 * i + c)]));
+                const double m = alpha[i] * e_tot[3 * i + c];
+                mu_new[3 * i + c] = m;
+                dmax = std::max(dmax, std::fabs(m - mu[3 * i + c]));
             }
         }
         mu.swap(mu_new);
@@ -119,17 +119,15 @@ double solve_induced_dipoles(int n, const double* pos, const double* alpha, cons
         throw std::runtime_error("solve_induced_dipoles: SCC did not converge within max_iter");
 
     double e = 0.0;
-    for (int i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < sites; ++i)
     {
-        e -= 0.5 * (mu[static_cast<std::size_t>(3 * i + 0)] * e_perm[static_cast<std::size_t>(3 * i + 0)] +
-                    mu[static_cast<std::size_t>(3 * i + 1)] * e_perm[static_cast<std::size_t>(3 * i + 1)] +
-                    mu[static_cast<std::size_t>(3 * i + 2)] * e_perm[static_cast<std::size_t>(3 * i + 2)]);
+        e -= 0.5 * (mu[3 * i] * e_perm[3 * i] + mu[3 * i + 1] * e_perm[3 * i + 1] + mu[3 * i + 2] * e_perm[3 * i + 2]);
     }
     return e;
 }
 
-QmmmPolarizable::QmmmPolarizable(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff)
-    : vdw_(std::move(cross_lj), lj_cutoff)
+QmmmPolarizable::QmmmPolarizable(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff, double embed_cutoff)
+    : vdw_(cross_lj, lj_cutoff)
 {
     sub_.set_embed_cutoff(embed_cutoff);
 }
@@ -204,25 +202,25 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     const StorageReal* qy = fqm->span(kAtom_y);
     const StorageReal* qz = fqm->span(kAtom_z);
 
-    const int n_mm = static_cast<int>(mm_rows.size());
-    std::vector<double> pos(static_cast<std::size_t>(3 * n_mm), 0.0);
-    std::vector<double> alpha_v(static_cast<std::size_t>(n_mm), alpha_);
-    std::vector<double> e_perm(static_cast<std::size_t>(3 * n_mm), 0.0);
-    for (int a = 0; a < n_mm; ++a)
+    const std::size_t n_mm = mm_rows.size();
+    std::vector<double> pos(3 * n_mm, 0.0);
+    std::vector<double> alpha_v(n_mm, alpha_);
+    std::vector<double> e_perm(3 * n_mm, 0.0);
+    for (std::size_t a = 0; a < n_mm; ++a)
     {
-        const int i = mm_rows[static_cast<std::size_t>(a)];
-        pos[static_cast<std::size_t>(3 * a + 0)] = x[i];
-        pos[static_cast<std::size_t>(3 * a + 1)] = y[i];
-        pos[static_cast<std::size_t>(3 * a + 2)] = z[i];
+        const int i = mm_rows[a];
+        pos[3 * a] = x[i];
+        pos[3 * a + 1] = y[i];
+        pos[3 * a + 2] = z[i];
     }
-    for (int a = 0; a < n_mm; ++a)
+    for (std::size_t a = 0; a < n_mm; ++a)
     {
         double ex = 0;
         double ey = 0;
         double ez = 0;
-        const double xi = pos[static_cast<std::size_t>(3 * a + 0)];
-        const double yi = pos[static_cast<std::size_t>(3 * a + 1)];
-        const double zi = pos[static_cast<std::size_t>(3 * a + 2)];
+        const double xi = pos[3 * a];
+        const double yi = pos[3 * a + 1];
+        const double zi = pos[3 * a + 2];
         // Field from QM density charges (private frame).
         for (std::size_t k = 0; k < qm_rows.size(); ++k)
         {
@@ -241,14 +239,14 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
             ez += fac * dz;
         }
         // Field from other permanent MM charges
-        for (int b = 0; b < n_mm; ++b)
+        for (std::size_t b = 0; b < n_mm; ++b)
         {
             if (a == b)
                 continue;
-            const int jb = mm_rows[static_cast<std::size_t>(b)];
-            double dx = xi - pos[static_cast<std::size_t>(3 * b + 0)];
-            double dy = yi - pos[static_cast<std::size_t>(3 * b + 1)];
-            double dz = zi - pos[static_cast<std::size_t>(3 * b + 2)];
+            const int jb = mm_rows[b];
+            double dx = xi - pos[3 * b];
+            double dy = yi - pos[3 * b + 1];
+            double dz = zi - pos[3 * b + 2];
             f.box.min_image(dx, dy, dz);
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0.0))
@@ -259,9 +257,9 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
             ey += fac * dy;
             ez += fac * dz;
         }
-        e_perm[static_cast<std::size_t>(3 * a + 0)] = ex;
-        e_perm[static_cast<std::size_t>(3 * a + 1)] = ey;
-        e_perm[static_cast<std::size_t>(3 * a + 2)] = ez;
+        e_perm[3 * a] = ex;
+        e_perm[3 * a + 1] = ey;
+        e_perm[3 * a + 2] = ez;
     }
 
     e_pol_ = 0.0;
@@ -269,9 +267,9 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     if (alpha_ > 0.0 && n_mm > 0)
     {
         std::vector<double> mu;
-        e_pol_ = ctx.runtime.units.coulomb_constant() * solve_induced_dipoles(n_mm, pos.data(), alpha_v.data(),
-                                                                              e_perm.data(), thole_a_, tol_, max_iter_,
-                                                                              mu, &last_pol_iters_);
+        e_pol_ = ctx.runtime.units.coulomb_constant() * solve_induced_dipoles(static_cast<int>(n_mm), pos.data(),
+                                                                              alpha_v.data(), e_perm.data(), thole_a_,
+                                                                              tol_, max_iter_, mu, &last_pol_iters_);
         f.meta.get(kEnergy) += e_pol_;
     }
 

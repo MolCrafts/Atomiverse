@@ -50,6 +50,8 @@ void StaticForces::validate_components() const { this->require_force(); }
 
 void StaticForces::evaluate(Frame& at, BigInt step)
 {
+    if (!frame_)
+        throw std::logic_error("Path: evaluate within a session");
     Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (at.nlocal() != n)

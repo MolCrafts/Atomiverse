@@ -1,3 +1,5 @@
+#include <utility>
+
 #include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "internal_coordinates.h"
@@ -5,6 +7,7 @@
 namespace
 {
 using namespace ATV;
+using namespace atv_perf::minimize;
 using namespace atv_perf;
 
 struct ForceCount : cpu::Component
@@ -30,7 +33,7 @@ ATV_PERF_CASE(s, {"minimize.internal_coordinates.cpu",
         ForceCount count;
         cpu::minimizer::InternalCoordinates optimizer;
         cpu::minimizer::Minimize driver;
-        Sample(const cpu::Frame& f, int threads) : frame(f)
+        Sample(cpu::Frame f, int threads) : frame(std::move(f))
         {
             if (threads > 0)
                 driver.set_threads(threads);

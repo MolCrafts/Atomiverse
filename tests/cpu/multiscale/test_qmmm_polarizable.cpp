@@ -17,7 +17,7 @@ TEST(QmmmPolarizable, SolveInducedDipolesMatchesSingleSiteUniformField)
     const double e_perm[3] = {0.2, -0.1, 0.05};
     const double pos[3] = {0, 0, 0};
     std::vector<double> mu;
-    const double e_pol = cpu::solve_induced_dipoles(1, pos, &alpha, e_perm, /*thole=*/0.0,
+    const double e_pol = cpu::solve_induced_dipoles(1, pos, &alpha, e_perm, /*thole_a=*/0.0,
                                                     /*tol=*/1e-12, /*max_iter=*/10, mu);
     ASSERT_EQ(mu.size(), 3u);
     EXPECT_NEAR(mu[0], alpha * e_perm[0], 1e-14);

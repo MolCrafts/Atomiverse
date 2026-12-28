@@ -165,6 +165,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     ///
     /// @param frame Host-resident system state, updated in place.
     /// @param step 0-based step index published to components for this pass.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): one pass replaces the step loop of the base.
     void run(cpu::Frame& frame, int step)
     {
         setup_pass(frame);

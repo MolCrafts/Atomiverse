@@ -139,7 +139,7 @@ class Probe : public cuda::AsyncObserver
     }
 
     std::mutex mtx;
-    std::vector<BigInt> steps;
+    [[nodiscard]] const std::vector<BigInt>& steps() const { return steps_; }
     std::vector<Positions> frames;
 
   protected:
@@ -153,11 +153,12 @@ class Probe : public cuda::AsyncObserver
         for (int i = 0; i < v.n_atoms; ++i)
             p[v.tag[i]] = v.x[i];
         std::lock_guard<std::mutex> lk(mtx);
-        steps.push_back(v.step);
+        steps_.push_back(v.step);
         frames.push_back(std::move(p));
     }
 
   private:
+    std::vector<BigInt> steps_;
     std::string name_;
     int every_;
     std::chrono::milliseconds delay_;
@@ -166,11 +167,11 @@ class Probe : public cuda::AsyncObserver
 
 void expect_oracle_frames(Probe& probe)
 {
-    ASSERT_EQ(probe.steps.size(), probe.frames.size());
-    for (std::size_t f = 0; f < probe.steps.size(); ++f)
+    ASSERT_EQ(probe.steps().size(), probe.frames.size());
+    for (std::size_t f = 0; f < probe.steps().size(); ++f)
     {
-        SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps[f]));
-        expect_positions(probe.frames[f], state_after(static_cast<int>(probe.steps[f])));
+        SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps()[f]));
+        expect_positions(probe.frames[f], state_after(static_cast<int>(probe.steps()[f])));
     }
 }
 
@@ -265,7 +266,7 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
 #endif
     }
     const std::vector<BigInt> want{0, 2, 4, 6, 8};
-    EXPECT_EQ(probe.steps, want);
+    EXPECT_EQ(probe.steps(), want);
     EXPECT_EQ(st.frame_bytes, frame);
     EXPECT_EQ(st.capacity, 1u);
     EXPECT_EQ(st.captures, want.size()) << "one capture per step, not three";
@@ -326,10 +327,10 @@ void slow_consumer_loses_nothing(std::uint64_t frames)
         sim.run(f, n);
         st = sim.capture_stats();
         // Drained before run() returned.
-        EXPECT_EQ(slow.steps.size(), static_cast<std::size_t>(n + 1));
+        EXPECT_EQ(slow.steps().size(), static_cast<std::size_t>(n + 1));
     }
-    EXPECT_EQ(slow.steps, every_k(1, n));
-    EXPECT_EQ(fast.steps, every_k(1, n));
+    EXPECT_EQ(slow.steps(), every_k(1, n));
+    EXPECT_EQ(fast.steps(), every_k(1, n));
     EXPECT_EQ(st.capacity, frames);
     EXPECT_EQ(st.captures, static_cast<std::uint64_t>(n + 1));
     EXPECT_EQ(st.peak_bytes, frames * frame) << "the buffer filled";
@@ -368,8 +369,8 @@ TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences)
         sim.run(f, 12);
         st = sim.capture_stats();
     }
-    EXPECT_EQ(two.steps, every_k(2, 12));
-    EXPECT_EQ(three.steps, every_k(3, 12));
+    EXPECT_EQ(two.steps(), every_k(2, 12));
+    EXPECT_EQ(three.steps(), every_k(3, 12));
     // Union of {0,2,…,12} and {0,3,…,12}: 0 2 3 4 6 8 9 10 12.
     EXPECT_EQ(st.captures, 9u);
     EXPECT_EQ(st.blocked_episodes, 0u);
@@ -390,11 +391,11 @@ TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce)
         sim.on(md::Phase::end_of_step).add_ref(probe, +20);
         sim.build();
         sim.run(f, 4);
-        EXPECT_EQ(probe.steps, every_k(2, 4)) << "drained before run() returned";
+        EXPECT_EQ(probe.steps(), every_k(2, 4)) << "drained before run() returned";
         sim.run(f, 4);
         st = sim.capture_stats();
     }
-    EXPECT_EQ(probe.steps, every_k(2, 8));
+    EXPECT_EQ(probe.steps(), every_k(2, 8));
     EXPECT_EQ(st.captures, 5u);
     EXPECT_EQ(st.blocked_episodes, 0u);
     EXPECT_EQ(st.blocked_seconds, 0.0);
@@ -430,7 +431,7 @@ TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame)
         EXPECT_NE(what.find("capture_buffer_bytes = " + std::to_string(frame - 1)), std::string::npos) << what;
         EXPECT_NE(what.find("needs " + std::to_string(frame) + " bytes"), std::string::npos) << what;
     }
-    EXPECT_TRUE(probe.steps.empty());
+    EXPECT_TRUE(probe.steps().empty());
 }
 
 // A consumer that fails mid-run stops the run promptly with an error naming
@@ -471,8 +472,8 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure)
         EXPECT_NE(what.find("cannot write 'probe.out'"), std::string::npos) << what;
         EXPECT_NE(what.find("failed at step 3"), std::string::npos) << what;
     }
-    EXPECT_EQ(failing.steps, (std::vector<BigInt>{0, 1, 2}));
-    EXPECT_LT(fast.steps.size(), 100u) << "stopped within a few steps";
+    EXPECT_EQ(failing.steps(), (std::vector<BigInt>{0, 1, 2}));
+    EXPECT_LT(fast.steps().size(), 100u) << "stopped within a few steps";
 }
 
 TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery)
@@ -502,7 +503,7 @@ TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery)
     }
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     buffer.drain(true);
-    EXPECT_EQ(probe.steps, (std::vector<BigInt>{1, 3}));
+    EXPECT_EQ(probe.steps(), (std::vector<BigInt>{1, 3}));
     probe.destroy({runtime, frame});
     buffer.release();
     cudaFree(label);

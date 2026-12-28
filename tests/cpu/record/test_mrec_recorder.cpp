@@ -269,8 +269,9 @@ cpu::Frame make_moving_lj_frame()
     cpu::Frame frame(kN);
     for (int i = 0; i < kN; ++i)
     {
+        const int row = i / 5;
         frame.span(ATV::kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(ATV::kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        frame.span(ATV::kAtom_y)[i] = 10.0 + 3.5 * row;
         frame.span(ATV::kAtom_z)[i] = 15.0;
         frame.span(ATV::kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(ATV::kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);

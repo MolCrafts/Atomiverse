@@ -15,7 +15,7 @@ TEST(TriclinicCellRelax, NameReturnsTriclinicCellRelax)
 TEST(TriclinicCellRelax, ConstructorRejectsValuesOutOfRange)
 {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(nan), std::invalid_argument);
+    EXPECT_THROW(cpu::minimizer::TriclinicCellRelax{nan}, std::invalid_argument);
     EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(0.02, 0), std::invalid_argument);
     EXPECT_THROW(cpu::minimizer::TriclinicCellRelax(0.02, 0.05, nan), std::invalid_argument);
 }

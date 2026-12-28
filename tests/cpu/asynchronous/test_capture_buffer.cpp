@@ -49,8 +49,8 @@ void slow_consumer_loses_nothing(std::uint64_t frames)
         sim.run(f, n);
         st = sim.capture_stats();
     }
-    EXPECT_EQ(slow.steps, every_k(1, n));
-    EXPECT_EQ(fast.steps, every_k(1, n));
+    EXPECT_EQ(slow.steps(), every_k(1, n));
+    EXPECT_EQ(fast.steps(), every_k(1, n));
     EXPECT_EQ(st.capacity, frames);
     EXPECT_EQ(st.captures, static_cast<std::uint64_t>(n + 1)) << "one capture per step, shared by both consumers";
     EXPECT_EQ(st.peak_bytes, frames * frame) << "the buffer filled";
@@ -85,7 +85,7 @@ TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame)
         EXPECT_NE(what.find("capture_buffer_bytes = " + std::to_string(frame - 1)), std::string::npos) << what;
         EXPECT_NE(what.find("needs " + std::to_string(frame) + " bytes"), std::string::npos) << what;
     }
-    EXPECT_TRUE(probe.steps.empty());
+    EXPECT_TRUE(probe.steps().empty());
 }
 
 // A normal run with the default budget delivers every cadence step before
@@ -102,7 +102,7 @@ TEST(CaptureBuffer, DrainDeliversEveryCadenceStepWithoutBlocking)
         sim.build();
         sim.run(f, 6);
         // Drained before run() returned — no wait here.
-        EXPECT_EQ(probe.steps, every_k(2, 6));
+        EXPECT_EQ(probe.steps(), every_k(2, 6));
         const CaptureStats st = sim.capture_stats();
         EXPECT_EQ(st.budget_bytes, kCaptureBufferBytes);
         EXPECT_EQ(st.frame_bytes, cpu::CaptureBuffer::frame_bytes(kN, probe_columns()));
@@ -141,8 +141,8 @@ TEST(CaptureBuffer, CaptureSharesCoincidentStepsOfDifferentCadences)
         sim.run(f, 12);
         st = sim.capture_stats();
     }
-    EXPECT_EQ(two.steps, every_k(2, 12));
-    EXPECT_EQ(three.steps, every_k(3, 12));
+    EXPECT_EQ(two.steps(), every_k(2, 12));
+    EXPECT_EQ(three.steps(), every_k(3, 12));
     // Union of {0,2,…,12} and {0,3,…,12}: 0 2 3 4 6 8 9 10 12.
     EXPECT_EQ(st.captures, 9u);
     expect_oracle_states(two);
@@ -181,8 +181,8 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure)
     EXPECT_NE(what.find("cpu::failing_probe"), std::string::npos) << what;
     EXPECT_NE(what.find("cannot write 'probe.out'"), std::string::npos) << what;
     EXPECT_NE(what.find("step 3"), std::string::npos) << what;
-    EXPECT_EQ(failing.steps, (std::vector<BigInt>{0, 1, 2}));
+    EXPECT_EQ(failing.steps(), (std::vector<BigInt>{0, 1, 2}));
     // Stopped within a few steps of the failure, not after 100000.
-    EXPECT_LT(fast.steps.size(), 100u);
-    EXPECT_EQ(failing.finalized, 1);
+    EXPECT_LT(fast.steps().size(), 100u);
+    EXPECT_EQ(failing.finalized(), 1);
 }

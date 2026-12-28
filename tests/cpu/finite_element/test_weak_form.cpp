@@ -58,7 +58,7 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain)
             contraction += (a[i][j] + a[j][i]) * (b[i][j] + b[j][i]) / 4;
     }
 
-    std::vector<double> matrix(12 * 12);
+    std::vector<double> matrix(144);
     Elasticity(e, nu).add(gradients(), kVolume, matrix);
     const LinearTetrahedron element;
     const auto nodes = element.nodes();
@@ -87,7 +87,7 @@ TEST(AxialBar, AddMatchesWorkOfUniformStretch)
 {
     // u = a x and v = b x: vᵀ K u = L EA a b. Sideways gradients do no work.
     const std::array<Vec3, 2> gradient{Vec3(-0.5, 3, 0), Vec3(0.5, -3, 0)};
-    std::vector<double> matrix(2 * 2);
+    std::vector<double> matrix(4);
     AxialBar(5).add(gradient, 2.0, matrix);
     const double a = 3;
     const double b = 7;
@@ -107,7 +107,7 @@ TEST(Conduction, AddMatchesUniformGradients)
     // T = g · x and S = h · x: Sᵀ K T = V k g · h.
     const Vec3 g(1, -2, 3);
     const Vec3 h(4, 1, 5);
-    std::vector<double> matrix(4 * 4);
+    std::vector<double> matrix(16);
     Conduction(2.5).add(gradients(), kVolume, matrix);
     const LinearTetrahedron element;
     const auto nodes = element.nodes();

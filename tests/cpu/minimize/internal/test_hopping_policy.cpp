@@ -3,9 +3,11 @@
 
 namespace ATV::cpu::minimizer
 {
+namespace
+{
 class HoppingPolicy : public ::testing::Test
 {
-  protected:
+  public:
     Frame frame{3};
     Context context{};
     ConvergenceMetrics metrics{};
@@ -20,6 +22,7 @@ class HoppingPolicy : public ::testing::Test
         policy.on_start(state);
     }
 };
+} // namespace
 TEST_F(HoppingPolicy, AfterStagesRejectsEqualityThenAcceptsRediscovery)
 {
     frame.meta.get(kEnergy) = 1;

@@ -7,8 +7,8 @@
 namespace ATV::cpu
 {
 
-QmmmElectrostatic::QmmmElectrostatic(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff)
-    : vdw_(std::move(cross_lj), lj_cutoff)
+QmmmElectrostatic::QmmmElectrostatic(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff, double embed_cutoff)
+    : vdw_(cross_lj, lj_cutoff)
 {
     sub_.set_embed_cutoff(embed_cutoff);
 }

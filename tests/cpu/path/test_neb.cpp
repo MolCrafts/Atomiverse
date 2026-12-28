@@ -10,7 +10,7 @@ namespace
 {
 class NebCoupling : public testing::Test
 {
-  protected:
+  public:
     cpu::Frame initial{1};
     cpu::ReplicaSet band{initial, cpu::IdentityReplication({0., 1., 2., 3.})};
     cpu::Context ctx;

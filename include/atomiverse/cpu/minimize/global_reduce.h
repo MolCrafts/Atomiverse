@@ -41,6 +41,7 @@ inline bool multi_rank(const cpu::LaunchContext& ctx)
 
 /// @brief In-place `MPI_Allreduce(SUM)` of `n` doubles. Single-rank /
 /// MPI-less builds: no-op (the local partial already is the global value).
+// NOLINTNEXTLINE(readability-non-const-parameter): MPI_Allreduce writes the values.
 inline void global_sum(const cpu::LaunchContext& ctx, double* vals, int n)
 {
 #ifdef ATV_HAS_MPI
@@ -62,6 +63,7 @@ inline double global_sum(const cpu::LaunchContext& ctx, double v)
 
 /// @brief In-place `MPI_Allreduce(MAX)` of `n` doubles. Single-rank /
 /// MPI-less builds: no-op.
+// NOLINTNEXTLINE(readability-non-const-parameter): MPI_Allreduce writes the values.
 inline void global_max(const cpu::LaunchContext& ctx, double* vals, int n)
 {
 #ifdef ATV_HAS_MPI
@@ -94,8 +96,10 @@ inline void require_finite_forces(const cpu::LaunchContext& ctx, const AccReal* 
     const int n = owned_count(ctx);
 #pragma omp parallel for simd schedule(static) reduction(| : invalid) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
+    {
         invalid |= static_cast<int>(!std::isfinite(fx[i])) | static_cast<int>(!std::isfinite(fy[i])) |
                    static_cast<int>(!std::isfinite(fz[i]));
+    }
     if (global_max(ctx, invalid != 0 ? 1.0 : 0.0) != 0)
         throw std::runtime_error("Optimizer: nonfinite force on an owned atom");
 }

@@ -54,7 +54,7 @@ rust::Slice<const double> slice(const std::vector<double>& v) { return {v.data()
 
 rust::Slice<const double> slice(const std::array<double, 9>& a) { return {a.data(), a.size()}; }
 
-std::vector<double> to_std(const rust::Vec<double>& v) { return std::vector<double>(v.begin(), v.end()); }
+std::vector<double> to_std(const rust::Vec<double>& v) { return {v.begin(), v.end()}; }
 
 /// @brief The molpy Msd of a configuration (molpy `Msd::new` + `with_*`).
 rust::Box<molrs::Msd> molpy_msd(int max_lag, MsdOrigins origins, int stride)

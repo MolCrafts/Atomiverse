@@ -75,7 +75,7 @@ class MultipoleObserver : public Observer
     units::Conversion position_to_bohr_, dipole_to_run_, quadrupole_to_run_, origin_to_run_;
     scf::MeanFieldOutputs handle_;
     MetaMap pending_;
-    static constexpr int width = scf::kMaxNCartOrbital;
+    static constexpr std::size_t width = scf::kMaxNCartOrbital;
     std::array<double, 10 * width * width> moments_{};
     std::array<double, width * width> density_{};
     std::array<double, 3> dipole_au_{};

@@ -43,7 +43,7 @@ class QmmmPolarizable : public Potential
     /// @param cross_lj QM–MM LJ table.
     /// @param lj_cutoff LJ cutoff [Å].
     /// @param embed_cutoff Embedding site cutoff [Å].
-    QmmmPolarizable(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff);
+    QmmmPolarizable(const std::vector<LJTypeCoeff>& cross_lj, double lj_cutoff, double embed_cutoff);
 
     std::string name() const override { return "qmmm_polarizable"; }
 

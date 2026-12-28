@@ -225,7 +225,7 @@ NestedRun run_on_nested_node(cpu::minimizer::LBFGS optimizer, int max_iter)
     opt.on(ATV::minimizer::Phase::force).add_ref(method, /*order=*/0, /*budget=*/1);
     opt.add_criterion(never_converges());
     opt.build();
-    const int iterations = opt.run(frame, max_iter);
+    const auto iterations = static_cast<int>(opt.run(frame, max_iter));
     return {iterations, method.calls};
 }
 
@@ -424,7 +424,7 @@ TEST(Minimize, RunStopsAfterTheIterationThatConverges)
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
     StubEnergyEvaluator energy;
-    ConvergeAtStep converge{/*step=*/3};
+    ConvergeAtStep converge{/*s=*/3};
 
     opt.on(ATV::minimizer::Phase::search_direction).add_ref(optimizer);
     opt.on(ATV::minimizer::Phase::force).add_ref(energy);
@@ -433,7 +433,7 @@ TEST(Minimize, RunStopsAfterTheIterationThatConverges)
     opt.build();
 
     auto frame = make_trivial_frame();
-    int iters = opt.run(frame, /*max_iter=*/100);
+    const BigInt iters = opt.run(frame, /*max_iter=*/100);
 
     // 0-based step indices 0,1,2,3 — the convergence flips at step==3
     // and the driver breaks AFTER step 3 completes, so iters == 4.
@@ -493,7 +493,7 @@ TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged)
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
     StubEnergyEvaluator energy;
-    ConvergeAtStep never{/*step=*/9999}; // far beyond max_iter
+    ConvergeAtStep never{/*s=*/9999}; // far beyond max_iter
 
     opt.on(ATV::minimizer::Phase::search_direction).add_ref(optimizer);
     opt.on(ATV::minimizer::Phase::force).add_ref(energy);
@@ -502,7 +502,7 @@ TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged)
     opt.build();
 
     auto frame = make_trivial_frame();
-    int iters = opt.run(frame, /*max_iter=*/7);
+    const BigInt iters = opt.run(frame, /*max_iter=*/7);
     EXPECT_EQ(iters, 7);
     EXPECT_EQ(optimizer.step_count, 7);
 }

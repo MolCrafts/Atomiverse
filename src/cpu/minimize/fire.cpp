@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/minimize/internal/optimizer_step.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
 #include <algorithm>
@@ -60,7 +61,7 @@ void FIRE::build(const cpu::BuildContext& ctx)
     step_ = 0;
     has_prev_ = false;
     x_prev_valid_ = false;
-    last_generation_ = ~std::uint64_t{0};
+    last_generation_ = internal::kNoGeneration;
     max_force_ = 0;
     energy_prev_ = 0;
     trace_.clear();
@@ -88,81 +89,33 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     }
 
     // Migration reshuffles local rows → inertial state is invalid.
+    if (internal::rows_migrated(ctx, last_generation_))
     {
-        const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
-        if (gen != last_generation_)
-        {
-            if (last_generation_ != ~std::uint64_t{0})
-            {
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements) schedule(static)
-                for (int k = 0; k < dim; ++k)
-                    v_[k] = 0.0;
-                dt_ = dt0_;
-                alpha_ = alpha0_;
-                n_pos_ = 0;
-                has_prev_ = false;
-                x_prev_valid_ = false;
-                ATV_DEBUG("[fire] migration detected (gen {}) — restart "
-                          "inertial state",
-                          gen);
-            }
-            last_generation_ = gen;
-        }
+        for (int k = 0; k < dim; ++k)
+            v_[k] = 0.0;
+        dt_ = dt0_;
+        alpha_ = alpha0_;
+        n_pos_ = 0;
+        has_prev_ = false;
+        x_prev_valid_ = false;
+        ATV_DEBUG("[fire] migration detected (gen {}) — restart "
+                  "inertial state",
+                  last_generation_);
     }
 
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
-        double sum_f2 = 0;
-        double max_f2 = 0;
-        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
-        const double local_max_force = std::sqrt(max_f2);
-
-        const bool disp_valid = step_ > 0 && x_prev_valid_;
-        double local_max_disp = 0;
-        double sum_d2 = 0;
-        if (disp_valid)
-            displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n, sum_d2, local_max_disp, fixed);
-
-        double sums[3] = {sum_f2, sum_d2, static_cast<double>(mobile_.value_or(n))};
-        global_sum(ctx, sums, 3);
-        double maxs[2] = {local_max_force, local_max_disp};
-        global_max(ctx, maxs, 2);
-
-        const double n_global = std::max(sums[2], 1.0);
-        max_force_ = maxs[0];
-        const double rms_force = std::sqrt(sums[0] / (3 * n_global));
-        const double max_disp = maxs[1];
-        const double rms_disp = disp_valid ? std::sqrt(sums[1] / (3 * n_global)) : 0.0;
-        const double energy_change = (!trace_.empty()) ? std::abs(f.meta.get(kEnergy) - energy_prev_) : 1e30;
-
-        ATV::minimizer::OptRecord rec{};
-        rec.step = step_;
-        rec.energy = f.meta.get(kEnergy);
-        rec.max_force = max_force_;
-        rec.rms_force = rms_force;
-        rec.max_displacement = max_disp;
-        rec.rms_displacement = rms_disp;
-        rec.energy_change = energy_change;
+        const double* previous = step_ > 0 && x_prev_valid_ ? x_prev_.data() : nullptr;
+        const auto rec = internal::measure_step(ctx, step_, mobile_, previous,
+                                                trace_.empty() ? std::nullopt : std::optional(energy_prev_));
         trace_.push_back(rec);
-
-        if (ConvergenceMetrics* m = ctx.runtime.loop.metrics)
-        {
-            m->energy = f.meta.get(kEnergy);
-            m->max_force = max_force_;
-            m->rms_force = rms_force;
-            m->max_displacement = max_disp;
-            m->rms_displacement = rms_disp;
-            m->energy_change = energy_change;
-            m->has_displacement = disp_valid;
-        }
-
+        max_force_ = rec.max_force;
+        energy_prev_ = rec.energy;
         ATV_INFO("[fire] step={} energy_eV={:.6f} max_force_eVA={:.6f} "
                  "rms_force_eVA={:.6f} max_disp_A={:.6e} dt={:.4f} alpha={:.4f}",
-                 step_, f.meta.get(kEnergy), max_force_, rms_force, max_disp, dt_, alpha_);
-
-        energy_prev_ = f.meta.get(kEnergy);
+                 step_, rec.energy, rec.max_force, rec.rms_force, rec.max_displacement, dt_, alpha_);
         return;
     }
 

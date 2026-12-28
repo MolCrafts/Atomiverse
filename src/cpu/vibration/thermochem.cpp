@@ -26,7 +26,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx)
         return; // test-only role-check ctor.
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
     internal::Rrho model{};
@@ -42,7 +42,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx)
         sum[1] += mode.energy;
         sum[2] += mode.entropy;
     }
-    double thermal[internal::Rrho::FieldCount];
+    double thermal[internal::Rrho::kThermalFields];
     model.totals(sum, thermal);
     ATV::cpu::vib::internal::Rrho::publish(thermal, *ws_);
     ws_->thermo_ready = true;

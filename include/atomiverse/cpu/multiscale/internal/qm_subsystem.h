@@ -109,6 +109,9 @@ class QmSubsystem
   private:
     ColKey<int> mask_ = kAtomQm;
     double sign_ = 1.0;
+    void set_conversions_(units::Style style, const Frame& frame);
+    void require_neutral_rows_(const Frame& frame) const;
+    void find_links_(const Frame& frame);
     void resolve_mask_(const Frame& frame);
     void allocate_private_frame_();
     void refresh_(Frame& frame);

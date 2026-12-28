@@ -41,8 +41,8 @@ TEST(LocalPile, ConstructorRejectsInvalidParameters)
 
 TEST(LocalPile, HalfStepDrawsDistinctGaussianPartnersAcrossRowsAndBatches)
 {
-    constexpr int width = 1029;
-    LocalPile pile(3, width, 1, 1, 1, .1, .2, 42);
+    constexpr std::size_t width = 1029;
+    LocalPile pile(3, static_cast<int>(width), 1, 1, 1, .1, .2, 42);
     std::vector<double> v(3 * width);
     pile.half_step(v);
     EXPECT_NE(v[0], v[1]);

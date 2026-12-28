@@ -123,8 +123,11 @@ class PathDriver : public Driver<ATV::path::Phase>
         // Band-wide components need the dimension while building workspaces.
         struct BandScope
         {
-            cpu::PathServices& path;
+            explicit BandScope(cpu::PathServices& services) : path(services) {}
+            BandScope(const BandScope&) = delete;
+            BandScope& operator=(const BandScope&) = delete;
             ~BandScope() { path = {}; }
+            cpu::PathServices& path;
         } scope{ctx.path};
         ctx.path.replicas = &band;
         setup_pass(band.frame(0));

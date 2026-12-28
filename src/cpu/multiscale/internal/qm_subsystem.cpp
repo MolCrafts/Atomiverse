@@ -132,24 +132,117 @@ void QmSubsystem::set_embed_cutoff(double cutoff)
     embed_cutoff_ = cutoff;
 }
 
-void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embedding)
+void QmSubsystem::set_conversions_(units::Style style, const Frame& frame)
 {
-    built_ = false;
-    if (require_embedding && sign_ < 0)
-        throw std::invalid_argument("Subtractive QM requires mechanical embedding");
-    auto& frame = ctx.frame;
-    if (units::has_frame_units(frame) || ctx.runtime.units.style != units::Style::lj)
+    if (units::has_frame_units(frame) || style != units::Style::lj)
     {
         const auto source =
             units::has_frame_units(frame)
                 ? units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame))
-                : units::PhysicalUnits::from_style(ctx.runtime.units.style);
+                : units::PhysicalUnits::from_style(style);
         const auto target = units::PhysicalUnits::from_style("electronic");
         length_to_qm_ = units::Conversion(source.length(), target.length());
         charge_to_qm_ = units::Conversion(source.charge(), target.charge());
         energy_from_qm_ = units::Conversion(target.energy(), source.energy());
         force_from_qm_ = units::Conversion(target.force(), source.force());
     }
+}
+
+void QmSubsystem::require_neutral_rows_(const Frame& frame) const
+{
+    const auto charge = frame.span(kAtom_charge);
+    const auto tags = frame.span(kAtom_tag);
+    // Exclusion invariant: QM charges must be 0 for electrostatic paths.
+    std::ostringstream bad;
+    bool any_bad = false;
+    for (int i : qm_rows_)
+    {
+        if (std::abs(static_cast<double>(charge[i])) > 1e-14)
+        {
+            if (any_bad)
+                bad << ", ";
+            bad << tags[i];
+            any_bad = true;
+        }
+    }
+    if (any_bad)
+    {
+        throw std::runtime_error("QmSubsystem: QM atoms must have kAtom_charge == 0 "
+                                 "(Coulomb styles exclude them by construction). Offending "
+                                 "tags: " +
+                                 bad.str());
+    }
+}
+
+void QmSubsystem::find_links_(const Frame& frame)
+{
+    // Derive covalent QM/MM cuts from mask × bond topology (no user links()).
+    // No bonds ⇒ zero links (LJ / nonbonded QM/MM is valid).
+    resolved_links_.clear();
+    link_mm_tags_.clear();
+    // Dedupe unordered tag pairs (bonds may be listed once on min-tag owner).
+    std::unordered_set<std::string> seen_pairs;
+
+    const auto tags = frame.span(kAtom_tag);
+    const bool has_bonds =
+        frame.blocks.at("atoms").contains("num_bond") && frame.blocks.at("atoms").contains("bond_atom");
+    if (!has_bonds)
+        return;
+    const int n = frame.nlocal();
+    const TagIndex* index = &frame.meta.get(kTagIndex);
+    TagIndex local;
+
+    const auto num_bond = frame.span(kAtom_num_bond);
+    const auto bond_atom = frame.span(kAtom_bond_atom);
+    const auto qm_mask = frame.span(mask_);
+    for (int i = 0; i < n; ++i)
+    {
+        const int nb = num_bond[static_cast<std::size_t>(i)];
+        for (int m = 0; m < nb; ++m)
+        {
+            const TagInt partner_tag = bond_atom(i, m);
+            // Bond columns can be empty. Only index local rows if a
+            // partner cannot be resolved through the published index.
+            auto it = index->find(partner_tag);
+            if (index != &local &&
+                (it == index->end() || it->second < 0 || it->second >= n || tags[it->second] != partner_tag))
+            {
+                local.reserve(n);
+                for (int row = 0; row < n; ++row)
+                    local[tags[row]] = row;
+                index = &local;
+                it = index->find(partner_tag);
+            }
+            if (it == index->end())
+                continue;
+            const int j = it->second;
+            const bool qi = qm_mask[i] == 1;
+            const bool qj = qm_mask[j] == 1;
+            if (qi == qj)
+                continue; // both QM or both MM
+            const int qm_row = qi ? i : j;
+            const int mm_row = qi ? j : i;
+            const TagInt tq = tags[qm_row];
+            const TagInt tm = tags[mm_row];
+            const TagInt lo = std::min(tq, tm);
+            const TagInt hi = std::max(tq, tm);
+            const std::string key =
+                std::to_string(static_cast<long long>(lo)) + ":" + std::to_string(static_cast<long long>(hi));
+            if (!seen_pairs.insert(key).second)
+                continue;
+            link_mm_tags_.insert(tm);
+            resolved_links_.push_back({qm_row, mm_row, tq, tm, -1});
+        }
+    }
+}
+
+void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embedding)
+{
+    built_ = false;
+    if (require_embedding && sign_ < 0)
+        throw std::invalid_argument("Subtractive QM requires mechanical embedding");
+    auto& frame = ctx.frame;
+    set_conversions_(ctx.runtime.units.style, frame);
     if (mpi_size > 1)
     {
         throw std::runtime_error("QmSubsystem: MPI (mpi_size > 1) is not supported in v1 "
@@ -158,109 +251,25 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     if (!engine_)
         throw std::runtime_error("QmSubsystem: no engine — call set_evaluator(...) before build()");
     embedding_ = require_embedding ? engine_->as_embedding() : nullptr;
-    if (require_embedding)
+    if (require_embedding && !embedding_)
     {
-        if (!embedding_)
-        {
-            throw std::runtime_error("QmSubsystem: engine '" + engine_->qm_evaluator_name() +
-                                     "' is not embedding-capable (as_embedding() is null). "
-                                     "Use a mean-field method (RHF/RKS/…) or another "
-                                     "EmbeddingEvaluator.");
-        }
+        throw std::runtime_error("QmSubsystem: engine '" + engine_->qm_evaluator_name() +
+                                 "' is not embedding-capable (as_embedding() is null). "
+                                 "Use a mean-field method (RHF/RKS/…) or another "
+                                 "EmbeddingEvaluator.");
     }
 
     require_finite_inputs(frame);
     resolve_mask_(frame);
 
-    const auto charge = std::as_const(frame).span(kAtom_charge);
-    const auto tags = std::as_const(frame).span(kAtom_tag);
     if (require_embedding)
-    {
-        // Exclusion invariant: QM charges must be 0 for electrostatic paths.
-        std::ostringstream bad;
-        bool any_bad = false;
-        for (int i : qm_rows_)
-        {
-            if (std::abs(static_cast<double>(charge[i])) > 1e-14)
-            {
-                if (any_bad)
-                    bad << ", ";
-                bad << tags[i];
-                any_bad = true;
-            }
-        }
-        if (any_bad)
-        {
-            throw std::runtime_error("QmSubsystem: QM atoms must have kAtom_charge == 0 "
-                                     "(Coulomb styles exclude them by construction). Offending "
-                                     "tags: " +
-                                     bad.str());
-        }
-    }
-
-    // Derive covalent QM/MM cuts from mask × bond topology (no user links()).
-    // No bonds ⇒ zero links (LJ / nonbonded QM/MM is valid).
-    resolved_links_.clear();
-    link_mm_tags_.clear();
-    // Dedupe unordered tag pairs (bonds may be listed once on min-tag owner).
-    std::unordered_set<std::string> seen_pairs;
-
-    const bool has_bonds =
-        frame.blocks.at("atoms").contains("num_bond") && frame.blocks.at("atoms").contains("bond_atom");
-    if (has_bonds)
-    {
-        const int n = frame.nlocal();
-        const TagIndex* index = &frame.meta.get(kTagIndex);
-        TagIndex local;
-
-        const auto num_bond = frame.span(kAtom_num_bond);
-        const auto bond_atom = frame.span(kAtom_bond_atom);
-        const auto qm_mask = frame.span(mask_);
-        for (int i = 0; i < n; ++i)
-        {
-            const int nb = num_bond[static_cast<std::size_t>(i)];
-            for (int m = 0; m < nb; ++m)
-            {
-                const TagInt partner_tag = bond_atom(i, m);
-                // Bond columns can be empty. Only index local rows if a
-                // partner cannot be resolved through the published index.
-                auto it = index->find(partner_tag);
-                if (index != &local &&
-                    (it == index->end() || it->second < 0 || it->second >= n || tags[it->second] != partner_tag))
-                {
-                    local.reserve(n);
-                    for (int row = 0; row < n; ++row)
-                        local[tags[row]] = row;
-                    index = &local;
-                    it = index->find(partner_tag);
-                }
-                if (it == index->end())
-                    continue;
-                const int j = it->second;
-                const bool qi = qm_mask[i] == 1;
-                const bool qj = qm_mask[j] == 1;
-                if (qi == qj)
-                    continue; // both QM or both MM
-                const int qm_row = qi ? i : j;
-                const int mm_row = qi ? j : i;
-                const TagInt tq = tags[qm_row];
-                const TagInt tm = tags[mm_row];
-                const TagInt lo = std::min(tq, tm);
-                const TagInt hi = std::max(tq, tm);
-                const std::string key =
-                    std::to_string(static_cast<long long>(lo)) + ":" + std::to_string(static_cast<long long>(hi));
-                if (!seen_pairs.insert(key).second)
-                    continue;
-                link_mm_tags_.insert(tm);
-                resolved_links_.push_back({qm_row, mm_row, tq, tm, -1});
-            }
-        }
-    }
-
+        require_neutral_rows_(frame);
+    find_links_(frame);
     allocate_private_frame_();
     for (std::size_t li = 0; li < resolved_links_.size(); ++li)
         resolved_links_[li].fqm_h_row = n_qm_real_ + static_cast<int>(li);
 
+    const auto tags = std::as_const(frame).span(kAtom_tag);
     qm_tags_.clear();
     for (int row : qm_rows_)
         qm_tags_.push_back(tags[row]);
@@ -360,9 +369,9 @@ void QmSubsystem::refresh_(Frame& frame)
     for (const auto& rl : resolved_links_)
     {
         const int h = rl.fqm_h_row;
-        double hx;
-        double hy;
-        double hz;
+        double hx = 0;
+        double hy = 0;
+        double hz = 0;
         const auto q = image(rl.qm_row, anchor);
         // Reconstructing the host around the anchor can round its coordinates.
         // Measure the bond between the original rows before translating it.
@@ -383,7 +392,7 @@ void QmSubsystem::refresh_(Frame& frame)
         qy[h] = hy;
         qz[h] = hz;
         qtype[h] = 1; // H
-        qtag[h] = static_cast<TagInt>(h + 1);
+        qtag[h] = h + 1;
         qmass[h] = 1.0;
         qfx[h] = qfy[h] = qfz[h] = 0;
     }

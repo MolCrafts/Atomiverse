@@ -55,7 +55,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double V = f.box.volume();
-    double invalid = static_cast<double>(internal::invalid_cell_state(ctx) || !f.box.is_orthorhombic());
+    auto invalid = static_cast<double>(internal::invalid_cell_state(ctx) || !f.box.is_orthorhombic());
     const auto& stress = f.meta.get(kStress);
     for (double value : stress)
     {
@@ -106,8 +106,8 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
         const double sx = step_ > 0 ? sx_ : 1.0;
         const double sy = step_ > 0 ? sy_ : 1.0;
         const double sz = step_ > 0 ? sz_ : 1.0;
-        const double bad_scale = static_cast<const double>(!(sx > 0) || !std::isfinite(sx) || !(sy > 0) ||
-                                                           !std::isfinite(sy) || !(sz > 0) || !std::isfinite(sz));
+        const auto bad_scale = static_cast<double>(!(sx > 0) || !std::isfinite(sx) || !(sy > 0) || !std::isfinite(sy) ||
+                                                   !(sz > 0) || !std::isfinite(sz));
         if (global_max(ctx, bad_scale) != 0)
             throw std::runtime_error("AnisotropicCellRelax: invalid scale");
         auto x = f.span(kAtom_x);
