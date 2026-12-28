@@ -119,9 +119,8 @@ TEST(NcPotentialData, IntegrateRadialIsFourthOrderOnLogMesh)
 {
     // r=exp(t), r in [1,2]. Integral r^4 dr = 31/5. The mapped
     // integrand exp(5t) has nonvanishing endpoint derivatives, so the
-    // composite Simpson error is O(dt^4), unlike the old midpoint rule.
-    double errors[3];
-    int index = 0;
+    // composite Simpson error is O(dt^4).
+    std::vector<double> errors;
     for (int n : {33, 65, 129})
     {
         NcPotentialData upf;
@@ -136,7 +135,7 @@ TEST(NcPotentialData, IntegrateRadialIsFourthOrderOnLogMesh)
             upf.rab[i] = r * dt;
             values[i] = std::pow(r, 4);
         }
-        errors[index++] = std::abs(upf.integrate_radial(values) - 31.0 / 5);
+        errors.push_back(std::abs(upf.integrate_radial(values) - 31.0 / 5));
     }
     for (int i = 0; i < 2; ++i)
     {
@@ -150,17 +149,17 @@ TEST(NcPotentialData, IntegrateRadialRejectsMissingInvalidOrUnorderedData)
     NcPotentialData upf;
     upf.r = {0, 0.5, 1};
     std::vector<AccReal> values{1, 1, 1};
-    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    EXPECT_THROW((void)upf.integrate_radial(values), std::invalid_argument);
     upf.rab = {0.5, 0.5, 0.5};
-    EXPECT_THROW(upf.integrate_radial(std::span<const AccReal>(values).first(2)), std::invalid_argument);
+    EXPECT_THROW((void)upf.integrate_radial(std::span<const AccReal>(values).first(2)), std::invalid_argument);
     values[1] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    EXPECT_THROW((void)upf.integrate_radial(values), std::invalid_argument);
     values[1] = 1;
     upf.rab[1] = 0;
-    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    EXPECT_THROW((void)upf.integrate_radial(values), std::invalid_argument);
     upf.rab[1] = 0.5;
     upf.r[2] = 0.5;
-    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    EXPECT_THROW((void)upf.integrate_radial(values), std::invalid_argument);
 }
 
 TEST(NcPotential, AssignNcSpeciesAssignsChargesByAtomicNumberInFrameOrder)

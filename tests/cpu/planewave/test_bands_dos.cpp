@@ -16,7 +16,7 @@ TEST(Dos, ComputeRejectsFullyOccupiedRestrictedSpectrum)
     dos.set_n_bands(2);
     try
     {
-        dos.compute(method, frame);
+        (void)dos.compute(method, frame);
         FAIL() << "A four-electron restricted DOS needs an empty band";
     }
     catch (const std::invalid_argument& error)
@@ -35,7 +35,7 @@ TEST(Dos, ComputeRejectsInsufficientSpinSmearingBands)
     method.set_extra_bands(4);
     Dos dos;
     dos.set_n_bands(4);
-    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
+    EXPECT_THROW((void)dos.compute(method, frame), std::invalid_argument);
 }
 
 TEST(Bands, SettersRejectValuesOutsideTheirRange)

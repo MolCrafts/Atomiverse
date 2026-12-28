@@ -31,10 +31,10 @@ class EwaldSummation;
 /// @param modes Wavefunction G-sphere of the block's k-point (q in 1/Bohr).
 /// @param projectors Per-atom KB projector panels (β_G, D [Ha]) on @p modes.
 /// @param bands Final band coefficients, occupations and k weight.
-/// @param forces_ha_bohr Per-atom accumulator [Ha/Bohr]; one entry per atom
+/// @param F_ha_bohr Per-atom accumulator [Ha/Bohr]; one entry per atom
 ///        of @p projectors, incremented in place.
 void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors, const FinalBandBlock& bands,
-                            std::vector<Vec3>& forces_ha_bohr);
+                            std::vector<Vec3>& F_ha_bohr);
 
 /// @brief Forces from one completed unstrained final-band state; no SCF or
 ///        band solve.
@@ -43,21 +43,21 @@ void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors
 /// Inputs are immutable; only local nonlocal-band contributions are MPI
 /// summed. The KB term comes either from @p projectors (force-only path,
 /// `accumulate_nl_forces_k`) or, when @p projectors is empty, from
-/// @p kb_ha_bohr already contracted by the analytic virial's moments
+/// @p nonlocal already contracted by the analytic virial's moments
 /// (force+stress path); passing both is rejected.
 /// @param frame Geometry (atom count and order).
 /// @param ions Ionic data of the same geometry (Bohr).
 /// @param density_modes Density G-sphere of @p bands.orbital_density_G.
 /// @param modes Wavefunction G-spheres, one per k-point.
-/// @param projectors KB panels per k-point, or empty to use @p kb_ha_bohr.
+/// @param projectors KB panels per k-point, or empty to use @p nonlocal.
 /// @param bands Final-band state.
 /// @param ionic Optional Ewald term of the same geometry.
-/// @param kb_ha_bohr Rank-local KB forces [Ha/Bohr] per atom from
+/// @param nonlocal Rank-local KB forces [Ha/Bohr] per atom from
 ///        `nonlocal_frozen_virial`, or empty.
 /// @return Total forces per atom [eV/Å].
 std::vector<std::array<double, 3>> pw_forces_from_bands(
     const cpu::Frame& frame, const PWIons& ions, const GVectorList& density_modes, std::span<const GVectorList> modes,
     std::span<const KBProjectors> projectors, const FinalBandState& bands, const EwaldSummation* ionic = nullptr,
-    std::vector<Vec3> kb_ha_bohr = {});
+    std::vector<Vec3> nonlocal = {});
 
 } // namespace ATV::cpu::pw::internal

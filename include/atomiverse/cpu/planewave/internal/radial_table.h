@@ -59,13 +59,17 @@ class RadialTable
         if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
-        const AccReal p = x - AccReal(i);
+        const AccReal p = x - static_cast<AccReal>(i);
         const AccReal u = 1 - p;
         const AccReal v = 2 - p;
         const AccReal w = 3 - p;
-        reach(i + 3);
-        return (u * v * w / 6) * *nodes_[i] + (p * v * w / 2) * *nodes_[i + 1] + (-p * u * w / 2) * *nodes_[i + 2] +
-               (p * u * v / 6) * *nodes_[i + 3];
+        if (nodes_.size() <= i + 3)
+            nodes_.resize(i + 4);
+        const Value& a = node(i);
+        const Value& b = node(i + 1);
+        const Value& c = node(i + 2);
+        const Value& d = node(i + 3);
+        return (u * v * w / 6) * a + (p * v * w / 2) * b + (-p * u * w / 2) * c + (p * u * v / 6) * d;
     }
 
     /// @brief q derivative of the same interpolant: the exact slope of what
@@ -81,14 +85,19 @@ class RadialTable
         if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
-        const AccReal p = x - AccReal(i);
+        const AccReal p = x - static_cast<AccReal>(i);
         const AccReal u = 1 - p;
         const AccReal v = 2 - p;
         const AccReal w = 3 - p;
-        reach(i + 3);
+        if (nodes_.size() <= i + 3)
+            nodes_.resize(i + 4);
+        const Value& a = node(i);
+        const Value& b = node(i + 1);
+        const Value& c = node(i + 2);
+        const Value& d = node(i + 3);
         const AccReal h = 1 / kRadialTableStep;
-        return (-h * (u * v + v * w + u * w) / 6) * *nodes_[i] + (h * (v * w - p * w - p * v) / 2) * *nodes_[i + 1] +
-               (-h * (u * w - p * w - p * u) / 2) * *nodes_[i + 2] + (h * (u * v - p * u - p * v) / 6) * *nodes_[i + 3];
+        return (-h * (u * v + v * w + u * w) / 6) * a + (h * (v * w - p * w - p * v) / 2) * b +
+               (-h * (u * w - p * w - p * u) / 2) * c + (h * (u * v - p * u - p * v) / 6) * d;
     }
 
     /// @brief Number of nodes evaluated so far (quadrature count).
@@ -102,15 +111,13 @@ class RadialTable
     }
 
   private:
-    void reach(std::size_t last)
+    /// Tabulated value at one node, evaluated on first use.
+    const Value& node(std::size_t i)
     {
-        if (nodes_.size() <= last)
-            nodes_.resize(last + 1);
-        for (std::size_t i = last - 3; i <= last; ++i)
-        {
-            if (!nodes_[i])
-                nodes_[i] = transform_(static_cast<AccReal>(i) * kRadialTableStep);
-        }
+        auto& value = nodes_[i];
+        if (!value)
+            value = transform_(static_cast<AccReal>(i) * kRadialTableStep);
+        return *value;
     }
 
     Transform transform_;

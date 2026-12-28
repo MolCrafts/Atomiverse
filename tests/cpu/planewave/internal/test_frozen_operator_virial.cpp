@@ -97,7 +97,7 @@ GVectorList modes()
 }
 std::vector<C> wave(const GVectorList& g)
 {
-    std::vector<C> c(3 * g.count());
+    std::vector<C> c(3 * static_cast<std::size_t>(g.count()));
     for (int b = 0; b < 3; ++b)
     {
         double norm = 0;

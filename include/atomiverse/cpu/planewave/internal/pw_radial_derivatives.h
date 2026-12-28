@@ -76,6 +76,7 @@ class LocalFourierTable
     /// @param g |G| [1/Bohr], ≥ 0.
     /// @return v [Ha] and dv/dg [Ha·Bohr] (0 at g = 0 or without slopes).
     LocalFourierJet operator()(AccReal g);
+    ~LocalFourierTable() = default;
     LocalFourierTable(const LocalFourierTable&) = delete;
     LocalFourierTable& operator=(const LocalFourierTable&) = delete;
 

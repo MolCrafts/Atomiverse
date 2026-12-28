@@ -31,9 +31,9 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins)
     for (const auto& spin : cam_extremes::spins)
     {
         SCOPED_TRACE(::testing::PrintToString(spin.input));
-        double energy;
-        double vrho;
-        double vsigma;
+        double energy = 0;
+        double vrho = 0;
+        double vsigma = 0;
         b88_short_range_exchange_spin(spin.input[0], spin.input[1], 0.33, energy, vrho, vsigma);
         atv_test::xc::compare_ityh({energy, vrho, vsigma}, spin.output, "LibXC", spin.input[0]);
     }
@@ -48,9 +48,9 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins)
     for (std::size_t i = 0; i < cam_b3lyp_pin::short_range_points.size(); ++i)
     {
         const auto& p = cam_b3lyp_pin::short_range_points[i];
-        double energy;
-        double vrho;
-        double vsigma;
+        double energy = 0;
+        double vrho = 0;
+        double vsigma = 0;
         b88_short_range_exchange_spin(p.input[0], p.input[1], 0.33, energy, vrho, vsigma);
         const std::array<double, 3> got = {energy, vrho, vsigma};
         for (std::size_t k = 0; k < got.size(); ++k)
@@ -81,9 +81,9 @@ TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch)
     }};
     for (const auto& e : exact)
     {
-        double energy;
-        double vrho;
-        double vsigma;
+        double energy = 0;
+        double vrho = 0;
+        double vsigma = 0;
         b88_short_range_exchange_spin(e.rho, 0.0, 0.33, energy, vrho, vsigma);
         EXPECT_NEAR(vsigma, e.vsigma, 5e-12 * std::abs(e.vsigma)) << "rho=" << e.rho;
     }
@@ -91,12 +91,12 @@ TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch)
 
 TEST(XcInternal, B88ShortRangeExchangeSpinReducesToB88AtZeroMu)
 {
-    double full;
-    double vfull;
-    double sfull;
-    double sr;
-    double vsr;
-    double ssr;
+    double full = 0;
+    double vfull = 0;
+    double sfull = 0;
+    double sr = 0;
+    double vsr = 0;
+    double ssr = 0;
     b88_exchange_spin(0.4, 0.3, full, vfull, sfull);
     b88_short_range_exchange_spin(0.4, 0.3, 0.0, sr, vsr, ssr);
     EXPECT_DOUBLE_EQ(sr, full);
@@ -106,9 +106,9 @@ TEST(XcInternal, B88ShortRangeExchangeSpinReducesToB88AtZeroMu)
 
 TEST(XcInternal, B88ShortRangeExchangeSpinVanishesForEmptySpin)
 {
-    double sr;
-    double vsr;
-    double ssr;
+    double sr = 0;
+    double vsr = 0;
+    double ssr = 0;
     b88_short_range_exchange_spin(0.0, 0.0, 0.33, sr, vsr, ssr);
     EXPECT_DOUBLE_EQ(sr, 0.0);
     EXPECT_DOUBLE_EQ(vsr, 0.0);
@@ -117,9 +117,9 @@ TEST(XcInternal, B88ShortRangeExchangeSpinVanishesForEmptySpin)
 
 TEST(XcInternal, B88ShortRangeExchangeSpinFollowsLargeMuLimit)
 {
-    double energy;
-    double vrho;
-    double vsigma;
+    double energy = 0;
+    double vrho = 0;
+    double vsigma = 0;
     constexpr double rho = 0.4;
     constexpr double mu = 1e6;
     b88_short_range_exchange_spin(rho, 0.3, mu, energy, vrho, vsigma);
@@ -222,8 +222,8 @@ TEST(XcInternal, B88ExchangeSpinMatchesPolarizedPins)
         const auto& [a, b, aa, ab, bb] = p.input;
         SCOPED_TRACE(::testing::PrintToString(p.input));
         XCOutput v{};
-        double ea;
-        double eb;
+        double ea = 0;
+        double eb = 0;
         b88_exchange_spin(a, aa, ea, v.vrho_alpha, v.vsigma_aa);
         b88_exchange_spin(b, bb, eb, v.vrho_beta, v.vsigma_bb);
         v.energy_density = b88_energy_density(a, b, ea + eb);
@@ -238,8 +238,8 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesPolarizedPins)
         const auto& [a, b, aa, ab, bb] = p.input;
         SCOPED_TRACE(::testing::PrintToString(p.input));
         XCOutput v{};
-        double ea;
-        double eb;
+        double ea = 0;
+        double eb = 0;
         b88_short_range_exchange_spin(a, aa, 0.33, ea, v.vrho_alpha, v.vsigma_aa);
         b88_short_range_exchange_spin(b, bb, 0.33, eb, v.vrho_beta, v.vsigma_bb);
         v.energy_density = b88_energy_density(a, b, ea + eb);

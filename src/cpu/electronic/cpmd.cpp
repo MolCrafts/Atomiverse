@@ -370,7 +370,7 @@ CMat c_inv(const CMat& A)
     {
         for (int j = 0; j < n; ++j)
             m[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = A(i, j);
-        m[static_cast<std::size_t>(i)][static_cast<std::size_t>(n + i)] = Cplx(1, 0);
+        m[static_cast<std::size_t>(i)][static_cast<std::size_t>(n) + i] = Cplx(1, 0);
     }
     for (int col = 0; col < n; ++col)
     {
@@ -410,7 +410,7 @@ CMat c_inv(const CMat& A)
     for (int i = 0; i < n; ++i)
     {
         for (int j = 0; j < n; ++j)
-            inv(i, j) = m[static_cast<std::size_t>(i)][static_cast<std::size_t>(n + j)];
+            inv(i, j) = m[static_cast<std::size_t>(i)][static_cast<std::size_t>(n) + j];
     }
     return inv;
 }

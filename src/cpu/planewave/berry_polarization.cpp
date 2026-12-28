@@ -66,11 +66,11 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
         }
 
         auto& c = coef[ik];
-        c.resize(static_cast<std::size_t>(n_occ * ws.n_g));
+        c.resize(static_cast<std::size_t>(n_occ) * ws.n_g);
         for (int b = 0; b < n_occ; ++b)
         {
             for (int ig = 0; ig < ws.n_g; ++ig)
-                c[static_cast<std::size_t>(b * ws.n_g + ig)] = ws.wfc(b, ig);
+                c[static_cast<std::size_t>(b) * ws.n_g + ig] = ws.wfc(b, ig);
         }
     }
     ws.bind(saved_point);

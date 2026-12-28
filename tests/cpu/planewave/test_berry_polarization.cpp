@@ -10,7 +10,7 @@ TEST(BerryPolarization, ComputeRejectsSmearingBeforeSetup)
     method.set_smearing(ATV::electronic::Smearing::gaussian);
     try
     {
-        BerryPolarization{}.compute(method, ATV::cpu::Frame(0));
+        (void)BerryPolarization{}.compute(method, ATV::cpu::Frame(0));
         FAIL();
     }
     catch (const std::invalid_argument& error)

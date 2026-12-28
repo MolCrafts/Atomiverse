@@ -38,7 +38,7 @@ TEST(RestrictedBands, ConstructorStartsEveryPointEmpty)
     const RestrictedBands bands(3);
     for (std::size_t point = 0; point < 3; ++point)
         EXPECT_TRUE(bands.energies(point).empty());
-    EXPECT_THROW(bands.energies(3), std::out_of_range);
+    EXPECT_THROW((void)bands.energies(3), std::out_of_range);
 }
 
 TEST(RestrictedBands, StoreKeepsOnlyTheLowestRequestedBands)
@@ -98,7 +98,7 @@ TEST(RestrictedBands, OccupationRowRequiresFill)
     RestrictedBands bands(1);
     const std::array<AccReal, 2> eigenvalues{-1, 1};
     bands.store(0, eigenvalues, 2);
-    EXPECT_THROW(bands.occupation_row(0), std::logic_error);
+    EXPECT_THROW((void)bands.occupation_row(0), std::logic_error);
 }
 
 TEST(RestrictedBands, PublishAddsSmearingTermAndConvertsToRydberg)

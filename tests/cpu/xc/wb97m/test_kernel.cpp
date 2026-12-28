@@ -165,7 +165,7 @@ TEST(Wb97mXc, HybridWeightsAndUnsupportedEntries)
     EXPECT_DOUBLE_EQ(rsh.mu, 0.3);
     RKS method(BasisSet::STO3G, XCType::WB97M);
     EXPECT_THROW((ROKS(BasisSet::STO3G, 1, 0, XCType::WB97M)), std::invalid_argument);
-    EXPECT_THROW((TDA<RKS>{method}.solve(1)), std::invalid_argument);
+    EXPECT_THROW((void)(TDA<RKS>{method}.solve(1)), std::invalid_argument);
     EXPECT_THROW(evaluate_xc(XCType::WB97M, 1.0, 1.0), std::invalid_argument);
 }
 } // namespace

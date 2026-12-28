@@ -95,5 +95,5 @@ TEST(ChargeConstraint, ShiftDistinguishesGapFromSignedCancellation)
 {
     EXPECT_EQ(ChargeConstraint{}.shift(), 0);
     const ChargeConstraint cancellation{1, 1e-16, 2};
-    EXPECT_THROW(cancellation.shift(), std::runtime_error);
+    EXPECT_THROW((void)cancellation.shift(), std::runtime_error);
 }

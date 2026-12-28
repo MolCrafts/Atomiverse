@@ -186,11 +186,11 @@ Crystal crystal(int copies, int grid, double strain = 0)
     const int n = grid * copies;
     setup.gv0.nx = setup.gv0.ny = setup.gv0.nz = n;
     setup.ions.vol_bohr = frame.box.volume() * bohr * bohr * bohr;
-    std::vector<AccReal> density(n * n * n);
+    std::vector<AccReal> density(static_cast<std::size_t>(n) * n * n);
     for (int g = 0; g < static_cast<int>(density.size()); ++g)
     {
-        const double x = double(g % n) / grid;
-        const double y = double(g / n % n) / grid;
+        const double x = static_cast<double>(g % n) / grid;
+        const double y = static_cast<double>(g / n % n) / grid;
         density[g] =
             0.01 / (1 + strain) *
             (1.5 + std::cos(2 * std::numbers::pi * (x - 0.2)) + 0.3 * std::sin(2 * std::numbers::pi * (y + x)));

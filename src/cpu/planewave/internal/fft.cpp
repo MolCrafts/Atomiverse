@@ -24,45 +24,18 @@ void DestroyFftPlan::operator()(fftw_plan plan) const
     fftw_destroy_plan(plan);
 }
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz)
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz)
+    : nx_(nx), ny_(ny), nz_(nz), nr_(nx * ny * nz), nc_((nx / 2 + 1) * ny * nz), rbuf_(static_cast<size_t>(nr_)),
+      cbuf_(static_cast<size_t>(nc_))
 {
-    nr_ = nx * ny * nz;
-    nc_ = (nx / 2 + 1) * ny * nz;
     FftBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
-    rbuf_ = fftw_alloc_real(static_cast<size_t>(nr_));
-    cbuf_ = fftw_alloc_complex(static_cast<size_t>(nc_));
-    if (!rbuf_ || !cbuf_)
-    {
-        if (rbuf_)
-            fftw_free(rbuf_);
-        if (cbuf_)
-            fftw_free(cbuf_);
-        throw std::runtime_error("FFTPlan3D: allocation failed");
-    }
     std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(nr_);
-    fwd_ = fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_, cbuf_, FFTW_ESTIMATE | FFTW_PRESERVE_INPUT);
-    bwd_ = fftw_plan_dft_c2r_3d(nz, ny, nx, cbuf_, rbuf_, FFTW_ESTIMATE);
+    fwd_.reset(fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_.data(), cbuf_.data(), FFTW_ESTIMATE | FFTW_PRESERVE_INPUT));
+    bwd_.reset(fftw_plan_dft_c2r_3d(nz, ny, nx, cbuf_.data(), rbuf_.data(), FFTW_ESTIMATE));
     auto* grid = planning_grid.data();
-    fwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, grid, grid, FFTW_FORWARD, FFTW_ESTIMATE);
-    bwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, grid, grid, FFTW_BACKWARD, FFTW_ESTIMATE);
-}
-
-FFTPlan3D::~FFTPlan3D()
-{
-    std::scoped_lock lock(device::fft_planner_mutex());
-    if (fwd_)
-        fftw_destroy_plan(fwd_);
-    if (bwd_)
-        fftw_destroy_plan(bwd_);
-    if (fwd_cc_)
-        fftw_destroy_plan(fwd_cc_);
-    if (bwd_cc_)
-        fftw_destroy_plan(bwd_cc_);
-    if (rbuf_)
-        fftw_free(rbuf_);
-    if (cbuf_)
-        fftw_free(cbuf_);
+    fwd_cc_.reset(fftw_plan_dft_3d(nz, ny, nx, grid, grid, FFTW_FORWARD, FFTW_ESTIMATE));
+    bwd_cc_.reset(fftw_plan_dft_3d(nz, ny, nx, grid, grid, FFTW_BACKWARD, FFTW_ESTIMATE));
 }
 
 void FFTPlan3D::r2c(const AccReal* in, fftw_complex* out)
@@ -71,42 +44,42 @@ void FFTPlan3D::r2c(const AccReal* in, fftw_complex* out)
     auto* input = const_cast<AccReal*>(in);
     if (!plan_aligned(input))
     {
-        std::memcpy(rbuf_, in, static_cast<size_t>(nr_) * sizeof(AccReal));
-        input = rbuf_;
+        std::memcpy(rbuf_.data(), in, static_cast<size_t>(nr_) * sizeof(AccReal));
+        input = rbuf_.data();
     }
     if (plan_aligned(out))
     {
-        fftw_execute_dft_r2c(fwd_, input, out);
+        fftw_execute_dft_r2c(fwd_.get(), input, out);
     }
     else
     {
-        fftw_execute_dft_r2c(fwd_, input, cbuf_);
-        std::memcpy(out, cbuf_, static_cast<size_t>(nc_) * sizeof(fftw_complex));
+        fftw_execute_dft_r2c(fwd_.get(), input, cbuf_.data());
+        std::memcpy(out, cbuf_.data(), static_cast<size_t>(nc_) * sizeof(fftw_complex));
     }
 }
 
 void FFTPlan3D::c2r(const fftw_complex* in, AccReal* out)
 {
-    std::memcpy(cbuf_, in, static_cast<size_t>(nc_) * sizeof(fftw_complex));
-    c2r_consume(cbuf_, out);
+    std::memcpy(cbuf_.data(), in, static_cast<size_t>(nc_) * sizeof(fftw_complex));
+    c2r_consume(cbuf_.data(), out);
 }
 
 void FFTPlan3D::c2r_consume(fftw_complex* scratch, AccReal* out)
 {
     if (!plan_aligned(scratch))
     {
-        if (scratch != cbuf_)
-            std::memcpy(cbuf_, scratch, static_cast<size_t>(nc_) * sizeof(fftw_complex));
-        scratch = cbuf_;
+        if (scratch != cbuf_.data())
+            std::memcpy(cbuf_.data(), scratch, static_cast<size_t>(nc_) * sizeof(fftw_complex));
+        scratch = cbuf_.data();
     }
     if (plan_aligned(out))
     {
-        fftw_execute_dft_c2r(bwd_, scratch, out);
+        fftw_execute_dft_c2r(bwd_.get(), scratch, out);
     }
     else
     {
-        fftw_execute_dft_c2r(bwd_, scratch, rbuf_);
-        std::memcpy(out, rbuf_, static_cast<size_t>(nr_) * sizeof(AccReal));
+        fftw_execute_dft_c2r(bwd_.get(), scratch, rbuf_.data());
+        std::memcpy(out, rbuf_.data(), static_cast<size_t>(nr_) * sizeof(AccReal));
     }
 }
 
@@ -114,14 +87,14 @@ void FFTPlan3D::c2c_fwd(fftw_complex* inout)
 {
     if (!plan_aligned(inout))
         throw std::invalid_argument("FFTPlan3D::c2c_fwd: grid must be fftw_malloc-aligned");
-    fftw_execute_dft(fwd_cc_, inout, inout);
+    fftw_execute_dft(fwd_cc_.get(), inout, inout);
 }
 
 void FFTPlan3D::c2c_bwd(fftw_complex* inout)
 {
     if (!plan_aligned(inout))
         throw std::invalid_argument("FFTPlan3D::c2c_bwd: grid must be fftw_malloc-aligned");
-    fftw_execute_dft(bwd_cc_, inout, inout);
+    fftw_execute_dft(bwd_cc_.get(), inout, inout);
 }
 
 PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y)

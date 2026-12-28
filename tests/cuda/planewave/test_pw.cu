@@ -278,8 +278,8 @@ TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu)
                      1,
                      cpu::xc::XCType::LSDA};
     using cpu::pw::internal::Derivatives;
-    EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::both), std::invalid_argument);
-    EXPECT_THROW(Derivatives::evaluate(gpu, frame, Derivatives::both), std::invalid_argument);
+    EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::Request::both), std::invalid_argument);
+    EXPECT_THROW(Derivatives::evaluate(gpu, frame, Derivatives::Request::both), std::invalid_argument);
 }
 
 TEST(PW, StressRejectsEmptyFrame)

@@ -190,7 +190,7 @@ ATV_D3_HD inline Term pair(D3Damping damping, double squared, double radius, dou
     const double term8 = P::s8 * ratio * damp8 / eighth;
     // d/dr² of damp/r^n = (damp/r^n)/r² (α/2 (1 − damp) − n/2).
     return {-term6 - term8,
-            {-(term6 * (P::alpha6 / 2 * (1 - damp6) - 3) + term8 * (P::alpha8 / 2 * (1 - damp8) - 4)) / squared}};
+            {-(term6 * (P::alpha6 / 2.0 * (1 - damp6) - 3) + term8 * (P::alpha8 / 2.0 * (1 - damp8) - 4)) / squared}};
 }
 
 /// @brief Three-body ATM energy per unit C9 (`pbcthreebody`) and its

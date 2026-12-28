@@ -282,9 +282,9 @@ ATV_VWN_HD inline LsdaPoint signed_lsda_point(double alpha, double beta)
     const double a = swap ? beta : alpha;
     const double b = swap ? alpha : beta;
     const double occupied = b > 0 ? b : 0;
-    double va;
-    double vb;
-    double slope;
+    double va = 0;
+    double vb = 0;
+    double slope = 0;
     const double ec = VwnSpin::correlation<true>(a, occupied, va, vb, b < 0 ? &slope : nullptr);
     constexpr double cx = -kSlaterExchange * kCubeRootTwo;
     const double ex_a = cx * std::cbrt(a);

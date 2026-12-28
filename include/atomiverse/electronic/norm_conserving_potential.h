@@ -92,7 +92,7 @@ class NormConservingPotential
         const auto overlaps = [](std::span<const AccReal> a, std::span<const AccReal> b) {
             if (a.empty() || b.empty())
                 return false;
-            const std::less<const AccReal*> before;
+            const std::less<> before;
             return before(a.data(), b.data() + b.size()) && before(b.data(), a.data() + a.size());
         };
         if (overlaps(radius, value) || overlaps(radius, derivative) || overlaps(value, derivative))

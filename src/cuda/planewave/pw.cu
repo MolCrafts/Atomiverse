@@ -1002,14 +1002,14 @@ PWResult& PW::calc_energy(cpu::Frame& frame)
 PWResult& PW::calc_forces(cpu::Frame& frame)
 {
     using cpu::pw::internal::Derivatives;
-    Derivatives::evaluate(*this, frame, Derivatives::forces);
+    Derivatives::evaluate(*this, frame, Derivatives::Request::forces);
     return result_;
 }
 
 std::array<double, 6> PW::calc_stress(cpu::Frame& frame)
 {
     using cpu::pw::internal::Derivatives;
-    return Derivatives::evaluate(*this, frame, Derivatives::stress);
+    return Derivatives::evaluate(*this, frame, Derivatives::Request::stress);
 }
 
 void PW::build_on(cuda::Context& ctx, cuda::Frame& frame)

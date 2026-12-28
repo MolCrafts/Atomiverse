@@ -263,7 +263,7 @@ TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords)
         {"<PP_HEADER>\n0", "<PP_HEADER broken>\n0"}};
     for (const auto& [before, after] : changes)
     {
-        SCOPED_TRACE(before + " -> " + after);
+        SCOPED_TRACE(::testing::Message() << before << " -> " << after);
         auto text = positional;
         text.replace(text.find(before), before.size(), after);
         std::ofstream(nc_fixture_path()) << text;

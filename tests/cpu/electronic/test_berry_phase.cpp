@@ -31,7 +31,7 @@ TEST(BerryPhase, StringKpointsOrdersTransverseBlocks)
         for (int i = 0; i < 16; ++i)
         {
             EXPECT_EQ(points[i][dir], 0.25 * (i % 4));
-            EXPECT_EQ(points[i][(dir + 1) % 3], 0.5 * (i / 8));
+            EXPECT_EQ(points[i][(dir + 1) % 3], i < 8 ? 0 : 0.5);
             EXPECT_EQ(points[i][(dir + 2) % 3], 0.5 * ((i / 4) % 2));
         }
     }

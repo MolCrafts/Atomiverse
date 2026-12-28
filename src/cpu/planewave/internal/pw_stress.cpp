@@ -222,7 +222,7 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
                 if (static_cast<int>(ws.eigenvalues.size()) < n_bands)
                     throw std::runtime_error("pw_stress: incomplete spin-smearing spectrum");
                 for (int b = 0; b < n_bands; ++b)
-                    spectrum[static_cast<std::size_t>((s * n_kpts + ik) * n_bands + b)] = ws.eigenvalues[b];
+                    spectrum[static_cast<std::size_t>(s * n_kpts + ik) * n_bands + b] = ws.eigenvalues[b];
             }
             else
             {
@@ -255,7 +255,7 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
             {
                 for (int b = 0; b < n_bands; ++b)
                 {
-                    weights[static_cast<std::size_t>((s * n_kpts + ik) * n_bands + b)] =
+                    weights[static_cast<std::size_t>(s * n_kpts + ik) * n_bands + b] =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                 }
             }
@@ -365,8 +365,8 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 
         std::vector<AccReal> all_evals;
         std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(n_kpts * n_bands));
+        all_evals.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
+        all_weights.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
         for (int ik = 0; ik < n_kpts; ++ik)
         {
             const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];

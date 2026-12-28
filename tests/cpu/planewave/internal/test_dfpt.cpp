@@ -86,7 +86,7 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
     };
     std::vector<C> expected(c.begin(), c.begin() + ng);
     project(expected);
-    std::vector<C> all(3 * ng);
+    std::vector<C> all(3 * static_cast<std::size_t>(ng));
     std::ranges::copy(expected, all.begin());
     const auto original = potential(1, true);
     PWSetup ref;

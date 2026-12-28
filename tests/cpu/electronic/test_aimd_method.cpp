@@ -19,6 +19,9 @@ struct MethodProbe final
     MethodProbe() = default;
     MethodProbe(const MethodProbe&) = delete;
     MethodProbe(MethodProbe&&) = default;
+    MethodProbe& operator=(const MethodProbe&) = delete;
+    MethodProbe& operator=(MethodProbe&&) = delete;
+    ~MethodProbe() = default;
     bool cpmd = false, cpmd_thermostat = false, xl_bomd = false;
     double cpmd_mu = 0, cpmd_ekin_target_ha = 0, cpmd_tau_e = 0, dt = 0;
     int xl_bomd_k = 0, builds = 0, launches = 0, destroys = 0;

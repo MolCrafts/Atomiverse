@@ -63,7 +63,7 @@ void PWParameters::set_spin(bool polarized, std::optional<int> multiplicity)
 {
     if (multiplicity && *multiplicity < 1)
         throw std::invalid_argument("PW: multiplicity must be >= 1 (got " + std::to_string(*multiplicity) + ")");
-    if (!polarized && multiplicity.value_or(1) != 1)
+    if (!polarized && multiplicity && *multiplicity != 1)
     {
         throw std::invalid_argument("PW: multiplicity " + std::to_string(*multiplicity) +
                                     " requires a spin-polarized calculation, set_spin(true, multiplicity)");
@@ -103,8 +103,10 @@ void PWParameters::set_grid(std::array<int, 3> points)
     for (const int n : points)
     {
         if (n < 1 || n % 2 != 0)
+        {
             throw std::invalid_argument("PW: each FFT grid dimension must be even and > 0 (got " + std::to_string(n) +
                                         ")");
+        }
     }
     fft_grid_ = points;
 }

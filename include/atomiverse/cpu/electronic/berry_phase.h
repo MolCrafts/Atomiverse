@@ -30,10 +30,10 @@ namespace ATV::cpu::electronic
 std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp, int k_string);
 
 /// @brief Determinant by LU decomposition with partial pivoting.
-/// @param matrix Square matrix.
+/// @param a Square matrix.
 /// @return Determinant. 0 for a singular matrix.
 /// @throws std::invalid_argument when the matrix is not square.
-std::complex<double> determinant(linalg::CplxMatrix matrix);
+std::complex<double> determinant(linalg::CplxMatrix a);
 
 /// @brief \(\operatorname{Im}\ln\prod_j d_j\) of a closed string.
 ///

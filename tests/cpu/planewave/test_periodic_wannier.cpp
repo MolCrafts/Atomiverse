@@ -26,7 +26,7 @@ TEST(PeriodicWannier, ComputeRejectsSmearing)
 {
     PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15.0, 1};
     method.set_smearing(ATV::electronic::Smearing::gaussian);
-    EXPECT_THROW(PeriodicWannier{}.compute(method, ATV::cpu::Frame(2)), std::invalid_argument);
+    EXPECT_THROW((void)PeriodicWannier{}.compute(method, ATV::cpu::Frame(2)), std::invalid_argument);
 }
 
 TEST(PeriodicWannier, SettersRejectValuesOutsideTheirRange)

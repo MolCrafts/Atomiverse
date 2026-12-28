@@ -188,8 +188,10 @@ void PeriodicWannier::set_step(double step)
 void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjection> projection)
 {
     if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
+    {
         throw std::invalid_argument("PeriodicWannier: projection alpha_ang must be finite and > 0 (got " +
                                     std::to_string(projection->alpha_ang) + ")");
+    }
     projection_ = std::move(projection);
 }
 

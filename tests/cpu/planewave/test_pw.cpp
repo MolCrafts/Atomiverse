@@ -102,7 +102,7 @@ TEST(PW, ForcesAndStressRejectsEmptyFrameBeforePublishing)
     frame.meta.get(ATV::kEnergy) = 3.25;
     frame.meta.get(ATV::kStress).fill(7.5);
     using ATV::cpu::pw::internal::Derivatives;
-    EXPECT_THROW(Derivatives::evaluate(method, frame, Derivatives::both), std::invalid_argument);
+    EXPECT_THROW(Derivatives::evaluate(method, frame, Derivatives::Request::both), std::invalid_argument);
     EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
     for (double value : frame.meta.get(ATV::kStress))
         EXPECT_EQ(value, 7.5);

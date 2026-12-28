@@ -60,8 +60,8 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
     // Bound the extra Ritz vectors to one eighth of the block (rounded up).
     const std::size_t nb = n_bands;
     const auto wide = nb + (nb + 7) / 8;
-    const auto bytes = sizeof(std::complex<AccReal>) *
-                       (20 * ng * wide + 4 * 64 * wide * wide + 8 * static_cast<std::size_t>(frozen.nr));
+    const auto bytes =
+        sizeof(std::complex<AccReal>) * (20 * ng * wide + 256 * wide * wide + 8 * static_cast<std::size_t>(frozen.nr));
     const int affordable = static_cast<int>((1ULL << 30) / bytes);
     const int workers = std::max(1, std::min({n_kpts, device::max_team(), affordable}));
     std::vector<std::exception_ptr> failures(workers);

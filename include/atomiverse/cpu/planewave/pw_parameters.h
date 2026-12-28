@@ -112,6 +112,9 @@ class PWParameters
     /// @brief Explicit FFT grid; empty when the cutoff decides.
     [[nodiscard]] const std::optional<std::array<int, 3>>& fft_grid() const { return fft_grid_; }
 
+    PWParameters& operator=(const PWParameters&) = delete;
+    PWParameters& operator=(PWParameters&&) = delete;
+
   protected:
     /// @brief Check and keep the fixed parameters.
     /// @param owner Class name for the error messages.
@@ -123,8 +126,6 @@ class PWParameters
                  double ecut_ry, int k_mesh, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
     PWParameters(const PWParameters&) = default;
     PWParameters(PWParameters&&) = default;
-    PWParameters& operator=(const PWParameters&) = delete;
-    PWParameters& operator=(PWParameters&&) = delete;
     ~PWParameters() = default;
 
   private:

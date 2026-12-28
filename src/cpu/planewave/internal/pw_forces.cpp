@@ -132,7 +132,7 @@ void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors
             if (projector.l < 0 || projector.l > kMaxProjectorAngular || beta.dimension() != 2 ||
                 beta.shape(0) != static_cast<std::size_t>(channels) || beta.shape(1) != static_cast<std::size_t>(ng))
                 throw std::invalid_argument("PW forces: unprepared KB panel");
-            weighted.resize(channels * nb);
+            weighted.resize(static_cast<std::size_t>(channels) * nb);
             adjoint.resize(beta.size());
             zgemm_("C", "N", &channels, &nb, &ng, one, reinterpret_cast<const double*>(beta.data()), &ng, psi, &ng,
                    zero, reinterpret_cast<double*>(weighted.data()), &channels);

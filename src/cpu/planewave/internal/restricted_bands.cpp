@@ -19,7 +19,8 @@ void RestrictedBands::store(std::size_t point, std::span<const AccReal> eigenval
         throw std::invalid_argument("RestrictedBands: negative band count");
     auto& row = energies_.at(point);
     const auto count = std::min(eigenvalues.size(), static_cast<std::size_t>(bands));
-    row.assign(eigenvalues.begin(), eigenvalues.begin() + count);
+    const auto kept = eigenvalues.first(count);
+    row.assign(kept.begin(), kept.end());
 }
 
 AccReal RestrictedBands::refine_mu(std::span<const AccReal> spectrum, std::span<const AccReal> weights,

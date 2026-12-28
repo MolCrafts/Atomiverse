@@ -80,8 +80,8 @@ __host__ __device__
     const double dt_dsigma = 1.0 / (scale * scale);
     const double t = (sigma < 0.0 ? 0.0 : sigma) * dt_dsigma;
 
-    double value;
-    double derivative;
+    double value = 0;
+    double derivative = 0;
     const double mu = params.mu;
     const double kappa = params.kappa;
     if (params.enhancement == ExchangeEnhancement::PW86)

@@ -68,7 +68,7 @@ TEST(PwSubspace, InitSubspaceCompletesReflectedKineticPairs)
     ASSERT_EQ(init_subspace(modes, {}, {}, {}, 1, basis, nullptr, partner), 5);
     for (int a = 0; a < 5; ++a)
     {
-        const auto* v = basis.data() + 7 * a;
+        const auto* v = basis.data() + 7 * static_cast<std::ptrdiff_t>(a);
         for (int i = 0; i < 7; ++i)
             EXPECT_EQ(v[i], std::conj(v[partner[i]]));
         for (int b = 0; b < 5; ++b)

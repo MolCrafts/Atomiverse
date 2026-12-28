@@ -35,8 +35,8 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model)
             // Keep the geometric mean normalized until scaling, even
             // when both C6 inputs are subnormal. Split off an even
             // power of two before taking the square root.
-            int ea;
-            int eb;
+            int ea = 0;
+            int eb = 0;
             const double fa = std::frexp(a.c6_ry_bohr6, &ea);
             const double fb = std::frexp(b.c6_ry_bohr6, &eb);
             const int sum = ea + eb;

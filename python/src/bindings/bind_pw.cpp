@@ -205,7 +205,7 @@ void validate_execution(const Method& solver)
 ///         restricted fixed-occupation path, incompatible multiplicity
 ///         parity, empty frame.
 template <class Method>
-ForceArray pw_forces(Method& solver, nb::object frame_obj)
+ForceArray pw_forces(Method& solver, const nb::object& frame_obj)
 {
     validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
@@ -217,7 +217,7 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj)
         const auto fx = work.span(ATV::kAtom_fx);
         const auto fy = work.span(ATV::kAtom_fy);
         const auto fz = work.span(ATV::kAtom_fz);
-        flat.reserve(static_cast<std::size_t>(3 * work.nlocal()));
+        flat.reserve(3 * static_cast<std::size_t>(work.nlocal()));
         for (int i = 0; i < work.nlocal(); ++i)
         {
             flat.push_back(static_cast<double>(fx[i]));
@@ -246,7 +246,7 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj)
 ///         odd valence-electron count on the restricted fixed-occupation
 ///         path, incompatible multiplicity parity, empty frame.
 template <class Method>
-VectorArray pw_cell_stress(Method& solver, nb::object frame_obj)
+VectorArray pw_cell_stress(Method& solver, const nb::object& frame_obj)
 {
     validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
@@ -261,7 +261,7 @@ VectorArray pw_cell_stress(Method& solver, nb::object frame_obj)
 }
 
 template <class Spectrum>
-auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method, nb::object frame)
+auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method, const nb::object& frame)
 {
     auto ref = borrow_molpy_frame(frame);
     auto work = periodic_frame(*ref);
@@ -291,7 +291,7 @@ void bind_method(nb::module_& m, const char* name)
                           "calc_forces and calc_stress raise RuntimeError for an unconverged SCF.\n\n"
                           "Every entry point reads the frame's per-atom 'atomic_number' column "
                           "[Z], the positions [A] and the box, and refuses a frame with no box.");
-    const auto dispersion_model = [](nb::object dispersion) {
+    const auto dispersion_model = [](const nb::object& dispersion) {
         ATV::pw::Dispersion model;
         if (nb::isinstance<ATV::pw::TS>(dispersion))
         {
@@ -319,7 +319,7 @@ void bind_method(nb::module_& m, const char* name)
             .def(
                 "__init__",
                 [dispersion_model](PW* self, Potentials potentials, double ecut_ry, int k_mesh, const std::string& xc,
-                                   nb::object dispersion, bool rounded_pw92, std::optional<double> ecutrho_ry) {
+                                   const nb::object& dispersion, bool rounded_pw92, std::optional<double> ecutrho_ry) {
                     new (self) PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc, scope),
                                   dispersion_model(dispersion), rounded_pw92, ecutrho_ry);
                 },
@@ -338,7 +338,7 @@ void bind_method(nb::module_& m, const char* name)
         method.def(
             "__init__",
             [dispersion_model](PW* self, Potentials potentials, double ecut_ry, int k_mesh, const std::string& xc,
-                               nb::object dispersion) {
+                               const nb::object& dispersion) {
                 new (self)
                     PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc, scope), dispersion_model(dispersion));
             },
@@ -451,7 +451,7 @@ void bind_method(nb::module_& m, const char* name)
         .def_prop_ro("fft_grid", &PW::fft_grid, "Explicit density/XC FFT grid, None when automatic.")
         .def(
             "build",
-            [](PW& solver, nb::object frame_obj) {
+            [](PW& solver, const nb::object& frame_obj) {
                 auto fref = borrow_molpy_frame(frame_obj);
                 ATV::cpu::Frame work = periodic_frame(*fref);
                 nb::gil_scoped_release release;
@@ -468,7 +468,7 @@ void bind_method(nb::module_& m, const char* name)
             "the named potential is unknown or unreadable.")
         .def(
             "calc_energy",
-            [](PW& solver, nb::object frame_obj) {
+            [](PW& solver, const nb::object& frame_obj) {
                 validate_execution(solver);
                 auto fref = borrow_molpy_frame(frame_obj);
                 ATV::cpu::Frame work = periodic_frame(*fref);
@@ -595,7 +595,7 @@ void bind_pw(nb::module_& m)
             "Pair (alpha_ang, centers) of the projection, None when the bands start.")
         .def(
             "compute",
-            [](const PeriodicWannier& self, const PW& method, nb::object frame) {
+            [](const PeriodicWannier& self, const PW& method, const nb::object& frame) {
                 if (method.spin_polarized())
                     throw std::invalid_argument("PeriodicWannier requires a restricted PW");
                 return compute_spectrum(self, method, frame);
@@ -635,7 +635,7 @@ void bind_pw(nb::module_& m)
         .def_prop_ro("directions", &BerryPolarization::directions, "Three lattice-axis flags.")
         .def(
             "compute",
-            [](const BerryPolarization& berry, const PW& method, nb::object frame) {
+            [](const BerryPolarization& berry, const PW& method, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = periodic_frame(*ref);
                 nb::gil_scoped_release release;
@@ -887,7 +887,7 @@ void bind_pw(nb::module_& m)
         .def_prop_ro("mix_beta", &DfptPhonon::mix_beta, "Response density mixing fraction.")
         .def(
             "compute",
-            [](const DfptPhonon& phonon, const PW& method, nb::object frame_obj) {
+            [](const DfptPhonon& phonon, const PW& method, const nb::object& frame_obj) {
                 if (method.smearing() == Smearing::fermi_dirac ||
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {

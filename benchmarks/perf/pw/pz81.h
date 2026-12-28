@@ -39,12 +39,13 @@ void pz81_derivatives(Session& s)
     {
         for (int j = 0; j < atoms; ++j)
         {
+            const int layer = c / n;
             int i = c * atoms + j;
             const double* r = spin ? h[j] : al[j];
             frame.span(kAtom_tag)[i] = i + 1;
             frame.span(kAtom_atomic_number)[i] = spin ? 1 : 13;
             frame.span(kAtom_mass)[i] = spin ? 1.008 : 26.9815385;
-            frame.span(kAtom_x)[i] = r[0] + 4.2 * (c / n) + .3 * (c % n);
+            frame.span(kAtom_x)[i] = r[0] + 4.2 * layer + .3 * (c % n);
             frame.span(kAtom_y)[i] = r[1] + 4 * (c % n);
             frame.span(kAtom_z)[i] = r[2];
         }

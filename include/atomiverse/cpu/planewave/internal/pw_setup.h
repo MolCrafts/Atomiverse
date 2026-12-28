@@ -107,7 +107,7 @@ void require_closed_shell(int n_elec, const char* where);
 /// @throws std::invalid_argument when @p multiplicity is below 1, needs more
 ///         than @p n_elec unpaired electrons, or contradicts the parity of
 ///         @p n_elec.
-std::array<int, 2> collinear_occupations(int n_elec, std::optional<int> multiplicity, const char* where);
+std::array<int, 2> collinear_occupations(int n_elec, std::optional<int> requested, const char* where);
 
 /// @brief Radial → G-space form factor v(G) of the NC local potential
 ///        [Hartree], one value per G of `gv` (erf-screened quadrature +
