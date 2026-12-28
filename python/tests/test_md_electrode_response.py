@@ -175,5 +175,5 @@ def test_run_rejects_conflicting_electrode_controls(charge_first):
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(bo)
-    with pytest.raises(ValueError, match="duplicate electrode type 1.*register each type once"):
+    with pytest.raises(ValueError, match=r"duplicate electrode type 1.*register each type once"):
         sim.run(cell(), 0)

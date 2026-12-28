@@ -80,7 +80,7 @@ def test_cuda_device_follows_the_built_backend() -> None:
     if hasattr(_cpp, "_CudaMinimize"):
         assert Minimize(device="cuda").device == "cuda"
     else:
-        with pytest.raises(ValueError, match="(?i)gpu|cuda"):
+        with pytest.raises(ValueError, match=r"(?i)gpu|cuda"):
             Minimize(device="cuda")
 
 
@@ -287,7 +287,7 @@ if hasattr(_cpp, "_CudaMinimize"):
         opt.set_evaluator(BondHarmonic([2], [2.25]))
         frame = _periodic_bond()
         frame["atoms"].insert("fixed", np.array([1, 0], dtype=np.int32))
-        with pytest.raises(RuntimeError, match="atoms.fixed"):
+        with pytest.raises(RuntimeError, match=r"atoms\.fixed"):
             opt.run(frame, 1)
         np.testing.assert_array_equal(frame["atoms"]["x"], [0, 14])
         np.testing.assert_array_equal(frame.box.matrix, 16 * np.eye(3))

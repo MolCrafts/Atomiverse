@@ -19,7 +19,7 @@ def test_constructor():
     with pytest.raises(AttributeError):
         move.D = 1
     for args in [(0, 1), (1, -1), (1, 1, np.nan)]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"(dt|D|temperature) must be > 0"):
             Brownian(*args)
 
 

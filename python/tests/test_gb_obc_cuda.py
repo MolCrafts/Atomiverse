@@ -69,7 +69,7 @@ def test_run_rejects_inadequate_list(model):
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
     driver = atv.Evaluate(device="cuda", units="real").set_evaluator(gb)
     driver.set_neighbor(atv.neighbor.NeighborList(4.5, 1) if model is cuda.GbObc1 else atv.neighbor.NeighborList(5, 0))
-    with pytest.raises((RuntimeError, ValueError), match="cutoff|skin"):
+    with pytest.raises((RuntimeError, ValueError), match=r"cutoff|skin"):
         driver.run(_frame())
 
 

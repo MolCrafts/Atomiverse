@@ -101,19 +101,19 @@ def test_returned_charges_outlive_the_model_and_are_not_its_work_buffer():
 
 
 def test_unknown_correction_is_refused():
-    with pytest.raises(ValueError, match="correction|bcc|abcg2"):
+    with pytest.raises(ValueError, match=r"correction|bcc|abcg2"):
         atv.semiempirical.AM1BCCCharges(correction="gaff2")
 
 
 def test_frame_is_not_accepted_as_a_molecular_charge_input():
     model = atv.semiempirical.AM1BCCCharges(correction="bcc")
-    with pytest.raises(TypeError, match="Atomistic|graph|molecule"):
+    with pytest.raises(TypeError, match=r"Atomistic|graph|molecule"):
         model.assign(_tetrahedron(6).to_frame())
 
 
 def test_generic_graph_is_not_an_atomistic_charge_input():
     model = atv.semiempirical.AM1BCCCharges(correction="bcc")
-    with pytest.raises(TypeError, match="Atomistic|graph|molecule"):
+    with pytest.raises(TypeError, match=r"Atomistic|graph|molecule"):
         model.assign(mp.MolGraph())
 
 
@@ -122,7 +122,7 @@ def test_missing_coordinates_are_refused_without_mutation():
     atoms = [mol.add_atom(atomic_number=1) for _ in range(2)]
     mol.add_bond(*atoms, bond_type=1, bond_number=1)
     before = _snapshot(mol)
-    with pytest.raises(ValueError, match="coordinate|position|x"):
+    with pytest.raises(ValueError, match=r"coordinate|position|x"):
         atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 
@@ -133,7 +133,7 @@ def test_a_coordinate_missing_on_only_one_atom_is_not_replaced_by_zero():
     second = mol.add_atom(atomic_number=1, x=0.74, y=0.0)
     mol.add_bond(first, second, bond_type=1, bond_number=1)
     before = _snapshot(mol)
-    with pytest.raises(ValueError, match="coordinate|position|z"):
+    with pytest.raises(ValueError, match=r"coordinate|position|z"):
         atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 
@@ -144,7 +144,7 @@ def test_nonfinite_coordinates_are_refused(coordinate):
     first = mol.add_atom(atomic_number=1, x=0.0, y=0.0, z=0.0)
     second = mol.add_atom(atomic_number=1, x=coordinate, y=0.0, z=0.0)
     mol.add_bond(first, second, bond_type=1, bond_number=1)
-    with pytest.raises(ValueError, match="finite|coordinate|position"):
+    with pytest.raises(ValueError, match=r"finite|coordinate|position"):
         atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
 
 
@@ -153,7 +153,7 @@ def test_multiatom_graph_without_connectivity_is_refused_without_mutation():
     mol.add_atom(atomic_number=1, x=0.0, y=0.0, z=0.0)
     mol.add_atom(atomic_number=1, x=0.74, y=0.0, z=0.0)
     before = _snapshot(mol)
-    with pytest.raises(ValueError, match="bond|connect"):
+    with pytest.raises(ValueError, match=r"bond|connect"):
         atv.semiempirical.AM1BCCCharges(correction="bcc").assign(mol)
     assert _snapshot(mol) == before
 

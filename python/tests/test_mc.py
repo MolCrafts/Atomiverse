@@ -288,41 +288,41 @@ class TestMcConstruction:
 
     def test_zero_temperature_raises(self) -> None:
         """β = 1/k_BT is undefined at T = 0 — every preset refuses it."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="temperature must be"):
             MC(0.0, _NVT_SEED)
 
     def test_negative_temperature_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="temperature must be"):
             MC(-10.0, _NVT_SEED)
 
     def test_npt_zero_temperature_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="temperature must be"):
             NptMC(0.0, 1.0e-5, _NPT_SEED)
 
     def test_gcmc_zero_temperature_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="temperature must be"):
             GCMC(0.0, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
 
     def test_gcmc_zero_mass_raises(self) -> None:
         """Λ = h/√(2πmk_BT) diverges at m = 0."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="mass must be"):
             GCMC(_T_MC_K, _GCMC_MU_EV, 0.0, _GCMC_SEED)
 
     def test_zero_displacement_raises(self) -> None:
         """A zero-width proposal never moves anything."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="delta must be"):
             TranslateMove(0.0)
 
     def test_negative_displacement_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="delta must be"):
             TranslateMove(-0.3)
 
     def test_zero_volume_half_width_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="dv_max must be"):
             VolumeMove(0.0)
 
     def test_insert_delete_zero_mass_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="mass must be"):
             InsertDeleteMove(1, _Z_ARGON, 0.0)
 
 
@@ -590,7 +590,7 @@ class TestMcErrors:
         sim = MC(_NVT_T_K, _NVT_SEED)
         sim.set_evaluator(_lj(_NVT_CUTOFF_A))
         sim.set_neighbor(NeighborList(_NVT_CUTOFF_A, _NVT_SKIN_A))
-        with pytest.raises(RuntimeError, match="(?i)mover"):
+        with pytest.raises(RuntimeError, match=r"(?i)mover"):
             sim.run(argon_frame, 1)
 
     def test_no_evaluator_raises(self, argon_frame: molpy.Frame) -> None:
@@ -614,21 +614,21 @@ class TestMcErrors:
         sim = NptMC(_T_MC_K, _NPT_P_RED * _EPS_EV / _SIGMA_A**3, _NPT_SEED)
         sim.set_evaluator(_lj(_NPT_CUTOFF_A))
         sim.set_neighbor(NeighborList(_NPT_CUTOFF_A, _NPT_SKIN_A))
-        with pytest.raises(RuntimeError, match="(?i)mover"):
+        with pytest.raises(RuntimeError, match=r"(?i)mover"):
             sim.run(npt_frame, 1)
 
     def test_gcmc_no_mover_raises(self, gcmc_frame: molpy.Frame) -> None:
         sim = GCMC(_T_MC_K, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
         sim.set_evaluator(_lj(_GCMC_CUTOFF_A))
         sim.set_neighbor(NeighborList(_GCMC_CUTOFF_A, _GCMC_SKIN_A))
-        with pytest.raises(RuntimeError, match="(?i)mover"):
+        with pytest.raises(RuntimeError, match=r"(?i)mover"):
             sim.run(gcmc_frame, 1)
 
     def test_unknown_verb_raises(self, argon_frame: molpy.Frame) -> None:
         """The statistics accessors take a verb name, not free text."""
         sim = _nvt_handle()
         sim.run(argon_frame, 1)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="unknown Monte Carlo trial verb"):
             sim.attempts("wiggle")
 
 

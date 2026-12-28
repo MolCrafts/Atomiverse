@@ -58,7 +58,7 @@ def test_constructor(h):
         ([h], 0, "PBE"),
         ([h], 80, "PBE0"),
     ]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"Kind|cutoff_ry|not a GPW functional"):
             GpwDft(kinds, cutoff, xc)
     for options in (
         dict(tol=np.nan),
@@ -68,7 +68,7 @@ def test_constructor(h):
         dict(ngrids=0),
         dict(rel_cutoff=np.nan),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"cutoff_ry|rel_cutoff"):
             GpwDft([h], 80, "PBE", **options)
 
 
@@ -393,7 +393,7 @@ def test_spectral_inputs(h):
         dict(degauss_ry=np.nan),
         dict(residual_tol=0),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"mesh dimensions|electron count|residual_tol"):
             GpwDft([h], 80, "PBE", **options)
     method = GpwDft([h], 80, "PBE")
     for spectrum in (Bands(), Dos()):

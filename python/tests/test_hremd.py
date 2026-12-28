@@ -53,7 +53,7 @@ def test_run_energy_and_replay(dt, steps, rounds, accepted):
 @pytest.mark.parametrize("masses", [None, (0, 39.948), (0, 0), (-1, 1), (1, np.nan)])
 def test_run_requires_positive_masses(masses):
     h = HRemd(73, 11, 4.0, [1.0, 4.0], 300.0, 0.001, 1, 11, 0.1, units="metal")
-    with pytest.raises(ValueError, match="finite positive atoms.mass"):
+    with pytest.raises(ValueError, match=r"finite positive atoms\.mass"):
         h.run(dimer(masses), 1)
     assert h.exchange_attempts() == 0
 
@@ -121,5 +121,5 @@ def test_constructor_rejects_invalid_ladder(bad):
         thermostat_tau=0.1,
         units="metal",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"tags must differ|finite|distinct|temperature|steps_per_exchange"):
         HRemd(**(args | bad))

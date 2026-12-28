@@ -435,7 +435,7 @@ def test_respa_rejects_standalone_nose_hoover(device: str) -> None:
     sim.set_integrator(VelocityVerlet(0.5))
     sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))
     sim.set_thermostat(NoseHoover(300.0, 20.0, 0.5))
-    with pytest.raises(ValueError, match="nose_hoover.*run_style respa"):
+    with pytest.raises(ValueError, match=r"nose_hoover.*run_style respa"):
         sim.run(frame, 1)
 
 

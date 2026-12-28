@@ -204,7 +204,7 @@ class TestUnsupportedElement:
         from an untranslated ``std::out_of_range``.
         """
         frame = _ar_dimer_frame(atomic_number=99)
-        with pytest.raises(ValueError, match="(?i)atomic number"):
+        with pytest.raises(ValueError, match=r"(?i)atomic number"):
             _lj_hessian().run(frame)
 
 
@@ -242,7 +242,7 @@ def test_hessian_classical_sources_require_charges(device: str, ar_dimer_frame: 
     if hasattr(_cpp, "KSpaceEwald"):
         driver.set_evaluator(atv.longrange.KSpaceEwald(0.32))
     driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
-    with pytest.raises(RuntimeError, match="atoms.charge"):
+    with pytest.raises(RuntimeError, match=r"atoms\.charge"):
         driver.run(ar_dimer_frame)
 
 

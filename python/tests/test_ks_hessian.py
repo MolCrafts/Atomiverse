@@ -70,7 +70,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
         assert [float(value) for value in shifts] == [shift] * 14
 
     def test_hessian_requires_frame():
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             Hessian(RKS("STO-3G", "LSDA")).run(object())
 
     def test_hessian_rejects_bad_occupations(molecule):

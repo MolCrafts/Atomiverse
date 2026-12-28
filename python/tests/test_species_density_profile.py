@@ -79,7 +79,7 @@ def test_run_requires_type_id(sim):
     frame["atoms"] = atoms
     sim.set_observer(SpeciesDensityProfile([7], 4, 2, 10))
     gc.collect()
-    with pytest.raises((RuntimeError, ValueError), match="atoms.type_id"):
+    with pytest.raises((RuntimeError, ValueError), match=r"atoms\.type_id"):
         sim.run(frame, 1)
 
 

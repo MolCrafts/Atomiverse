@@ -102,5 +102,5 @@ def test_cuda_device_without_cuda_build_raises(path: str, native: str) -> None:
     if hasattr(_cpp, native):
         assert driver(device="cuda").device == "cuda"
     else:
-        with pytest.raises(ValueError, match="(?i)cuda"):
+        with pytest.raises(ValueError, match=r"(?i)cuda"):
             driver(device="cuda")

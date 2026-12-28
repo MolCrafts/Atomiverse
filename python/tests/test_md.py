@@ -152,7 +152,7 @@ class TestMDRunOnMolpyFrame:
 
     def test_non_frame_argument_raises(self, full_lj_md):
         """Passing a non-molpy.Frame object fails with a clear message."""
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             full_lj_md.run(object(), 1)
 
 
@@ -873,7 +873,7 @@ class TestCoulombPme:
         assert abs(p.alpha - 0.46340394) <= 6e-8 * 0.46340394
         fixed = KSpacePPPM.from_accuracy(frame, 1e-4, 6.0, order=6, alpha=0.3, units="metal")
         assert fixed.alpha == 0.3
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="mesh entry"):
             KSpacePPPM(0.3, mesh=(12, 0, 12))
 
         # Same alpha for the real-space half; a 5 Å real-space cutoff keeps

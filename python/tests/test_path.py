@@ -64,7 +64,7 @@ def test_run_converges_at_harmonic_minimum_on_short_band(spacing):
     [{"ftol": float("nan")}, {"memory": 0}, {"max_step": 0}, {"climb_after": -1}],
 )
 def test_constructor_rejects_invalid_options(kwargs):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"spring_k|n_images"):
         NEB(endpoint(), 3, 1.0, **kwargs)
 
 
@@ -72,10 +72,10 @@ def test_run_rejects_invalid_inputs():
     band = NEB(endpoint(), 3, 1.0)
     with pytest.raises(TypeError):
         band.set_evaluator(object())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="set_evaluator and max_iter"):
         band.run(endpoint(1.0), 1)
     band.set_evaluator(atv.potentials.bond.Harmonic([1.0], [1.0]))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="set_evaluator and max_iter"):
         band.run(endpoint(1.0), 0)
     with pytest.raises(ValueError, match="tags"):
         band.run(endpoint(tags=(41, 8)), 1)

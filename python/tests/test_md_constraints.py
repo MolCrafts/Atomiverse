@@ -14,15 +14,15 @@ from atomiverse.potentials.pair import LJCut
 @pytest.mark.parametrize("constraint", [FixShake, FixRattle, FixLincs])
 def test_constraint_rejects_invalid_parameters(constraint):
     for dt in [0, -1, float("inf"), float("nan")]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="positive finite dt"):
             constraint(dt)
     rule = constraint(0.5)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="nonnegative type"):
         rule.constrain_bond(-1, 1.09)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="positive finite distance"):
         rule.constrain_angle(0, float("nan"))
     rule.constrain_bond(1, 1.09)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="duplicate type rule"):
         rule.constrain_bond(1, 1.1)
 
 
@@ -43,7 +43,7 @@ def test_constraint_registers_on_native_driver(constraint, device):
 
 
 def test_lincs_registers_on_cpu_and_is_refused_on_cuda():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="expansion order"):
         FixLincs(0.5, order=0)
     fix = FixLincs(0.5, tolerance=1e-4, max_iter=900, order=6)
     fix.constrain_bond(0, 1.09)
@@ -61,9 +61,9 @@ def test_lincs_registers_on_cpu_and_is_refused_on_cuda():
 def test_settle_registration_validates_geometry_and_tags():
     for bad in (0, -1, float("inf"), float("nan")):
         for args in ((bad,), (1, bad), (1, 1, bad)):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="finite and positive"):
                 FixSettle(*args)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="triangle inequality"):
         FixSettle(1, 1, 2)
     fix = FixSettle(1)
     with pytest.raises(ValueError, match="distinct"):
@@ -74,7 +74,7 @@ def test_settle_device_guard_rejects_cuda(monkeypatch):
     # Exercise the Python guard before native dispatch, even in a CPU build.
     sim = MD(device="cpu")
     monkeypatch.setattr(sim, "device", "cuda")
-    with pytest.raises(ValueError, match="FixSettle.*CPU"):
+    with pytest.raises(ValueError, match=r"FixSettle.*CPU"):
         sim.set_observer(FixSettle(1))
 
 

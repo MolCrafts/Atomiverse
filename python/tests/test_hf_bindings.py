@@ -766,7 +766,7 @@ def test_mulliken_tracks_rhf_reference(name, args, prior):
     charges, spins = rhf.mulliken()
     np.testing.assert_allclose(charges, np.zeros(2), atol=1e-12)
     np.testing.assert_array_equal(spins, np.zeros(2))
-    with pytest.raises(RuntimeError, match="molpy.Frame"):
+    with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
         run(object(), *args)
     with pytest.raises(RuntimeError, match="converged"):
         rhf.mulliken()
@@ -1263,7 +1263,7 @@ def test_nevpt2_rejects_invalid_reference_and_active_space():
         scf.NEVPT2(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
     method = scf.NEVPT2(scf.RHF("STO-3G"))
     for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4), (2**31 - 1, 0)]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"ncas|nelecas"):
             method.calc_energy(h2_frame(), *dimensions)
 
 
@@ -1298,13 +1298,13 @@ def test_adc_rejects_invalid_projection_and_root_counts():
     rhf.calc_energy(h2_frame())
     adc = scf.ADC(rhf)
     for count in (0, 2):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="n_states"):
             adc.ip_adc2(count)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="core"):
             adc.cvs_ip_adc2(count)
     assert len(adc.cvs_ip_adc2(1, n_states=2).energy_ev) == 2
     for count in (0, 3):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="n_states"):
             adc.cvs_ip_adc2(1, count)
 
 

@@ -107,7 +107,7 @@ def test_crystal_spectrum(n, expected):
 
 
 def test_configuration_and_path_errors():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="supercell factors"):
         atv.vibration.Phonon(0)
     oversized = driver(65536, 65536)
     with pytest.raises(ValueError, match="index range"):

@@ -167,9 +167,9 @@ def _rmsd_frame(tags, xyz):
 
 @needs("ATV_BUILD_PATH")
 def test_rmsd_reference_errors(argon_frame):
-    with pytest.raises(RuntimeError, match="expected a molpy.Frame"):
+    with pytest.raises(RuntimeError, match=r"expected a molpy\.Frame"):
         atv.bias.RmsdCV([1, 2])
-    with pytest.raises(ValueError, match="atoms.tag"):
+    with pytest.raises(ValueError, match=r"atoms\.tag"):
         atv.bias.RmsdCV(argon_frame)
     with pytest.raises(RuntimeError, match="missing or empty"):
         atv.bias.RmsdCV(_rmsd_frame([], []))

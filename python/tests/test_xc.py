@@ -68,7 +68,7 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
         assert xc.evaluate_xc(*point, 0.02, endpoint=analytic)[2] == pytest.approx(118.17896142791409, rel=1e-12)
         dilute = xc.evaluate_xc("PBE", 0.0, 6e-7, endpoint=analytic)
         assert dilute[5] == pytest.approx(0.9314616895280778, abs=1e-12)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="requires PBE"):
             xc.evaluate_xc("PBEsol", 0.2, 0.0, endpoint=analytic)
 
 
@@ -78,9 +78,9 @@ if extension_available() and hasattr(_cpp, "xc_pbe_spin_grid"):
         for bad in (np.zeros((7, 3)), np.zeros((8, 3), "f"), np.zeros((8, 6))[:, ::2]):
             with pytest.raises(TypeError):
                 xc.xc_pbe_spin_grid("PBE", bad)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="grid requires"):
             xc.xc_pbe_spin_grid("PBE", np.empty((8, 0)))
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="requires PBE"):
             xc.xc_pbe_spin_grid("PBEsol", np.zeros((8, 1)), endpoint=analytic)
 
     def test_spin_grid_channels():

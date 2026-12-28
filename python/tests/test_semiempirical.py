@@ -395,7 +395,7 @@ class TestAM1:
 
         if not hasattr(_cpp, "_Cuda" + factory.__name__):
             pytest.skip("CUDA binding not built")
-        with pytest.raises(ValueError, match="zero charge|closed-shell molecules only"):
+        with pytest.raises(ValueError, match=r"zero charge|closed-shell molecules only"):
             factory(device="cuda", **identity)
 
 
@@ -622,7 +622,7 @@ class TestImpossibleGeometry:
     )
     def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
         method = factory()
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(ValueError, match="before the SCF") as excinfo:
             atv.single_point(_ch4_with_stray_carbon(), method)
         message = str(excinfo.value)
         assert "before the SCF" in message
@@ -1034,7 +1034,7 @@ class TestIPEA:
 
     @pytest.mark.parametrize("charge,spin", [(0, 3), (1, 1)])
     def test_single_point_rejects_open_shell(self, ch4_frame, charge, spin):
-        with pytest.raises(RuntimeError, match="closed.shell"):
+        with pytest.raises(RuntimeError, match=r"closed.shell"):
             atv.single_point(ch4_frame, atv.semiempirical.IPEA(charge, spin))
 
     def test_single_point_rejects_unsupported_species(self):

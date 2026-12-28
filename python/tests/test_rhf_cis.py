@@ -61,7 +61,7 @@ def test_nac_rejects_invalid_h2_pair(cis, pair):
     frame = h2_frame()
     original = cis.solve(1).energy_ev
     for method in (cis.nac_vectors, cis.nac_strength):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"distinct nonnegative roots|root out of range"):
             method(frame, *pair)
     np.testing.assert_array_equal(cis.solve(1).energy_ev, original)
 

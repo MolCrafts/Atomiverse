@@ -23,7 +23,7 @@ pytestmark = needs("ATV_BUILD_MD", "ATV_BUILD_PATH")
     ],
 )
 def test_constructor_rejects_invalid_parameters(override):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"unknown style|temperatures|dt|steps_per_exchange|thermostat_tau"):
         atv.md.Remd(**(dict(temperatures=[1, 2], dt=0.001, units="lj") | override))
 
 

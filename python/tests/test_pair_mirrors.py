@@ -365,7 +365,7 @@ def test_soft_derivative_lifetime(device, driver):
     xyz = [(0, 0, 0), (1, 0, 0)]
     frame = _frame(xyz, [0, 0], [0, -1])
     sim.run(frame, *steps)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="lambda_ must be finite"):
         pair.lambda_ = math.nan
     assert pair.dU_dlambda() == 0
     pair.lambda_ = 0

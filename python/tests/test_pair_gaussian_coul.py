@@ -35,7 +35,7 @@ def driver(request):
 
 @pytest.mark.parametrize("cutoff, widths", [(0, []), (3, [np.nan]), (3, [np.inf])])
 def test_constructor_rejects_invalid_parameters(cutoff, widths):
-    with pytest.raises(ValueError, match="cutoff|finite"):
+    with pytest.raises(ValueError, match=r"cutoff|finite"):
         atv.potentials.pair.GaussianCoul(cutoff=cutoff, eta_by_type=widths)
 
 

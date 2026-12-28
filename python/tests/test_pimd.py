@@ -55,7 +55,7 @@ def test_run_rejects_replaced_frame(argon_frame, bonded_frame):
     ],
 )
 def test_constructor_rejects_bad_inputs(kwargs):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"unknown style|n_beads|temperature|dt|k_external"):
         Pimd(**kwargs)
 
 

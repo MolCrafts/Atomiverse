@@ -165,7 +165,7 @@ class TestCudaMolecularParity:
 
     def test_multi_harmonic_beyond_cos4_is_refused_on_cuda(self) -> None:
         sim = MD(device="cuda", units="metal")
-        with pytest.raises(ValueError, match="cos\\^0..cos\\^4"):
+        with pytest.raises(ValueError, match=r"cos\^0\.\.cos\^4"):
             sim.set_evaluator(atv.potentials.dihedral.MultiHarmonic([[0.0] * 6]))
 
 
@@ -300,7 +300,7 @@ def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
     sim.set_evaluator(
         atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [1.0], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)])
     )
-    with pytest.raises(RuntimeError, match="requires.*charge"):
+    with pytest.raises(RuntimeError, match=r"requires.*charge"):
         if driver == "Evaluate":
             sim.run(bonded_frame)
         else:

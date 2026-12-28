@@ -87,7 +87,7 @@ def test_volumes_reject_nonfinite_coordinates(points, row):
 
 
 def test_volumes_require_coordinates():
-    with pytest.raises(RuntimeError, match="atoms.z"):
+    with pytest.raises(RuntimeError, match=r"atoms\.z"):
         VoronoiVolume().volumes(snapshot([[1, 2]]))
 
 

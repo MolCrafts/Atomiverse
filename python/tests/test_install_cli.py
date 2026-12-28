@@ -111,7 +111,7 @@ def test_toml_global_mpi_ok(tmp_path: Path) -> None:
 def test_toml_module_requires_boolean(tmp_path: Path, value: str) -> None:
     config = tmp_path / "invalid.toml"
     config.write_text(f"[modules]\nmd = {value}\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="md.*boolean"):
+    with pytest.raises(ConfigError, match=r"md.*boolean"):
         load_toml_config(config)
 
 

@@ -40,7 +40,7 @@ def style(request):
     ],
 )
 def test_constructor_rejects_invalid_parameters(style, options):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"alpha >= 0|shell weights|Coulomb constant"):
         style(**({"alpha": 0, "cutoff": 4} | options))
 
 

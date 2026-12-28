@@ -67,5 +67,5 @@ def test_run_without_pairs_returns_exact_zeros(numbers):
 @pytest.mark.parametrize("numbers", [None, [104]])
 def test_run_requires_elemental_identity(numbers):
     frame = _frame(numbers, [[0, 0, 0]])
-    with pytest.raises((ValueError, RuntimeError), match="atomic_number|elemental Z"):
+    with pytest.raises((ValueError, RuntimeError), match=r"atomic_number|elemental Z"):
         atv.Evaluate(units="metal").set_evaluator(D3Zero()).run(frame)

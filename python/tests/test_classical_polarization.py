@@ -105,7 +105,7 @@ def test_set_observer_checks_device(sim):
     assert isinstance(ClassicalPolarization(), _cpp.ClassicalPolarization)
     other = "cuda" if sim.device == "cpu" else "cpu"
     if hasattr(_cpp, "_CudaMD"):
-        with pytest.raises(ValueError, match="ClassicalPolarization.*constructed"):
+        with pytest.raises(ValueError, match=r"ClassicalPolarization.*constructed"):
             sim.set_observer(ClassicalPolarization(device=other))
     else:
         with pytest.raises(ValueError, match="unavailable"):

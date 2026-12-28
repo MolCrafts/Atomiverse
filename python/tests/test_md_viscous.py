@@ -14,7 +14,7 @@ def test_constructor():
     assert drag.device == "cpu"
     with pytest.raises(AttributeError):
         drag.device = "cuda"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="positive type IDs"):
         FixViscous(0.4, scales={0: 1})
 
 

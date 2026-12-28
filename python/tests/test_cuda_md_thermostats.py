@@ -629,7 +629,7 @@ class TestCudaRefusals:
         sim = _lj_md("cuda")
         sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         frame = _ar_frame(3.8, 50.0, tilt=1.0)
-        with pytest.raises(RuntimeError, match="(?s)triclinic.*orthorhombic"):
+        with pytest.raises(RuntimeError, match=r"(?s)triclinic.*orthorhombic"):
             sim.run(frame, 1)
 
     def test_bad_nose_hoover_parameters(self) -> None:

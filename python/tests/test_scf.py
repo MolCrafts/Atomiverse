@@ -261,7 +261,7 @@ class TestMulliken:
         assert mf.mulliken()[0].shape == (3,)
         mf.calc_energy(_n2_frame())
         assert mf.mulliken()[0].shape == (2,)
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             mf.calc_energy(object())
         with pytest.raises(RuntimeError, match="converged"):
             mf.mulliken()
@@ -362,7 +362,7 @@ class TestLowdin:
                 assert observe(frame).shape == (3,)
                 with pytest.raises(RuntimeError, match="center matches no atom"):
                     observe(_h2o_libretexts_frame())
-            with pytest.raises(RuntimeError, match="molpy.Frame"):
+            with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
                 solve(object())
             check_unavailable()
 
@@ -398,7 +398,7 @@ class TestSpinSquare:
         # The two electrons share the same spatial orbital in singlet H2.
         assert solver.spin_square() == pytest.approx(0.0, abs=1e-12)
         assert solver.spin_contamination() == pytest.approx(0.0, abs=1e-12)
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             driver.run(object())
         self._assert_spin_unavailable(solver)
 
@@ -415,7 +415,7 @@ class TestSpinSquare:
         solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
         solver.calc_energy(frame)
         assert solver.spin_square() == pytest.approx(0.0, abs=1e-6)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="with_occupation: requires"):
             solver.delta_scf(frame, 4, 3)
         self._assert_spin_unavailable(solver)
 
@@ -434,7 +434,7 @@ class TestSpinSquare:
         solver.calc_forces(frame)
         assert solver.spin_square() == 0.75
         assert solver.spin_contamination() == 0.0
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             solver.calc_energy(object())
         self._assert_spin_unavailable(solver)
 
@@ -831,7 +831,7 @@ class TestScfFailsLoud:
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
     @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
     def test_unknown_functional_raises(self, method, args, name):
-        with pytest.raises(ValueError, match="supported: .*B3LYP.*WB97M"):
+        with pytest.raises(ValueError, match=r"supported: .*B3LYP.*WB97M"):
             method("STO-3G", *args, xc=name, charge=int(method is UKS))
 
     def test_bad_occupation_raises_at_run(self, n2_frame: molpy.Frame) -> None:
@@ -904,9 +904,9 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     assert second.delta_e_ev == pytest.approx((second.e_excited - second.e_ground) * _HARTREE_IN_EV)
     energy = frame.meta["energy"]
     assert energy == pytest.approx(second.e_excited * _HARTREE_IN_EV)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="with_occupation: requires"):
         method.delta_scf(frame, 4, 3, lowdin=True)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="style must be"):
         method.delta_scf(frame, 4, 5, "aufbau")
     with pytest.raises(RuntimeError):
         UHF("STO-3G", 5, 5, max_iter=1).delta_scf(frame, 4, 5, lowdin=True)
@@ -1011,7 +1011,7 @@ class TestUCCSD:
         charges, spins = mf.mulliken()
         assert charges.sum() == pytest.approx(0, abs=1e-8)
         assert spins.sum() == pytest.approx(2, abs=1e-8)
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             method.calc_energy(object())
         with pytest.raises(RuntimeError, match="converged"):
             mf.mulliken()
@@ -1085,7 +1085,7 @@ class TestTDDFT:
             with pytest.raises(error, match="RKS"):
                 response.rew(1, 0, 20)
         mf.calc_energy(_h2o_pyscf_frame())
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             mf.calc_energy(object())
         with pytest.raises(RuntimeError, match="RKS"):
             td.cvs(1, 1)
@@ -1129,7 +1129,7 @@ class TestTDDFT:
         mf.calc_energy(_o2_frame())
         assert mf.converged()
         td = TDDFT(mf)
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             mf.calc_energy(object())
         with pytest.raises(RuntimeError, match="converged UKS"):
             td.solve(1)
@@ -1384,7 +1384,7 @@ class TestD4:
         frame = _make_frame([], [], [])
         d4 = D4()
         for method in (d4.calc_energy, d4.calc_forces):
-            with pytest.raises(RuntimeError, match="atoms.x.*missing or empty"):
+            with pytest.raises(RuntimeError, match=r"atoms\.x.*missing or empty"):
                 method(frame)
 
     def test_frame_length_units(self):

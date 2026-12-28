@@ -109,5 +109,5 @@ def test_run_requires_types_and_diagonals(device):
 
 
 def test_run_requires_neighbors(device):
-    with pytest.raises(RuntimeError, match="[Nn]eighbor"):
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(device=device, units="lj").set_evaluator(_pair()).run(_frame())

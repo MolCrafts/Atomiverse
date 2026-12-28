@@ -115,7 +115,7 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
 
     method = EigenvectorFollowing()
     method.set_force_fn(bad)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"finite energy|finite forces|atom identities|moved atoms"):
         method.run(frame, 0)
     assert frame.meta["energy"] == 1
     np.testing.assert_array_equal(frame["atoms"]["x"], [1, 0])

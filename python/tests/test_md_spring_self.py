@@ -26,7 +26,7 @@ def device(request):
 
 
 def test_constructor_and_ownership(device):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="K must be finite and positive"):
         FixSpringSelf(0, device=device)
     spring = FixSpringSelf(K=2, direction="yz", type_id=1, device=device)
     assert spring.device == device

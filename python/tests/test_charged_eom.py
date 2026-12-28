@@ -44,7 +44,7 @@ def test_charged_failure_preserves_frame(channel):
     rhf = scf.RHF("STO-3G")
     run = getattr(scf.CCSD(rhf, max_iter=1), f"eom_{channel}_ccsd")
     for count in (-1, 0, 3):
-        with pytest.raises(ValueError, match="counts|Too many"):
+        with pytest.raises(ValueError, match=r"counts|Too many"):
             run(frame, count)
     with pytest.raises(ValueError, match="amplitudes did not converge"):
         run(frame)

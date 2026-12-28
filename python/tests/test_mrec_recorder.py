@@ -115,7 +115,7 @@ class TestMrecRecorderSurface:
     @pytest.mark.parametrize("path,every", [("traj.zarr", 1), ("", 1), ("t.mrec", 0)])
     def test_set_record_rejects_bad_arguments(self, path: str, every: int) -> None:
         sim = MD()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"must end in \.mrec|freq must be"):
             sim.set_record(MrecRecorder(path, every))
 
 

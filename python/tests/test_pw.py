@@ -286,7 +286,7 @@ class TestPwKnobRoundTrip:
         """An unsupported functional fails loud at construction and lists the
         supported names — same no-fallback contract as RKS(xc=...)
         (xc_names.h)."""
-        with pytest.raises(ValueError, match="LSDA|PBE"):
+        with pytest.raises(ValueError, match=r"LSDA|PBE"):
             _si2_method(xc="NOTAFUNCTIONAL")
         with pytest.raises(ValueError, match="supported: ") as error:
             _si2_method(xc="WB97M")
@@ -656,13 +656,13 @@ class TestPwFailsLoud:
         219-221), so the guard may fire in either call — both are inside the
         raises block."""
         frame, pw = self._boxless_case()
-        with pytest.raises(RuntimeError, match="(?i)box"):
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.build(frame)
             pw.calc_energy(frame)
 
     def test_forces_without_box_raises(self) -> None:
         frame, pw = self._boxless_case()
-        with pytest.raises(RuntimeError, match="(?i)box"):
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.build(frame)
             pw.calc_forces(frame)
 
@@ -854,7 +854,7 @@ class TestDfptPhonon:
     def test_compute_requires_box(self):
         from atomiverse.pw import DfptPhonon
 
-        with pytest.raises(RuntimeError, match="(?i)box"):
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             DfptPhonon().compute(_si2_method(), _si2_frame(0.0, with_box=False))
 
     def test_compute_owns_arrays_and_preserves_frame(self):
@@ -914,7 +914,7 @@ class TestBerryPolarization:
     def test_compute_rejects_undersized_scf_basis(self, spin):
         method = PW(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=0.2, k_mesh=2, xc="LSDA")
         method.spin_polarized = spin
-        with pytest.raises(ValueError, match="too few plane waves.*increase ecut_ry"):
+        with pytest.raises(ValueError, match=r"too few plane waves.*increase ecut_ry"):
             BerryPolarization().compute(method, _si2_frame(0.0))
 
     @pytest.mark.parametrize("spin", [False, True])

@@ -75,7 +75,7 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
     assert d.last_electron_count() == pytest.approx(2)
     assert all(0 < n < 2 for n in d.last_occupations())
     d.shell_resolved_spin = True
-    with pytest.raises(ValueError, match="Fermi filling.*shell_resolved_spin"):
+    with pytest.raises(ValueError, match=r"Fermi filling.*shell_resolved_spin"):
         d.calc_energy(hydrogen)
     d.shell_resolved_spin = False
     d.k_mesh = (2, 1, 1)

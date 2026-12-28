@@ -48,7 +48,7 @@ def test_evaluate_retains_method_and_coupling():
 def test_evaluate_rejects_invalid_mask(mask):
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(RuntimeError, match="qm|Qm|dtype"):
+    with pytest.raises(RuntimeError, match=r"qm|Qm|dtype"):
         atv.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
@@ -76,7 +76,7 @@ def test_evaluate_rejects_duplicate_tags_without_topology():
 
 
 def test_other_evaluations_keep_strict_schema():
-    with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
+    with pytest.raises(RuntimeError, match=r"unsupported column 'atoms\.qm'"):
         atv.Evaluate(units="metal").set_evaluator(atv.scf.RHF("STO-3G")).run(helium(np.array([1, 0], np.uint64)))
 
 
@@ -200,7 +200,7 @@ def test_minimize_rejects_unrequested_qm():
     driver = Minimize(units="metal")
     driver.set_optimizer(LBFGS())
     driver.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
+    with pytest.raises(RuntimeError, match=r"unsupported column 'atoms\.qm'"):
         driver.run(helium(np.array([1, 0], np.uint64)), 0)
 
 
@@ -229,6 +229,6 @@ def test_minimize_rejects_mechanical_virial_consumers(optimizer, criterion):
     driver.set_optimizer(getattr(minimizer, optimizer)())
     if criterion:
         driver.add_criterion(getattr(minimizer, criterion)())
-    with pytest.raises(RuntimeError, match="QmmmMechanical.*virial"):
+    with pytest.raises(RuntimeError, match=r"QmmmMechanical.*virial"):
         driver.run(frame, 0)
     assert coupling.last_coul_energy() == 0.0

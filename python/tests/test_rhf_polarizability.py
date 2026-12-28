@@ -37,7 +37,7 @@ def test_polarizability_owns_tensor_preserves_forces_and_writes_energy(rhf):
 
 
 def test_polarizability_rejects_failed_reference_and_empty_virtual_space(rhf):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown basis set"):
         rhf("unsupported")
     method = rhf("STO-3G")
     expected = method.polarizability(_h2o_libretexts_frame())

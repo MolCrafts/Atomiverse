@@ -65,7 +65,7 @@ def test_statistics_are_seeded_and_robust():
 
 
 def test_statistics_refuse_mixed_units():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="same units"):
         summarize(
             [
                 Sample(seconds=1, units=400, unit="step", start_unix_s=0, end_unix_s=1),
