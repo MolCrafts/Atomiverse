@@ -61,6 +61,44 @@ the CP2K pins are in Ha, Ha/Bohr and Ha/Bohr³ (`units::kEvPerAngstromInHartreeP
 `units::kHartreePerBohrInEvPerAngstrom`, `units::kHartreePerBohr3InEvPerAngstrom3`,
 `kHartreeInEv`, `kBohrInAngstrom`).
 
+### Moving atoms on the same grid in Python
+
+Build once for a fixed cell, composition and density cutoff. Each call reads
+the current coordinates from the Frame in Å. Moving one H atom by a lattice
+vector leaves the periodic energy unchanged. A shorter displacement changes
+the bond length, and restoring the coordinate recovers the original forces.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+for axis, values in zip("xyz", ([2.8, 3.5], [2.7, 3.0], [2.3, 2.6])):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(6.0)
+
+method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 80, "PBEsol")
+method.build(frame)
+initial = method.forces(frame)
+for x in (2.8 - 6.0, 2.7, 2.8):
+    frame["atoms"]["x"][0] = x
+    forces = method.forces(frame)
+    stress = method.stress(frame)
+    print(x, frame.meta["energy"], forces, stress[:3])
+np.testing.assert_allclose(forces, initial, atol=1e-10, rtol=0)
+```
+
+The printed energy is in eV, forces in eV/Å and compression-positive
+diagonal stresses in eV/Å³. `stress(frame)` requires fixed-occupation Γ RKS.
+The three shear entries are zero placeholders. The Frame stores the
+extensive virial, so divide `frame.meta["stress"]` by the cell volume
+to compare with the returned stress.
+
 ### Isolated electrostatics (MT)
 
 A finite cubic cell with ordinary periodic Poisson couples a molecule to its
@@ -1120,6 +1158,15 @@ eV/Å. Unconverged forces raise `RuntimeError` without publishing results.
 
 For concurrent calculations, give each worker its own `GpwDft` and Frame.
 Each calling thread reuses its integration buffers across SCF iterations.
+
+After the example above, move one H by −0.4 Bohr on the same grid and
+request forces directly. The earlier force array remains independent.
+
+```python
+frame["atoms"]["x"][0] = 5.05 * bohr
+moved = method.forces(frame)
+print(method.last_result.e_total, moved)  # about −1.137567 Ha
+```
 
 Reuse the method at new positions. Call `build` again if the ordered atomic
 numbers change. Use a periodic orthorhombic cell and a single density grid.

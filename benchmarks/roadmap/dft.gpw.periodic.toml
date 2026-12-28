@@ -11,6 +11,7 @@ rows = [
     "gpw.h3-uks.rpbe",
     "gpw.h2-rks-boundary.pbesol",
     "gpw.h2-rks-moved.pbesol",
+    "gpw.water.pbesol",
     "gpw.h2-rks-multigrid.pbesol",
     "gpw.h2-rks-commensurate-multigrid.pbesol",
     "gpw.h2-rks-manual-multigrid.pbesol",

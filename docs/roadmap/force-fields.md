@@ -63,6 +63,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Fourier angle | ✓ | ✓ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/angle-fourier/REFERENCE.md) Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. Single GPU, one angle style per CUDA MD run. |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
 | Tabulated bond | ✓ | ○ | Linear lookup with independent energy and force tables in single-rank Evaluate and MD. [evidence](../../regressions/forcefield/bond-table) |
+| Tabulated angle | ✓ | ○ | Linear and spline lookup of independent energy and signed angular force in single-rank Evaluate and MD. [evidence](../../regressions/forcefield/angle-table) |
 | Tabulated dihedral | ✓ | ○ | Periodic linear energy and torque tables, including centered grid differences with NOF. [evidence](../../regressions/forcefield/dihedral-table) Periodic linear and cubic energy and torque tables with optional NOF. |
 | Expanded FENE bond (fene/expand) | ✓ | ✓ | BondFeneExpand in local Evaluate and MD. Both spring and repulsive core use the signed offset. [evidence](../../regressions/forcefield/bond-fene-expand) |
 | Morse bond | ✓ | ○ | Single-rank BondMorse in Evaluate and MD, including Python. [LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/bond-morse/REFERENCE.md) |
@@ -148,5 +149,6 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | MARTINI / SDK / IBI / … | ○ | ○ | |
-| SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. Other powers and coupled angles remain open. [evidence](../../regressions/forcefield/sdk-pair) |
+| SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. Other nonbonded powers remain open. See SDK angle for bonded repulsion. [evidence](../../regressions/forcefield/sdk-pair) |
+| SDK angle (SPICA) | ✓ | ○ | Local MD and Evaluate with typed 9–6, 12–4, 12–5 and 12–6 endpoint repulsion and a global repscale switch. [evidence](../../regressions/forcefield/sdk-angle) |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |

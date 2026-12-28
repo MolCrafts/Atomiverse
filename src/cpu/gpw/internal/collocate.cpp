@@ -665,14 +665,38 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis,
                 const auto& tile = cbg.tiles[t];
                 if (tile.functions.empty())
                     continue;
-                work.apply(tile, tile.functions, nbasis, P);
-                const auto m = tile.points.size();
+                // In diag(X P X^T), each off-diagonal block and its
+                // transpose multiply the same pair of basis values. Fold
+                // their coefficients together and keep diagonal blocks dense.
+                const int m = tile.points.size(), n = tile.functions.size();
                 double acc[extent[0] * extent[1] * extent[2]]{};
-                for (std::size_t j = 0; j < tile.functions.size(); ++j)
-                    for (std::size_t i = 0; i < m; ++i)
-                        acc[i] +=
-                            tile.values[j * m + i] * work.projected[j * m + i];
-                for (std::size_t i = 0; i < m; ++i)
+                constexpr int block = 48;
+                for (int first = 0; first < n; first += block) {
+                    const int cols = std::min(block, n - first);
+                    const int rows = n - first;
+                    const double* values = tile.values.data() + first * m;
+                    work.local.resize(static_cast<std::size_t>(cols) * rows);
+                    work.projected.resize(m * cols);
+                    for (int j = 0; j < cols; ++j) {
+                        const std::size_t u = tile.functions[first + j];
+                        auto* column = work.local.data() + j * rows;
+                        for (int i = 0; i < rows; ++i)
+                            column[i] =
+                                P[u * nbasis + tile.functions[first + i]];
+                        for (int i = cols; i < rows; ++i) {
+                            const std::size_t v = tile.functions[first + i];
+                            column[i] += P[v * nbasis + u];
+                        }
+                    }
+                    linalg::internal::gemm('N', 'N', m, cols, rows, 1., values,
+                                           m, work.local.data(), rows, 0.,
+                                           work.projected.data(), m);
+                    for (int j = 0; j < cols; ++j)
+                        for (int i = 0; i < m; ++i)
+                            acc[i] +=
+                                values[j * m + i] * work.projected[j * m + i];
+                }
+                for (int i = 0; i < m; ++i)
                     rho[tile.points[i]] = acc[i];
             }
         }
@@ -807,35 +831,55 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     // Triangle accumulate (upper + diagonal) then symmetrize: halves the
     // φφᵀ work vs the full double loop. Deterministic at any thread count;
     // not bit-identical to the pre-triangle full-loop form.
-    const device::ChunkedRange range(
-        na, device::block_reduce_chunks(nn * sizeof(double)));
+    const long capacity = device::block_reduce_chunks(nn * sizeof(double));
+    const device::ChunkedRange range(na, capacity);
+    // Large matrices exhaust the partial-sum budget with few grid chunks.
+    // Give workers disjoint upper-triangle rows within each chunk. Sorted
+    // panel indices allow skipping unowned columns before the GEMM.
+    constexpr int block = 48;
+    const device::ChunkedRange bands(
+        std::max(1, nbasis),
+        cbg.tiles.empty()
+            ? 1
+            : std::min<long>((nbasis + block - 1) / block,
+                             device::block_reduce_chunks(sizeof(double))
+                                 / capacity));
+    const long parts = std::max(1L, bands.chunks());
     const long nc = range.chunks();
     double* part = g_cbg_integrate_part.ensure(nc, nn);
 #pragma omp parallel
     {
         SparseBasisTile tile(nbasis);
 #pragma omp for schedule(dynamic, 1)
-        for (long c = 0; c < nc; ++c) {
+        for (long job = 0; job < nc * parts; ++job) {
+            const long c = job / parts;
             double* Vloc = &part[static_cast<std::size_t>(c) * nn];
             const long alo = range.begin(c), ahi = range.end(c);
             if (!cbg.tiles.empty()) {
+                const long band = job % parts;
+                const long lo = bands.begin(band), hi = bands.end(band);
                 std::vector<double> weighted, local;
                 for (long t = alo; t < ahi; ++t) {
                     const auto& tile = cbg.tiles[t];
                     const int m = tile.points.size(), n = tile.functions.size();
-                    if (!n)
+                    const auto& ids = tile.functions;
+                    const auto begin =
+                        std::lower_bound(ids.begin(), ids.end(), lo);
+                    const auto end = std::lower_bound(begin, ids.end(), hi);
+                    if (begin == end)
                         continue;
                     double v[extent[0] * extent[1] * extent[2]];
                     for (int i = 0; i < m; ++i)
                         v[i] = w * V_r[tile.points[i]];
                     // Each GEMM covers a dense diagonal block and the rows below
                     // it. Weight just this strip of columns (the potential is signed).
-                    constexpr int block = 48;
+                    const int limit = end - ids.begin();
                     weighted.resize(m * std::min(block, n));
                     local.resize(static_cast<std::size_t>(n)
                                  * std::min(block, n));
-                    for (int first = 0; first < n; first += block) {
-                        const int cols = std::min(block, n - first);
+                    for (int first = begin - ids.begin(); first < limit;
+                         first += block) {
+                        const int cols = std::min(block, limit - first);
                         const int rows = n - first;
                         const double* values = tile.values.data() + first * m;
                         for (int j = 0; j < cols; ++j)

@@ -11,6 +11,12 @@ STEPS = 100
 FOURIER = (10, 0.625, 0.5, 0.5)
 
 
+# A smooth bending well, sampled on a nonuniform degree grid.
+DEGREES = np.array([0, 30, 55, 85, 100, 110, 140, 160, 180])
+DELTA = np.radians(DEGREES - 105)
+TABLE = np.column_stack((DEGREES, 25 * DELTA**2, -50 * DELTA * np.pi / 180))
+
+
 def prepare():
     # Tile each 3 x 2 rectangle with two bent molecules.
     shape = (12, 19, 37) if N == 50001 else (12, 18, 36)
@@ -63,12 +69,26 @@ def reference(mode, style="charmm"):
             if style in ("harmonic", "cosine/squared")
             else f"angle_coeff 1 {' '.join(map(str, coeffs))}"
         )
+        pair = "lj/cut 2.5\npair_coeff * * 1 1"
+        if style == "sdk":
+            pair = "lj/spica 2.5\npair_coeff * * lj9_6 1 1"
+            coefficients = "angle_coeff 1 25 70"
+        if style == "table":
+            if mode == "prepare":
+                np.savetxt(
+                    "bend.table",
+                    np.column_stack((np.arange(1, len(TABLE) + 1), TABLE)),
+                    header=f"BEND\nN {len(TABLE)}\n",
+                    comments="",
+                    fmt=["%d", "%.17g", "%.17g", "%.17g"],
+                )
+            style = "table spline 1025"
+            coefficients = "angle_coeff 1 bend.table BEND"
         sim.commands_string(f"""units lj
 atom_style molecular
 read_data trimers.data
 mass * 1
-pair_style lj/cut 2.5
-pair_coeff * * 1 1
+pair_style {pair}
 special_bonds lj 0 0 1
 bond_style harmonic
 bond_coeff 1 200 1
@@ -118,7 +138,7 @@ def atomiverse(mode, style):
     from atomiverse.neighbor import NeighborList
     from atomiverse.potentials import angle
     from atomiverse.potentials.bond import Harmonic
-    from atomiverse.potentials.pair import LJCut
+    from atomiverse.potentials.pair import LJCut, SDK
 
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -129,7 +149,7 @@ def atomiverse(mode, style):
             for axis, col in zip("xyz", data[key].T, strict=True):
                 atoms.insert(("v" if key == "v" else "") + axis, col.copy())
     atoms.insert("mass", np.ones(N))
-    atoms.insert("type_id", np.ones(N, dtype=np.uint64))
+    atoms.insert("type_id", np.full(N, 0 if style == "sdk" else 1, dtype=np.uint64))
     atoms.insert("tag", np.arange(1, N + 1, dtype=np.int32))
     frame["atoms"] = atoms
     for name, rows in (("bonds", BONDS), ("angles", TRIPLES)):
@@ -146,11 +166,19 @@ def atomiverse(mode, style):
     md.set_neighbor(NeighborList(2.5, 0.3))
     md.set_integrator(VelocityVerlet(0.002))
     md.set_evaluator(
-        LJCut(1.0, 1.0, 2.5, s12=0.0, s13=0.0, s14=1.0, energy_shift=False)
+        SDK(1, 1, 2.5, special=[0, 0, 1])
+        if style == "sdk"
+        else LJCut(1.0, 1.0, 2.5, s12=0.0, s13=0.0, s14=1.0, energy_shift=False)
     )
     md.set_evaluator(Harmonic([200], [1]))
     if style == "harmonic":
         md.set_evaluator(angle.Harmonic([25, 30], np.deg2rad([105, 110]).tolist()))
+    elif style == "sdk":
+        md.set_evaluator(angle.SDK([25], [np.deg2rad(70)], {(0, 0): ("lj9_6", 1, 1)}))
+    elif style == "table":
+        md.set_evaluator(
+            angle.Table(*([col.tolist()] for col in TABLE.T), 1025, "spline")
+        )
     elif style == "cosine/squared":
         md.set_evaluator(angle.CosineSquared([25, 30], np.deg2rad([105, 110]).tolist()))
     elif style == "fourier":
@@ -158,6 +186,14 @@ def atomiverse(mode, style):
     else:
         md.set_evaluator(angle.Charmm([25], [np.deg2rad(105)], [10], [1.6]))
     if mode in ("check-cpu", "check-cuda"):
+        if style == "sdk":
+            with np.load("liquid.npz") as data:
+                legs = data["x"][TRIPLES[:, (0, 2)]] - data["x"][TRIPLES[:, 1, None]]
+                legs -= SIDE * np.rint(legs / SIDE)
+                distances = np.linalg.norm(legs[:, 0] - legs[:, 1], axis=1)
+                print(
+                    json.dumps(dict(active_fraction=np.mean(distances < np.cbrt(1.5))))
+                )
         md.run(frame, 0)
         atoms = frame["atoms"]
         order = np.argsort(atoms["tag"])
@@ -196,7 +232,10 @@ def atomiverse(mode, style):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Tabulated angles require the CPU modes.",
+    )
     parser.add_argument(
         "mode",
         choices=[
@@ -212,11 +251,13 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--style",
-        choices=["charmm", "fourier", "harmonic", "cosine/squared"],
+        choices=["charmm", "fourier", "harmonic", "cosine/squared", "sdk", "table"],
         default="charmm",
     )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
+    if args.mode in ("cuda", "check-cuda") and args.style in ("sdk", "table"):
+        parser.error(f"CUDA modes do not support --style {args.style}")
     N = args.atoms
     SIDE = (N / 0.8) ** (1 / 3) if N == 50001 else 36 / 0.8 ** (1 / 3)
     TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
@@ -224,6 +265,7 @@ if __name__ == "__main__":
     ANGLE_TYPES = 2 if args.style in ("harmonic", "cosine/squared") else 1
     ANGLE_IDS = np.arange(len(TRIPLES), dtype=np.uint64) % ANGLE_TYPES
     mode = args.mode
+    started = perf_counter()
     result = (
         atomiverse(mode, args.style)
         if mode not in ("prepare", "lammps", "check-lammps")
@@ -231,6 +273,7 @@ if __name__ == "__main__":
     )
     if result:
         elapsed, energy, angle = result
+        outside_run = perf_counter() - started - elapsed
         print(
             json.dumps(
                 dict(
@@ -242,6 +285,7 @@ if __name__ == "__main__":
                     threads=os.environ["OMP_NUM_THREADS"],
                     load=os.getloadavg(),
                     t_s=elapsed,
+                    outside_run_s=outside_run,
                     energy=energy,
                     angle=angle,
                 ),

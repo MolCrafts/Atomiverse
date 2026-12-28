@@ -328,7 +328,7 @@ void HarmonicBias::build(const BuildContext& ctx) {
     if (cv_) {
         if (ctx.frame.row_counts)
             throw std::invalid_argument("RmsdCV: use single-GPU ownership");
-        const auto n = cv_->reference_.size();
+        const auto n = cv_->reference_[0].size();
         count_ = static_cast<int>(n);
         std::vector<internal::SelectedTag> sorted;
         sorted.reserve(n);
@@ -339,7 +339,7 @@ void HarmonicBias::build(const BuildContext& ctx) {
         std::vector<double> upload(3 + 3 * n);
         for (std::size_t i = 0; i < n; ++i)
             for (int j = 0; j < 3; ++j)
-                upload[3 + j * n + i] = cv_->reference_[i][j];
+                upload[3 + j * n + i] = cv_->reference_[j][i];
         ATV_CUDA_CHECK(device_malloc(&data_, (3 + 6 * n) * sizeof(double)));
         try {
             ATV_CUDA_CHECK(device_malloc(&rows_, (n + 2) * sizeof(int)));

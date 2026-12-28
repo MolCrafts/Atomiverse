@@ -178,6 +178,45 @@ use `md.set_evaluator(window)` on an `av.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
 
+### Restrain the shape of a tagged subset
+
+Use a reference Frame containing just the atoms to fit. The example
+stretches a pair from 2 Å to 4 Å and leaves tag 9 outside the window.
+After alignment each selected atom is 1 Å from its reference position.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+
+def geometry(tags, x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("mass", np.full(len(tags), 12.0))
+    atoms.insert("x", np.array(x, dtype=float))
+    atoms.insert("y", np.zeros(len(tags)))
+    atoms.insert("z", np.zeros(len(tags)))
+    frame["atoms"] = atoms
+    return frame
+
+
+cv = av.RmsdCV(geometry([3, 5], [0, 2]))
+window = av.HarmonicBias(cv, k=2.0, center=0.5)
+current = geometry([5, 9, 3], [7, 8, 3])
+av.Evaluate(units="metal").set_evaluator(window).run(current)
+print(window.last_cv(), window.last_bias_energy())  # 1 Å, 0.25 eV
+```
+
+The fit gives equal weight to every reference tag and removes translation
+and proper rotation. A reflection can change the RMSD. Keep molecules
+whole across periodic boundaries because the fit uses Cartesian coordinates
+directly. At a perfect fit the gradient vanishes and a nonzero center
+still contributes $k \xi_0^2/2$. Use Å for the center and eV/Å² for
+`k` in metal units.
+
 ## Continuing a canonical chain
 
 Use zero trials to score the initial state. The first call reads the Frame.

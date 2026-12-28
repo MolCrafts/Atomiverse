@@ -1,0 +1,4 @@
+&inputpp
+ prefix='berry', outdir='./', seedname='si',
+ write_mmn=.true., write_amn=.true.
+/

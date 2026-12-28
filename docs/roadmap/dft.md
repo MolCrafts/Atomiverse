@@ -997,7 +997,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂ and H₄ pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../regressions/gpw/periodic-rpa) Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
-| Periodic GPW Python energy and forces | ✓ | ○ | [evidence](../../regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. |
+| Periodic GPW Python energy and forces | ✓ | ○ | [evidence](../../regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
 | GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |
 
 ### Plane-wave depth (CPU)
@@ -1094,7 +1094,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [evidence](../../regressions/response/dfpt) |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [evidence](../../regressions/response/phonons) |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin PW Python restricted and collinear phases against QE 7.6 [evidence](../../regressions/pw/berry-phase) |
-| MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin |
+| MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin Restricted Python replay against QE 7.6 and Wannier90 3.1.0 [evidence](../../regressions/pw/wannier) |
 
 ## 6. Periodic infrastructure
 

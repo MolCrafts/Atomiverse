@@ -2658,6 +2658,7 @@ own.
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `AngleFourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `AngleTable(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `AngleCosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `AngleCosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
 | `set_evaluator` | `FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
@@ -2799,6 +2800,126 @@ angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
 driver = Evaluate(device="cpu", units="metal")
 driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
+#### SDK angles
+
+Use `atomiverse.AngleSDK` or `atomiverse.potentials.angle.SDK` with local
+`Evaluate` or `MD`. The center is atom j. Supply finite K (energy/rad²)
+and theta0 (radians) per zero-based angle type. Each angle contributes
+`K (θ − theta0)²` plus the repulsive part of the endpoint potential to
+`energy_angle`. Use nonzero legs and distinct endpoints.
+
+Give every unordered pair of zero-based atom types once, including
+diagonals. Each entry is a tuple of a label (`lj9_6`, `lj12_4`, `lj12_5`
+or `lj12_6`), nonnegative ε (energy) and positive σ (length).
+The endpoint potential is shifted to zero at its minimum and vanishes
+beyond it. The two minimum-image legs determine the endpoint separation.
+
+The optional `repscale` list follows LAMMPS 22 July 2025. Any positive
+entry enables **full repulsion for every angle type**, even for a fractional
+value. Omitting the list enables repulsion. For bending alone pass one zero
+per angle type and an empty coefficient dictionary.
+
+This right angle has no bending energy. Its endpoints are σ apart, so the
+shifted 12–6 interaction contributes one unit of energy.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(av.AngleSDK([2], [np.pi / 2], {(0, 0): ("lj12_6", 1, 5)}))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
+A nonzero bend stiffness requires two nonzero minimum-image legs.
+Active repulsion with positive ε requires distinct endpoint positions in
+that molecular image. Violating either condition raises `RuntimeError`.
+
+Ordinary pair cutoffs and exclusions leave the bonded repulsion active.
+When adding a 9–6 `PairSDK`, supply the bonds and set `special=(0, 0, 1)`
+to exclude ordinary 1–2 and 1–3 interactions. Keeping the ordinary 1–3
+weight at one adds its pair energy separately.
+
+#### Tabulated angles
+
+Use `atomiverse.AngleTable` or `atomiverse.potentials.angle.Table`
+directly with local `Evaluate` or `MD`. Each zero-based angle type selects
+one row of knots, energies and signed angular forces. Supply at least two
+finite samples per row, strictly increasing in angle from 0 to 180 degrees
+(endpoint tolerance 1e-10 degrees). Use the run's energy units and
+energy per **degree** for the force, conventionally −dU/dθ. The evaluator
+interpolates this column independently. Inconsistent samples can therefore
+cause energy drift.
+
+Both lookup modes first resample clamped cubic splines onto `points`
+uniform angles including the endpoints (minimum two). Choose `"linear"`
+for straight segments or `"spline"` for cubic interpolation on that grid.
+At an exact lookup angle both modes return the stored energy and signed
+force, preserving zeros at interior knots and endpoints. Any odd number
+of lookup points places a knot at exactly 90 degrees.
+Optional `fp` gives the force slopes at 0 and 180 in energy per degree
+squared. Omit it or use `None` for a type to take slopes from the first
+and last sample pairs. Both slopes must be finite in energy per radian
+squared. If conversion or a secant overflows, `ValueError` identifies the
+zero-based angle type and the endpoint in degrees.
+
+Each minimum-image leg from the center `atomj`
+must have positive length. The force denominator uses at least 0.001
+for sin θ near folded and straight angles.
+
+This right angle samples the 90-degree knot at 0.2 eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Table
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Table(
+    angles_deg=[[0, 90, 180]],
+    energies=[[1.1, 0.2, 1.1]],
+    forces_per_degree=[[0.02, 0, -0.02]],
+    points=181,
+    interpolation="spline",
+))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
@@ -3042,7 +3163,7 @@ The unshifted energy is 6.75 ε [(σ/r)⁹ − (σ/r)⁶]. The well depth ε is
 nonnegative in run energy units. The zero crossing σ and cutoff are
 positive lengths in run units. At or beyond the cutoff the pair contributes
 zero. Set `shift=True` to subtract the cutoff energy without changing forces.
-The default is unshifted. There is no tail correction or coupled angle term.
+The default is unshifted. There is no tail correction. Register `AngleSDK` separately for bonded repulsion.
 
 For local MD or Evaluate, give every unordered pair of zero-based
 `atoms.type_id` values once, including the diagonals. There is no mixing.

@@ -1330,6 +1330,19 @@ void bind_potentials(nb::module_& m) {
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
 
+    nb::class_<cpu::AngleSDK, cpu::Component>(
+        m, "AngleSDK",
+        "SDK bend K (energy/rad²), theta0 (rad) and 1-3 repulsion. "
+        "Map each unordered type pair to (LJ label, epsilon, sigma). "
+        "Any positive repscale enables full repulsion for all angle types. "
+        "A zero-length leg with nonzero K or coincident endpoints with "
+        "active repulsion raise RuntimeError during evaluation.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      const cpu::AngleSDK::Coefficients&,
+                      const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("coeffs"),
+             nb::arg("repscale") = std::vector<double>{});
+
     nb::class_<cpu::AngleFourier, cpu::Component>(
         m, "AngleFourier",
         "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
@@ -1338,6 +1351,18 @@ void bind_potentials(nb::module_& m) {
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
+
+    nb::class_<cpu::AngleTable, cpu::Component>(
+        m, "AngleTable",
+        "Tabulated bending for local Evaluate and MD. Supply one row per "
+        "zero-based angle type, from 0 to 180 degrees, energy in run units "
+        "and signed force in energy/degree. Optional fp pairs give force "
+        "slopes in energy/degree² (None uses secants). Clamped splines "
+        "resample each column before linear or spline lookup.")
+        .def(nb::init<Samples, Samples, Samples, int, std::string, Slopes>(),
+             nb::arg("angles_deg"), nb::arg("energies"),
+             nb::arg("forces_per_degree"), nb::arg("points"),
+             nb::arg("interpolation") = "linear", nb::arg("fp") = Slopes{});
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",

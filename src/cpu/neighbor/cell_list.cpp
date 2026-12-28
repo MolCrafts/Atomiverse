@@ -4,6 +4,7 @@
 /// Bins are indexed on the global lattice and stored in a window local to the
 /// rank. Each thread owns its neighbor rows; triclinic cells use full stencils
 /// with tag ownership, and half lists can be assembled from full ones.
+/// Serial rows are compacted.
 
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/core/log.h"
@@ -562,28 +563,35 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
                 const double dz = zi - z_ptr[j];
 
                 double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 < rc_sq) {
-                    append(j);
-                }
+                append(j, r2 < rc_sq);
             }
         }
     };
 
     if (n_threads == 1 || n < n_threads) {
-        const std::size_t want = static_cast<std::size_t>(n) * 32u;
-        if (result.neighbors.capacity() < want)
-            result.neighbors.reserve(want);
-        result.neighbors.clear();
+        // NPairBin writes into a page and advances only for accepted pairs.
+        // A row visits each binned atom at most once. Reserve a full row
+        // for speculative stores even if only a subset of centres is active.
+        const std::size_t binned =
+            n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
+        ensure_at_least(result.neighbors, static_cast<std::size_t>(n) * 32u);
         int cursor = 0;
         for (int i = 0; i < n; ++i) {
             result.firstneigh[i] = cursor;
-            if (i < n_owned_rows)
-                enumerate_row(i, [&](int j) {
-                    result.neighbors.push_back(j);
-                    ++cursor;
+            if (i < n_owned_rows) {
+                if (static_cast<std::size_t>(cursor) + binned
+                    > result.neighbors.size())
+                    result.neighbors.resize(
+                        std::max(result.neighbors.size() * 2, cursor + binned));
+                auto* out = result.neighbors.data();
+                enumerate_row(i, [&](int j, bool accepted) {
+                    out[cursor] = j;
+                    cursor += accepted;
                 });
+            }
             result.numneigh[i] = cursor - result.firstneigh[i];
         }
+        result.neighbors.resize(cursor);
         result.total_pairs = cursor;
         return;
     }
@@ -628,7 +636,10 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         const int end = std::min(begin + chunk, n_owned_rows);
         for (int i = begin; i < end; ++i) {
             result.firstneigh[i] = static_cast<int>(my_neighbors.size());
-            enumerate_row(i, [&](int j) { my_neighbors.push_back(j); });
+            enumerate_row(i, [&](int j, bool accepted) {
+                if (accepted)
+                    my_neighbors.push_back(j);
+            });
             result.numneigh[i] =
                 static_cast<int>(my_neighbors.size()) - result.firstneigh[i];
         }
