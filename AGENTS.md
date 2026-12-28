@@ -267,6 +267,7 @@ Never bypass the hooks with `--no-verify`.
 |---|---|---|
 | clang-format, ruff, gersemi, shellcheck, typos | C++/CUDA, Python, CMake, shell, all text | every commit |
 | clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
+| clang-tidy on CUDA | every `.cu` file, read as clang reads the host side | by hand (`check.py tidy-cuda`; needs the CUDA toolkit, no GPU) |
 | compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
 | AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
