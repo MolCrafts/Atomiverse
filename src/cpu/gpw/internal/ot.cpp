@@ -312,9 +312,8 @@ RealMatrix OtOrbitalDiis::direction(const RealMatrix& g, const RealMatrix& preco
             }
             d = d + ci * hist_e_[static_cast<std::size_t>(i)];
         }
-        if ((!do_sd) && (frob(g, d) >= 0.0))
-
-            // SAFE_DIIS: direction must be descent: g · d < 0
+        // The direction must go downhill.
+        if (frob(g, d) >= 0.0)
             do_sd = true;
     }
     if (do_sd)
@@ -430,12 +429,11 @@ OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::Cp
         have_prev = true;
 
         const double E0 = band(C);
-        double slope = c_frob(g, d);
+        const double slope = c_frob(g, d);
         double alpha = 0.0;
         if (slope >= 0.0)
         {
             d = -pz;
-            slope = c_frob(g, d);
             alpha = 0.5;
         }
         else

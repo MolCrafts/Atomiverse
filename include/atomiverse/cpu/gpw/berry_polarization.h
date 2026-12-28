@@ -22,8 +22,7 @@
 /// **Collinear spin** (`is_uks()`): each spin channel has its own occupied
 /// manifold; \(p^\mathrm{el}=(\varphi_\uparrow+\varphi_\downarrow)/2\pi\),
 /// total wrapped with quantum 1. Metallic smearing is rejected (insulator
-/// required). Parameters are members of `BerryPolarization` — no public
-/// `*Config` bag, no factories.
+/// required).
 ///
 /// Product: closed-shell or collinear UKS insulator, orthorhombic cell (GPW
 /// convention).
@@ -35,10 +34,9 @@
 ///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
 ///                          cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PADE-q4")}},
 ///                        /*cutoff_ry=*/100.0, cpu::xc::XCType::PADE};
-///   dft.n_occ = 8;
 ///   dft.build(frame);
 ///
-///   cpu::gpw::BerryPolarization berry;   // members: k_perp, k_string, …
+///   cpu::gpw::BerryPolarization berry;   // set_strings, set_directions
 ///   auto r = berry.compute(dft, frame);
 ///   // r.p_frac[i]  — total formal polarization along a_i [e, fractional]
 ///   // r.dipole_e_ang — Cartesian cell dipole P·a  [e Å]
@@ -78,7 +76,7 @@ struct BerryPolarizationResult
     /// Cartesian cell dipole \(\sum_i p_i\,a_i\,\hat e_i\) [e Å] for the
     /// orthorhombic cell (meaningful when all three directions are computed).
     std::array<double, 3> dipole_e_ang{};
-    /// Which directions were computed (mirrors `BerryPolarization::directions`).
+    /// Which directions were computed (`BerryPolarization::set_directions`).
     std::array<bool, 3> computed{};
     /// Whether every SCF that fed a computed direction converged.
     bool scf_converged = false;
@@ -97,13 +95,21 @@ struct BerryPolarizationResult
 class BerryPolarization
 {
   public:
-    /// @brief Transverse mesh per direction (\(N_\perp^2\) strings,
-    ///        dimensionless).
-    int k_perp = 2;
-    /// @brief k-points per string \(J\) (dimensionless, >= 2).
-    int k_string = 4;
+    /// @brief k points of the strings along each direction.
+    /// @param k_perp Transverse mesh \(N_\perp\), >= 1: \(N_\perp^2\) strings. Default 2.
+    /// @param k_string Points per string \(J\), >= 2. Default 4.
+    /// @throws std::invalid_argument for a count outside its range.
+    void set_strings(int k_perp, int k_string);
+    /// @brief Transverse mesh per direction.
+    [[nodiscard]] int k_perp() const { return k_perp_; }
+    /// @brief k points per string.
+    [[nodiscard]] int k_string() const { return k_string_; }
+
     /// @brief Lattice directions to compute (default: all three).
-    std::array<bool, 3> directions{true, true, true};
+    /// @param directions One flag per lattice vector.
+    void set_directions(std::array<bool, 3> directions) { directions_ = directions; }
+    /// @brief Lattice directions to compute.
+    [[nodiscard]] const std::array<bool, 3>& directions() const { return directions_; }
 
     /// @brief Fractional k-points of all strings along direction `dir`.
     ///
@@ -117,21 +123,26 @@ class BerryPolarization
 
     /// @brief Multi-k SCF strings + Berry phase for the geometry in `frame`.
     ///
-    /// For each requested direction: sets `method.k_points` to the string
-    /// mesh (equal weights, TR off), runs `method.calc_energy(frame)`, then forms
+    /// For each requested direction: gives the method the string mesh
+    /// (equal weights), runs `method.calc_energy(frame)`, then forms
     /// link determinants from `last_result()` occupied Bloch MOs. Each
     /// direction converges independently on its own mesh. The spin-independent
     /// AO link is shared by the occupied spin manifolds.
     ///
-    /// @param method GPW DFT method (`build()` already done; k-mesh / list
-    ///               and TR flag are overwritten per direction).
+    /// @param method GPW DFT method (`build()` already done). It keeps the
+    ///               k points of the last direction.
     /// @param frame  Geometry (positions [Å], Z, orthorhombic box [Å]); the
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
-    /// @throws std::invalid_argument on metallic smearing, non-positive
-    ///         mesh, empty occupied manifold, or non-periodic cell.
+    /// @throws std::invalid_argument on metallic smearing or a non-periodic
+    ///         cell.
     /// @throws std::logic_error when `method` was not `build()`'d.
-    BerryPolarizationResult compute(GpwDft& method, Frame& frame) const;
+    [[nodiscard]] BerryPolarizationResult compute(GpwDft& method, Frame& frame) const;
+
+  private:
+    int k_perp_ = 2;
+    int k_string_ = 4;
+    std::array<bool, 3> directions_{true, true, true};
 };
 
 } // namespace ATV::cpu::gpw

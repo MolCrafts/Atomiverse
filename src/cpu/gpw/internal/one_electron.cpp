@@ -451,12 +451,8 @@ inline bool basis_same_center(const GridBasisFunction& f)
     if (f.empty())
         return true;
     const double* c = f[0].center;
-    for (const auto& p : f)
-    {
-        if (p.center[0] != c[0] || p.center[1] != c[1] || p.center[2] != c[2])
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(
+        f, [c](const auto& p) { return p.center[0] == c[0] && p.center[1] == c[1] && p.center[2] == c[2]; });
 }
 
 // GPW MOLOPT ≤ d (l=2); kinetic needs j+2 ⇒ fill ≤ 4. Stack-sized Hermite
@@ -517,7 +513,7 @@ struct HermiteAxisBatch
     [[nodiscard]] batch_t S1d(int i, int j) const
     {
         if (i < 0 || j < 0)
-            return batch_t(0.0);
+            return {0.0};
         return memo[i][j][0] * sqrt_pi_p;
     }
 
@@ -533,6 +529,7 @@ struct HermiteAxisBatch
 /// Mixed-angular multi-image ST: image-axis SIMD Hermite. Monoms that share
 /// (α_a, α_b) share one Hermite fill per image batch. Not bit-identical (vector
 /// exp + reduce).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): vectorized kernel, one loop per recursion step
 inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const GridBasisFunction& b, const double* dx,
                                               const double* dy, const double* dz, int nimg, double& s_out,
                                               double& t_out)
@@ -542,9 +539,9 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
 
     double s = 0.0;
     double t = 0.0;
-    HermiteAxisBatch hx;
-    HermiteAxisBatch hy;
-    HermiteAxisBatch hz;
+    HermiteAxisBatch hx; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
+    HermiteAxisBatch hy; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
+    HermiteAxisBatch hz; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     const batch_t three(3.0);
     const batch_t two(2.0);
     const int na = static_cast<int>(a.size());

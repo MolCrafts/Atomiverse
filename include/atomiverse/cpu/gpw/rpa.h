@@ -22,7 +22,7 @@
 /// and Coulomb at transfer \(q\). Total energy is the dRPA@KS sum
 /// \(E_{\mathrm{SCF}}+E_c\) (no EXX replacement — periodic exact exchange
 /// remains blocked). When \(C^\alpha\approx C^\beta\) and
-/// \(n_\alpha=n_\beta\), URPA \(E_c\) dual-gates closed-shell dRPA.
+/// \(n_\alpha=n_\beta\), \(E_c\) is that of the closed shell.
 ///
 /// References: Furche, J. Chem. Phys. **114**, 5982 (2001); Ren et al.,
 /// New J. Phys. **14**, 053020 (2012); Del Ben et al., J. Chem. Theory

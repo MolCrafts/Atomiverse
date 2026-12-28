@@ -37,6 +37,30 @@ TEST(Dftd3, Dftd3PbeBjGrimmeCoordinationGradient)
     EXPECT_NEAR(solve(2.5).virial[3], (solve(2.5, -h).energy - solve(2.5, h).energy) / (2 * h), 1e-13);
 }
 
+TEST(Dftd3, ThreeBodyVirialIsTheStrainDerivative)
+{
+    const ATV::dispersion::D3Params params;
+    const double cell[]{12, 12, 12};
+    // Stretch along x (0) or shear xy (3).
+    const auto solve = [&](bool three_body, double stretch, double shear) {
+        std::vector<std::array<double, 3>> r{{0, 0, 0}, {4.5, 0.5, 0}, {-1, 4, 1}, {1.5, 1, 4.2}};
+        for (auto& x : r)
+            x = {x[0] * (1 + stretch) + shear * x[1], x[1] + shear * x[0], x[2]};
+        return ATV::cpu::gpw::dftd3_pbe({8, 11, 17, 8}, r, cell, false, params, 40, three_body);
+    };
+    EXPECT_GT(std::abs(solve(true, 0, 0).energy - solve(false, 0, 0).energy), 1e-7);
+    constexpr double h = 1e-5;
+    for (const bool three_body : {false, true})
+    {
+        SCOPED_TRACE(three_body);
+        const auto term = solve(three_body, 0, 0);
+        EXPECT_NEAR(term.virial[0], (solve(three_body, -h, 0).energy - solve(three_body, h, 0).energy) / (2 * h),
+                    1e-10);
+        EXPECT_NEAR(term.virial[3], (solve(three_body, 0, -h).energy - solve(three_body, 0, h).energy) / (2 * h),
+                    1e-10);
+    }
+}
+
 namespace ATV::cpu::gpw
 {
 TEST(D3MolecularWorkspace, EvaluateSwitchesEnergyAndRadialForceTogether)

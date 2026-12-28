@@ -45,10 +45,10 @@ struct GpwGeometry
     /// exp(-2πi k·t), indexed by kpoints and products.cells.
     std::vector<std::vector<std::complex<double>>> bloch_cell_phases;
 
-    GpwGeometry(std::vector<GpwAtom> atoms, std::array<double, 3> cell, double cutoff_ry, double eps, bool periodic,
-                GpwGridTables tables, int product_levels = 1, double rel_cutoff = 0, double progression_factor = 3.0,
-                std::span<const double> subgrid_cutoffs_ry = {}, bool commensurate = false,
-                bool mt_wrap_products = false);
+    GpwGeometry(std::vector<GpwAtom> geometry_atoms, std::array<double, 3> edges, double cutoff_ry, double eps,
+                bool periodic, GpwGridTables tables, int product_levels = 1, double rel_cutoff = 0,
+                double progression_factor = 3.0, std::span<const double> subgrid_cutoffs_ry = {},
+                bool commensurate = false, bool mt_wrap_products = false);
 
     void assemble_bloch_grid(std::vector<KPoint> sampled, double eps);
 };

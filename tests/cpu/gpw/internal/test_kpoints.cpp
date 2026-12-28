@@ -20,8 +20,6 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-#include <omp.h>
-
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -42,6 +40,8 @@ using ATV::cpu::gpw::internal::KOrth;
 using ATV::cpu::gpw::internal::KpointBasisGrid;
 using ATV::cpu::gpw::internal::natural_orbitals_k;
 using ATV::cpu::gpw::internal::sample_kpoints;
+using ATV::electronic::KPointList;
+using ATV::electronic::MonkhorstPack;
 
 namespace thr = atv_test::gpw;
 
@@ -69,14 +69,6 @@ Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
     return a.coeff * b.coeff * std::pow(M_PI / p, 1.5) * std::exp(-mu * distance2 - q2 / (4.0 * p)) *
            Cplx{std::cos(phase), -std::sin(phase)};
 }
-
-// Restore the calling test process's width even on an assertion failure.
-struct OmpWidth
-{
-    int saved = omp_get_max_threads();
-    ~OmpWidth() { omp_set_num_threads(saved); }
-    void set(int width) { omp_set_num_threads(width); }
-};
 
 /// @brief A sparse complex Bloch grid (most rows exactly zero), a Hermitian
 ///        density, a potential, and the independent dense results
@@ -268,10 +260,9 @@ TEST(Kpoints, GammaProjectorForceTermsDifferentiateBothPeriodicImageSums)
 
 TEST(Kpoints, SampleKpointsPreservesExplicitOrderAndWeights)
 {
-    const int mesh[3] = {1, 1, 2};
-    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0.25}, {0, 0, -0.25}}};
-    const std::array<double, 2> weights{0.3, 0.7};
-    const auto explicit_points = sample_kpoints(mesh, true, points, weights);
+    const std::vector<std::array<double, 3>> points{{0, 0, 0.25}, {0, 0, -0.25}};
+    const std::vector<double> weights{0.3, 0.7};
+    const auto explicit_points = sample_kpoints(KPointList{points, weights});
     ASSERT_EQ(explicit_points.size(), 2u);
     for (std::size_t i = 0; i < points.size(); ++i)
     {
@@ -282,22 +273,21 @@ TEST(Kpoints, SampleKpointsPreservesExplicitOrderAndWeights)
 
 TEST(Kpoints, SampleKpointsSamplesMeshWithoutExplicitPoints)
 {
-    const int mesh[3] = {1, 1, 2};
-    EXPECT_EQ(sample_kpoints(mesh, true, {}, {}).size(), 1u);
-    EXPECT_EQ(sample_kpoints(mesh, false, {}, {}).size(), 2u);
+    const std::array mesh{1, 1, 2};
+    EXPECT_EQ(sample_kpoints(MonkhorstPack{mesh, false, true}).size(), 1u);
+    EXPECT_EQ(sample_kpoints(MonkhorstPack{mesh, false, false}).size(), 2u);
 }
 
 TEST(Kpoints, SampleKpointsRejectsInvalidExplicitWeights)
 {
-    const int mesh[3] = {1, 1, 2};
-    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0.25}, {0, 0, -0.25}}};
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}), std::invalid_argument);
+    const std::vector<std::array<double, 3>> points{{0, 0, 0.25}, {0, 0, -0.25}};
+    EXPECT_THROW(sample_kpoints(KPointList{points, {0.3, -0.3}}), std::invalid_argument);
 }
 
 TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes)
 {
-    const int mesh[3] = {2, 1, 3};
-    const auto full = sample_kpoints(mesh, false, {}, {}, true);
+    const std::array mesh{2, 1, 3};
+    const auto full = sample_kpoints(MonkhorstPack{mesh, true, false});
     ASSERT_EQ(full.size(), 6u);
     for (std::size_t i = 0; i < full.size(); ++i)
     {
@@ -306,15 +296,15 @@ TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes)
         EXPECT_DOUBLE_EQ(full[i].frac[2], (static_cast<int>(i % 3) - 1) / 3.0);
         EXPECT_DOUBLE_EQ(full[i].weight, 1.0 / 6);
     }
-    const auto standard = sample_kpoints(mesh, false, {}, {});
+    const auto standard = sample_kpoints(MonkhorstPack{mesh, false, false});
     EXPECT_DOUBLE_EQ(standard.front().frac[0], -0.25);
     EXPECT_DOUBLE_EQ(standard.back().frac[0], 0.25);
 }
 
 TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal)
 {
-    const int mesh[3] = {1, 1, 4};
-    const auto folded = sample_kpoints(mesh, true, {}, {}, true);
+    const std::array mesh{1, 1, 4};
+    const auto folded = sample_kpoints(MonkhorstPack{mesh, true, true});
     ASSERT_EQ(folded.size(), 3u);
     for (const auto& k : folded)
         EXPECT_DOUBLE_EQ(k.weight, std::abs(k.frac[2]) == 0.25 ? 0.5 : 0.25);
@@ -323,37 +313,35 @@ TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal)
     EXPECT_DOUBLE_EQ(folded[2].frac[2], 0.5);
 }
 
-TEST(Kpoints, SampleKpointsRejectsCenteringOfExplicitPoints)
+TEST(Kpoints, SampleKpointsRejectsListsWithoutOneWeightPerPoint)
 {
-    const int mesh[3] = {1, 1, 1};
-    const std::array<std::array<double, 3>, 1> points{{{0.25, 0, 0}}};
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{1.0}, true), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(KPointList{}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(KPointList{{{0.25, 0, 0}}, {}}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(MonkhorstPack{{2, 0, 2}}), std::invalid_argument);
 }
 
 TEST(Kpoints, SampleKpointsNormalizesExplicitWeightsByTheirTotal)
 {
-    const int mesh[3] = {1, 1, 1};
-    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
+    const std::vector<std::array<double, 3>> points{{0, 0, 0}, {0, 0, 0.5}};
     const double large = std::numeric_limits<double>::max();
-    for (const auto weights : {std::array{1.0, 3.0}, std::array{0.25, 0.75}, std::array{large / 3, large}})
+    for (const auto& weights : std::vector<std::vector<double>>{{1.0, 3.0}, {0.25, 0.75}, {large / 3, large}})
     {
-        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        const auto sampled = sample_kpoints(KPointList{points, weights});
         ASSERT_EQ(sampled.size(), 2u);
         EXPECT_DOUBLE_EQ(sampled[0].weight, 0.25);
         EXPECT_DOUBLE_EQ(sampled[1].weight, 0.75);
         EXPECT_DOUBLE_EQ(sampled[1].frac[2], 0.5);
     }
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{std::numeric_limits<double>::infinity(), 1.0}),
+    EXPECT_THROW(sample_kpoints(KPointList{points, {std::numeric_limits<double>::infinity(), 1.0}}),
                  std::invalid_argument);
 }
 
 TEST(Kpoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights)
 {
-    const int mesh[3] = {1, 1, 1};
-    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
-    for (const auto weights : {std::array{0.0, 1.0}, std::array{-1.0, 3.0}, std::array{-2.0, -6.0}})
+    const std::vector<std::array<double, 3>> points{{0, 0, 0}, {0, 0, 0.5}};
+    for (const auto& weights : std::vector<std::vector<double>>{{0.0, 1.0}, {-1.0, 3.0}, {-2.0, -6.0}})
     {
-        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        const auto sampled = sample_kpoints(KPointList{points, weights});
         ASSERT_EQ(sampled.size(), points.size());
         for (std::size_t i = 0; i < points.size(); ++i)
         {
@@ -361,8 +349,8 @@ TEST(Kpoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights)
             EXPECT_DOUBLE_EQ(sampled[i].weight, weights[i] / (weights[0] + weights[1]));
         }
     }
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.0, 0.0}), std::invalid_argument);
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{-1.0, 1.0}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(KPointList{points, {0.0, 0.0}}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(KPointList{points, {-1.0, 1.0}}), std::invalid_argument);
 }
 
 // ── accumulate_bloch_density_stack ────────────────────────────────────────
@@ -447,7 +435,7 @@ TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums)
                         }
                     }
                 }
-                const auto index = static_cast<std::size_t>(2 * i + j);
+                const std::size_t index = 2 * i + j;
                 EXPECT_NEAR(std::abs(batch[link][index] - want), 0.0, 2e-13) << "link " << link << " element " << index;
                 // Supplementary split-vs-batch identity; the absolute oracle
                 // remains the closed characteristic-function image sum above.
@@ -512,12 +500,12 @@ TEST(Kpoints, BuildFourierOverlapLinksPropagatesInvalidDomainAndWorkerExceptions
 
 TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
 {
-    OmpWidth width;
+    const thr::WidthRestorer restorer;
     const SparseBlochGridCase c;
-    width.set(1);
+    thr::set_width(1);
     auto rho_one = c.initial;
     collocate_density_k(c.grid, 0, c.P, c.wk, rho_one);
-    width.set(8);
+    thr::set_width(8);
     auto rho_eight = c.initial;
     collocate_density_k(c.grid, 0, c.P, c.wk, rho_eight);
     for (long g = 0; g < c.grid.npts; ++g)
@@ -529,11 +517,11 @@ TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
 
 TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
 {
-    OmpWidth width;
+    const thr::WidthRestorer restorer;
     const SparseBlochGridCase c;
-    width.set(1);
+    thr::set_width(1);
     const auto V_one = integrate_potential_k(c.grid, 0, c.potential);
-    width.set(8);
+    thr::set_width(8);
     const auto V_eight = integrate_potential_k(c.grid, 0, c.potential);
     for (int u = 0; u < c.grid.nb; ++u)
     {
@@ -762,6 +750,18 @@ TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands)
     EXPECT_EQ(p(1, 1), Cplx(2.5, 0));
     EXPECT_EQ(p(0, 1), Cplx(1, -2));
     EXPECT_EQ(p(1, 0), Cplx(1, 2));
+}
+
+/// Methfessel-Paxton occupations below the Fermi level can exceed 2, and the
+/// negative ones above it restore the electron count.
+TEST(Kpoints, OccupiedDensityKKeepsNegativeOccupations)
+{
+    const CplxMatrix c = xt::eye<Cplx>(3);
+    const std::array occ{2.1, -0.1, 0.0};
+    const auto p = ATV::cpu::gpw::internal::occupied_density_k(c, occ);
+    EXPECT_EQ(p(0, 0), Cplx(2.1));
+    EXPECT_EQ(p(1, 1), Cplx(-0.1));
+    EXPECT_EQ(p(2, 2), Cplx(0.0));
 }
 
 TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder)

@@ -9,18 +9,17 @@ zero-point energy shift is \(E_{\mathrm{disp}}\). With free-atom volumes
 parameters are rescaled from the converged density (see
 [GPW Hirshfeld-scaled MBD](gpw-hirshfeld.md)).
 
-The method is the member `mbd` of `cpu::gpw::GpwDft` (one `Kind` per element
+`set_dispersion(gpw::MBD{})` of `cpu::gpw::GpwDft` selects it (one `Kind` per element
 from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
-arguments). `mbd_k_mesh = {0,0,0}` (default) evaluates **isolated** MBD on the
-nuclear coordinates; a non-zero mesh switches to periodic Ewald dipole tensors
+arguments). `MBD{}` without a `k_mesh` evaluates **isolated** MBD on the
+nuclear coordinates; a mesh switches to periodic Ewald dipole tensors
 with Brillouin-zone k-mesh averaging. `calc_energy(frame)` reports \(E_{\mathrm{disp}}\)
 on `GpwResult::e_disp` [Hartree] and folds it into `e_total`; `calc_forces(frame)`
 adds \(\mathbf F^{\mathrm{MBD}}\) to the electronic forces on the Γ and the
 multi-k path; `cpu::gpw::GPWEvaluator` binds the configured method into a
-driver and, with `compute_stress = true`, returns the analytic fixed-\(P\)
-cell stress with \(E_{\mathrm{disp}}\) rebuilt at every strained cell. `mbd` is
-mutually exclusive with `d3` / `d3bj` / `d4` / `ts` / `xdm` / `vdw_df` /
-`vdw_df2` / `rvv10`. The sections are CPU-only and cover the isolated and
+driver and, with `set_compute_stress(true)`, returns the analytic fixed-\(P\)
+cell stress with \(E_{\mathrm{disp}}\) rebuilt at every strained cell. A method holds one
+dispersion model. The sections are CPU-only and cover the isolated and
 periodic energies, the Hirshfeld-scaled energy, Γ and multi-k ionic forces,
 and Γ and multi-k cell stress.
 
@@ -55,7 +54,7 @@ E_{\mathrm{MBD}} = \frac{1}{2N_k}\sum_{\mathbf{k}}\sum_{p}
 | --------- | ----: | ----------- |
 | \(\beta\) | 0.83 | range separation |
 | Fermi \(a\) | 6 | damping steepness |
-| \(V/V_{\mathrm{free}}\) | 1 | free-atom (unless `hirshfeld`) |
+| \(V/V_{\mathrm{free}}\) | 1 | free-atom (unless `MBD::hirshfeld`) |
 | Frequency grid | \(n=15\), \(L=0.6\) | libMBD `freq_grid` |
 
 **Free-atom parameters** (libMBD `ts_vdw_params`, in-tree
@@ -72,19 +71,18 @@ rsSCS, \(C_6^{\mathrm{rsscs}} = \tfrac{3}{\pi}\sum_u w(u)\,\alpha(u)^2\) and
 
 **Boundary-condition switch.**
 
-| `mbd_k_mesh` | Dispersion BC |
+| `MBD::k_mesh` | Dispersion BC |
 | ------------ | ------------- |
-| `{0,0,0}` (default) | Isolated MBD@rsSCS on the nuclear coordinates, even when the GPW SCF is periodic |
-| non-zero | Periodic Ewald + MBD k-mesh; requires a periodic cell (`!nonperiodic`) |
+| not set (default) | Isolated MBD@rsSCS on the nuclear coordinates, even when the GPW SCF is periodic |
+| set | Periodic Ewald + MBD k-mesh; requires a periodic cell |
 
-The electronic `k_mesh` (SCF Brillouin mesh) and `mbd_k_mesh` (MBD Ewald
+The k points of the SCF and `MBD::k_mesh` (MBD Ewald
 lattice-sum mesh) are independent.
 
 **Ionic forces.** \(\mathbf{F}_A^{\mathrm{MBD}} = -\partial
 E_{\mathrm{disp}}/\partial \mathbf{R}_A\) [Ha/Bohr] is a high-order central
 finite difference of the same energy kernel (product step \(h = 10^{-4}\)
-Bohr), not a closed-form libMBD gradient. `assemble_gpw_forces` (Γ) and
-`assemble_gpw_forces_kpoints` (multi-k) add it to the electronic force:
+Bohr), not a closed-form libMBD gradient. `gpw_forces_from_scf` adds it to the electronic force:
 
 \[
 \mathbf{F}_A
@@ -129,10 +127,10 @@ materializes `e_disp` on a real `GpwResult`:
 ```cpp
 frame.box = cpu::Box::cubic(12.0);   // Å; kinds = {O, H}
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
-gpw.n_occ = 8;
-gpw.max_iter = 8;  gpw.tol = 1e-6;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.mbd = true;
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::MBD{});
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);   // res.e_disp within 1e-8 of the pin
 ```
@@ -141,9 +139,10 @@ Driver path (the same configured method bound as a component):
 
 ```cpp
 ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.mbd = true;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::MBD{});
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 // bind on Evaluate / MD / Minimize; eval.last_result().e_disp [Hartree];
 // Frame kAtom_f* [eV/Å] include F_MBD; public energy stays eV on kEnergy
@@ -222,12 +221,11 @@ unit test in the tree gates it).
 
 ## gpw-mbd-periodic — periodic Ewald + k-mesh energy {#gpw-mbd-periodic}
 
-Same free-atom MBD on the water dimer with `mbd_k_mesh = {2,2,2}` (libMBD
+Same free-atom MBD on the water dimer with `MBD{.k_mesh = {2, 2, 2}}` (libMBD
 shift-½): periodic Ewald dipole tensors and k-mesh ZPE averaging.
 
 ```cpp
-gpw.mbd = true;
-gpw.mbd_k_mesh[0] = gpw.mbd_k_mesh[1] = gpw.mbd_k_mesh[2] = 2; // periodic
+gpw.set_dispersion(ATV::gpw::MBD{.k_mesh = std::array{2, 2, 2}});  // periodic
 ```
 
 | Quantity | Atomiverse / pin | pymbd (offline) | Tol | Notes |
@@ -274,17 +272,16 @@ are
 
 ```cpp
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // pin is this fixed product setting
-gpw.n_occ = 8;
-gpw.max_iter = 16;  gpw.tol = 1e-6;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.mbd = true;
-gpw.hirshfeld = true;   // post-SCF volumes → mbd_rsscs_pbe(…, vol_ratio)
+gpw.set_max_iter(16);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::MBD{.hirshfeld = true});  // post-SCF volumes → mbd_rsscs_pbe(…, vol_ratio)
 // res.volume_ratios: 6 entries in (0.3, 1.5)
 ```
 
 The oracle is libMBD free-atom MBD ([`gpw-mbd-ice`](#gpw-mbd-ice)) plus a dual
 pure-Python Hirshfeld on the same exponential model; the gate freezes the ATV
-product with `mbd` + `hirshfeld` at CUTOFF 200 Ry, max_iter 16, tol 1e-6,
+product with `MBD{.hirshfeld = true}` at CUTOFF 200 Ry, max_iter 16, tol 1e-6,
 mix 0.4.
 
 | Quantity | Atomiverse / pin | Offline cross-check | Tol | Notes |
@@ -338,26 +335,25 @@ max |F_product − F_fd(h=1e-5)| ≤ 1e-6 Ha/Bohr
 ```
 
 Limitations: periodic Ewald / k-mesh forces use the same switch
-(`mbd_k_mesh` non-zero) but are not dual-gated here; the full GPW force with
+(`MBD::k_mesh` set) but are not dual-gated here; the full GPW force with
 MBD is not gated by this section; Frame forces stay eV/Å while pins compare in
 Ha/Bohr (`units::kEvPerAngstromInHartreePerBohr`).
 
 ## gpw-mbd-stress — Γ analytic cell stress with periodic MBD {#gpw-mbd-stress}
 
-Periodic MBD (`mbd_k_mesh = {2,2,2}`) folded into the Γ analytic fixed-\(P\)
+Periodic MBD (`MBD{.k_mesh = {2, 2, 2}}`) folded into the Γ analytic fixed-\(P\)
 stress through `GPWEvaluator` on `cpu::Evaluate`:
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;  dft.tol = 1e-6;  dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.mbd = true;
-dft.mbd_k_mesh[0] = dft.mbd_k_mesh[1] = dft.mbd_k_mesh[2] = 2;
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::MBD{.k_mesh = std::array{2, 2, 2}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.compute_forces = false;
-eval.compute_stress = true;
-eval.stress_use_fd = false;
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);
+eval.method().set_stress_strain(2e-3);
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
 driver.build();
@@ -391,7 +387,7 @@ multi-SCF FD twin on this small cell; the advantage grows with atom count.
 ## gpw-mbd-kpoint-forces — multi-k analytic forces + MBD {#gpw-mbd-kpoint-forces}
 
 Monkhorst–Pack multi-k GPW ionic forces with free-atom MBD folded in by
-`assemble_gpw_forces_kpoints`: the multi-k SCF supplies \(P_k\), \(W_k\); the
+`gpw_forces_from_scf`: the multi-k SCF supplies \(P_k\), \(W_k\); the
 k-summed Hellmann–Feynman / Pulay assembly is that of
 [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces); \(F_{\mathrm{MBD}}\) from
 `mbd_rsscs_pbe` is added with the same BC switch as Γ. Because free-atom MBD
@@ -417,18 +413,17 @@ must hold to tight tolerance. The section has two parts.
 Compressed H₂ of [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces): H (5.5,
 6.0, 6.0) and H (6.5, 6.0, 6.0) Bohr in a **12 × 12 × 12 Bohr** periodic cube,
 `DZV-GTH-PADE` + `GTH-PADE-q1`, PADE, 100 Ry, RKS `n_occ = 1`, electronic
-**k = 1×1×2**, free-atom MBD (`mbd_k_mesh` default zero).
+**k = 1×1×2**, free-atom MBD (no `MBD::k_mesh`).
 
 ```cpp
 GpwDft cfg{{Kind{molrs::Element::H,
                  GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                  GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
-cfg.n_occ = 1;
-cfg.tol = 1e-8;  cfg.max_iter = 60;  cfg.eps_default = 1e-8;
-cfg.nonperiodic = false;
-cfg.local_pp_on_grid = true;
-cfg.k_mesh[0] = 1;  cfg.k_mesh[1] = 1;  cfg.k_mesh[2] = 2;   // electronic multi-k
-cfg.mbd = true;                                              // vs a plain twin
+cfg.set_convergence(1e-8);
+cfg.set_max_iter(60);
+cfg.set_eps_default(1e-8);
+cfg.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // electronic multi-k
+cfg.set_dispersion(ATV::gpw::MBD{});  // vs a plain twin
 cfg.build(frame);
 const auto& scf = cfg.calc_forces(frame);   // kAtom_f* [eV/Å] = F_k-HF/Pulay + F_MBD(geom)
 ```
@@ -445,7 +440,7 @@ Not covered: UKS × multi-k × MBD forces; MBD stress (next section).
 ## gpw-mbd-kpoint-stress — multi-k analytic cell stress + periodic MBD {#gpw-mbd-kpoint-stress}
 
 The k-summed fixed-\(P_k\) Lagrangian (`energy_fixed_P_k`) with periodic MBD
-rebuilt at every strained cell: one multi-k SCF (`k_mesh = {1,1,2}`,
+rebuilt at every strained cell: one multi-k SCF (`MonkhorstPack` mesh {1,1,2},
 time-reversal folded), central FD of the non-self-consistent
 \(E_L[\{P_k\},\{W_k\};\varepsilon]\) under orthorhombic diagonal strain, MBD on
 its own 2×2×2 Ewald mesh.
@@ -460,16 +455,15 @@ its own 2×2×2 Ewald mesh.
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 120.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;  dft.tol = 1e-6;  dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.k_mesh[0] = 1;  dft.k_mesh[1] = 1;  dft.k_mesh[2] = 2;   // MP 1×1×2, TR-folded
-dft.mbd = true;
-dft.mbd_k_mesh[0] = dft.mbd_k_mesh[1] = dft.mbd_k_mesh[2] = 2;
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MP 1×1×2, TR-folded
+dft.set_dispersion(ATV::gpw::MBD{.k_mesh = std::array{2, 2, 2}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.compute_forces = false;
-eval.compute_stress = true;
-eval.stress_use_fd = false;
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);
+eval.method().set_stress_strain(2e-3);
 // mounted on cpu::Evaluate as in gpw-mbd-stress; Frame kStress [eV] (σ·Ω)
 ```
 

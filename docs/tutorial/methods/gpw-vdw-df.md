@@ -9,9 +9,9 @@ is added to the KS effective potential at every SCF step, the final
 \(E_c^{\mathrm{nl}}\) is evaluated on the converged total density, and analytic
 forces carry \(V_{\mathrm{nl}}\) in their veff term.
 
-The method is the concrete `cpu::gpw::GpwDft` with one of the bool members
-`vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
-constructor argument plus `vdw_df = true`). `calc_energy(frame)` reports
+The method is the concrete `cpu::gpw::GpwDft` with `set_dispersion` of the
+`NonlocalCorrelation` value `vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
+constructor argument plus `vdw_df`). `calc_energy(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
 `e_total`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
 the configured `GpwDft` through `cpu::gpw::GPWEvaluator`. Nonlocal flags are
@@ -88,7 +88,7 @@ gradient:
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
    the SC total density → `GpwResult::e_disp`; fold into `e_total`.
 3. **Forces:** rebuild \(V_{\mathrm{nl}}\) on the SC density and include it in
-   the veff piece of `assemble_gpw_forces` (`GpwDft::calc_forces`).
+   the veff piece of `gpw_forces_from_scf` (`GpwDft::calc_forces`).
 
 RPS costs \(O(N_g \log N_g \times n_\alpha)\) with \(n_\alpha = 20\) spline
 channels per evaluation, i.e. \(O(N_{\mathrm{SCF}}\times n_\alpha)\) FFT stacks
@@ -128,10 +128,10 @@ Every section uses the periodic H-bonded water dimer of
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;     // or vdw_df2 / rvv10 — at most one dispersion flag
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
 ```
@@ -175,8 +175,7 @@ optB88-vdW twin carry fair wall ratios.
   no phonons.
 - **Absolute \(e_{\mathrm{tot}}\)** versus CP2K QS is not asserted at micro-Ha
   (OT/grid/DIIS); where gated it is a loose integrity bound.
-- **Mutual exclusion:** at most one of `d3` / `d3bj` / `d4` / `ts` / `xdm` /
-  `mbd` / `vdw_df` / `vdw_df2` / `rvv10` may be true (throws at run).
+- **One model:** a method holds one dispersion model, pairwise or nonlocal.
 - **Periodic only** — `nonperiodic` (MT) is rejected with nonlocal flags.
 - Nonlocal vdW analytic **stress** is not covered by these sections; no CUDA
   GPW.
@@ -265,10 +264,10 @@ here.
 
 ```cpp
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.rvv10 = true;
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::rvv10);
 gpw.build(frame);
 const GpwResult res = gpw.calc_forces(frame);  // one SCF + analytic forces
 // res.e_disp within 1e-4 of the CP2K SC pin
@@ -337,12 +336,10 @@ prolongation.
 
 ```cpp
 cpu::gpw::GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
-gpw.ngrids = 4;        // CP2K NGRIDS (its default is 4)
-gpw.rel_cutoff = 40.0; // CP2K REL_CUTOFF [Ry]
-gpw.n_occ = 8;
-gpw.max_iter = 60;  gpw.tol = 1e-7;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;     // or vdw_df2 / rvv10
+gpw.set_grid(4, 40.0);  // CP2K NGRIDS (its default is 4)
+gpw.set_max_iter(60);
+gpw.set_convergence(1e-7);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
 const cpu::gpw::GpwResult& r = gpw.calc_energy(frame);  // r.e_total, r.e_disp [Ha]
 ```
@@ -407,11 +404,9 @@ offline CP2K, and closed-shell multi-k UKS ≡ RKS identity. Fair wall
 ```cpp
 ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::xc::XCType::OptB88VdW};
 // ngrids, rel_cutoff ...
-gpw.n_alpha = 8;
-gpw.n_beta = 8;
-gpw.vdw_df = true;
-gpw.k_mesh[0] = 2;  gpw.k_mesh[1] = 1;  gpw.k_mesh[2] = 1;
-gpw.k_time_reversal = false; // 1:1 with CP2K full MP mesh
+gpw.set_spin(8, 8);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1:1 with CP2K full MP mesh
 ```
 
 Offline CP2K twin: water dimer, LSD MULTIPLICITY 1, MP 2×1×1, NGRIDS 4 /
@@ -441,10 +436,10 @@ plus `vdw_df` (DRSLL). Exchange parameters (libxc `GGA_X_OPTB88_VDW`, id 139):
 
 ```cpp
 GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::OptB88VdW};
-gpw.n_occ = 8;
-gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.vdw_df = true;
+gpw.set_max_iter(40);
+gpw.set_convergence(1e-7);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);
 ```
 
 CP2K twin surface (Hutter recipe; offline input):
@@ -474,7 +469,7 @@ converged optB88 density):
 
 | Quantity | Value | Oracle / notes | Tol | Notes |
 | -------- | ----: | -------------: | --- | ----- |
-| \(\lvert E_{\mathrm{OptB88}} - E_{\mathrm{PBE}}\rvert\) [Ha] (semi-local, `vdw_df=false`) | **0.303** | dual-gate floor \(>10^{-4}\) | \(10^{-4}\) Ha floor | Fails closed if `OptB88VdW` were a PBE alias |
+| \(\lvert E_{\mathrm{OptB88}} - E_{\mathrm{PBE}}\rvert\) [Ha] (semi-local, no nonlocal term) | **0.303** | dual-gate floor \(>10^{-4}\) | \(10^{-4}\) Ha floor | Fails closed if `OptB88VdW` were a PBE alias |
 | \(E_{\mathrm{disp}}\) [Ha] (optB88 density + DRSLL) | **1.5207282287995946×10⁻¹** | frozen ATV value; kernel vs libvdwxc in `gpw-vdw-df-ice` | \(5\times 10^{-5}\) Ha | DRSLL pin family |
 | \(E_{\mathrm{tot}}\) [Ha] (optB88-vdW) | **−34.481701207152035** | frozen until a LIBXC CP2K twin | \(1\times 10^{-3}\) Ha | Integrity bound |
 | \(E_{\mathrm{OptB88}}\) semi-local [Ha] | −34.633774030031404 | context | — | no nonlocal |
@@ -497,7 +492,7 @@ libvdwxc DF2 kernel pin (`vdw_df_lmkll`, `kVdwDf2Zab`).
 
 ```cpp
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
-gpw.vdw_df2 = true;
+gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df2);
 ```
 
 | Quantity | Value | Oracle (offline) | Tol | Notes |

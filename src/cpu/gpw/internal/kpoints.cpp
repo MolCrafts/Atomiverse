@@ -3,13 +3,13 @@
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 
-#include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <variant>
 
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/generators/xbuilder.hpp>
@@ -18,7 +18,9 @@
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h" // Prim, gth_projector_overlap
 #include "atomiverse/cpu/gpw/internal/one_electron.h"  // prim_overlap, prim_kinetic
-#include "atomiverse/cpu/linalg/orbital_tangent.h"     // c_mul, c_dagger_mul (zgemm)
+#include "atomiverse/cpu/gpw/internal/periodic.h"
+#include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/linalg/orbital_tangent.h" // c_mul, c_dagger_mul (zgemm)
 
 #include <omp.h>
 
@@ -36,48 +38,35 @@ constexpr std::size_t kBlochTile = 1024;
 
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
-// Per-axis Bloch phase table e^{2 pi i kappa_d t} for t in [-m, m], indexed
-// t + m. One table per (k, axis); the image phase is the 3-axis product.
-struct PhaseTables
+/// Lattice images within the half-counts and their Bloch phases e^{2πi κ·t}.
+struct BlochImages
 {
-    std::vector<std::vector<Cplx>> ax[3]; // ax[d][ik][t + m[d]]
+    std::vector<LatticeImage> images;
+    std::vector<std::vector<Cplx>> phases; ///< [k][image].
 
-    PhaseTables(const std::vector<KPoint>& kpts, const int m[3])
+    BlochImages(std::span<const KPoint> kpts, const int m[3], const double L[3])
+        : images(lattice_images(m, L)), phases(kpts.size())
     {
-        for (int d = 0; d < 3; ++d)
+        for (std::size_t ik = 0; ik < kpts.size(); ++ik)
         {
-            ax[d].resize(kpts.size());
-            for (std::size_t ik = 0; ik < kpts.size(); ++ik)
-            {
-                std::vector<Cplx>& tab = ax[d][ik];
-                tab.resize(static_cast<std::size_t>(2 * m[d] + 1));
-                for (int t = -m[d]; t <= m[d]; ++t)
-                {
-                    const double arg = kTwoPi * kpts[ik].frac[d] * t;
-                    tab[static_cast<std::size_t>(t + m[d])] = Cplx(std::cos(arg), std::sin(arg));
-                }
-            }
+            const auto axis = [&](int d, int t) {
+                const double arg = kTwoPi * kpts[ik].frac[d] * t;
+                return Cplx(std::cos(arg), std::sin(arg));
+            };
+            phases[ik].reserve(images.size());
+            for (const auto& [t, shift] : images)
+                phases[ik].push_back(axis(0, t[0]) * axis(1, t[1]) * axis(2, t[2]));
         }
     }
 };
 
-// Re Tr(A B) for row-major complex matrices (no conjugation — the physical
-// traces Tr(P T) pair a Hermitian density with a Hermitian operator).
-// (defined in the outer anonymous namespace for reuse by the SCF loop through
-// the header consumers; kept local here — the solver computes its own.)
-
 } // namespace
 
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool gamma_centered)
+std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling)
 {
-    for (int d = 0; d < 3; ++d)
-    {
-        if (mesh[d] < 1)
-        {
-            throw std::invalid_argument("monkhorst_pack: mesh subdivision must be >= 1 (axis " + std::to_string(d) +
-                                        " got " + std::to_string(mesh[d]) + ")");
-        }
-    }
+    const auto& mesh = sampling.mesh;
+    if (std::ranges::any_of(mesh, [](int points) { return points < 1; }))
+        throw std::invalid_argument("GPW: every axis of the k mesh needs at least one point");
 
     std::vector<KPoint> full;
     const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
@@ -92,7 +81,7 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool g
                 for (int d = 0; d < 3; ++d)
                 {
                     // Centering adds half a mesh spacing on even axes.
-                    const int shift = gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
+                    const int shift = sampling.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
                     double f = (2.0 * r[d] - mesh[d] - 1.0 + shift) / (2.0 * static_cast<double>(mesh[d]));
                     // Canonicalize to (-1/2, 1/2].
                     f -= std::floor(f + 0.5);
@@ -106,7 +95,7 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool g
         }
     }
 
-    if (!time_reversal)
+    if (!sampling.time_reversal)
         return full;
 
     // Fold kappa and -kappa (mod 1): keep the first of each pair, double its
@@ -148,135 +137,53 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool g
     return folded;
 }
 
-/// Energy-weighted density \(W = \mathrm{occ}\sum_o \varepsilon_o c_o c_o^\dagger\).
-CplxMatrix energy_weighted_from_occ(const std::vector<Cplx>& C_occ, const std::vector<double>& eps, int nb, int n_occ,
-                                    double occ)
+std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)
 {
-    if (C_occ.size() != static_cast<std::size_t>(nb) * n_occ || eps.size() < static_cast<std::size_t>(n_occ))
-    {
-        throw std::invalid_argument("GPW Bloch occupied orbitals and energies "
-                                    "do not match the AO basis");
-    }
-    CplxMatrix W = xt::zeros<Cplx>({nb, nb});
-    if (n_occ <= 0)
-        return W;
-    for (int o = 0; o < n_occ; ++o)
-    {
-        const double w = occ * eps[static_cast<std::size_t>(o)];
-        for (int i = 0; i < nb; ++i)
-        {
-            const Cplx ci = w * C_occ[static_cast<std::size_t>(i) * n_occ + static_cast<std::size_t>(o)];
-            for (int j = 0; j < nb; ++j)
-                W(i, j) += ci * std::conj(C_occ[static_cast<std::size_t>(j) * n_occ + static_cast<std::size_t>(o)]);
-        }
-    }
-    return W;
-}
-
-/// Energy-weighted density from full Bloch MOs + fractional occupations
-/// \(W=\sum_b f_b\varepsilon_b c_b c_b^\dagger\).
-CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<double>& eps, const std::vector<double>& f)
-{
-    const int nb = static_cast<int>(C.shape(0));
-    const int m = static_cast<int>(C.shape(1));
-    const int nfill = std::min({m, static_cast<int>(eps.size()), static_cast<int>(f.size())});
-    CplxMatrix W = xt::zeros<Cplx>({nb, nb});
-    for (int o = 0; o < nfill; ++o)
-    {
-        const double fo = f[static_cast<std::size_t>(o)];
-        if (!(std::abs(fo) > 1e-14))
-            continue;
-        const double w = fo * eps[static_cast<std::size_t>(o)];
-        for (int i = 0; i < nb; ++i)
-        {
-            const Cplx ci = w * C(i, o);
-            for (int j = 0; j < nb; ++j)
-                W(i, j) += ci * std::conj(C(j, o));
-        }
-    }
-    return W;
-}
-
-namespace
-{
-struct WeightSum
-{
-    double scale;
-    long double scaled_sum;
-};
-
-WeightSum checked_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
-                             std::span<const double> weights, bool gamma_centered)
-{
-    if (gamma_centered && !points.empty())
-        throw std::invalid_argument("GPW k_gamma_centered requires a generated k_mesh");
-    for (int d = 0; d < 3; ++d)
-    {
-        if (mesh[d] < 1)
-            throw std::invalid_argument("GPW: k_mesh subdivisions must be >= 1");
-    }
-    if (points.size() != weights.size())
-        throw std::invalid_argument("GPW: k_points and k_point_weights must have the same length");
+    const auto& [points, weights] = list;
     if (points.empty())
-        return {1, 1};
+        throw std::invalid_argument("GPW: the k-point list is empty");
+    if (points.size() != weights.size())
+        throw std::invalid_argument("GPW: the k-point list needs one weight per point");
     double scale = 0;
     for (std::size_t i = 0; i < points.size(); ++i)
     {
-        for (double coordinate : points[i])
-        {
-            if (!std::isfinite(coordinate))
-                throw std::invalid_argument("GPW: k_points must be finite");
-        }
+        if (!std::ranges::all_of(points[i], [](double coordinate) { return std::isfinite(coordinate); }))
+            throw std::invalid_argument("GPW: k points must be finite");
         if (!std::isfinite(weights[i]))
-            throw std::invalid_argument("GPW: explicit k-point weights must be finite");
+            throw std::invalid_argument("GPW: k-point weights must be finite");
         scale = std::max(scale, std::abs(weights[i]));
     }
     long double total = 0;
     if (scale > 0)
     {
-        for (double weight : weights)
+        for (const double weight : weights)
             total += static_cast<long double>(weight) / scale;
     }
     if (total == 0)
-        throw std::invalid_argument("GPW: explicit k-point weights have zero total");
-    return {scale, total};
-}
-} // namespace
-
-void validate_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights, bool gamma_centered)
-{
-    checked_k_sampling(mesh, points, weights, gamma_centered);
-}
-
-std::vector<KPoint> sample_kpoints(const int mesh[3], bool time_reversal, std::span<const std::array<double, 3>> points,
-                                   std::span<const double> weights, bool gamma_centered)
-{
-    const auto [scale, total] = checked_k_sampling(mesh, points, weights, gamma_centered);
-    if (points.empty())
-        return monkhorst_pack(mesh, time_reversal, gamma_centered);
+        throw std::invalid_argument("GPW: the k-point weights add up to zero");
     std::vector<KPoint> sampled;
     sampled.reserve(points.size());
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const auto weight = static_cast<double>((static_cast<long double>(weights[i]) / scale) / total);
         if (!std::isfinite(weight))
-        {
-            throw std::invalid_argument("GPW: normalized k-point weight "
-                                        "exceeds double precision range");
-        }
+            throw std::invalid_argument("GPW: a normalized k-point weight exceeds double precision range");
         sampled.push_back({{points[i][0], points[i][1], points[i][2]}, weight});
     }
     return sampled;
 }
 
-std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,
-                                                                           const std::vector<double>& radii,
-                                                                           const double L[3], const int m[3],
-                                                                           double screen,
-                                                                           std::span<const FourierOverlapLink> links)
+std::vector<KPoint> sample_kpoints(
+    const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling)
 {
-    const int nb = static_cast<int>(basis.size());
+    return std::visit([](const auto& points) { return sample_kpoints(points); }, sampling);
+}
+
+namespace
+{
+void check_link_arguments(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
+                          const double L[3], const int m[3], double screen)
+{
     if (radii.size() != basis.size())
         throw std::invalid_argument("Fourier overlap: basis/radius shape mismatch");
     if (!(screen >= 0.0) || !std::isfinite(screen))
@@ -291,7 +198,11 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
         if (!(radius >= 0.0) || !std::isfinite(radius))
             throw std::invalid_argument("Fourier overlap: radius must be finite and nonnegative");
     }
+}
 
+/// Indices of the links with equal momentum, which share their integrals.
+std::vector<std::vector<std::size_t>> links_by_momentum(std::span<const FourierOverlapLink> links)
+{
     std::vector<std::vector<std::size_t>> groups;
     for (std::size_t link = 0; link < links.size(); ++link)
     {
@@ -310,26 +221,48 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
             groups.emplace_back();
         groups[group].push_back(link);
     }
+    return groups;
+}
 
-    // Full dot-product phases match the individual-link convention. These
-    // depend only on the integer image and ket k, not on the Gaussian pair.
-    const std::size_t n_images = static_cast<std::size_t>(2 * m[0] + 1) * static_cast<std::size_t>(2 * m[1] + 1) *
-                                 static_cast<std::size_t>(2 * m[2] + 1);
-    std::vector<std::vector<Cplx>> phases(links.size(), std::vector<Cplx>(n_images));
-    std::size_t image = 0;
-    for (int tx = -m[0]; tx <= m[0]; ++tx)
+/// Overlap of a function with an image of another and a plane wave.
+Cplx shifted_overlap_fourier(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<double, 3>& T,
+                             const std::array<double, 3>& q_bohr)
+{
+    Cplx sum{0.0, 0.0};
+    for (const auto& pa : a)
     {
-        for (int ty = -m[1]; ty <= m[1]; ++ty)
+        for (const auto& pb : b)
         {
-            for (int tz = -m[2]; tz <= m[2]; ++tz, ++image)
-            {
-                for (std::size_t link = 0; link < links.size(); ++link)
-                {
-                    const auto& k = links[link].ket_frac;
-                    const double arg = kTwoPi * (k[0] * tx + k[1] * ty + k[2] * tz);
-                    phases[link][image] = {std::cos(arg), std::sin(arg)};
-                }
-            }
+            GridPrimitive shifted = pb;
+            for (int d = 0; d < 3; ++d)
+                shifted.center[d] += T[d];
+            sum += prim_overlap_fourier(pa, shifted, q_bohr.data());
+        }
+    }
+    return sum;
+}
+} // namespace
+
+std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,
+                                                                           const std::vector<double>& radii,
+                                                                           const double L[3], const int m[3],
+                                                                           double screen,
+                                                                           std::span<const FourierOverlapLink> links)
+{
+    const int nb = static_cast<int>(basis.size());
+    check_link_arguments(basis, radii, L, m, screen);
+    const std::vector<std::vector<std::size_t>> groups = links_by_momentum(links);
+    // The phase does not depend on the Gaussian pair.
+    const std::vector<LatticeImage> images = lattice_images(m, L);
+    std::vector<std::vector<Cplx>> phases(links.size());
+    for (std::size_t link = 0; link < links.size(); ++link)
+    {
+        const auto& k = links[link].ket_frac;
+        phases[link].reserve(images.size());
+        for (const auto& [t, shift] : images)
+        {
+            const double arg = kTwoPi * (k[0] * t[0] + k[1] * t[1] + k[2] * t[2]);
+            phases[link].emplace_back(std::cos(arg), std::sin(arg));
         }
     }
     std::vector<std::vector<Cplx>> operators(links.size(), std::vector<Cplx>(static_cast<std::size_t>(nb) * nb));
@@ -357,35 +290,17 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
                     const double* ac = a[0].center;
                     const double* bc = b[0].center;
                     const std::size_t element = static_cast<std::size_t>(i) * nb + j;
-                    std::size_t image = 0;
-                    for (int tx = -m[0]; tx <= m[0]; ++tx)
+                    for (std::size_t image = 0; image < images.size(); ++image)
                     {
-                        for (int ty = -m[1]; ty <= m[1]; ++ty)
-                        {
-                            for (int tz = -m[2]; tz <= m[2]; ++tz, ++image)
-                            {
-                                const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
-                                const double dx = ac[0] - bc[0] - T[0];
-                                const double dy = ac[1] - bc[1] - T[1];
-                                const double dz = ac[2] - bc[2] - T[2];
-                                if (dx * dx + dy * dy + dz * dz > reach2)
-                                    continue;
-                                Cplx local{0.0, 0.0};
-                                for (const auto& pa : a)
-                                {
-                                    for (const auto& pb : b)
-                                    {
-                                        GridPrimitive shifted = pb;
-                                        shifted.center[0] += T[0];
-                                        shifted.center[1] += T[1];
-                                        shifted.center[2] += T[2];
-                                        local += prim_overlap_fourier(pa, shifted, q_bohr.data());
-                                    }
-                                }
-                                for (const std::size_t link : group_links)
-                                    operators[link][element] += phases[link][image] * local;
-                            }
-                        }
+                        const auto& T = images[image].shift;
+                        const double dx = ac[0] - bc[0] - T[0];
+                        const double dy = ac[1] - bc[1] - T[1];
+                        const double dz = ac[2] - bc[2] - T[2];
+                        if (dx * dx + dy * dy + dz * dz > reach2)
+                            continue;
+                        const Cplx local = shifted_overlap_fourier(a, b, T, q_bohr);
+                        for (const std::size_t link : group_links)
+                            operators[link][element] += phases[link][image] * local;
                     }
                 }
             }
@@ -498,6 +413,34 @@ double OrbitalSupport::radius(const GridPrimitive& p) const
     return radii.at({p.center[0], p.center[1], p.center[2], p.alpha});
 }
 
+namespace
+{
+/// Overlap and kinetic energy of a function with an image of another, from
+/// the primitives whose supports touch.
+/// @param r2 Squared distance of the two centers.
+void supported_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<double, 3>& T,
+                        double r2, const OrbitalSupport& support, double& s_sum, double& t_sum)
+{
+    for (const auto& u : a)
+    {
+        for (const auto& v : b)
+        {
+            const double cutoff = support.radius(u) + support.radius(v);
+            if (r2 > cutoff * cutoff)
+                continue;
+            GridPrimitive shifted = v;
+            for (int d = 0; d < 3; ++d)
+                shifted.center[d] += T[d];
+            double sv = 0.0;
+            double tv = 0.0;
+            prim_ST(u, shifted, sv, tv);
+            s_sum += sv;
+            t_sum += tv;
+        }
+    }
+}
+} // namespace
+
 void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
                              const double L[3], const int m[3], double screen, const std::vector<KPoint>& kpts,
                              std::vector<CplxMatrix>& S_k, std::vector<CplxMatrix>& T_k, double eps_default)
@@ -507,45 +450,7 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
     const int nk = static_cast<int>(kpts.size());
     S_k.assign(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     T_k.assign(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    const PhaseTables ph(kpts, m);
-
-    // Flattened image list + pre-multiplied Bloch phases (one Cplx per k·image).
-    // Saves two complex multiplies per (image, k) in the pair loop.
-    const int nx = 2 * m[0] + 1;
-    const int ny = 2 * m[1] + 1;
-    const int nz = 2 * m[2] + 1;
-    const int nimg = nx * ny * nz;
-    struct Img
-    {
-        int tx, ty, tz;
-        double T[3];
-    };
-    std::vector<Img> imgs(static_cast<std::size_t>(nimg));
-    std::vector<Cplx> phase_ik(static_cast<std::size_t>(nk) * static_cast<std::size_t>(nimg));
-    int ii = 0;
-    for (int tx = -m[0]; tx <= m[0]; ++tx)
-    {
-        for (int ty = -m[1]; ty <= m[1]; ++ty)
-        {
-            for (int tz = -m[2]; tz <= m[2]; ++tz, ++ii)
-            {
-                imgs[static_cast<std::size_t>(ii)].tx = tx;
-                imgs[static_cast<std::size_t>(ii)].ty = ty;
-                imgs[static_cast<std::size_t>(ii)].tz = tz;
-                imgs[static_cast<std::size_t>(ii)].T[0] = tx * L[0];
-                imgs[static_cast<std::size_t>(ii)].T[1] = ty * L[1];
-                imgs[static_cast<std::size_t>(ii)].T[2] = tz * L[2];
-                for (int ik = 0; ik < nk; ++ik)
-                {
-                    phase_ik[static_cast<std::size_t>(ik) * static_cast<std::size_t>(nimg) +
-                             static_cast<std::size_t>(ii)] =
-                        ph.ax[0][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tx + m[0])] *
-                        ph.ax[1][static_cast<std::size_t>(ik)][static_cast<std::size_t>(ty + m[1])] *
-                        ph.ax[2][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tz + m[2])];
-                }
-            }
-        }
-    }
+    const BlochImages bloch(kpts, m, L);
 
     // Upper-triangle pair list for load-balanced OMP (row-parallel left the
     // last rows starved; dynamic pair chunks balance better).
@@ -575,73 +480,42 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
         const double reach2 = reach * reach;
         const double* ac = a[0].center;
         const double* bc = b[0].center;
-        // Pack live images first (branch-free ST + phase over a short list).
-        // For diamond Si + MOLOPT most of nimg is dead — packing cuts mispredicts.
-        thread_local std::vector<int> live;
-        live.clear();
-        live.reserve(32);
-        for (int im = 0; im < nimg; ++im)
-        {
-            const Img& img = imgs[static_cast<std::size_t>(im)];
-            const double dx = ac[0] - bc[0] - img.T[0];
-            const double dy = ac[1] - bc[1] - img.T[1];
-            const double dz = ac[2] - bc[2] - img.T[2];
-            if (dx * dx + dy * dy + dz * dz <= reach2)
-                live.push_back(im);
-        }
         std::vector<Cplx> s_acc(static_cast<std::size_t>(nk), Cplx(0, 0));
         std::vector<Cplx> t_acc(static_cast<std::size_t>(nk), Cplx(0, 0));
-        for (int im : live)
+        for (std::size_t image = 0; image < bloch.images.size(); ++image)
         {
-            const Img& img = imgs[static_cast<std::size_t>(im)];
+            const auto& T = bloch.images[image].shift;
+            const double dx = ac[0] - bc[0] - T[0];
+            const double dy = ac[1] - bc[1] - T[1];
+            const double dz = ac[2] - bc[2] - T[2];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (r2 > reach2)
+                continue;
             double s_im = 0.0;
             double t_im = 0.0;
             if (support.radii.empty())
             {
-                contracted_ST_shift(a, b, img.T, s_im, t_im);
+                contracted_ST_shift(a, b, T.data(), s_im, t_im);
             }
             else
             {
-                double r2 = 0;
-                for (int d = 0; d < 3; ++d)
-                {
-                    double delta = ac[d] - bc[d] - img.T[d];
-                    r2 += delta * delta;
-                }
-                for (const auto& u : a)
-                {
-                    for (const auto& v : b)
-                    {
-                        double cutoff = support.radius(u) + support.radius(v);
-                        if (r2 > cutoff * cutoff)
-                            continue;
-                        auto q = v;
-                        for (int d = 0; d < 3; ++d)
-                            q.center[d] += img.T[d];
-                        double sv;
-                        double tv;
-                        prim_ST(u, q, sv, tv);
-                        s_im += sv;
-                        t_im += tv;
-                    }
-                }
+                supported_ST_shift(a, b, T, r2, support, s_im, t_im);
             }
             for (int ik = 0; ik < nk; ++ik)
             {
-                const Cplx phase = phase_ik[static_cast<std::size_t>(ik) * static_cast<std::size_t>(nimg) +
-                                            static_cast<std::size_t>(im)];
-                s_acc[static_cast<std::size_t>(ik)] += phase * s_im;
-                t_acc[static_cast<std::size_t>(ik)] += phase * t_im;
+                const Cplx phase = bloch.phases[ik][image];
+                s_acc[ik] += phase * s_im;
+                t_acc[ik] += phase * t_im;
             }
         }
         for (int ik = 0; ik < nk; ++ik)
         {
-            S_k[static_cast<std::size_t>(ik)](i, j) = s_acc[static_cast<std::size_t>(ik)];
-            T_k[static_cast<std::size_t>(ik)](i, j) = t_acc[static_cast<std::size_t>(ik)];
+            S_k[ik](i, j) = s_acc[ik];
+            T_k[ik](i, j) = t_acc[ik];
             if (j != i)
             {
-                S_k[static_cast<std::size_t>(ik)](j, i) = std::conj(s_acc[static_cast<std::size_t>(ik)]);
-                T_k[static_cast<std::size_t>(ik)](j, i) = std::conj(t_acc[static_cast<std::size_t>(ik)]);
+                S_k[ik](j, i) = std::conj(s_acc[ik]);
+                T_k[ik](j, i) = std::conj(t_acc[ik]);
             }
         }
     }
@@ -658,127 +532,106 @@ struct BlochProjectors
     std::vector<char> active;
 };
 
-BlochProjectors bloch_projectors(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
-                                 const GpwAtom& at, const double L[3], const int mimg[3], double proj_eps, int nk,
-                                 const PhaseTables& ph, const OrbitalSupport& support,
-                                 const std::vector<std::array<GridBasisFunction, 3>>* derivatives = nullptr,
-                                 int axis = 0)
+/// Overlaps of the primitives, moved by T, with every projector of an atom.
+/// @param reach Range of the projectors [Bohr].
+/// @param out One value per slot.
+/// @return Whether a value is not zero.
+bool project_image(const GridBasisFunction& primitives, const GpwAtom& at, const std::vector<int>& offsets,
+                   const std::array<double, 3>& T, double distance2, double reach, const OrbitalSupport& support,
+                   std::vector<double>& out)
 {
-    const int nb = static_cast<int>(basis.size());
-    double rmax_ch = 0.0;
-    for (const auto& ch : at.nonlocal)
-        rmax_ch = std::max(rmax_ch, ch.r);
-    const double proj_reach = rmax_ch * proj_eps;
-    // Flat slot layout over (channel, m, iproj).
-    int nslot = 0;
-    std::vector<int> choff(at.nonlocal.size());
-    for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
+    std::ranges::fill(out, 0.0);
+    bool found = false;
+    for (const auto& p : primitives)
     {
-        choff[c] = nslot;
-        nslot += (2 * at.nonlocal[c].l + 1) * at.nonlocal[c].nproj;
-    }
-    const double* A = at.pos;
-    // O_mu^k[slot] = <chi_mu^k | p_A> = sum_T e^{-i k T} <phi_mu(.-T)|p_A>.
-    // per-k, per-basis slot vectors (complex); (nb x nslot) per k.
-    std::vector<std::vector<Cplx>> O(static_cast<std::size_t>(nk),
-                                     std::vector<Cplx>(static_cast<std::size_t>(nb) * nslot, Cplx(0, 0)));
-    std::vector<char> any(static_cast<std::size_t>(nb), 0);
-
-#pragma omp parallel for schedule(dynamic, 4)
-    for (int mu = 0; mu < nb; ++mu)
-    {
-        const auto index = static_cast<std::size_t>(mu);
-        const auto& bf = basis[index];
-        if (bf.empty())
+        if (p.coeff == 0.0)
             continue;
-        const auto& primitives = derivatives ? (*derivatives)[index][axis] : bf;
-        const double reach = radii[static_cast<std::size_t>(mu)] + proj_reach;
-        const double reach2 = reach * reach;
-        std::vector<double> o_im(static_cast<std::size_t>(nslot));
-        bool got = false;
-        for (int tx = -mimg[0]; tx <= mimg[0]; ++tx)
+        if (!support.radii.empty())
         {
-            for (int ty = -mimg[1]; ty <= mimg[1]; ++ty)
+            const double cutoff = support.radius(p) + reach;
+            if (distance2 > cutoff * cutoff)
+                continue;
+        }
+        const Prim g{p.alpha, {p.center[0] + T[0], p.center[1] + T[1], p.center[2] + T[2]}, {p.l[0], p.l[1], p.l[2]}};
+        for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
+        {
+            const auto& ch = at.nonlocal[c];
+            for (int slot = 0; slot < (2 * ch.l + 1) * ch.nproj; ++slot)
             {
-                for (int tz = -mimg[2]; tz <= mimg[2]; ++tz)
+                const double v =
+                    p.coeff * gth_projector_overlap(g, at.pos, ch.l, slot % ch.nproj + 1, ch.r, slot / ch.nproj);
+                if (v != 0.0)
                 {
-                    const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
-                    const double dx = bf[0].center[0] + T[0] - A[0];
-                    const double dy = bf[0].center[1] + T[1] - A[1];
-                    const double dz = bf[0].center[2] + T[2] - A[2];
-                    if (dx * dx + dy * dy + dz * dz > reach2)
-                        continue;
-                    std::ranges::fill(o_im, 0.0);
-                    bool nz = false;
-                    for (const auto& p : primitives)
-                    {
-                        if (p.coeff == 0.0)
-                            continue;
-                        if (!support.radii.empty())
-                        {
-                            double reach_p = support.radius(p) + proj_reach;
-                            if (dx * dx + dy * dy + dz * dz > reach_p * reach_p)
-                                continue;
-                        }
-                        Prim g;
-                        g.alpha = p.alpha;
-                        g.center[0] = p.center[0] + T[0];
-                        g.center[1] = p.center[1] + T[1];
-                        g.center[2] = p.center[2] + T[2];
-                        g.l[0] = p.l[0];
-                        g.l[1] = p.l[1];
-                        g.l[2] = p.l[2];
-                        for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
-                        {
-                            const auto& ch = at.nonlocal[c];
-                            const int nm = 2 * ch.l + 1;
-                            for (int mm = 0; mm < nm; ++mm)
-                            {
-                                for (int ip = 0; ip < ch.nproj; ++ip)
-                                {
-                                    const double v = p.coeff * gth_projector_overlap(g, A, ch.l, ip + 1, ch.r, mm);
-                                    if (v != 0.0)
-                                    {
-                                        o_im[static_cast<std::size_t>(choff[c] + mm * ch.nproj + ip)] += v;
-                                        nz = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!nz)
-                        continue;
-                    got = true;
-                    for (int ik = 0; ik < nk; ++ik)
-                    {
-                        // Slot gather with the PLAIN phase e^{+2πi κ·t}:
-                        // summing the projector images T″ collapses the
-                        // double Bloch sum to V_nl^k(μν) = Σ_A O_μ h
-                        // conj(O_ν) with O_μ = Σ_u e^{−iku}⟨φ_μ(·−u)|p⟩;
-                        // storing O′ = conj(O) here lets the assembly
-                        // below keep the ⟨bra|·|ket⟩ shape
-                        // conj(O′_μ)·h·O′_ν ≡ O_μ·h·conj(O_ν). Putting
-                        // the conjugate on the gather instead (the naive
-                        // ⟨χ_μ|p_A⟩ reading) evaluates V_nl at −k — it
-                        // stays Hermitian and Γ/zone-boundary exact, but
-                        // broke the supercell folding identity by 2 Ha at
-                        // κ = ±1/4 (caught by acceptance gate A2).
-                        const Cplx phase =
-                            ph.ax[0][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tx + mimg[0])] *
-                            ph.ax[1][static_cast<std::size_t>(ik)][static_cast<std::size_t>(ty + mimg[1])] *
-                            ph.ax[2][static_cast<std::size_t>(ik)][static_cast<std::size_t>(tz + mimg[2])];
-                        Cplx* dst = O[static_cast<std::size_t>(ik)].data() + static_cast<std::size_t>(mu) * nslot;
-                        for (int t = 0; t < nslot; ++t)
-                            dst[t] += phase * o_im[static_cast<std::size_t>(t)];
-                    }
+                    out[offsets[c] + slot] += v;
+                    found = true;
                 }
             }
         }
-        if (got)
-            any[static_cast<std::size_t>(mu)] = 1;
     }
+    return found;
+}
 
-    return {nslot, std::move(choff), std::move(O), std::move(any)};
+/// Bloch sums of the projector overlaps of one atom.
+/// @param reach_factor Range of a projector in units of its radius.
+/// @param derivatives Primitives that replace those of the basis; the images
+///        stay those of the basis.
+BlochProjectors bloch_projectors(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
+                                 const GpwAtom& at, const BlochImages& bloch, double reach_factor,
+                                 const OrbitalSupport& support,
+                                 const std::vector<std::array<GridBasisFunction, 3>>* derivatives = nullptr,
+                                 int axis = 0)
+{
+    double rmax_ch = 0.0;
+    for (const auto& ch : at.nonlocal)
+        rmax_ch = std::max(rmax_ch, ch.r);
+    const double proj_reach = rmax_ch * reach_factor;
+    // Slots run over the channel, m and the projector.
+    int nslot = 0;
+    std::vector<int> offsets;
+    offsets.reserve(at.nonlocal.size());
+    for (const auto& ch : at.nonlocal)
+    {
+        offsets.push_back(nslot);
+        nslot += (2 * ch.l + 1) * ch.nproj;
+    }
+    // One row of slots per basis function.
+    std::vector<std::vector<Cplx>> overlaps(bloch.phases.size(), std::vector<Cplx>(basis.size() * nslot, Cplx(0, 0)));
+    std::vector<char> active(basis.size(), 0);
+
+#pragma omp parallel for schedule(dynamic, 4)
+    for (std::size_t mu = 0; mu < basis.size(); ++mu)
+    {
+        const auto& bf = basis[mu];
+        if (bf.empty())
+            continue;
+        const auto& primitives = derivatives ? (*derivatives)[mu][axis] : bf;
+        const double reach = radii[mu] + proj_reach;
+        std::vector<double> values(static_cast<std::size_t>(nslot));
+        for (std::size_t image = 0; image < bloch.images.size(); ++image)
+        {
+            const auto& T = bloch.images[image].shift;
+            const double dx = bf[0].center[0] + T[0] - at.pos[0];
+            const double dy = bf[0].center[1] + T[1] - at.pos[1];
+            const double dz = bf[0].center[2] + T[2] - at.pos[2];
+            const double distance2 = dx * dx + dy * dy + dz * dz;
+            if (distance2 > reach * reach ||
+                !project_image(primitives, at, offsets, T, distance2, proj_reach, support, values))
+                continue;
+            active[mu] = 1;
+            for (std::size_t ik = 0; ik < overlaps.size(); ++ik)
+            {
+                // The matrix is O_μ h conj(O_ν) with
+                // O_μ = Σ_u e^{-iku} <φ_μ(·-u)|p>. The sums here are conj(O),
+                // hence the plain phase: conj(O'_μ) h O'_ν is the same matrix.
+                // The conjugate phase would give the matrix at -k.
+                const Cplx phase = bloch.phases[ik][image];
+                Cplx* row = overlaps[ik].data() + mu * nslot;
+                for (int slot = 0; slot < nslot; ++slot)
+                    row[slot] += phase * values[slot];
+            }
+        }
+    }
+    return {nslot, std::move(offsets), std::move(overlaps), std::move(active)};
 }
 
 std::vector<Cplx> couple_projectors(const GpwAtom& at, const BlochProjectors& projectors, int ik)
@@ -806,8 +659,8 @@ std::vector<Cplx> couple_projectors(const GpwAtom& at, const BlochProjectors& pr
                 {
                     Cplx s(0, 0);
                     for (int p2 = 0; p2 < ch.nproj; ++p2)
-                        s += ch.hij(p1, p2) * src[static_cast<std::size_t>(base + p2)];
-                    dst[static_cast<std::size_t>(base + p1)] = s;
+                        s += ch.hij(p1, p2) * src[base + p2];
+                    dst[base + p1] = s;
                 }
             }
         }
@@ -975,14 +828,14 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k, const std::vector<GridBasis
     const OrbitalSupport support(basis, eps_default);
     const int nb = static_cast<int>(basis.size());
     const int nk = static_cast<int>(kpts.size());
-    const PhaseTables ph(kpts, mimg);
+    const BlochImages bloch(kpts, mimg, L);
     const double proj_eps = std::sqrt(2.0 * std::log(1.0 / screen));
 
     for (const auto& at : atoms)
     {
         if (at.nonlocal.empty())
             continue;
-        const auto projectors = bloch_projectors(basis, radii, at, L, mimg, proj_eps, nk, ph, support);
+        const auto projectors = bloch_projectors(basis, radii, at, bloch, proj_eps, support);
         const int nslot = projectors.slots;
         const auto& any = projectors.active;
         for (int ik = 0; ik < nk; ++ik)
@@ -1011,11 +864,12 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k, const std::vector<GridBasis
     }
 }
 
+namespace
+{
 template <class ConsumeRow>
-static void projector_force_rows(const GpwGeometry& geometry,
-                                 const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-                                 std::span<const int> owner, double screen, std::size_t nk_density, double eps_default,
-                                 ConsumeRow consume)
+void projector_force_rows(const GpwGeometry& geometry, const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+                          std::span<const int> owner, double screen, std::size_t nk_density, double eps_default,
+                          ConsumeRow consume)
 {
     const OrbitalSupport support(geometry.ao.basis, eps_default);
     const auto& ao = geometry.ao;
@@ -1024,16 +878,15 @@ static void projector_force_rows(const GpwGeometry& geometry,
     const auto& kpts = geometry.kpoints.empty() ? gamma : geometry.kpoints;
     if (nk_density != kpts.size())
         throw std::invalid_argument("GPW projector forces require one density per k-point");
-    const auto* cell = geometry.cell.data();
     const int nk = static_cast<int>(kpts.size());
-    const PhaseTables ph(kpts, ao.mimg);
+    const BlochImages bloch(kpts, ao.mimg, geometry.cell.data());
     const double proj_eps = std::sqrt(2.0 * std::log(1.0 / screen));
     for (std::size_t A = 0; A < geometry.atoms.size(); ++A)
     {
         const auto& at = geometry.atoms[A];
         if (at.nonlocal.empty())
             continue;
-        const auto projectors = bloch_projectors(ao.basis, ao.radii, at, cell, ao.mimg, proj_eps, nk, ph, support);
+        const auto projectors = bloch_projectors(ao.basis, ao.radii, at, bloch, proj_eps, support);
         const auto nslot = static_cast<std::size_t>(projectors.slots);
         std::vector<std::vector<Cplx>> coupled(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik)
@@ -1041,8 +894,7 @@ static void projector_force_rows(const GpwGeometry& geometry,
         for (int axis = 0; axis < 3; ++axis)
         {
             // Differentiate exactly the AO images used for the SCF projector.
-            const auto deriv =
-                bloch_projectors(ao.basis, ao.radii, at, cell, ao.mimg, proj_eps, nk, ph, support, &derivatives, axis);
+            const auto deriv = bloch_projectors(ao.basis, ao.radii, at, bloch, proj_eps, support, &derivatives, axis);
             for (int mu = 0; mu < ao.nb(); ++mu)
             {
                 const auto u = static_cast<std::size_t>(mu);
@@ -1070,6 +922,7 @@ static void projector_force_rows(const GpwGeometry& geometry,
         }
     }
 }
+} // namespace
 
 template <class Matrix>
 void add_nonlocal_kb_k_forces(const GpwGeometry& geometry,
@@ -1116,6 +969,85 @@ template void add_nonlocal_kb_k_forces(const GpwGeometry& geometry,
                                        std::span<const int> owner, std::span<const CplxMatrix> density, double screen,
                                        std::vector<std::array<double, 3>>& force, double);
 
+namespace
+{
+/// Position in the cell of an index beyond it, and the image it is in.
+long wrap_index(long i, long n) { return ((i % n) + n) % n; }
+long image_index(long i, long n) { return (i - wrap_index(i, n)) / n; }
+
+/// Phases of the images a window covers: [k][axis][image - first image].
+using WindowPhases = std::vector<std::array<std::vector<Cplx>, 3>>;
+
+WindowPhases window_phases(const GaussianWindow& window, const UniformGrid& grid, const std::vector<KPoint>& kpts)
+{
+    WindowPhases phases(kpts.size());
+    for (std::size_t k = 0; k < kpts.size(); ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            const long first = image_index(window.lo[d], grid.n[d]);
+            const long last = image_index(window.lo[d] + window.width[d] - 1, grid.n[d]);
+            for (long t = first; t <= last; ++t)
+            {
+                // The function in image t of the window is the one of the
+                // atom moved by -t.
+                const double arg = -kTwoPi * kpts[k].frac[d] * static_cast<double>(t);
+                phases[k][d].emplace_back(std::cos(arg), std::sin(arg));
+            }
+        }
+    }
+    return phases;
+}
+
+/// Bloch sums along the z line through the window points (x, y) and their
+/// images. The cutoff applies to one image of the whole function, neither to
+/// a primitive nor to the sum of the images.
+/// @param line Buffer for one image of the window.
+/// @param sums One line of the cell for each k point.
+void sum_line_images(const GridBasisFunction& bf, const GaussianWindow& window, const UniformGrid& grid, long x, long y,
+                     const WindowPhases& phases, double eps, std::vector<double>& line, std::vector<Cplx>& sums)
+{
+    const auto& [lo, width, axis] = window;
+    const long n2 = grid.n[2];
+    const long first_image = image_index(lo[2], n2);
+    const long last_image = image_index(lo[2] + width[2] - 1, n2);
+    std::ranges::fill(sums, Cplx{});
+    for (long i = x; i < lo[0] + width[0]; i += grid.n[0])
+    {
+        const long ti = image_index(i, grid.n[0]) - image_index(lo[0], grid.n[0]);
+        for (long j = y; j < lo[1] + width[1]; j += grid.n[1])
+        {
+            const long tj = image_index(j, grid.n[1]) - image_index(lo[1], grid.n[1]);
+            std::ranges::fill(line, 0.0);
+            for (std::size_t a = 0; a < bf.size(); ++a)
+            {
+                const double xy =
+                    bf[a].coeff * axis[0][a * width[0] + (i - lo[0])] * axis[1][a * width[1] + (j - lo[1])];
+                const double* z = axis[2].data() + a * width[2];
+                for (long t = 0; t < width[2]; ++t)
+                    line[t] += xy * z[t];
+            }
+            for (long image = first_image; image <= last_image; ++image)
+            {
+                const long start = image * n2;
+                const long end = std::min(n2, lo[2] + width[2] - start);
+                for (long z = std::max(0L, lo[2] - start); z < end; ++z)
+                {
+                    const double value = line[start + z - lo[2]];
+                    if (std::fabs(value) <= eps)
+                        continue;
+                    for (std::size_t k = 0; k < phases.size(); ++k)
+                    {
+                        const Cplx phase = phases[k][0][ti] * phases[k][1][tj] * phases[k][2][image - first_image];
+                        sums[k * n2 + z] += phase * value;
+                    }
+                }
+            }
+        }
+    }
+}
+} // namespace
+
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
                                         const std::vector<KPoint>& kpts, double eps)
 {
@@ -1133,135 +1065,30 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
         kbg.gidx[static_cast<std::size_t>(g)] = g;
     kbg.chi.assign(static_cast<std::size_t>(nk), std::vector<Cplx>(static_cast<std::size_t>(npts) * nb, Cplx(0, 0)));
 
-    const long n0 = grid.n[0];
-    const long n1 = grid.n[1];
-    const long n2 = grid.n[2];
-    const double d0 = grid.L[0] / n0, d1 = grid.L[1] / n1, d2 = grid.L[2] / n2;
-
 #pragma omp parallel for schedule(dynamic, 1)
     for (int u = 0; u < nb; ++u)
     {
         const GridBasisFunction& bf = basis[static_cast<std::size_t>(u)];
         if (bf.empty())
             continue;
-        const double rc = basis_function_radius(bf, eps);
-        const double c[3] = {bf[0].center[0], bf[0].center[1], bf[0].center[2]};
-        const long n[3] = {n0, n1, n2};
-        const double dx[3] = {d0, d1, d2};
-        long lo[3];
-        long hi[3];
-        for (int d = 0; d < 3; ++d)
-        {
-            const long ih = static_cast<long>(std::ceil(rc / dx[d]));
-            const long ic = static_cast<long>(std::floor(c[d] / dx[d]));
-            lo[d] = ic - ih;
-            hi[d] = ic + ih;
-        }
-        // Per-axis image index range of the unwrapped window and its phase
-        // table: cell index i lies in image t = (i - wrap(i)) / n.
-        auto img_of = [](long i, long nn) {
-            const long ii = ((i % nn) + nn) % nn;
-            return (i - ii) / nn;
-        };
-        long tlo[3];
-        long thi[3];
-        for (int d = 0; d < 3; ++d)
-        {
-            tlo[d] = img_of(lo[d], n[d]);
-            thi[d] = img_of(hi[d], n[d]);
-        }
-        std::vector<std::vector<std::vector<Cplx>>> ptab(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik)
-        {
-            ptab[static_cast<std::size_t>(ik)].resize(3);
-            for (int d = 0; d < 3; ++d)
-            {
-                auto& tab = ptab[static_cast<std::size_t>(ik)][static_cast<std::size_t>(d)];
-                tab.resize(static_cast<std::size_t>(thi[d] - tlo[d] + 1));
-                for (long t = tlo[d]; t <= thi[d]; ++t)
-                {
-                    // chi accumulates with e^{-2 pi i kappa . t'} (the window
-                    // cell t' holds the image T = -T').
-                    const double arg = -kTwoPi * kpts[static_cast<std::size_t>(ik)].frac[d] * static_cast<double>(t);
-                    tab[static_cast<std::size_t>(t - tlo[d])] = Cplx(std::cos(arg), std::sin(arg));
-                }
-            }
-        }
-        // Each Cartesian primitive separates into three one-dimensional
-        // factors. Contract a contiguous z line before screening: neither
-        // individual primitives nor already summed images have the AO cutoff.
-        long len[3];
-        std::vector<double> axis[3];
-        for (int d = 0; d < 3; ++d)
-        {
-            len[d] = hi[d] - lo[d] + 1;
-            axis[d].resize(bf.size() * len[d]);
-            for (std::size_t a = 0; a < bf.size(); ++a)
-            {
-                const auto& p = bf[a];
-                for (long t = 0; t < len[d]; ++t)
-                {
-                    const double r = grid.origin[d] + grid.L[d] * (lo[d] + t) / n[d];
-                    const double x = r - p.center[d];
-                    double f = std::exp(-p.alpha * x * x);
-                    for (int q = 0; q < p.l[d]; ++q)
-                        f *= x;
-                    axis[d][a * len[d] + t] = f;
-                }
-            }
-        }
-
-        // Group images of the same wrapped line, retaining i,j,z image
-        // order. Write each strided grid coefficient only once.
-        std::vector<double> line(len[2]);
+        const GaussianWindow window(grid, bf, /*periodic=*/true, eps);
+        const auto phases = window_phases(window, grid, kpts);
+        const long n0 = grid.n[0];
+        const long n1 = grid.n[1];
+        const long n2 = grid.n[2];
+        std::vector<double> line(window.width[2]);
         std::vector<Cplx> sums(kpts.size() * n2);
-        for (long x = lo[0]; x <= std::min(hi[0], lo[0] + n0 - 1); ++x)
+        for (long x = window.lo[0]; x < window.lo[0] + std::min(window.width[0], n0); ++x)
         {
-            const long ii = x - img_of(x, n0) * n0;
-            for (long y = lo[1]; y <= std::min(hi[1], lo[1] + n1 - 1); ++y)
+            const long i = wrap_index(x, n0);
+            for (long y = window.lo[1]; y < window.lo[1] + std::min(window.width[1], n1); ++y)
             {
-                const long jj = y - img_of(y, n1) * n1;
-                const long base = (ii * n1 + jj) * n2;
-                std::ranges::fill(sums, Cplx{});
-                for (long i = x; i <= hi[0]; i += n0)
-                {
-                    const long ti = (i - ii) / n0 - tlo[0];
-                    for (long j = y; j <= hi[1]; j += n1)
-                    {
-                        const long tj = (j - jj) / n1 - tlo[1];
-                        std::ranges::fill(line, 0.0);
-                        for (std::size_t a = 0; a < bf.size(); ++a)
-                        {
-                            const double xy =
-                                bf[a].coeff * axis[0][a * len[0] + (i - lo[0])] * axis[1][a * len[1] + (j - lo[1])];
-                            const double* z = axis[2].data() + a * len[2];
-                            for (long t = 0; t < len[2]; ++t)
-                                line[t] += xy * z[t];
-                        }
-                        for (long image = tlo[2]; image <= thi[2]; ++image)
-                        {
-                            const long start = image * n2;
-                            const long first = std::max(0L, lo[2] - start);
-                            const long end = std::min(n2, hi[2] - start + 1);
-                            for (long z = first; z < end; ++z)
-                            {
-                                const double val = line[start + z - lo[2]];
-                                if (std::fabs(val) <= eps)
-                                    continue;
-                                for (std::size_t k = 0; k < kpts.size(); ++k)
-                                {
-                                    const auto& pt = ptab[k];
-                                    const Cplx phase = pt[0][ti] * pt[1][tj] * pt[2][image - tlo[2]];
-                                    sums[k * n2 + z] += phase * val;
-                                }
-                            }
-                        }
-                    }
-                }
+                const long j = wrap_index(y, n1);
+                sum_line_images(bf, window, grid, x, y, phases, eps, line, sums);
                 for (std::size_t k = 0; k < kpts.size(); ++k)
                 {
                     for (long z = 0; z < n2; ++z)
-                        kbg.chi[k][static_cast<std::size_t>(base + z) * nb + u] = sums[k * n2 + z];
+                        kbg.chi[k][static_cast<std::size_t>((i * n1 + j) * n2 + z) * nb + u] = sums[k * n2 + z];
                 }
             }
         }
@@ -1408,7 +1235,7 @@ KOrth::KOrth(const CplxMatrix& S_k, double tau)
     X = xt::zeros<Cplx>({n, m});
     for (int j = 0; j < m; ++j)
     {
-        const double inv_sqrt = 1.0 / std::sqrt(s[static_cast<std::size_t>(first + j)]);
+        const double inv_sqrt = 1.0 / std::sqrt(s[first + j]);
         for (int i = 0; i < n; ++i)
             X(i, j) = U(i, first + j) * inv_sqrt;
     }
@@ -1435,13 +1262,10 @@ CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ)
 {
     const auto nb = C.shape(0);
     const auto nfill = std::min(C.shape(1), occ.size());
-    std::size_t active = 0;
-    for (double f : occ.first(nfill))
-    {
-        if (f > 1e-14)
-            ++active;
-    }
-    if (!active)
+    // Methfessel-Paxton smearing has negative occupations, which count too.
+    const auto counts = [](double f) { return std::abs(f) > 1e-14; };
+    const auto active = static_cast<std::size_t>(std::ranges::count_if(occ.first(nfill), counts));
+    if (active == 0)
         return xt::zeros<Cplx>({nb, nb});
     // Pack only contributing columns. The left factor carries the occupation
     // once, preserving the scalar contraction's screening and phase convention.
@@ -1452,7 +1276,7 @@ CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ)
         std::size_t b = 0;
         for (std::size_t o = 0; o < nfill; ++o)
         {
-            if (!(occ[o] > 1e-14))
+            if (!counts(occ[o]))
                 continue;
             weighted(i, b) = occ[o] * C(i, o);
             adjoint(b++, i) = std::conj(C(i, o));
@@ -1466,6 +1290,54 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P, const CplxMatr
     const CplxMatrix comm = linalg::c_mul(H, linalg::c_mul(P, S)) - linalg::c_mul(S, linalg::c_mul(P, H));
     return linalg::c_dagger_mul(X, linalg::c_mul(comm, X));
 }
+
+namespace
+{
+/// Weights that minimize the residual with unit sum, by elimination with
+/// partial pivoting.
+/// @param gram Inner products of the residuals.
+/// @return Nothing when a pivot is below 1e-14, as for a converged history.
+std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
+{
+    const std::size_t m = gram.shape(0);
+    const std::size_t dim = m + 1;
+    // Row major, with the right-hand side as the last column.
+    std::vector<double> M(dim * (dim + 1), 0.0);
+    const auto at = [&](std::size_t row, std::size_t column) -> double& { return M[row * (dim + 1) + column]; };
+    for (std::size_t i = 0; i < m; ++i)
+    {
+        for (std::size_t j = 0; j < m; ++j)
+            at(i, j) = gram(i, j);
+        at(m, i) = at(i, m) = -1.0;
+    }
+    at(m, dim) = -1.0;
+    for (std::size_t column = 0; column < dim; ++column)
+    {
+        std::size_t pivot = column;
+        for (std::size_t row = column + 1; row < dim; ++row)
+        {
+            if (std::abs(at(row, column)) > std::abs(at(pivot, column)))
+                pivot = row;
+        }
+        if (std::abs(at(pivot, column)) < 1e-14)
+            return {};
+        for (std::size_t j = 0; j <= dim && pivot != column; ++j)
+            std::swap(at(column, j), at(pivot, j));
+        for (std::size_t row = 0; row < dim; ++row)
+        {
+            const double factor = at(row, column) / at(column, column);
+            if (row == column || factor == 0.0)
+                continue;
+            for (std::size_t j = column; j <= dim; ++j)
+                at(row, j) -= factor * at(column, j);
+        }
+    }
+    std::vector<double> weights(m);
+    for (std::size_t i = 0; i < m; ++i)
+        weights[i] = at(i, dim) / at(i, i);
+    return weights;
+}
+} // namespace
 
 std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e)
 {
@@ -1483,8 +1355,6 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     local_gram_.emplace_back(m);
 
     const int nk = static_cast<int>(H.size());
-    const int dim = m + 1;
-    xt::xtensor<double, 2> B = xt::zeros<double>({dim, dim});
     // Only the newest residual has changed. Keep the rank-local triangle
     // so the reducer still receives the same unreduced block at each step.
     const int newest = m - 1;
@@ -1512,93 +1382,18 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     }
     if (m < 2)
         return h_hist_.back();
+    linalg::RealMatrix B = linalg::RealMatrix::from_shape({h_hist_.size(), h_hist_.size()});
     for (int i = 0; i < m; ++i)
     {
         for (int j = 0; j <= i; ++j)
-        {
-            B(i, j) = local_gram_[i][j];
-            B(j, i) = B(i, j);
-        }
+            B(i, j) = B(j, i) = local_gram_[i][j];
     }
     // The caller owns the distribution and supplies its matching reduction.
-    // Only the residual block is reduced, never the Lagrange row/column.
     if (sum_)
-    {
-        std::vector<double> pack(static_cast<std::size_t>(m * m));
-        for (int i = 0; i < m; ++i)
-        {
-            for (int j = 0; j < m; ++j)
-                pack[static_cast<std::size_t>(i * m + j)] = B(i, j);
-        }
-        sum_(pack.data(), m * m);
-        for (int i = 0; i < m; ++i)
-        {
-            for (int j = 0; j < m; ++j)
-                B(i, j) = pack[static_cast<std::size_t>(i * m + j)];
-        }
-    }
-
-    for (int i = 0; i < m; ++i)
-    {
-        B(m, i) = -1.0;
-        B(i, m) = -1.0;
-    }
-    B(m, m) = 0.0;
-
-    // Solve the bordered Pulay system by Gaussian elimination with partial
-    // pivoting (small dense real system; falls back to the latest H when the
-    // subspace is singular).
-    std::vector<double> rhs(static_cast<std::size_t>(dim), 0.0);
-    rhs[static_cast<std::size_t>(m)] = -1.0;
-    std::vector<double> M(static_cast<std::size_t>(dim) * dim);
-    for (int i = 0; i < dim; ++i)
-    {
-        for (int j = 0; j < dim; ++j)
-            M[static_cast<std::size_t>(i) * dim + j] = B(i, j);
-    }
-    bool singular = false;
-    for (int col = 0; col < dim && !singular; ++col)
-    {
-        int piv = col;
-        double best = std::abs(M[static_cast<std::size_t>(col) * dim + col]);
-        for (int r = col + 1; r < dim; ++r)
-        {
-            const double v = std::abs(M[static_cast<std::size_t>(r) * dim + col]);
-            if (v > best)
-            {
-                best = v;
-                piv = r;
-            }
-        }
-        if (best < 1e-14)
-        {
-            singular = true;
-            break;
-        }
-        if (piv != col)
-        {
-            for (int j = 0; j < dim; ++j)
-                std::swap(M[static_cast<std::size_t>(col) * dim + j], M[static_cast<std::size_t>(piv) * dim + j]);
-            std::swap(rhs[static_cast<std::size_t>(col)], rhs[static_cast<std::size_t>(piv)]);
-        }
-        const double d = M[static_cast<std::size_t>(col) * dim + col];
-        for (int r = 0; r < dim; ++r)
-        {
-            if (r == col)
-                continue;
-            const double f = M[static_cast<std::size_t>(r) * dim + col] / d;
-            if (f == 0.0)
-                continue;
-            for (int j = col; j < dim; ++j)
-                M[static_cast<std::size_t>(r) * dim + j] -= f * M[static_cast<std::size_t>(col) * dim + j];
-            rhs[static_cast<std::size_t>(r)] -= f * rhs[static_cast<std::size_t>(col)];
-        }
-    }
-    if (singular)
+        sum_(B.data(), m * m);
+    const std::vector<double> c = pulay_weights(B);
+    if (c.empty())
         return h_hist_.back();
-    std::vector<double> c(static_cast<std::size_t>(m));
-    for (int i = 0; i < m; ++i)
-        c[static_cast<std::size_t>(i)] = rhs[static_cast<std::size_t>(i)] / M[static_cast<std::size_t>(i) * dim + i];
 
     std::vector<CplxMatrix> out;
     out.reserve(static_cast<std::size_t>(nk));

@@ -837,10 +837,9 @@ TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK)
 
 // ── Multi-level MAIN product path (arch-mg-main-structural) ──────────────────
 // Shared helpers `multigrid_collocate_rho*` / `multigrid_integrate_veff*` own
-// the multi-level composition that SCF runners used to fork inline.
+// the multi-level composition of every SCF path.
 
-// Multi-level Γ collocate must equal the hand-rolled per-level sum
-// (regression against the pre-extract forked loop shape).
+// Multi-level Γ collocate must equal the sum over levels written out here.
 TEST(Multigrid, MultigridCollocateRhoMatchesManualLevelLoop)
 {
     const CellsToyCase t;

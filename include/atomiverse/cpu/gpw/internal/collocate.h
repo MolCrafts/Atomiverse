@@ -66,6 +66,21 @@ struct BasisTile
     std::vector<int> functions;
     std::vector<double> values;
 };
+
+/// @brief Values of a contracted Gaussian on the box of grid points it reaches.
+///
+/// The indices are not wrapped. A primitive is the product of one factor per
+/// axis, so the function is contracted along a z line before a cutoff applies.
+struct GaussianWindow
+{
+    long lo[3];                              ///< First index per axis.
+    long width[3];                           ///< Points per axis; the axes are empty when one is <= 0.
+    std::array<std::vector<double>, 3> axis; ///< [axis][primitive * width + point].
+
+    /// @param periodic Keep the points beyond the box.
+    /// @param eps Magnitude that the function does not exceed outside.
+    GaussianWindow(const UniformGrid& grid, const GridBasisFunction& bf, bool periodic, double eps);
+};
 } // namespace internal
 
 /// @brief Screened basis values stored by point or spatial tile.
@@ -158,7 +173,7 @@ std::vector<double> collocate_density(const UniformGrid& grid, const std::vector
 /// @brief Grid-point indices where any basis function exceeds `eps` in magnitude.
 ///        The molecule occupies a small part of a large box, so collocation /
 ///        integration over just these "active" points skips the empty vacuum.
-std::vector<long> active_grid_points(const std::vector<double>& phi, long npts, int nbasis, double eps = 1e-12);
+std::vector<long> active_grid_points(const std::vector<double>& phi, long ng, int nb, double eps = 1e-12);
 
 /// @brief Cached + screened collocation: precompute `phi` and `active` once
 ///        (both geometry-fixed) and reuse across SCF iterations.

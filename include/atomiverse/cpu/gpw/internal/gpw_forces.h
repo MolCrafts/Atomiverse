@@ -49,15 +49,24 @@ namespace ATV::cpu::gpw::internal
 /// @brief Center derivative of one contracted Gaussian along axis k.
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
 
-/// @brief Whether this ion contributes an AO operator outside the grid.
-bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc);
-
-/// @brief Borrow contributing GTH centers in atom order for Γ forces and strain.
+/// @brief The atoms with a pseudopotential matrix, in atom order.
+/// @param atoms Geometry.
+/// @param analytic_loc Whether the local part is a matrix and not on the grid.
+/// @return Pointers into @p atoms.
 std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms, bool analytic_loc);
 
-/// @brief Γ GTH force integral over ket images within reach [Bohr].
-/// Use the same compiled product-center arithmetic for CPU and CUDA setup.
-/// Rounding at a half-cell boundary can switch the nearest projector image.
+/// @brief ⟨a|V|b⟩ of the pseudopotentials at Γ, summed over the images of b.
+/// @param a Bra.
+/// @param b Ket.
+/// @param centers Atoms of the pseudopotentials; each one counts at its image
+///        nearest to the center of the product.
+/// @param L Cell edges [Bohr].
+/// @param m Image counts per axis.
+/// @param reach Largest distance of the two functions [Bohr].
+/// @param with_local Include the analytic local part. It must stay out when
+///        the grid holds it, or it counts twice.
+/// @param with_nonlocal Include the projectors.
+/// @return Matrix element [Hartree].
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const std::vector<const GpwAtom*>& centers,
                   const double L[3], const int m[3], double reach, bool with_local, bool with_nonlocal = true);
 

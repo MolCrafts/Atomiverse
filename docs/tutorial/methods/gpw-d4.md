@@ -8,13 +8,11 @@ enters the Kohn–Sham potential — so it is reported on `GpwResult::e_disp`
 [Hartree], folded into `e_total`, and its analytic gradient and strain
 derivative are added to the ionic forces and cell stress.
 
-The switches are bool members of `cpu::gpw::GpwDft` (no `*Config` bag): `d4`
-and `d4_atm` (\(s_9 = 1\); ignored unless `d4` is set; default `false` keeps
-the two-body product). `d4` is mutually exclusive with `d3` / `d3bj` / `ts` /
-`mbd` / `xdm`; any two set throws at run. Energies come from
+`GpwDft::set_dispersion` takes a `gpw::D4` value; its `three_body` adds the
+ATM term (\(s_9 = 1\), default off). Energies come from
 `gpw.build(frame)` + `gpw.calc_energy(frame)`; forces from `GpwDft::calc_forces(frame)` or
 `cpu::gpw::GPWEvaluator` with `compute_forces = true`; stress from
-`GPWEvaluator` with `compute_stress = true`, `stress_use_fd = false` on a
+`GPWEvaluator` with `set_compute_stress(true)` on a
 `cpu::Evaluate` driver (`last_stress_ha_bohr3()` [Ha/Bohr³], Frame `kStress`
 = σ·Ω [eV]) or `GpwDft::calc_stress`, with `gpw_stress_fd` as the multi-SCF
 strain-FD twin. The standalone kernel is `cpu::scf::dftd4` /
@@ -63,13 +61,13 @@ CN **30 Bohr**, two-body disp **60 Bohr**, three-body **40 Bohr**.
 E_{\mathrm{disp}} = E_{\mathrm{disp}}^{(2)} + s_9\, E_{\mathrm{ATM}},
 \]
 
-with \(s_9 = 1\) for `pbe-D4-ATM` (`d4_atm`) and \(s_9 = 0\) for the two-body
+with \(s_9 = 1\) for `pbe-D4-ATM` (`D4::three_body`) and \(s_9 = 0\) for the two-body
 product (dftd4 flag `--mbdscale 0.0`). ATM C9 triples run over atoms
 \(A,B,C\) and lattice images (dftd4 / simple-dftd4 `disp.f90` form; cutoff
 **disp3 = 40 Bohr**; damping exponent **alp = 16**). ATM reweights C6 with
 **neutral-charge** partial charges (\(q = 0\)), matching simple-dftd4; CN and
-two-body \(C_6\) still use EEQ2019. `src/cpu/gpw/gpw.cpp` passes
-`s9 = cfg.d4_atm ? 1.0 : 0.0` into `dftd4_energy`.
+two-body \(C_6\) still use EEQ2019. The dispersion
+term of the method passes \(s_9\) into `dftd4_energy`.
 
 **PBE-D4 parameters** (SAW190103 BJ set; dftd4 `pbe-D4` / `pbe-D4-ATM`):
 
@@ -135,13 +133,13 @@ E_L[P,W;\varepsilon]
 \]
 
 The \(-\mathrm{Tr}(W\,S)\) term is the Pulay contribution; D4 (with
-\(s_9 = 1\) when `d4_atm`) is rebuilt from the strained positions / cell.
+\(s_9 = 1\) when `D4::three_body`) is rebuilt from the strained positions / cell.
 \(E\) in Hartree, \(\Omega\) in Bohr³; sign matches CP2K `STRESS_TENSOR`;
 Voigt order \((\sigma_{xx},\sigma_{yy},\sigma_{zz},\sigma_{xy},\sigma_{xz},\sigma_{yz})\);
 off-diagonals ~0 on the orthorhombic cell; default \(h = 2\times 10^{-3}\)
 (`stress_strain_h`). `gpw_stress_fd` fully re-SCFs at \(\pm h\) per axis (D4
 folded via the same `fold_dispersion` path as the energy) — dual-gate only,
-never the product default (`stress_use_fd=false`).
+never the product default.
 
 ### Electronic host and molecular D4
 
@@ -150,7 +148,7 @@ never the product default (`stress_use_fd=false`).
 materialize `e_disp`; absolute QS \(E_{\mathrm{tot}}\) micro-Ha parity is out
 of scope (OT/grid/DIIS differences; no DFTD4-linked CP2K on the pin host).
 Non-periodic `cpu::scf::D4` ([dft-d4-h2o-pbe](scf-dispersion.md#dft-d4-h2o-pbe),
-default `s9 = 0`) remains the isolated-molecule / PySCF path; GPW `d4` adds
+default `s9 = 0`) remains the isolated-molecule / PySCF path; GPW `D4` adds
 periodic lattice CN/EEQ/dispersion on the same in-tree parameter tables.
 
 ## Common setup
@@ -172,10 +170,10 @@ Mounted on a driver (same members):
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
 ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.d4 = true;
-dft.d4_atm = true;   // optional, s9 = 1
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::D4{.three_body = true});  // optional, s9 = 1
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 // bind on Evaluate / MD / Minimize force slot
 // eval.last_result().e_disp  [Hartree]
@@ -183,14 +181,14 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 | Path | Role |
 | ---- | ---- |
-| `gpw.h` | `GpwDft::d4`, `d4_atm`, `GpwResult::e_disp`, `GpwDft::calc_stress` / `gpw_stress_fd` |
-| `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `stress_use_fd`, `last_stress_ha_bohr3`) |
+| `gpw.h` | `set_dispersion`, `GpwResult::e_disp`, `GpwDft::calc_stress` / `gpw_stress_fd` |
+| `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `set_compute_stress`, `last_stress_ha_bohr3`) |
 | `dftd4.h` / tables | `dftd4` / `dftd4_energy(..., s9)` / `D4Result`, molecular `D4`, shared parameter tables |
 | `src/cpu/gpw/internal/gpw_forces.cpp` | Adds `d4.forces` into product forces |
 | `src/cpu/gpw/internal/gpw_stress.cpp` | Fixed-\(P\)+Pulay + D4 rebuild; multi-SCF FD |
 
 No unit test in the tree pins D4 \(E_{\mathrm{disp}}\) or forces (periodic +
-isolated, two-body + ATM), nor compares H₂ analytic forces or stress with `d4`
+isolated, two-body + ATM), nor compares H₂ analytic forces or stress with `D4`
 against finite differences.
 
 ## Oracle
@@ -249,7 +247,7 @@ applies only on a host with libdftd4-linked CP2K, if product policy requires
 - **Oracle split:** the GPW pins are dftd4 3.7.0; molecular
   [dft-d4-h2o-pbe](scf-dispersion.md#dft-d4-h2o-pbe) is PySCF +
   pyscf-dispersion — do not mix geometries / BC when comparing. D3 C9 / ATM is
-  `d3_atm` ([gpw-d3-atm](gpw-d3.md#gpw-d3-atm)).
+  `D3::three_body` ([gpw-d3-atm](gpw-d3.md#gpw-d3-atm)).
 - Frame forces are eV/Å; pin comparison converts to Ha/Bohr
   (`units::kEvPerAngstromInHartreePerBohr`).
 
@@ -280,12 +278,10 @@ water-dimer cell against dftd4 3.7.0 (`-f pbe --mbdscale 0.0`).
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0); // Å
 GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.d4 = true;         // exclusive vs gpw.d3 / gpw.d3bj
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::D4{});
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
@@ -318,13 +314,12 @@ wiring.
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;
-dft.tol = 1e-6;
-dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.d4 = true;
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::D4{});
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
-eval.compute_stress = false;
+eval.set_compute_stress(false);
 // … cpu::Evaluate driver; frame.span(kAtom_f*) [eV/Å] = elec + D4
 // Standalone D4 forces [Ha/Bohr]:
 //   auto r = cpu::scf::dftd4(Z, pos_bohr, cell_bohr, /*periodic=*/true);
@@ -381,21 +376,19 @@ magnitude (~0.1 Ha/Bohr) is set by the GPW host, not by D4 (~10⁻⁴ Ha/Bohr).
 Fixed-\(P\) orthorhombic cell stress on Γ-point GPW PBE with two-body D4.
 The hard \(E_{\mathrm{disp}}\) pin is dftd4 3.7.0; the decisive stress gate is
 the **internal dual-gate** — product analytic vs multi-SCF `gpw_stress_fd` on
-the same `d4=true` method — not an absolute CP2K `STRESS_TENSOR` pin (the D3
+the same D4 method — not an absolute CP2K `STRESS_TENSOR` pin (the D3
 sibling [gpw-d3bj-stress](gpw-d3.md#gpw-d3bj-stress) carries the CP2K stress
 pin for the shared dispersion fold).
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;
-dft.tol = 1e-6;
-dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.d4 = true;
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::D4{});
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
-eval.compute_stress = true;  // product analytic fixed-P (default path)
-eval.stress_use_fd = false;  // multi-SCF FD is oracle only
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);  // product analytic fixed-P (default path)
+eval.method().set_stress_strain(2e-3);
 
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
@@ -456,13 +449,10 @@ pin −9.9458842745846774×10⁻⁴ Ha.
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.d4 = true;
-gpw.d4_atm = true;     // s9 = 1 (pbe-D4-ATM)
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::D4{.three_body = true});  // s9 = 1 (pbe-D4-ATM)
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
@@ -498,15 +488,13 @@ with \(s_9 = 1\), gated end-to-end on the periodic water dimer against dftd4
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;
-dft.tol = 1e-6;
-dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.d4 = true;
-dft.d4_atm = true;       // s9 = 1
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::D4{.three_body = true});  // s9 = 1
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.compute_forces = true;
-eval.compute_stress = false;
+eval.set_compute_stress(false);
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
 driver.build();
@@ -580,15 +568,13 @@ exact strain samples**, never the oracle's (non-conservative, see
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 120;
-dft.tol = 1e-6;
-dft.mix = 0.4;
-dft.nonperiodic = false;
-dft.d4 = true;
-dft.d4_atm = true;          // s9 = 1 in energy AND strained stress rebuild
+dft.set_max_iter(120);
+dft.set_convergence(1e-6);
+dft.set_mixing(0.4);
+dft.set_dispersion(ATV::gpw::D4{.three_body = true});  // s9 = 1 in energy AND strained stress rebuild
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_stress = true; // analytic fixed-P path
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);  // analytic fixed-P path
+eval.method().set_stress_strain(2e-3);
 // … cpu::Evaluate; frame.meta.get(kStress) [eV] (σ·Ω); eval.last_stress_ha_bohr3() [Ha/Bohr³]
 ```
 
@@ -636,13 +622,13 @@ perf_exempt (no fair QS `STRESS_TENSOR` wall on the pin host). Measured walls
 
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive two-body D4 BJ
-(ATM off, \(s_9 = 0\)): `GpwDft` with `k_mesh = {1,1,2}`, `d4 = true`,
-`d4_atm = false`, via `GpwDft::calc_forces(frame)` or
+(ATM off, \(s_9 = 0\)): `GpwDft` with `MonkhorstPack` mesh {1,1,2}, `D4`,
+`three_body = false`, via `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)` (roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds two-body D4
-into `assemble_gpw_forces` ([gpw-d4-forces](#gpw-d4-forces)); on the multi-k
-path the same geometry-only \(F_{\mathrm{disp}} = -\nabla E_2\) is added in
-`assemble_gpw_forces_kpoints` when `d4` is set:
+into `gpw_forces_from_scf` ([gpw-d4-forces](#gpw-d4-forces)); on the multi-k
+path the same function adds the same geometry-only
+\(F_{\mathrm{disp}} = -\nabla E_2\):
 
 \[
 \mathbf{F}_A^{\mathrm{tot}}
@@ -657,5 +643,5 @@ Its pins: **dftd4 3.7.0** \(E_{\mathrm{disp}}\) + standalone forces
 (geometry only, k-mesh independent); **CP2K 2026.1** multi-k `ENERGY_FORCE`
 Δ (D4 − plain, libdftd4 rebuild); multi-k **wiring** identity after one
 shared SCF; fair wall ratio **2.426**. Multi-k ATM forces and multi-k D4
-stress use the same `k_mesh` + `d4` / `d4_atm` members; plain multi-k forces
+stress use the same k mesh and `D4` value; plain multi-k forces
 are [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces).

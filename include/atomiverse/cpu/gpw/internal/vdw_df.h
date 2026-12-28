@@ -21,6 +21,7 @@
 #include <array>
 #include <vector>
 
+#include "atomiverse/core/gpw/dispersion.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
 namespace ATV::cpu::gpw
@@ -40,21 +41,6 @@ constexpr double kVdwDf1Zab = -0.8491;
 constexpr double kVdwDf2Zab = -1.887;
 /// @brief Soft q-cutoff [1/Bohr].
 constexpr double kVdwDfQCut = 5.0;
-
-/// @brief Compute q₀(ρ, σ=|∇ρ|²) for DF1 (DRSLL) at every grid point.
-///
-/// @param rho   Total density [e/Bohr³], length N.
-/// @param sigma |∇ρ|² [e²/Bohr⁸], length N.
-/// @param q0    Output q₀ [1/Bohr], length N (resized).
-void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma, std::vector<double>& q0);
-
-/// @brief Compute q₀(ρ, σ) with explicit Z_ab (DF1 or DF2).
-///
-/// @param rho   Total density [e/Bohr³], length N.
-/// @param sigma |∇ρ|² [e²/Bohr⁸], length N.
-/// @param q0    Output q₀ [1/Bohr], length N (resized).
-/// @param zab   Gradient-correction prefactor (kVdwDf1Zab or kVdwDf2Zab).
-void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma, std::vector<double>& q0, double zab);
 
 /// @brief Nonlocal vdW-DF (DRSLL / DF1) energy (+ optional potential).
 ///
@@ -87,17 +73,14 @@ struct NonlocalVdwOnGrid
 
 /// @brief Evaluate nonlocal vdW (DRSLL / LMKLL / rVV10) energy and optional V_nl.
 ///
-/// Exactly one of `vdw_df`, `vdw_df2`, `rvv10` must be true (caller-validated).
 /// Spectral |\nablaρ|² is computed inside from `rho`.
 ///
 /// @param grid       Uniform grid (Bohr).
 /// @param rho        Total density.
-/// @param vdw_df     DRSLL.
-/// @param vdw_df2    LMKLL.
-/// @param rvv10      rVV10.
+/// @param functional Nonlocal correlation functional.
 /// @param potential  If true, fill `v_r`.
 /// @return Energy [Ha] and optional real-space potential.
-NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho, bool vdw_df,
-                                       bool vdw_df2, bool rvv10, bool potential);
+NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho,
+                                       ATV::gpw::NonlocalCorrelation functional, bool potential);
 
 } // namespace ATV::cpu::gpw

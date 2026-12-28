@@ -304,8 +304,7 @@ std::vector<std::vector<double>> integrate_products_cells(
 // MAIN multigrid path is the multi-level composition:
 //   ρ_fine = Σ_l prolong(collocate_level_l)
 //   V_ks   = Σ_l integrate_level_l(restrict(V_fine))
-// That composition was historically forked as lambdas in every SCF runner
-// (Γ RKS/UKS, multi-k RKS/UKS). These free functions are the one algorithm.
+// Every SCF path (Γ and k points, one and two spins) uses these functions.
 
 /// @brief Fine-grid density from a Γ density matrix via multi-level product
 ///        collocation + spectral prolongation (MAIN multigrid path).

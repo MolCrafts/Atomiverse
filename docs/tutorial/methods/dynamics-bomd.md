@@ -130,7 +130,7 @@ the MD binding and NVE conservation on the product method path, which
 | Cell | cubic \(L = 10\) Å; `PERIODIC NONE` / `nonperiodic = true` |
 | XC / basis / PP | PBE / DZVP-MOLOPT-GTH / GTH-PBE-q6 (O), GTH-PBE-q1 (H) |
 | CUTOFF | **200 Ry** (forces pin uses 400 Ry) |
-| SCF | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3` |
+| SCF | `tol = 1e-5`, `max_iter = 60`, mixing 0.3 |
 | \(\Delta t\) | 0.5 fs |
 | Initial velocity | COM-preserving H stretch \(v_x(\mathrm{H1})=+0.0015\), \(v_x(\mathrm{H2})=-0.0015\) Å/fs |
 | Steps | 1 warm-up + 4 production (2 chunks) |
@@ -151,8 +151,10 @@ budget; absolute E/F parity at 400 Ry / 1e-7 stays the forces pin's job.
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};  // kinds, cutoff [Ry], XC
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
@@ -300,18 +302,17 @@ then the nuclei advance on the k-summed analytic force
 \(F_I = -\sum_k w_k\, \partial E_k / \partial R_I\). Spin treatment is
 restricted (RKS); the UKS multi-k warm start is covered by the unit gate (the
 solver rejects a partial one-spin guess — both \(P_k^\sigma\) are seeded or
-none). The mesh is MP 1×1×2 **unreduced** (`k_time_reversal = false`, 2 k
+none). The mesh is MP 1×1×2 **unreduced** (`time_reversal = false`, 2 k
 points, \(w = 1/2\)), matching CP2K `FULL_GRID .TRUE.`. XC is PADE (LDA); no
 dispersion, no smearing, no thermostat. Not included: time-reversal-reduced
 meshes, XL/CPMD propagators, k-point stress.
 
 ```cpp
 cpu::gpw::GpwDft dft{kinds, 300.0, cpu::xc::XCType::PADE};
-dft.max_iter        = 200;
-dft.mix             = 0.3;
-dft.k_mesh[2]       = 2;        // 1×1×2
-dft.k_time_reversal = false;    // 2 k, w = 1/2 (CP2K FULL_GRID)
-dft.tol             = 1e-7;
+dft.set_max_iter(200);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2
+dft.set_convergence(1e-7);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 
 cpu::single_point(frame, gpw);  // VV bootstrap: step-0 forces

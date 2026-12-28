@@ -2,7 +2,7 @@
 /// @brief Unit tests of the free functions of
 ///        cuda/gpw/internal/product_integrate.cuh: `integrate_products`
 ///        against the continuous product shape and the CPU collint oracle
-///        `cpu::gpw::internal::collint_integrate_product` (s–s and low-L
+///        `cpu::gpw::internal::collint_integrate_group` (s–s and low-L
 ///        products, a product on the cell edge, empty list), the
 ///        single-product wrapper `integrate_product`, and
 ///        `accumulate_product_center_forces` against
@@ -23,7 +23,7 @@
 
 using ATV::cpu::gpw::GridProduct;
 using ATV::cpu::gpw::UniformGrid;
-using ATV::cpu::gpw::internal::collint_integrate_product;
+using ATV::cpu::gpw::internal::collint_integrate_group;
 using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceProduct;
 using ATV::cuda::gpw::internal::integrate_product;
@@ -162,7 +162,7 @@ std::vector<double> cpu_collint_integrate(const UniformGrid& grid, const std::ve
         GridProduct gp = to_grid_product(prods[q]);
         // mag: window radius scale; large enough to keep the Gaussian mass.
         const double mag = 1.0;
-        acc[q] = collint_integrate_product(grid, gp, mag, eps, V.data());
+        collint_integrate_group(grid, &gp, 1, mag, eps, V.data(), &acc[q]);
     }
     return acc;
 }

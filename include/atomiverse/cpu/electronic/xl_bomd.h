@@ -41,7 +41,7 @@
 /// atomic-orbital (AO) basis — dimensionless — and the coefficients are
 /// dimensionless, so this file carries no physical units: it is dense linear
 /// algebra usable by any mean-field method that can hand over a converged
-/// density. Consumed today by `cpu::gpw::GPWEvaluator` (`xl_bomd = true`), for
+/// density. Consumed today by `cpu::gpw::GPWEvaluator` in `XlBomdForce`, for
 /// each spin/k-sampling combination it supports (Γ = the single \(k = 0\)
 /// sampling point, where the density is real; RKS = restricted Kohn–Sham, one
 /// orbital set for both spins; UKS = unrestricted Kohn–Sham, independent

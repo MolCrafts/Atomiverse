@@ -41,7 +41,7 @@ TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds)
     const int phase = ATV::slot_of(ATV::gpw::Phase::density);
     stage.launch({context, frame, phase, 0});
     ASSERT_EQ(updates, 1);
-    skip = true;
+    skip = true; // NOLINT(clang-analyzer-deadcode.DeadStores): the stage reads it through a reference
     stage.launch({context, frame, phase, 1});
     EXPECT_EQ(updates, 1);
 }

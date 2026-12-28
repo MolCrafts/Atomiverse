@@ -1,12 +1,11 @@
 /// @file tests/cpu/gpw/test_gpw_evaluator.cpp
 /// @brief Unit tests of `cpu::gpw::GPWEvaluator` (cpu/gpw/gpw_evaluator.h):
 ///        the cell, MPI-replica and trial-evaluation guards of `build()` and
-///        `launch()`.
+///        `launch()`, and the choice of the electronic propagators.
 ///
 /// GPW carries the cell as three edge lengths and builds its lattice images
 /// from them, so a sheared frame would be solved on `diag(h)` — a different
-/// Bravais lattice. Every case here fires before any SCF work, so the file
-/// stays inside the seconds-scale unit budget.
+/// Bravais lattice.
 
 #include <gtest/gtest.h>
 
@@ -53,9 +52,9 @@ cpu::gpw::GPWEvaluator h2_eval(double cutoff_ry = 60.0)
     const cpu::gpw::Kind H{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                            cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")};
     cpu::gpw::GpwDft dft{{H}, cutoff_ry, cpu::xc::XCType::PADE};
-    dft.max_iter = 1;
-    dft.tol = 1e-6;
-    dft.mix = 0.3;
+    dft.set_max_iter(1);
+    dft.set_convergence(1e-6);
+    dft.set_mixing(0.3);
     return cpu::gpw::GPWEvaluator(std::move(dft), /*compute_forces=*/false);
 }
 
@@ -74,7 +73,7 @@ TEST(GPWEvaluator, BuildRejectsUnsupportedD2Mount)
 {
     auto frame = make_h2();
     auto eval = h2_eval();
-    eval.method().d2 = pw::D2{0.75, 16, {}};
+    eval.method().set_dispersion(pw::D2{0.75, 16, {}});
     cpu::Context rt;
     EXPECT_THROW(eval.build({rt, frame}), std::invalid_argument);
 }
@@ -205,4 +204,23 @@ TEST(GPWEvaluator, LaunchRejectsTrialEvaluationInPropagatingModes)
     EXPECT_THROW(cp.launch({ctx, frame, 0, 0}), std::runtime_error);
     EXPECT_THROW(second.launch({ctx, frame, 0, 0}), std::runtime_error);
     EXPECT_THROW(shadow.launch({ctx, frame, 0, 0}), std::runtime_error);
+}
+
+// One explicit k point away from Γ needs complex orbitals like a mesh.
+TEST(GPWEvaluator, LaunchPropagatesOrbitalsOfExplicitKPoint)
+{
+    auto frame = make_h2();
+    auto eval = h2_eval();
+    eval.method().set_max_iter(40);
+    eval.method().set_k_points(electronic::KPointList{{{0.1, 0.0, 0.0}}, {1.0}});
+    cpu::electronic::CarParrinello cp(std::move(eval), 400.0);
+    cp.method().set_timestep(0.05);
+    cpu::Context context;
+    cp.build({context, frame});
+    cp.launch({context, frame, 0, 0});
+    const double seed = cp.method().last_energy_hartree();
+    cp.launch({context, frame, 0, 1});
+    EXPECT_EQ(cp.method().last_result().iters, 0);
+    EXPECT_NEAR(cp.method().last_energy_hartree(), seed, 1e-6);
+    EXPECT_GT(cp.method().last_electronic_ke_ev(), 0.0);
 }

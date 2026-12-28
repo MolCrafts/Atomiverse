@@ -9,11 +9,11 @@
 /// **Dos** — Gaussian-broadened \(D(E)\) from multi-k Bloch eigenvalues on the
 /// SCF mesh.
 ///
-/// Parameters are members of `Bands` / `Dos` — no public `*Config`, no
-/// factories.
 #pragma once
 
 #include <array>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/electronic/spectrum.h"
@@ -50,9 +50,7 @@ struct BandsResult
 
 /// @brief High-symmetry-path band structure (NSCF on frozen GPW \(V_\mathrm{eff}\)).
 ///
-/// SCF uses `method` members (`cutoff_ry`, `k_mesh` / `k_points`, `xc`,
-/// `n_occ` / UKS `n_alpha`/`n_beta`, optional `smearing`). Path k-points are
-/// `kfrac` (filled by `set_diamond_path` when empty at `compute` time).
+/// The SCF is that of the method, with its k points, spin and smearing.
 ///
 /// Product paths:
 /// - closed-shell RKS, fixed integer occupations (`reg_gpw-bands-si`)
@@ -67,18 +65,28 @@ struct BandsResult
 class Bands
 {
   public:
-    /// @brief Number of bands to report per path k (lowest eigenvalues).
-    ///        Must cover occupied spectrum so the gap / path is defined. GPW
-    ///        diagonalizes the full AO spectrum; this only caps the report.
-    int n_bands = 12;
-    /// @brief Finite fractional (crystal) k-list. Empty → `set_diamond_path(4)`.
-    std::vector<std::array<double, 3>> kfrac;
+    /// @brief Bands along the diamond path, the 12 lowest at each point.
+    Bands() { set_diamond_path(); }
 
+    /// @brief Lowest bands to report at each k point. GPW diagonalizes the
+    ///        full AO spectrum, so this only shortens the report.
+    /// @param count At least 2 and the occupied bands of one channel (checked
+    ///        by `compute`). Default 12. A gap needs one empty band.
+    /// @throws std::invalid_argument when @p count < 2.
+    void set_n_bands(int count);
+    /// @brief Bands reported at each k point.
+    [[nodiscard]] int n_bands() const { return n_bands_; }
+
+    /// @brief Follow explicit k points.
+    /// @param kfrac Fractional (crystal) k points, at least one.
+    /// @throws std::invalid_argument when @p kfrac is empty or not finite.
+    void set_path(std::vector<std::array<double, 3>> kfrac);
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K (fractional of the
-    ///        simulation cell reciprocal lattice — same SPECIAL_POINT list as
-    ///        `cpu::pw::Bands`).
+    ///        simulation cell reciprocal lattice).
     /// @param n_seg Number of samples per segment (including endpoints once).
     void set_diamond_path(int n_seg = 4);
+    /// @brief Fractional k points of the path.
+    [[nodiscard]] const std::vector<std::array<double, 3>>& kfrac() const { return kfrac_; }
 
     /// @brief Multi-k SCF + NSCF bands for the geometry in `frame`.
     ///
@@ -90,7 +98,11 @@ class Bands
     /// @throws std::logic_error when `method` was not `build()`'d.
     /// @throws std::invalid_argument for multigrid, nonperiodic cells, DFT+U,
     ///         dispersion models other than D2 or insufficient `n_bands`.
-    BandsResult compute(GpwDft& method, Frame& frame) const;
+    [[nodiscard]] BandsResult compute(GpwDft& method, Frame& frame) const;
+
+  private:
+    int n_bands_ = 12;
+    std::vector<std::array<double, 3>> kfrac_;
 };
 
 /// @brief Result of a Gaussian-broadened multi-k density of states (GPW).
@@ -121,18 +133,16 @@ struct DosResult
     double scf_energy_ha = 0;
     /// @brief Number of k-points in the DOS mesh (after TR fold if on).
     int n_kpts = 0;
-    /// @brief Bands used per k (after optional `Dos::n_bands` cap).
+    /// @brief Bands used per k (after the cap of `Dos::set_n_bands`).
     int n_bands = 0;
 };
 
 /// @brief Gaussian-broadened DOS from multi-k GPW eigenvalues.
 ///
-/// SCF uses `method` members (`cutoff_ry`, `xc`, `n_occ` / UKS, …). This
-/// object sets `method.k_mesh = {k_mesh,k_mesh,k_mesh}` for the SCF that
-/// supplies \(\varepsilon_{nk}\) (same mesh used for the DOS histogram; no
-/// denser NSCF mesh).
+/// The SCF of the method on the mesh of this object supplies
+/// \(\varepsilon_{nk}\); there is no denser NSCF mesh.
 ///
-/// Fixed occupations (`method.smearing == none`): integer-fill SCF;
+/// Fixed occupations: integer-fill SCF;
 /// occupied integral is to VBM. Metallic smearing: free-energy SCF;
 /// integral is to SCF \(E_F\) (product pin: `reg_gpw-dos-metallic`).
 ///
@@ -142,38 +152,56 @@ struct DosResult
 class Dos
 {
   public:
-    /// @brief DOS / SCF k-mesh per dimension (MP \(k_\mathrm{mesh}^3\)).
-    ///        Must be \(\ge 1\); multi-k capability requires at least one
-    ///        mesh component \(\ne 1\) (or an explicit `method.k_points`
-    ///        list left alone when `use_method_k_list`).
-    int k_mesh = 2;
-    /// @brief Bands per k used in the DOS sum (0 = all AO eigenvalues from
-    ///        the multi-k diagonalization). When > 0, only the lowest
-    ///        `n_bands` states per k enter \(D(E)\).
-    int n_bands = 0;
+    /// @brief k points of the SCF and the DOS.
+    /// @param mesh Mesh given to the method by `compute`. Default 2×2×2.
+    ///        `std::nullopt` keeps the k points of the method.
+    /// @throws std::invalid_argument when an axis has less than one point.
+    void set_k_points(std::optional<ATV::electronic::MonkhorstPack> mesh);
+    /// @brief Mesh given to the method; empty when the method keeps its own.
+    [[nodiscard]] const std::optional<ATV::electronic::MonkhorstPack>& k_points() const { return k_points_; }
+
+    /// @brief Lowest bands per k point that enter \(D(E)\).
+    /// @param count >= 1, or `std::nullopt` (default) for the full AO spectrum.
+    /// @throws std::invalid_argument when @p count < 1.
+    void set_n_bands(std::optional<int> count);
+    /// @brief Bands per k point; empty for the full spectrum.
+    [[nodiscard]] std::optional<int> n_bands() const { return n_bands_; }
+
+    /// @brief Gaussian broadening of each level.
+    /// @param sigma_ha Width [Hartree], > 0. Default 0.025.
+    /// @throws std::invalid_argument when @p sigma_ha is not finite and > 0.
+    void set_broadening(double sigma_ha);
     /// @brief Gaussian broadening width [Hartree].
-    double sigma_ha = 0.025;
-    /// @brief Number of energy bins for \(D(E)\).
-    int n_bins = 200;
-    /// @brief Energy window [Ha]; if `e_max_ha <= e_min_ha`, auto from evals.
-    double e_min_ha = 0;
-    double e_max_ha = 0;
-    /// @brief When true, do not overwrite `method.k_mesh` / `k_points` —
-    ///        use the mesh already configured on the method (explicit lists
-    ///        and TR fold preserved). Default false (set cubic MP mesh).
-    bool use_method_k_list = false;
+    [[nodiscard]] double sigma_ha() const { return sigma_ha_; }
+
+    /// @brief Energy axis of \(D(E)\).
+    /// @param n_bins Number of bins, >= 2. Default 200.
+    /// @param window_ha Lowest and highest energy [Hartree]. Unset, the window
+    ///        reaches four widths beyond the lowest and the highest level.
+    /// @throws std::invalid_argument for a bin count or a window outside its range.
+    void set_energy_axis(int n_bins, std::optional<std::array<double, 2>> window_ha = {});
+    /// @brief Number of energy bins.
+    [[nodiscard]] int n_bins() const { return n_bins_; }
+    /// @brief Energy window [Hartree]; empty when the levels decide.
+    [[nodiscard]] const std::optional<std::array<double, 2>>& window_ha() const { return window_ha_; }
 
     /// @brief Multi-k SCF + Gaussian DOS for the geometry in `frame`.
     ///
-    /// @param method GPW DFT method (`build()` already done). Unless
-    ///               `use_method_k_list`, `k_mesh` is set to
-    ///               `{k_mesh,k_mesh,k_mesh}` and explicit `k_points` cleared.
+    /// @param method GPW DFT method (`build()` already done). It keeps the
+    ///               mesh of this object when the call succeeds.
     /// @param frame  Geometry (positions [Å], Z, orthorhombic box [Å]); the
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `DosResult` (energies [Ha]).
     /// @throws std::invalid_argument on bad parameters or non multi-k result.
     /// @throws std::logic_error if `method` was not built.
-    DosResult compute(GpwDft& method, Frame& frame) const;
+    [[nodiscard]] DosResult compute(GpwDft& method, Frame& frame) const;
+
+  private:
+    std::optional<ATV::electronic::MonkhorstPack> k_points_{std::in_place, std::array{2, 2, 2}};
+    std::optional<int> n_bands_;
+    double sigma_ha_ = 0.025;
+    int n_bins_ = 200;
+    std::optional<std::array<double, 2>> window_ha_;
 };
 
 } // namespace ATV::cpu::gpw

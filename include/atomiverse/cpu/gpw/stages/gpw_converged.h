@@ -2,12 +2,12 @@
 /// @brief GpwConverged — Criterion at `gpw::Phase::check` for GPW SCF.
 #pragma once
 
-#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "atomiverse/core/gpw/internal/diis_gate.h"
+#include "atomiverse/core/internal/environment.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
@@ -62,7 +62,7 @@ class GpwConverged : public cpu::Criterion
     /// @return Whether both are met.
     [[nodiscard]] bool accepts() const
     {
-        if (respect_nostop_ && std::getenv("ATV_GPW_NOSTOP") != nullptr)
+        if (respect_nostop_ && ATV::detail::environment("ATV_GPW_NOSTOP") != nullptr)
             return false;
         return ATV::gpw::internal::diis_gate(previous_, energy_, residual_, tol_, residual_tol_);
     }
@@ -80,7 +80,7 @@ class GpwConverged : public cpu::Criterion
     const double& residual_;
     const double& tol_;
     const double& residual_tol_;
-    bool respect_nostop_; ///< False for OT, which never honoured the variable.
+    bool respect_nostop_; ///< False for OT, which ignores the variable.
 };
 
 } // namespace ATV::cpu::gpw

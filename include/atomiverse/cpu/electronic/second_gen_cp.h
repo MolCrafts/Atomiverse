@@ -27,10 +27,7 @@ class SecondGenCp : public cpu::GPW
             throw std::invalid_argument("SecondGenCp: aspc_k must be >= 0");
         if (corrector_max_iter < 1)
             throw std::invalid_argument("SecondGenCp: corrector_max_iter must be >= 1");
-        method_.second_gen_cp = true;
-        method_.second_gen_cp_k = aspc_k;
-        method_.second_gen_cp_max_iter = corrector_max_iter;
-        method_.compute_forces = true;
+        method_.set_mode_(gpw::GPWEvaluator::SecondGenMode{aspc_k, corrector_max_iter});
     }
 
     std::string name() const override { return "second_gen_cp"; }

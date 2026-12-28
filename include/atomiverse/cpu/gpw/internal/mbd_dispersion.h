@@ -2,7 +2,6 @@
 /// @brief Many-body dispersion (MBD@rsSCS) for GPW.
 ///
 /// Free-atom (volume-ratio = 1) and periodic Ewald + k-mesh MBD@rsSCS energy
-/// matching libMBD `cmbd_mbd_scs_energy` / pure-Python `pymbd.mbd_energy`
 /// (Ambrosetti et al., J. Chem. Phys. 140, 18A508 (2014); Hermann et al.,
 /// J. Chem. Phys. 159, 174802 (2023)):
 ///
@@ -17,7 +16,7 @@
 /// Ionic forces \(F_A = -\partial E_{\mathrm{MBD}}/\partial R_A\) are the
 /// negative gradient of this geometry-only energy (product path uses high-order
 /// central finite differences of the same kernel) at fixed volume ratios. With
-/// `GpwDft::hirshfeld` the ratios move too, so forces and stress are refused.
+/// Hirshfeld volumes the ratios move too, so forces and stress are refused.
 #pragma once
 
 #include <array>
@@ -62,7 +61,7 @@ struct MbdResult
 /// @param beta      Range-separation β (default 0.83 for PBE).
 /// @param a_fermi   Fermi steepness a (default 6).
 /// @param vol_ratio Optional V/V_free per atom; empty ⇒ all 1 (free-atom).
-/// @param k_mesh    Monkhorst–Pack-like mesh (libMBD shift ½) when periodic
+/// @param k_mesh    Monkhorst–Pack-like mesh (shifted by ½) when periodic
 ///                  (length-3 pointer; nullptr ⇒ {2,2,2}); ignored when
 ///                  isolated. Each component must be ≥ 1.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].

@@ -26,17 +26,14 @@ class XlBomdForce : public cpu::GPW
     /// @param k Dissipation order K ∈ [3, 9] (Niklasson Table I).
     explicit XlBomdForce(gpw::GPWEvaluator method, int k = 5) : method_(std::move(method))
     {
-        method_.xl_bomd = true;
-        method_.xl_bomd_k = k;
-        method_.xl_bomd_linearized = false;
+        method_.set_mode_(gpw::GPWEvaluator::XlBomdMode{k, false});
     }
 
     /// @brief Linearized shadow-force path (requires forces; Γ and multi-k,
     ///        RKS and collinear UKS).
-    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized /*unused*/) : XlBomdForce(std::move(method), k)
+    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized /*unused*/) : method_(std::move(method))
     {
-        method_.xl_bomd_linearized = true;
-        method_.compute_forces = true;
+        method_.set_mode_(gpw::GPWEvaluator::XlBomdMode{k, true});
     }
 
     std::string name() const override { return "xl_bomd_force"; }

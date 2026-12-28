@@ -9,21 +9,15 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
-#include <omp.h>
+#include "cpu/gpw/internal/thread_width_helpers.h"
 
 namespace
 {
 using namespace ATV::cpu::gpw;
-struct Width
-{
-    int saved = omp_get_max_threads();
-    ~Width() { omp_set_num_threads(saved); }
-    void set(int width) { omp_set_num_threads(width); }
-};
-
+using ATV::gpw::NonlocalCorrelation;
 TEST(VdwDf, NonlocalVdwOnGridEnergyAgreesAcrossDemandAndThreadWidths)
 {
-    Width width;
+    const atv_test::gpw::WidthRestorer restorer;
     UniformGrid grid;
     for (int d = 0; d < 3; ++d)
     {
@@ -37,19 +31,19 @@ TEST(VdwDf, NonlocalVdwOnGridEnergyAgreesAcrossDemandAndThreadWidths)
         grid.point(g, r);
         rho[g] = 0.07 + 0.005 * std::cos(2 * M_PI * r[0] / 6.0) + 0.003 * std::sin(2 * M_PI * r[1] / 6.0);
     }
-    for (int kind = 0; kind < 3; ++kind)
+    for (const auto kind : {NonlocalCorrelation::vdw_df, NonlocalCorrelation::vdw_df2, NonlocalCorrelation::rvv10})
     {
-        SCOPED_TRACE(kind);
-        width.set(1);
-        const auto energy = nonlocal_vdw_on_grid(grid, rho, kind == 0, kind == 1, kind == 2, false);
-        const auto first = nonlocal_vdw_on_grid(grid, rho, kind == 0, kind == 1, kind == 2, true);
+        SCOPED_TRACE(static_cast<int>(kind));
+        atv_test::gpw::set_width(1);
+        const auto energy = nonlocal_vdw_on_grid(grid, rho, kind, false);
+        const auto first = nonlocal_vdw_on_grid(grid, rho, kind, true);
         EXPECT_TRUE(energy.v_r.empty());
         ASSERT_EQ(first.v_r.size(), rho.size());
         EXPECT_TRUE(std::isfinite(first.energy));
         EXPECT_GT(std::abs(first.energy), 1e-8);
         EXPECT_DOUBLE_EQ(energy.energy, first.energy);
-        width.set(8);
-        const auto parallel = nonlocal_vdw_on_grid(grid, rho, kind == 0, kind == 1, kind == 2, true);
+        atv_test::gpw::set_width(8);
+        const auto parallel = nonlocal_vdw_on_grid(grid, rho, kind, true);
         EXPECT_DOUBLE_EQ(parallel.energy, first.energy);
         for (std::size_t g = 0; g < rho.size(); ++g)
             EXPECT_DOUBLE_EQ(parallel.v_r[g], first.v_r[g]) << "grid point " << g;
@@ -58,8 +52,8 @@ TEST(VdwDf, NonlocalVdwOnGridEnergyAgreesAcrossDemandAndThreadWidths)
 
 TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
 {
-    Width width;
-    width.set(1);
+    const atv_test::gpw::WidthRestorer restorer;
+    atv_test::gpw::set_width(1);
     UniformGrid grid;
     for (int d = 0; d < 3; ++d)
     {
@@ -83,12 +77,12 @@ TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
         plus[g] += h * direction[g];
         minus[g] -= h * direction[g];
     }
-    for (int kind = 0; kind < 3; ++kind)
+    for (const auto kind : {NonlocalCorrelation::vdw_df, NonlocalCorrelation::vdw_df2, NonlocalCorrelation::rvv10})
     {
-        SCOPED_TRACE(kind);
-        const auto first = nonlocal_vdw_on_grid(grid, rho, kind == 0, kind == 1, kind == 2, true);
-        const double ep = nonlocal_vdw_on_grid(grid, plus, kind == 0, kind == 1, kind == 2, false).energy;
-        const double em = nonlocal_vdw_on_grid(grid, minus, kind == 0, kind == 1, kind == 2, false).energy;
+        SCOPED_TRACE(static_cast<int>(kind));
+        const auto first = nonlocal_vdw_on_grid(grid, rho, kind, true);
+        const double ep = nonlocal_vdw_on_grid(grid, plus, kind, false).energy;
+        const double em = nonlocal_vdw_on_grid(grid, minus, kind, false).energy;
         double derivative = 0;
         for (std::size_t g = 0; g < rho.size(); ++g)
             derivative += first.v_r[g] * direction[g] * grid.weight();

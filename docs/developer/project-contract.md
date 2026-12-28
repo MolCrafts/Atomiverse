@@ -800,12 +800,6 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   other, set one and forget the value that should follow, or change one after
   `build()` without the built state noticing. Convert class by class, on CPU,
   CUDA and in Python in the same change:
-  - [ ] `gpw::GpwDft` (53): `set_k_points` for `k_mesh`, `k_points`,
-        `k_point_weights`, `k_gamma_centered`, `k_time_reversal`;
-        `set_dispersion` for `d2` … `rvv10`; `set_convergence`, with
-        `residual_tol` derived from `tol` (at `tol` = 1e-9 the default of 1e-5
-        left errors of 1e-4 eV/Å in the forces); occupations from the electron
-        count and the spin
   - [ ] `MeanFieldMethod` (38) and the methods that inherit from it
   - [x] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
         methods

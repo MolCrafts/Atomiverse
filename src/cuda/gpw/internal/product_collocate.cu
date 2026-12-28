@@ -1,9 +1,8 @@
 /// @file cuda/gpw/internal/product_collocate.cu
 /// @brief Device product-Gaussian collocation for GPW density.
 ///
-/// Periodic path: sphere-window collocate matching CPU `collocate_one` /
-/// collint wrap — evaluate at **unwrapped** r near the product center, wrap
-/// the storage index into the primary cell (cuda-gpw-product-collocate-pbc).
+/// Periodic path: sphere-window collocate as on the CPU: evaluate at **unwrapped** r near the product center, wrap
+/// the storage index into the primary cell.
 /// Non-periodic: full-grid raw continuous formula (tests / foothold).
 #include "product_window.cuh"
 #include "scatter_sum.cuh"

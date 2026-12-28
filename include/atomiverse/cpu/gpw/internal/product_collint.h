@@ -23,17 +23,6 @@ double gaussian_tail_radius(double c, double alpha, int l, double eps);
 /// Fixed support of all angular products in a primitive pair.
 double shell_product_radius(const GridProduct& product, int la, int lb, double eps);
 
-/// @brief Collocate one product: ρ += weight · exp · (r−ra)^{la}(r−rb)^{lb}.
-/// @param weight Density weight (includes P and coeffs; prod.k already applied).
-/// @param mag    Window magnitude (screening; typically |weight|).
-void collint_collocate_product(const UniformGrid& grid, const GridProduct& prod, double weight, double mag, double eps,
-                               double* rho);
-
-/// @brief Integrate one product shape (no weight / k factor).
-/// @return ∫ V(r)·shape(r) dr / grid.weight()  (caller multiplies by k·w_cell).
-double collint_integrate_product(const UniformGrid& grid, const GridProduct& prod, double mag, double eps,
-                                 const double* V);
-
 /// @brief Collocate a geometry-matched product group: one pol, summed cxyz.
 /// @param prods   Contiguous products sharing p, ra, rb, pc (la/lb may differ).
 /// @param weights Per-product density weight (length n); 0-skips allowed.
@@ -51,10 +40,6 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
 /// @param out_acc Per-product ∫ V·shape (length n); zero when screened.
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods, int n, double mag, double eps,
                              const double* V, double* out_acc, double fixed_radius = -1);
-
-/// @brief Integrate group by product index list (no GridProduct copies).
-void collint_integrate_group_idx(const UniformGrid& grid, const GridProduct* prods_base, const int* idx, int n,
-                                 double mag, double eps, const double* V, double* out_acc);
 
 /// @brief True if a and b share collint geometry (same pol table).
 inline bool collint_same_geometry(const GridProduct& a, const GridProduct& b)

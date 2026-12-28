@@ -1130,8 +1130,16 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/xc_grid_gga.cpp
             src/cpu/gpw/internal/mt_poisson.cpp
             src/cpu/gpw/internal/kpoints.cpp
+            src/cpu/gpw/internal/gamma_matrices.cpp
+            src/cpu/gpw/internal/gamma_scf.cpp
+            src/cpu/gpw/internal/gpw_geometry.cpp
+            src/cpu/gpw/internal/kpoint_scf.cpp
+            src/cpu/gpw/internal/plus_u_shells.cpp
+            src/cpu/gpw/internal/spin_densities.cpp
             src/cpu/gpw/internal/ks_grid_build.cpp
             src/cpu/gpw/internal/product_collint.cpp
+            src/cpu/gpw/gpw_parameters.cpp
+            src/cpu/gpw/internal/geometry_dispersion.cpp
             src/cpu/gpw/gpw.cpp
             src/cpu/gpw/internal/occupied_links.cpp
             src/cpu/gpw/internal/periodic_d2.cpp
@@ -1140,10 +1148,8 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/berry_polarization.cpp
             src/cpu/gpw/internal/gpw_forces.cpp
             src/cpu/gpw/internal/gpw_stress.cpp
-            src/cpu/gpw/internal/mp2_kernels.cpp
-            src/cpu/gpw/mp2.cpp
-            src/cpu/gpw/rpa.cpp
-            src/cpu/gpw/g0w0.cpp
+            src/cpu/gpw/internal/correlation.cpp
+            src/cpu/gpw/correlation.cpp
             src/cpu/gpw/gpw_evaluator.cpp
     )
     # CUDA GPW: Γ-point Poisson/FFT, LDA and closed-shell PBE grids, and

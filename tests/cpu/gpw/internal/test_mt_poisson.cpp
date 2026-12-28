@@ -94,8 +94,8 @@ TEST(MtPoisson, SolvePoissonMtIsBoxSizeIndependentUnlikePeriodic)
     const double sigma = 1.0;
     const double e_ana = analytic_self_energy(sigma);
 
-    double e_mt[2];
-    double e_per[2];
+    double e_mt[2] = {0.0, 0.0};
+    double e_per[2] = {0.0, 0.0};
     int k = 0;
     for (double L : {16.0, 24.0})
     {

@@ -5,13 +5,12 @@ DFT. The density matrix lives in contracted Gaussians (MOLOPT tables), the
 Hartree / XC / local short-range GTH pseudopotential terms are evaluated on a
 uniform real-space grid set by a density cutoff, and cores are removed by
 analytic GTH pseudopotentials. The concrete method is
-`cpu::gpw::GpwDft{kinds, cutoff_ry, xc}`; every knob (`tol`, `mix`,
-`max_iter`, `nonperiodic`, `k_mesh`, `ngrids`, `rel_cutoff`, `smearing`,
-`stress_strain_h`, …) is a public member, with no `*Config` bag and no
-factories. It runs directly through `build(frame)` / `calc_energy(frame)` (energy on
+`cpu::gpw::GpwDft{kinds, cutoff_ry, xc}`; every other
+parameter has a checked setter (`set_convergence`, `set_mixing`, `set_k_points`,
+`set_grid`, `set_smearing`, …) and a getter. It runs directly through `build(frame)` / `calc_energy(frame)` (energy on
 `GpwResult`, plus `kEnergy` [eV] on the Frame), `calc_forces(frame)` and
 `stress(frame)`, or bound by `cpu::gpw::GPWEvaluator` into `cpu::Evaluate` /
-`cpu::single_point` (`compute_forces`, `compute_stress`, `stress_use_fd`;
+`cpu::single_point` (`compute_forces`, `set_compute_stress`;
 pin channels `last_energy_hartree()`, `last_stress_ha_bohr3()`).
 
 The sections below cover, on the CPU backend: Γ-point energy, analytic forces
@@ -147,8 +146,10 @@ const cpu::gpw::Kind H{
     cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
 
 cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 ```
 
 ### Diamond Si BCT cell (k-point sections)
@@ -179,9 +180,9 @@ const cpu::gpw::Kind si{molrs::Element::Si,
 
 **Monkhorst–Pack sampling** (CP2K `&KPOINTS SCHEME MONKHORST-PACK`):
 \(\kappa_d = (2r - N_d - 1)/(2 N_d)\), \(r = 1,\ldots,N_d\), so even \(N_d\) is a
-Γ-avoiding shifted mesh. `k_time_reversal = true` (product default) folds
+Γ-avoiding shifted mesh. `MonkhorstPack::time_reversal` (default on) folds
 \(\pm\mathbf{k}\) pairs and doubles the retained weight; explicit fractional
-lists (`k_points` with finite relative `k_point_weights` with a nonzero sum) override `k_mesh`. Matrices
+points come from a `KPointList` with relative weights. Matrices
 are complex and Bloch-phased (phased lattice sums, Kleinman–Bylander nonlocal,
 per-k DIIS); \(E = \sum_{\mathbf{k}} w_{\mathbf{k}} E_{\mathbf{k}}\). The multi-k
 `build()` rejects nonperiodic MT, OT and DFT+U.
@@ -206,11 +207,11 @@ default \(h = 2\times 10^{-3}\) (`GpwDft::stress_strain_h`, axis mask
 `stress_axes`). Off-diagonal shear is **exactly 0** (orthorhombic only).
 
 - **Product (analytic fixed-\(P\) + Pulay).** `GpwDft::calc_stress` and
-  `GPWEvaluator{compute_stress = true}` (default `stress_use_fd = false`): one
+  `GPWEvaluator::set_compute_stress(true)`: one
   SCF, then central FD of the non-self-consistent Lagrangian at fixed density
   matrix — see [gpw-analytic-stress](#gpw-analytic-stress).
 - **Oracle (multi-SCF strain-FD).** Free function `gpw_stress_fd(frame, method, h)`
-  [eV/Å³] (or `stress_use_fd = true`): **6 strained SCF** (2 per diagonal)
+  [eV/Å³] (or `set_compute_stress(true, /*finite_difference=*/true)`): **6 strained SCF** (2 per diagonal)
   **+ 1** unperturbed SCF.
 
 CP2K prints stress in **bar**: \(1\,\mathrm{Ha/Bohr}^3 = 2.94210107994716\times 10^{8}\,\mathrm{bar}\)
@@ -376,11 +377,11 @@ Arrhenius epyc, single rank, 4 OMP threads, `OMP_PROC_BIND=close` (CP2K:
 
 Cell stress on isolated water against CP2K `STRESS_TENSOR NUMERICAL`.
 `GPWEvaluator(std::move(dft), /*compute_forces=*/false)` with
-`compute_stress = true` and `eval.method().stress_strain_h = 2e-3`; stress on
+`set_compute_stress(true)` and `eval.method().set_stress_strain(2e-3)`; stress on
 the Frame as `kStress` [eV], pin channel `last_stress_ha_bohr3()`
-[Ha/Bohr³]. The section leaves `stress_use_fd` at its default, so it runs the
+[Ha/Bohr³]. The section leaves `finite_difference` at its default, so it runs the
 analytic fixed-\(P\) product path (residual ~10⁻⁸ Ha/Bohr³ vs this pin); the
-multi-SCF strain-FD path (`stress_use_fd = true`) carries the measured
+multi-SCF strain-FD path (`set_compute_stress(true, /*finite_difference=*/true)`) carries the measured
 numbers below.
 
 **Why NUMERICAL, not ANALYTICAL.** On this nonperiodic MT water twin, CP2K
@@ -393,8 +394,8 @@ yy ~ +3.89.
 
 ```cpp
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
-eval.compute_stress = true;
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);
+eval.method().set_stress_strain(2e-3);
 // … cpu::Evaluate as in gpw-forces-water …
 // kStress [eV] Voigt virial σ·Ω; eval.last_stress_ha_bohr3() [Ha/Bohr³]
 ```
@@ -465,9 +466,8 @@ a CP2K `ANALYTICAL` absolute pin on nonperiodic MT (see
 
 ```cpp
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
-eval.compute_stress = true;
-eval.stress_use_fd = false;          // product analytic (default)
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);  // product analytic (default)
+eval.method().set_stress_strain(2e-3);
 // … cpu::Evaluate …
 const auto& s = eval.last_stress_ha_bohr3();   // Ha/Bohr³ Voigt
 
@@ -536,7 +536,7 @@ kernel bit-parity (erf-screened MT tuning) is not this section's bar.
 Hellmann–Feynman fixed-\(P_k\) analytic cell stress on the Si BCT cell with
 MP sampling. `GpwDft::calc_stress(frame)` [eV/Å³] (also writes `kStress` /
 `kEnergy`) is the product; `gpw_stress_fd` is the dual-gate oracle. The
-driver-facing equivalent is `GPWEvaluator{compute_stress = true}` in
+driver-facing equivalent is `GPWEvaluator::set_compute_stress(true)` in
 `cpu::Evaluate`; this section calls the method directly.
 
 ### Method
@@ -571,9 +571,10 @@ then apply the stress convention above with \(E_L\).
 ```cpp
 auto make_cfg = [&] {
     cpu::gpw::GpwDft m{{si}, 100.0, cpu::xc::XCType::PBE};
-    m.n_occ = 8;  m.max_iter = 60;  m.tol = 1e-8;  m.eps_default = 1e-7;
-    m.local_pp_on_grid = true;
-    m.k_mesh[0] = 1;  m.k_mesh[1] = 1;  m.k_mesh[2] = 2;
+    m.set_max_iter(60);
+    m.set_convergence(1e-8);
+    m.set_eps_default(1e-7);
+    m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
     return m;
 };
 cpu::gpw::GpwDft energy = make_cfg();
@@ -581,7 +582,7 @@ energy.build(frame);
 const auto& er = energy.calc_energy(frame);            // er.e_total [Ha], er.C_occ_k
 
 cpu::gpw::GpwDft sm = make_cfg();
-sm.stress_strain_h = 2e-3;
+sm.set_stress_strain(2e-3);
 cpu::Frame sframe = frame;                     // stress writes kStress / kEnergy
 sm.build(sframe);
 auto san = sm.calc_stress(sframe);                  // analytic [eV/Å³]
@@ -628,8 +629,8 @@ an ENERGY_FORCE-class denominator as in [gpw-stress-water](#gpw-stress-water).
 ## gpw-multigrid-kpoints — multi-k with REL_CUTOFF multigrid — diamond Si / PBE {#gpw-multigrid-kpoints}
 
 Closed-shell PBE with MP sampling **and** CP2K-style `CUTOFF` / `REL_CUTOFF`
-multigrid product collocation (`GpwDft` members `k_mesh`, `k_time_reversal`,
-`ngrids`, `rel_cutoff`, `eps_default`). Pins the Si BCT cell, MP 2×2×2
+multigrid product collocation (`GpwDft::set_k_points`,
+`set_grid`, `set_eps_default`). Pins the Si BCT cell, MP 2×2×2
 TR-folded, CUTOFF 150 Ry, NGRIDS 4, REL_CUTOFF 60 Ry against CP2K. Γ
 multigrid is [gpw-uks-multigrid](gpw-uks.md#gpw-uks-multigrid); single-grid
 k-point energy is `gpw-kpoints-si`.
@@ -653,7 +654,7 @@ ket-image shift **t** becomes a phase index:
 - integrated potential lands in real per-cell stacks \(V_t\), phase-summed
   per k into the Hermitian KS matrix \(V^k = \sum_t e^{+2\pi i\,\kappa\cdot t}\, V_t\).
 
-`k_time_reversal = true` folds 8 k to 4 k with doubled weights; full mesh and
+`time_reversal = true` folds 8 k to 4 k with doubled weights; full mesh and
 folded mesh agree machine-exactly (\(\lvert\Delta\rvert\) ≤ 3e-14 Ha).
 
 **Product screening is mass-aware.** Screening whole products at
@@ -670,11 +671,11 @@ Nonlocal vdW (`vdw_df` / `vdw_df2` / `rvv10`) on the k path is rejected at
 
 ```cpp
 cpu::gpw::GpwDft m{{si}, 150.0, cpu::xc::XCType::PBE};   // CP2K CUTOFF
-m.ngrids = 4;           // NGRIDS
-m.rel_cutoff = 60.0;    // REL_CUTOFF [Ry]
-m.n_occ = 8;  m.max_iter = 60;  m.tol = 1e-8;  m.eps_default = 1e-7;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
-m.k_time_reversal = true;                      // 4 k, w = ¼
+m.set_grid(4, 60.0);  // NGRIDS
+m.set_max_iter(60);
+m.set_convergence(1e-8);
+m.set_eps_default(1e-7);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // 4 k, w = ¼
 m.build(frame);
 const auto& r = m.calc_energy(frame);   // r.e_total, r.converged, r.k_frac / r.k_weights / r.eps_k
 ```
@@ -742,9 +743,10 @@ distributed. Requires `-DATV_USE_MPI=ON`.
 
 ```cpp
 cpu::gpw::GpwDft m{{si}, 80.0, cpu::xc::XCType::PBE};   // light twin for ≤ 60 s
-m.n_occ = 8;  m.max_iter = 40;  m.tol = 1e-7;  m.eps_default = 1e-6;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
-m.k_time_reversal = true;
+m.set_max_iter(40);
+m.set_convergence(1e-7);
+m.set_eps_default(1e-6);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
 m.build(frame);
 const auto& r = m.calc_energy(frame);
 // r.e_total identical on every rank; r.n_kpts == 4; sum of r.n_kpts_local == n_kpts
@@ -800,7 +802,7 @@ Release). UKS + GGA is [gpw-uks-pbe](gpw-uks.md#gpw-uks-pbe).
 
 
 Periodic multi-k RKS with **analytic ionic forces** on a compressed H₂ bond:
-`GpwDft` with `k_mesh`, then `calc_forces(frame)` (SCF + one gradient pass,
+`GpwDft` with a k mesh, then `calc_forces(frame)` (SCF + one gradient pass,
 `kAtom_f*` [eV/Å]). One SCF on the complex Bloch path builds \(S_k\), \(T_k\),
 nonlocal PP and grid \(\chi^k\) (`kpoints.h`); the gradient assembles
 Hellmann–Feynman + Pulay terms k-summed with weights,
@@ -825,9 +827,10 @@ multigrid at `build()` (periodic single-grid `local_pp_on_grid` only).
 cpu::gpw::GpwDft m{{cpu::gpw::Kind{molrs::Element::H,
     cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
     cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
-m.n_occ = 1;  m.tol = 1e-8;  m.max_iter = 60;  m.eps_default = 1e-8;
-m.nonperiodic = false;  m.local_pp_on_grid = true;
-m.k_mesh[0] = 1;  m.k_mesh[1] = 1;  m.k_mesh[2] = 2;
+m.set_convergence(1e-8);
+m.set_max_iter(60);
+m.set_eps_default(1e-8);
+m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
 frame.box = cpu::Box::cubic(12.0 * units::kBohrInAngstrom);   // positions in Bohr × kBohrInAngstrom
 m.build(frame);
 m.calc_forces(frame);   // kAtom_f* [eV/Å]; / units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
@@ -844,7 +847,7 @@ DZV-GTH-PADE is not in CP2K `BASIS_MOLOPT`, so the staged CP2K 2026.1
 | Check | Result | Notes |
 | ----- | -----: | ----- |
 | max\|F_analytic − F_fd\| | **\(5.98\times 10^{-6}\)** Ha/Bohr | Off-symmetry geometry; \(h=10^{-3}\) Bohr; 120 Ry; OMP=8 |
-| Explicit-Γ vs real Γ forces | **\(1.1\times 10^{-10}\)** Ha/Bohr | Complex k machinery at \(\kappa=0\) vs `assemble_gpw_forces` |
+| Explicit-Γ vs real Γ forces | **\(1.1\times 10^{-10}\)** Ha/Bohr | Complex k machinery at \(\kappa=0\) vs `gpw_forces_from_scf` |
 | \|∑F\| | \(\sim 3\times 10^{-14}\) Ha/Bohr | Exact Newton-3 |
 
 | Quantity | Atomiverse | Tol |
@@ -862,8 +865,8 @@ Release). k-UKS energy is [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks);
 
 
 Fractional band occupations with a chemical potential \(\mu\) shared over all
-k. `GpwDft` members `smearing` (`Smearing::fermi_dirac` /
-`methfessel_paxton`, `mp_order`), `degauss` [Ry], `extra_bands`, `k_mesh`;
+k. `GpwDft::set_smearing` takes the kind (`Smearing::fermi_dirac` /
+`methfessel_paxton`), the width [Ry] and the Methfessel–Paxton order;
 results `GpwResult::{e_total, e_fermi, n_elec_occ, e_entropy}`. Occupations
 reuse the plane-wave fill (`cpu/planewave/internal/smearing.h`: Fermi
 bisection + FD / MP kernels). Smearing forces/stress are the case sections
@@ -894,7 +897,7 @@ is \(F\), `e_entropy` the \(-TS\) piece, `e_fermi` \(\mu\) [Ha], `n_elec_occ`
 \(\sum w f\). `extra_bands` mirrors CP2K `ADDED_MOS` (GPW diagonalizes the full
 AO spectrum). `Smearing::none` keeps integer fillings. Metallic smearing is
 the multi-k closed-shell RKS path only; `build()` throws for UKS
-(`n_alpha` / `n_beta`), OT (`use_ot`; OT needs integer occupations),
+(`n_alpha` / `n_beta`), OT (it needs integer occupations),
 `degauss <= 0` with smearing on, or Methfessel–Paxton with `mp_order < 1`. No
 cold / Marzari–Vanderbilt or Gaussian enum on GPW. UKS + smearing is the PW
 case [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing).
@@ -907,12 +910,13 @@ const double a = 4.225;   // BCC Na conventional cubic [Å]; Na at (0,0,0), (½,
 cpu::gpw::GpwDft m{{cpu::gpw::Kind{molrs::Element::Na,
     cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
     cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, cpu::xc::XCType::PADE};
-m.n_occ = 9;  m.max_iter = 80;  m.tol = 1e-6;  m.eps_default = 1e-7;
-m.diis_depth = 6;  m.mix = 0.4;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;  m.k_time_reversal = true;
-m.smearing = cpu::gpw::Smearing::fermi_dirac;
-m.degauss = 0.02;      // Ry (≈ CP2K ELECTRONIC_TEMPERATURE 3157.75 K)
-m.extra_bands = 4;     // CP2K ADDED_MOS
+m.set_max_iter(80);
+m.set_convergence(1e-6);
+m.set_eps_default(1e-7);
+m.set_mixing(0.4);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
+m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (≈ CP2K ELECTRONIC_TEMPERATURE 3157.75 K)
+m.set_extra_bands(4);  // CP2K ADDED_MOS
 m.build(frame);
 const auto& r = m.calc_energy(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_elec_occ, r.e_entropy
 ```
@@ -920,7 +924,7 @@ const auto& r = m.calc_energy(frame);   // r.e_total = F [Ha], r.e_fermi, r.n_el
 ### Validation
 
 ATV system: PADE, 150 Ry single grid, MP \(2\times2\times2\) TR, DIIS 6,
-`tol = 1e-6` Ha, `eps_default = 1e-7`, `mix = 0.4` (Arrhenius x86_64).
+`tol = 1e-6` Ha, `eps_default = 1e-7`, mixing 0.4 (Arrhenius x86_64).
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
@@ -956,7 +960,7 @@ share one chemical potential. The weights are normalized by the solver.
 ```python
 import molpy
 import numpy as np
-from atomiverse.gpw import GpwDft, Kind
+from atomiverse.gpw import GpwDft, Kind, KPointList
 
 bohr = 0.529177210903
 xyz = np.array([[0.10, 0.06, -0.04], [0, 3.825, 3.825], [3.825, 0, 3.825], [3.825, 3.825, 0]])
@@ -968,20 +972,15 @@ for axis, column in zip("xyz", xyz.T):
     atoms.insert(axis, column * bohr)
 atoms.insert("atomic_number", np.full(4, 13, dtype=np.uint32))
 frame["atoms"] = atoms
-method = GpwDft(
-    [Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3")],
-    300,
-    "PBE",
-    k_points=[(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)],
-    k_point_weights=[1, 1, 2, 2],
-    degauss_ry=2 * 3.166811563e-6 * 3000,
-    extra_bands=46,
-    eps_default=1e-13,
-    residual_tol=1e-8,
-    tol=1e-10,
-    mix=0.3,
-    local_pp_on_grid=False,
-)
+method = GpwDft([Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3")], 300, "PBE")
+points = [(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)]
+method.set_k_points(KPointList(points, weights=[1, 1, 2, 2]))
+method.set_smearing("fermi_dirac", width_ry=2 * 3.166811563e-6 * 3000)
+method.set_extra_bands(46)
+method.set_eps_default(1e-13)
+method.set_convergence(tol=1e-10, residual=1e-8)
+method.set_mixing(0.3)
+method.set_local_pp_on_grid(False)
 method.build(frame)
 forces = method.calc_forces(frame)
 result = method.last_result
@@ -1035,8 +1034,10 @@ for (int i = 0; i < 2; ++i) {
 }
 frame.box = cpu::Box::cubic(a);
 cpu::gpw::GpwDft m{{si}, 200.0, cpu::xc::XCType::PBEsol};  // cpu::xc::XCType::PBE for the twin
-m.n_occ = 4;  m.max_iter = 60;  m.tol = 1e-6;  m.mix = 0.4;
-m.nonperiodic = true;
+m.set_max_iter(60);
+m.set_convergence(1e-6);
+m.set_mixing(0.4);
+m.set_nonperiodic(true);
 m.build(frame);
 const auto& r = m.calc_energy(frame);   // or GPWEvaluator + cpu::single_point
 ```
@@ -1137,7 +1138,9 @@ atoms.insert("z", np.array([4.4, 4.8]) * bohr)
 frame["atoms"] = atoms
 
 h = Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
-method = GpwDft([h], cutoff_ry=80, xc="PBEsol", tol=1e-10, max_iter=100, diis_depth=6, eps_default=1e-10)
+method = GpwDft([h], cutoff_ry=80, xc="PBEsol")
+method.set_convergence(1e-10)
+method.set_eps_default(1e-10)
 method.build(frame)
 forces = method.calc_forces(frame)
 print(method.last_result.e_total, method.last_result.iters)
@@ -1167,9 +1170,8 @@ print(method.last_result.e_total, moved)  # about −1.137567 Ha
 
 Reuse the method at new positions. Call `build` again if the ordered atomic
 numbers change. Use a periodic orthorhombic cell and a single density grid.
-Energy and forces also support spin populations (`n_alpha`, `n_beta`),
-k-point sampling (`k_mesh` or explicit points and weights) and Fermi–Dirac
-smearing (`degauss_ry`).
+Energy and forces also support spin populations (`set_spin`),
+k-point sampling (`set_k_points`) and smearing (`set_smearing`).
 
 For `stress`, use a closed shell with even valence, fixed occupations and
 the default Γ mesh, without explicit k points. The method runs one SCF

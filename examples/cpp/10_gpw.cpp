@@ -80,10 +80,10 @@ try
 
     // The method carries every parameter; the evaluator binds it to a slot.
     cpu::gpw::GpwDft dft{{O, H}, /*cutoff_ry=*/400.0, cpu::xc::XCType::PBE};
-    dft.max_iter = 200;
-    dft.tol = 1e-7;
-    dft.mix = 0.3;
-    dft.nonperiodic = true;
+    dft.set_max_iter(200);
+    dft.set_convergence(1e-7);
+    dft.set_mixing(0.3);
+    dft.set_nonperiodic(true);
 
     cpu::gpw::GPWEvaluator eval(std::move(dft));
     cpu::single_point(frame, eval);

@@ -59,7 +59,7 @@ CollocateGridDesc to_coll(const UniformGrid& g)
     return d;
 }
 
-// Host twin of ionic HF (matches assemble_gpw_forces ionic term).
+// Host twin of ionic HF (matches gpw_forces_from_scf ionic term).
 void host_ionic_hf(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, const std::vector<double>& v_es,
                    bool periodic, std::vector<std::array<double, 3>>& forces)
 {

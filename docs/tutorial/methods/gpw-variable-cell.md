@@ -3,8 +3,8 @@
 Constrained variable-cell relaxation of a closed-shell Γ-point GPW system
 toward a target pressure. The electronic structure is a `cpu::gpw::GpwDft`
 bound through `cpu::gpw::GPWEvaluator` with cell stress on
-(`compute_stress = true`; `stress_use_fd = false` selects the analytic
-fixed-\(P\) stress, `GpwDft::stress_axes` masks the constrained edges). The
+(`set_compute_stress(true)` selects the analytic
+fixed-\(P\) stress, `GpwDft::set_stress_axes` masks the constrained edges). The
 outer loop is the `cpu::minimizer::Minimize` preset with
 `cpu::minimizer::AnisotropicCellRelax` as optimizer, and termination is the
 criterion `cpu::StressConverged` — the optimizer never judges itself.
@@ -73,7 +73,7 @@ Hellmann–Feynman fixed-\(P\) orthorhombic diagonal stress with Pulay
 
 with Frame `kStress` extensive **[eV]** (σ·Ω) Voigt and pin channel
 `last_stress_ha_bohr3()` **[Ha/Bohr³]**. The axes mask
-`eval.method().stress_axes = {true,false,false}` forces
+`eval.method().set_stress_axes({true, false, false})` forces
 \(\sigma_{yy}=\sigma_{zz}=0\) in the published tensor so constrained edges
 never drive residual or scale (CP2K `CONSTRAINT YZ` twin).
 
@@ -142,13 +142,14 @@ const cpu::gpw::Kind O{
 const cpu::gpw::Kind H{ /* DZVP-MOLOPT-SR-GTH, GTH-PBE-q1 */ };
 
 cpu::gpw::GpwDft dft({O, H}, 300.0, cpu::xc::XCType::PBE);
-dft.max_iter = 200; dft.tol = 1e-7; dft.mix = 0.3; dft.nonperiodic = false;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
 
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
-eval.compute_stress = true;
-eval.stress_use_fd = false;                         // analytic fixed-P
-eval.method().stress_strain_h = 2e-3;
-eval.method().stress_axes = {true, false, false};   // chain axis only
+eval.set_compute_stress(true);  // analytic fixed-P
+eval.method().set_stress_strain(2e-3);
+eval.method().set_stress_axes({true, false, false});  // chain axis only
 
 cpu::minimizer::Minimize opt;
 cpu::minimizer::AnisotropicCellRelax cell(/*P_target*/ 0.0);
@@ -166,9 +167,9 @@ opt.run(frame, 6);
 // σ_xx = frame.meta.get(kStress)[0] / frame.box.volume();   // eV/Å³
 ```
 
-Headers involved: `gpw_evaluator.h` (`compute_stress`, `stress_use_fd`,
+Headers involved: `gpw_evaluator.h` (`set_compute_stress`,
 `method()`, `last_stress_ha_bohr3()`), `gpw.h`
-(`GpwDft::stress_strain_h`, `GpwDft::stress_axes`),
+(`GpwDft::set_stress_strain`, `GpwDft::set_stress_axes`),
 `anisotropic_cell_relax.h` (diagonal cell optimizer + axis mask),
 `criteria.h` (`StressConverged`), `minimize.h`; the analytic fixed-\(P\)
 stress and its FD oracle live in `src/cpu/gpw/internal/gpw_stress.cpp`.
@@ -263,7 +264,7 @@ section on compact GTH-PADE.
 - **Closed-shell Γ RKS** — no UKS / k-point cell relax (k-point stress is
   [gpw-kpoint-stress](gpw-rks.md#gpw-kpoint-stress)); no D3/D4/TS/MBD on the
   cell path.
-- Multi-SCF strain-FD remains available via `stress_use_fd` but is not the
+- Multi-SCF strain-FD remains available via `finite_difference` but is not the
   product path; no CUDA GPW.
 - Public Frame energy is **eV**; Ha pins are internal / citation channels
   only. Unit tests under `tests/cpu/minimize/` exercise the axis masks.

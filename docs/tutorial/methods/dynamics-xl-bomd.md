@@ -127,19 +127,19 @@ const auto& guess = xl.aux();       // initial density for the next step
 - XL is a type, not a flag: the mode bits are private on `GPWEvaluator` /
   protected on `MeanFieldMethod`, and the wrappers are the only public way to
   set them. There is no `XlConfig` and no `make_xl_*`. `kinds`, `cutoff_ry` and
-  `xc` are `GpwDft` constructor arguments; the other parameters are members
-  moved into `GPWEvaluator` with the method. `n_alpha` / `n_beta` select UKS
-  (dual propagators); a non-Γ `k_mesh` selects the complex per-k propagators.
+  `xc` are `GpwDft` constructor arguments; the other parameters move into `GPWEvaluator` with the method.
+  `set_spin` selects UKS
+  (dual propagators); a non-Γ k mesh selects the complex per-k propagators.
 - Force binding is `set_evaluator_ref(eval)` (borrow) or
   `set_evaluator(std::move(eval))` (own); `on(md::Phase::force).add_ref(...)`
   remains available when a specific order is needed.
 - **Mutual exclusion** (`std::invalid_argument` at `build()` / first nested
-  entry, both backends of the seam agree): XL × OT (`use_ot` parameterizes
+  entry, both backends of the seam agree): XL × OT (OT parameterizes
   orbitals, not the density), XL × CPMD, XL × second-gen CP, and on the SCF
   methods XL × `set_predictor(...)` (ASPC). The `XlBomdLinearized` constructor sets
   both the XL auxiliary density and `compute_forces` itself, so "linearized
   without XL" and "linearized without forces" cannot be expressed. The
-  linearized path refuses `stress_use_fd` (strain-FD re-converges the SCF —
+  linearized path refuses the finite-difference stress (strain-FD re-converges the SCF —
   Born–Oppenheimer stress, not the shadow functional).
 - Fixed cell (NVE): GPW rejects box changes after `build()`.
 - Public units: eV, Å, fs, eV/Å on Frame; Hartree / Ry and \(\langle S^2\rangle\)
@@ -150,8 +150,8 @@ Sources: `xl_bomd.h` + `src/cpu/electronic/xl_bomd.cpp` (propagators),
 (`XlBomdMethod`), `gpw_evaluator.h` + `src/cpu/gpw/gpw_evaluator.cpp`
 (GPW XL advance, `guess_P_k`, warm shadow paths),
 `src/cpu/gpw/internal/gpw_forces.cpp` (`internal::gpw_forces_at_density`,
-`assemble_gpw_forces_kpoints`), `src/cpu/gpw/gpw.cpp`
-(`run_gpw_scf_kpoints_uks`).
+`gpw_forces_from_scf`), `src/cpu/gpw/internal/kpoint_scf.cpp`
+(`solve_kpoints`).
 
 **Unit coverage.** No unit test in the tree gates the XL path (GPW, the
 Gaussian-SCF seam, or the propagator coefficients). Its stated properties:
@@ -176,7 +176,7 @@ use Martyna–Tuckerman electrostatics (`nonperiodic = true` / CP2K
 periodic Poisson solver (`nonperiodic = false`). UKS: separate
 \(\rho_\alpha,\rho_\beta\) and KS matrices, spin-resolved **PADE (LSD)** XC
 (Goedecker, Teter, Hutter, *Phys. Rev. B* **54**, 1703 (1996)), dual-spin DIIS,
-explicit integer members `n_alpha` / `n_beta` (no multiplicity bag). Multi-k:
+explicit integer fillings from `set_spin(n_alpha, n_beta)`. Multi-k:
 complex Bloch matrices per \(k\), k-summed density and forces (Monkhorst & Pack,
 *Phys. Rev. B* **13**, 5188 (1976)). Analytic forces write
 `frame.span(kAtom_f*)` [eV/Å].
@@ -192,7 +192,7 @@ complex Bloch matrices per \(k\), k-summed density and forces (Monkhorst & Pack,
 | Basis / PP | DZVP-MOLOPT-GTH; GTH-PBE-q6 (O), GTH-PBE-q1 (H) | DZVP-MOLOPT-GTH; GTH-PBE-q6 | DZV-GTH-PADE; GTH-PADE-q1 |
 | Electrons | closed shell | \(n_\alpha=7\), \(n_\beta=5\) (12 valence e⁻, multiplicity 3) | \(n_{\mathrm{occ}}=1\) |
 | \(v_0\) [Å/fs] | COM-preserving H stretch \(v_x(\mathrm{H1/H2}) = \pm 0.0015\) | antisymmetric stretch \(v_z(\mathrm{O1/O2}) = \mp 0.0008\) | antisymmetric stretch \(v_x = \mp 0.001\) |
-| SCF | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3` | `tol = 1e-5`, `max_iter = 80`, `mix = 0.4` | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3` |
+| SCF | `tol = 1e-5`, `max_iter = 60`, mixing 0.3 | `tol = 1e-5`, `max_iter = 80`, mixing 0.4 | `tol = 1e-5`, `max_iter = 60`, mixing 0.3 |
 
 All runs: DIIS diagonalization, \(K=5\), NVE (no thermostat / barostat),
 \(\Delta t = 0.5\) fs, 1 warm-up / cold seed + 4 production steps (chunked).
@@ -273,10 +273,10 @@ and the force-pass SCF also warm-starts from the just-converged MOs.
 // frame: 3 atoms at the H₂O geometry above, H stretch vx = ±0.0015 Å/fs
 frame.box = cpu::Box::cubic(10.0);
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 60;
-dft.tol = 1e-5;
-dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5};
 ```
@@ -441,12 +441,11 @@ frame.span(kAtom_vz)[0] = -0.0008;   // antisymmetric stretch [Å/fs]
 frame.span(kAtom_vz)[1] = 0.0008;
 frame.box = cpu::Box::cubic(L);
 cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
-dft.max_iter = 80;
-dft.tol = 1e-5;
-dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7;  // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5};
 // after warm-up: E0 = kEnergy + kKinetic [eV]; s2 = eval.method().last_s2()
@@ -494,7 +493,7 @@ Multi-k closed-shell RKS GPW forces: one complex auxiliary density \(P_k\) per
 sampled Bloch point via `cpu::electronic::XlBomdCplx`, fed as the vector of
 guesses into the multi-k SCF (SCF still to `tol`). System: the periodic H₂ of
 [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces) at 100 Ry, \(1\times1\times2\)
-unreduced mesh (`k_time_reversal=false` → \(n_k=2\)). Multi-k force quality is
+unreduced mesh (`time_reversal = false` → \(n_k=2\)). Multi-k force quality is
 not gated here (no standing multi-k force regression; see
 [gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces)); this section gates **MD
 binding + multi-k XL guess plumbing + NVE envelope**.
@@ -506,13 +505,10 @@ frame.span(kAtom_vx)[0] = -0.0010;   // Å/fs antisymmetric stretch
 frame.span(kAtom_vx)[1] =  0.0010;
 frame.box = cpu::Box::cubic(L_bohr * bohr2ang);
 cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;
-dft.tol = 1e-5;
-dft.mix = 0.3;
-dft.k_mesh[0] = 1;
-dft.k_mesh[1] = 1;
-dft.k_mesh[2] = 2;
-dft.k_time_reversal = false;   // two sampled k (unreduced)
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // two sampled k (unreduced)
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5};
 // after warm-up: eval.last_result().n_kpts, .P_k, .converged
@@ -568,10 +564,10 @@ not claimed as a measured fair-bench ratio.
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 60;
-dft.tol = 1e-5;
-dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 // The third argument is a tag type, not a bool: it selects the zero-SCF
 // shadow-BO force path (and turns forces on) at construction.
@@ -631,7 +627,7 @@ C_k^{\mathrm{occ}})\) payload — since the \(C_k\) are exact eigenvectors of
 \(W = C (C^\dagger H C) C^\dagger\) reduces to the standard
 \(\sum_i f \varepsilon_i C C^\dagger\) the k assembly builds. Then
 `XlBomdCplx::advance(D_k^σ)` per (k, σ) with Table-I \(K = 5\). The UKS leg uses
-the `max_iter == 0` dual-spin fixed-density branch of `run_gpw_scf_kpoints_uks`
+the `max_iter == 0` dual-spin fixed-density branch of `solve_kpoints`
 (the k-UKS sibling of the multi-k RKS CPMD eval) and the `H_ks_k_beta` payload
 of `GpwResult`.
 
@@ -663,11 +659,10 @@ diagonalization inside the eval).
 
 ```cpp
 cpu::gpw::GpwDft dft{{H}, 300.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;
-dft.tol = 1e-7;
-dft.mix = 0.3;
-dft.k_mesh[2] = 2;
-dft.k_time_reversal = false;         // two sampled k (CP2K FULL_GRID)
+dft.set_max_iter(60);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // two sampled k (CP2K FULL_GRID)
 // dft.n_alpha = dft.n_beta = 1;     // collinear UKS leg (dual P_k^σ)
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
@@ -750,12 +745,11 @@ iterations and pins the same dual-spin linearized-XL physics.
 
 ```cpp
 cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
-dft.max_iter = 80;
-dft.tol = 1e-5;
-dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7;  // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
                                   cpu::electronic::XlBomdLinearized{}};
@@ -796,8 +790,7 @@ as the multi-k UKS SCF initial densities each ionic step (SCF still to `tol`).
 Multi-k UKS solves \(H_k^\sigma\) per sampled \(k\); complex Bloch densities are
 Hermitian and real \((\kappa,\alpha,c)\) act element-wise on
 `linalg::CplxMatrix`. System: the periodic H₂ of
-[xl-bomd-kpoints](#xl-bomd-kpoints) (100 Ry, `k_mesh = {1,1,2}`,
-`k_time_reversal = false`, \(n_k = 2\), PADE (LSD)). Multi-k UKS force math:
+[xl-bomd-kpoints](#xl-bomd-kpoints) (100 Ry, an unfolded 1×1×2 mesh, \(n_k = 2\), PADE (LSD)). Multi-k UKS force math:
 [gpw-kpoint-uks-forces](gpw-uks.md#gpw-kpoint-uks-forces) /
 [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks).
 
@@ -809,15 +802,11 @@ while the molecule stays bound.
 
 ```cpp
 cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;
-dft.tol = 1e-5;
-dft.mix = 0.3;
-dft.n_alpha = 1;               // closed-shell fillings on UKS path
-dft.n_beta  = 1;
-dft.k_mesh[0] = 1;
-dft.k_mesh[1] = 1;
-dft.k_mesh[2] = 2;
-dft.k_time_reversal = false;   // n_k = 2
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_spin(1, 1);  // closed-shell fillings on UKS path
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // n_k = 2
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5};
 ```

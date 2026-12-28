@@ -358,7 +358,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForSSProductPade)
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc; // empty
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE,
-                                       /*nonperiodic=*/false, false, false, false);
+                                       /*nonperiodic=*/false);
 
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
 
@@ -426,7 +426,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialPade)
         }
     }
 
-    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
 
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree, 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));
@@ -438,8 +438,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialPade)
     const double max_dv = max_abs_diff(dev.veff, cpu.veff);
     // Pointwise V_es of a sharp n_ion (α=3) on 20³ is cuFFT vs FFTW
     // residual, not a missing n_ion/v_loc term (energies + ∫shape·V
-    // stay at 1e-10 / 1e-9). GH200 1331962: max|ΔV_eff|=1.95e-7 vs
-    // 1e-9·peak. Product dual-gates (H2/H2O/Si) already green.
+    // stay at 1e-10 / 1e-9). Measured max|ΔV_eff| = 1.95e-7.
     const double tol_v = 1e-6 * std::max(1.0, peak_v) + 1e-12;
     EXPECT_LE(max_dv, tol_v) << "max|ΔV_eff|=" << max_dv;
 
@@ -476,7 +475,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForPTypeProductPade)
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc;
 
-    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
 
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree, 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));
@@ -505,7 +504,7 @@ TEST_P(KsChainDevice, RunMatchesCpuKsGridForSSProductGga)
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc;
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, xc,
-                                       /*nonperiodic=*/false, false, false, false);
+                                       /*nonperiodic=*/false);
 
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true, xc);
 
@@ -577,7 +576,7 @@ TEST_P(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialGga)
         }
     }
 
-    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, xc, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, xc, /*nonperiodic=*/false);
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true, xc);
 
     EXPECT_LE(max_abs_diff(dev.rho, rho), 1e-13 * std::max(1.0, max_abs(rho)));
@@ -615,7 +614,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForProductWrappingCellBoundaryPade)
     const std::size_t n = rho.size();
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc;
-    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/false, XCType::PADE);
     EXPECT_LE(max_abs_diff(dev.rho, rho), 1e-13 * std::max(1.0, max_abs(rho)));
     EXPECT_NEAR(dev.e.e_xc, cpu.e_xc, 1e-10 * std::max(1.0, std::abs(cpu.e_xc)));
@@ -742,8 +741,7 @@ void spin_matches_cpu(const UniformGrid& grid, const std::vector<DeviceProduct>&
                       const SpinChainHost& device)
 {
     const auto ra = host_collocate_periodic(grid, a), rb = host_collocate_periodic(grid, b);
-    const auto cpu =
-        ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, xc, false, false, false, false);
+    const auto cpu = ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, xc, /*nonperiodic=*/false);
     EXPECT_LE(max_abs_diff(device.rho_a, ra), 1e-13 * std::max(1., max_abs(ra)));
     EXPECT_LE(max_abs_diff(device.rho_b, rb), 1e-13 * std::max(1., max_abs(rb)));
     EXPECT_NEAR(device.e.e_hartree, cpu.e_hartree, 1e-10 * std::max(1., std::abs(cpu.e_hartree)));
@@ -798,7 +796,7 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp)
     ATV::cpu::gpw::collocate_density_spin(basis, nb, pa, pb, ra, rb);
     const std::vector<double> ions(grid.npts(), 0.01), local(grid.npts(), -0.02);
     const auto cpu =
-        ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, GetParam(), false, false, false, false);
+        ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, GetParam(), /*nonperiodic=*/false);
     ATV::cpu::gpw::integrate_potential_spin(basis, nb, cpu.veff_a, cpu.veff_b, va, vb);
     SpinTestChain fixture(grid);
     SpinTestBuffers buffers(fixture.stream);
@@ -961,7 +959,7 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment)
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc;
     const auto cpu = ks_grid_build_rks(fine, rho_fine, n_ion, v_loc, XCType::PADE,
-                                       /*nonperiodic=*/false, false, false, false);
+                                       /*nonperiodic=*/false);
     const auto V1 = restrict_fft(fine, coarse, cpu.veff, /*periodic=*/true);
     const auto acc0 = host_integrate(fine, prods0, cpu.veff);
     const auto acc1 = host_integrate(coarse, prods1, V1);
@@ -1021,7 +1019,7 @@ TEST(KsMultiGridChainDevice, RunMatchesFineOnlyChainForSingleLevel)
     const auto rho = host_collocate(fine, prods);
     std::vector<double> n_ion(rho.size(), 0.0);
     std::vector<double> v_loc;
-    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
     const auto acc = host_integrate(fine, prods, cpu.veff);
 
     MultigridDesc mg;
@@ -1057,7 +1055,7 @@ TEST(KsMultiGridChainDevice, CollocateReturnsFineDensityAndKeepsPotentials)
     for (std::size_t i = 0; i < rho.size(); ++i)
         rho[i] += up[i];
     const auto cpu = ks_grid_build_rks(fine, rho, std::vector<double>(rho.size(), 0.0), std::vector<double>{},
-                                       XCType::PADE, false, false, false, false);
+                                       XCType::PADE, /*nonperiodic=*/false);
     const auto coarse_potential = restrict_fft(fine, coarse, cpu.veff, true);
 
     MultigridDesc mg;
@@ -1123,7 +1121,7 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragmentWithIonAndLocalPotenti
         }
     }
 
-    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE, false, false, false, false);
+    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
     const auto V1 = restrict_fft(fine, coarse, cpu.veff, true);
     const auto acc0 = host_integrate(fine, prods0, cpu.veff);
     const auto acc1 = host_integrate(coarse, prods1, V1);

@@ -67,7 +67,8 @@ std::vector<double> internal::ionic_density(const UniformGrid& grid, const std::
 
     // Each row owns both outputs. Beyond t=1500 exp(-t/2) rounds
     // to zero even in subnormal FP64, so no physical cutoff is needed.
-    const int ny = grid.n[1], nz = grid.n[2];
+    const int ny = grid.n[1];
+    const int nz = grid.n[2];
 #pragma omp parallel for collapse(2) schedule(static)
     for (int i = 0; i < grid.n[0]; ++i)
     {

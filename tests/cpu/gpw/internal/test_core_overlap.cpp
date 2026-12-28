@@ -6,6 +6,7 @@
 ///        image sum and its finite differences.
 
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
+#include "atomiverse/cpu/gpw/internal/periodic.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,61 +39,55 @@ Observation observe(const Model& model, std::size_t n)
     out.virial = core_overlap_virial(model);
     return out;
 }
+/// Strain F = 1 + epsilon of one Voigt component acting on a vector.
+std::array<double, 3> strained(const std::array<double, 3>& v, int component, double h)
+{
+    std::array<double, 3> out = v;
+    out[aa[component]] += h * v[bb[component]];
+    if (aa[component] != bb[component])
+        out[bb[component]] += h * v[aa[component]];
+    return out;
+}
+/// Add half of the pair (a, b) at the separation d.
+void add_half_pair(const std::vector<Site>& input, std::size_t a, std::size_t b, const std::array<double, 3>& d,
+                   Observation& out)
+{
+    const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    const double r = std::sqrt(r2);
+    const double g = 1 / std::sqrt(2 * (input[a].sigma * input[a].sigma + input[b].sigma * input[b].sigma));
+    const double q = input[a].charge * input[b].charge;
+    const double c =
+        q * (std::erfc(g * r) / (r * r * r) + 2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
+    out.energy += .5 * q * std::erfc(g * r) / r;
+    for (int k = 0; k < 3; ++k)
+    {
+        out.force[a][k] += .5 * c * d[k];
+        out.force[b][k] -= .5 * c * d[k];
+    }
+    for (int k = 0; k < 6; ++k)
+        out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
+}
 // Independent ordered sum: all A/B and +/- images, with an explicit 1/2.
 // It neither builds the production model nor calls its scalar radial law.
-Observation ordered(const std::vector<Site>& input, const std::array<double, 3>& lengths, int images, int strain = -1,
+// The strain acts on the positions and the images; sigma stays fixed.
+Observation ordered(const std::vector<Site>& input, const std::array<double, 3>& lengths, int images, int strain = 0,
                     double h = 0)
 {
     Observation out;
     out.force.resize(input.size());
-    for (std::size_t a = 0; a < input.size(); ++a)
+    const int m[3] = {images, images, images};
+    for (const auto& [cells, shift] : ATV::cpu::gpw::lattice_images(m, lengths.data()))
     {
-        for (std::size_t b = 0; b < input.size(); ++b)
+        for (std::size_t a = 0; a < input.size(); ++a)
         {
-            for (int x = -images; x <= images; ++x)
+            for (std::size_t b = 0; b < input.size(); ++b)
             {
-                for (int y = -images; y <= images; ++y)
-                {
-                    for (int z = -images; z <= images; ++z)
-                    {
-                        if (a == b && x == 0 && y == 0 && z == 0)
-                            continue;
-                        const int image[3] = {x, y, z};
-                        double d[3];
-                        double r2 = 0;
-                        for (int k = 0; k < 3; ++k)
-                            d[k] = input[a].position[k] - input[b].position[k] - image[k] * lengths[k];
-                        // F=I+epsilon acts on both the positions and the
-                        // lattice image. Sigma stays fixed in atomic units.
-                        if (strain >= 0)
-                        {
-                            const double old[3] = {d[0], d[1], d[2]};
-                            d[aa[strain]] += h * old[bb[strain]];
-                            if (aa[strain] != bb[strain])
-                                d[bb[strain]] += h * old[aa[strain]];
-                        }
-                        for (double v : d)
-                            r2 += v * v;
-                        const double r = std::sqrt(r2);
-                        const double g =
-                            1 / std::sqrt(2 * (input[a].sigma * input[a].sigma + input[b].sigma * input[b].sigma));
-                        const double q = input[a].charge * input[b].charge;
-                        const double energy = q * std::erfc(g * r) / r;
-                        const double c = q * (std::erfc(g * r) / (r * r * r) +
-                                              2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
-                        out.energy += .5 * energy;
-                        if (a != b)
-                        {
-                            for (int k = 0; k < 3; ++k)
-                            {
-                                out.force[a][k] += .5 * c * d[k];
-                                out.force[b][k] -= .5 * c * d[k];
-                            }
-                        }
-                        for (int k = 0; k < 6; ++k)
-                            out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
-                    }
-                }
+                if (a == b && cells == std::array{0, 0, 0})
+                    continue;
+                std::array<double, 3> d{};
+                for (int k = 0; k < 3; ++k)
+                    d[k] = input[a].position[k] - input[b].position[k] - shift[k];
+                add_half_pair(input, a, b, strained(d, strain, h), out);
             }
         }
     }

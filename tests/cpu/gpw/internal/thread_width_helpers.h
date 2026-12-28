@@ -4,8 +4,7 @@
 ///        test_kpoints.cpp).
 ///
 /// The GPW grid kernels must return BITWISE-identical results at every
-/// OpenMP thread count. This is a correctness gate, not a numerical-quality
-/// one. Floating-point addition is not associative, so a reduction whose
+/// OpenMP thread count. Floating-point addition is not associative, so a reduction whose
 /// split across threads is decided by the OpenMP runtime returns a different
 /// sum on a different thread count — and, with a dynamic schedule, on a
 /// different *run at the same* thread count. Those kernels feed the
@@ -13,13 +12,12 @@
 /// time. That is not harmless last-digit noise: the OT minimizer's Armijo
 /// line search compares two total energies whose true difference falls below
 /// the noise near convergence, so the comparison stops being a decision about
-/// the physics. Measured on the ot-minimizer-water regression before this
-/// gate existed, the same binary on the same input took 30, 31, 32, 34 or 45
-/// SCF iterations at 8 threads, and one run in eight exhausted the
-/// 200-iteration budget without converging at all.
+/// the physics. With sums that depend on the split,
+/// water at 8 threads takes 30 to 45 SCF iterations from run to run, and one
+/// run in eight does not converge in 200.
 ///
 /// Each test therefore asserts `==` on doubles deliberately: a tolerance here
-/// would pass exactly the code this gate exists to reject.
+/// would pass exactly the code that the tests must reject.
 ///
 /// The 1-thread result is the reference; 2/4/8/16 threads must reproduce it
 /// exactly. Repeating at the widest count additionally catches a split that
@@ -44,6 +42,19 @@ inline const std::vector<int> kWidths = {1, 2, 4, 8, 16};
 /// Set the OpenMP width for the next kernel call. Every GPW build has OpenMP:
 /// ATV_BUILD_GPW requires ATV_BUILD_HF, which requires OpenMP.
 inline void set_width(int n) { omp_set_num_threads(n); }
+
+/// Restores the width of the test process, also after a failed assertion.
+class WidthRestorer
+{
+  public:
+    WidthRestorer() = default;
+    ~WidthRestorer() { set_width(saved_); }
+    WidthRestorer(const WidthRestorer&) = delete;
+    WidthRestorer& operator=(const WidthRestorer&) = delete;
+
+  private:
+    int saved_ = omp_get_max_threads();
+};
 
 /// A 4x4x4 lattice of narrow s-Gaussians in a 10 Bohr cube: 64 basis functions,
 /// enough that a `schedule(dynamic, 8)` loop splits across threads, with tails
@@ -72,7 +83,7 @@ inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis()
 }
 
 /// An n^3 grid on the 10 Bohr cube of `lattice_basis()`.
-inline ATV::cpu::gpw::UniformGrid cube_grid(long n)
+inline ATV::cpu::gpw::UniformGrid cube_grid(int n)
 {
     ATV::cpu::gpw::UniformGrid g;
     g.n[0] = g.n[1] = g.n[2] = n;

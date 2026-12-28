@@ -22,8 +22,8 @@
 /// PBE parameters: s6 = 1.0, s8 = 0.722, sr6 = 1.217, sr8 = 1.0. A smooth
 /// fifth-order cutoff zeroes each term over [rcut-1, rcut]. Periodic
 /// (orthorhombic, Γ-point) lattice sums use the same image enumeration as the
-/// GPW integrals. Default `calculate_c9 = false` matches historical
-/// two-body-only pins.
+/// GPW integrals. `calculate_c9` adds the three-body term; it is off
+/// by default.
 #pragma once
 
 #include <array>
@@ -44,14 +44,6 @@ inline constexpr double kDispersionBohrInAngstrom = 0.52917720859;
 
 /// @brief Å to Bohr for the dispersion cutoffs.
 inline constexpr double kDispersionAngstromInBohr = 1.0 / kDispersionBohrInAngstrom;
-
-/// @brief Pair / ABC cutoff for the GPW dispersion sum [Bohr].
-///
-/// 2 × 20 Å: published settings often give the *half* cutoff. Both damping
-/// variants must use the same value or the energy, force and stress paths
-/// differentiate different functionals. On a periodic water dimer 40 Bohr
-/// instead would change the energy by 3.9e-7 Ha.
-inline constexpr double kD3SumCutoffBohr = 2.0 * 20.0 / kDispersionBohrInAngstrom;
 
 /// @brief Result of a DFT-D3 evaluation.
 struct D3Result

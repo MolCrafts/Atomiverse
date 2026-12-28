@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <optional>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -59,10 +59,10 @@ GpwDft make_h2_uks_method()
     const Kind H{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                  GthPotential(molrs::Element::H, "GTH-PADE-q1")};
     GpwDft dft{{H}, /*cutoff_ry=*/5.0, cpu::xc::XCType::PADE};
-    dft.max_iter = 1;
-    dft.tol = 1e-6;
-    dft.mix = 0.3;
-    dft.n_alpha = dft.n_beta = 1;
+    dft.set_max_iter(1);
+    dft.set_convergence(1e-6);
+    dft.set_mixing(0.3);
+    dft.set_spin(1, 1);
     return dft;
 }
 
@@ -76,7 +76,7 @@ struct ShadowDensityCase
 {
     cpu::Frame frame;
     GpwDft method;
-    std::optional<internal::GpwGeometry> geometry_storage;
+    std::unique_ptr<internal::GpwGeometry> geometry_storage;
     RealMatrix c;
     RealMatrix h;
     GpwResult cache;
@@ -88,8 +88,9 @@ struct ShadowDensityCase
     {
         method.build(frame);
         const auto atoms = internal::GpwDftAccess::atoms_from_frame(method, frame);
-        geometry_storage.emplace(atoms, method.cell_bohr(), method.cutoff_ry, method.eps_default, !method.nonperiodic,
-                                 internal::GpwGridTables::compact);
+        geometry_storage =
+            std::make_unique<internal::GpwGeometry>(atoms, method.cell_bohr(), method.cutoff_ry(), method.eps_default(),
+                                                    !method.nonperiodic(), internal::GpwGridTables::compact);
         const std::size_t nb = geometry().ao.nb();
         c = xt::zeros<double>({nb, std::size_t{1}});
         h = xt::zeros<double>({nb, nb});
@@ -195,10 +196,10 @@ TEST(GpwForces, GpwForcesAtDensityRejectsCacheOfAnotherDensity)
 TEST(GpwForces, GpwForcesAtDensityRejectsMovingHirshfeldVolumes)
 {
     ShadowDensityCase s;
-    s.method.ts = s.method.hirshfeld = true;
+    s.method.set_dispersion(ATV::gpw::TS{.hirshfeld = true});
     EXPECT_THROW(internal::gpw_forces_at_density(s.geometry(), s.method, s.shadow_a, s.c, s.h, s.shadow_b, s.c, s.h),
                  std::invalid_argument);
-    s.method.hirshfeld = false;
+    s.method.set_dispersion(ATV::gpw::TS{});
     EXPECT_NO_THROW(
         internal::gpw_forces_at_density(s.geometry(), s.method, s.shadow_a, s.c, s.h, s.shadow_b, s.c, s.h));
 }

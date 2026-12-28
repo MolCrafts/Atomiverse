@@ -4,7 +4,7 @@
 /// Matches host `integrate_potential_k` scientifically. One CUDA block per
 /// matrix element (u,t); threads grid-stride over grid points and block-reduce
 /// (deterministic within the block tree — not bit-identical to host chunked
-/// fold; dual-gate energy tol covers residual). H assemble is elementwise
+/// fold). H assemble is elementwise
 /// complex add of resident H0_k (T+Vnl, once) and last Vmat.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"

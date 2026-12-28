@@ -23,8 +23,7 @@ struct ElectronicThermostat
 
 /// @brief Car–Parrinello MD evaluator: owns a pure `GPWEvaluator` + \(\mu\).
 ///
-/// All CP parameters are constructor arguments. There is no `method.cpmd =
-/// true` public switch. Register with `sim.set_evaluator(std::move(cp))`.
+/// All CP parameters are constructor arguments. Register with `sim.set_evaluator(std::move(cp))`.
 class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
 {
   public:
@@ -35,10 +34,7 @@ class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
     {
         if (!(mu_au > 0.0) || !std::isfinite(mu_au))
             throw std::invalid_argument("CarParrinello: mu_au must be finite and > 0");
-        method_.cpmd = true;
-        method_.cpmd_mu = mu_au;
-        method_.cpmd_thermostat = false;
-        method_.compute_forces = true;
+        method_.set_mode_(gpw::GPWEvaluator::CarParrinelloMode{mu_au});
     }
 
     /// @brief Construct with fictitious mass + electronic Nosé–Hoover.
@@ -49,9 +45,7 @@ class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
             throw std::invalid_argument("CarParrinello: ekin_target_ha must be finite and > 0");
         if (!(th.tau_e_fs > 0.0) || !std::isfinite(th.tau_e_fs))
             throw std::invalid_argument("CarParrinello: tau_e_fs must be finite and > 0");
-        method_.cpmd_thermostat = true;
-        method_.cpmd_ekin_target_ha = th.ekin_target_ha;
-        method_.cpmd_tau_e = th.tau_e_fs;
+        method_.mode_ = gpw::GPWEvaluator::CarParrinelloMode{mu_au, true, th.ekin_target_ha, th.tau_e_fs};
     }
 
     std::string name() const override { return "car_parrinello"; }

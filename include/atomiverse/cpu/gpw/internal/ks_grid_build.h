@@ -9,8 +9,10 @@
 /// Used by Γ RKS/UKS and multi-k RKS/UKS energy builders (DIIS + OT).
 #pragma once
 
+#include <optional>
 #include <vector>
 
+#include "atomiverse/core/gpw/dispersion.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -28,7 +30,7 @@ struct KsGridRks
     double e_xc = 0.0;      ///< XC energy [Hartree].
     double e_hartree = 0.0; ///< Poisson Hartree energy before −e_self [Hartree].
     double e_locgrid = 0.0; ///< ∫ ρ V_loc^SR [Hartree] (0 if no grid local PP).
-    double e_nl_vdw = 0.0;  ///< Nonlocal E_c^nl when vdw flags set [Hartree].
+    double e_nl_vdw = 0.0;  ///< Nonlocal E_c^nl with a nonlocal functional [Hartree].
 };
 
 /// @brief UKS fine-grid KS result (dual V_eff).
@@ -59,18 +61,16 @@ XcOnGridSpin evaluate_xc_uks(const UniformGrid& grid, const std::vector<double>&
 /// @param v_locsr      Local short-range PP on the grid (empty ⇒ skip).
 /// @param xc           Exchange-correlation kind.
 /// @param nonperiodic  Use Martyna–Tuckerman Poisson when true.
-/// @param vdw_df       DRSLL nonlocal correlation.
-/// @param vdw_df2      LMKLL nonlocal correlation.
-/// @param rvv10        rVV10 nonlocal correlation.
+/// @param nonlocal     Nonlocal correlation functional, if any.
 /// @return V_eff and energy pieces (Hartree energy is raw Poisson; subtract
 ///         e_self at the call site as today).
 KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& rho, const std::vector<double>& n_ion,
-                            const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic, bool vdw_df,
-                            bool vdw_df2, bool rvv10);
+                            const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic,
+                            std::optional<ATV::gpw::NonlocalCorrelation> nonlocal = {});
 
 /// @brief Dual-spin variant: Poisson on ρ=ρα+ρβ; spin XC; V_nl on total ρ.
 KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& rho_a, const std::vector<double>& rho_b,
                             const std::vector<double>& n_ion, const std::vector<double>& v_locsr, xc::XCType xc,
-                            bool nonperiodic, bool vdw_df, bool vdw_df2, bool rvv10);
+                            bool nonperiodic, std::optional<ATV::gpw::NonlocalCorrelation> nonlocal = {});
 
 } // namespace ATV::cpu::gpw::internal

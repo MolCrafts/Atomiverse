@@ -4,9 +4,9 @@ King–Smith–Vanderbilt (KSV) formal polarization of a periodic insulator on t
 CPU GPW method: string meshes of k-points along each reciprocal lattice vector,
 occupied link determinants between neighbouring k-points, and the electronic
 polarization from the string-averaged Berry phase. `cpu::gpw::BerryPolarization`
-(public members `k_perp`, `k_string`, `directions`) takes a built
+(`set_strings`, `set_directions`) takes a built
 `cpu::gpw::GpwDft` and the Frame and returns phases, electronic / ionic / total
-fractional polarization and the dipole; no `*Config` bag, no factory.
+fractional polarization and the dipole.
 
 The case runs bulk diamond Si in two sections: `periodic-berry-gpw`
 (closed-shell RKS, `n_occ = 8`) and `periodic-berry-gpw-uks` (collinear UKS,
@@ -46,9 +46,10 @@ phases); electronic polarization
 ```cpp
 // frame: Si positions [Å], Z = 14 in kAtom_atomic_number, orthorhombic box [Å]
 GpwDft m{{Si}, /*cutoff_ry=*/80.0, cpu::xc::XCType::PADE};
-m.n_alpha = 8; m.n_beta = 8; m.n_occ = 0;
+m.set_spin(8, 8);
 m.build(frame);
-BerryPolarization berry;   // k_perp, k_string, directions
+BerryPolarization berry;
+berry.set_strings(/*k_perp=*/1, /*k_string=*/4);
 auto r = berry.compute(m, frame);
 ```
 

@@ -23,7 +23,7 @@ inline constexpr double kGammaPairScreen = 1e-12;
 
 /// Maximum Gaussian-product prefactor among the primitive pairs. Use the
 /// nearest image for periodic axes before deciding whether to skip an AO pair.
-double pair_overlap_bound(const GridBasisFunction& a, const GridBasisFunction& b, const double cell[3], bool periodic);
+double pair_overlap_bound(const GridBasisFunction& mu, const GridBasisFunction& nu, const double L[3], bool periodic);
 
 } // namespace internal
 

@@ -3,12 +3,11 @@
 Orbital Transformation (OT) is a diagonalization-free SCF minimizer for GPW
 Kohn–Sham DFT: occupied MO coefficients are optimized on the Stiefel-type
 manifold \(C^\dagger S C = I\) instead of a dense generalized eigensolve +
-Pulay DIIS every outer step. The only switch is the public member
-`cpu::gpw::GpwDft::use_ot` (default `false`; no `*Config` bag, no factory). It
-combines with the other `GpwDft` members — open-shell fillings `n_alpha` /
-`n_beta`, Bloch sampling `k_mesh` / `k_points` + `k_point_weights` /
-`k_time_reversal`, Dudarev `plus_u`, and metallic `smearing` / `degauss` [Ry] /
-`extra_bands` / `mp_order`. The sections bind the configured method through
+Pulay DIIS every outer step. The only switch is
+`cpu::gpw::GpwDft::set_orbital_transformation` (default off). It
+combines with open-shell fillings (`set_spin`), Bloch sampling
+(`set_k_points`), Dudarev `set_plus_u`, and metallic `set_smearing` /
+`set_extra_bands`. The sections bind the configured method through
 `cpu::gpw::GPWEvaluator(std::move(dft), …)` and run `cpu::single_point(frame,
 eval)`; the no-section variants call the method directly (`build(frame)` →
 `calc_energy(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
@@ -97,21 +96,20 @@ density until residual / energy criteria meet `tol`. Algorithm by combination:
 All routes share the energy assembly (`build_k_energy` / `build_uks_k_energy`)
 of the corresponding DIIS path.
 
-**DIIS twin path.** `use_ot = false` (default): generalized diagonalization of
-\((H_k^\sigma,S_k)\) + density mixing (`mix`, ignored when `use_ot`). For a
+**DIIS twin path.** OT off (default): generalized diagonalization of
+\((H_k^\sigma,S_k)\) + density mixing (`set_mixing`, ignored with OT). For a
 gapped ground state (or the same Mermin minimum under smearing) both paths
 reach the same self-consistent fixed point on identical grids; every variant
 gates \(\lvert E_{\mathrm{OT}}-E_{\mathrm{DIIS}}\rvert\).
 
-**k sampling.** Explicit `k_points` in fractional reciprocal coordinates (CP2K
-`&KPOINTS SCHEME GENERAL` / `UNIT B_VECTOR`) with `k_point_weights`,
-\(\sum w = 1\) (no implicit renormalization; a non-empty list overrides
-`k_mesh`), or a Monkhorst–Pack `k_mesh = {N_x,N_y,N_z}` with the CP2K convention
+**k sampling.** A `KPointList` in fractional reciprocal coordinates (CP2K
+`&KPOINTS SCHEME GENERAL` / `UNIT B_VECTOR`) with relative weights, normalized
+to unit sum, or a `MonkhorstPack` mesh {N_x,N_y,N_z} with the CP2K convention
 \(\kappa_d = (2r - N_d - 1)/(2 N_d)\) (even \(N\) is Γ-avoiding) and optional
-time-reversal folding (`k_time_reversal = true`, default; collinear, no SOC),
-which doubles retained partners' weights. `{1,1,1}` or a single explicit Γ
-keeps the real Γ path; multi-k uses complex Bloch \(H_k,S_k,C_k\). Multi-k OT is
-periodic, single-grid, `local_pp_on_grid` only — multigrid and nonperiodic
+time-reversal folding (`time_reversal = true`, default; collinear, no SOC),
+which doubles retained partners' weights. The mesh {1,1,1}
+keeps the real Γ path; every other sampling uses complex Bloch \(H_k,S_k,C_k\). Multi-k OT is
+periodic, single-grid, with the local GTH term on the grid only — multigrid and nonperiodic
 k-paths throw at `build()`.
 
 **Isolated electrostatics** (Γ sections). `nonperiodic = true` selects
@@ -187,7 +185,7 @@ const cpu::gpw::Kind H{molrs::Element::H,
 `GTH-PBE-q9` (\(Z_{\mathrm{val}}=9\) → \(N_e=18\)), PADE, **150 Ry**,
 Monkhorst–Pack \(2\times2\times2\) with time-reversal fold, Fermi–Dirac
 `degauss = 0.02` Ry, `extra_bands = 4`, `tol=1e-6`, `eps_default=1e-7`,
-`diis_depth = 6`, `mix=0.4`, OT `max_iter=200` (DIIS 120). CP2K 2026.1 DIIS +
+a DIIS history of 6, mixing 0.4, OT `max_iter=200` (DIIS 120). CP2K 2026.1 DIIS +
 FERMI_DIRAC twin (`na_ot_fermi_dirac.inp`; ADDED_MOS 4, \(T_e = 3157.75\) K):
 example \(E_{\mathrm{tot}}\) **−92.76593904 Ha** (not an ATV pin), wall
 **~89.5** s — same system class as
@@ -211,13 +209,14 @@ GpwDft m{{cpu::gpw::Kind{molrs::Element::Na,
                          cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
                          cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}},
          150.0, cpu::xc::XCType::PADE};
-m.max_iter = 200; m.tol = 1e-6; m.eps_default = 1e-7; m.diis_depth = 6; m.mix = 0.4;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
-m.k_time_reversal = true;
-m.smearing = Smearing::fermi_dirac;
-m.degauss = 0.02;       // Ry
-m.extra_bands = 4;
-m.use_ot = true;
+m.set_max_iter(200);
+m.set_convergence(1e-6);
+m.set_eps_default(1e-7);
+m.set_mixing(0.4);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
+m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
+m.set_extra_bands(4);
+m.set_orbital_transformation(true);
 ```
 
 ## Oracle
@@ -286,11 +285,11 @@ const double zc[3] = {5.0000, 5.5043, 5.5043};
 // ... fill kAtom_atomic_number / kAtom_x/y/z; frame.box = cpu::Box::cubic(10.0);
 
 cpu::gpw::GpwDft dft{{O, H}, 250.0, cpu::xc::XCType::PBE};  // DZVP-MOLOPT-GTH, GTH-PBE-q6/q1
-dft.max_iter = 200;
-dft.tol = 1e-7;
-dft.mix = 0.3;
-dft.nonperiodic = true;
-dft.use_ot = true;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
+dft.set_orbital_transformation(true);
 
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
 cpu::single_point(frame, eval);
@@ -352,13 +351,12 @@ all-electron \(9/7\)). The 400 Ry DIIS class is
 // O₂, R = 1.2075 Å, centered in a cubic L = 12.0 Å cell (MT requires centering);
 // kAtom_mass 15.999
 cpu::gpw::GpwDft dft{{O}, 250.0, cpu::xc::XCType::PADE};  // DZVP-MOLOPT-GTH / GTH-PBE-q6
-dft.max_iter = 200;
-dft.tol = 1e-7;
-dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.use_ot = true;
-dft.n_alpha = 7;  // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_orbital_transformation(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);
 
 cpu::single_point(frame, eval);
@@ -414,7 +412,7 @@ defers walls to the GPW baseline note, which has no row for this twin.
 
 OT combined with Dudarev DFT+U on Γ-point UKS GPW — the path for a correlated
 open-shell system that needs both a diagonalization-free minimizer and a
-Hubbard \(U_{\mathrm{eff}}\). `use_ot = true` with non-empty `plus_u` on UKS runs
+Hubbard \(U_{\mathrm{eff}}\). OT on with non-empty `plus_u` on UKS runs
 OT with \(V_U\) in the effective \(H\); OT+U and DIIS+U converge to the same fixed
 point within **1×10⁻³ Ha** on identical single-grid settings. Same chemistry as
 [gpw-dftu-nio](gpw-dft-plus-u.md#gpw-dftu-nio), with OT on both sides (CP2K
@@ -426,14 +424,13 @@ always uses `&OT` for this NiO pin). Fair wall ratio
 // kAtom_mass 58.693 / 15.999
 constexpr double L = 10.0;
 cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::xc::XCType::PADE};
-dft.max_iter = 300;
-dft.tol = 1e-5;
-dft.mix = 0.35;               // DIIS path only; ignored when use_ot
-dft.nonperiodic = true;
-dft.use_ot = true;
-dft.n_alpha = 13;             // multiplicity 3, 24 valence e⁻
-dft.n_beta = 11;
-dft.plus_u.push_back({molrs::Element::Ni, /*l=*/2, /*u_minus_j_ev=*/6.0});
+dft.set_max_iter(300);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.35);  // DIIS path only; ignored with OT
+dft.set_nonperiodic(true);
+dft.set_orbital_transformation(true);
+dft.set_spin(13, 11);  // multiplicity 3, 24 valence e⁻
+dft.set_plus_u({{molrs::Element::Ni, /*l=*/2, /*u_minus_j_ev=*/6.0}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 cpu::single_point(frame, eval);
@@ -456,7 +453,7 @@ const double m_Ni = r.mulliken_spin.empty() ? 0.0 : r.mulliken_spin[0];
 | DFT+U | Ni \(L=2\), \(U-J=6.0\) eV, `PLUS_U_METHOD MULLIKEN` |
 | Cutoff | **250 Ry** (ATV single density grid; CP2K `NGRIDS 4` / `REL_CUTOFF 40`) |
 | Spin | \(N_\alpha=13\), \(N_\beta=11\) |
-| SCF twin | CP2K: OT `FULL_SINGLE_INVERSE` + OUTER_SCF (`nio_mol_pade_u_ot.inp`, OMP=8); ATV: `use_ot=true`, `tol=1e-5`, `max_iter=300` |
+| SCF twin | CP2K: OT `FULL_SINGLE_INVERSE` + OUTER_SCF (`nio_mol_pade_u_ot.inp`, OMP=8); ATV: OT on, `tol=1e-5`, `max_iter=300` |
 
 | Quantity | CP2K pin | Atomiverse | Tol (regression) | Notes |
 | -------- | -------: | ---------: | ---------------- | ----- |
@@ -509,18 +506,17 @@ multi-k PLUS_U twin of the same fixed point (OT+k would abort).
 ```cpp
 // H2 toy (Common systems)
 GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.n_occ = 1;
-m.max_iter = 200; m.tol = 1e-7; m.mix = 0.35;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
-m.k_time_reversal = true;             // TR-fold → 4 k for 2×2×2
-m.use_ot = true;
-m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
+m.set_max_iter(200);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // TR-fold → 4 k
+m.set_orbital_transformation(true);
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
 const GpwResult& r = m.calc_energy(frame);    // r.e_total, r.e_dftu [Ha], r.n_kpts, r.iters
 
-// A1 / A2: explicit single k instead of the mesh
-m.k_points = {{0.25, 0.0, 0.0}};      // or {{0,0,0}} for Γ
-m.k_point_weights = {1.0};
+// A1 / A2: explicit single k instead of the mesh, {{0, 0, 0}} for Γ
+m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 ```
 
 ### Recorded validation
@@ -561,15 +557,14 @@ FERMI_DIRAC + PLUS_U (`&DIAGONALIZATION` + `&SMEAR METHOD FERMI_DIRAC` +
 ```cpp
 // H2 toy (Common systems)
 GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.n_occ = 1;                 // closed-shell RKS, Ne = 2
-m.max_iter = 220; m.tol = 1e-7; m.mix = 0.35;
-m.k_points.push_back({0.25, 0.0, 0.0});
-m.k_point_weights.push_back(1.0);
-m.smearing = Smearing::fermi_dirac;
-m.degauss = 0.02;            // Ry (CP2K Te ≈ 3157.75 K)
-m.extra_bands = 2;
-m.plus_u.push_back({molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
-m.use_ot = true;
+m.set_max_iter(220);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
+m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (CP2K Te ≈ 3157.75 K)
+m.set_extra_bands(2);
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
+m.set_orbital_transformation(true);
 m.build(frame);
 const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu, r.e_fermi, r.e_entropy; r.n_elec_occ ≈ 2
 ```
@@ -603,19 +598,20 @@ The CP2K OT+KPOINTS input ships but cannot run on 2026.1; fair wall
 ```cpp
 // H2 toy (Common systems); explicit single k = (1/4, 0, 0) — CP2K GENERAL twin
 GpwDft ot{{H}, 100.0, cpu::xc::XCType::PADE};
-ot.n_occ = 1;
-ot.max_iter = 200; ot.tol = 1e-8; ot.eps_default = 1e-7;
-ot.use_ot = true;
-ot.k_points.push_back({0.25, 0.0, 0.0});
-ot.k_point_weights.push_back(1.0);
+ot.set_max_iter(200);
+ot.set_convergence(1e-8);
+ot.set_eps_default(1e-7);
+ot.set_orbital_transformation(true);
+ot.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 ot.build(frame);
 const auto& ro = ot.calc_energy(frame);       // ro.e_total [Ha]; ro.n_kpts; ro.k_frac
 
 // Monkhorst–Pack 2×1×1 with time reversal (A3)
 GpwDft mp{{H}, 100.0, cpu::xc::XCType::PADE};
-mp.n_occ = 1; mp.max_iter = 200; mp.tol = 1e-8; mp.use_ot = true;
-mp.k_mesh[0] = 2; mp.k_mesh[1] = 1; mp.k_mesh[2] = 1;
-mp.k_time_reversal = true;
+mp.set_max_iter(200);
+mp.set_convergence(1e-8);
+mp.set_orbital_transformation(true);
+mp.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
 ```
 
 ### Recorded validation
@@ -646,11 +642,10 @@ with SMEAR). Fair OT-only wall ratio \(r \approx 0.20\) (≤10×).
 
 ```cpp
 // BCC Na (Common systems)
-m.n_occ = 9;            // Ne/2 for GTH-PBE-q9 × 2
 // r.e_total = F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy (−TS); r.n_kpts > 1
 ```
 
-DIIS twin: same members with `use_ot = false`.
+DIIS twin: same members with OT off.
 
 ### Recorded validation
 
@@ -692,15 +687,16 @@ DIRECT_P_MIXING ALPHA 0.35 + PLUS_U (fixed-point documentation only).
 ```cpp
 // H2 toy (Common systems); A3-class product: MP 2×1×1, time reversal, OT + U
 GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.n_alpha = 2; m.n_beta = 0;
-m.max_iter = 200; m.tol = 1e-7; m.mix = 0.35;
-m.k_mesh[0] = 2; m.k_mesh[1] = 1; m.k_mesh[2] = 1;
-m.k_time_reversal = true;
-m.use_ot = true;
-m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
+m.set_spin(2, 0);
+m.set_max_iter(200);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+m.set_orbital_transformation(true);
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
 const GpwResult& r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.s2, r.n_kpts
-// A2 class: k_points {{0.25, 0, 0}}, weights {1.0} (overrides k_mesh)
+// A2 class: the explicit point (0.25, 0, 0)
 ```
 
 ### Recorded validation
@@ -740,17 +736,15 @@ CP2K twin: multi-k UKS DIIS + FERMI_DIRAC + PLUS_U (`DIAGONALIZATION` +
 ```cpp
 // H2 toy (Common systems)
 GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.n_occ = 0;
-m.n_alpha = 1;   // equal-spin seed under FD
-m.n_beta = 1;
-m.max_iter = 220; m.tol = 1e-7; m.mix = 0.35;
-m.k_points.push_back({0.25, 0.0, 0.0});
-m.k_point_weights.push_back(1.0);
-m.smearing = cpu::gpw::Smearing::fermi_dirac;
-m.degauss = 0.02;   // Ry
-m.extra_bands = 2;
-m.plus_u.push_back({molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
-m.use_ot = true;
+m.set_spin(1, 1);  // equal-spin seed under FD
+m.set_max_iter(220);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
+m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
+m.set_extra_bands(2);
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
+m.set_orbital_transformation(true);
 m.build(frame);
 const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu; r.n_elec_occ ≈ 2
 ```
@@ -785,16 +779,15 @@ absolute. The CP2K input documents a DIAG multi-k UKS twin only.
 ```cpp
 // H2 toy (Common systems); multi-k collinear UKS OT at κ = (1/4, 0, 0)
 cpu::gpw::GpwDft ot{{H}, 100.0, cpu::xc::XCType::PADE};
-ot.n_alpha = 2;   // high-spin H₂: Nα=2, Nβ=0
-ot.n_beta = 0;
-ot.n_occ = 0;     // UKS path when n_alpha+n_beta > 0
-ot.max_iter = 200; ot.tol = 1e-8; ot.eps_default = 1e-7;
-ot.use_ot = true;
-ot.k_points.push_back({0.25, 0.0, 0.0});
-ot.k_point_weights.push_back(1.0);
+ot.set_spin(2, 0);  // high-spin H₂: Nα=2, Nβ=0
+ot.set_max_iter(200);
+ot.set_convergence(1e-8);
+ot.set_eps_default(1e-7);
+ot.set_orbital_transformation(true);
+ot.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 ot.build(frame);
 const auto& res = ot.calc_energy(frame);      // res.e_total [Ha]; res.s2; res.n_kpts; res.k_frac
-// A3: k_mesh {2,1,1} + k_time_reversal; A1: k_points {{0,0,0}} vs real Γ
+// A3: folded 2×1×1 mesh; A1: explicit Γ vs real Γ
 ```
 
 ### Recorded validation
@@ -829,9 +822,7 @@ DIIS + LSD + FERMI_DIRAC. Fair OT-only wall ratio \(r \approx 0.12\) (OMP=4).
 
 ```cpp
 // BCC Na (Common systems), UKS seed
-m.n_occ = 0;
-m.n_alpha = 10; // ferro seed; free under smear
-m.n_beta = 8;
+m.set_spin(10, 8);  // ferro seed; free under smear
 // r.e_total = F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy
 ```
 

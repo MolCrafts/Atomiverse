@@ -125,7 +125,7 @@ constexpr double kBuildScreen = 1.0e-14;
 /// DIIS subspace reset when energy rises by more than this [Ha]. Device KS
 /// residual (cuFFT / tree reductions) can make pure Pulay non-stationary on
 /// multi-center systems (water class); clearing history restarts the warm-up
-/// path. H₂-class dual-gates stay within stated tols.
+/// path.
 constexpr double kDiisAscentResetHa = 1.0e-3;
 /// Matches CPU product mass-margin drop (multigrid.cpp); drop monoms below
 /// `eps * kProductMassMargin` when packing live density weights.
@@ -175,18 +175,8 @@ __global__ void finish_energy(Energy* energy, KsEnergyView grid, double self, do
     energy->total = energy->kinetic + energy->potential + energy->electrostatic + energy->xc;
 }
 
-// Analytic core self-energy of one normalized Gaussian core: z²/(2 rloc √π).
-double core_self_energy(const GpwAtom& a) { return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI)); }
-
-// Γ nonlocal GTH onto Vpp when local_pp_on_grid (local SR is on the grid).
-//
-// Uses the same separable Kleinman–Bylander assembly as CPU Γ
-// (`add_nonlocal_kb`) via the shared multi-k path at κ=0. The previous
-// per-pair `gth_nonlocal` form only lattice-imaged the ket and missed
-// bra-image / Bloch projector sums — H₂ (empty NL) and large-cell water
-// hid it; Si-class GTH nonlocal first-iter E was ~2× CPU (tip GH200
-// 1144059 / 1144870; primary residual for product-si-gate +
-// multigrid-si-energy-path).
+// Nonlocal GTH matrix at Γ, added to Vpp: the Bloch matrix at κ = 0, which sums
+// over the images of the projectors for both functions.
 void add_nonlocal_contracted(RealMatrix& Vpp, const std::vector<GridBasisFunction>& basis,
                              const std::vector<GpwAtom>& atoms, const std::vector<double>& radii, const double cell[3],
                              const int mimg[3])
@@ -955,22 +945,22 @@ struct GpwDft::DeviceState
     }
 };
 
-GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff, cpu::xc::XCType functional,
-               std::vector<double> subgrid_cutoffs, std::optional<ATV::pw::D2> dispersion)
-    : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)), cutoff_ry(cutoff), xc(functional),
-      d2(std::move(dispersion)), loop_(std::make_unique<GpwLoopState>())
+GpwDft::GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry, cpu::xc::XCType xc,
+               std::vector<double> subgrid_cutoffs_ry, std::optional<int> levels)
+    : GpwParameters(std::move(kinds), cutoff_ry, xc, std::move(subgrid_cutoffs_ry), levels),
+      loop_(std::make_unique<GpwLoopState>())
 {
-    ngrids = 1 + static_cast<int>(subgrid_cutoffs_ry.size());
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
     this->on(ATV::gpw::Phase::diagonalize).add_ref(loop_->eigen_stage);
     this->add_criterion_ref(loop_->criterion);
     cuda::Driver<ATV::gpw::Phase>::build();
 }
-GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, cpu::xc::XCType functional)
-    : GpwDft(std::move(species), 280.0, functional)
+GpwDft::GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry, cpu::xc::XCType xc,
+               std::vector<double> subgrid_cutoffs_ry)
+    : GpwDft(std::move(kinds), cutoff_ry, xc, std::move(subgrid_cutoffs_ry), std::nullopt)
 {
-    ngrids = 4;
 }
+GpwDft::GpwDft(std::vector<cpu::gpw::Kind> kinds, cpu::xc::XCType xc) : GpwDft(std::move(kinds), 280.0, xc, {}, 4) {}
 
 GpwDft::~GpwDft()
 {
@@ -983,8 +973,7 @@ GpwDft::~GpwDft()
     }
 }
 GpwDft::GpwDft(GpwDft&& other)
-    : cuda::Driver<ATV::gpw::Phase>(std::move(other)), GpwSettings(other), kinds(std::move(other.kinds)),
-      subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry), xc(other.xc), d2(std::move(other.d2)),
+    : cuda::Driver<ATV::gpw::Phase>(std::move(other)), GpwParameters(std::move(other)),
       cell_{other.cell_[0], other.cell_[1], other.cell_[2]}, result_(std::move(other.result_)), built_(other.built_),
       loop_(std::move(other.loop_))
 {
@@ -1037,7 +1026,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     metrics_ = ConvergenceMetrics{};
     ctx.loop.status = &status_;
     ctx.loop.metrics = &metrics_;
-    const int cap = budget < 0 ? max_iter : std::min(budget, max_iter);
+    const int cap = budget < 0 ? max_iter() : std::min(budget, max_iter());
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     ScfControl host{};
     host.previous = std::numeric_limits<double>::quiet_NaN();
@@ -1112,13 +1101,13 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     const auto& cfg = *this;
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     const bool uks = cfg.is_uks();
-    const int occ_alpha = uks ? cfg.n_alpha : cfg.n_occ;
-    const int occ_beta = uks ? cfg.n_beta : 0;
+    const int occ_alpha = uks ? cfg.n_alpha() : cfg.n_occ();
+    const int occ_beta = uks ? cfg.n_beta() : 0;
     const double occupation = uks ? 1.0 : 2.0;
-    if (cfg.max_iter == 0)
-        throw std::invalid_argument("cuda::gpw::GpwDft multi-k SCF requires max_iter>0");
-    if (cfg.diis_depth == 0)
-        throw std::invalid_argument("cuda::gpw::GpwDft multi-k SCF requires diis_depth>0");
+    if (cfg.max_iter() == 0)
+        throw std::invalid_argument("cuda::gpw::GpwDft: the multi-k SCF needs max_iter > 0");
+    if (cfg.diis_history() == 0)
+        throw std::invalid_argument("cuda::gpw::GpwDft: the multi-k SCF needs a DIIS history");
     const auto& atoms = geometry.atoms;
     const auto& basis = geometry.ao.basis;
     const auto& radii = geometry.ao.radii;
@@ -1178,7 +1167,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     orth.reserve(static_cast<std::size_t>(nk));
     for (int ik = 0; ik < nk; ++ik)
     {
-        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold);
+        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold());
         const int m = static_cast<int>(orth.back().X.shape(1));
         const int occ_max = std::max(occ_alpha, occ_beta);
         if (occ_max > m)
@@ -1199,9 +1188,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
 
     std::vector<double> v_locsr;
     const auto n_ion = cpu::gpw::internal::ionic_density(grid, atoms, true, &v_locsr);
-    double e_self = 0.0;
-    for (const auto& a : atoms)
-        e_self += core_self_energy(a);
+    const double e_self = cpu::gpw::internal::core_self_energy(atoms);
     const double e_overlap = cpu::gpw::internal::core_overlap_energy(atoms, cfg.cell_, true);
     auto& device = *device_;
     device.upload_fields(n_ion, v_locsr, stream);
@@ -1223,7 +1210,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
         device.tables.build(geometry.products, /*bloch=*/true, stream);
         pack.build(stream, nb, device.tables.prims.as<DevicePrimRef>(), device.tables.contribs.as<DevicePrimContrib>(),
                    ncells);
-        ks_mg.build(mg, device.tables, cfg.eps_default, stream);
+        ks_mg.build(mg, device.tables, cfg.eps_default(), stream);
         std::vector<double2> phases;
         phases.reserve(static_cast<std::size_t>(nk) * ncells);
         for (const auto& row : geometry.bloch_cell_phases)
@@ -1249,7 +1236,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
         }
         check_cuda(cudaStreamSynchronize(stream), "sync multi-k chi/H0 H2D");
     }
-    const cpu::xc::XCType kxc = to_ks_xc(cfg.xc);
+    const cpu::xc::XCType kxc = to_ks_xc(cfg.xc());
     if (uks && ks_sg)
         ks_sg->prepare_uks(kxc);
 
@@ -1258,9 +1245,9 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     for (int ik = 0; ik < nk; ++ik)
         max_m = std::max(max_m, static_cast<int>(orth[static_cast<std::size_t>(ik)].X.shape(1)));
     KpointDiisEigenDevice kdiis, kdiis_beta;
-    kdiis.build(stream, nk, nb, max_m, cfg.diis_depth, occ_alpha, occupation, weights);
+    kdiis.build(stream, nk, nb, max_m, cfg.diis_history(), occ_alpha, occupation, weights);
     if (uks)
-        kdiis_beta.build(stream, nk, nb, max_m, cfg.diis_depth, occ_beta, occupation, weights);
+        kdiis_beta.build(stream, nk, nb, max_m, cfg.diis_history(), occ_beta, occupation, weights);
     for (int ik = 0; ik < nk; ++ik)
     {
         const int mk = static_cast<int>(orth[static_cast<std::size_t>(ik)].X.shape(1));
@@ -1356,7 +1343,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
                 d_terms.as<internal::BlochTerm>(), d_phases.as<double2>(), static_cast<int>(nn), ncells, stack_size,
                 tiles, d_stack.as<double>());
             check_cuda(cudaGetLastError(), "accumulate Bloch product density");
-            e = ks_mg.run(pack, d_stack.as<double>(), d_n_ion, d_v_loc, cfg.eps_default * kProductMassMargin, kxc);
+            e = ks_mg.run(pack, d_stack.as<double>(), d_n_ion, d_v_loc, cfg.eps_default() * kProductMassMargin, kxc);
         }
         else
         {
@@ -1424,7 +1411,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
         build_k_energy();
         const double* a = kdiis.residual_from_device();
         const double* b = uks ? kdiis_beta.residual_from_device() : nullptr;
-        energies.check(loop_->criterion.device, a, b, tol, residual_tol, false, loop_->trace);
+        energies.check(loop_->criterion.device, a, b, tol(), residual_tol(), false, loop_->trace);
     };
     loop_->advance = [&]() {
         kdiis.advance(loop_->criterion.device);
@@ -1453,127 +1440,50 @@ void GpwDft::validate_slice_() const
 {
     if (!loop_)
         throw std::logic_error("cuda::gpw::GpwDft: moved-from method has no loop");
-    if (!(residual_tol > 0) || !std::isfinite(residual_tol))
-        throw std::invalid_argument("cuda::gpw::GpwDft: residual_tol must be "
-                                    "finite and positive [Hartree]");
-    cpu::gpw::require_gpw_xc(xc);
+    if (xc() != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc()))
+        throw std::invalid_argument("cuda::gpw::GpwDft: only Padé LDA and the PBE family have device "
+                                    "KS paths. Use cpu::gpw::GpwDft for other functionals.");
 #if !defined(ATV_HAS_PW)
-    if (cpu::xc::is_pbe_family(xc))
+    if (cpu::xc::is_pbe_family(xc()))
         throw std::invalid_argument("cuda::gpw::GpwDft: PBE-family XC requires "
                                     "ATV_BUILD_PW (shared device XC)");
 #endif
-    if (is_uks())
-    {
-        if (n_alpha < 0 || n_beta < 0)
-            throw std::invalid_argument("cuda::gpw::GpwDft: n_alpha and n_beta must be >= 0");
-        if (n_alpha + n_beta < 1)
-            throw std::invalid_argument("cuda::gpw::GpwDft: UKS requires n_alpha+n_beta >= 1");
-        if (ngrids > 1)
-            throw std::invalid_argument("cuda::gpw::GpwDft: collinear UKS requires ngrids=1; "
-                                        "use cpu::gpw::GpwDft for multigrid UKS");
-    }
-    else if (n_occ < 1)
-    {
-        throw std::invalid_argument("cuda::gpw::GpwDft: n_occ must be >= 1 for closed-shell RKS (got " +
-                                    std::to_string(n_occ) + "), or set n_alpha/n_beta for collinear UKS");
-    }
-    if (nonperiodic)
+    if (is_uks() && ngrids() > 1)
+        throw std::invalid_argument("cuda::gpw::GpwDft: collinear UKS runs on a single density grid; "
+                                    "use cpu::gpw::GpwDft for multigrid UKS");
+    if (smearing() != ATV::electronic::Smearing::none)
+        throw std::invalid_argument("cuda::gpw::GpwDft: smearing has no device path; use cpu::gpw::GpwDft");
+    if (!plus_u().empty())
+        throw std::invalid_argument("cuda::gpw::GpwDft: DFT+U has no device path; use cpu::gpw::GpwDft");
+    if (!atom_spin_guess().empty())
+        throw std::invalid_argument("cuda::gpw::GpwDft: a starting moment per atom has no device path; "
+                                    "use cpu::gpw::GpwDft");
+    if (!std::holds_alternative<std::monostate>(dispersion()) && d2_() == nullptr)
+        throw std::invalid_argument("cuda::gpw::GpwDft: only D2 dispersion has a device path; use cpu::gpw::GpwDft");
+    if (nonperiodic())
         throw std::invalid_argument("cuda::gpw::GpwDft: nonperiodic (Martyna–Tuckerman) Poisson has no "
-                                    "device path yet — set nonperiodic=false or use cpu::gpw::GpwDft.");
-    if (use_ot)
-        throw std::invalid_argument("cuda::gpw::GpwDft: OT minimizer is not on the first CUDA product "
-                                    "slice — set use_ot=false (DIIS) or use cpu::gpw::GpwDft.");
-    if (ngrids < 1)
-        throw std::invalid_argument("cuda::gpw::GpwDft: ngrids must be >= 1 (got " + std::to_string(ngrids) + ")");
-    if (ngrids > 1 && !std::isfinite(rel_cutoff))
-        throw std::invalid_argument("cuda::gpw::GpwDft: multigrid requires finite rel_cutoff [Ry]");
-    cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights, k_gamma_centered);
-    if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
-        throw std::invalid_argument("cuda::gpw::GpwDft: only Padé LDA and the PBE family have "
-                                    "device "
-                                    "KS paths. Use cpu::gpw::GpwDft for other functionals.");
-    if (!local_pp_on_grid)
-        throw std::invalid_argument("cuda::gpw::GpwDft: local_pp_on_grid=false (analytic local SR) is "
-                                    "not on the first device slice — set local_pp_on_grid=true.");
-    if (!(cutoff_ry > 0.0))
-        throw std::invalid_argument("cuda::gpw::GpwDft: cutoff_ry must be > 0 [Ry]");
-    if (!(tol > 0.0))
-        throw std::invalid_argument("cuda::gpw::GpwDft: tol must be > 0");
-    if (max_iter < 0)
-        throw std::invalid_argument("cuda::gpw::GpwDft: max_iter must be >= 0");
-    if (diis_depth < 0)
-        throw std::invalid_argument("cuda::gpw::GpwDft: diis_depth must be >= 0");
+                                    "device path; use cpu::gpw::GpwDft.");
+    if (use_ot())
+        throw std::invalid_argument("cuda::gpw::GpwDft: the orbital transformation has no device path; "
+                                    "use DIIS or cpu::gpw::GpwDft.");
+    if (!local_pp_on_grid())
+        throw std::invalid_argument("cuda::gpw::GpwDft: the analytic local short-range potential has no "
+                                    "device path; call set_local_pp_on_grid(true).");
     for (int d = 0; d < 3; ++d)
         if (!(cell_[d] > 0.0))
             throw std::invalid_argument("cuda::gpw::GpwDft: periodic cell edge " + std::to_string(d) +
                                         " must be > 0 Bohr (got " + std::to_string(cell_[d]) + ")");
 }
 
-namespace
-{
-
-std::vector<GpwAtom> atoms_from_frame(const GpwDft& m, const cpu::Frame& frame)
-{
-    const int n = frame.nlocal();
-    if (n < 1)
-        throw std::invalid_argument("cuda::gpw::GpwDft: empty Frame (nothing to solve) — fill "
-                                    "kAtom_x/y/z and kAtom_atomic_number (Z) first");
-    const int* sp_type = frame.span(kAtom_atomic_number);
-    const StorageReal* sp_x = frame.span(kAtom_x);
-    const StorageReal* sp_y = frame.span(kAtom_y);
-    const StorageReal* sp_z = frame.span(kAtom_z);
-    std::vector<GpwAtom> atoms;
-    atoms.reserve(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-    {
-        const int z = sp_type[i];
-        const cpu::gpw::Kind* kind = nullptr;
-        for (const cpu::gpw::Kind& k : m.kinds)
-            if (static_cast<int>(k.element) == z)
-            {
-                kind = &k;
-                break;
-            }
-        if (kind == nullptr)
-            throw std::invalid_argument("cuda::gpw::GpwDft: atom " + std::to_string(i) + " has Z=" + std::to_string(z) +
-                                        " but no Kind is configured — add "
-                                        "kinds.push_back({element, GaussianBasis(...), "
-                                        "GthPotential(...)})");
-        const double pos[3] = {static_cast<double>(sp_x[i]) * units::kAngstromInBohr,
-                               static_cast<double>(sp_y[i]) * units::kAngstromInBohr,
-                               static_cast<double>(sp_z[i]) * units::kAngstromInBohr};
-        atoms.emplace_back(pos, kind->basis, kind->pot, z);
-    }
-    return atoms;
-}
-
-void fill_closed_shell_occ(GpwDft& m, const std::vector<GpwAtom>& atoms)
-{
-    if (m.is_uks() || m.n_occ != 0)
-        return;
-    double z_val = 0.0;
-    for (const GpwAtom& a : atoms)
-        z_val += a.z_val;
-    const long n_elec = std::lround(z_val);
-    if (n_elec % 2 != 0)
-        throw std::invalid_argument("cuda::gpw::GpwDft::build: closed-shell RKS needs an even valence "
-                                    "electron count, but the Frame carries " +
-                                    std::to_string(n_elec) + " — set n_alpha/n_beta for UKS, or n_occ explicitly");
-    m.n_occ = static_cast<int>(n_elec / 2);
-}
-
-} // namespace
-
 std::vector<GpwDft::GpwAtom> GpwDft::prepare_(const cpu::Frame& frame)
 {
     const auto edges = cpu::gpw::internal::cell_from_box(frame.box);
     for (int d = 0; d < 3; ++d)
         cell_[d] = edges[d];
-    auto atoms = atoms_from_frame(*this, frame);
-    fill_closed_shell_occ(*this, atoms);
+    auto atoms = cpu::gpw::internal::GpwDftAccess::atoms_from_frame(*this, frame);
     validate_slice_();
-    if (d2)
-        cpu::pw::internal::validate_dispersion(*d2, xc);
+    validate_combination();
+    derive_occupation(atoms);
     return atoms;
 }
 GpwDft::GpwGeometry GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const
@@ -1581,17 +1491,15 @@ GpwDft::GpwGeometry GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const
     const bool kpath = uses_kpath();
     using cpu::gpw::internal::GpwGridTables;
     auto tables = GpwGridTables::none;
-    if (ngrids > 1)
+    if (ngrids() > 1)
         tables = GpwGridTables::products;
     else if (!kpath)
         tables = GpwGridTables::compact;
-    GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]}, cutoff_ry, eps_default, !nonperiodic, tables,
-                         ngrids, ngrids == 1 ? cutoff_ry : rel_cutoff, progression_factor, subgrid_cutoffs_ry,
-                         commensurate);
+    GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]}, cutoff_ry(), eps_default(), !nonperiodic(),
+                         tables, ngrids(), ngrids() == 1 ? cutoff_ry() : rel_cutoff(), progression_factor(),
+                         subgrid_cutoffs_ry(), commensurate());
     if (kpath)
-        geometry.assemble_bloch_grid(
-            cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal, k_points, k_point_weights, k_gamma_centered),
-            eps_default);
+        geometry.assemble_bloch_grid(cpu::gpw::internal::sample_kpoints(k_points()), eps_default());
     return geometry;
 }
 
@@ -1605,13 +1513,13 @@ GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method, std::vector<GpwAtom> atom
     const auto& ao = geometry.ao;
     if (ao.nb() < 1)
         throw std::invalid_argument("cuda::gpw::GpwDft::calc_energy: empty AO basis");
-    build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_, true, method.local_pp_on_grid, ao.mimg, S, T, Vpp);
+    build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_, true, method.local_pp_on_grid(), ao.mimg, S, T, Vpp);
     // Orthogonalization and the initial projector need no device state.
-    CanonicalOrth orth(S, method.lindep_threshold);
+    CanonicalOrth orth(S, method.lindep_threshold());
     if (orth.s_min < -1e-8)
         throw std::runtime_error(
             "cuda::gpw::GpwDft: overlap not positive definite (s_min=" + std::to_string(orth.s_min) + ")");
-    const int n_need = method.is_uks() ? std::max(method.n_alpha, method.n_beta) : method.n_occ;
+    const int n_need = method.is_uks() ? std::max(method.n_alpha(), method.n_beta()) : method.n_occ();
     if (n_need > static_cast<int>(orth.X.shape(1)))
         throw std::runtime_error("cuda::gpw::GpwDft: occupied count exceeds linearly independent "
                                  "directions");
@@ -1628,7 +1536,7 @@ GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method, std::vector<GpwAtom> atom
     }
     X = std::move(orth.X);
     n_ion = cpu::gpw::internal::ionic_density(geometry.grid, geometry.atoms, true,
-                                              method.local_pp_on_grid ? &v_locsr : nullptr);
+                                              method.local_pp_on_grid() ? &v_locsr : nullptr);
 }
 
 void GpwDft::build(const cpu::Frame& reference)
@@ -1652,8 +1560,6 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry, const RealMatrix* gue
         auto native = ATV::units::convert(geometry, "electronic");
         return standalone_(native, guess_C, guess_P, guess_P_beta, force, stress);
     }
-    if (stress)
-        cpu::gpw::internal::validate_stress_probe(stress_strain_h, stress_axes, "cuda::gpw::GpwDft::calc_stress");
     if (!built_)
         throw std::logic_error("cuda::gpw::GpwDft::calc_energy called before "
                                "build(frame) — validate the "
@@ -1674,10 +1580,10 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry, const RealMatrix* gue
         const auto assembly = assembling.get();
         auto& ctx = this->backend_->context();
         std::optional<internal::PeriodicD2> dispersion;
-        if (d2)
+        if (const auto* d2 = d2_())
             dispersion.emplace(geometry, *d2, static_cast<cudaStream_t>(ctx.stream));
         const bool resident = uses_resident_forces();
-        solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx, this->backend_->frame(), max_iter,
+        solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx, this->backend_->frame(), max_iter(),
                resident ? force : nullptr, nullptr, resident ? stress : nullptr);
         if ((force || stress) && !result_.converged)
             throw std::runtime_error("cuda::gpw::GpwDft: derivative requires a converged SCF — "
@@ -1689,7 +1595,7 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry, const RealMatrix* gue
             if (resident && force)
                 workspace.add_d2_forces(*force);
             if (resident && stress)
-                workspace.add_d2_stress(*stress, assembly.geometry.cell, stress_axes);
+                workspace.add_d2_stress(*stress, assembly.geometry.cell, stress_axes());
         }
         if (force && !resident)
             *force = forces_from_state_(assembly.geometry, result_, workspace, static_cast<cudaStream_t>(ctx.stream));
@@ -1784,7 +1690,7 @@ void GpwDft::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
     if (!loop_)
         throw std::logic_error("cuda::gpw::GpwDft: moved-from method has no loop");
-    if (d2)
+    if (d2_() != nullptr)
         throw std::invalid_argument("GPW D2 requires standalone GpwDft");
     this->build_borrowed_(ctx, frame);
 }
@@ -1804,12 +1710,10 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget
     if (!loop_ || !this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_ ||
         this->borrowed_frame_ != &frame)
         throw std::logic_error("cuda::gpw::GpwDft: nested entry requires a matching parent");
-    if (d2)
+    if (d2_() != nullptr)
         throw std::invalid_argument("GPW D2 requires standalone GpwDft");
     if (!frame.scalars || (ctx.exec.forces_requested && (!frame.atoms.fx || !frame.atoms.fy || !frame.atoms.fz)))
         throw std::invalid_argument("cuda::gpw::GpwDft: incomplete parent outputs");
-    if (ctx.exec.stress_requested)
-        cpu::gpw::internal::validate_stress_probe(stress_strain_h, stress_axes, "cuda::gpw::GpwDft::calc_stress");
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     const auto geometry = host_geometry(frame, stream);
     const ScfAssembly assembly(*this, prepare_(geometry));
@@ -1867,7 +1771,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
 
     result_ = GpwResult{};
     const bool periodic = true;
-    const double eps = eps_default;
+    const double eps = eps_default();
     const bool uks = is_uks();
 
     const auto& atoms = geometry.atoms;
@@ -1876,15 +1780,13 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     const auto& T = assembly.T;
     const auto& Vpp = assembly.Vpp;
 
-    const bool use_mg = ngrids > 1;
+    const bool use_mg = ngrids() > 1;
     const auto& mg = geometry.product_grid;
     const auto& grid = geometry.grid;
 
     const auto& n_ion = assembly.n_ion;
     const auto& v_locsr = assembly.v_locsr;
-    double e_self = 0.0;
-    for (const auto& a : atoms)
-        e_self += core_self_energy(a);
+    const double e_self = cpu::gpw::internal::core_self_energy(atoms);
     const auto core_overlap = cpu::gpw::internal::make_core_overlap_model(atoms, cell_, periodic);
     const double e_overlap = cpu::gpw::internal::core_overlap_energy(core_overlap);
 
@@ -1907,10 +1809,10 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     device.upload_fields(n_ion, v_locsr, stream);
     const auto* d_n_ion = device.n_ion.as<double>();
 
-    const cpu::xc::XCType kxc = to_ks_xc(xc);
+    const cpu::xc::XCType kxc = to_ks_xc(xc());
     const double* d_vloc_arg = v_locsr.empty() ? nullptr : device.v_loc.as<double>();
     const double eps_drop = eps * kProductMassMargin;
-    const bool use_diis = diis_depth > 0;
+    const bool use_diis = diis_history() > 0;
 
     // Single-grid chain (RKS/UKS) vs multi-grid chain (RKS only).
     KsChainDevice* ks_sg = nullptr;
@@ -1969,8 +1871,8 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     if (uks)
     {
         // use_mg is impossible after validate_slice_; ks_sg is live.
-        RealMatrix Pa = build_density_matrix(C0, n_alpha, nb, 1.0);
-        RealMatrix Pb = build_density_matrix(C0, n_beta, nb, 1.0);
+        RealMatrix Pa = build_density_matrix(C0, n_alpha(), nb, 1.0);
+        RealMatrix Pb = build_density_matrix(C0, n_beta(), nb, 1.0);
         if (guess_P != nullptr)
         {
             if (static_cast<int>(guess_P->shape(0)) != nb || static_cast<int>(guess_P->shape(1)) != nb)
@@ -1996,10 +1898,10 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
         const int n_mo_uks = static_cast<int>(assembly.X.shape(1));
         auto& ao_a = device.alpha;
         auto& ao_b = device.beta;
-        ao_a.build(stream, nb, n_mo_uks, use_diis ? diis_depth : 0, n_alpha,
-                   /*occ_factor=*/1.0, level_shift);
-        ao_b.build(stream, nb, n_mo_uks, use_diis ? diis_depth : 0, n_beta,
-                   /*occ_factor=*/1.0, level_shift);
+        ao_a.build(stream, nb, n_mo_uks, use_diis ? diis_history() : 0, n_alpha(),
+                   /*occ_factor=*/1.0, level_shift());
+        ao_b.build(stream, nb, n_mo_uks, use_diis ? diis_history() : 0, n_beta(),
+                   /*occ_factor=*/1.0, level_shift());
         ao_a.reset();
         ao_b.reset();
         ao_a.upload_SX(S.data(), assembly.X.data());
@@ -2033,7 +1935,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             energies.finish(e, e_self, e_overlap);
         };
 
-        if (max_iter == 0)
+        if (max_iter() == 0)
         {
             if (guess_P == nullptr || guess_P_beta == nullptr)
                 throw std::invalid_argument("cuda::gpw::GpwDft: max_iter==0 UKS requires guess_P and "
@@ -2050,14 +1952,14 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
         }
 
         if (!use_diis)
-            throw std::invalid_argument("cuda::gpw::GpwDft UKS: diis_depth>0 required for CUDA-only "
+            throw std::invalid_argument("cuda::gpw::GpwDft UKS: a DIIS history is required for CUDA-only "
                                         "mid-path");
 
         loop_->ks_build = [&]() {
             build_uks_energy_device();
             const double* a = ao_a.residual_device(d_Ha);
             const double* b = ao_b.residual_device(d_Hb);
-            energies.check(loop_->criterion.device, a, b, tol, residual_tol, false, loop_->trace);
+            energies.check(loop_->criterion.device, a, b, tol(), residual_tol(), false, loop_->trace);
         };
         loop_->advance = [&]() { ao_a.advance_paired(ao_b, loop_->criterion.device); };
         drive_stages_(ctx, frame, budget);
@@ -2080,7 +1982,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             ao_a.download_P(Pa.data());
             ao_b.download_P(Pb.data());
             download_hamiltonian(d_Ha, d_Hb);
-            result_.s2 = spin_contamination_s2(result_.C, result_.C_beta, S, n_alpha, n_beta);
+            result_.s2 = spin_contamination_s2(result_.C, result_.C_beta, S, n_alpha(), n_beta());
             result_.P = Pa;
             result_.P_beta = Pb;
             result_.S = S;
@@ -2089,7 +1991,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     }
 
     // ── Closed-shell RKS (single-grid or multigrid) ───────────────────────
-    RealMatrix P = build_density_matrix(C0, n_occ, nb, 2.0);
+    RealMatrix P = build_density_matrix(C0, n_occ(), nb, 2.0);
     if (guess_P != nullptr)
     {
         if (static_cast<int>(guess_P->shape(0)) != nb || static_cast<int>(guess_P->shape(1)) != nb)
@@ -2099,15 +2001,14 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     }
     if (guess_P_beta != nullptr)
         throw std::invalid_argument("cuda::gpw::GpwDft::calc_energy: "
-                                    "guess_P_beta is UKS-only (set n_alpha/"
-                                    "n_beta)");
+                                    "guess_P_beta is UKS-only (set_spin)");
 
     // Device Pulay DIIS + cuSOLVER eigen for RKS mid-SCF
     // (cuda-gpw-device-diis-eigen). S/X fixed for the geometry; P refreshed.
     const int n_mo = static_cast<int>(assembly.X.shape(1));
     auto& ao_scf = device.alpha;
-    ao_scf.build(stream, nb, n_mo, use_diis ? diis_depth : 0, n_occ,
-                 /*occ_factor=*/2.0, level_shift);
+    ao_scf.build(stream, nb, n_mo, use_diis ? diis_history() : 0, n_occ(),
+                 /*occ_factor=*/2.0, level_shift());
     if (want_resident_force)
         ao_scf.reserve_force_state();
     ao_scf.reset(); // clear DIIS history; does not touch S/X/P
@@ -2147,7 +2048,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
     };
 
     // Fixed-density path (Car–Parrinello-class single KS eval).
-    if (max_iter == 0)
+    if (max_iter() == 0)
     {
         if (guess_P == nullptr)
             throw std::invalid_argument("cuda::gpw::GpwDft: max_iter==0 requires guess_P");
@@ -2163,13 +2064,13 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
 
     if (!use_diis)
         throw std::invalid_argument("cuda::gpw::GpwDft: linear density mixing mid-SCF still requires "
-                                    "host P blend (DH). Set diis_depth>0 for CUDA-only mid-path "
+                                    "host P blend (DH). Use set_diis(history) for CUDA-only mid-path "
                                     "(default), or use cpu::gpw::GpwDft.");
 
     loop_->ks_build = [&]() {
         build_energy_device();
         const double* residual = ao_scf.residual_device(d_H_work);
-        energies.check(loop_->criterion.device, residual, nullptr, tol, residual_tol, true, loop_->trace);
+        energies.check(loop_->criterion.device, residual, nullptr, tol(), residual_tol(), true, loop_->trace);
     };
     loop_->advance = [&]() {
         ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!use_mg,
@@ -2189,14 +2090,14 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, 
             if (use_mg)
             {
                 const double* d_rho = ks_mg.collocate(wpack, d_P_final, eps_drop);
-                force_workspace.evaluate(d_P_final, ao_scf.d_W(), fine->d_v_es(), local_pp_on_grid ? d_rho : nullptr,
+                force_workspace.evaluate(d_P_final, ao_scf.d_W(), fine->d_v_es(), local_pp_on_grid() ? d_rho : nullptr,
                                          [&](const int* owner, double* force, unsigned long long* fraction) {
                                              ks_mg.add_forces(owner, device.force_peak.as<double>(), force, fraction);
                                          });
             }
             else
             {
-                force_workspace.evaluate(d_P_final, ao_scf.d_W(), fine->d_veff(), fine->d_v_es(), local_pp_on_grid);
+                force_workspace.evaluate(d_P_final, ao_scf.d_W(), fine->d_veff(), fine->d_v_es(), local_pp_on_grid());
             }
         }
         energies.download(result_, workspace, fine, false);
@@ -2262,9 +2163,9 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
     const double rmax = geometry.ao.rmax;
     const int nb = geometry.ao.nb();
     const int na = static_cast<int>(atoms.size());
-    const bool periodic = !nonperiodic;
+    const bool periodic = !nonperiodic();
     const auto& grid = geometry.grid;
-    const bool products = ngrids > 1;
+    const bool products = ngrids() > 1;
     if (!products && geometry.cbg.npts != grid.npts())
         throw std::logic_error("resident GPW forces require the assembled compact basis grid");
     std::vector<int> offsets(atoms.size() + 1, 0), owner(static_cast<std::size_t>(nb), 0);
@@ -2281,7 +2182,7 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
         for (int k = 0; k < 3; ++k)
         {
             derivative[mu][k] = deriv_bf(basis[mu], k);
-            derivative_radius[mu][k] = basis_function_radius(derivative[mu][k], eps_default);
+            derivative_radius[mu][k] = basis_function_radius(derivative[mu][k], eps_default());
             drmax = std::max(drmax, derivative_radius[mu][k]);
         }
     }
@@ -2333,7 +2234,7 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
         for (int mu = 0; mu < nb; ++mu)
             for (int k = 0; k < 3; ++k)
                 derivative_flat[3 * mu + k] = std::move(derivative[mu][k]);
-        const auto derivatives = build_compact_basis_grid(grid, derivative_flat, periodic, eps_default);
+        const auto derivatives = build_compact_basis_grid(grid, derivative_flat, periodic, eps_default());
         workspace.build(to_coll(grid), geometry.cbg, derivatives, owner, force_atoms, entries, core_overlap.pairs(),
                         stream);
     }
@@ -2347,39 +2248,9 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
 
 cpu::gpw::GpwDft GpwDft::cpu_shell_() const
 {
-    // Names every setting: a new one does not compile until it is passed on.
-    const auto& [ngrids, rel_cutoff, progression_factor, commensurate, n_occ, n_alpha, n_beta, max_iter, tol,
-                 residual_tol, eps_default, mix, diis_depth, lindep_threshold, level_shift, nonperiodic,
-                 local_pp_on_grid, use_ot, k_mesh, k_points, k_point_weights, k_time_reversal, k_gamma_centered,
-                 stress_strain_h, stress_axes] = static_cast<const GpwSettings&>(*this);
-    cpu::gpw::GpwDft shell(kinds, cutoff_ry, xc, subgrid_cutoffs_ry);
-    cpu::gpw::internal::GpwDftAccess::set_cell(shell, {cell_[0], cell_[1], cell_[2]});
-    shell.ngrids = ngrids;
-    shell.rel_cutoff = rel_cutoff;
-    shell.progression_factor = progression_factor;
-    shell.commensurate = commensurate;
-    shell.n_occ = n_occ;
-    shell.n_alpha = n_alpha;
-    shell.n_beta = n_beta;
-    shell.max_iter = max_iter;
-    shell.tol = tol;
-    shell.residual_tol = residual_tol;
-    shell.eps_default = eps_default;
-    shell.mix = mix;
-    shell.diis_depth = diis_depth;
-    shell.lindep_threshold = lindep_threshold;
-    shell.level_shift = level_shift;
-    shell.nonperiodic = nonperiodic;
-    shell.local_pp_on_grid = local_pp_on_grid;
-    shell.use_ot = use_ot;
-    shell.k_points = k_points;
-    shell.k_point_weights = k_point_weights;
-    shell.k_time_reversal = k_time_reversal;
-    shell.k_gamma_centered = k_gamma_centered;
-    shell.stress_strain_h = stress_strain_h;
-    shell.stress_axes = stress_axes;
-    std::copy_n(k_mesh, 3, shell.k_mesh);
-    // D2 is not passed: the device term adds its energy and derivatives.
+    auto shell = cpu::gpw::internal::GpwDftAccess::with_parameters(*this, {cell_[0], cell_[1], cell_[2]});
+    // The device term adds the D2 energy and derivatives.
+    shell.set_dispersion({});
     return shell;
 }
 
@@ -2409,7 +2280,8 @@ std::array<double, 6> GpwDft::stress_from_state_(const GpwGeometry& geometry, co
     if (!scf.converged)
         throw std::invalid_argument("cuda::gpw::GpwDft::calc_stress: supplied state is not converged");
     auto shell = cpu_shell_();
-    return cpu::gpw::internal::gpw_stress_at_state_impl(geometry, shell, scf, workspace, stress_strain_h, stress_axes);
+    return cpu::gpw::internal::gpw_stress_at_state_impl(geometry, shell, scf, workspace, stress_strain_h(),
+                                                        stress_axes());
 }
 
 } // namespace gpw
