@@ -26,6 +26,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "cuda/dynamics/mass_check.h"
 #include "cuda/dynamics/noise_helpers.h"
 #include "cuda/precision_helpers.h"
 
@@ -181,4 +182,10 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum) {
         atv_test::tolerance<ATV::cuda::mixed_t>(6e-15, 0.5) * sigma;
     for (double p : momentum)
         EXPECT_NEAR(p / mass, 0, tolerance);
+}
+
+TEST(InitVelocity, CheckFrameRefusesUnusableMass) {
+    atv_test::dynamics::expect_mass_check(
+        ATV::cuda::md::InitVelocity{300.0, 1u},
+        /*accepts_sites=*/true);
 }

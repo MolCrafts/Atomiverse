@@ -38,6 +38,7 @@ class ConstPotBO : public Component {
     ConstPotBO& add_electrode_charge(int type, double q) &;
     ConstPotBO add_electrode_charge(int type, double q) &&;
     std::string name() const override { return "const_pot_bo"; }
+    bool updates_owned_charges() const override { return true; }
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
     }

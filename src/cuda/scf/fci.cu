@@ -143,7 +143,7 @@ __global__ void diagnostics(const double* vector, const double* values,
 } // namespace
 
 FCIDevice::~FCIDevice() {
-    solver_.destroy(ctx_, ci_);
+    solver_.destroy();
     if (blas_)
         cublasDestroy(blas_);
     cudaFree(ci_.H);

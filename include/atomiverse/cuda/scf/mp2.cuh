@@ -97,6 +97,9 @@ class MP2 : public cuda::DriverNode {
     /// @return Reference SCF iterations executed.
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                           int budget) override;
+    /// @brief Report an invalid energy of any nested solve of this run.
+    /// @param ctx Parent CUDA context.
+    void retrieve_nested(cuda::Context& ctx) override;
     /// @brief Release workspace and detach the borrowed RHF.
     /// @param ctx Parent CUDA context.
     /// @param frame Parent device Frame.

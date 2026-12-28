@@ -36,19 +36,25 @@ __global__ void weight_minao_columns(double* scaled, const double* projected,
 }
 
 __global__ void publish_minao_spin_density(const double* total, double* alpha,
-                                           double* beta, int n, int* bad) {
+                                           double* beta, int n, int* status) {
     const int k = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (k >= n * n)
+    if (k >= n * n || status[0] || status[1])
         return;
     const int i = k % n, j = k / n;
     // CPU symmetrizes P then halves it for each spin. Read an immutable
     // temporary so the transpose reads cannot race with density publication.
     const double value = 0.25 * (total[k] + total[j + i * n]);
     if (!isfinite(value))
-        atomicExch(bad, 1);
+        atomicExch(status + 2, 1);
     alpha[k] = beta ? value : 2 * value;
     if (beta)
         beta[k] = value;
+}
+
+__global__ void retain_minao_error(const int* status, int* first_error) {
+    for (int i = 0; i < 3; ++i)
+        if (!*first_error)
+            *first_error = status[i];
 }
 
 } // namespace
@@ -77,12 +83,11 @@ void UhfMinaoGuess::clear_() noexcept {
     cudaFree(projected_);
     cudaFree(scaled_);
     cudaFree(potrf_work_);
-    if (h_status_)
-        cudaFreeHost(h_status_);
+    cudaFree(d_status_);
     alpha_ = coefficient_ = occupation_ = nullptr;
     offset_ = angular_ = atom_ = ao_shell_ = ao_cart_ = nullptr;
     factor_ = projected_ = scaled_ = potrf_work_ = nullptr;
-    h_status_ = d_status_ = nullptr;
+    d_status_ = nullptr;
     n_ = m_ = potrf_size_ = 0;
 }
 
@@ -136,13 +141,9 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream) {
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &potrf_work_,
                 static_cast<std::size_t>(potrf_size_) * sizeof(double)));
-        // Only normalization / factorization / solve success bits are visible
-        // to the host. All scientific results remain in device storage.
-        ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_status_),
-                                     3 * sizeof(int), cudaHostAllocMapped));
-        h_status_[0] = h_status_[1] = h_status_[2] = 0;
-        ATV_CUDA_CHECK(cudaHostGetDevicePointer(
-            reinterpret_cast<void**>(&d_status_), h_status_, 0));
+        // Normalization, factorization, then solve or density.
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_status_, 3 * sizeof(int)));
+        ATV_CUDA_CHECK(cudaMemsetAsync(d_status_, 0, 3 * sizeof(int), stream));
         launch_normalize_minao_sp(alpha_, coefficient_, offset_, angular_,
                                   static_cast<int>(table_.angular.size()),
                                   d_status_, stream);
@@ -154,7 +155,7 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream) {
 }
 
 void UhfMinaoGuess::seed(const SCFWorkspace& ws, prec_t* beta_density,
-                         cudaStream_t stream) {
+                         cudaStream_t stream, int* first_error) {
     if (!n_ || ws.n != n_ || ws.natm != natm_)
         throw std::logic_error("CUDA UHF MINAO: missing or changed setup");
     if (!m_)
@@ -177,11 +178,6 @@ void UhfMinaoGuess::seed(const SCFWorkspace& ws, prec_t* beta_density,
         cudaMemcpyDeviceToDevice, stream));
     check_solver(cusolverDnDpotrf(solver_, CUBLAS_FILL_MODE_LOWER, n_, factor_,
                                   n_, potrf_work_, potrf_size_, d_status_ + 1));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (h_status_[0] || h_status_[1])
-        throw std::runtime_error("CUDA UHF MINAO: invalid normalization or "
-                                 "non-positive overlap, info="
-                                 + std::to_string(h_status_[1]));
     check_solver(cusolverDnDpotrs(solver_, CUBLAS_FILL_MODE_LOWER, n_, m_,
                                   factor_, n_, projected_, n_, d_status_ + 2));
     constexpr int threads = 128;
@@ -195,13 +191,9 @@ void UhfMinaoGuess::seed(const SCFWorkspace& ws, prec_t* beta_density,
                            scaled_, n_, projected_, n_, &zero, factor_, n_));
     publish_minao_spin_density<<<cuda::grid_size(n_ * n_, threads), threads, 0,
                                  stream>>>(factor_, ws.P, beta_density, n_,
-                                           d_status_ + 2);
+                                           d_status_);
+    retain_minao_error<<<1, 1, 0, stream>>>(d_status_, first_error);
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (h_status_[2])
-        throw std::runtime_error(
-            "CUDA UHF MINAO: solve or density failed, info="
-            + std::to_string(h_status_[2]));
 }
 
 } // namespace ATV::cuda::scf::internal

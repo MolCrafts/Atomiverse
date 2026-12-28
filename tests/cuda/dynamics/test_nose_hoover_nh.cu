@@ -16,6 +16,7 @@
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/dynamics/mass_check.h"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
 #include "cuda/precision_helpers.h"
@@ -270,4 +271,10 @@ TEST(NoseHooverNH, LaunchUsesKineticEnergyAfterShakeImpulse) {
                 EXPECT_NEAR(actual.span(key)[i], host.span(key)[i], tol);
         }
     }
+}
+
+TEST(NoseHooverNH, CheckFrameRefusesUnusableMass) {
+    atv_test::dynamics::expect_mass_check(
+        ATV::cuda::md::NoseHooverNH{300.0, 100.0, 0.0, 0.0, 1.0},
+        /*accepts_sites=*/false);
 }

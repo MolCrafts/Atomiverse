@@ -75,6 +75,11 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
 
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     /// @brief Per-step kernel launch (dispatches by phase).
     /// @param ctx Launch context with phase and step information.
     void launch(const LaunchContext& ctx) override;

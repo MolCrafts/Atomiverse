@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include <algorithm>
+#include <utility>
 
 namespace ATV::cuda::minimizer {
 namespace {
@@ -141,7 +142,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     }
     const auto mobile = cpu::minimizer::internal::mobile_count(frame, false);
     if (descent) {
-        const auto mass = frame.span(kAtom_mass);
+        const auto mass = std::as_const(frame).span(kAtom_mass);
         const int* fixed =
             mobile ? frame.span(ATV::minimizer::kAtomFixed).data() : nullptr;
         for (int i = 0; i < frame.nlocal(); ++i) {

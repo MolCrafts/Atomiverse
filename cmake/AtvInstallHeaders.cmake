@@ -110,11 +110,6 @@ function(atv_install_headers target)
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")
     endif()
-    if(ATV_BUILD_GPU)
-        # The synthetic SCF kernels are in the always-on GPU source set.
-        list(APPEND shared
-            "^cuda/scf/(scf_workspace|internal/(synthetic_scf_cycle|convergence_check|density_builder|eigen_solver|hamiltonian|solver_context))\\.cuh$")
-    endif()
 
     file(GLOB_RECURSE headers CONFIGURE_DEPENDS RELATIVE "${header_root}"
         "${header_root}/*.h" "${header_root}/*.cuh" "${header_root}/*.hpp")

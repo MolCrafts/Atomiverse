@@ -5,10 +5,8 @@
 /// The matrix order selects the dispatch path, so each check runs over the
 /// orders that sit on either side of a path boundary: 10 / 43 (UHF / RHF
 /// scale), 32 / 33 (library / device boundary), 64, 65, 112, 116 / 117
-/// (even and odd orders), 215 (dense HF index limit) and 216
-/// (generic synthetic order beyond the molecular dense limit).
+/// (even and odd orders) and 215 (dense HF index limit).
 #include <cmath>
-#include <cstdio>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -36,14 +34,10 @@ struct Harness {
         ATV_CUDA_CHECK(cudaMalloc(&ws.C, n * n * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&ws.eig, n * sizeof(double)));
         solver.build({stream, frame, 0}, ws);
-        std::printf("CUDA eigen setup n=%d device_workspace_bytes=%zu "
-                    "host_workspace_bytes=%zu\n",
-                    n, solver.device_workspace_bytes(),
-                    solver.host_workspace_bytes());
     }
     ~Harness() {
         cudaStreamSynchronize(stream);
-        solver.destroy({stream, frame, 0}, ws);
+        solver.destroy();
         cudaFree(ws.H);
         cudaFree(ws.C);
         cudaFree(ws.eig);
@@ -51,6 +45,16 @@ struct Harness {
     }
     Harness(const Harness&) = delete;
     Harness& operator=(const Harness&) = delete;
+
+    /// Enqueue one solve and return its device status.
+    int solve() {
+        const int* device = solver.enqueue({stream, frame, 0}, ws);
+        int status[2] = {-1, -1};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(status, device, sizeof(status),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return status[0] ? status[0] : status[1];
+    }
 
     void check(const std::vector<double>& matrix,
                const std::vector<double>& expected, double input_scale = 1) {
@@ -60,7 +64,7 @@ struct Harness {
         ATV_CUDA_CHECK(cudaMemcpyAsync(ws.H, scaled.data(),
                                        n * n * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
-        solver.step({stream, frame, 0}, ws);
+        EXPECT_EQ(solve(), 0);
         std::vector<double> eig(n), vectors(n * n);
         ATV_CUDA_CHECK(cudaMemcpyAsync(eig.data(), ws.eig, n * sizeof(double),
                                        cudaMemcpyDeviceToHost, stream));
@@ -148,19 +152,15 @@ TEST(EigenSolver, EnqueueDistributesJacobiAcrossResidentBlocks) {
 }
 #endif
 
-TEST(EigenSolver, StepSolvesTridiagonalSpectrumAndEigenvectors) {
-    // 216: molecular HF rejects n>215 before this helper. The independent
-    // generic synthetic SCF helper retains its larger-matrix library
-    // contract; this test makes no CUDA-only residency claim for that
-    // legacy branch.
-    for (int n : {32, 33, 64, 65, 116, 117, 215, 216}) {
+TEST(EigenSolver, EnqueueSolvesTridiagonalSpectrumAndEigenvectors) {
+    for (int n : {32, 33, 64, 65, 116, 117, 215}) {
         SCOPED_TRACE(order_trace(n));
         Harness h(n);
         h.check_tridiagonal();
     }
 }
 
-TEST(EigenSolver, StepSolvesDenseCoreValenceAndRepeatedSpectrum) {
+TEST(EigenSolver, EnqueueSolvesDenseCoreValenceAndRepeatedSpectrum) {
     for (int n : {10, 43, 65, 112, 215}) {
         SCOPED_TRACE(order_trace(n));
         Harness h(n);
@@ -168,7 +168,7 @@ TEST(EigenSolver, StepSolvesDenseCoreValenceAndRepeatedSpectrum) {
     }
 }
 
-TEST(EigenSolver, StepRestoresHugeAndTinyFiniteScale) {
+TEST(EigenSolver, EnqueueRestoresHugeAndTinyFiniteScale) {
     // Compare the same normalized analytic eigenpair gates after restoring
     // units. The scaled inputs exercise overflow/underflow-safe norm control.
     for (int n : {65, 112}) {
@@ -179,7 +179,7 @@ TEST(EigenSolver, StepRestoresHugeAndTinyFiniteScale) {
     }
 }
 
-TEST(EigenSolver, StepRejectsNonfiniteInput) {
+TEST(EigenSolver, EnqueueReportsNonfiniteInput) {
     Harness h(65);
     const int n = h.n;
     std::vector<double> matrix(n * n, 0);
@@ -187,11 +187,10 @@ TEST(EigenSolver, StepRejectsNonfiniteInput) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(h.ws.H, matrix.data(),
                                    n * n * sizeof(double),
                                    cudaMemcpyHostToDevice, h.stream));
-    EXPECT_THROW(h.solver.step({h.stream, h.frame, 0}, h.ws),
-                 std::runtime_error);
+    EXPECT_NE(h.solve(), 0);
 }
 
-TEST(EigenSolver, StepKeepsRepeatedEigenvaluesOrthonormal) {
+TEST(EigenSolver, EnqueueKeepsRepeatedEigenvaluesOrthonormal) {
     Harness h(33);
     const int n = h.n;
     std::vector<double> matrix(n * n, 0), expected(n);
@@ -204,9 +203,10 @@ TEST(EigenSolver, StepKeepsRepeatedEigenvaluesOrthonormal) {
     h.check(matrix, expected);
 }
 
-TEST(EigenSolver, StepRejectsChangedWorkspaceBeforeSolverDispatch) {
+TEST(EigenSolver, EnqueueRejectsChangedWorkspaceBeforeSolverDispatch) {
     Harness h(33);
     h.ws.n = h.n + 1;
-    EXPECT_THROW(h.solver.step({h.stream, h.frame, 0}, h.ws), std::logic_error);
+    EXPECT_THROW(h.solver.enqueue({h.stream, h.frame, 0}, h.ws),
+                 std::logic_error);
     h.ws.n = h.n;
 }

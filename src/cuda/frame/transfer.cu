@@ -25,6 +25,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/system_scalars.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -607,8 +608,8 @@ void throw_if_force_fault(const Frame& d) {
             "CUDA neighbor fault: the cluster pair reserve is too small; a "
             "rebuild needed "
             + std::to_string(fault.required)
-            + " entries; construct NeighborList(cutoff, skin, "
-            + std::to_string(fault.required) + ") or a larger reserve"
+            + " entries; call NeighborList::set_cluster_pair_capacity("
+            + std::to_string(fault.required) + ") or reserve more"
             + (fault.step >= 0 ? " (integration refused at step "
                                      + std::to_string(fault.step) + ")"
                                : std::string())
@@ -697,9 +698,18 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
     download_position(frame.span(kAtom_x).data(), d.atoms.x, d.atoms.x_corr, n);
     download_position(frame.span(kAtom_y).data(), d.atoms.y, d.atoms.y_corr, n);
     download_position(frame.span(kAtom_z).data(), d.atoms.z, d.atoms.z_corr, n);
-    copy_d2h(frame.span(kAtom_vx).data(), d.atoms.vx, n);
-    copy_d2h(frame.span(kAtom_vy).data(), d.atoms.vy, n);
-    copy_d2h(frame.span(kAtom_vz).data(), d.atoms.vz, n);
+    // A column the caller did not give was only carried along by the run, so
+    // it stays `Column::unset`.
+    auto& atoms = frame.block("atoms");
+    const auto carry = [&](const auto& key, auto&& download) {
+        const bool unset = atoms.unset(key.key);
+        download(frame.span(key).data());
+        if (unset)
+            atoms.mark_unset(key.key);
+    };
+    carry(kAtom_vx, [&](auto* v) { copy_d2h(v, d.atoms.vx, n); });
+    carry(kAtom_vy, [&](auto* v) { copy_d2h(v, d.atoms.vy, n); });
+    carry(kAtom_vz, [&](auto* v) { copy_d2h(v, d.atoms.vz, n); });
     if (copy_forces) {
         download_force(frame.span(kAtom_fx).data(), d.atoms.fx, n);
         download_force(frame.span(kAtom_fy).data(), d.atoms.fy, n);
@@ -710,19 +720,30 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
     // by multi-GPU gather/migration to identify atoms after they move between
     // subdomains; previously only copied H2D, leaving stale host tags on D2H).
     if (d.atoms.tag)
-        copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
+        carry(kAtom_tag, [&](auto* tag) { copy_d2h(tag, d.atoms.tag, n); });
 
-    // Per-atom partial charge (mutable: charge-equilibration methods)
+    // Per-atom partial charge. A component that assigns `atoms.charge` itself
+    // says so (`Component::updates_owned_charges`); see `Backend::retrieve`.
     if (d.atoms.charge_result)
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
     else if (d.atoms.charge)
-        copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge, n);
+        carry(kAtom_charge, [&](auto* q) { copy_d2h(q, d.atoms.charge, n); });
 
-    // Per-atom PBC image counts (mutable: updated as atoms cross box faces)
-    if (d.atoms.image)
-        ATV_CUDA_CHECK(cudaMemcpy(frame.span(kAtom_image).data(), d.atoms.image,
-                                  3 * n * sizeof(ImageInt),
+    // Per-atom PBC image counts (mutable: updated as atoms cross box faces).
+    // Counts the caller did not give are a result only once an atom crossed a
+    // face, as in `cpu::md::wrap_owned`.
+    if (d.atoms.image) {
+        const bool no_images = atoms.unset(kAtom_image.key);
+        ImageInt* image = frame.span(kAtom_image).data();
+        const auto count = 3 * static_cast<std::size_t>(n);
+        ATV_CUDA_CHECK(cudaMemcpy(image, d.atoms.image,
+                                  count * sizeof(ImageInt),
                                   cudaMemcpyDeviceToHost));
+        if (no_images && std::all_of(image, image + count, [](ImageInt shift) {
+                return shift == 0;
+            }))
+            atoms.mark_unset(kAtom_image.key);
+    }
 
     // System scalars: read the device SystemScalars back and scatter into the
     // host frame's typed meta.

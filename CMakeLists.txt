@@ -678,14 +678,8 @@ if(ATV_BUILD_GPU)
         src/cuda/observe/classical_polarization.cu
     )
     list(APPEND ATOMIVERSE_SRCS
-        src/cuda/scf/hamiltonian.cu
         src/cuda/linalg/eigen_solver.cu
-        src/cuda/linalg/eigen_solver_jacobi.cu
-        src/cuda/scf/eigen_solver.cu
-        src/cuda/scf/density_builder.cu
-        src/cuda/scf/convergence_check.cu
-        src/cuda/scf/synthetic_scf_cycle.cu
-        src/cuda/scf/scf_evaluator.cu)
+        src/cuda/linalg/eigen_solver_jacobi.cu)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
@@ -767,6 +761,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn1.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/semiempirical.cu>
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu
@@ -775,10 +770,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
             src/cuda/semiempirical/nddo_workspace.cu
-            src/cuda/semiempirical/am1_solver.cu
-            src/cuda/semiempirical/rm1_solver.cu
-            src/cuda/semiempirical/mndo_solver.cu
-            src/cuda/semiempirical/pm3_solver.cu)
+            src/cuda/semiempirical/nddo_method.cu)
         if(ATV_BUILD_CUDA)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/nddo_graph.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
@@ -1009,6 +1001,9 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
+            src/cuda/scf/eigen_solver.cu
+            src/cuda/scf/convergence_check.cu
+            src/cuda/scf/hf_control.cu
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu

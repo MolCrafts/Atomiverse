@@ -16,7 +16,7 @@ class ConvergenceCheck : public ::testing::Test {
     static constexpr double tolerance = 1e-10;
     ATV::cuda::Frame frame;
     ATV::cuda::scf::SCFWorkspace ws;
-    ATV::cuda::scf::internal::ConvergenceCheck check{tolerance, false};
+    ATV::cuda::scf::internal::ConvergenceCheck check{tolerance};
     cudaStream_t stream = nullptr;
     double* alpha_error = nullptr;
     double* beta_error = nullptr;
@@ -42,7 +42,7 @@ class ConvergenceCheck : public ::testing::Test {
 
     void TearDown() override {
         cudaStreamSynchronize(stream);
-        check.destroy({stream, frame, 0}, ws);
+        check.destroy();
         for (auto ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density,
                          beta_old, ws.d_residual})
             cudaFree(ptr);
@@ -68,10 +68,10 @@ class ConvergenceCheck : public ::testing::Test {
     }
 
     int step(int iteration, bool unrestricted = false) {
-        check.step_hf({stream, frame, iteration}, ws, alpha_error,
-                      unrestricted ? beta_error : nullptr,
-                      unrestricted ? beta_density : nullptr,
-                      unrestricted ? beta_old : nullptr);
+        check.step({stream, frame, iteration}, ws, alpha_error,
+                   unrestricted ? beta_error : nullptr,
+                   unrestricted ? beta_density : nullptr,
+                   unrestricted ? beta_old : nullptr);
         int flag = -1;
         ATV_CUDA_CHECK(cudaMemcpyAsync(&flag, ws.d_converged, sizeof(flag),
                                        cudaMemcpyDeviceToHost, stream));
@@ -93,7 +93,7 @@ TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve) {
     EXPECT_EQ(step(1), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
+TEST_F(ConvergenceCheck, StepRejectsStationaryDensityWithOrbitalError) {
     // Delta P is exactly zero, while the pre-extrapolation physical Fock
     // commutator is not. Density-only convergence used to accept this state.
     set_entry(alpha_error, 1e-2);
@@ -103,14 +103,14 @@ TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRequiresEnergyChangeInHartree) {
+TEST_F(ConvergenceCheck, StepRequiresEnergyChangeInHartree) {
     EXPECT_EQ(step(0), 0);
     set_energy(-75.0 + 1e-6);
     EXPECT_EQ(step(1), 0);
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRequiresDensityResidual) {
+TEST_F(ConvergenceCheck, StepRequiresDensityResidual) {
     EXPECT_EQ(step(0), 0);
     set_entry(ws.P, 1e-6);
     EXPECT_EQ(step(1), 0);
@@ -118,7 +118,7 @@ TEST_F(ConvergenceCheck, StepHfRequiresDensityResidual) {
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfCombinesBothSpinOrbitalErrors) {
+TEST_F(ConvergenceCheck, StepCombinesBothSpinOrbitalErrors) {
     set_entry(alpha_error, 8e-6);
     set_entry(beta_error, 8e-6);
     EXPECT_EQ(step(0, true), 0);
@@ -137,7 +137,7 @@ TEST_F(ConvergenceCheck, ResetDiscardsAcceptedEnergyHistory) {
     EXPECT_EQ(step(3), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRejectsNonfiniteOrbitalError) {
+TEST_F(ConvergenceCheck, StepRejectsNonfiniteOrbitalError) {
     EXPECT_EQ(step(0), 0);
     set_entry(alpha_error, std::numeric_limits<double>::quiet_NaN());
     EXPECT_EQ(step(1), 0);

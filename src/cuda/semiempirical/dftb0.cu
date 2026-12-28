@@ -1,8 +1,8 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
 #include <algorithm>
@@ -210,88 +210,6 @@ __global__ void diagonal(Frame::Atoms atoms, int count, const Site* sites,
     }
 }
 
-// Above 32 orbitals cuSOLVER's Jacobi driver breaks stream capture.
-// One block rotates all disjoint column pairs, then their rows, per round.
-// The last index is a dummy for odd n. No host convergence decisions.
-__global__ void cyclic(double* a, double* vectors, double* sorted, double* eps,
-                       int n, double2* rotation, int* info) {
-    int tid = threadIdx.x;
-    int half = (n + 1) / 2, ring = 2 * half - 1;
-    for (int i = tid; i < n * n; i += blockDim.x)
-        vectors[i] = i % (n + 1) == 0;
-    __syncthreads();
-    for (int sweep = 0; sweep < 64; sweep++) {
-        bool active = false;
-        for (int round = 0; round < ring; round++) {
-            for (int k = tid; k < half; k += blockDim.x) {
-                int p = (round + k) % ring,
-                    q = k ? (round + ring - k) % ring : ring;
-                double c = 1, s = 0;
-                if (q < n) {
-                    double b = 0.5 * (a[p + n * q] + a[q + n * p]);
-                    if (fabs(b) > 1e-14) {
-                        active = true;
-                        double tau = (a[q + n * q] - a[p + n * p]) / (2 * b);
-                        double t =
-                            copysign(1., tau) / (fabs(tau) + hypot(1., tau));
-                        c = rsqrt(1 + t * t);
-                        s = t * c;
-                    }
-                }
-                rotation[k] = make_double2(c, s);
-            }
-            __syncthreads();
-            for (int side = 0; side < 2; side++) {
-                for (int i = tid; i < half * n; i += blockDim.x) {
-                    int k = i / n, l = i % n;
-                    int p = (round + k) % ring,
-                        q = k ? (round + ring - k) % ring : ring;
-                    if (q >= n)
-                        continue;
-                    auto [c, s] = rotation[k];
-                    if (s == 0)
-                        continue;
-                    int x = side ? p + n * l : l + n * p,
-                        y = side ? q + n * l : l + n * q;
-                    double u = a[x], v = a[y];
-                    a[x] = c * u - s * v;
-                    a[y] = s * u + c * v;
-                    if (!side) {
-                        u = vectors[x];
-                        v = vectors[y];
-                        vectors[x] = c * u - s * v;
-                        vectors[y] = s * u + c * v;
-                    }
-                }
-                __syncthreads();
-            }
-        }
-        if (!__syncthreads_or(active)) {
-            // NaNs compare unordered and would give several columns rank zero.
-            bool invalid = false;
-            for (int i = tid; i < n; i += blockDim.x)
-                invalid |= !isfinite(a[i * (n + 1)]);
-            if (__syncthreads_or(invalid))
-                break;
-            // Stable rank, including exact ties. Quadratic work beside cubic sweeps.
-            for (int i = tid; i < n; i += blockDim.x) {
-                double e = a[i * (n + 1)];
-                int rank = 0;
-                for (int j = 0; j < n; j++) {
-                    double other = a[j * (n + 1)];
-                    rank += other < e || (other == e && j < i);
-                }
-                eps[rank] = e;
-                for (int j = 0; j < n; j++)
-                    sorted[j + n * rank] = vectors[j + n * i];
-            }
-            return;
-        }
-    }
-    if (!tid)
-        *info = 1;
-}
-
 __global__ void check_solution(int n, int occ, const double* eps,
                                const double* hc, const double* sc,
                                const double* metric, double* terms,
@@ -302,7 +220,8 @@ __global__ void check_solution(int n, int occ, const double* eps,
     int j = id / n;
     double residual = hc[id] - sc[id] * eps[j];
     double delta = metric[id] - double(id % n == j);
-    if (status[1] || status[2] || !(fabs(residual) <= 1e-9 * (1 + fabs(hc[id])))
+    if (status[1] || status[2] || status[3]
+        || !(fabs(residual) <= 1e-9 * (1 + fabs(hc[id])))
         || !(fabs(delta) <= 1e-10) || (j && eps[j] < eps[j - 1]))
         atomicCAS(status, 0, 2);
     if (id < occ)
@@ -397,25 +316,22 @@ void check_library(int code, const char* call) {
 } // namespace
 
 struct DFTB0::Workspace {
-    int count = 0, n = 0, occ = 0, lwork = 0;
+    int count = 0, n = 0, occ = 0;
     size_t bytes = 0;
     cudaStream_t stream{};
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
-    syevjInfo_t params{};
+    linalg::EigenSolver eigen;
     thrust::device_vector<Site> sites;
     thrust::device_vector<Table> tables;
-    thrust::device_vector<double> data, storage, work;
+    thrust::device_vector<double> data, storage;
     thrust::device_vector<double*> factor;
     thrust::device_vector<int> status;
     thrust::device_vector<Bond> bonds, force;
-    thrust::device_vector<double2> rotations;
     thrust::device_vector<unsigned char> scratch, blas_work;
     double *h, *s, *l, *a, *c, *p, *w, *scaled, *eps, *terms, *energy, *q;
 
     ~Workspace() {
-        if (params)
-            cusolverDnDestroySyevjInfo(params);
         if (solver)
             cusolverDnDestroy(solver);
         if (blas)
@@ -473,7 +389,8 @@ struct DFTB0::Workspace {
         }
         tables = index;
         data = packed;
-        status.resize(3);
+        // Failure code, Cholesky status, then the two eigensolver words.
+        status.resize(4);
         force.resize(count);
         bonds.resize(count * count);
         const size_t nn = size_t(n) * n;
@@ -499,15 +416,7 @@ struct DFTB0::Workspace {
             cublasSetWorkspace(blas, blas_work.data().get(), blas_work.size()));
         DFTB_CHECK(cusolverDnCreate(&solver));
         DFTB_CHECK(cusolverDnSetStream(solver, stream));
-        if (n <= 32) {
-            DFTB_CHECK(cusolverDnCreateSyevjInfo(&params));
-            DFTB_CHECK(cusolverDnXsyevjSetSortEig(params, 1));
-            DFTB_CHECK(cusolverDnDsyevjBatched_bufferSize(
-                solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, a,
-                n, eps, &lwork, params, 1));
-            work.resize(lwork);
-        } else
-            rotations.resize((n + 1) / 2);
+        eigen.build(n, c, eps, stream);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, energy,
                                               count * count + occ, stream));
         scratch.resize(bytes);
@@ -517,8 +426,7 @@ struct DFTB0::Workspace {
 DFTB0::DFTB0() = default;
 DFTB0::~DFTB0() = default;
 void DFTB0::build(const BuildContext& ctx) {
-    energy_ = std::numeric_limits<double>::quiet_NaN();
-    charges_.clear();
+    clear_results_();
     work_ = std::make_unique<Workspace>();
     work_->prepare(ctx);
 }
@@ -561,15 +469,7 @@ void DFTB0::launch(const LaunchContext& ctx) {
     solve(d.a, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
     solve(d.a, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
     double* c = d.c;
-    if (n <= 32) {
-        DFTB_CHECK(cusolverDnDsyevjBatched(
-            d.solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, d.a,
-            n, d.eps, d.work.data().get(), d.lwork, status + 2, d.params, 1));
-        c = d.a;
-    } else {
-        cyclic<<<1, 256, 0, stream>>>(d.a, d.p, c, d.eps, n,
-                                      d.rotations.data().get(), status + 2);
-    }
+    d.eigen.launch(n, d.a, c, d.eps, stream, status + 2);
     solve(c, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
     auto product = [&](cublasOperation_t left, cublasOperation_t right,
                        int cols, int k, const double* alpha, double* x,
@@ -588,9 +488,9 @@ void DFTB0::launch(const LaunchContext& ctx) {
     if (!ctx.forces_requested) {
         product(CUBLAS_OP_N, CUBLAS_OP_T, n, d.occ, &two, c, c, d.p);
     } else {
-        // Reuse the metric and the unused eigenvector buffer after validation.
+        // Reuse the metric and the solved matrix after validation.
         Dftb0Density density{n, d.occ, c, d.eps};
-        double* r = n <= 32 ? d.c : d.a;
+        double* r = d.a;
         int blocks = (n * d.occ + 127) / 128;
         residual<<<blocks, 128, 0, stream>>>(density, d.h, d.s, d.l, d.scaled,
                                              r);
@@ -615,7 +515,8 @@ void DFTB0::launch(const LaunchContext& ctx) {
 }
 #undef DFTB_CHECK
 
-void DFTB0::on_retrieve(const BuildContext&) {
+void DFTB0::on_retrieve(const BuildContext& ctx) {
+    clear_results_();
     auto& d = *work_;
     int error;
     ATV_CUDA_CHECK(cudaMemcpy(&error, d.status.data().get(), sizeof(int),
@@ -634,9 +535,6 @@ void DFTB0::on_retrieve(const BuildContext&) {
     charges_.resize(d.count);
     ATV_CUDA_CHECK(cudaMemcpy(charges_.data(), d.q, d.count * sizeof(double),
                               cudaMemcpyDeviceToHost));
-    // The single-precision device Frame truncates forces to a fixed-point
-    // grid. Preserve the solver output for standalone electronic retrieval
-    // while attached methods still add to the shared Frame accumulator.
     if (!standalone_forces_.empty()) {
         static_assert(sizeof(Bond) == 3 * sizeof(double));
         ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(),
@@ -644,52 +542,6 @@ void DFTB0::on_retrieve(const BuildContext&) {
                                   cudaMemcpyDeviceToHost));
     }
     energy_ = e;
+    accept_results_(ctx);
 }
-
-void DFTB0::evaluate(cpu::Frame& frame, bool forces) {
-    if (units::has_frame_units(frame)
-        && units::frame_profile(frame) != "metal") {
-        units::evaluate_in(frame, "metal", [&](cpu::Frame& native) {
-            evaluate(native, forces);
-        });
-        return;
-    }
-    Evaluate eval(forces, false);
-    eval.set_units("metal");
-    eval.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
-    eval.build();
-    // Evaluate retrieves before on_retrieve can throw. Commit only validated
-    // results, leaving the caller's geometry and other energy terms intact.
-    auto staged = frame;
-    if constexpr (sizeof(mixed_t) == sizeof(float))
-        if (forces)
-            standalone_forces_.resize(3 * frame.nlocal());
-    try {
-        eval.run(staged);
-    } catch (...) {
-        standalone_forces_.clear();
-        throw;
-    }
-    frame.meta.get(kEnergy) = staged.meta.get(kEnergy);
-    frame.meta.get(kEnergyElectronic) = energy_;
-    std::copy(charges_.begin(), charges_.end(),
-              frame.span(kAtom_charge).data());
-    if (!standalone_forces_.empty()) {
-        for (int i = 0; i < frame.nlocal(); ++i) {
-            frame.span(kAtom_fx)[i] = standalone_forces_[3 * i];
-            frame.span(kAtom_fy)[i] = standalone_forces_[3 * i + 1];
-            frame.span(kAtom_fz)[i] = standalone_forces_[3 * i + 2];
-        }
-        standalone_forces_.clear();
-    } else if (forces)
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            std::copy_n(staged.span(key).data(), frame.nlocal(),
-                        frame.span(key).data());
-}
-void DFTB0::run(cpu::Frame& frame) { evaluate(frame, false); }
-void DFTB0::run(const cpu::Frame& frame) {
-    auto copy = frame;
-    evaluate(copy, false);
-}
-void DFTB0::forces(cpu::Frame& frame) { evaluate(frame, true); }
 } // namespace ATV::cuda::semiempirical

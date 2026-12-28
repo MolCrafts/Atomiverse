@@ -45,7 +45,7 @@
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
-#include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
+#include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
@@ -90,7 +90,7 @@ int require_closed_shell_occ(const int* h_Z, int natm, int charge) {
 /// @param level_shift Virtual level shift λ [Hartree]; wired on device Fock.
 std::unique_ptr<internal::RhfScfCycle>
 make_device_sp_sto3g_solver(const int* h_Z, int natm, int charge, double tol,
-                            int max_iter, double level_shift) {
+                            double level_shift) {
     const int n_occ = require_closed_shell_occ(h_Z, natm, charge);
 
     // Count shells / AOs, then fill molecular SoA from the basis table.
@@ -129,15 +129,16 @@ make_device_sp_sto3g_solver(const int* h_Z, int natm, int charge, double tol,
     }
 
     return std::make_unique<internal::RhfScfCycle>(
-        n_shells, n_ao, n_prim, alpha_mol.data(), coeff_mol.data(),
-        L_mol.data(), atom_of.data(), n_occ, tol, max_iter, level_shift);
+        std::make_unique<internal::RHFFockDevice>(
+            n_shells, n_ao, n_prim, alpha_mol.data(), coeff_mol.data(),
+            L_mol.data(), atom_of.data(), n_occ),
+        n_occ, tol, level_shift);
 }
 
 /// @brief Cartesian l ≤ 4 (ragged n_prim) → device 1e + ERI. No host integrals.
 std::unique_ptr<internal::RhfScfCycle>
 make_device_lgt1_solver(cpu::scf::BasisSet basis, const int* h_Z, int natm,
-                        int charge, double tol, int max_iter,
-                        double level_shift) {
+                        int charge, double tol, double level_shift) {
     const cpu::scf::internal::CartesianShellPack pack =
         cpu::scf::internal::pack_cartesian_shells(basis, h_Z, natm);
     const int n_occ = require_closed_shell_occ(h_Z, natm, charge);
@@ -145,18 +146,20 @@ make_device_lgt1_solver(cpu::scf::BasisSet basis, const int* h_Z, int natm,
                          == cpu::scf::basis_data::AngularConvention::Spherical
                      && pack.max_l >= 2;
     return std::make_unique<internal::RhfScfCycle>(
-        pack.n_shells, pack.n_ao, pack.alpha.data(), pack.coeff.data(),
-        static_cast<int>(pack.alpha.size()), pack.nprim.data(),
-        pack.prim_off.data(), pack.L.data(), pack.atom_of.data(), n_occ, tol,
-        max_iter, level_shift, sph);
+        std::make_unique<internal::RHFFockDevice>(
+            pack.n_shells, pack.n_ao, pack.alpha.data(), pack.coeff.data(),
+            static_cast<int>(pack.alpha.size()), pack.nprim.data(),
+            pack.prim_off.data(), pack.L.data(), pack.atom_of.data(), n_occ,
+            sph),
+        n_occ, tol, level_shift);
 }
 
 } // namespace
 
 struct EngineSlot {
     std::unique_ptr<internal::RhfScfCycle> cycle;
-    cuda::Context* ctx = nullptr;
-    cuda::Frame* frame = nullptr;
+    /// Frame of the mounted driver; a new one needs a new workspace.
+    const cuda::Frame* frame = nullptr;
 };
 
 class RhfStage : public cuda::Component {
@@ -182,26 +185,6 @@ class RhfStage : public cuda::Component {
     Step step_ = nullptr;
 };
 
-class RhfConverged : public cuda::Criterion {
-  public:
-    bool contributes_to_convergence() const override { return true; }
-    explicit RhfConverged(EngineSlot* slot) : slot_(slot) {}
-    std::string name() const override { return "scf_converged"; }
-    ATV::Verdict verdict(const cuda::LoopState& state) override {
-        if (!slot_ || !slot_->cycle)
-            return ATV::Verdict::Continue;
-        // Stop when |ΔE| and the orbital gradient are inside tolerance. This
-        // path judges the density residual the check stage wrote (device flag
-        // or host `workspace.converged`).
-        if (slot_->cycle->poll_converged(state.runtime.stream, state.iteration))
-            return ATV::Verdict::Converged;
-        return ATV::Verdict::Continue;
-    }
-
-  private:
-    EngineSlot* slot_ = nullptr;
-};
-
 struct RhfLoopState {
     EngineSlot slot;
     std::optional<internal::PointCharges> embedding;
@@ -213,7 +196,6 @@ struct RhfLoopState {
         if (reference.C)
             internal::free_workspace_device(reference);
     }
-    internal::NuclearIdentity identity;
     internal::EriPairOrder order;
     std::vector<double> positions_bohr;
     bool analyze = false;
@@ -290,7 +272,6 @@ void RHF::wire_stages_() {
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
     this->on(ATV::scf::Phase::density).add_ref(loop_->density);
     this->on(ATV::scf::Phase::check).add_ref(loop_->check);
-    this->add_criterion(RhfConverged{&loop_->slot});
     this->build();
 }
 
@@ -322,17 +303,13 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
 void RHF::release_engine_() {
     if (!loop_ || !loop_->slot.cycle)
         return;
-    cuda::Context* ctx = loop_->slot.ctx;
-    cuda::Frame* frame = loop_->slot.frame;
-    if (ctx && frame)
-        loop_->slot.cycle->destroy(ctx->stream, *frame);
+    loop_->slot.cycle->destroy();
     loop_->embedding.reset();
     loop_->slot.cycle.reset();
-    loop_->slot.ctx = nullptr;
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame,
                     bool response_reference,
                     internal::PolarResponse* response) {
     const int natm = frame.n_atoms();
@@ -340,31 +317,7 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
         throw std::invalid_argument(
             "cuda::scf::RHF: device frame has no atoms");
     }
-    if (!frame.atoms.atomic_number)
-        throw std::invalid_argument(
-            std::string("cuda::scf::RHF: device frame has no "
-                        "species column; ")
-            + atom_field_how_to("atomic_number"));
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    // Host entry points already inspected the exact incoming identity. Nested
-    // entries compare on device and return only a boolean; coordinates can
-    // change without repeatedly transferring the nuclear-charge array.
-    const bool changed =
-        host_current
-        || !loop_->identity.matches(frame.atoms.atomic_number, natm, stream);
-    if (changed) {
-        if (!host_current) {
-            host_Z_.resize(static_cast<std::size_t>(natm));
-            ATV_CUDA_CHECK(cudaMemcpyAsync(
-                host_Z_.data(), frame.atoms.atomic_number, natm * sizeof(int),
-                cudaMemcpyDeviceToHost, stream));
-            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        }
-        loop_->identity.record(frame.atoms.atomic_number, natm, stream);
-    }
     const int* h_Z = host_Z_.data();
-
-    last_force_device_ = false;
     const cpu::scf::internal::CudaRhfRoute route =
         cpu::scf::internal::classify_cuda_rhf(basis, h_Z, natm);
     if (loop_->analyze
@@ -379,22 +332,29 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
     }
 
     release_engine_();
-    loop_->slot.ctx = &ctx;
     loop_->slot.frame = &frame;
     if (route.kind == cpu::scf::internal::CudaRhfRouteKind::Sto3gSp) {
-        loop_->slot.cycle = make_device_sp_sto3g_solver(h_Z, natm, charge, tol,
-                                                        max_iter, level_shift);
+        loop_->slot.cycle =
+            make_device_sp_sto3g_solver(h_Z, natm, charge, tol, level_shift);
     } else {
-        loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
-                                                    tol, max_iter, level_shift);
+        loop_->slot.cycle =
+            make_device_lgt1_solver(basis, h_Z, natm, charge, tol, level_shift);
     }
-    if (host_current && basis == cpu::scf::BasisSet::STO3G)
+    if (basis == cpu::scf::BasisSet::STO3G)
         loop_->order.reserve(ctx.stream);
-    loop_->slot.cycle->build(ctx.stream, frame, loop_->order,
-                             host_current && !loop_->positions_bohr.empty()
-                                 ? loop_->positions_bohr.data()
-                                 : nullptr,
-                             response_reference, response);
+    loop_->slot.cycle->build(ctx.stream, frame, response_reference, response);
+}
+
+void RHF::mount_(cuda::Context& ctx, cuda::Frame& frame) {
+    internal::read_atomic_numbers(host_Z_, frame, ctx.stream, "RHF");
+    assemble_(ctx, frame, false, nullptr);
+}
+
+const SCFWorkspace& RHF::workspace() const {
+    if (!loop_ || !loop_->slot.cycle)
+        throw std::logic_error("cuda::scf::RHF::workspace: no live solve; "
+                               "mount the method on a driver first");
+    return loop_->slot.cycle->workspace();
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -473,21 +433,28 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         RHF* self;
         cuda::Context& context;
         cuda::LoopServices parent_loop;
+        bool nested;
         bool complete = false;
         ~Guard() {
             context.loop = parent_loop;
-            self->release_engine_();
+            // A nested solve keeps its workspace for the next geometry.
+            if (!nested || !complete)
+                self->release_engine_();
             if (!complete) {
                 self->last_device_sp_ = false;
                 self->last_force_device_ = false;
             }
         }
-    } guard{this, ctx, ctx.loop};
+    } guard{this, ctx, ctx.loop, !host_current};
 
     last_device_sp_ = false;
     last_force_device_ = false;
     energy_available_ = false;
     this->status_.reset();
+    if (!this->criteria_.empty())
+        throw std::invalid_argument(
+            "cuda::scf::RHF: the device decides when the SCF ends; set tol and "
+            "max_iter instead of adding a criterion");
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     loop_->bare.reset();
@@ -506,7 +473,14 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             || !point_charges.empty()))
         throw std::invalid_argument(
             "Polarizability requires standalone unembedded RHF");
-    assemble_(ctx, frame, host_current, static_cast<bool>(after), response);
+    if (host_current)
+        assemble_(ctx, frame, static_cast<bool>(after), response);
+    else if (loop_->slot.frame != &frame)
+        mount_(ctx, frame);
+    loop_->slot.cycle->refresh(ctx.stream, frame, loop_->order,
+                               host_current && !loop_->positions_bohr.empty()
+                                   ? loop_->positions_bohr.data()
+                                   : nullptr);
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
@@ -515,7 +489,6 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         loop_->embedding.emplace().prepare(ws, point_charges, embed_self_energy,
                                            ctx.stream);
     }
-    const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this
     // execution owner before the post-HF operation consumes them.
@@ -552,11 +525,12 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     // The device MINAO overlap projector supports the uniform s/p route.
     // Seed the total density before the first Fock build, after begin clears P.
     const auto& ws = loop_->slot.cycle->workspace();
+    std::optional<internal::UhfMinaoGuess> guess;
     if (npa && ws.device_sp_shells) {
-        internal::UhfMinaoGuess guess(host_Z_.data(), ws.natm);
         const auto stream = static_cast<cudaStream_t>(ctx.stream);
-        guess.build(ws, stream);
-        guess.seed(ws, nullptr, stream);
+        guess.emplace(host_Z_.data(), ws.natm);
+        guess->build(ws, stream);
+        guess->seed(ws, nullptr, stream, loop_->slot.cycle->first_error());
     }
 
     ctx.loop.status = &this->status_;
@@ -565,18 +539,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
-    int iters = 0;
-    for (int i = 0; i < cap; ++i) {
-        this->mutable_outer_status().reset();
-        step_stages_(ctx, frame, i);
-        ++iters;
-        if (this->poll_criteria_(i, frame, ctx) != ATV::Verdict::Continue)
-            break;
-    }
-    loop_->slot.cycle->finish(ctx.stream);
-    if (!this->converged())
-        throw std::runtime_error(
-            "cuda::scf::RHF: SCF did not converge within the iteration budget");
+    this->iterations_ =
+        loop_->slot.cycle
+            ->iterate(frame, cap, [&](int i) { step_stages_(ctx, frame, i); })
+            .iterations;
+    this->status_.converged = true;
     if (adc)
         adc->evaluate(loop_->slot.cycle->workspace());
     if (nuclear_forces)
@@ -619,11 +586,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     }
     if (npa)
         *populations = npa->result();
-    this->iterations_ = iters;
     energy_available_ = retrieve;
-    last_device_sp_ = device;
+    last_device_sp_ = true;
     guard.complete = true;
-    return iters;
+    return iterations_;
 }
 
 const SCFWorkspace& RHF::reference_() const {
@@ -653,8 +619,7 @@ template int RHF::drive_loop_<internal::FCIDevice>(
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->build_borrowed_(ctx, frame);
-    if (basis == cpu::scf::BasisSet::STO3G)
-        loop_->order.reserve(ctx.stream);
+    mount_(ctx, frame);
 }
 
 int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {

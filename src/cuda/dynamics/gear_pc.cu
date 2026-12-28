@@ -2,6 +2,7 @@
 /// @brief Fifth-order Gear predictor–corrector on the device (see the
 ///        header). Mirrors `src/cpu/dynamics/gear_pc.cpp` and
 ///        `src/cpu/dynamics/gauss_constraint.cpp`.
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 
@@ -526,6 +527,11 @@ void GearPC::invalidate_inputs(InputChange changes, const BuildContext&) {
         || has_input_change(changes, InputChange::Velocity)
         || has_input_change(changes, InputChange::Cell))
         started_ = false;
+}
+
+void GearPC::check_frame(const cpu::Frame& frame,
+                         int /*massless_sites*/) const {
+    cpu::md::internal::require_masses(frame, 0, "GearPC");
 }
 
 void GearPC::build(const BuildContext& ctx) {

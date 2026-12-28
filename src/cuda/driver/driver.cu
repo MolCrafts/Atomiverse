@@ -4,6 +4,7 @@
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -267,7 +268,19 @@ void Backend::publish_dof_(const cpu::Frame& frame) {
     context_.md.constraints_by_type_known = typed || n_constraints == 0;
 }
 
+void Backend::check_frame_(const cpu::Frame& frame) const {
+    if (!plan_)
+        return;
+    int massless_sites = 0;
+    for (const Component* c : plan_->components())
+        if (const ConstraintProvider* cp = c->as_constraint())
+            massless_sites += cp->n_massless_sites();
+    for (const Component* c : plan_->components())
+        c->check_frame(frame, massless_sites);
+}
+
 void Backend::materialize(const cpu::Frame& frame) {
+    check_frame_(frame);
     forces_ready_ = false;
     forget_fault_();
     forget_graphs_();
@@ -308,6 +321,7 @@ void Backend::load(const Plan<Component>& plan) {
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);
     plan_ = &plan;
+    context_.md.md_cadence = plan.kind == PhaseKind::MD;
     plan_sites_.clear();
     sites_for_(plan);
     const std::string node = plan.node_name();
@@ -1174,6 +1188,13 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
     ring_.collect_counters(static_cast<cudaStream_t>(context_.stream));
     close_profiled_loop_();
     cuda::to_cpu(frame_, frame, copy_forces);
+    // Charges a component assigned are a result, also where the caller's
+    // Frame had none (`cpu::Column::unset`).
+    if (plan_ && frame_.atoms.charge
+        && std::ranges::any_of(plan_->components(), [](const Component* c) {
+               return c->updates_owned_charges();
+           }))
+        (void)frame.span(kAtom_charge);
     input_snapshot_.capture(frame, device_input);
     inputs_dirty_ = identity_dirty_ = false;
     // Normal completion: every captured frame is consumed before run()
@@ -1209,6 +1230,8 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
 }
 
 InputChange Backend::validate_inputs(const cpu::Frame& frame) const {
+    // Also for an unchanged Frame: a component may have been added since.
+    check_frame_(frame);
     auto changes = input_snapshot_.changes(frame, device_input);
     if (identity_dirty_ || frame.nlocal() != frame_.n_atoms())
         changes |= InputChange::Identity;

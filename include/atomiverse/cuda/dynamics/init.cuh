@@ -141,6 +141,11 @@ class InitVelocity : public Component {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -2000)};
     }
 
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     /// @brief Generate Maxwell-Boltzmann velocities on device, remove COM velocity.
     /// @param ctx Build context.
     void build(const BuildContext& ctx) override;

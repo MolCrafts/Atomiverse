@@ -24,7 +24,7 @@ class UHFDensity {
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
               DeltaScf* delta = nullptr);
     void* handle() const { return cublas_handle_; }
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy();
 
   private:
     void* cublas_handle_ = nullptr;

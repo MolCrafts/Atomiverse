@@ -89,6 +89,11 @@ class GearPC : public cuda::Integrator,
 
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     /// @brief Start the Nordsieck history from the frame's state and the

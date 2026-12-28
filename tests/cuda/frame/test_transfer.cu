@@ -23,6 +23,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 
@@ -89,6 +90,34 @@ TEST(Transfer, ToCpuWithoutForcesKeepsHostForces) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -2.5);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 5.0);
     cuda::destroy(resident);
+}
+
+TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset) {
+    cpu::Frame frame = make_frame(3, 20.0);
+    auto& atoms = frame.block("atoms");
+    const char* const carried[] = {"vx", "vy",  "vz",     "fx",   "fy",
+                                   "fz", "tag", "charge", "image"};
+    for (const char* key : carried)
+        atoms.mark_unset(key);
+
+    cuda::Frame device = cpu::to_cuda(frame);
+    cuda::to_cpu(device, frame, /*copy_forces=*/false);
+    for (const char* key : carried)
+        EXPECT_TRUE(atoms.unset(key)) << key;
+    // The values are still those of the device.
+    EXPECT_EQ(std::as_const(frame).span(kAtom_tag)[2], 43);
+
+    // An atom crossed a face: its count is needed to unwrap the position.
+    const ImageInt crossed = 1;
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.image + 4, &crossed, sizeof(crossed),
+                              cudaMemcpyHostToDevice));
+    cuda::to_cpu(device, frame);
+    EXPECT_FALSE(atoms.unset("image"));
+    EXPECT_EQ(frame.span(kAtom_image)(1, 1), 1);
+    // Forces that were asked for are a result.
+    EXPECT_FALSE(atoms.unset("fx"));
+    EXPECT_TRUE(atoms.unset("charge"));
+    cuda::destroy(device);
 }
 
 TEST(Transfer, ToCudaKeepsVelocityAndMassAtIntegrationPrecision) {

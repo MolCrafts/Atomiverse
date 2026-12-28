@@ -22,15 +22,17 @@ class MP2Device {
     MP2Device(const MP2Device&) = delete;
     MP2Device& operator=(const MP2Device&) = delete;
 
-    /// Allocate all scratch and initialize scalar state during setup.
+    /// Allocate all scratch during setup.
     void build(const SCFWorkspace& ws, int frozen, double os_scale,
                double ss_scale, std::size_t budget, cuda::Frame& frame,
-               bool accumulate, cudaStream_t stream,
-               const UhfBeta* beta = nullptr);
+               cudaStream_t stream, const UhfBeta* beta = nullptr);
+    /// Start one solve. With `accumulate` the total is added to the energy
+    /// already on the Frame.
+    void begin(const cuda::Frame& frame, bool accumulate, cudaStream_t stream);
     /// Four cuBLAS contractions per occupied tile; fused CUB term reduction.
     void evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
                   cudaStream_t stream);
-    /// Check only mapped device status; retrieve no physical results.
+    /// Wait and throw if any solve since the last call was invalid.
     void validate(cudaStream_t stream) const;
     /// Final physical-result readback; throws on invalid denominators/results.
     cpu::scf::MP2Result result(cudaStream_t stream, double& reference_energy);

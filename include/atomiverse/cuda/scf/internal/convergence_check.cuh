@@ -5,17 +5,12 @@
 /// never registered into a `Driver` Plan. Owned by `the concrete method (cuda::scf::RHF) private cycle`,
 /// which drives its `build` / `step` / `destroy` lifecycle directly.
 ///
-/// Synthetic step() measures ||P-P_old||_F. Physical step_hf() also requires
-/// a small energy change and pre-extrapolation Fock commutator. All HF norms,
-/// energy history and comparisons stay on device; only a mapped control flag
-/// is observed by the owning Driver's criterion.
-///
-/// When compute_energy is true (default), also computes E = dot(H, P) and
-/// writes it to frame.scalars->energy. Set to false when another helper (e.g.
-/// internal::RHFDensity) computes the proper energy.
+/// An iteration is converged when the density change, the energy change and
+/// the pre-extrapolation Fock commutator are all small. Norms, energy history
+/// and the decision stay on the device; `HfControl` acts on the flag.
 ///
 /// @see the concrete method (cuda::scf::RHF) private cycle for the inner solver that owns this helper
-/// @see internal::DensityBuilder for the helper that produces P and P_old
+/// @see internal::HfControl for the acceptance built on this flag
 #pragma once
 
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
@@ -26,28 +21,17 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
-/// @brief Density convergence for synthetic paths; physical dual check for HF.
-///
-/// Optionally computes SCF energy E = trace(H * P) via cuBLAS dot.
+/// @brief Density, energy and orbital-gradient convergence of one HF solve.
 class ConvergenceCheck {
   public:
     /// @brief Construct convergence checker.
     /// @param tol Frobenius-norm tolerance for convergence [dimensionless].
-    /// @param compute_energy If true, compute E=dot(H,P) and write to
-    ///        frame.scalars->energy.
-    explicit ConvergenceCheck(double tol, bool compute_energy = true)
-        : tol_(tol), compute_energy_(compute_energy) {}
+    explicit ConvergenceCheck(double tol) : tol_(tol) {}
 
     /// @brief Allocate cuBLAS handle.
     /// @param ctx Build context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
-
-    /// @brief Compute ||P - P_old||_F, check convergence, optionally compute
-    ///        energy.
-    /// @param ctx Launch context (CUDA stream + device frame + step index).
-    /// @param ws SCF electronic-structure workspace.
-    void step(const SolverContext& ctx, SCFWorkspace& ws);
 
     /// @brief HF acceptance requires density, energy and unmixed orbital error.
     ///
@@ -56,10 +40,10 @@ class ConvergenceCheck {
     /// combined error norm by less than sqrt(tol) or the tighter RHF limit,
     /// and the density change must also remain below the CUDA density tol.
     /// All measurements/history remain on device.
-    void step_hf(const SolverContext& ctx, SCFWorkspace& ws,
-                 const prec_t* error_alpha, const prec_t* error_beta = nullptr,
-                 const prec_t* density_beta = nullptr,
-                 const prec_t* old_density_beta = nullptr);
+    void step(const SolverContext& ctx, SCFWorkspace& ws,
+              const prec_t* error_alpha, const prec_t* error_beta = nullptr,
+              const prec_t* density_beta = nullptr,
+              const prec_t* old_density_beta = nullptr);
 
     /// @brief Reset device energy history before an independent HF solve.
     /// @param gradient_limit Optional RHF occupied–virtual gradient limit [Ha].
@@ -68,12 +52,11 @@ class ConvergenceCheck {
     /// @brief Free cuBLAS handle.
     /// @param ctx Destroy context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy();
 
   private:
     double tol_;                    ///< Convergence tolerance (Frobenius norm).
     double orbital_limit_ = 0;      ///< Physical commutator norm limit [Ha].
-    bool compute_energy_;           ///< Whether to compute and write energy.
     void* cublas_handle_ = nullptr; ///< cuBLAS handle.
     prec_t* d_difference_ = nullptr; ///< Reused alpha/beta density difference.
     prec_t* d_metrics_ =

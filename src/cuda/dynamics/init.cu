@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/velocity_create.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -38,7 +39,9 @@ scale_velocities(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= *n_ptr)
         return;
-    const mixed_t sigma = sqrt(kbt_over_mvv2e / mass[i]);
+    // A virtual site moves with its parents and has no velocity.
+    const mixed_t sigma =
+        mass[i] > 0 ? sqrt(kbt_over_mvv2e / mass[i]) : mixed_t(0);
     vx[i] = mixed_t(draws[3 * i]) * sigma;
     vy[i] = mixed_t(draws[3 * i + 1]) * sigma;
     vz[i] = mixed_t(draws[3 * i + 2]) * sigma;
@@ -121,6 +124,11 @@ __global__ void remove_com_from_scratch(mixed_t* __restrict__ vx,
 }
 
 } // anonymous namespace
+
+void InitVelocity::check_frame(const cpu::Frame& frame,
+                               int massless_sites) const {
+    cpu::md::internal::require_masses(frame, massless_sites, "InitVelocity");
+}
 
 void InitVelocity::build(const BuildContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);

@@ -42,7 +42,7 @@ class DIISMixer : public ::testing::Test {
 
     void TearDown() override {
         cudaStreamSynchronize(stream);
-        mixer.destroy({stream, frame, 0}, ws);
+        mixer.destroy();
         for (auto ptr : {ws.S, ws.X, ws.P, ws.work, ws.H, ws.F_prime})
             cudaFree(ptr);
         cudaStreamDestroy(stream);
@@ -144,7 +144,7 @@ TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         expect_matrix(got, {2, 5e-10, 5e-10, 3});
     }
-    partner.destroy({stream, frame, 0}, beta);
+    partner.destroy();
     for (auto* ptr : {beta.work, beta.H, beta.F_prime})
         cudaFree(ptr);
 }
@@ -212,6 +212,44 @@ TEST_F(DIISMixer, CanonicalizePreservesPhysicalFockAndHistory) {
     expect_matrix(step({3, 2, 2, 4}, 2), {-1, 0, 0, 0});
 }
 
+TEST_F(DIISMixer, StepReturnsBareFockWhilePolishing) {
+    // Without the flag this step extrapolates to {-1, 0, 0, 0} and shifts the
+    // virtual level. The flag is decided on the device.
+    scfi::DIISMixer shifted{2, 0, 0.5};
+    const std::array<prec_t, 4> identity{1, 0, 0, 1};
+    const std::array<prec_t, 4> first{1, 1, 1, 2}, second{3, 2, 2, 4};
+    ws.n_occ = 1;
+    ATV_CUDA_CHECK(cudaMalloc(&ws.C_prime, sizeof(identity)));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.C_prime, identity.data(),
+                                   sizeof(identity), cudaMemcpyHostToDevice,
+                                   stream));
+    int* flag = nullptr;
+    ATV_CUDA_CHECK(cudaMalloc(&flag, sizeof(int)));
+    shifted.build({stream, frame, 0}, ws);
+    for (int polishing : {0, 1}) {
+        SCOPED_TRACE(polishing);
+        shifted.reset();
+        ATV_CUDA_CHECK(cudaMemcpyAsync(flag, &polishing, sizeof(int),
+                                       cudaMemcpyHostToDevice, stream));
+        for (int i : {0, 1}) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, (i ? second : first).data(),
+                                           sizeof(first),
+                                           cudaMemcpyHostToDevice, stream));
+            shifted.step({stream, frame, i}, ws, nullptr, nullptr, flag);
+        }
+        std::array<prec_t, 4> got{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), ws.H, sizeof(got),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        expect_matrix(got, polishing ? second
+                                     : std::array<prec_t, 4>{-1, 0, 0, 0.5});
+    }
+    shifted.destroy();
+    cudaFree(flag);
+    cudaFree(ws.C_prime);
+    ws.C_prime = nullptr;
+}
+
 TEST_F(DIISMixer, CanonicalizeNeverAppliesVirtualLevelShift) {
     scfi::DIISMixer shifted{2, 0, 0.5};
     const std::array<prec_t, 4> identity{1, 0, 0, 1};
@@ -230,7 +268,7 @@ TEST_F(DIISMixer, CanonicalizeNeverAppliesVirtualLevelShift) {
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     expect_matrix(canonical, physical);
-    shifted.destroy({stream, frame, 0}, ws);
+    shifted.destroy();
     cudaFree(ws.C_prime);
     ws.C_prime = nullptr;
 }

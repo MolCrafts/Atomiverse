@@ -709,7 +709,8 @@ struct HermiteIntegrals::Storage : TileStorage {
     SortKey *ends, *packed;
     int* split;
     int np, nq, capacity, blocks, stride, *offsets;
-    double *scratch, *temp, *partial;
+    double *scratch, *temp, *partial, *matrices, *transform_source;
+    size_t pair_count, packed_entries;
     void* reduction = nullptr;
     size_t bytes = 0;
     template <bool derivative>
@@ -728,8 +729,7 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
                              const std::vector<int>& atoms,
                              const std::vector<int>& count,
                              const std::vector<int>& offset, bool spherical,
-                             void* handle, double* kinetic, double* attraction,
-                             cudaStream_t stream) {
+                             void* handle, cudaStream_t stream) {
     auto& s = *data_;
     s.handle = static_cast<cublasHandle_t>(handle);
     auto& b = s.b;
@@ -833,9 +833,9 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
         fourths += square * square;
     }
     size_t pair_entries = (size_t(b.nc) * b.nc + squares) / 2;
-    size_t packed_entries =
+    s.packed_entries =
         (pair_entries * pair_entries + (squares * squares + fourths) / 2) / 2;
-    s.allocate(s.partial, std::max(3 * slots, packed_entries));
+    s.allocate(s.partial, std::max(3 * slots, s.packed_entries));
     ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
         nullptr, s.bytes, s.partial, ws.d_gradient, b.atoms, s.offsets,
         s.offsets + 1, stream));
@@ -844,14 +844,8 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     s.reduction = tmp;
 
     size_t nn = size_t(b.nc) * b.nc;
-    double* matrices;
-    s.allocate(matrices, 3 * nn);
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(matrices, 0, 3 * nn * sizeof(double), stream));
-    pairs<false><<<pairs_count, threads, 0, stream>>>(
-        b, s.pair, matrices, matrices + nn, matrices + 2 * nn, nullptr, 0);
-    ATV_CUDA_CHECK(cudaGetLastError());
-    double* output[] = {ws.S, kinetic, attraction};
+    s.allocate(s.matrices, 3 * nn);
+    s.pair_count = pairs_count;
     if (spherical) {
         cpu::scf::internal::CartToSph tables;
         std::vector<double> transform_data(b.nc * b.n);
@@ -862,28 +856,51 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
                     transform_data[h.cart + i + (h.ao + j) * b.nc] =
                         block(i, j);
         }
-        s.upload(b.transform, transform_data, stream);
+        // `normalize` works in place, so each geometry starts from this copy.
+        s.upload(s.transform_source, transform_data, stream);
+        s.allocate(b.transform, transform_data.size());
         ws.d_c2s = b.transform;
-        normalize<<<ws.n_shells, 16, 0, stream>>>(b, matrices);
         s.allocate(s.temp, nn);
         s.allocate(b.p, nn);
         s.allocate(b.w, nn);
-        for (int i = 0; i < 3; i++)
-            transform(s.handle, b, s.temp, matrices + i * nn, output[i], false);
     } else {
         b.p = ws.P;
         b.w = ws.d_W;
+    }
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void HermiteIntegrals::evaluate(const SCFWorkspace& ws, double* kinetic,
+                                double* attraction, cudaStream_t stream) const {
+    const auto& s = *data_;
+    const auto& b = s.b;
+    const size_t nn = size_t(b.nc) * b.nc;
+    double* matrices = s.matrices;
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(matrices, 0, 3 * nn * sizeof(double), stream));
+    pairs<false><<<s.pair_count, threads, 0, stream>>>(
+        b, s.pair, matrices, matrices + nn, matrices + 2 * nn, nullptr, 0);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    double* output[] = {ws.S, kinetic, attraction};
+    if (b.transform) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(b.transform, s.transform_source,
+                                       size_t(b.nc) * b.n * sizeof(double),
+                                       cudaMemcpyDeviceToDevice, stream));
+        normalize<<<ws.n_shells, 16, 0, stream>>>(b, matrices);
+        for (int i = 0; i < 3; i++)
+            transform(s.handle, b, s.temp, matrices + i * nn, output[i], false);
+    } else {
         for (int i = 0; i < 3; i++)
             ATV_CUDA_CHECK(cudaMemcpyAsync(output[i], matrices + i * nn,
                                            nn * sizeof(double),
                                            cudaMemcpyDeviceToDevice, stream));
     }
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(s.partial, 0, packed_entries * sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.partial, 0,
+                                   s.packed_entries * sizeof(double), stream));
     s.evaluate_quartets<false>(stream);
     unpack<<<s.blocks, threads, 0, stream>>>(
         b, s.quartet, s.nq, s.packed, s.partial, s.scratch,
-        spherical ? s.capacity : 0, ws.ERI);
+        b.transform ? s.capacity : 0, ws.ERI);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

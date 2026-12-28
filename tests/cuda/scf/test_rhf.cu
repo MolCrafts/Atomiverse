@@ -89,6 +89,20 @@ TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
     EXPECT_THROW(rhf.result_handle(), std::logic_error);
 }
 
+TEST(RHF, RunRejectsOddElectronCount) {
+    auto frame = make_h2o();
+    cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 1};
+    EXPECT_THROW(rhf.run(frame), std::invalid_argument);
+}
+
+TEST(RHF, RunThrowsWithoutConvergence) {
+    auto frame = make_h2o();
+    cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2};
+    EXPECT_THROW(rhf.run(frame), std::runtime_error);
+    EXPECT_THROW(rhf.forces(frame), std::runtime_error);
+    EXPECT_THROW(rhf.energy(), std::logic_error);
+}
+
 TEST(RHF, ForcesRejectsUnsupportedEcp) {
     auto frame = make_h2o();
     frame.span(kAtom_atomic_number)[0] = 53;
@@ -136,6 +150,15 @@ TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces) {
     EXPECT_NEAR(result.meta.get(kEnergy), energy, 1.e-7);
     EXPECT_NEAR(result.span(kAtom_fx)[0], force, 1.e-6);
     EXPECT_NEAR(result.span(kAtom_fx)[1], -force, 1.e-6);
+}
+
+TEST(RHF, RunNestedThrowsWithoutConvergence) {
+    auto frame = make_h2o();
+    cuda::Evaluate evaluation;
+    evaluation.set_evaluator(
+        cuda::scf::RHF{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2});
+    evaluation.build();
+    EXPECT_THROW(evaluation.run(frame), std::runtime_error);
 }
 #endif // ATV_HAS_EVALUATE
 

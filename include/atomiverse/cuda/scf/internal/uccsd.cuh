@@ -1,10 +1,7 @@
 #pragma once
 
-#include "atomiverse/cuda/device/error.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <condition_variable>
-#include <exception>
-#include <mutex>
 
 namespace ATV::cuda::scf::internal {
 struct Excitation {
@@ -34,51 +31,4 @@ struct Excitation {
     }
 };
 
-// A single stream orders each pinned copy before its callback and the next
-// copy. Only the callback reads the pinned storage during submission.
-template <class Status>
-class UccsdWindow {
-    std::mutex mutex;
-    std::condition_variable ready;
-    int pending = 0;
-    bool terminal = false;
-    cudaStream_t stream;
-    Status* host = nullptr;
-
-  public:
-    explicit UccsdWindow(cudaStream_t s) : stream(s) {
-        ATV_CUDA_CHECK(cudaMallocHost(&host, sizeof(Status)));
-    }
-    ~UccsdWindow() {
-        if (std::uncaught_exceptions())
-            cudaStreamSynchronize(stream);
-        cudaFreeHost(host);
-    }
-    bool next() {
-        std::unique_lock lock(mutex);
-        ready.wait(lock, [&] { return terminal || pending < 2; });
-        return !terminal;
-    }
-    void publish(const Status* status) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host, status, sizeof(Status),
-                                       cudaMemcpyDeviceToHost, stream));
-        {
-            std::lock_guard lock(mutex);
-            ++pending;
-        }
-        auto deliver = [](void* data) {
-            auto& self = *static_cast<UccsdWindow*>(data);
-            std::lock_guard lock(self.mutex);
-            self.terminal |=
-                self.host->iterations != 0 || self.host->failed != 0;
-            --self.pending;
-            self.ready.notify_one();
-        };
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
-#else
-        ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
-#endif
-    }
-};
 } // namespace ATV::cuda::scf::internal

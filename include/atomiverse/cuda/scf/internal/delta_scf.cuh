@@ -2,61 +2,48 @@
 /// @brief Device state for a pair of UHF solves with one alpha promotion.
 #pragma once
 
-#include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
-#include "atomiverse/cuda/scf/internal/solver_context.cuh"
+#include "atomiverse/cuda/scf/internal/hf_control.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <memory>
 
 namespace ATV::cpu::scf {
 class SlaterDeterminant;
 }
 
-namespace ATV::cuda::scf {
-class UHF;
-template <class Method>
-class CCSD;
-} // namespace ATV::cuda::scf
 namespace ATV::cuda::scf::internal {
 
-struct DeltaStatus {
-    int polishing, iterations, failed;
-    double energy;
-};
-
+/// Occupation selection (MOM/IMOM) of the excited solve.
 class DeltaScf {
   public:
     DeltaScf(int n, int na, int nb, cpu::scf::MomStyle style,
              cudaStream_t stream);
+    /// @param ws,beta Accepted ground-state orbitals; receives the densities.
     void promote(cublasHandle_t handle, SCFWorkspace& ws, UhfBeta& beta,
                  int from, int to);
     const double* select(int spin, cublasHandle_t handle, const double* C,
                          double* prime, const double* S);
-    void mix(DIISMixer& alpha, DIISMixer& beta, const SolverContext& ctx,
-             SCFWorkspace& ws, SCFWorkspace& other);
-    void diagonalize(EigenSolver& solver, const SolverContext& ctx,
-                     SCFWorkspace& ws);
-    void check(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
-    cpu::scf::DeltaScfResult
-    retrieve(const SCFWorkspace& ws,
-             std::unique_ptr<cpu::scf::SlaterDeterminant>& determinant);
+    /// Keep the occupations when iteration `step` has just been accepted.
+    void keep_occupations(const HfStatus* status, int step);
+    /// Read back the accepted excited determinant.
+    std::unique_ptr<cpu::scf::SlaterDeterminant>
+    retrieve(const SCFWorkspace& ws, const UhfBeta& beta);
 
-    bool excited() const { return state_ == 1; }
+    bool excited() const { return excited_; }
 
   private:
-    friend class ATV::cuda::scf::CCSD<ATV::cuda::scf::UHF>;
     struct Spin {
         int k;
-        thrust::device_vector<double> weighted, occupied, mask, coefficients,
-            energies, occupations;
+        thrust::device_vector<double> weighted, occupied, mask, occupations;
         Spin(int n, int count);
     };
-    int n_, state_ = 0;
+    int n_;
+    bool excited_ = false;
     cpu::scf::MomStyle style_;
     cudaStream_t stream_;
     Spin spins_[2];
-    thrust::device_vector<DeltaStatus> status_;
     thrust::device_vector<double> projection_, scores_, sorted_;
     thrust::device_vector<int> indices_, order_;
     thrust::device_vector<char> scratch_;

@@ -42,20 +42,4 @@ TEST(Excitation, UnpackPreservesSectorOffsetsWhenPairsAreAbsent) {
     EXPECT_EQ(entry(0, 3, 3, 1), std::make_tuple(3, -1, 0, -1));
     EXPECT_EQ(entry(0, 3, 1, 0), std::make_tuple(0, -1, 0, -1));
 }
-TEST(UccsdWindow, NextStopsWithinTwoPublishedChunks) {
-    struct Status {
-        int iterations, failed;
-    };
-    ATV::cuda::scf::internal::UccsdWindow<Status> window(nullptr);
-    Status* device = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&device, sizeof(Status)));
-    ATV_CUDA_CHECK(cudaMemset(device, 1, sizeof(Status)));
-    EXPECT_TRUE(window.next());
-    window.publish(device);
-    if (window.next())
-        window.publish(device);
-    EXPECT_FALSE(window.next());
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    ATV_CUDA_CHECK(cudaFree(device));
-}
 } // namespace

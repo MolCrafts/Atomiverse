@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/nve_limit.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -42,7 +43,8 @@ __global__ void initial_integrate_limit(
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n || (live != nullptr && i >= *live))
+    // Zero mass: a virtual site, placed from its parents (`check_frame`).
+    if (i >= n || (live != nullptr && i >= *live) || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
@@ -73,7 +75,8 @@ __global__ void final_integrate_limit(
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n || (live != nullptr && i >= *live))
+    // Zero mass: a virtual site, placed from its parents (`check_frame`).
+    if (i >= n || (live != nullptr && i >= *live) || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
@@ -113,6 +116,10 @@ void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v,
                             stream>>>(
         a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, frame.force_fault, a.tag,
         step_ptr, step, dt, ftm2v, vmax, vmax * vmax, n, frame.row_counts);
+}
+
+void NVELimit::check_frame(const cpu::Frame& frame, int massless_sites) const {
+    cpu::md::internal::require_masses(frame, massless_sites, "NVELimit");
 }
 
 void NVELimit::launch(const LaunchContext& ctx) {

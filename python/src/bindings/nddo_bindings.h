@@ -37,18 +37,12 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device,
             nb::arg("frame"),
             "Write energy, charges and analytic forces; return the (N, 3) "
             "forces in Frame units.");
-    if constexpr (requires { &Method::last_heat_of_formation; }) {
-        bind_last_results(cls);
-        bind_last_scc(cls);
-        cls.def("last_heat_of_formation", &Method::last_heat_of_formation,
-                "Heat of formation in the units of last_energy(): the energy "
-                "of forming the molecule from its elements in their standard "
-                "states, which these methods are fitted to.");
-    } else {
-        cls.def("last_result", &Method::last_result,
-                nb::rv_policy::reference_internal,
-                "Current method results, downloaded from the device here.");
-    }
+    bind_last_results(cls);
+    bind_last_scc(cls);
+    cls.def("last_heat_of_formation", &Method::last_heat_of_formation,
+            "Heat of formation in the units of last_energy(): the energy of "
+            "forming the molecule from its elements in their standard states, "
+            "which these methods are fitted to.");
     cls.def("has_density", &Method::has_density)
         .def("shutdown", &Method::shutdown);
 }

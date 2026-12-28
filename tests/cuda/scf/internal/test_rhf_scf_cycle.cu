@@ -1,99 +1,95 @@
 /// @file tests/cuda/scf/internal/test_rhf_scf_cycle.cu
-/// @brief `cuda::scf::internal::RhfScfCycle` constructor occupation guards
-///        (hf-robust-01 CUDA mirror). The host-matrix path throws before
-///        device work; the device-integrals path rejects n_occ < 0.
+/// @brief `cuda::scf::internal::RhfScfCycle`: one workspace for every
+///        geometry of the same nuclei.
 
 #ifdef ATV_HAS_HF
 
 #include <gtest/gtest.h>
 
-#include <stdexcept>
-#include <utility>
+#include <memory>
+#include <vector>
 
-#include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/scf/basis_data/accessors.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 
-using namespace ATV;
-
 namespace {
+using namespace ATV::cuda::scf;
 
-cpu::Frame make_h2() {
-    cpu::Frame frame(2);
-    frame.span(kAtom_x)[0] = double(0);
-    frame.span(kAtom_y)[0] = double(0);
-    frame.span(kAtom_z)[0] = double(0);
-    frame.span(kAtom_x)[1] = double(0.74);
-    frame.span(kAtom_y)[1] = double(0);
-    frame.span(kAtom_z)[1] = double(0);
-    frame.span(kAtom_mass)[0] = double(1.008);
-    frame.span(kAtom_mass)[1] = double(1.008);
-    frame.span(kAtom_atomic_number)[0] = 1;
-    frame.span(kAtom_atomic_number)[1] = 1; // H: Z=1
-    frame.box = cpu::Box::cubic(100.0);
-    return frame;
+/// Two one-electron atoms with one s and one p shell each.
+class RhfScfCycle : public ::testing::Test {
+  protected:
+    ATV::cuda::Frame frame;
+    internal::EriPairOrder order;
+    const std::vector<double> alpha{1.3, 0.4, 0.9, 0.3, 1.1, 0.5, 0.8, 0.2};
+    const std::vector<double> coeff{0.6, 0.5, 0.7, 0.4, 0.5, 0.6, 0.4, 0.8};
+    const int L[4] = {0, 1, 0, 1}, atom[4] = {0, 0, 1, 1};
+
+    void SetUp() override {
+        const int z[] = {1, 1};
+        frame.n_atoms_ = 2;
+        ATV_CUDA_CHECK(cudaMalloc(&frame.atoms.atomic_number, sizeof(z)));
+        ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.atomic_number, z, sizeof(z),
+                                  cudaMemcpyHostToDevice));
+        order.reserve(nullptr);
+    }
+    void TearDown() override { cudaFree(frame.atoms.atomic_number); }
+
+    std::unique_ptr<internal::RhfScfCycle> make(bool ragged) {
+        const int nprim[] = {2, 2, 2, 2}, offset[] = {0, 2, 4, 6};
+        auto fock = ragged
+                        ? std::make_unique<internal::RHFFockDevice>(
+                              4, 8, alpha.data(), coeff.data(), 8, nprim,
+                              offset, L, atom, 1)
+                        : std::make_unique<internal::RHFFockDevice>(
+                              4, 8, 2, alpha.data(), coeff.data(), L, atom, 1);
+        auto cycle = std::make_unique<internal::RhfScfCycle>(std::move(fock), 1,
+                                                             1e-9, 0);
+        cycle->build(nullptr, frame);
+        return cycle;
+    }
+
+    /// S, Hcore, X and the ERIs of the current geometry.
+    static std::vector<double> integrals(const SCFWorkspace& ws) {
+        const std::size_t nn = ws.n * ws.n;
+        std::vector<double> values(3 * nn + nn * nn);
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
+        std::size_t at = 0;
+        for (const auto& [from, size] :
+             {std::pair<const double*, std::size_t>{ws.S, nn},
+              {ws.Hcore, nn},
+              {ws.X, nn},
+              {ws.ERI, nn * nn}}) {
+            ATV_CUDA_CHECK(cudaMemcpy(values.data() + at, from,
+                                      size * sizeof(double),
+                                      cudaMemcpyDeviceToHost));
+            at += size;
+        }
+        return values;
+    }
+};
+
+TEST_F(RhfScfCycle, RefreshMatchesAFreshBuildAtTheNewGeometry) {
+    const double first[] = {0, 0, 0, 1.4, 0.2, -0.3};
+    const double second[] = {0.1, -0.2, 0.3, 1.9, 0.5, 0.4};
+    for (bool ragged : {false, true}) {
+        SCOPED_TRACE(ragged ? "ragged shells" : "uniform s/p shells");
+        auto moved = make(ragged), fresh = make(ragged);
+        moved->refresh(nullptr, frame, order, first);
+        const auto old = integrals(moved->workspace());
+        moved->refresh(nullptr, frame, order, second);
+        fresh->refresh(nullptr, frame, order, second);
+        const auto got = integrals(moved->workspace());
+        const auto want = integrals(fresh->workspace());
+        double change = 0;
+        for (std::size_t i = 0; i < got.size(); ++i) {
+            EXPECT_NEAR(got[i], want[i], 1e-13) << "entry " << i;
+            change = std::max(change, std::abs(got[i] - old[i]));
+        }
+        EXPECT_GT(change, 1e-2);
+        moved->destroy();
+        fresh->destroy();
+    }
 }
-
-// Lone hydrogen atom — one electron, odd count (open shell).
-cpu::Frame make_h_atom() {
-    cpu::Frame frame(1);
-    frame.span(kAtom_x)[0] = double(0);
-    frame.span(kAtom_y)[0] = double(0);
-    frame.span(kAtom_z)[0] = double(0);
-    frame.span(kAtom_mass)[0] = double(1.008);
-    frame.span(kAtom_atomic_number)[0] = 1; // H: Z=1, 1 electron
-    frame.box = cpu::Box::cubic(100.0);
-    return frame;
-}
-
-} // anonymous namespace
-
-TEST(RhfScfCycle, ConstructorRejectsOddElectronCount) {
-    // Lone H atom / STO-3G: 1 electron — closed-shell RHF rejects odd count.
-    auto frame = make_h_atom();
-    xt::xtensor<double, 2> S, Hcore;
-    xt::xtensor<double, 4> ERI;
-    double V_nuc = 0;
-    int n_basis = 0, n_electrons = 0;
-    cpu::scf::internal::IntegralWorkspace::fill_rhf_matrices(
-        frame, cpu::scf::BasisSet::STO3G, 0, true, S, Hcore, ERI, V_nuc,
-        n_basis, n_electrons);
-    ASSERT_EQ(n_electrons, 1);
-
-    EXPECT_THROW((cuda::scf::internal::RhfScfCycle{
-                     std::move(S), std::move(Hcore), std::move(ERI), V_nuc,
-                     n_electrons, 1e-10, 100}),
-                 std::invalid_argument);
-}
-
-TEST(RhfScfCycle, ConstructorAcceptsEvenElectronCount) {
-    // Neutral H2 (2 electrons) constructs without throwing.
-    auto frame = make_h2();
-    xt::xtensor<double, 2> S, Hcore;
-    xt::xtensor<double, 4> ERI;
-    double V_nuc = 0;
-    int n_basis = 0, n_electrons = 0;
-    cpu::scf::internal::IntegralWorkspace::fill_rhf_matrices(
-        frame, cpu::scf::BasisSet::STO3G, 0, true, S, Hcore, ERI, V_nuc,
-        n_basis, n_electrons);
-    ASSERT_EQ(n_electrons, 2);
-
-    EXPECT_NO_THROW((cuda::scf::internal::RhfScfCycle{
-        std::move(S), std::move(Hcore), std::move(ERI), V_nuc, n_electrons,
-        1e-10, 100}));
-}
-
-TEST(RhfScfCycle, ConstructorRejectsNegativeOccupation) {
-    // Device-integrals path guards only non-negativity of n_occ.
-    const auto& h1s = cpu::scf::basis_data::pure_s_sto3g_shell(/*Z=*/1);
-    EXPECT_THROW(
-        (cuda::scf::internal::RhfScfCycle{static_cast<int>(h1s.alpha.size()),
-                                          h1s.alpha.data(), h1s.coeff.data(),
-                                          /*n_occ=*/-1, 1e-10, 100}),
-        std::invalid_argument);
-}
+} // namespace
 
 #endif // ATV_HAS_HF

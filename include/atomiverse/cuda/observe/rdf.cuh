@@ -4,12 +4,12 @@
 ///
 /// Streams every captured frame's positions + cell into the molpy g(r)
 /// accumulator (`cpu::compute::RDFAccumulator`). All binning + shell-volume
-/// normalization happens in molpy — no analysis math in C++; the normalized
-/// curve and its molpy bin centers are written in on_destroy() via the
-/// single g(r) emitter `cpu::rdf_write_curve`.
+/// normalization happens in molpy — no analysis math in C++, and no output:
+/// `cpu::rdf_write_curve` (cpu/observe/rdf_curve.h) writes a finished curve
+/// for a caller that wants a file.
 ///
 /// @see cpu::compute::RDFAccumulator (cpu/observe/trajectory_metrics.h)
-/// @see cpu::rdf_write_curve (cpu/observe/rdf_curve.h)
+/// @see ATV::RDF (cpu/observe/rdf.h) for the CPU observer
 #pragma once
 
 #include <algorithm>
@@ -18,10 +18,8 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
-#include "atomiverse/cpu/observe/rdf_curve.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
@@ -39,18 +37,21 @@ namespace cuda {
 /// frame.
 ///
 /// @code{.cpp}
-/// sim.on(md::Phase::end_of_step).add(RDF{3.0, 100, "rdf.dat"});
+/// RDF rdf{3.0, 100};                               // must outlive sim
+/// sim.on(md::Phase::end_of_step).add_ref(rdf);
+/// sim.build();
+/// sim.run(frame, 1'000'000);
+/// // once sim is gone: rdf.bin_centers(), rdf.gr()
 /// @endcode
 class RDF : public AsyncObserver {
   public:
     /// @param r_max upper edge of the last bin [Å] (> 0). @param n_bins radial
-    /// bin count (>= 1). @param filename g(r) output path. @param every
-    /// sample cadence [steps]: the state after every `every`-th completed
-    /// step, step 0 included.
+    /// bin count (>= 1). @param every sample cadence [steps]: the state after
+    /// every `every`-th completed step, step 0 included.
     /// @throws std::invalid_argument on out-of-range parameters (fail-fast,
     /// no-fallback — refused by molpy `Rdf::new`).
-    RDF(double r_max, int n_bins, std::string filename, int every = 1)
-        : filename_(std::move(filename)), every_(every),
+    RDF(double r_max, int n_bins, int every = 1)
+        : every_(every),
           acc_(cpu::compute::RDF{n_bins, r_max, /*r_min=*/0.0}.accumulator()) {
         if (every_ < 1)
             throw std::invalid_argument(
@@ -70,6 +71,11 @@ class RDF : public AsyncObserver {
         return c;
     }
 
+    /// @brief Normalized g(r) curve; empty until the driver destroys its
+    ///        components (its own end, or a run on another Frame).
+    const std::vector<double>& gr() const { return gr_; }
+    /// @brief Bin centers [Å] of `gr()`.
+    const std::vector<double>& bin_centers() const { return bin_centers_; }
     /// @brief Frames accumulated so far [count].
     long long n_frames() const { return acc_.n_frames(); }
     /// @brief Frames the molpy accumulator refused [count].
@@ -105,20 +111,21 @@ class RDF : public AsyncObserver {
         if (acc_.n_frames() > 0) {
             try {
                 const cpu::compute::RDFResult result = acc_.finish();
-                cpu::rdf_write_curve(filename_, result.bin_centers, result.rdf);
+                gr_ = result.rdf;
+                bin_centers_ = result.bin_centers;
             } catch (const std::exception& e) {
-                std::fprintf(stderr, "[cuda::rdf] %s not written: %s\n",
-                             filename_.c_str(), e.what());
+                std::fprintf(stderr, "[cuda::rdf] no result: %s\n", e.what());
             }
         }
     }
 
   private:
-    std::string filename_;
     int every_;
     cpu::compute::RDFAccumulator acc_; ///< molpy streaming g(r) state
     int n_rejected_ = 0;               ///< frames the accumulator refused
     std::vector<double> pos_;          ///< blocked x|y|z packing scratch [Å]
+    std::vector<double> gr_; ///< normalized g(r), filled in on_destroy()
+    std::vector<double> bin_centers_;
 };
 
 } // namespace cuda

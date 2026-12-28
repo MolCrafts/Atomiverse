@@ -10,6 +10,7 @@
 /// enqueues kernels (iron law 10). The flow struct is read through a device
 /// pointer, so its cell is the one the device last wrote.
 
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 
@@ -400,6 +401,11 @@ NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs,
 NvtSllod::~NvtSllod() = default;
 NvtSllod::NvtSllod(NvtSllod&&) noexcept = default;
 NvtSllod& NvtSllod::operator=(NvtSllod&&) noexcept = default;
+
+void NvtSllod::check_frame(const cpu::Frame& frame,
+                           int /*massless_sites*/) const {
+    cpu::md::internal::require_masses(frame, 0, "NvtSllod");
+}
 
 void NvtSllod::build(const BuildContext& ctx) {
     state_->release();

@@ -6,8 +6,7 @@
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
-#include <vector>
-
+#include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
@@ -35,26 +34,22 @@ class UHFFockDevice {
                   const double* coeff_mol, const int* L_mol,
                   const int* atom_of_mol, int n_alpha, int n_beta);
 
-    void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
-               EriPairOrder& order, const double* positions_bohr = nullptr);
+    /// Allocate both spins and upload the shell data, for every geometry.
+    void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
+    /// @copydoc RHFFockDevice::refresh
+    void refresh(const SolverContext& ctx, SCFWorkspace& ws,
+                 EriPairOrder& order, const double* positions_bohr,
+                 int* first_error);
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
-    void destroy(const SolverContext& ctx, SCFWorkspace& ws);
+    void destroy(SCFWorkspace& ws);
 
   private:
-    int n_shells_ = 0;
+    RHFFockDevice integrals_; ///< Shell data, integrals and orthogonalizer.
     int n_ao_ = 0;
-    int n_prim_ = 0;
     int n_alpha_ = 0;
     int n_beta_ = 0;
-    std::vector<double> alpha_mol_;
-    std::vector<double> coeff_mol_;
-    std::vector<int> L_mol_;
-    std::vector<int> atom_of_mol_;
     void* cublas_handle_ = nullptr;
-    void* cusolver_handle_ = nullptr;
     double* d_temp_ = nullptr;
-    double* d_T_ = nullptr;
-    double* d_V_ = nullptr;
 };
 
 #endif

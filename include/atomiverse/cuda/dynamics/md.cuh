@@ -213,6 +213,13 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             if (early)
                 this->backend_->evaluate_current(step_counter_);
             this->backend_->retrieve(frame);
+            // The state a later run continues from is always part of the
+            // result, also where the caller's Frame had no such column
+            // (`cpu::Column::unset`).
+            for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
+                (void)frame.span(key);
+            (void)frame.span(kAtom_image);
+            (void)frame.span(kAtom_tag);
             return iterations;
         } catch (...) {
             if (this->backend_) {

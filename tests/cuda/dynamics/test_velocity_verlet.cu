@@ -25,6 +25,7 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/dynamics/mass_check.h"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/precision_helpers.h"
 
@@ -236,4 +237,9 @@ TEST(VelocityVerlet, LaunchSkipsFaultedForcesAndStampsTagAndStep) {
 
 TEST(VelocityVerlet, LaunchMatchesCpuAfterOneMdStep) {
     atv_test::dynamics::expect_one_step_matches_cpu("VelocityVerletLJ");
+}
+
+TEST(VelocityVerlet, CheckFrameRefusesUnusableMass) {
+    atv_test::dynamics::expect_mass_check(ATV::cuda::md::VelocityVerlet{1.0},
+                                          /*accepts_sites=*/true);
 }

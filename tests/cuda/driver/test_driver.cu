@@ -43,7 +43,9 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
-#include "atomiverse/cuda/scf/scf_evaluator.cuh"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cuda/scf/rhf.cuh"
+#endif
 #if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)                     \
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cuda/longrange/ewald.cuh"
@@ -561,10 +563,13 @@ TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer) {
 // `on(phase).add` is explicit and is not gated. Cross-workflow default
 // bindings are rejected when they arrive through `set_observer`.
 
+#ifdef ATV_HAS_HF
 TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod) {
     ATV::cuda::md::MD md;
-    EXPECT_NO_THROW(md.set_evaluator(ATV::cuda::scf::SCF{2, 0.1, 1e-6, 100}));
+    EXPECT_NO_THROW(
+        md.set_evaluator(ATV::cuda::scf::RHF{cpu::scf::BasisSet::STO3G}));
 }
+#endif
 
 TEST(Driver, SetObserverRejectsForeignKindBindings) {
     {

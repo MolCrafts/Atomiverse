@@ -197,6 +197,8 @@ class Backend {
 
   private:
     void publish_box_();
+    /// Every component's `check_frame`, before anything is uploaded.
+    void check_frame_(const cpu::Frame& frame) const;
     /// `Ndof = 3N - 3 - n_constraints` over the loaded plan's constraint
     /// providers, before any component builds (thermostats cache it).
     void publish_dof_(const cpu::Frame& frame);

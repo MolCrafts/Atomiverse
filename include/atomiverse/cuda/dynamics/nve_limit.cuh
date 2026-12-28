@@ -83,6 +83,11 @@ class NVELimit : public cuda::Integrator, public cuda::TimestepProvider {
     /// @brief The fault stamp reads the device step: replayable.
     bool graph_capturable() const override { return true; }
 
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     void launch(const LaunchContext& ctx) override;
 
   private:

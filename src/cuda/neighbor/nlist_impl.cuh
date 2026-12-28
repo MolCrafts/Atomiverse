@@ -121,6 +121,7 @@ struct Control {
     int overflow = 0;
     unsigned done = 0;
     int rebuilds = 0;
+    int ago = 0;                       ///< Gates since the last rebuild.
     unsigned long long generation = 0; ///< Unique id of the published masks.
 };
 
@@ -215,11 +216,20 @@ void launch_scatter_and_aabb(
     force_t* aabb_max_y, force_t* aabb_max_z,
     cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
+/// When a gate may rebuild the list. The default checks on every launch.
+struct RebuildCadence {
+    int every = 1;     ///< Eligible gates since the last rebuild: multiples.
+    int delay = 0;     ///< Gates without a rebuild after a rebuild.
+    bool check = true; ///< Rebuild only after motion past the trigger.
+    bool operator==(const RebuildCadence&) const = default;
+};
+
 /// Slot-ordered live state of the cluster list: what the skin gate reads
 /// (the slot map, the slot-ordered reference positions of the last rebuild)
 /// and publishes (live slot positions, per-cluster images).
 struct ClusterSlots {
     const int* enabled = nullptr;
+    RebuildCadence cadence;
     const int* orig_index = nullptr;
     int num_slots = 0; ///< num_clusters * kClusterSize.
     const pos_t* ref_x = nullptr;
@@ -237,7 +247,8 @@ struct ClusterSlots {
 /// cluster's single-copy image, and tested against the slot's reference
 /// position. Every block reduces "an atom moved more than the displacement
 /// trigger (half the skin less the reference-cell corner motion), or the cell
-/// motion alone consumed the skin"; the last block folds in the forced flag,
+/// motion alone consumed the skin"; the last block applies the cadence and the
+/// forced flag,
 /// publishes `control->rebuilt`, advances the rebuild count and mask
 /// generation, and sets the conditional rebuild handle. Must run inside the
 /// graph that owns `handle`.

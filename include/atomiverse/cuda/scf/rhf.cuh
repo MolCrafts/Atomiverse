@@ -160,8 +160,9 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @return `max_iter` [dimensionless].
     int default_budget() const override { return max_iter; }
 
-    /// @brief Compile the stage Plan. Geometry-dependent integrals wait
-    ///        until `run_nested_erased` (nuclei move between MD steps).
+    /// @brief Compile the stage Plan and allocate the workspace once.
+    ///
+    /// Each `run_nested_erased` then only refreshes the integrals.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
     /// @brief One full SCF (+ optional forces) on the parent's device frame.
@@ -169,6 +170,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame Parent device frame. Energy [eV] and forces [eV/Å].
     /// @param budget SCF iterations; `< 0` or `0` uses `max_iter`.
     /// @return Iterations executed.
+    /// @throws std::runtime_error when the SCF does not converge.
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                           int budget) override;
 
@@ -215,6 +217,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief SCF iterations of the most recent solve.
     int iterations() const { return iterations_; }
+
+    /// @brief Device workspace of a mounted method, for observers.
+    ///
+    /// The accepted density is in `P` after every nested solve.
+    /// @throws std::logic_error unless the method is mounted on a driver.
+    const SCFWorkspace& workspace() const;
 
     /// @brief True when the most recent force assembly used device kernels
     ///        for the gradient. False for energy-only. Out-of-coverage
@@ -278,9 +286,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
-    /// @brief Build or rebuild the private integral workspace at `frame`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+    /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame,
                    bool response_reference, internal::PolarResponse* response);
+
+    /// @brief Setup of a nested method: read Z, then `assemble_`.
+    void mount_(cuda::Context& ctx, cuda::Frame& frame);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,

@@ -58,6 +58,9 @@ struct DynamicsServices {
     md::DistanceConstraints* shake = nullptr;
     /// RATTLE observers must own disjoint constraint clusters.
     md::DistanceConstraints* rattle = nullptr;
+    /// The loaded plan is an MD loop: a neighbor list runs its
+    /// `every`/`delay`/`check` cadence. Published by `Backend::load`.
+    bool md_cadence = false;
     /// The first run requested only setup and force evaluation.
     bool setup_only = false;
     /// @brief Non-owning handle to the active neighbor pair list.

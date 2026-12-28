@@ -108,7 +108,7 @@ TEST(DFTB0, RunRejectsInvalidGeometryAndBasis) {
 }
 
 TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
-    // Above 32 AOs the cyclic solver ranks eigenvalues on device. The first
+    // Above 32 AOs the shared solver leaves the cuSOLVER path. The first
     // two H sites have unit mio overlap despite their nonzero separation.
     cpu::Frame f(34);
     f.box = cpu::Box::cubic(80);

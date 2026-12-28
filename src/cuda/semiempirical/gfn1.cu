@@ -2,7 +2,6 @@
 /// @brief Isolated thermal SCC with device-resident acceptance and mixing.
 #include "../../cpu/semiempirical/gfn1_basis.h"
 #include "../../cpu/semiempirical/gfn1_mixing.h"
-#include "../../cpu/semiempirical/gfn1_single_point.h"
 #include "../../cpu/semiempirical/gfn1_symmetry.h"
 #include "atomiverse/core/dispersion/internal/d3_switch.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
@@ -10,7 +9,6 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
-#include "atomiverse/cuda/evaluate/single_point.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
@@ -37,6 +35,8 @@ using namespace ATV::cpu::semiempirical::basis_data;
 namespace basis = ATV::cpu::semiempirical::internal::basis;
 using G = internal::Gfn1Geometry;
 using Vec = G::Vector;
+// dA/dR [Hartree/Bohr] to force [eV/Å].
+constexpr double kForceScale = -units::kHartreePerBohrInEvPerAngstrom;
 using cpu::semiempirical::internal::gfn1_max_history;
 
 // Only the four immutable element rows are expanded on the host.
@@ -457,12 +457,16 @@ __global__ void publish(System s, Frame f, bool forces) {
     if (!i)
         f.scalars->energy +=
             (s.state->energy + s.state->nuclear) * units::kHartreeInEv;
+    if (f.atoms.charge)
+        f.atoms.charge[i] = s.charges[i];
     if (forces) {
-        constexpr double scale = -units::kHartreePerBohrInEvPerAngstrom;
         s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
-        add_force_owned(f.atoms.fx, i, scale * s.grad[i].x[0], f.force_fault);
-        add_force_owned(f.atoms.fy, i, scale * s.grad[i].x[1], f.force_fault);
-        add_force_owned(f.atoms.fz, i, scale * s.grad[i].x[2], f.force_fault);
+        add_force_owned(f.atoms.fx, i, kForceScale * s.grad[i].x[0],
+                        f.force_fault);
+        add_force_owned(f.atoms.fy, i, kForceScale * s.grad[i].x[1],
+                        f.force_fault);
+        add_force_owned(f.atoms.fz, i, kForceScale * s.grad[i].x[2],
+                        f.force_fault);
     }
 }
 void check(cublasStatus_t status) {
@@ -802,14 +806,6 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
-void GFN1::run(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(frame, *this, false);
-}
-
-void GFN1::forces(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(frame, *this, true);
-}
-
 void GFN1::build(const BuildContext& ctx) {
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, *this);
@@ -825,12 +821,13 @@ void GFN1::upload_geometry(std::span<const Position> positions,
 void GFN1::launch(const LaunchContext& ctx) {
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
                                                 ctx.frame);
-    work_->evaluate(
-        scope.frame(), static_cast<cudaStream_t>(ctx.runtime.stream),
-        with_forces && ctx.forces_requested, electronic_temperature);
+    work_->evaluate(scope.frame(),
+                    static_cast<cudaStream_t>(ctx.runtime.stream),
+                    ctx.forces_requested, electronic_temperature);
     scope.publish();
 }
-void GFN1::on_retrieve(const BuildContext&) {
+void GFN1::on_retrieve(const BuildContext& ctx) {
+    clear_results_();
     State st;
     const auto& s = work_->s;
     ATV_CUDA_CHECK(
@@ -841,6 +838,14 @@ void GFN1::on_retrieve(const BuildContext&) {
     ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges,
                               s.atoms * sizeof(double),
                               cudaMemcpyDeviceToHost));
+    if (!standalone_forces_.empty()) {
+        static_assert(sizeof(Vec) == 3 * sizeof(double));
+        ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(), s.grad,
+                                  s.atoms * sizeof(Vec),
+                                  cudaMemcpyDeviceToHost));
+        for (double& component : standalone_forces_)
+            component *= kForceScale;
+    }
     occupations_ = std::move(occupations);
     charges_ = std::move(charges);
     energy_ = (st.energy + st.nuclear) * units::kHartreeInEv;
@@ -849,6 +854,7 @@ void GFN1::on_retrieve(const BuildContext&) {
     electron_count_ = st.trace;
     scc_iterations_ = st.iterations;
     scc_residual_ = st.metrics.residual;
+    accept_results_(ctx);
 }
 void GFN1::destroy(const DestroyContext& ctx) {
     if (work_)

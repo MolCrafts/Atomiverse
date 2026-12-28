@@ -22,10 +22,8 @@ class EigenSolver {
     EigenSolver& operator=(const EigenSolver&) = delete;
     ~EigenSolver() { destroy(); }
 
-    // Reserve scratch at setup. Above jacobi_limit only synthetic SCF may
-    // opt into the legacy library solver with internal host readback.
-    void build(int n, double* vectors, double* values, cudaStream_t stream,
-               bool allow_readback = false);
+    // Reserve scratch at setup.
+    void build(int n, double* vectors, double* values, cudaStream_t stream);
     // Read the lower triangle. info holds two per-call device words.
     // Initialize first_error to zero once per run, separately from info.
     void launch(int n, const double* matrix, double* vectors, double* values,
