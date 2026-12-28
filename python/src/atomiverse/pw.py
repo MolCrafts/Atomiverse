@@ -40,7 +40,10 @@ PBE, PBEsol, RevPBE or RPBE. Those use QE rounding regardless of
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.run(frame)`` for energy alone. The energy includes the entropy term
-``e_entropy`` (−TS in Ry). Stress is compression-positive in xx, yy, zz,
+``e_entropy`` (−TS in Ry). Read ``n_dn`` directly for the spin-down
+population, including signed MP1 tails. For collinear smearing,
+``scf_occupations`` holds the unweighted last iterate in spin, k point,
+band order. Stress is compression-positive in xx, yy, zz,
 xy, xz, yz order. Multiply by the volume in Å³ to obtain the extensive
 virial in ``frame.meta["stress"]`` (eV). For spin-polarized Fermi–Dirac
 calculations set ``spin_polarized = True`` and use ``multiplicity`` to seed
@@ -68,8 +71,10 @@ maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
 valence and physical channels. Both providers use the same PW operators.
-Supply one provider for each atomic number in the frame. Provider order is
-independent of atom order.
+To use multiple providers for one element, set ``atoms.pw_species`` to a
+``uint64`` column of zero-based indices into ``potentials``. Each selected
+provider must match the atom's ``atomic_number``. Without this column, supply
+exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
 PAW and spin-orbit potentials are refused.

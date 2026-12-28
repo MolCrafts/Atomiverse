@@ -13,7 +13,7 @@ from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import FeneExpand
-from test_pair_mirrors import _frame
+from test_pair_mirrors import DEVICES, _frame
 
 
 def test_constructor_requires_matching_types():
@@ -22,9 +22,10 @@ def test_constructor_requires_matching_types():
 
 
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_run_uses_signed_shift(driver):
+@pytest.mark.parametrize("device", DEVICES)
+def test_run_uses_signed_shift(driver, device):
     frame = _frame([(0, 0, 0), (0.5, 0, 0)], [0, 0], None, bonds=[(0, 1)])
-    sim = driver(device="cpu", units="lj")
+    sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3.0, 0.3))
     sim.set_evaluator(FeneExpand([30], [1.5], [1], [1], [1.5]))
     if driver is MD:
@@ -36,12 +37,13 @@ def test_run_uses_signed_shift(driver):
     np.testing.assert_allclose(frame["atoms"]["fx"], [-30, 30], rtol=1e-12)
 
 
-def test_evaluate_selects_per_type_coefficients():
+@pytest.mark.parametrize("device", DEVICES)
+def test_evaluate_selects_per_type_coefficients(device):
     frame = _frame(
         [(0, 0, 0), (1, 0, 0), (2.25, 0, 0)], [0] * 3, None, bonds=[(0, 1), (1, 2)]
     )
     frame["bonds"].insert("type_id", np.array([0, 1], dtype=np.uint64))
-    sim = Evaluate(device="cpu", units="lj")
+    sim = Evaluate(device=device, units="lj")
     sim.set_evaluator(FeneExpand([30, 12], [1.5, 2], [1, 0], [1, 1], [0, 0.25]))
     sim.run(frame)
     # Both shifted lengths equal one. Only the first bond has a core.

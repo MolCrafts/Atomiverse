@@ -49,7 +49,7 @@ namespace internal {
 class DeviceDensity;
 
 struct FermiState {
-    double mu, charge, magnetization, band, entropy_energy;
+    double mu, charge, beta, magnetization, band, entropy_energy;
     double lower, upper; // FD bisection bounds [Ha]
     double energy, previous, residual;
     double band_tolerance; ///< Current restricted Davidson threshold [Ha].
@@ -184,6 +184,12 @@ class DeviceBandSolver {
                      double tolerance, int budget, FermiState* destination,
                      int fixed_alpha);
     FermiState retrieve_fermi();
+
+    /// Last spin FD occupations, valid after standalone or frozen retrieval.
+    std::span<const double> spin_occupations() const {
+        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, 2 * n_bands_)
+                           : std::span<const double>{};
+    }
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -455,6 +461,7 @@ class DeviceBandSolver {
     cudaGraphExec_t scf_graph_ = nullptr;
     double* d_levels_ = nullptr;
     FermiState* d_fermi_ = nullptr;
+    double* h_spin_occ_ = nullptr;
     FermiState* h_fermi_ = nullptr;
     cufftDoubleComplex* d_trial_ = nullptr;
     cufftDoubleComplex* d_hdelta_ = nullptr;

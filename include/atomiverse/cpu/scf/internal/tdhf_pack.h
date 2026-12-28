@@ -87,6 +87,8 @@ class TDHFPack {
     /// @brief Full TDHF/RPA lowest roots via the Hermitian reduced form
     ///        (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z, back-substituted to
     ///        normalized (X, Y) with XᵀX − YᵀY = 1.
+    /// @param pairs Ordered subset from TransitionSpace. Empty selects
+    ///        all rotations. Returned amplitudes always use full indexing.
     /// @param n_states Number of lowest roots (1 ≤ n_states ≤ n_ov).
     /// @return {ω [Hartree], X, Y}.
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].
@@ -95,14 +97,15 @@ class TDHFPack {
     ///         (channel instability ⇒ imaginary ω — the link-08 trap; the
     ///         message carries the offending ω² [Hartree²]), or on Davidson
     ///         non-convergence. No fallback values.
-    Roots rpa(int n_states) const;
+    Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:
-    Roots tda_dense_(int n_states) const;     ///< Explicit A build + eigh.
-    Roots tda_davidson_(int n_states) const;  ///< Matrix-free block Davidson.
-    Roots rpa_dense_(int n_states) const;     ///< Dense reduced form.
-    Roots rpa_davidson_(int n_states) const;  ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const; ///< [1, n_ov] gate (throws).
+    Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
+    Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
+    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {})
+        const;                                    ///< Dense reduced form.
+    Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;     ///< [1, n_ov] gate (throws).
     RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
     RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
 

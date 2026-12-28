@@ -329,6 +329,7 @@ set(ATOMIVERSE_SRCS
 if(ATV_BUILD_MOLPY)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/frame/molpy_exchange.cpp
+        src/cpu/frame/molpy_writeback.cpp
     )
 endif()
 # Products own features; MOLPY is already derived (AtvProductModules).
@@ -381,6 +382,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
+        src/cpu/semiempirical/dftb3_lattice.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
         src/cpu/semiempirical/mio_sk_block.cpp
@@ -422,6 +424,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
@@ -447,6 +450,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
@@ -457,13 +461,17 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
+        src/cpu/dynamics/fix_wall_morse.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/fix_rattle.cpp
         src/cpu/dynamics/fix_lincs.cpp
+        src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp
         src/cpu/dynamics/virtual_sites.cpp
         src/cpu/dynamics/const_pot_bo.cpp
+        src/cpu/dynamics/const_pot_bo_2d.cpp
+        src/cpu/electrodes/gaussian_ewald_2d.cpp
         src/cpu/dynamics/const_pot_cg.cpp
         src/cpu/dynamics/qeq.cpp
         src/cpu/dynamics/const_pot_maze.cpp
@@ -529,6 +537,9 @@ if(ATV_BUILD_FEM)
 endif()
 
 if(ATV_BUILD_MINIMIZER)
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/minimize/minima_hopping.cpp)
+    endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
@@ -571,10 +582,13 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
+        src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
         src/cpu/bias/distance_cv.cpp
@@ -680,6 +694,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
         if(ATV_BUILD_CUDA)
             list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/string_method.cu)
         endif()
     endif()
     if(ATV_BUILD_MOLPY)
@@ -701,6 +716,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_freeze.cu
             src/cuda/dynamics/fix_settle.cu
+            src/cuda/dynamics/fix_spring_self.cu
             src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
             src/cuda/dynamics/fix_dfield.cu
@@ -849,6 +865,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/transition_space.cpp
         src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
@@ -1081,6 +1098,7 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
         src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
         src/cpu/gpw/periodic_wannier.cpp
         src/cpu/gpw/berry_polarization.cpp
@@ -1108,6 +1126,7 @@ if(ATV_BUILD_GPW)
             src/cuda/gpw/internal/multigrid_transfer.cu
             src/cuda/gpw/internal/ks_chain.cu
             src/cuda/gpw/internal/gpw_forces.cu
+            src/cuda/gpw/internal/periodic_d2.cu
             src/cuda/gpw/internal/ao_diis_eigen.cu
             src/cuda/gpw/internal/product_weight_pack.cu
             src/cuda/gpw/internal/kpoint_collocate.cu
@@ -1609,6 +1628,7 @@ if(ATV_BUILD_PYTHON)
         if(ATV_BUILD_PATH)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_rpmd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
         endif()
     endif()

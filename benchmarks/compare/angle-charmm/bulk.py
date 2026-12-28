@@ -66,7 +66,7 @@ def reference(mode, style="charmm"):
         coeffs = FOURIER if style == "fourier" else (25, 105, 10, 1.6)
         coefficients = (
             "angle_coeff 1 25 105\nangle_coeff 2 30 110"
-            if style == "harmonic"
+            if style in ("harmonic", "cosine/squared")
             else f"angle_coeff 1 {' '.join(map(str, coeffs))}"
         )
         if style == "table":
@@ -172,6 +172,8 @@ def atomiverse(mode, style):
         md.set_evaluator(
             angle.Table(*([col.tolist()] for col in TABLE.T), 1025, "spline")
         )
+    elif style == "cosine/squared":
+        md.set_evaluator(angle.CosineSquared([25, 30], np.deg2rad([105, 110]).tolist()))
     elif style == "fourier":
         md.set_evaluator(angle.Fourier(*([value] for value in FOURIER)))
     else:
@@ -217,7 +219,7 @@ def atomiverse(mode, style):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="The cuda and check-cuda modes accept only charmm and harmonic.",
+        epilog="Tabulated angles require the CPU modes.",
     )
     parser.add_argument(
         "mode",
@@ -233,17 +235,19 @@ if __name__ == "__main__":
         ],
     )
     parser.add_argument(
-        "--style", choices=["charmm", "fourier", "harmonic", "table"], default="charmm"
+        "--style",
+        choices=["charmm", "fourier", "harmonic", "cosine/squared", "table"],
+        default="charmm",
     )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
-    if args.mode in ("cuda", "check-cuda") and args.style in ("fourier", "table"):
+    if args.mode in ("cuda", "check-cuda") and args.style == "table":
         parser.error(f"CUDA modes do not support --style {args.style}")
     N = args.atoms
     SIDE = (N / 0.8) ** (1 / 3) if N == 50001 else 36 / 0.8 ** (1 / 3)
     TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
     BONDS = np.vstack((TRIPLES[:, :2], TRIPLES[:, 1:]))
-    ANGLE_TYPES = 2 if args.style == "harmonic" else 1
+    ANGLE_TYPES = 2 if args.style in ("harmonic", "cosine/squared") else 1
     ANGLE_IDS = np.arange(len(TRIPLES), dtype=np.uint64) % ANGLE_TYPES
     mode = args.mode
     started = perf_counter()

@@ -920,10 +920,45 @@ dimer BSSE.
 
 ### What is checked
 
-`cpu::scf::Counterpoise({0,1,2},{3,4,5}).run(dimer, rhf)` with
+`cpu::scf::Counterpoise().run(dimer, rhf)` with
 `cpu::scf::RHF rhf{Pople631Gs}` yields `e_int_cp` and `bsse` within 1e-6 Ha of the
 PySCF pins above; `bsse ≤ 0`; `|bsse|` in [0.1, 50] mHa. Non-finite or
 out-of-tolerance values exit non-zero with `got / want / tol`.
+
+### Public Python replay against PySCF 2.15.1
+
+Run from the repository root with eight threads. The archived
+[`counterpoise.jsonl`](counterpoise.jsonl) holds the input, ghost labels,
+AO and electron counts, cycle counts and printed energies in Ha.
+
+```sh
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
+python -B tools/pyscf_oracle/pin_counterpoise.py --case water-dimer-631gs --tol 1e-12 --grad-tol 1e-8 --max-cycle 200
+python -B tools/pyscf_oracle/pin_counterpoise.py --defaults
+python -B regressions/scf/rhf/counterpoise.py < regressions/scf/rhf/counterpoise.jsonl
+```
+
+The first command generated the archive. The second reproduces the historical
+default settings. The third checks all eight fields at **1e-8 Ha absolute,
+zero relative**, including raw interaction. This allows for integral and SCF
+roundoff across five total energies while resolving the milli-Hartree effect.
+It also checks the negative sign and the interaction identity to 1e-12 Ha.
+Reversing the archived BSSE sign must fail.
+
+PySCF `gto/mole.py` retains the basis of a ghost while
+`data/elements.py::charge` gives it zero nuclear charge.
+Each `scf/hf.py::kernel` starts independently from the core Hamiltonian,
+with eight DIIS vectors starting at cycle 1, zero shift and damping, and
+no density-change gate or relaxed extra cycle. Both codes check energy
+change below 1e-12 Ha and the Frobenius norm of the orthogonalized
+commutator below 1e-8. Atomiverse `DensityStage` doubles the occupied
+density for RHF. Its `DIISMixer::error_into` transforms the physical
+commutator into an orthonormal basis. PySCF `scf/diis.py::get_err_vec_orth`
+uses the complete MO coefficients for that transformation. Orthogonal
+rotations leave the norm unchanged. The programs can count cycles differently
+because Atomiverse measures the residual before diagonalization and PySCF
+checks the updated density.
+
 
 
 ## H2O / def2-TZVP RI-JK — external oracle pins
@@ -1510,3 +1545,71 @@ absolute agreement within 1e-8 Ha for both water bases at both stages,
 converged energy spread below 1e-9 Ha, and rejection of the zero-shift
 update against the 2 Ha pin. The live `rhf_level_shift` benchmark uses
 the same energy tolerance and includes chains of 16 and 32 waters.
+
+## Eight-slot CDIIS on displaced water chains
+
+Run the energy benchmark from the repository root with the dependencies in
+[the SCF benchmark guide](../../../benchmarks/scf/README.md).
+
+```sh
+python -m benchmarks.scf.bench_rhf_cdiis_chain --tier acceptance --threads 8 \
+  --no-snapshot --out build/rhf-chain
+```
+
+To reproduce just the original failure, add `--system water_chain8_11_plus`.
+This moves atom 3 along z by +0.0001 Bohr (zero-based indices). The
+`benchmarks.scf.hf.atv_adapter` call constructs a fresh `scf.RHF`, calls
+`run(frame)` and reads the total in Ha. The acceptance set moves each of
+the 72 Cartesian coordinates of eight waters by ±0.0001 Bohr separately.
+The intact eight- and twelve-water chains use the first 24 and 36 atoms
+of `water_chain16` in `benchmarks/systems/hf.json`, with parallel monomers
+4 Å apart as in `benchmarks/perf/scf/water_chain.h`. The sixteen-water
+chain is also available under `--tier performance`.
+
+Each neutral singlet uses Cartesian STO-3G, MINAO, eight history slots,
+start cycle 1, zero damping and level shift, at most 200 cycles and an
+energy threshold of 1e-12 Ha. The gradient threshold is 1e-10, with a
+second twelve-water run at 1e-12. Atomiverse checks the Frobenius norm of
+the CDIIS error and PySCF checks the orbital gradient norm. Neither adds a
+density threshold. Require convergence, finite totals and absolute errors
+at most 1e-8 Ha. The largest difference across 147 comparisons was
+2.28e-12 Ha or less. The six-slot MP2 Hessian deck is unchanged.
+
+### Reference and numerical recovery
+
+Regenerate `rhf_cdiis_chain_pyscf.jsonl` with PySCF 2.15.1. The archived
+runs used separate processes and OpenBLAS Haswell dispatch on x86-64.
+SciPy 1.18.1 can itself raise an internal LAPACK error in PySCF's
+`lib/diis.py:DIIS.extrapolate` on these histories.
+The live benchmark and the pin command without options use SciPy's
+`eigh(driver="evd")` for that module's symmetric DIIS solve only.
+PySCF still constructs the matrix, selects the modes and mixes the
+Fock matrices. To reproduce the archived driver selection, pass
+`--driver default` to both pin commands below. This leaves PySCF's solver
+unchanged. Each new record includes `pyscf_diis_driver` (`default` or
+`evd`). The original records omit this field and used the default driver.
+A failed or incomplete run supplies no reference for its row. Check for
+146 records and one strict record before combining them.
+
+```sh
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
+export OPENBLAS_CORETYPE=Haswell
+python -B -m tools.pyscf_oracle.pin_rhf_cdiis_chain --row rhf.sto3g.cdiis.chain > normal.jsonl
+python -B -m tools.pyscf_oracle.pin_rhf_cdiis_chain --row rhf.sto3g.cdiis.chain.strict > strict.jsonl
+wc -l normal.jsonl strict.jsonl
+cat normal.jsonl strict.jsonl > rhf_cdiis_chain_pyscf.jsonl
+```
+
+PySCF's `scf/hf.py:get_fock` uses `scf/diis.py:CDIIS.update` to minimize
+the squared norm of the mixed residual. For the residual Gram matrix B,
+solve H x = e₀ with H = [[0, 1ᵀ], [1, B]]. On the displaced geometry,
+OpenBLAS 0.3.26 DSYEVR reported INFO=1 with nine finite eigenpairs.
+The unit test in `tests/cpu/linalg/internal/test_diis_mixer.cpp` preserves
+that matrix and checks the spectrum against SciPy `eigh(driver="evd")`.
+
+On numerical failure, missing modes or nonfinite eigenpairs, repeat the
+symmetric eigensolve on the original H using DSYEVD. This costs O(m³)
+for history depth m only on recovery. If any |λ| < 1e-14, use
+x = Σ q (qᵀ e₀) / λ over eigenpairs with |λ| > 1e-14, retaining each sign.
+Otherwise solve the original system directly. Drop the multiplier x₀ and
+mix the stored Fock matrices in physical slot order without rescaling.

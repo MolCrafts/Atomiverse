@@ -1,7 +1,7 @@
 chapter = "sampling.md"
 label = "Terminal CBMC"
-scope = "Regrow a flexible path after its first tag with stationary side branches and full-frame trial scores on one rank."
+scope = "Regrow a flexible path after its first tag with stationary or rigidly translated side trees and full-frame trial scores on one rank."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"
-reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+reason = "OpenMM stationary energies and analytic moving-tree pools and Hastings ratios in regressions/mc/cbmc. No live accuracy row."

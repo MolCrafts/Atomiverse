@@ -115,6 +115,10 @@ class QEq : public cpu::Component {
     /// @brief \(\sum_i q_i\) after the last solve [charge] (equals `qtot`).
     double net_charge() const;
 
+    /// @brief PCG updates per right-hand side in the last solve.
+    /// @return Counts for −χ and −1, both zero for a direct solve.
+    std::array<int, 2> pcg_iterations() const { return iterations_; }
+
     /// @brief Number of atoms in the last solve.
     int n_solved() const { return static_cast<int>(q_.size()); }
 
@@ -137,6 +141,7 @@ class QEq : public cpu::Component {
     std::vector<double> factor_; ///< Lower triangle of H, overwritten by L.
     std::vector<double> s_, t_;  ///< Two right-hand sides, then solutions.
     std::vector<double> q_;      ///< Solved charges [charge].
+    std::array<int, 2> iterations_{};
     double energy_ = 0.0;
     double coulomb_ = 1.0;
 

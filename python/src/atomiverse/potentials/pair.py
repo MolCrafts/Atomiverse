@@ -113,6 +113,9 @@ GaussianCoul = _cpp.PairGaussianCoul
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
+
+#: SDK 9–6 with explicit cross coefficients and optional energy shift.
+SDK = _cpp.PairSDK
 #: Linear energy and force over radius on a squared-distance grid.
 Table = _cpp.PairTable
 
@@ -150,6 +153,8 @@ Born = _cpp.PairBorn
 #: colloid / screened-plasma model rather than an electrostatic one. For real
 #: charges use :data:`CoulCut` or :mod:`atomiverse.longrange`.
 Yukawa = _cpp.PairYukawa
+#: Screened nuclear repulsion. ZBL(inner, outer) reads atoms.atomic_number.
+ZBL = _cpp.PairZBL
 
 #: Weeks-Chandler-Andersen — LJ 12-6 cut and shifted at r_c = 2^{1/6}σ, so
 #: U(r_c) = F(r_c) = 0 and the style is purely repulsive.
@@ -187,6 +192,8 @@ __all__ = [
     "Buck",
     "Born",
     "Yukawa",
+    "ZBL",
+    "SDK",
     "Table",
     "WCA",
     "LJSoft",

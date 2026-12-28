@@ -50,6 +50,68 @@ class QEq : public testing::Test {
     }
 };
 
+#ifndef ATV_GPU_HIP
+TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback) {
+    cpu::md::QEq reference(2, .5);
+    solver.qtot = .5;
+    reference.set_type(1, 3, 10).set_type(2, 5, 14);
+    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    for (bool periodic : {true, false}) {
+        if (!periodic)
+            frame.box = cpu::Box{};
+        auto original = frame;
+        reference.run(original, "lj");
+        solver.run(frame, "lj");
+        EXPECT_EQ(solver.pcg_iterations()[0] > 0, periodic);
+        EXPECT_NEAR(solver.net_charge(), .5, 1e-12);
+        EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(),
+                    1e-9 * std::abs(reference.qeq_energy()));
+        for (int i = 0; i < 67; ++i) {
+            EXPECT_NEAR(solver.charges()[i], reference.charges()[i],
+                        1e-9 * std::abs(reference.charges()[i]));
+            EXPECT_DOUBLE_EQ(frame.span(kAtom_charge)[i], solver.charges()[i]);
+        }
+    }
+}
+
+TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell) {
+    auto h = Mat3::diagonal(4., 2., 4.);
+    h(0, 1) = 3.;
+    cpu::Frame pair(2);
+    pair.box = cpu::Box(h);
+    // Fractional (0.45,0.4,0) rounds to zero, but subtracting the
+    // second lattice vector puts the sites 1.2 apart, inside cutoff.
+    for (int i = 0; i < 2; ++i) {
+        pair.span(kAtom_type)[i] = i + 1;
+        pair.span(kAtom_x)[i] = 3. * i;
+        pair.span(kAtom_y)[i] = .8 * i;
+        pair.span(kAtom_z)[i] = 0;
+    }
+    cpu::md::QEq reference(2);
+    reference.set_type(1, 3, 10).set_type(2, 5, 14);
+    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    reference.run(pair, "lj");
+    solver.run(pair, "lj");
+    EXPECT_NEAR(solver.charges()[0], 2. / (24. - 2. / 1.2), 1e-12);
+    EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-12);
+}
+
+TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing) {
+    cpu::Frame pair(2);
+    for (int i = 0; i < 2; ++i) {
+        pair.span(kAtom_type)[i] = 1;
+        pair.span(kAtom_x)[i] = i;
+        pair.span(kAtom_y)[i] = pair.span(kAtom_z)[i] = 0;
+        pair.span(kAtom_charge)[i] = .25;
+    }
+    // Both RHS are orthogonal to the negative eigenvector (1,-1).
+    solver.set_type(1, 1, .5);
+    EXPECT_THROW(solver.run(pair, "lj"), std::runtime_error);
+    for (int i = 0; i < 2; ++i)
+        EXPECT_EQ(pair.span(kAtom_charge)[i], .25);
+}
+#endif
+
 TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
     cpu::md::QEq reference(2);
     cpu::Context context;

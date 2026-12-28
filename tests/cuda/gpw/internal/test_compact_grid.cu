@@ -41,7 +41,7 @@ TEST(CompactGrid, CompactPotentialKernelMirrorsSignedSparseContributions) {
                        nullptr,       points,      points};
     compact_potential_kernel<<<(points - 1) / compact_warps + 1,
                                dim3(32, compact_warps)>>>(
-        view, n, grid.weight, device->v, device->matrix);
+        view, n, grid.weight, device->v, {device->matrix, nullptr});
     ATV_CUDA_CHECK(cudaGetLastError());
     complete_symmetric_kernel<<<1, 32>>>(n, device->matrix);
     ATV_CUDA_CHECK(cudaGetLastError());
