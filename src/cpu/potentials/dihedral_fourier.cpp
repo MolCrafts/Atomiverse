@@ -8,8 +8,8 @@
 namespace ATV::cpu
 {
 
-DihedralFourier::DihedralFourier(std::vector<std::vector<TorsionTerm>> terms)
-    : set_(std::move(terms), md::PeriodicTorsionSet::Topology::Dihedral, "DihedralFourier")
+DihedralFourier::DihedralFourier(const std::vector<std::vector<TorsionTerm>>& terms)
+    : set_(terms, md::PeriodicTorsionSet::Topology::Dihedral, "DihedralFourier")
 {
 }
 

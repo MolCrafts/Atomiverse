@@ -85,12 +85,13 @@ struct Charmm14
             else if (auto* coul = dynamic_cast<PairCoulCut*>(component))
             {
                 const auto [excluded, k] = coulomb(*coul);
-                if (!excluded || (k > 0 && k != units.coulomb_constant()))
+                if (!excluded || (k && *k != units.coulomb_constant()))
                 {
                     throw std::invalid_argument("DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
                                                 "the run Coulomb constant");
                 }
             }
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a plan lists no null component
             else if (dynamic_cast<Pair*>(component) || component->respa_term() == ATV::md::RespaTerm::pair)
             {
                 throw std::invalid_argument("DihedralCharmm: cannot establish 1-4 exclusions for " + component->name());

@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/unit_system.h"
 #include <iosfwd>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,8 +44,8 @@ struct InputDeck
     std::vector<std::pair<int, double>> masses;
     double pair_cut = 0; ///< lj/cut cutoff [length]
     std::vector<PairCoeff> pairs;
-    double neighbor_skin = -1.0; ///< [length]; negative = NeighborList auto
-    double timestep = .005;      ///< [time]
+    std::optional<double> neighbor_skin; ///< [length]; unset, the default of the unit style
+    double timestep = .005;              ///< [time]
     int thermo_every = 0;
     double velocity_T = -1.0; ///< [temperature]; <0 = no InitVelocity
     unsigned velocity_seed = 42;

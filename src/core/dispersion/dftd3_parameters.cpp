@@ -41,7 +41,7 @@ void decode_index(int encoded, int& z, int& ref_index)
 /// Fill the compiled-in element tables (rcov, r2r4, r0ab).
 void fill_element_tables(D3Params& p)
 {
-    for (int z = 1; z <= 103 && z <= kMaxElem; ++z)
+    for (int z = 1; z <= kMaxElem; ++z)
     {
         p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] * kAngToBohr;
         const double dum = 0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));

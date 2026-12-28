@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -51,8 +52,7 @@ class PairCoulCut : public cpu::PairPotential
     /// @param s12 Weight for 1-2 pairs (0 = exclude; (0,1] multiplies E,F).
     /// @param s13 Weight for 1-3 pairs.
     /// @param s14 Weight for 1-4 pairs (Amber/GAFF: 0.5).
-    PairCoulCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairCoulCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     /// @brief Coulomb constant k in E = k q_i q_j / r [energy·length/charge²].
     ///
@@ -61,8 +61,7 @@ class PairCoulCut : public cpu::PairPotential
     /// (Amber 332.0522173, MMFF 332.0716 kcal·Å/(mol·e²) under `units real`),
     /// or a dielectric folded in as k/ε, sets it here.
     /// @throws std::invalid_argument if `k` is not finite and positive.
-    PairCoulCut& set_coulomb_constant(double k) &;
-    PairCoulCut set_coulomb_constant(double k) &&;
+    void set_coulomb_constant(double k);
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -74,8 +73,8 @@ class PairCoulCut : public cpu::PairPotential
     friend class Runtime;
 
     double cutoff_sq_;
-    double coulomb_ = 0.0; ///< Explicit constant; 0 = the run's qqrd2e.
-    double qqr2e_ = 1.0;   ///< Constant in use, resolved at build().
+    std::optional<double> coulomb_; ///< Unset: the constant of the run's units.
+    double qqr2e_ = 1.0;            ///< Constant in use, resolved at build().
     double s12_ = 1.0, s13_ = 1.0, s14_ = 1.0;
     internal::SpecialPairRows special_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

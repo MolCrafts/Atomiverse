@@ -666,7 +666,8 @@ TEST(MD, SetRespaStoresValidatedLevelSchedule)
     ASSERT_NE(driver.respa(), nullptr);
     EXPECT_EQ(driver.respa()->loop(0), 4);
     ATV::md::Respa invalid({4});
-    invalid.set_level(ATV::md::RespaTerm::bond, 2).set_level(ATV::md::RespaTerm::pair, 1);
+    invalid.set_level(ATV::md::RespaTerm::bond, 2);
+    invalid.set_level(ATV::md::RespaTerm::pair, 1);
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
     EXPECT_EQ(driver.respa()->loop(0), 4);
 }
@@ -901,17 +902,19 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (row.mesh)
         {
 #ifdef ATV_HAS_KSPACE
-            sim.set_evaluator(cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj}
-                                  .set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2])
-                                  .set_energy_shift(ff.energy_shift));
+            auto shifted = cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj};
+            shifted.set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2]);
+            shifted.set_energy_shift(ff.energy_shift);
+            sim.set_evaluator(std::move(shifted));
             sim.set_evaluator(cpu::KSpacePPPM{row.gewald, {row.mesh, row.mesh, row.mesh}, 5});
 #endif
         }
         else
         {
-            sim.set_evaluator(cpu::PairLJCut{ff.lj, ff.pair_cut_lj}
-                                  .set_special_bonds(sl[0], sl[1], sl[2])
-                                  .set_energy_shift(ff.energy_shift));
+            auto shifted2 = cpu::PairLJCut{ff.lj, ff.pair_cut_lj};
+            shifted2.set_special_bonds(sl[0], sl[1], sl[2]);
+            shifted2.set_energy_shift(ff.energy_shift);
+            sim.set_evaluator(std::move(shifted2));
         }
         if (!ff.bond_K.empty())
             sim.set_evaluator(cpu::BondHarmonic{ff.bond_K, ff.bond_r0});

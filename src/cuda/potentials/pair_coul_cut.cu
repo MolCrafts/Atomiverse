@@ -17,38 +17,22 @@ PairCoulCut::PairCoulCut(double cutoff) : Pair(cutoff), state_(std::make_unique<
     if (!(cutoff > 0 && std::isfinite(cutoff)))
         throw std::invalid_argument("PairCoulCut: expected a finite positive cutoff");
 }
-PairCoulCut& PairCoulCut::set_coulomb_constant(double k) &
+void PairCoulCut::set_coulomb_constant(double k)
 {
     if (!(k > 0 && std::isfinite(k)))
         throw std::invalid_argument("PairCoulCut: expected a finite positive Coulomb constant");
     constant_ = k;
-    return *this;
-}
-PairCoulCut PairCoulCut::set_coulomb_constant(double k) &&
-{
-    set_coulomb_constant(k);
-    return std::move(*this);
 }
 
 PairCoulCut::~PairCoulCut() = default;
 PairCoulCut::PairCoulCut(PairCoulCut&&) noexcept = default;
 PairCoulCut& PairCoulCut::operator=(PairCoulCut&&) noexcept = default;
 
-PairCoulCut& PairCoulCut::set_special_bonds(double s12, double s13, double s14) &
-{
-    state_->weights.set(s12, s13, s14);
-    return *this;
-}
-PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13, double s14) &&
-{
-    set_special_bonds(s12, s13, s14);
-    return std::move(*this);
-}
+void PairCoulCut::set_special_bonds(double s12, double s13, double s14) { state_->weights.set(s12, s13, s14); }
 
 void PairCoulCut::build(const BuildContext& ctx)
 {
-    const potentials::CoulKernel kernel{constant_ > 0 ? constant_ : ctx.runtime.units.coulomb_constant(), 0,
-                                        cutoff_ * cutoff_};
+    const potentials::CoulKernel kernel{constant_.value_or(ctx.runtime.units.coulomb_constant()), 0, cutoff_ * cutoff_};
     state_->tiles.build(ctx, {ctx.frame, kernel, state_->weights}, 0);
 }
 

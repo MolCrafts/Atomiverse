@@ -76,9 +76,10 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     backend::md::MD md;
     md.set_units("lj");
     md.set_neighbor(GearList{3, .3});
-    md.set_evaluator(backend::PairBorn{
-        {{0, 0, 2, .35, 1, .12, .01}, {0, 1, 2.2, .34, 1, .15, .012}, {1, 1, 1.8, .36, 1, .1, .009}}, 3}
-                         .set_energy_shift(true));
+    auto shifted = backend::PairBorn{
+        {{0, 0, 2, .35, 1, .12, .01}, {0, 1, 2.2, .34, 1, .15, .012}, {1, 1, 1.8, .36, 1, .1, .009}}, 3};
+    shifted.set_energy_shift(true);
+    md.set_evaluator(std::move(shifted));
     md.set_integrator_ref(*gear);
     s.instrument(md);
     md.build();

@@ -42,11 +42,12 @@ TEST(PairLJCutTip4pCut, LaunchRedistributesPeriodicSiteForcesAndTalliesBothViria
     }
     f.build_special_list();
     constexpr double theta = 104.52 * units::kDegreeInRad;
-    auto a = run_cpu(
-        f, cpu::PairLJCutTip4pCut{1, 2, .15, .9572, theta, .155, 3.15365, 4.5, 3}.set_special_bonds(.25, .5, 0));
-    auto b =
-        run_cuda(std::move(f),
-                 cuda::PairLJCutTip4pCut{1, 2, .15, .9572, theta, .155, 3.15365, 4.5, 3}.set_special_bonds(.25, .5, 0));
+    auto scaled = cpu::PairLJCutTip4pCut{1, 2, .15, .9572, theta, .155, 3.15365, 4.5, 3};
+    scaled.set_special_bonds(.25, .5, 0);
+    auto a = run_cpu(f, std::move(scaled));
+    auto scaled2 = cuda::PairLJCutTip4pCut{1, 2, .15, .9572, theta, .155, 3.15365, 4.5, 3};
+    scaled2.set_special_bonds(.25, .5, 0);
+    auto b = run_cuda(std::move(f), std::move(scaled2));
     expect_only_term(b, a, kEnergyPair, kParity);
     radial::check(a.meta.get(kEnergy), b.meta.get(kEnergy));
     for (int i = 0; i < 6; ++i)

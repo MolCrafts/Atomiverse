@@ -52,7 +52,8 @@ inline ATV::cpu::Frame jittered_chain(int n, double a, double box)
     {
         f.span(kAtom_x)[i] = a * (i % side) + 0.2 * a * rnd();
         f.span(kAtom_y)[i] = a * ((i / side) % side) + 0.2 * a * rnd();
-        f.span(kAtom_z)[i] = a * static_cast<double>(i / (side * side)) + 0.2 * a * rnd();
+        const int layer = i / (side * side);
+        f.span(kAtom_z)[i] = a * layer + 0.2 * a * rnd();
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i;
@@ -191,7 +192,8 @@ inline ATV::cpu::Frame threaded_molecule(int n, int ghosts)
     {
         f.span(kAtom_x)[i] = 1.6 * (i % side) + 0.3 * rnd();
         f.span(kAtom_y)[i] = 1.6 * ((i / side) % side) + 0.3 * rnd();
-        f.span(kAtom_z)[i] = 1.6 * static_cast<double>(i / (side * side)) + 0.3 * rnd();
+        const int layer = i / (side * side);
+        f.span(kAtom_z)[i] = 1.6 * layer + 0.3 * rnd();
         f.span(kAtom_mass)[i] = 12.0;
         f.span(kAtom_type)[i] = i % 2;
         f.span(kAtom_tag)[i] = i;

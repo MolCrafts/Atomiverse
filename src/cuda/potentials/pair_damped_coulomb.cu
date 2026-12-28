@@ -65,17 +65,15 @@ template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::operator=(DampedPair&&) noexcept = default;
 
 template <bool DSF>
-DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13, double s14) &
+void DampedPair<DSF>::set_special_bonds(double s12, double s13, double s14)
 {
     potentials::internal::DampedCoulomb<DSF>::validate_weights(s12, s13, s14);
     state_->weights.set(s12, s13, s14);
-    return *this;
 }
 template <bool DSF>
-DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) &
+void DampedPair<DSF>::set_coulomb_constant(double k)
 {
     state_->law.set_constant(k);
-    return *this;
 }
 
 template <bool DSF>

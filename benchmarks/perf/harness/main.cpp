@@ -252,9 +252,13 @@ std::vector<Job> select_jobs(const Options& o)
         matched = true;
         const auto& vs = e.info.variants;
         if (!o.variant)
+        {
             jobs.push_back({&e, vs.empty() ? std::string() : vs.front()});
+        }
         else if (std::ranges::find(vs, *o.variant) != vs.end())
+        {
             jobs.push_back({&e, *o.variant});
+        }
     }
     if (!matched)
         throw UsageError("no case matches '" + o.case_glob + "' (see: atv_perf list)");

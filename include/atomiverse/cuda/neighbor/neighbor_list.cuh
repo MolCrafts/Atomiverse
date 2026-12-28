@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,8 +155,8 @@ class NeighborList : public Component, public NeighborProvider
     ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
-    /// @param skin Verlet skin width [length]. Negative = the default of the
-    ///        run's unit style (`units::UnitSystem::skin`), resolved at build.
+    /// @param skin Verlet skin width [length]; unset, the default of the run's
+    ///        unit style (`units::UnitSystem::skin`), resolved at build.
     /// @param every An MD run may rebuild on every N-th step after the last
     ///        rebuild (default 1). Other loops check on every launch.
     /// @param delay An MD run does not rebuild for this many steps after a
@@ -164,8 +165,9 @@ class NeighborList : public Component, public NeighborProvider
     ///        (default). `false` rebuilds on every `every`/`delay`-eligible
     ///        step.
     /// @throws std::invalid_argument for a nonpositive cutoff or `every`, a
-    ///         negative `delay`, or a value that is not finite.
-    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1, int delay = 0, bool check = true);
+    ///         negative skin or `delay`, or a value that is not finite.
+    explicit NeighborList(double cutoff, std::optional<double> skin = std::nullopt, int every = 1, int delay = 0,
+                          bool check = true);
 
     ~NeighborList() override;
     NeighborList(NeighborList&&) noexcept;
@@ -175,10 +177,8 @@ class NeighborList : public Component, public NeighborProvider
     /// @param entries Reserved entries. Zero (default) measures the initial
     ///        list and adds density-based headroom. A rebuild that outgrows
     ///        the reserve raises `ForceFault::kCapacity`.
-    /// @return This list.
     /// @throws std::invalid_argument for a negative count.
-    NeighborList& set_cluster_pair_capacity(int entries) &;
-    NeighborList&& set_cluster_pair_capacity(int entries) &&;
+    void set_cluster_pair_capacity(int entries);
 
     /// @brief Component name.
     /// @return "neighbor_list".
@@ -285,7 +285,7 @@ class NeighborList : public Component, public NeighborProvider
   private:
     double cutoff_;                   ///< Interaction cutoff [Angstrom].
     double skin_;                     ///< Verlet skin width [length].
-    bool skin_explicit_;              ///< Constructed with a skin >= 0.
+    bool skin_explicit_;              ///< Constructed with a skin.
     int every_, delay_;               ///< MD rebuild cadence [steps].
     bool check_;                      ///< Displacement-gated rebuild.
     int cluster_pair_capacity_ = 0;   ///< Explicit CSR capacity; zero = estimate.

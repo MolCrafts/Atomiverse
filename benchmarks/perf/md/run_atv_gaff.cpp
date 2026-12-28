@@ -26,6 +26,7 @@
 ///   run_atv_gaff --data system.data --ff system.ff --single-point \
 ///       --alpha 0.35 --mesh 64 --forces-out atv.forces
 #include <mpi.h>
+#include <optional>
 
 #include <algorithm>
 #include <array>
@@ -79,11 +80,11 @@ struct Args
     std::string ff; // coefficient file; empty → built-in PEO tables
     int warmup = 50;
     int steps = 500;
-    double cutoff = 10.0;       // overridden by --ff pair_style cutoff
-    double accuracy = 1.0e-4;   // overridden by --ff kspace_style accuracy
-    double alpha = -1.0;        // <0 → LAMMPS PPPM::init (pppm_from_accuracy)
-    int fft_ranks = 0;          // 0 → every rank
-    double grid_spacing = -1.0; // <0 → the pppm_from_accuracy mesh
+    double cutoff = 10.0;         // overridden by --ff pair_style cutoff
+    double accuracy = 1.0e-4;     // overridden by --ff kspace_style accuracy
+    double alpha = -1.0;          // <0 → LAMMPS PPPM::init (pppm_from_accuracy)
+    std::optional<int> fft_ranks; // unset: every rank
+    double grid_spacing = -1.0;   // <0 → the pppm_from_accuracy mesh
     double T = 400.0;
     double tau_T = 100.0;
     bool npt = false;
@@ -369,11 +370,16 @@ int main(int argc, char** argv)
     const bool shift = args.shift_override >= 0 ? args.shift_override != 0 : ff_shift == 1;
 
     auto install = [&](auto& sim) {
-        sim.set_evaluator(cpu::PairLJCutCoulLong{lj_coeffs, alpha, cutoff}
-                              .set_special_bonds(sp_lj[0], sp_lj[1], sp_lj[2], sp_coul[0], sp_coul[1], sp_coul[2])
-                              .set_tail_correction(tail)
-                              .set_energy_shift(shift)
-                              .set_compute_stress(stress));
+        const auto add_term = [&](auto term) {
+            term.set_compute_stress(stress);
+            sim.set_evaluator(std::move(term));
+        };
+        auto pair2 = cpu::PairLJCutCoulLong{lj_coeffs, alpha, cutoff};
+        pair2.set_special_bonds(sp_lj[0], sp_lj[1], sp_lj[2], sp_coul[0], sp_coul[1], sp_coul[2]);
+        pair2.set_tail_correction(tail);
+        pair2.set_energy_shift(shift);
+        pair2.set_compute_stress(stress);
+        sim.set_evaluator(std::move(pair2));
         if (grid_sp > 0.0)
             sim.set_evaluator(cpu::KSpacePPPM{alpha, grid_sp, /*order=*/5, args.fft_ranks});
         else
@@ -381,13 +387,13 @@ int main(int argc, char** argv)
         sim.set_evaluator(cpu::BondHarmonic{Kbond, r0});
         sim.set_evaluator(cpu::AngleHarmonic{Kang, th0});
         if (use_charmm)
-            sim.set_evaluator(cpu::DihedralCharmm(Kd, nper, dphase).set_compute_stress(stress));
+            add_term(cpu::DihedralCharmm(Kd, nper, dphase));
         if (use_multi)
             sim.set_evaluator(cpu::DihedralMultiHarmonic{multi_Cn});
         if (use_fourier)
-            sim.set_evaluator(cpu::DihedralFourier{fourier}.set_compute_stress(stress));
+            add_term(cpu::DihedralFourier{fourier});
         if (use_cvff)
-            sim.set_evaluator(cpu::ImproperCvff{imp_K, imp_d, imp_n}.set_compute_stress(stress));
+            add_term(cpu::ImproperCvff{imp_K, imp_d, imp_n});
     };
 
     // ── Single-point: one evaluation, component energies, exit ──────────
@@ -511,9 +517,10 @@ int main(int argc, char** argv)
     // Match paper in.workflow: neighbor 2.0 bin; neigh_modify delay 0 every 1
     // check yes. atom_modify sort: LAMMPS default nfreq=1000 (paper does not
     // set sort 1); every-reneighbor sort thrash-rebuilds BondedTupleCache.
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
-                                             /*delay=*/0, /*check=*/true}
-                         .set_atom_sort(/*nfreq=*/1000));
+    auto list = cpu::md::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
+                                        /*delay=*/0, /*check=*/true};
+    list.set_atom_sort(/*nfreq=*/1000);
+    sim.set_neighbor(std::move(list));
     install(sim);
     if (args.npt)
     {

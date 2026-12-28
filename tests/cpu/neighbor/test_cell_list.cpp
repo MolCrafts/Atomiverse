@@ -270,8 +270,8 @@ void expect_enumerator_matches_oracle_under_any_team(Enumerator which)
         const auto expected_full = oracle(s.frame, 3.0);
 #pragma omp parallel num_threads(2)
         {
-            // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
 #pragma omp single
+            // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
             expect_matches_oracle(s.frame, s.cells, expected_full, which);
         }
     }
@@ -315,7 +315,8 @@ cpu::Frame make_frame(double lx, double ly, double lz)
     {
         frame.span(ATV::kAtom_x)[i] = 0.5 + 2.0 * (i % 2);
         frame.span(ATV::kAtom_y)[i] = 0.5 + 2.0 * ((i / 2) % 2);
-        frame.span(ATV::kAtom_z)[i] = 0.5 + 2.0 * static_cast<double>(i / 4);
+        const int layer = i / 4;
+        frame.span(ATV::kAtom_z)[i] = 0.5 + 2.0 * layer;
         frame.span(ATV::kAtom_mass)[i] = 1.0;
     }
     frame.box.set_cell(Mat3::diagonal(lx, ly, lz));
@@ -750,6 +751,59 @@ TEST(CellList, RefreshHalfReusesBuffersInSteadyState)
     }
 }
 
+/// Pairs that the half lists of all ranks hold together, for two atoms at
+/// @p pos along @p axis in a cube of side 40 cut into @p ranks slabs.
+static int pairs_over_ranks(const std::array<double, 2>& pos, int axis, int ranks, bool periodic, bool reverse_tags)
+{
+    int pairs = 0;
+    for (int rank = 0; rank < ranks; ++rank)
+    {
+        DomainDecomposition dd;
+        dd.dims[axis] = ranks;
+        dd.coords[axis] = rank;
+        for (int d = 0; d < 3; ++d)
+        {
+            dd.sublo[d] = d == axis ? static_cast<double>(rank) / ranks : 0.0;
+            dd.subhi[d] = d == axis ? static_cast<double>(rank + 1) / ranks : 1.0;
+        }
+        std::vector<int> rows;
+        for (int j = 0; j < 2; ++j)
+        {
+            if (pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis])
+                rows.push_back(j);
+        }
+        const int owned = static_cast<int>(rows.size());
+        if (owned == 0)
+            continue;
+        for (int j = 0; j < 2; ++j)
+        {
+            if (!(pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis]))
+                rows.push_back(j);
+        }
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(40.0);
+        for (int row = 0; row < 2; ++row)
+        {
+            const int atom = rows[row];
+            double q = pos[atom];
+            if (periodic && row >= owned)
+                q += rank == 0 ? -40.0 : 40.0;
+            frame.span(kAtom_x)[row] = axis == 0 ? q : 1.0;
+            frame.span(kAtom_y)[row] = axis == 1 ? q : 1.0;
+            frame.span(kAtom_z)[row] = axis == 2 ? q : 1.0;
+            frame.span(kAtom_tag)[row] = reverse_tags ? 2 - atom : atom + 1;
+        }
+        cpu::md::CellList cl(12.0, 0.0);
+        cl.init_extended(frame, 12.0, &dd, 2);
+        cl.build(frame, 2);
+        cpu::md::PairList list;
+        cl.refresh_half(frame, 2, list, owned);
+        for (int i = 0; i < owned; ++i)
+            pairs += list.numneigh[i];
+    }
+    return pairs;
+}
+
 /// Each rank's binning is replayed with owner/ghost rows for every spatial
 /// partition; a pair across the partition plane is owned by exactly one
 /// rank, for both tag orders, on and beside the plane.
@@ -787,53 +841,7 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
                             SCOPED_TRACE(::testing::Message()
                                          << "threads=" << threads << " axis=" << axis << " ranks=" << ranks
                                          << " periodic=" << periodic << " reverse_tags=" << reverse_tags << " b=" << b);
-                            int pairs = 0;
-                            for (int rank = 0; rank < ranks; ++rank)
-                            {
-                                DomainDecomposition dd;
-                                dd.dims[axis] = ranks;
-                                dd.coords[axis] = rank;
-                                for (int d = 0; d < 3; ++d)
-                                {
-                                    dd.sublo[d] = d == axis ? static_cast<double>(rank) / ranks : 0.0;
-                                    dd.subhi[d] = d == axis ? static_cast<double>(rank + 1) / ranks : 1.0;
-                                }
-                                std::vector<int> rows;
-                                for (int j = 0; j < 2; ++j)
-                                {
-                                    if (pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis])
-                                        rows.push_back(j);
-                                }
-                                const int owned = static_cast<int>(rows.size());
-                                if (owned == 0)
-                                    continue;
-                                for (int j = 0; j < 2; ++j)
-                                {
-                                    if (!(pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis]))
-                                        rows.push_back(j);
-                                }
-                                cpu::Frame frame(2);
-                                frame.box = cpu::Box::cubic(40.0);
-                                for (int row = 0; row < 2; ++row)
-                                {
-                                    const int atom = rows[row];
-                                    double q = pos[atom];
-                                    if (periodic && row >= owned)
-                                        q += rank == 0 ? -40.0 : 40.0;
-                                    frame.span(kAtom_x)[row] = axis == 0 ? q : 1.0;
-                                    frame.span(kAtom_y)[row] = axis == 1 ? q : 1.0;
-                                    frame.span(kAtom_z)[row] = axis == 2 ? q : 1.0;
-                                    frame.span(kAtom_tag)[row] = reverse_tags ? 2 - atom : atom + 1;
-                                }
-                                cpu::md::CellList cl(12.0, 0.0);
-                                cl.init_extended(frame, 12.0, &dd, 2);
-                                cl.build(frame, 2);
-                                cpu::md::PairList list;
-                                cl.refresh_half(frame, 2, list, owned);
-                                for (int i = 0; i < owned; ++i)
-                                    pairs += list.numneigh[i];
-                            }
-                            EXPECT_EQ(pairs, 1);
+                            EXPECT_EQ(pairs_over_ranks(pos, axis, ranks, periodic, reverse_tags), 1);
                         }
                     }
                 }

@@ -76,7 +76,8 @@ struct BondedTupleCache : BondedTuples
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& /*ctx*/, const char* kernel, std::string_view invalid = {}) const
+    void require_complete([[maybe_unused]] const cpu::LaunchContext& ctx, const char* kernel,
+                          std::string_view invalid = {}) const
     {
         // Give malformed topology priority over missing partners in the same reduction.
         constexpr int complete = 0;

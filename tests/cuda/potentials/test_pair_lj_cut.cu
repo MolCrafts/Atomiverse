@@ -241,7 +241,10 @@ TEST(PairLJCut, SetEnergyShiftOffMatchesCpuForTilesAndExceptions)
         SCOPED_TRACE(typed);
         auto unshifted = [typed]<class Pair>() {
             auto pair = typed ? Pair{lj_rows(), kCut} : Pair{0.012, 2.9, kCut};
-            return std::move(pair).set_energy_shift(false).set_special_bonds(0.5, 1, 1);
+            auto scaled = std::move(pair);
+            scaled.set_energy_shift(false);
+            scaled.set_special_bonds(0.5, 1, 1);
+            return scaled;
         };
         auto frame = lattice_frame();
         frame.add_bond(0, 1, 0);
@@ -264,8 +267,9 @@ TEST(PairLJCut, LaunchReportsEnergyInPairTermLikeCpu)
 TEST(PairLJCut, SetR4AttractionAddsToLJ)
 {
     const double r = 5.0;
-    expect_pair(lj_cut(dimer(0, 1, r),
-                       cuda::PairLJCut{diagonal_rows(), kCutoff}.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}})),
+    auto with_r4 = cuda::PairLJCut{diagonal_rows(), kCutoff};
+    with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+    expect_pair(lj_cut(dimer(0, 1, r), std::move(with_r4)),
                 lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
                 lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
 }
@@ -273,8 +277,9 @@ TEST(PairLJCut, SetR4AttractionAddsToLJ)
 TEST(PairLJCut, SetR4AttractionIsContinuousAtR4Cutoff)
 {
     auto make = [] {
-        return cuda::PairLJCut{{{0, 0, 0.0, 1.0}, {1, 1, 0.0, 1.0}}, kCutoff}.set_r4_attraction(
-            {{0, 1, kS, kSigR4, kCutR4}});
+        auto with_r4 = cuda::PairLJCut{{{0, 0, 0.0, 1.0}, {1, 1, 0.0, 1.0}}, kCutoff};
+        with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        return with_r4;
     };
     const double r = 4.0;
     expect_pair(lj_cut(dimer(0, 1, r), make()), r4(kS, kSigR4, kCutR4, r), r4_force(kS, kSigR4, kCutR4, r), r);
@@ -330,7 +335,9 @@ TEST(PairLJCut, SetSpecialBondsZeroScalesExcludeEveryChainPair)
         // canonical force-phase wiring the MSU PE benchmark uses.
         cuda::md::MD sim;
         sim.set_neighbor(cuda::NeighborList{cutoff});
-        sim.set_evaluator(cuda::PairLJCut{1.0, 1.0, cutoff}.set_special_bonds(0.0, 0.0, 0.0));
+        auto scaled = cuda::PairLJCut{1.0, 1.0, cutoff};
+        scaled.set_special_bonds(0.0, 0.0, 0.0);
+        sim.set_evaluator(std::move(scaled));
         sim.set_integrator(cuda::md::VelocityVerlet{0.001});
         sim.build();
         sim.run(frame, 1);
@@ -345,7 +352,9 @@ TEST(PairLJCut, SetSpecialBondsKeepsOnlyBondPairsAtOneZeroZero)
     const double cutoff = 3.0;
     cuda::md::MD sim;
     sim.set_neighbor(cuda::NeighborList{cutoff});
-    sim.set_evaluator(cuda::PairLJCut{1.0, 1.0, cutoff}.set_special_bonds(1.0, 0.0, 0.0));
+    auto scaled = cuda::PairLJCut{1.0, 1.0, cutoff};
+    scaled.set_special_bonds(1.0, 0.0, 0.0);
+    sim.set_evaluator(std::move(scaled));
     sim.set_integrator(cuda::md::VelocityVerlet{0.001});
     sim.build();
     // Zero steps: the initial force pass reports the energy of this
@@ -370,7 +379,9 @@ TEST(PairLJCut, SetSpecialBondsDropsBondGraphOneFourWithoutDihedral)
     const double cutoff = 3.0;
     cuda::md::MD sim;
     sim.set_neighbor(cuda::NeighborList{cutoff});
-    sim.set_evaluator(cuda::PairLJCut{1.0, 1.0, cutoff}.set_special_bonds(1.0, 0.0, 0.0));
+    auto scaled = cuda::PairLJCut{1.0, 1.0, cutoff};
+    scaled.set_special_bonds(1.0, 0.0, 0.0);
+    sim.set_evaluator(std::move(scaled));
     sim.set_integrator(cuda::md::VelocityVerlet{0.001});
     sim.build();
     sim.run(frame, 0); // energy of this geometry, as above
@@ -393,7 +404,9 @@ TEST(PairLJCut, SetSpecialBondsWeightsBondGraphOneFourByFractionalScale)
     const double cutoff = 3.0;
     cuda::md::MD sim;
     sim.set_neighbor(cuda::NeighborList{cutoff});
-    sim.set_evaluator(cuda::PairLJCut{1.0, 1.0, cutoff}.set_special_bonds(0.0, 0.0, 0.5));
+    auto scaled = cuda::PairLJCut{1.0, 1.0, cutoff};
+    scaled.set_special_bonds(0.0, 0.0, 0.5);
+    sim.set_evaluator(std::move(scaled));
     sim.set_integrator(cuda::md::VelocityVerlet{0.001});
     sim.build();
     sim.run(frame, 0); // energy of this geometry
@@ -409,38 +422,46 @@ TEST(PairLJCut, SetSpecialBondsScalesLJAndR4ByBinaryWeight)
 {
     const double r = 5.0;
     auto make = [] {
-        return cuda::PairLJCut{diagonal_rows(), kCutoff}.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        auto with_r4 = cuda::PairLJCut{diagonal_rows(), kCutoff};
+        with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        return with_r4;
     };
-    expect_pair(lj_cut(dimer(0, 1, r, true), make().set_special_bonds(1.0, 1.0, 1.0)),
+    auto scaled = make();
+    scaled.set_special_bonds(1.0, 1.0, 1.0);
+    expect_pair(lj_cut(dimer(0, 1, r, true), std::move(scaled)),
                 lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
                 lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
-    expect_pair(lj_cut(dimer(0, 1, r, true), make().set_special_bonds(0.0, 1.0, 1.0)), 0.0, 0.0, r);
+    auto scaled2 = make();
+    scaled2.set_special_bonds(0.0, 1.0, 1.0);
+    expect_pair(lj_cut(dimer(0, 1, r, true), std::move(scaled2)), 0.0, 0.0, r);
 }
 
 TEST(PairLJCut, SetSpecialBondsScalesLJAndR4ByFractionalWeight)
 {
     const double r = 5.0;
-    expect_pair(lj_cut(dimer(0, 1, r, true), cuda::PairLJCut{diagonal_rows(), kCutoff}
-                                                 .set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}})
-                                                 .set_special_bonds(0.5, 1.0, 1.0)),
+    auto scaled = cuda::PairLJCut{diagonal_rows(), kCutoff};
+    scaled.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    expect_pair(lj_cut(dimer(0, 1, r, true), std::move(scaled)),
                 0.5 * (lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r)),
                 0.5 * (lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r)), r);
 }
 
 TEST(PairLJCut, SetSpecialBondsFractionalPairBeyondCutoffIsZero)
 {
-    expect_pair(lj_cut(dimer(0, 1, 8.5, true), cuda::PairLJCut{diagonal_rows(), kCutoff}
-                                                   .set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}})
-                                                   .set_special_bonds(0.5, 1.0, 1.0)),
-                0.0, 0.0, 8.5);
+    auto scaled = cuda::PairLJCut{diagonal_rows(), kCutoff};
+    scaled.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    expect_pair(lj_cut(dimer(0, 1, 8.5, true), std::move(scaled)), 0.0, 0.0, 8.5);
 }
 
 TEST(PairLJCut, SetSpecialBondsWeightsOneThreePairOnChain)
 {
     // 0-1-2 bonded: 1-2 pairs dropped, the 1-3 pair (r = 9) at weight 0.5.
     const double r = 9.0;
-    const TypedFull got = evaluate_full(line({1, 1, 1}, {10.0, 14.5, 19.0}, true),
-                                        cuda::PairLJCut{diagonal_rows(), kCutoff}.set_special_bonds(0.0, 0.5, 1.0));
+    auto scaled = cuda::PairLJCut{diagonal_rows(), kCutoff};
+    scaled.set_special_bonds(0.0, 0.5, 1.0);
+    const TypedFull got = evaluate_full(line({1, 1, 1}, {10.0, 14.5, 19.0}, true), std::move(scaled));
     const double f = 0.5 * lj_force(kEps1, kSig1, kCut1, r);
     const double energy = 0.5 * lj_shifted(kEps1, kSig1, kCut1, r);
     EXPECT_NEAR(got.energy, energy, pair_tolerance(energy));
@@ -453,8 +474,10 @@ TEST(PairLJCut, SetSpecialBondsWeightsOneThreePairOnChain)
 TEST(PairLJCut, SetSpecialBondsScalesSingleTypeByFractionalWeight)
 {
     const double r = 4.0;
-    expect_pair(lj_cut(dimer(0, 0, r, true), cuda::PairLJCut{kEps0, kSig0, kCut0}.set_special_bonds(0.5, 1.0, 1.0)),
-                0.5 * lj_shifted(kEps0, kSig0, kCut0, r), 0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
+    auto scaled = cuda::PairLJCut{kEps0, kSig0, kCut0};
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    expect_pair(lj_cut(dimer(0, 0, r, true), std::move(scaled)), 0.5 * lj_shifted(kEps0, kSig0, kCut0, r),
+                0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
 // ── set_type_coeff ─────────────────────────────────────────────────────────
@@ -480,8 +503,10 @@ TEST(PairLJCut, SetTypeCoeffRejectsSingleTypeStyle)
 TEST(PairLJCut, SetTailCorrectionAddsTypedTailBeyondEachPairCutoff)
 {
     const double v = 40.0 * 40.0 * 40.0;
-    expect_tail(evaluate_full(far_triplet(), cuda::PairLJCut{diagonal_rows(), kCutoff}.set_tail_correction(true)),
-                triplet_tail_energy() / v, triplet_tail_virial() / v);
+    auto with_tail = cuda::PairLJCut{diagonal_rows(), kCutoff};
+    with_tail.set_tail_correction(true);
+    expect_tail(evaluate_full(far_triplet(), std::move(with_tail)), triplet_tail_energy() / v,
+                triplet_tail_virial() / v);
     // Off by default: nothing acts.
     expect_tail(evaluate_full(far_triplet(), cuda::PairLJCut{diagonal_rows(), kCutoff}), 0.0, 0.0);
 }
@@ -489,14 +514,20 @@ TEST(PairLJCut, SetTailCorrectionAddsTypedTailBeyondEachPairCutoff)
 TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType)
 {
     const double edge = 45.0, v = edge * edge * edge;
-    expect_tail(evaluate_full(far_triplet(edge), cuda::PairLJCut{kEps0, kSig0, kCut0}.set_tail_correction(true)),
-                lj_tail_energy(kEps0, kSig0, kCut0, 3, 3) / v, lj_tail_virial(kEps0, kSig0, kCut0, 3, 3) / v);
+    auto with_tail = cuda::PairLJCut{kEps0, kSig0, kCut0};
+    with_tail.set_tail_correction(true);
+    expect_tail(evaluate_full(far_triplet(edge), std::move(with_tail)), lj_tail_energy(kEps0, kSig0, kCut0, 3, 3) / v,
+                lj_tail_virial(kEps0, kSig0, kCut0, 3, 3) / v);
 }
 
 // Typed table + LAMMPS tail correction: the tail is pair energy.
 TEST(PairLJCut, SetTailCorrectionReportsTailInPairTermLikeCpu)
 {
-    const cpu::Frame c = run_cpu(lattice_frame(), cpu::PairLJCut(lj_rows(), kCut).set_tail_correction(true));
-    const cpu::Frame g = run_cuda(lattice_frame(), cuda::PairLJCut(lj_rows(), kCut).set_tail_correction(true));
+    auto with_tail = cpu::PairLJCut(lj_rows(), kCut);
+    with_tail.set_tail_correction(true);
+    const cpu::Frame c = run_cpu(lattice_frame(), std::move(with_tail));
+    auto with_tail2 = cuda::PairLJCut(lj_rows(), kCut);
+    with_tail2.set_tail_correction(true);
+    const cpu::Frame g = run_cuda(lattice_frame(), std::move(with_tail2));
     expect_only_term(g, c, kEnergyPair, kParity);
 }

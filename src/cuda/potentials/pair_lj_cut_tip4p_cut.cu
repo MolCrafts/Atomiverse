@@ -133,13 +133,14 @@ struct PairLJCutTip4pCut::State
 };
 
 PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh,
-                                     double epsilon_OO, double sigma_OO, double cut_lj, double cut_coul)
-    : Pair(std::max(cut_lj, (cut_coul > 0 ? cut_coul : cut_lj) + 2 * qdist)), oxygen_(type_O), hydrogen_(type_H),
-      qdist_(qdist), epsilon_(epsilon_OO), sigma_(sigma_OO), lj_(cut_lj), coul_(cut_coul > 0 ? cut_coul : cut_lj)
+                                     double epsilon_OO, double sigma_OO, double cut_lj, std::optional<double> cut_coul)
+    : Pair(std::max(cut_lj, cut_coul.value_or(cut_lj) + 2 * qdist)), oxygen_(type_O), hydrogen_(type_H), qdist_(qdist),
+      epsilon_(epsilon_OO), sigma_(sigma_OO), lj_(cut_lj), coul_(cut_coul.value_or(cut_lj))
 {
     if (type_O == type_H ||
-        !(qdist >= 0 && r_oh > 0 && theta_hoh > 0 && theta_hoh < units::pi && epsilon_ >= 0 && sigma_ > 0 && lj_ > 0) ||
-        !std::isfinite(cutoff_) || !std::isfinite(cut_coul) || !std::isfinite(r_oh) || !std::isfinite(epsilon_) ||
+        !(qdist >= 0 && r_oh > 0 && theta_hoh > 0 && theta_hoh < units::pi && epsilon_ >= 0 && sigma_ > 0 && lj_ > 0 &&
+          coul_ > 0) ||
+        !std::isfinite(cutoff_) || !std::isfinite(coul_) || !std::isfinite(r_oh) || !std::isfinite(epsilon_) ||
         !std::isfinite(sigma_))
         throw std::invalid_argument("PairLJCutTip4pCut: expected distinct O/H types, finite TIP4P "
                                     "geometry and LJ parameters");
@@ -148,17 +149,11 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
 PairLJCutTip4pCut::~PairLJCutTip4pCut() = default;
 PairLJCutTip4pCut::PairLJCutTip4pCut(PairLJCutTip4pCut&&) noexcept = default;
 PairLJCutTip4pCut& PairLJCutTip4pCut::operator=(PairLJCutTip4pCut&&) noexcept = default;
-PairLJCutTip4pCut& PairLJCutTip4pCut::set_special_bonds(double a, double b, double c) &
+void PairLJCutTip4pCut::set_special_bonds(double a, double b, double c)
 {
     s12_ = a;
     s13_ = b;
     s14_ = c;
-    return *this;
-}
-PairLJCutTip4pCut PairLJCutTip4pCut::set_special_bonds(double a, double b, double c) &&
-{
-    set_special_bonds(a, b, c);
-    return std::move(*this);
 }
 
 void PairLJCutTip4pCut::build(const BuildContext& ctx)

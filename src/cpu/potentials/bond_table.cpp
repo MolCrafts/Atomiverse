@@ -81,6 +81,7 @@ void BondTable::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bonds
 void BondTable::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

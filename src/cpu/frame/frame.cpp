@@ -201,17 +201,19 @@ Column::Column(ColumnSpec spec, int rows) : spec_(spec)
     }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): the variant always holds a buffer
 const void* Column::data() const noexcept
 {
     return std::visit([](const auto& buffer) -> const void* { return buffer.values.data(); }, storage_);
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): the variant always holds a buffer
 void* Column::data() noexcept
 {
     return std::visit([](auto& buffer) -> void* { return buffer.values.data(); }, storage_);
 }
 
-std::size_t Column::memory_bytes() const noexcept
+std::size_t Column::memory_bytes() const
 {
     return std::visit(
         [](const auto& buffer) {
@@ -432,7 +434,7 @@ void Block::copy_row_from(const Block& source, int dst, int src)
     }
 }
 
-std::size_t Block::memory_bytes() const noexcept
+std::size_t Block::memory_bytes() const
 {
     std::size_t bytes = 0;
     for (const auto& [key, column] : columns_)
@@ -1123,7 +1125,9 @@ void Frame::build_special_list()
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    const auto [offsets, adjacency] = bond_graph(bonds, num_bond, index, n);
+    const BondGraph graph = bond_graph(bonds, num_bond, index, n);
+    const auto& offsets = graph.offsets;
+    const auto& adjacency = graph.adjacency;
 
     // Roots are independent. Each chunk packs its shells into a private
     // queue, with one visited bit per atom cleared only for reached rows.
@@ -1181,7 +1185,7 @@ void Frame::build_special_list()
                     }
                     // Row order within each shell is independent of tags
                     // and of the order in which bonds were added.
-                    std::sort(reached.begin() + end, reached.end());
+                    std::sort(reached.begin() + static_cast<std::ptrdiff_t>(end), reached.end());
                     count = static_cast<int>(reached.size() - start - 1);
                 }
                 widest = std::max(widest, counts[root].back());
@@ -1205,9 +1209,9 @@ void Frame::build_special_list()
     const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
     const auto nspecial = span(kAtom_nspecial);
     const auto values = span(kAtom_special);
-    // NOLINTNEXTLINE(openmp-exception-escape): both spans were just resolved, so no access can find them stale
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int chunk = 0; chunk < team; ++chunk)
+    // NOLINTNEXTLINE(openmp-exception-escape): both spans were just resolved, so no access can find them stale
     {
         const auto& reached = queues[chunk];
         std::size_t pos = 0;
@@ -1335,7 +1339,7 @@ bool Frame::restore_import_order(const TagInt* original, int n)
     return true;
 }
 
-std::size_t Frame::memory_bytes() const noexcept
+std::size_t Frame::memory_bytes() const
 {
     std::size_t bytes = 0;
     for (const auto& [key, value] : blocks)

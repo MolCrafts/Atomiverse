@@ -95,6 +95,7 @@ void AngleSDK::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
 void AngleSDK::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -191,7 +192,9 @@ void AngleSDK::launch(const LaunchContext& ctx)
     // ForcePass sums the chunks in order (deterministic per thread count).
     std::atomic<bool> zero_leg{false};
     std::atomic<bool> coincident_endpoints{false};
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
     auto evaluate = [&]<Power Mode> {
+        // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the angles
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;

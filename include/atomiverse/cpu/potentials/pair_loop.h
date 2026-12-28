@@ -315,6 +315,7 @@ class PairLoop
 };
 
 template <class Kernel>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the pair rows; its steps share the chunk buffers
 PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const Kernel& kernel_in)
 {
     Frame& f = ctx.frame;
@@ -357,6 +358,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const K
 
     bool singular = false;
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : singular)
+    // NOLINTNEXTLINE(openmp-exception-escape): the scratch was reserved before the region, so nothing allocates
     {
         // A private copy: force stores cannot alias its coefficients, so
         // they stay in registers across the scatter.
@@ -541,6 +543,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const K
 /// No list (single process): every owned pair once, minimum image. Rows are
 /// cut so every chunk holds about the same number of the n(n−1)/2 pairs.
 template <class Kernel>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the pairs; its steps share the chunk buffers
 PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_in)
 {
     Frame& f = ctx.frame;
@@ -591,6 +594,7 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_i
         std::fill(r2one, r2one + 16, 1.0);
 #pragma omp for schedule(dynamic, 1)
         for (int c = 0; c < n_chunks; ++c)
+        // NOLINTNEXTLINE(openmp-exception-escape): the scratch was reserved before the region, so nothing allocates
         {
             const ForceRows tf = forces.rows(c);
             double energy = 0.0;

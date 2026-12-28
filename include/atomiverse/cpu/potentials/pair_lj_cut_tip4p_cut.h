@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -55,11 +56,11 @@ class PairLJCutTip4pCut : public cpu::PairPotential
     /// @param epsilon_OO LJ well depth for O–O [energy].
     /// @param sigma_OO LJ size for O–O [length].
     /// @param cut_lj LJ cutoff [length].
-    /// @param cut_coul Coulomb cutoff [length]; if ≤ 0, equals `cut_lj`.
+    /// @param cut_coul Coulomb cutoff [length]; unset, `cut_lj`.
     /// @throws std::invalid_argument for negative qdist or epsilon_OO,
     ///         nonpositive r_oh, sigma_OO or cut_lj, or θ outside (0, π).
     PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
-                      double sigma_OO, double cut_lj, double cut_coul = -1.0);
+                      double sigma_OO, double cut_lj, std::optional<double> cut_coul = std::nullopt);
 
     /// @brief The Coulomb half of this style reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -89,9 +90,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential
     /// @param s12 Weight for 1-2 pairs (0 = exclude).
     /// @param s13 Weight for 1-3 pairs.
     /// @param s14 Weight for 1-4 pairs.
-    /// @return This pair with the weights applied.
-    PairLJCutTip4pCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCutTip4pCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     /// @brief α = qdist / (cos(θ/2) * r_oh) — dimensionless M-site scale.
     /// @return The dimensionless bisector coefficient.

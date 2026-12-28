@@ -100,6 +100,7 @@ struct SWAngle
 // tabulated strength (rounded in GaN.sw), independent of center species.
 struct SWTable
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-use-default-member-init,modernize-use-default-member-init): the value comes from the constructor arguments
     SWPair pair[2][2];
     SWAngle angle[2][2][2]{};
     double cutoff;

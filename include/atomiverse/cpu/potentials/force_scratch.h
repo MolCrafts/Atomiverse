@@ -516,6 +516,7 @@ class ForcePass
         const int n = n_chunks_;
 #pragma omp parallel for num_threads(t) schedule(static, 1) if (t > 1)
         for (int c = 0; c < n; ++c)
+        // NOLINTNEXTLINE(openmp-exception-escape): the columns are resolved before the region and the loop bodies throw nothing
         {
             const int begin = static_cast<int>(static_cast<long long>(n_terms) * c / n);
             const int end = static_cast<int>(static_cast<long long>(n_terms) * (c + 1) / n);

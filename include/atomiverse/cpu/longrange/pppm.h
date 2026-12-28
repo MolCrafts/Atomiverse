@@ -80,6 +80,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -180,14 +181,15 @@ class KSpacePPPM : public cpu::KSpace
     ///        spreads it over 5³ points), on the centred stencil. It also sets
     ///        the ghost depth. The ik denominator keeps 12 coefficient slots,
     ///        which is why the order stops at 12.
-    /// @param fft_ranks Ranks that hold FFT pencils (rank count); 0 (the
-    ///        default) is every rank. Ignored on the replicated arm and when
+    /// @param fft_ranks Ranks that hold FFT pencils (rank count); unset,
+    ///        every rank. Ignored on the replicated arm and when
     ///        `ATV_PPPM_BRICK=1` forces the world arm.
     /// @throws std::invalid_argument at construction on a non-positive alpha
-    ///         or grid_spacing, an order outside [3, 12], or a negative
-    ///         fft_ranks; and at the first multi-rank reciprocal solve when
+    ///         or grid_spacing, an order outside [3, 12], or fft_ranks
+    ///         below 1; and at the first multi-rank reciprocal solve when
     ///         fft_ranks exceeds the rank count.
-    explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6, int fft_ranks = 0);
+    explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6,
+                        std::optional<int> fft_ranks = std::nullopt);
     /// @brief Construct on an explicit mesh.
     /// @param alpha Ewald α (Å⁻¹), > 0.
     /// @param mesh Grid points per axis (count), each > 0; raised to sizes with
@@ -196,7 +198,7 @@ class KSpacePPPM : public cpu::KSpace
     /// @param order, fft_ranks As for the spacing constructor.
     /// @throws std::invalid_argument as the spacing constructor, and on a
     ///         non-positive mesh entry.
-    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, int fft_ranks = 0);
+    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, std::optional<int> fft_ranks = std::nullopt);
     /// @brief Assign and gather charges at implicit TIP4P sites.
     /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
     /// @param mesh Periodic grid dimensions in points.
@@ -217,7 +219,8 @@ class KSpacePPPM : public cpu::KSpace
     /// `long_range_contract().alpha` for the real-space `CoulLong`.
     /// @throws std::invalid_argument / std::runtime_error from
     ///         `pppm_from_accuracy`.
-    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req, int fft_ranks = 0)
+    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req,
+                                    std::optional<int> fft_ranks = std::nullopt)
     {
         const auto r = longrange::pppm_from_accuracy(req);
         return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order, fft_ranks);
@@ -310,6 +313,15 @@ class KSpacePPPM : public cpu::KSpace
     /// @return Empty, or the error for an atom that drifted beyond the ghost
     ///         range; the caller agrees on it across ranks before throwing.
     std::string map_stencils_(int n_local);
+    /// Spread the charges of the owned atoms on the periodic full mesh.
+    void spread_full_mesh_(const StorageReal* q, int n_local);
+    /// Transform the full mesh, add the virial to @p stress and leave the
+    /// three fields in `field_full_` when forces are requested.
+    /// @return Mode sum of the energy, without the k_e / 2V prefactor.
+    double solve_full_mesh_(const LaunchContext& ctx, double vol, double (&stress)[6]);
+    /// Add the forces of the three full-mesh fields to @p f.
+    void interpolate_full_mesh_(const StorageReal* q, int n_local, double coulomb,
+                                const std::array<AccReal*, 3>& f) const;
 #ifdef ATV_HAS_MPI
     /// @brief Build the two mesh-ghost plans against the Allgathered owned
     /// and ghost-extended brick extents (once per mesh shape /
@@ -331,7 +343,7 @@ class KSpacePPPM : public cpu::KSpace
     double alpha_;
     double spacing_;
     int order_;
-    int fft_ranks_requested_ = 0; ///< 0 = derive from the mesh at first solve.
+    std::optional<int> fft_ranks_requested_; ///< Unset: every rank.
     /// Explicit mesh; zeros = derive from spacing_.
     int fixed_K_[3] = {0, 0, 0};
 

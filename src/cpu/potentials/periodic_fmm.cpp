@@ -327,31 +327,15 @@ void PeriodicFMM::build(const BuildContext& ctx)
     transform(lattice_.data(), 7 * size, true);
 }
 
-void PeriodicFMM::launch(const LaunchContext& ctx)
+void PeriodicFMM::bin_charges_(const StorageReal* q, const std::array<const StorageReal*, 3>& xyz, const Point& side,
+                               Point& dipole)
 {
-    auto& f = ctx.frame;
-    if (f.nlocal() != count_ || !f.box.is_orthorhombic())
-        throw std::runtime_error("PeriodicFMM: rebuild after cell or count change");
-    const double length = *std::ranges::min_element(box_);
-    Point side{};
-    Point dipole{};
-    for (int d = 0; d < 3; ++d)
-    {
-        if (f.box.cell()(d, d) != box_[d] || !f.box.periodic()[d])
-            throw std::runtime_error("PeriodicFMM: rebuild after cell change");
-        side[d] = box_[d] / length;
-    }
-    const double ke = ctx.runtime.units.coulomb_constant() / length;
-    const StorageReal* q = std::as_const(f).span(kAtom_charge);
-    const StorageReal* xyz[] = {f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
     const int g = grid_;
-    const int cells = g * g * g;
-    const int size = solid_ncoef(p_);
+    const int cells = grid_ * grid_ * grid_;
     std::ranges::fill(start_, 0);
     double charge = 0;
     double correction = 0;
     double norm = 0;
-    std::ranges::fill(moments_, C{});
     for (int i = 0; i < count_; ++i)
     {
         // Neumaier compensation preserves cancellation across groups of like charges.
@@ -391,7 +375,13 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
         y_[row] = offsets_[i][1];
         z_[row] = offsets_[i][2];
     }
-    md::PairTotals totals;
+}
+
+void PeriodicFMM::sum_moments_()
+{
+    const int cells = grid_ * grid_ * grid_;
+    const int size = solid_ncoef(p_);
+    std::ranges::fill(moments_, C{});
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
@@ -409,9 +399,12 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
             }
         }
     }
-    transform(moments_.data(), size, false);
-    double energy = 0;
-    double w[6] = {};
+}
+
+void PeriodicFMM::translate_to_local_(double ke, bool with_stress, double& energy, double (&w)[6])
+{
+    const int cells = grid_ * grid_ * grid_;
+    const int size = solid_ncoef(p_);
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
 #endif
@@ -433,7 +426,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                         const C* entry = kernel + 7 * std::ptrdiff_t{solid_index(n + j, m - k)};
                         C factor = sign(n + m + k) * moment[solid_index(n, m)];
                         l += factor * entry[0];
-                        if (ctx.stress_requested)
+                        if (with_stress)
                         {
                             for (int h = 0; h < 6; ++h)
                                 strain[h] += factor * entry[1 + h];
@@ -448,14 +441,12 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
             }
         }
     }
-    transform(local_.data(), size, true);
-    const double c = 2 * pi * ke / (3 * side[0] * side[1] * side[2]);
-    for (double d : dipole)
-    {
-        totals.energy -= c * d * d;
-        for (int h = 0; h < 3; ++h)
-            totals.virial.v[h] -= c * d * d;
-    }
+}
+
+void PeriodicFMM::set_far_forces_(const StorageReal* q, double ke, double c, const Point& dipole, double (&w)[6])
+{
+    const int cells = grid_ * grid_ * grid_;
+    const int size = solid_ncoef(p_);
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : w[ : 6])
 #endif
@@ -483,6 +474,11 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                 w[h] += r[a[h]] * force[b[h]];
         }
     }
+}
+
+void PeriodicFMM::add_near_field_(const StorageReal* q, double ke, const Point& side, double& energy, double (&w)[6])
+{
+    const int g = grid_;
     // Directed near-field sum. Wrap bins, keeping each image displacement.
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
@@ -595,6 +591,43 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
         w[4] += .5 * xz;
         w[5] += .5 * yz;
     }
+}
+
+void PeriodicFMM::launch(const LaunchContext& ctx)
+{
+    auto& f = ctx.frame;
+    if (f.nlocal() != count_ || !f.box.is_orthorhombic())
+        throw std::runtime_error("PeriodicFMM: rebuild after cell or count change");
+    const double length = *std::ranges::min_element(box_);
+    Point side{};
+    Point dipole{};
+    for (int d = 0; d < 3; ++d)
+    {
+        if (f.box.cell()(d, d) != box_[d] || !f.box.periodic()[d])
+            throw std::runtime_error("PeriodicFMM: rebuild after cell change");
+        side[d] = box_[d] / length;
+    }
+    const double ke = ctx.runtime.units.coulomb_constant() / length;
+    const StorageReal* q = std::as_const(f).span(kAtom_charge);
+    const std::array<const StorageReal*, 3> xyz{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+    const int size = solid_ncoef(p_);
+    bin_charges_(q, xyz, side, dipole);
+    sum_moments_();
+    transform(moments_.data(), size, false);
+    double energy = 0;
+    double w[6] = {};
+    translate_to_local_(ke, ctx.stress_requested, energy, w);
+    transform(local_.data(), size, true);
+    md::PairTotals totals;
+    const double c = 2 * pi * ke / (3 * side[0] * side[1] * side[2]);
+    for (double d : dipole)
+    {
+        totals.energy -= c * d * d;
+        for (int h = 0; h < 3; ++h)
+            totals.virial.v[h] -= c * d * d;
+    }
+    set_far_forces_(q, ke, c, dipole, w);
+    add_near_field_(q, ke, side, energy, w);
     if (!std::isfinite(energy))
         throw std::invalid_argument("PeriodicFMM: separate coincident charges");
     totals.energy += energy;

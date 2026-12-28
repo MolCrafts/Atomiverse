@@ -167,6 +167,7 @@ struct PairLJPME::State
         }
     }
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): the loops over the modes of one mesh, which share its tables
     double solve(const LaunchContext& ctx, int nz, int order)
     {
         const int channels = mixing.channels;

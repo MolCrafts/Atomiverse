@@ -137,6 +137,7 @@ struct GeneralCell
         h(1, 0) = 0.7;
         h(2, 0) = -0.4;
         h(2, 1) = 1.1;
+        // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): the cell is complete only here
         volume = h.det();
         sum.rebuild(h.inverse());
         std::mt19937 rng(7);

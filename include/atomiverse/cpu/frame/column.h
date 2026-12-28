@@ -218,7 +218,7 @@ class Column
     std::uint16_t wire_id() const noexcept { return spec_.wire_id; }
     ColumnSpec spec() const noexcept { return spec_; }
     std::size_t element_size() const noexcept { return col_dtype_size(spec_.dtype); }
-    std::size_t memory_bytes() const noexcept;
+    std::size_t memory_bytes() const;
 
     /// @brief True while the column only holds the zeros an import left for
     ///        a column its source lacks, and no one has asked to write it.

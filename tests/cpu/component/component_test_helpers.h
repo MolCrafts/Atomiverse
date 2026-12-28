@@ -16,6 +16,7 @@ template <typename Base>
 class ProbeStub : public Base
 {
   public:
+    // NOLINTNEXTLINE(modernize-use-string-view): the interface of a component returns a string
     [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cpu::LaunchContext& ctx) override { (void)ctx; }
 };

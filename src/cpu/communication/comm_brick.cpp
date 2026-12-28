@@ -752,7 +752,7 @@ void CommBrick::borders(const cpu::LaunchContext& ctx)
     }
     zero_ghost_forces(frame, bufs.reverse_plan, contract_);
     int max_atoms = 1;
-    for (std::size_t s = 0; s < swaps_.size(); ++s)
+    for (int s = 0; s < static_cast<int>(swaps_.size()); ++s)
         max_atoms = std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()), swaps_[s].nrecv});
     bufs.reserve_packer(packer_nsize_, max_atoms);
 }

@@ -31,9 +31,7 @@ class CoulLong : public Pair, public LongRangeParticipant, public CurvatureSourc
     /// @param s12 Dimensionless weight at one bond.
     /// @param s13 Dimensionless weight at two bonds.
     /// @param s14 Dimensionless weight at three bonds.
-    /// @return This evaluator.
-    CoulLong& set_special_bonds(double s12, double s13, double s14) &;
-    CoulLong set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
     ~CoulLong() override;
     CoulLong(CoulLong&&) noexcept;
     CoulLong& operator=(CoulLong&&) noexcept;

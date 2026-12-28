@@ -19,7 +19,7 @@ def test_constructor_and_shell_weights():
     assert pair.qdist() == 0.15
     assert pair.alpha() == pytest.approx(0.15 / (0.9572 * math.cos(THETA / 2)))
     assert pair.neighbor_cutoff() == pytest.approx(5.3)
-    assert pair.set_special_bonds(0.25, 0.5, 0) is pair
+    pair.set_special_bonds(0.25, 0.5, 0)
 
 
 @pytest.mark.parametrize("d, theta, field", [(-1, THETA, "qdist"), (0, math.pi, "theta_hoh")])

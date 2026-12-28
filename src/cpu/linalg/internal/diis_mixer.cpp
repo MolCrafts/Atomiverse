@@ -229,57 +229,62 @@ RealMatrix DIISMixer::step(const RealMatrix& F, const RealMatrix& e, const RealM
     return update(F, e, nullptr, nullptr, previous, nullptr).first;
 }
 
+std::pair<RealMatrix, RealMatrix> DIISMixer::update_chronological_(const RealMatrix& f, const RealMatrix& e,
+                                                                   const RealMatrix* b, const RealMatrix* eb)
+{
+    // Existing GPW matrix-mixer contract: duplicated restricted residuals,
+    // chronological history and latest-Fock fallback. It deliberately does
+    // not share the Gaussian policy above.
+    legacy_fa_.push_back(f);
+    legacy_fb_.push_back(b ? *b : f);
+    legacy_ea_.push_back(e);
+    legacy_eb_.push_back(eb ? *eb : e);
+    while (static_cast<int>(legacy_fa_.size()) > max_vectors_)
+    {
+        legacy_fa_.pop_front();
+        legacy_fb_.pop_front();
+        legacy_ea_.pop_front();
+        legacy_eb_.pop_front();
+    }
+    const int m = static_cast<int>(legacy_fa_.size());
+    if (m < 2)
+        return {legacy_fa_.back(), legacy_fb_.back()};
+    RealMatrix gram = xt::zeros<double>({m, m});
+    for (int i = 0; i < m; ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+        {
+            gram(i, j) = gram(j, i) =
+                xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
+        }
+    }
+    for (int i = 0; i < m; ++i)
+        gram(i, i) *= 1. + relative_shift_;
+    try
+    {
+        auto c = pulay_coefficients(gram);
+        RealMatrix a = xt::zeros<double>(f.shape());
+        RealMatrix beta = xt::zeros<double>(f.shape());
+        for (int i = 0; i < m; ++i)
+        {
+            a += c(i) * legacy_fa_[i];
+            beta += c(i) * legacy_fb_[i];
+        }
+        return {std::move(a), std::move(beta)};
+    }
+    catch (const std::runtime_error&)
+    {
+        return {legacy_fa_.back(), legacy_fb_.back()};
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the second spin channel repeats each step under `if (b)`
 std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
                                                     const RealMatrix* eb, const RealMatrix* prev,
                                                     const RealMatrix* prevb)
 {
     if (!source_)
-    {
-        // Existing GPW matrix-mixer contract: duplicated restricted residuals,
-        // chronological history and latest-Fock fallback. It deliberately does
-        // not share the Gaussian policy above.
-        legacy_fa_.push_back(f);
-        legacy_fb_.push_back(b ? *b : f);
-        legacy_ea_.push_back(e);
-        legacy_eb_.push_back(eb ? *eb : e);
-        while (static_cast<int>(legacy_fa_.size()) > max_vectors_)
-        {
-            legacy_fa_.pop_front();
-            legacy_fb_.pop_front();
-            legacy_ea_.pop_front();
-            legacy_eb_.pop_front();
-        }
-        const int m = static_cast<int>(legacy_fa_.size());
-        if (m < 2)
-            return {legacy_fa_.back(), legacy_fb_.back()};
-        RealMatrix gram = xt::zeros<double>({m, m});
-        for (int i = 0; i < m; ++i)
-        {
-            for (int j = 0; j <= i; ++j)
-            {
-                gram(i, j) = gram(j, i) =
-                    xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
-            }
-        }
-        for (int i = 0; i < m; ++i)
-            gram(i, i) *= 1. + relative_shift_;
-        try
-        {
-            auto c = pulay_coefficients(gram);
-            RealMatrix a = xt::zeros<double>(f.shape());
-            RealMatrix beta = xt::zeros<double>(f.shape());
-            for (int i = 0; i < m; ++i)
-            {
-                a += c(i) * legacy_fa_[i];
-                beta += c(i) * legacy_fb_[i];
-            }
-            return {std::move(a), std::move(beta)};
-        }
-        catch (const std::runtime_error&)
-        {
-            return {legacy_fa_.back(), legacy_fb_.back()};
-        }
-    }
+        return update_chronological_(f, e, b, eb);
     const int channels = b ? 2 : 1;
     square(f, f.shape(0));
     square(e, e.shape(0));

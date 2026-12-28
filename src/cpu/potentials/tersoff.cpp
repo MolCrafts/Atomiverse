@@ -20,8 +20,7 @@
 namespace ATV::cpu
 {
 
-Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapping, double shift)
-    : count_(0), shift_(shift)
+Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapping, double shift) : shift_(shift)
 {
     index_.fill(-1);
     std::map<std::string, int> labels;
@@ -191,6 +190,7 @@ void Tersoff::launch(const LaunchContext& ctx)
 }
 
 template <bool Forces, bool Stress>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bond-order rows
 void Tersoff::evaluate(const LaunchContext& ctx) const
 {
     constexpr bool derivatives = Forces || Stress;
@@ -214,6 +214,7 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
     };
     std::atomic<bool> invalid_distance{false};
     md::ForcePass pass(ctx);
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bond-order rows
     pass.for_each_chunk(pl.inum, [&](int chunk, int begin, int end, md::ForceRows rows) {
         double energy = 0;
         md::Voigt6 vir;

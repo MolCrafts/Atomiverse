@@ -124,18 +124,14 @@ class PairBorn : public Pair, public CurvatureSource
     ///        energy is continuous at the cutoff. Forces are unaffected.
     ///        Default on.
     /// @param on Whether the shift is subtracted.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairBorn& set_energy_shift(bool on) &;
-    PairBorn set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
     /// @brief Analytic homogeneous-fluid tail energy and pressure beyond the
     ///        cutoff (see the class comment). Type counts are taken on the
     ///        first evaluation after `build()`; every evaluation adds them at
     ///        the current box volume. Default off.
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairBorn& set_tail_correction(bool on) &;
-    PairBorn set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     CurvatureSource* as_curvature_source() override { return this; }
     void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;

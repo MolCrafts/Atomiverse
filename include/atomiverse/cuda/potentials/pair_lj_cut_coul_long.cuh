@@ -58,11 +58,9 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
         return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_), 0};
     }
     /// @brief Set Amber LJ (0,0,1/2) and Coulomb (0,0,5/6) exceptions.
-    /// @return This evaluator.
-    PairLJCutCoulLong& set_special_bonds_amber() &;
+    void set_special_bonds_amber();
     /// @brief Set Amber exceptions on a temporary evaluator.
     /// @return The configured evaluator by value.
-    PairLJCutCoulLong set_special_bonds_amber() &&;
     /// @brief Separate LJ and Coulomb special-bond weights.
     /// @param lj12 LJ weight of 1-2 pairs [dimensionless].
     /// @param lj13 LJ weight of 1-3 pairs [dimensionless].
@@ -70,15 +68,11 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// @param c12 Coulomb weight of 1-2 pairs [dimensionless].
     /// @param c13 Coulomb weight of 1-3 pairs [dimensionless].
     /// @param c14 Coulomb weight of 1-4 pairs [dimensionless].
-    /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
-    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &;
-    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &&;
+    void set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14);
     /// @brief Energy shift: subtract each pair's LJ energy at its own LJ
     ///        cutoff. Default on, as on the CPU style.
     /// @param on Whether LJ energies are shifted.
-    /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
-    PairLJCutCoulLong& set_energy_shift(bool on) &;
-    PairLJCutCoulLong set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
     /// @brief Force switch: from `inner` to each pair's LJ cutoff the r⁻¹² and
     ///        r⁻⁶ forces gain a quadratic and cubic term so force and its
     ///        derivative vanish at the cutoff; the energy is the matching
@@ -87,10 +81,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        Incompatible with `set_tail_correction`.
     /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument for a negative or non-finite radius.
-    PairLJCutCoulLong& set_force_switch(double inner) &;
-    PairLJCutCoulLong set_force_switch(double inner) &&;
+    void set_force_switch(double inner);
 
     /// @brief Analytic tail correction, the CUDA twin of
     ///        `cpu::PairLJCutCoulLong::set_tail_correction`: per-type counts
@@ -99,20 +91,16 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        (each pair at its own LJ cutoff), with V read on the device
     ///        from the live cell. Default off.
     /// @param on Whether the tail is added.
-    /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
-    PairLJCutCoulLong& set_tail_correction(bool on) &;
-    PairLJCutCoulLong set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
     /// @brief Change ONE entry of the LJ coefficient table after
     ///        construction (same semantics as
     ///        `cpu::PairLJCutCoulLong::set_type_coeff`): adds or overrides
     ///        the (i, j) row, extending the table; takes effect at the next
     ///        `build()`; a larger LJ cutoff raises the neighbor cutoff.
     /// @param row Type pair, ε [eV], σ [Å] and optional LJ cutoff [Å].
-    /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument on a negative type, ε < 0, or a
     ///         σ / cutoff <= 0.
-    PairLJCutCoulLong& set_type_coeff(const LJTypeCoeff& row) &;
-    PairLJCutCoulLong set_type_coeff(const LJTypeCoeff& row) &&;
+    void set_type_coeff(const LJTypeCoeff& row);
     /// @brief Add a force-shifted r⁻⁴ attraction on listed type pairs.
     ///
     /// U(r) = −S [ (σ/r)⁴ − (σ/r_c)⁴ + 4 (σ/r_c)⁴ (r/r_c − 1) ] for r < r_c,
@@ -121,11 +109,9 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// the typed tile kernel. Replaces earlier rows; the neighbor cutoff
     /// grows to cover the largest r_c.
     /// @param rows Rows {type_i, type_j, S [eV], σ [Å], r_c [Å]}.
-    /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument on a negative type, non-finite S, or
     ///         σ / r_c <= 0.
-    PairLJCutCoulLong& set_r4_attraction(std::vector<R4TypeCoeff> rows) &;
-    PairLJCutCoulLong set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
+    void set_r4_attraction(std::vector<R4TypeCoeff> rows);
     /// @brief Packed I×J tiles of the latest neighbor rebuild (diagnostics).
     ///        Reads the device count; call outside a run (it synchronizes).
     /// @return Tile count [dimensionless]; 0 before the first force call.

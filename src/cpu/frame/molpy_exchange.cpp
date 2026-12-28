@@ -234,7 +234,7 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
     for (int i = 0; i < 3; ++i)
     {
         for (int j = 0; j < 3; ++j)
-            cell(i, j) = static_cast<AccReal>(source.h[static_cast<std::size_t>(i * 3 + j)]);
+            cell(i, j) = static_cast<AccReal>(source.h[i * 3 + j]);
     }
     return Box(cell, periodic);
 }

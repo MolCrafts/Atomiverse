@@ -292,7 +292,7 @@ class StressConverged : public Criterion
   private:
     double sigma_target_;
     double stol_;
-    bool check_[3];
+    bool check_[3]{};
 };
 
 /// @brief A coupled chain is converged when EVERY replica is — never when the first is.

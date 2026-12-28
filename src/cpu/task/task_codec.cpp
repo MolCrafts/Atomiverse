@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -37,6 +38,13 @@ struct Writer
     void u64(std::uint64_t v) { raw(v); }
     void i64(std::int64_t v) { raw(v); }
     void f64(double v) { raw(v); }
+    /// A flag, then the value when there is one.
+    void opt(const std::optional<double>& v)
+    {
+        u8(v ? 1 : 0);
+        if (v)
+            f64(*v);
+    }
     void vec(const std::vector<double>& values)
     {
         u64(values.size());
@@ -120,6 +128,12 @@ struct Reader
     std::uint64_t u64() { return raw<std::uint64_t>(); }
     std::int64_t i64() { return raw<std::int64_t>(); }
     double f64() { return raw<double>(); }
+    std::optional<double> opt()
+    {
+        if (u8() == 0)
+            return std::nullopt;
+        return f64();
+    }
     std::vector<double> vec()
     {
         const std::uint64_t n = u64();
@@ -246,7 +260,7 @@ PairLJCutParams read_pair_lj(Reader& r)
 void write(Writer& w, const NeighborListParams& p)
 {
     w.f64(p.cutoff);
-    w.f64(p.skin);
+    w.opt(p.skin);
 }
 void write(Writer& w, const BondHarmonicParams& p)
 {
@@ -399,7 +413,7 @@ void write(Writer& w, const PairCoulCutParams& p)
     w.f64(p.s12);
     w.f64(p.s13);
     w.f64(p.s14);
-    w.f64(p.coulomb);
+    w.opt(p.coulomb);
 }
 void write(Writer& w, const CoulLongParams& p)
 {
@@ -918,7 +932,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::BondHarmonic:
         return BondHarmonicParams{r.vec(), r.vec()};
     case ComponentId::AngleHarmonic:
@@ -972,7 +986,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     case ComponentId::BerendsenBarostat:
         return BerendsenBarostatParams{r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::PairCoulCut:
-        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
+        return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::CoulLong:
         return CoulLongParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::KSpacePME:
@@ -1032,7 +1046,7 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::PairLJCut:
         return read_pair_lj(r);
     case ComponentId::NeighborList:
-        return NeighborListParams{r.f64(), r.f64()};
+        return NeighborListParams{r.f64(), r.opt()};
     case ComponentId::LBFGS:
         return LBFGSParams{r.i32(), r.f64(), r.i32()};
     case ComponentId::CG:

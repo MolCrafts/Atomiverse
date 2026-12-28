@@ -79,8 +79,7 @@ class CoulLong : public cpu::Potential,
     /// @param s12 1-2 scale (zero still subtracts the bare interaction).
     /// @param s13 1-3 scale.
     /// @param s14 1-4 scale (Amber/GAFF: 0.5).
-    CoulLong& set_special_bonds(double s12, double s13, double s14) &;
-    CoulLong set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

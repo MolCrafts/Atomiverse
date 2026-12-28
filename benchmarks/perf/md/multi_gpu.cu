@@ -118,7 +118,9 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     cpu::Evaluate eval;
     eval.set_units("lj");
     eval.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin, 1, 0, true});
-    eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff}.set_special_bonds(0.0, 0.0, 0.0));
+    auto scaled = cpu::PairLJCut{kEps, kSigma, kCutoff};
+    scaled.set_special_bonds(0.0, 0.0, 0.0);
+    eval.set_evaluator(std::move(scaled));
     eval.set_evaluator(cpu::BondHarmonic{K, r0});
     eval.set_evaluator(cpu::AngleHarmonic{aK, aT});
     std::vector<std::vector<double>> dcpu;

@@ -9,6 +9,7 @@
 // Each thread owns its row arena; full lists can be reduced to half lists.
 #pragma once
 
+#include <optional>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
@@ -33,10 +34,11 @@ class CellList
 {
   public:
     /// @param cutoff Interaction cutoff [Angstrom].
-    /// @param skin Verlet skin width [length]. Negative = the default of the
-    ///        run's unit style (lj 0.3 until a driver applies its style through
+    /// @param skin Verlet skin width [length]; unset, the default of the run's
+    ///        unit style (lj 0.3 until a driver applies its style through
     ///        `set_skin`).
-    explicit CellList(double cutoff, double skin = -1.0);
+    /// @throws std::invalid_argument for a skin that is negative or not finite.
+    explicit CellList(double cutoff, std::optional<double> skin = std::nullopt);
 
     /// @brief Replace the skin (the driver's `units` default).
     void set_skin(double skin);

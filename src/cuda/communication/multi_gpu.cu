@@ -1760,12 +1760,13 @@ void MultiGpu::build_pairs_()
     }
 }
 
-void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, double skin, PairFactory pair_factory)
+void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, std::optional<double> skin,
+                                  PairFactory pair_factory)
 {
     destroy_force_engine();
     const int N = count();
     force_cutoff_ = cutoff;
-    force_skin_ = (skin < 0) ? 0.3 * cutoff : skin;
+    force_skin_ = skin.value_or(0.3 * cutoff);
     const cuda::Box box = make_ortho_box(box_L_);
     ctx_.resize(N);
     nlist_.resize(N);
@@ -2153,8 +2154,8 @@ void MultiGpu::compute_lj_nlist()
     }
 }
 
-void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma, double skin,
-                             int reneigh_every)
+void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
+                             std::optional<double> skin, int reneigh_every)
 {
     setup_force_engine(cutoff, epsilon, sigma, skin);
     reneighbor();

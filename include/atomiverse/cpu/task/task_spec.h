@@ -180,7 +180,7 @@ inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLong
 struct NeighborListParams
 {
     double cutoff;
-    double skin;
+    std::optional<double> skin; ///< Unset: the default of the run's unit style.
 };
 inline bool operator==(const NeighborListParams& a, const NeighborListParams& b)
 {
@@ -488,8 +488,8 @@ struct PairCoulCutParams
     double s13 = 1.0; ///< 1-3 Coulomb weight.
     double s14 = 1.0; ///< 1-4 Coulomb weight.
     /// Coulomb constant k [energy·length/charge² of the run's units]
-    /// (`cpu::PairCoulCut::set_coulomb_constant`); 0 = the run's qqrd2e.
-    double coulomb = 0.0;
+    /// (`cpu::PairCoulCut::set_coulomb_constant`); unset, the run's qqrd2e.
+    std::optional<double> coulomb;
 };
 inline bool operator==(const PairCoulCutParams& a, const PairCoulCutParams& b)
 {

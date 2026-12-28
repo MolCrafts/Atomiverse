@@ -150,6 +150,7 @@ class CurvatureLoop
 };
 
 template <class Kernel>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the pair rows; its steps share the chunk buffers
 void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool use_list, const char* style,
                         const Kernel& kernel_in)
 {

@@ -19,7 +19,9 @@ using namespace ATV;
 void interactions(auto& driver)
 {
     driver.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3, 1, 0, true});
-    driver.set_evaluator(cpu::PairLJCut{0.01, 1, 2.5}.set_special_bonds(0, 0, 0));
+    auto scaled = cpu::PairLJCut{0.01, 1, 2.5};
+    scaled.set_special_bonds(0, 0, 0);
+    driver.set_evaluator(std::move(scaled));
     driver.set_evaluator(cpu::BondHarmonic{{5.}, {1.15}});
     driver.set_evaluator(cpu::AngleHarmonic{{1.}, {1.2}});
     driver.set_evaluator(cpu::DihedralFourier{{{{0.1, 3, 0}}}});

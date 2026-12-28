@@ -216,9 +216,10 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         if (has(term, "nonbonded"))
         {
             sim.set_neighbor(cuda::NeighborList{sys.cutoff, 0.08 * sys.cutoff});
-            sim.set_evaluator(
-                cuda::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff}.set_special_bonds_amber().set_energy_shift(
-                    false));
+            auto shifted = cuda::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff};
+            shifted.set_special_bonds_amber();
+            shifted.set_energy_shift(false);
+            sim.set_evaluator(std::move(shifted));
             sim.on(phase).add(cuda::KSpacePME{sys.alpha, sys.spacing, sys.order}, 100);
         }
         if (has(term, "bond"))
@@ -251,9 +252,10 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         if (has(term, "nonbonded"))
         {
             eval.set_neighbor(cpu::md::NeighborList<>{sys.cutoff, 0.08 * sys.cutoff, 1, 0, true});
-            eval.set_evaluator(
-                cpu::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff}.set_special_bonds_amber().set_energy_shift(
-                    false));
+            auto shifted2 = cpu::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff};
+            shifted2.set_special_bonds_amber();
+            shifted2.set_energy_shift(false);
+            eval.set_evaluator(std::move(shifted2));
             eval.set_evaluator(cpu::KSpacePME{sys.alpha, sys.spacing, sys.order});
         }
         if (has(term, "bond"))
@@ -303,8 +305,9 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     // MD keeps the nonbonded pieces by reference so their rebuild and tile
     // statistics can be reported; declared first, they outlive the driver.
     cuda::NeighborList md_neighbor{sys.cutoff, 0.08 * sys.cutoff};
-    auto md_pair =
-        cuda::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff}.set_special_bonds_amber().set_energy_shift(false);
+    auto md_pair = cuda::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff};
+    md_pair.set_special_bonds_amber();
+    md_pair.set_energy_shift(false);
     cuda::md::MD md;
     md.set_units("metal");
     if (has(term, "nonbonded"))

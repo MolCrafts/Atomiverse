@@ -164,7 +164,7 @@ TEST(AtomPack, MakeWirePlanOfEngineCommWireIsThreeCoordinates)
     const cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(frame, cpu::comm::PackKind::Comm, s);
     EXPECT_EQ(plan.fields.size(), 3u);
     EXPECT_EQ(plan.bytes(1), 3 * sizeof(StorageReal));
-    EXPECT_EQ(plan.bytes(8), 3 * 8 * sizeof(StorageReal));
+    EXPECT_EQ(plan.bytes(8), std::size_t{24} * sizeof(StorageReal));
 }
 
 /// Adding a declarer widens the wire, and by exactly that field. This is the
@@ -239,7 +239,7 @@ TEST(AtomPack, MakeWirePlanOfEngineReverseWireIsThreeAccumulators)
     EXPECT_EQ(plan.fields.size(), 3u);
     EXPECT_EQ(plan.row_bytes(), 3 * sizeof(AccReal));
     EXPECT_EQ(plan.bytes(0), 0u);
-    EXPECT_EQ(plan.bytes(4), 3 * 4 * sizeof(AccReal));
+    EXPECT_EQ(plan.bytes(4), std::size_t{12} * sizeof(AccReal));
 }
 
 /// Extra-field packer payload is `n_atoms * nsize` doubles:

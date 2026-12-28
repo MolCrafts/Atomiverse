@@ -35,6 +35,7 @@ struct ObcWalk
     }
 
     template <bool obc1>
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one model, each reading the radii the last one made
     static void launch(auto& self, const LaunchContext& ctx)
     {
         using namespace potentials::internal;

@@ -275,6 +275,7 @@ void DihedralTable::launch(const LaunchContext& ctx)
 }
 
 template <bool Spline>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the dihedrals
 void DihedralTable::accumulate(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

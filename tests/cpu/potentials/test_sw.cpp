@@ -218,8 +218,8 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
         frame.meta.get(kStress)[d] = 0.0;
 #pragma omp parallel num_threads(2)
     {
-        // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
 #pragma omp single
+        // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
         {
             potential.launch({context, frame, 0, 0, true, true});
             // Direct launches outside a slot walk land the shared

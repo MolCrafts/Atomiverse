@@ -32,18 +32,8 @@ class ImproperCvff : public Improper
 
     /// @brief Skip the improper virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
-    /// @return This component.
-    ImproperCvff& set_compute_stress(bool on) &
-    {
-        set_.set_compute_stress(on);
-        return *this;
-    }
+    void set_compute_stress(bool on) { set_.set_compute_stress(on); }
     /// @copydoc set_compute_stress(bool) &
-    ImproperCvff set_compute_stress(bool on) &&
-    {
-        set_.set_compute_stress(on);
-        return std::move(*this);
-    }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

@@ -501,6 +501,31 @@ void Runtime::launch_engine_(cpu::Component* c, int slot, int op, int phase, Big
     flush_chunk_forces_();
 }
 
+namespace
+{
+/// The components of a plan, then those of the nested electronic loops that
+/// run on the same Frame and need the same lists.
+std::vector<cpu::Component*> components_with_nested(const Plan<cpu::Component>& plan)
+{
+    auto active_components = plan.components();
+    std::unordered_set<cpu::Component*> seen(active_components.begin(), active_components.end());
+    for (std::size_t i = 0; i < active_components.size(); ++i)
+    {
+        auto* node = active_components[i]->nested_node();
+        const auto* child = node ? node->execution_plan() : nullptr;
+        if (!child || child->kind == PhaseKind::MD || child->kind == PhaseKind::Evaluate ||
+            child->kind == PhaseKind::Minimizer || child->kind == PhaseKind::Sampling || child->kind == PhaseKind::Vib)
+            continue;
+        for (auto* component : child->components())
+        {
+            if (seen.insert(component).second)
+                active_components.push_back(component);
+        }
+    }
+    return active_components;
+}
+} // namespace
+
 void Runtime::cache_verlet_comm_()
 {
     verlet_ = {};
@@ -535,21 +560,7 @@ void Runtime::cache_verlet_comm_()
             }
         }
     }
-    auto active_components = plan_->components();
-    std::unordered_set<cpu::Component*> seen(active_components.begin(), active_components.end());
-    for (std::size_t i = 0; i < active_components.size(); ++i)
-    {
-        auto* node = active_components[i]->nested_node();
-        const auto* child = node ? node->execution_plan() : nullptr;
-        if (!child || child->kind == PhaseKind::MD || child->kind == PhaseKind::Evaluate ||
-            child->kind == PhaseKind::Minimizer || child->kind == PhaseKind::Sampling || child->kind == PhaseKind::Vib)
-            continue;
-        for (auto* component : child->components())
-        {
-            if (seen.insert(component).second)
-                active_components.push_back(component);
-        }
-    }
+    const auto active_components = components_with_nested(*plan_);
     bool want_half = false;
     bool want_full = false;
     bool want_ghost_rows = false;
@@ -872,7 +883,8 @@ void Runtime::prepare_run(BigInt step_idx)
         capture_->ensure(*frame_);
     if (plan_ && plan_->kind == PhaseKind::MD && !context_.exec.forces_requested)
         throw std::runtime_error("MD requires forces; it cannot run inside an energy-only request");
-    if (plan_ && plan_->kind == PhaseKind::MD && forces_ready_ && force_box_revision_ != frame_->box.revision())
+    if (frame_ && plan_ && plan_->kind == PhaseKind::MD && forces_ready_ &&
+        force_box_revision_ != frame_->box.revision())
     {
         // An external cell edit must invalidate forces before the first
         // half kick, not merely rebuild neighbors later in that step.
@@ -1187,6 +1199,7 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
                 throw std::runtime_error(c->name() + ": requires a complete Frame and cannot be mounted on a "
                                                      "spatial partition");
             }
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a plan lists no null component
             auto [it, inserted] = component_users_.emplace(c, ComponentUse{0, c->lifetime_.token(), c->nested_node()});
             if (!inserted && it->second.users == 0)
                 throw std::logic_error("cyclic component lifecycle: " + c->name());

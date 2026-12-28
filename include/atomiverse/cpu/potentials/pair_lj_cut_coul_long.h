@@ -64,12 +64,10 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     }
 
     /// @brief Amber `special_bonds amber`: LJ (0,0,0.5), coul (0,0,5/6).
-    PairLJCutCoulLong& set_special_bonds_amber() &;
-    PairLJCutCoulLong set_special_bonds_amber() &&;
+    void set_special_bonds_amber();
 
     /// @brief Explicit LJ / Coulomb special scales.
-    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &;
-    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &&;
+    void set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14);
 
     /// @brief Change ONE entry of the LJ coefficient table after
     ///        construction (same semantics as `PairLJCut::set_type_coeff`).
@@ -79,11 +77,9 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// `build()`. A larger per-pair LJ cutoff raises the reported neighbor
     /// cutoff; the Coulomb cutoff is unchanged.
     /// @param row Type pair, ε [eV], σ [Å] and optional LJ cutoff [Å].
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument on a negative type, ε < 0, or a
     ///         σ / cutoff <= 0.
-    PairLJCutCoulLong& set_type_coeff(const LJTypeCoeff& row) &;
-    PairLJCutCoulLong set_type_coeff(const LJTypeCoeff& row) &&;
+    void set_type_coeff(const LJTypeCoeff& row);
 
     /// @brief Add a force-shifted r⁻⁴ attraction on listed type pairs.
     ///
@@ -93,21 +89,17 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// ATV-native term. Replaces earlier rows; the neighbor cutoff grows to
     /// cover the largest r_c.
     /// @param rows Rows {type_i, type_j, S [eV], σ [Å], r_c [Å]}.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument on a negative type, non-finite S, or
     ///         σ / r_c <= 0.
-    PairLJCutCoulLong& set_r4_attraction(std::vector<R4TypeCoeff> rows) &;
-    PairLJCutCoulLong set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
+    void set_r4_attraction(std::vector<R4TypeCoeff> rows);
 
-    PairLJCutCoulLong& set_compute_stress(bool on) &;
-    PairLJCutCoulLong set_compute_stress(bool on) &&;
+    void set_compute_stress(bool on);
 
     /// @brief Energy shift: subtract each pair's V_LJ at its own LJ cutoff so
     ///        the LJ energy is zero there. Default on (same on
     ///        `cuda::PairLJCutCoulLong`). Turn it off when the tail correction
     ///        is on.
-    PairLJCutCoulLong& set_energy_shift(bool on) &;
-    PairLJCutCoulLong set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
     /// @brief Analytic LJ tail energy and pressure beyond each pair's own LJ
     ///        cutoff (homogeneous g(r) = 1, `ATV::lj_tail_pair`; the r⁻⁴ term
@@ -117,9 +109,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        current box volume. Default off (same on
     ///        `cuda::PairLJCutCoulLong`).
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairLJCutCoulLong& set_tail_correction(bool on) &;
-    PairLJCutCoulLong set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     /// @brief Force switch: from `inner` to each pair's LJ cutoff the r⁻¹² and
     ///        r⁻⁶ forces gain a quadratic and cubic term so force and its
@@ -129,10 +119,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        Incompatible with `set_tail_correction`.
     /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::invalid_argument for a negative or non-finite radius.
-    PairLJCutCoulLong& set_force_switch(double inner) &;
-    PairLJCutCoulLong set_force_switch(double inner) &&;
+    void set_force_switch(double inner);
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

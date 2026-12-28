@@ -68,7 +68,9 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     }
     else if (style == "lj-unshifted" || style == "lj-shifted")
     {
-        install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(style == "lj-shifted"));
+        auto shifted2 = backend::PairLJCut{1, 1, 2.5};
+        shifted2.set_energy_shift(style == "lj-shifted");
+        install(std::move(shifted2));
     }
     else if (style == "lj-soft")
     {

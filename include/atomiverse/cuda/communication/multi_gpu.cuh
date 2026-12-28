@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -238,15 +239,15 @@ class MultiGpu
     // ── Cluster neighbor-list force path (production) ──────────────────────
 
     /// Construct the per-subdomain force engine (Context + NeighborList + a
-    /// `cuda::Pair`). Call once after `partition`. `skin` < 0 ⇒ auto
-    /// (0.3*cutoff). Builds the halo over `cutoff + skin` (sizing its
+    /// `cuda::Pair`). Call once after `partition`. An unset `skin`
+    /// is 0.3*cutoff. Builds the halo over `cutoff + skin` (sizing its
     /// reserves) and the neighbor list and pair style over it. Setup:
     /// synchronizes.
     ///
     /// `pair_factory` builds the pair style per subdomain; when empty, the
     /// default builds `PairLJCut(epsilon, sigma, cutoff)` with stress gated
     /// off. A custom factory ignores epsilon/sigma.
-    void setup_force_engine(double cutoff, double epsilon, double sigma, double skin = -1.0,
+    void setup_force_engine(double cutoff, double epsilon, double sigma, std::optional<double> skin = std::nullopt,
                             PairFactory pair_factory = {});
 
     /// Attach a reciprocal-space `cuda::KSpace` component per subdomain (built
@@ -276,8 +277,8 @@ class MultiGpu
     /// Velocity-Verlet NVE using the cluster neighbor-list force path.
     /// `reneigh_every` steps between full migrate + halo + neighbor rebuilds;
     /// positions are forward-communicated on the intervening steps.
-    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma, double skin = -1.0,
-                       int reneigh_every = 10);
+    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma,
+                       std::optional<double> skin = std::nullopt, int reneigh_every = 10);
 
     /// Velocity-Verlet NVE using the combined pair + bonded force path
     /// (compute_forces). Requires setup_force_engine

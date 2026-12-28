@@ -90,6 +90,7 @@ void Ewald2D::build(const BuildContext& ctx)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the mode loops of one sum, which share the phase tables
 void Ewald2D::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

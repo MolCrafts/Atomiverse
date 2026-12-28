@@ -290,8 +290,9 @@ TEST(PairLJCut, SetEnergyShiftSelectsUnshiftedEnergyOnTemporary)
 {
     using namespace typed_lj_cases;
     constexpr double r = 4.5;
-    auto got =
-        pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r), typed_lj(diagonal_rows()).set_energy_shift(false));
+    auto shifted = typed_lj(diagonal_rows());
+    shifted.set_energy_shift(false);
+    auto got = pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r), std::move(shifted));
     pot_test::expect_pair(got, lj(kEps01, kSig01, r), lj_force(kEps01, kSig01, kCut01, r), r);
 }
 
@@ -303,7 +304,7 @@ TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle)
         for (bool shift : {true, false, true})
         {
             auto f = pot_test::typed_dimer(0, 1, r);
-            EXPECT_EQ(&pair.set_energy_shift(shift), &pair);
+            pair.set_energy_shift(shift);
             cpu::Evaluate eval;
             eval.set_neighbor(cpu::md::NeighborList<>{kNeighbor, 0.5});
             eval.set_evaluator_ref(pair);
@@ -393,10 +394,10 @@ TEST(PairLJCut, LaunchKeepsCrossOnlyTypesWithFractionalWeight)
 {
     using namespace typed_lj_cases;
     const double r = 4.0;
-    pot_test::expect_pair(
-        pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r, true),
-                                 cpu::PairLJCut{{{0, 1, kEps01, kSig01}}, kCut01}.set_special_bonds(0.5, 1.0, 1.0)),
-        0.5 * lj_shifted(kEps01, kSig01, kCut01, r), 0.5 * lj_force(kEps01, kSig01, kCut01, r), r);
+    auto scaled = cpu::PairLJCut{{{0, 1, kEps01, kSig01}}, kCut01};
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    pot_test::expect_pair(pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r, true), std::move(scaled)),
+                          0.5 * lj_shifted(kEps01, kSig01, kCut01, r), 0.5 * lj_force(kEps01, kSig01, kCut01, r), r);
 }
 
 TEST(PairLJCut, SetR4AttractionAddsToLJ) { pot_test::expect_r4_attraction_adds_to_lj(typed_lj, pot_test::NoExtra{}); }
@@ -412,9 +413,15 @@ TEST(PairLJCut, SetSpecialBondsScalesLJAndR4)
 {
     using namespace typed_lj_cases;
     const double r = 5.0;
-    auto make = [] { return cpu::PairLJCut{diagonal_rows(), kCutoff}.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}}); };
+    auto make = [] {
+        auto with_r4 = cpu::PairLJCut{diagonal_rows(), kCutoff};
+        with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        return with_r4;
+    };
     auto run = [&](double s12) {
-        return pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r, true), make().set_special_bonds(s12, 1.0, 1.0));
+        auto scaled = make();
+        scaled.set_special_bonds(s12, 1.0, 1.0);
+        return pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, r, true), std::move(scaled));
     };
     pot_test::expect_pair(run(1.0), lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
                           lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
@@ -426,11 +433,11 @@ TEST(PairLJCut, SetSpecialBondsScalesLJAndR4)
 TEST(PairLJCut, SetSpecialBondsWeightBeyondPairCutoffIsZero)
 {
     using namespace typed_lj_cases;
-    pot_test::expect_pair(pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, 8.5, true),
-                                                   cpu::PairLJCut{diagonal_rows(), kCutoff}
-                                                       .set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}})
-                                                       .set_special_bonds(0.5, 1.0, 1.0)),
-                          0.0, 0.0, 8.5);
+    auto scaled = cpu::PairLJCut{diagonal_rows(), kCutoff};
+    scaled.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    pot_test::expect_pair(pot_test::evaluate_typed(pot_test::typed_dimer(0, 1, 8.5, true), std::move(scaled)), 0.0, 0.0,
+                          8.5);
 }
 
 TEST(PairLJCut, SetSpecialBondsScalesOneThreePairOnChain)
@@ -438,9 +445,10 @@ TEST(PairLJCut, SetSpecialBondsScalesOneThreePairOnChain)
     using namespace typed_lj_cases;
     // 0-1-2 bonded: 1-2 pairs dropped, the 1-3 pair (r = 9) at weight 0.5.
     const double r = 9.0;
+    auto scaled = cpu::PairLJCut{diagonal_rows(), kCutoff};
+    scaled.set_special_bonds(0.0, 0.5, 1.0);
     const pot_test::TypedResult got =
-        pot_test::evaluate_typed(pot_test::typed_line({1, 1, 1}, {10.0, 14.5, 19.0}, true),
-                                 cpu::PairLJCut{diagonal_rows(), kCutoff}.set_special_bonds(0.0, 0.5, 1.0));
+        pot_test::evaluate_typed(pot_test::typed_line({1, 1, 1}, {10.0, 14.5, 19.0}, true), std::move(scaled));
     const double f = 0.5 * lj_force(kEps1, kSig1, kCut1, r);
     EXPECT_NEAR(got.energy, 0.5 * lj_shifted(kEps1, kSig1, kCut1, r), pot_test::kTypedTol);
     EXPECT_NEAR(got.fx[0], -f, pot_test::kTypedTol);
@@ -453,10 +461,10 @@ TEST(PairLJCut, SetSpecialBondsScalesSingleTypePair)
 {
     using namespace typed_lj_cases;
     const double r = 4.0;
-    pot_test::expect_pair(
-        pot_test::evaluate_typed(pot_test::typed_dimer(0, 0, r, true),
-                                 cpu::PairLJCut{kEps0, kSig0, kCut0}.set_special_bonds(0.5, 1.0, 1.0)),
-        0.5 * lj_shifted(kEps0, kSig0, kCut0, r), 0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
+    auto scaled = cpu::PairLJCut{kEps0, kSig0, kCut0};
+    scaled.set_special_bonds(0.5, 1.0, 1.0);
+    pot_test::expect_pair(pot_test::evaluate_typed(pot_test::typed_dimer(0, 0, r, true), std::move(scaled)),
+                          0.5 * lj_shifted(kEps0, kSig0, kCut0, r), 0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
 TEST(PairLJCut, MemoryBytesOmitsUnitWeightsAfterFiltering)
@@ -613,8 +621,9 @@ TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType)
     using namespace typed_lj_cases;
     const double edge = 45.0;
     const double v = edge * edge * edge;
-    pot_test::expect_tail(pot_test::evaluate_typed(pot_test::far_triplet(edge),
-                                                   cpu::PairLJCut{kEps0, kSig0, kCut0}.set_tail_correction(true)),
+    auto with_tail = cpu::PairLJCut{kEps0, kSig0, kCut0};
+    with_tail.set_tail_correction(true);
+    pot_test::expect_tail(pot_test::evaluate_typed(pot_test::far_triplet(edge), std::move(with_tail)),
                           lj_tail_energy(kEps0, kSig0, kCut0, 3, 3) / v, lj_tail_virial(kEps0, kSig0, kCut0, 3, 3) / v);
 }
 
@@ -703,7 +712,9 @@ TEST(PairLJCut, LaunchWithTypedTableAndSpecialsOnFourThreadsMatchesOneThread)
     const int ghosts = pot_test::kThreadedGhosts;
     const auto pairs = pot_test::all_pairs_half_list(n);
     auto make = [] {
-        return cpu::PairLJCut({{0, 0, 0.004, 3.4}, {1, 1, 0.007, 3.0}}, 60.0).set_special_bonds(0.0, 0.0, 0.5);
+        auto scaled = cpu::PairLJCut({{0, 0, 0.004, 3.4}, {1, 1, 0.007, 3.0}}, 60.0);
+        scaled.set_special_bonds(0.0, 0.0, 0.5);
+        return scaled;
     };
     const auto one = pot_test::run_threaded(make, 1, pot_test::threaded_molecule(n, ghosts), pairs);
     const auto many = pot_test::run_threaded(make, 4, pot_test::threaded_molecule(n, ghosts), pairs);
@@ -729,7 +740,8 @@ TEST(PairLJCut, LaunchUsesOnlyActiveTeamWithinBuiltCapacity)
     f.box = cpu::Box::cubic(40.0);
     for (int i = 0; i < 4; ++i)
     {
-        f.span(kAtom_x)[i] = 5.0 + 12.0 * static_cast<double>(i / 2) + 1.2 * (i % 2);
+        const int molecule = i / 2;
+        f.span(kAtom_x)[i] = 5.0 + 12.0 * molecule + 1.2 * (i % 2);
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 5.0;
         f.span(kAtom_type)[i] = 0;
     }

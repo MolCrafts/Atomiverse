@@ -29,6 +29,7 @@ void BondFeneExpand::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the bonds
 void BondFeneExpand::compute(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

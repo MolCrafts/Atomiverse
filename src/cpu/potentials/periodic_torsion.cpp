@@ -76,6 +76,7 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
     cache_.mark_built(ctx);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the torsions
 void PeriodicTorsionSet::compute(const LaunchContext& ctx)
 {
     if (cache_.stale(ctx))

@@ -247,6 +247,7 @@ struct PhaseTraits<ATV::mc::Phase>
 
 /// @brief CPU-backend loop node — the one class every CPU preset derives from.
 template <typename PhaseEnum>
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a map of components may throw, and then the run cannot go on
 class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::DriverNode
 {
   public:

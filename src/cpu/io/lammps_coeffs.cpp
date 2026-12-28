@@ -117,29 +117,53 @@ class CoeffReader
     {
         const std::string& cmd = words_[0];
         if (cmd == "pair_style")
+        {
             pair_style_();
+        }
         else if (cmd == "pair_coeff")
+        {
             pair_coeff_();
+        }
         else if (cmd == "bond_style" || cmd == "angle_style")
+        {
             harmonic_style_();
+        }
         else if (cmd == "bond_coeff")
+        {
             bond_coeff_();
+        }
         else if (cmd == "angle_coeff")
+        {
             angle_coeff_();
+        }
         else if (cmd == "dihedral_style")
+        {
             dihedral_style_();
+        }
         else if (cmd == "dihedral_coeff")
+        {
             dihedral_coeff_();
+        }
         else if (cmd == "improper_style")
+        {
             improper_style_();
+        }
         else if (cmd == "improper_coeff")
+        {
             improper_coeff_();
+        }
         else if (cmd == "special_bonds")
+        {
             special_bonds_();
+        }
         else if (cmd == "kspace_style")
+        {
             kspace_style_();
+        }
         else if (cmd == "pair_modify")
+        {
             pair_modify_();
+        }
         else
             out_.skipped.push_back(cmd);
     }
@@ -245,11 +269,17 @@ class CoeffReader
         ensure_size(out_.dihedral_multi_Cn, t, {0.0});
         ensure_size(out_.dihedral_fourier, t, {});
         if (style == "fourier")
+        {
             fourier_coeff_(t, first);
+        }
         else if (style == "charmm")
+        {
             charmm_coeff_(t, first);
+        }
         else if (style == "multi/harmonic")
+        {
             multi_harmonic_coeff_(t, first);
+        }
         else
             unsupported_(std::format("dihedral_coeff style '{}' — only charmm, multi/harmonic, fourier", style));
     }

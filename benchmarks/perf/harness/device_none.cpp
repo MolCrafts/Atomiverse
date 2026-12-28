@@ -4,6 +4,7 @@
 
 namespace atv_perf::device
 {
+// NOLINTNEXTLINE(modernize-use-string-view): the CUDA build of this function composes the string
 std::string fingerprint_json(int /*unused*/, std::string_view /*unused*/) { return "null"; }
 void synchronize() {}
 void profiler_start() {}

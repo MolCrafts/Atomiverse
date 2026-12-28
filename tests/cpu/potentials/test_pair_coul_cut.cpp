@@ -327,7 +327,8 @@ TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairCoulCut pair(7);
-    pair.set_special_bonds(0, 0, 0.25).set_coulomb_constant(2);
+    pair.set_special_bonds(0, 0, 0.25);
+    pair.set_coulomb_constant(2);
     pair.build({ctx, f});
     for (double charge : {-1.0, 0.0, 0.5})
     {

@@ -156,6 +156,7 @@ class LifecycleProbe : public ATV::cpu::Component
 };
 
 /// Sampling-phase driver that exposes the live-run hooks.
+// NOLINTNEXTLINE(bugprone-exception-escape): the move constructor of the driver may throw
 class LiveLoop : public ATV::cpu::Driver<ATV::sampling::Phase>
 {
   public:

@@ -1,5 +1,7 @@
 #include "bond_angle_helpers.h"
 
+using namespace ATV::test;
+
 TEST(BondClass2, LaunchQuarticDerivative)
 {
     auto frame = molecule();

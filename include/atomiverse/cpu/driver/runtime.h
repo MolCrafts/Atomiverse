@@ -179,7 +179,8 @@ class Runtime
     void drain_capture()
     {
         DispatchScope dispatch(this);
-        capture_->drain(/*raise=*/true);
+        if (capture_) // null in a moved-from Runtime
+            capture_->drain(/*raise=*/true);
     }
 
     /// @brief The driver tree's shared asynchronous capture buffer.

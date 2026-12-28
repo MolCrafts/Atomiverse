@@ -106,7 +106,7 @@ void read_units(InputDeck& d, const Tokens& t)
 {
     usage(t.size() == 2, "units <style>");
     if (d.created_atoms || d.lattice_a > 0 || d.have_region || !d.masses.empty() || !d.pairs.empty() ||
-        d.pair_cut > 0 || d.neighbor_skin >= 0 || d.velocity_T >= 0 || d.timestep_explicit)
+        d.pair_cut > 0 || d.neighbor_skin || d.velocity_T >= 0 || d.timestep_explicit)
         refuse("units: select the style before giving any value");
     d.units = units::parse_style(t[1]);
     d.timestep = units::from_style(d.units).dt;
@@ -206,7 +206,7 @@ void read_neighbor(InputDeck& d, const Tokens& t)
 {
     usage(t.size() == 3 && t[2] == "bin", "neighbor <skin> bin");
     d.neighbor_skin = number<double>(t[1], "neighbor");
-    if (d.neighbor_skin < 0)
+    if (*d.neighbor_skin < 0)
         refuse("neighbor: skin must be >= 0");
 }
 

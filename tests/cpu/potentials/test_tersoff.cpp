@@ -107,7 +107,8 @@ TEST(Tersoff, LaunchReducesIsolatedBondsAcrossChunksAtCutoff)
             f.span(kAtom_atomic_number)[i] = 14;
             f.span(kAtom_x)[i] = 3 + 8 * ((i / 2) % 16) + r * (i % 2);
             f.span(kAtom_y)[i] = 4 + 8 * ((i / 32) % 16);
-            f.span(kAtom_z)[i] = 4 + 8 * (i / 512);
+            const int layer = i / 512;
+            f.span(kAtom_z)[i] = 4 + 8 * layer;
         }
         launch(term, f);
         if (r == 2)

@@ -36,11 +36,9 @@ namespace ATV::cpu
 {
 
 PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
-    : Pair(static_cast<AccReal>(cutoff)), epsilon_(epsilon), sigma_(sigma)
+    : Pair(static_cast<AccReal>(cutoff)), epsilon_(epsilon), sigma_(sigma),
+      sigma6_(sigma * sigma * sigma * sigma * sigma * sigma), cutoff_sq_(cutoff * cutoff)
 {
-    sigma6_ = sigma * sigma * sigma * sigma * sigma * sigma;
-    cutoff_sq_ = cutoff * cutoff;
-
     // Compute V_shift = V(r_cutoff). The base's cutoff holds the
     // canonical Å value; the derived caches (cutoff_sq_, v_shift_,
     // sigma6_) are computed once from it.
@@ -68,20 +66,19 @@ PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
     // kernel silently computed nothing and every energy came back exactly 0.0.)
     sigma6_ = 0.0;
     v_shift_ = 0.0;
-    table_.emplace(std::move(coeffs), cutoff);
-    refresh_cutoff_();
+    refresh_cutoff_(table_.emplace(std::move(coeffs), cutoff));
 }
 
-void PairLJCut::refresh_cutoff_()
+void PairLJCut::refresh_cutoff_(const LJTypeTable& table)
 {
     // The largest per-pair cutoff. The neighbor list must cover it; the hot
     // loop's outer test uses it before the per-pair one.
-    const double rc = table_->max_cutoff();
+    const double rc = table.max_cutoff();
     set_pair_cutoff_(static_cast<AccReal>(rc));
     cutoff_sq_ = rc * rc;
 }
 
-PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) &
+void PairLJCut::set_type_coeff(const LJTypeCoeff& row)
 {
     if (!table_)
     {
@@ -91,17 +88,10 @@ PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) &
                                "instead.");
     }
     table_->set_coeff(row);
-    refresh_cutoff_();
-    return *this;
+    refresh_cutoff_(*table_);
 }
 
-PairLJCut PairLJCut::set_type_coeff(const LJTypeCoeff& row) &&
-{
-    set_type_coeff(row);
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
+void PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows)
 {
     if (!table_)
     {
@@ -110,68 +100,25 @@ PairLJCut& PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
                                "per type pair. Construct it from a coefficient list instead.");
     }
     table_->set_r4(std::move(rows));
-    refresh_cutoff_();
-    return *this;
+    refresh_cutoff_(*table_);
 }
 
-PairLJCut PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &&
-{
-    set_r4_attraction(std::move(rows));
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_special_bonds(double s12, double s13, double s14) &
+void PairLJCut::set_special_bonds(double s12, double s13, double s14)
 {
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
-    return *this;
 }
 
-PairLJCut PairLJCut::set_special_bonds(double s12, double s13, double s14) &&
-{
-    s12_ = s12;
-    s13_ = s13;
-    s14_ = s14;
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_tail_correction(bool on) &
+void PairLJCut::set_tail_correction(bool on)
 {
     tail_ = on;
     tail_ready_ = false;
-    return *this;
 }
 
-PairLJCut PairLJCut::set_tail_correction(bool on) &&
-{
-    set_tail_correction(on);
-    return std::move(*this);
-}
+void PairLJCut::set_compute_stress(bool on) { compute_stress_ = on; }
 
-PairLJCut& PairLJCut::set_compute_stress(bool on) &
-{
-    compute_stress_ = on;
-    return *this;
-}
-
-PairLJCut PairLJCut::set_compute_stress(bool on) &&
-{
-    compute_stress_ = on;
-    return std::move(*this);
-}
-
-PairLJCut& PairLJCut::set_energy_shift(bool on) &
-{
-    energy_shift_ = on;
-    return *this;
-}
-
-PairLJCut PairLJCut::set_energy_shift(bool on) &&
-{
-    energy_shift_ = on;
-    return std::move(*this);
-}
+void PairLJCut::set_energy_shift(bool on) { energy_shift_ = on; }
 
 void PairLJCut::build(const BuildContext& ctx)
 {
@@ -489,6 +436,7 @@ struct LJCutSimdKernel : LJCutKernel
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
     template <bool Virial, bool Forces, bool Gather>
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
     void walk_rows(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
         // Restrict-qualified locals: the scatter must not alias the
@@ -785,6 +733,7 @@ struct LJCutSimdKernel : LJCutKernel
 
 } // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): picks one hot loop by the terms that are switched on
 void PairLJCut::compute(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

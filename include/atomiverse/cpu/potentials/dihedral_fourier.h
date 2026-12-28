@@ -23,24 +23,14 @@ class DihedralFourier : public Dihedral
     /// @param terms Terms per dihedral type: K [eV], n ∈ [0, 6], δ [rad].
     /// @throws std::invalid_argument on an empty table, non-finite values or
     ///         a multiplicity outside [0, 6].
-    explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
+    explicit DihedralFourier(const std::vector<std::vector<TorsionTerm>>& terms);
 
     [[nodiscard]] std::string name() const override { return "fourier_dihedral"; }
 
     /// @brief Skip the dihedral virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
-    /// @return This component.
-    DihedralFourier& set_compute_stress(bool on) &
-    {
-        set_.set_compute_stress(on);
-        return *this;
-    }
+    void set_compute_stress(bool on) { set_.set_compute_stress(on); }
     /// @copydoc set_compute_stress(bool) &
-    DihedralFourier set_compute_stress(bool on) &&
-    {
-        set_.set_compute_stress(on);
-        return std::move(*this);
-    }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

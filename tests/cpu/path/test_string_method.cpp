@@ -182,7 +182,9 @@ TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates)
     b.span(kAtom_x)[1] = 10.4;
     cpu::path::StringMethod sm(4, 1e-9, 1, 0);
     sm.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
-    sm.set_evaluator(cpu::PairLJCut{1, 1, 2.5}.set_energy_shift(false));
+    auto shifted = cpu::PairLJCut{1, 1, 2.5};
+    shifted.set_energy_shift(false);
+    sm.set_evaluator(std::move(shifted));
     sm.run(a, b);
     for (int i = 0; i < 4; ++i)
     {

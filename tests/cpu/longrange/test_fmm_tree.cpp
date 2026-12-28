@@ -201,7 +201,10 @@ TEST(FmmTree, EnergyBuildsLeavesWithinCapacity)
     std::vector<Vec3> pos(static_cast<std::size_t>(N));
     std::vector<AccReal> q(static_cast<std::size_t>(N), 1.0);
     for (int i = 0; i < N; ++i)
-        pos[static_cast<std::size_t>(i)] = Vec3{0.1 * (i % 5), 0.1 * ((i / 5) % 5), 0.1 * static_cast<double>(i / 25)};
+    {
+        const int layer = i / 25;
+        pos[static_cast<std::size_t>(i)] = Vec3{0.1 * (i % 5), 0.1 * ((i / 5) % 5), 0.1 * layer};
+    }
 
     FmmTree tree(4, leaf);
     (void)tree.energy(pos, q);

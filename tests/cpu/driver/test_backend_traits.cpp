@@ -51,6 +51,7 @@ class OuterLoop : public cpu::Driver<md::Phase>
 };
 
 /// Minimal loop over minimizer::Phase — a nested child with its own enum.
+// NOLINTNEXTLINE(bugprone-exception-escape): the move constructor of the driver may throw
 class InnerLoop : public cpu::Driver<minimizer::Phase>
 {
   public:

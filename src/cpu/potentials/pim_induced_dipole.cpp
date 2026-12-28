@@ -32,6 +32,7 @@ void PimInducedDipole::build(const BuildContext& ctx)
     last_mu_.reserve(3 * capacity);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one solve, which share the row geometry
 void PimInducedDipole::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

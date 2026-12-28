@@ -53,6 +53,7 @@ struct Errors
 {
     double physical = 0, fock = 0, gram = 0, coefficients = 0, spectrum = 0;
 };
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a reference written as one plain sequence of steps
 inline Errors run(const Record& r)
 {
     DIISMixer d(static_cast<int>(r.depth), static_cast<int>(r.rollback), r.damp);

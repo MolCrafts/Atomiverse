@@ -23,9 +23,9 @@ namespace ATV::cpu
 {
 
 PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh,
-                                     double epsilon_OO, double sigma_OO, double cut_lj, double cut_coul)
-    : PairPotential(static_cast<AccReal>(std::max(cut_lj, (cut_coul > 0.0 ? cut_coul : cut_lj) + 2.0 * qdist))),
-      type_O_(type_O), type_H_(type_H), qdist_(qdist), epsilon_(epsilon_OO), sigma_(sigma_OO), cut_lj_(cut_lj)
+                                     double epsilon_OO, double sigma_OO, double cut_lj, std::optional<double> cut_coul)
+    : PairPotential(static_cast<AccReal>(std::max(cut_lj, cut_coul.value_or(cut_lj) + 2.0 * qdist))), type_O_(type_O),
+      type_H_(type_H), qdist_(qdist), epsilon_(epsilon_OO), sigma_(sigma_OO), cut_lj_(cut_lj)
 {
     if (cut_lj <= 0.0)
         throw std::invalid_argument("PairLJCutTip4pCut: cut_lj must be > 0");
@@ -40,8 +40,8 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
     if (!(theta_hoh > 0.0) || !(theta_hoh < ATV::units::pi))
         throw std::invalid_argument("PairLJCutTip4pCut: theta_hoh must be in (0, π)");
 
-    cut_coul_ = (cut_coul > 0.0) ? cut_coul : cut_lj;
-    if (cut_coul_ <= 0.0)
+    cut_coul_ = cut_coul.value_or(cut_lj);
+    if (!(cut_coul_ > 0.0))
         throw std::invalid_argument("PairLJCutTip4pCut: cut_coul must be > 0");
 
     const double half = 0.5 * theta_hoh;
@@ -66,20 +66,11 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
     }
 }
 
-PairLJCutTip4pCut& PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14) &
+void PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14)
 {
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
-    return *this;
-}
-
-PairLJCutTip4pCut PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14) &&
-{
-    s12_ = s12;
-    s13_ = s13;
-    s14_ = s14;
-    return std::move(*this);
 }
 
 void PairLJCutTip4pCut::compute_newsite(double xO, double yO, double zO, double xH1, double yH1, double zH1, double xH2,
@@ -154,6 +145,7 @@ void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f, const md::PairLis
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
 void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;

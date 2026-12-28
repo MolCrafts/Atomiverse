@@ -3,6 +3,7 @@
 
 #include "atomiverse/cuda/potentials/pair.cuh"
 #include <memory>
+#include <optional>
 
 namespace ATV::cuda
 {
@@ -20,9 +21,9 @@ class PairLJCutTip4pCut : public Pair
     /// @param epsilon_OO Well depth [energy].
     /// @param sigma_OO Collision diameter [length].
     /// @param cut_lj LJ cutoff [length].
-    /// @param cut_coul Coulomb cutoff [length], defaults to cut_lj if nonpositive.
+    /// @param cut_coul Coulomb cutoff [length]; unset, cut_lj.
     PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
-                      double sigma_OO, double cut_lj, double cut_coul = -1);
+                      double sigma_OO, double cut_lj, std::optional<double> cut_coul = std::nullopt);
     ~PairLJCutTip4pCut() override;
     PairLJCutTip4pCut(PairLJCutTip4pCut&&) noexcept;
     PairLJCutTip4pCut& operator=(PairLJCutTip4pCut&&) noexcept;
@@ -31,9 +32,7 @@ class PairLJCutTip4pCut : public Pair
     /// @param s12 One-bond weight [dimensionless].
     /// @param s13 Two-bond weight [dimensionless].
     /// @param s14 Three-bond weight [dimensionless].
-    /// @return This evaluator.
-    PairLJCutTip4pCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCutTip4pCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
     /// @brief M-site scale.
     /// @return Fraction of the O to H-midpoint displacement.
     double alpha() const { return alpha_; }

@@ -84,7 +84,11 @@ Result evaluate_terms(const std::vector<double>& pos, Terms terms, int side = kS
     cpu::Evaluate eval;
     eval.set_units("metal");
     if (terms != Terms::BornTable)
-        eval.set_neighbor(cpu::md::NeighborList<>{kCut, 0.5}.set_atom_sort(1000, 0.0, /*enabled=*/false));
+    {
+        cpu::md::NeighborList<> list{kCut, 0.5};
+        list.set_atom_sort(1000, std::nullopt, /*enabled=*/false);
+        eval.set_neighbor(std::move(list));
+    }
     if (terms == Terms::BornTable || terms == Terms::Melt)
         eval.set_evaluator(cpu::PairBorn{tosi_fumi(), kCut});
     if (terms == Terms::BornListed)

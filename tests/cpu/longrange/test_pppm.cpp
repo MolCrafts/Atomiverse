@@ -40,7 +40,9 @@
 
 using namespace ATV;
 using ATV::test::electrostatic_energy;
+#ifdef ATV_HAS_MPI
 using ATV::test::make_rocksalt;
+#endif
 using ATV::test::PeriodicRockSalt;
 using ATV::test::zero_force_energy_stress;
 

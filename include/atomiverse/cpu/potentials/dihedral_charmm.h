@@ -49,16 +49,7 @@ class DihedralCharmm : public Dihedral
 
     /// @brief Skip pair-virial from dihedrals when no barostat needs stress
     ///        (~extra 3 outer products per torsion). Default true.
-    DihedralCharmm& set_compute_stress(bool on) &
-    {
-        set_.set_compute_stress(on);
-        return *this;
-    }
-    DihedralCharmm set_compute_stress(bool on) &&
-    {
-        set_.set_compute_stress(on);
-        return std::move(*this);
-    }
+    void set_compute_stress(bool on) { set_.set_compute_stress(on); }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

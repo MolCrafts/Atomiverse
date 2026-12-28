@@ -138,7 +138,7 @@ class Frame
     /// a successful permute rebuilds the tag index for owned rows only.
     bool restore_import_order(const TagInt* original, int n);
 
-    [[nodiscard]] std::size_t memory_bytes() const noexcept;
+    [[nodiscard]] std::size_t memory_bytes() const;
 
     /// Create an independent Frame with the same exact Block/Column and
     /// serializable-meta schema. Per-row values and backend-local counts/index

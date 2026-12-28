@@ -96,7 +96,10 @@ inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p)
 /// @throws std::invalid_argument on mismatched columns or bad rows.
 inline cpu::PairBorn make_pair_born(const PairBornParams& p)
 {
-    return cpu::PairBorn{born_table(p), p.cutoff}.set_energy_shift(p.energy_shift).set_tail_correction(p.tail);
+    cpu::PairBorn pair{born_table(p), p.cutoff};
+    pair.set_energy_shift(p.energy_shift);
+    pair.set_tail_correction(p.tail);
+    return pair;
 }
 
 /// @brief The `cpu::PairLJCut` a `PairLJCutParams` mirror describes.
@@ -114,20 +117,13 @@ inline cpu::PairBorn make_pair_born(const PairBornParams& p)
 template <class Pair = cpu::PairLJCut>
 Pair make_pair_lj_cut(const PairLJCutParams& p)
 {
-    if (!p.typed())
-    {
-        return Pair{p.epsilon, p.sigma, p.cutoff}
-            .set_special_bonds(p.s12, p.s13, p.s14)
-            .set_energy_shift(p.energy_shift)
-            .set_tail_correction(p.tail);
-    }
-    Pair pair{p.coeffs, p.cutoff};
-    if (!p.r4.empty())
+    auto pair = p.typed() ? Pair{p.coeffs, p.cutoff} : Pair{p.epsilon, p.sigma, p.cutoff};
+    if (p.typed() && !p.r4.empty())
         pair.set_r4_attraction(p.r4);
-    return std::move(pair)
-        .set_special_bonds(p.s12, p.s13, p.s14)
-        .set_energy_shift(p.energy_shift)
-        .set_tail_correction(p.tail);
+    pair.set_special_bonds(p.s12, p.s13, p.s14);
+    pair.set_energy_shift(p.energy_shift);
+    pair.set_tail_correction(p.tail);
+    return pair;
 }
 
 /// @brief Restore a truncated Coulomb pair on either backend.
@@ -138,8 +134,8 @@ Pair make_pair_coul_cut(const PairCoulCutParams& p)
 {
     Pair pair{p.cutoff};
     pair.set_special_bonds(p.s12, p.s13, p.s14);
-    if (p.coulomb > 0.0)
-        pair.set_coulomb_constant(p.coulomb);
+    if (p.coulomb)
+        pair.set_coulomb_constant(*p.coulomb);
     return pair;
 }
 
@@ -149,7 +145,9 @@ Pair make_pair_coul_cut(const PairCoulCutParams& p)
 template <class Pair = cpu::CoulLong>
 Pair make_coul_long(const CoulLongParams& p)
 {
-    return Pair{p.alpha, p.cutoff}.set_special_bonds(p.s12, p.s13, p.s14);
+    Pair pair{p.alpha, p.cutoff};
+    pair.set_special_bonds(p.s12, p.s13, p.s14);
+    return pair;
 }
 
 /// @brief The `cpu::PairLJCutCoulLong` a `PairLJCutCoulLongParams` mirror
@@ -162,10 +160,10 @@ Pair make_coul_long(const CoulLongParams& p)
 inline cpu::PairLJCutCoulLong make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p)
 {
     cpu::PairLJCutCoulLong pair{p.coeffs, p.alpha, p.cutoff};
-    pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
-        .set_energy_shift(p.energy_shift)
-        .set_tail_correction(p.tail)
-        .set_force_switch(p.switch_inner);
+    pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
+    pair.set_energy_shift(p.energy_shift);
+    pair.set_tail_correction(p.tail);
+    pair.set_force_switch(p.switch_inner);
     if (!p.r4.empty())
         pair.set_r4_attraction(p.r4);
     return pair;

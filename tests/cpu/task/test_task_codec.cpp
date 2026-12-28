@@ -71,6 +71,8 @@ TaskSpec make_md_spec()
     // `KSpacePmeParams`: an unmatched α is a driver-level build error, so
     // the wire mirror has to carry the number twice, exactly.
     entries.push_back(MDComponentEntry{PairCoulCutParams{6.0, 0.0, 0.0, 0.8333333333333334, 14.39914}, std::nullopt});
+    entries.push_back(MDComponentEntry{PairCoulCutParams{6.0}, std::nullopt});
+    entries.push_back(MDComponentEntry{NeighborListParams{6.0, std::nullopt}, std::nullopt});
     entries.push_back(
         MDComponentEntry{PairLJCutParams{0.0104, 3.4, 6.0, 0.5, 1, 1, {}, {}, true, false}, std::nullopt});
     // The per-type LJ table form, special weights and shift flag.

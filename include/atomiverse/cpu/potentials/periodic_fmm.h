@@ -43,6 +43,20 @@ class PeriodicFMM final : public Potential
     void add_lattice_sum_(const std::array<int, 3>& shift, Complex* basis, Complex* kernel) const;
     void add_lattice_point_(const std::array<int, 3>& image, bool reciprocal, const std::array<int, 3>& shift,
                             Complex* basis, Complex* kernel) const;
+    /// Sort the charges into cells; leave their offsets from the cell centres
+    /// and the sum of charge times offset in `dipole`.
+    void bin_charges_(const StorageReal* q, const std::array<const StorageReal*, 3>& xyz,
+                      const std::array<double, 3>& side, std::array<double, 3>& dipole);
+    /// Multipole moments of every cell.
+    void sum_moments_();
+    /// Local expansions from the transformed moments, with their energy and virial.
+    void translate_to_local_(double ke, bool with_stress, double& energy, double (&w)[6]);
+    /// Forces of the local expansions and of the surface dipole term `c`.
+    void set_far_forces_(const StorageReal* q, double ke, double c, const std::array<double, 3>& dipole,
+                         double (&w)[6]);
+    /// Direct sum over the near cells.
+    void add_near_field_(const StorageReal* q, double ke, const std::array<double, 3>& side, double& energy,
+                         double (&w)[6]);
 
     md::SpecialScaleTable special_;
     std::vector<TagInt> tags_;

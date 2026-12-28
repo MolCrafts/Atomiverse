@@ -44,7 +44,10 @@ ATV_PERF_CASE(s, {"minimize.cell-cuda",
         }
         opt.add_criterion(gpu::PressureConverged{0, 1e-10});
     }
-    opt.set_evaluator(gpu::PairLJCut{1, 1, kLjCutoff}.set_compute_stress(true).set_energy_shift(false));
+    auto shifted = gpu::PairLJCut{1, 1, kLjCutoff};
+    shifted.set_compute_stress(true);
+    shifted.set_energy_shift(false);
+    opt.set_evaluator(std::move(shifted));
     opt.set_neighbor(gpu::NeighborList{kLjCutoff, kLjSkin});
     opt.build();
     const auto done = measure_cell(s, [&](cpu::Frame& frame) { return opt.run(frame, budget); });

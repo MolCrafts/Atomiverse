@@ -80,6 +80,7 @@ void PbSphere::build(const BuildContext& ctx)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the passes of one solve, which share its scratch arrays
 void PbSphere::launch(const LaunchContext& ctx)
 {
     const cpu::internal::OpenPositions open(ctx.frame);

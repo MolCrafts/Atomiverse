@@ -171,14 +171,14 @@ class TestPairLJSetters:
 
     def test_setters_chain_and_refuse_the_single_type_form(self):
         lj = LJCut([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
-        assert lj.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is lj
-        assert lj.set_tail_correction(True) is lj
+        lj.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
+        lj.set_tail_correction(True)
         with pytest.raises(Exception, match="single epsilon/sigma"):
             LJCut(0.0104, 3.4, 8.5).set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
         fused = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 0.3, 8.5)
-        assert fused.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is fused
-        assert fused.set_tail_correction(True) is fused
-        assert fused.set_force_switch(7.0) is fused
+        fused.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
+        fused.set_tail_correction(True)
+        fused.set_force_switch(7.0)
         with pytest.raises(ValueError, match="force-switch"):
             fused.set_force_switch(-1.0)
 
@@ -211,7 +211,9 @@ class TestPairLJSetters:
     def test_tail_adds_the_lammps_tail_over_volume(self, argon_frame):
         eps, sig, rc = 0.0104, 3.4, 8.5
         e_off = self._energy(argon_frame, LJCut(eps, sig, rc))
-        e_on = self._energy(argon_frame, LJCut(eps, sig, rc).set_tail_correction(True))
+        with_tail = LJCut(eps, sig, rc)
+        with_tail.set_tail_correction(True)
+        e_on = self._energy(argon_frame, with_tail)
         n, volume = 8, 6.8**3  # conftest argon_frame: 2^3 lattice, 3.4 A
         s6 = sig**6
         etail = 8.0 * math.pi * n * n * eps * s6 * (s6 - 3.0 * rc**6) / (9.0 * rc**9)

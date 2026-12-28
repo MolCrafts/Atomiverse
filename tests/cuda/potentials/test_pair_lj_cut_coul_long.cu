@@ -156,9 +156,10 @@ TEST(PairLJCutCoulLong, LaunchAddsNothingForBondedPairBeyondCutoffs)
 TEST(PairLJCutCoulLong, SetEnergyShiftOffGivesUnshiftedLJ)
 {
     const double r = 7.0;
-    expect_pair(coul_long(dimer(0, 1, r),
-                          cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff}.set_energy_shift(false)),
-                lj(kEps01, kSig01, r), lj_force(kEps01, kSig01, kCut01, r), r);
+    auto shifted = cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff};
+    shifted.set_energy_shift(false);
+    expect_pair(coul_long(dimer(0, 1, r), std::move(shifted)), lj(kEps01, kSig01, r),
+                lj_force(kEps01, kSig01, kCut01, r), r);
 }
 
 // ── set_r4_attraction / set_special_bonds ─────────────────────────────────
@@ -166,18 +167,19 @@ TEST(PairLJCutCoulLong, SetEnergyShiftOffGivesUnshiftedLJ)
 TEST(PairLJCutCoulLong, SetR4AttractionAddsToLJ)
 {
     const double r = 5.0;
-    expect_pair(
-        coul_long(dimer(0, 1, r), cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff}.set_r4_attraction(
-                                      {{0, 1, kS, kSigR4, kCutR4}})),
-        lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
-        lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
+    auto with_r4 = cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff};
+    with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+    expect_pair(coul_long(dimer(0, 1, r), std::move(with_r4)),
+                lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
+                lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
 }
 
 TEST(PairLJCutCoulLong, SetR4AttractionIsContinuousAtR4Cutoff)
 {
     auto make = [] {
-        return cuda::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}, {1, 1, 0.0, 1.0}}, kTypedAlpha, kCutoff}.set_r4_attraction(
-            {{0, 1, kS, kSigR4, kCutR4}});
+        auto with_r4 = cuda::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}, {1, 1, 0.0, 1.0}}, kTypedAlpha, kCutoff};
+        with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        return with_r4;
     };
     const double r = 4.0;
     expect_pair(coul_long(dimer(0, 1, r), make()), r4(kS, kSigR4, kCutR4, r), r4_force(kS, kSigR4, kCutR4, r), r);
@@ -191,16 +193,23 @@ TEST(PairLJCutCoulLong, SetSpecialBondsScalesLJAndR4ByLJWeight)
 {
     const double r = 5.0;
     auto make = [] {
-        return cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff}.set_r4_attraction(
-            {{0, 1, kS, kSigR4, kCutR4}});
+        auto with_r4 = cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff};
+        with_r4.set_r4_attraction({{0, 1, kS, kSigR4, kCutR4}});
+        return with_r4;
     };
-    expect_pair(coul_long(dimer(0, 1, r, true), make().set_special_bonds(1, 1, 1, 1, 1, 1)),
+    auto scaled2 = make();
+    scaled2.set_special_bonds(1, 1, 1, 1, 1, 1);
+    expect_pair(coul_long(dimer(0, 1, r, true), std::move(scaled2)),
                 lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
                 lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
     // 1-2 LJ weight 0: an exception pass pair with LJ and r^-4 scaled away.
-    expect_pair(coul_long(dimer(0, 1, r, true), make().set_special_bonds(0, 1, 1, 1, 1, 1)), 0.0, 0.0, r);
+    auto scaled3 = make();
+    scaled3.set_special_bonds(0, 1, 1, 1, 1, 1);
+    expect_pair(coul_long(dimer(0, 1, r, true), std::move(scaled3)), 0.0, 0.0, r);
     // Partial weight: exception pass applies factor_lj * (LJ - offset + r4).
-    expect_pair(coul_long(dimer(0, 1, r, true), make().set_special_bonds(0.5, 1, 1, 1, 1, 1)),
+    auto scaled4 = make();
+    scaled4.set_special_bonds(0.5, 1, 1, 1, 1, 1);
+    expect_pair(coul_long(dimer(0, 1, r, true), std::move(scaled4)),
                 0.5 * (lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r)),
                 0.5 * (lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r)), r);
 }
@@ -209,7 +218,9 @@ TEST(PairLJCutCoulLong, SetSpecialBondsCoulombWeightRemovesPlainCoulombShare)
 {
     const double r = 3.0, q = 0.5;
     auto make = [](double c12) {
-        return cuda::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}}, kTypedAlpha, kCutoff}.set_special_bonds(1, 1, 1, c12, 1, 1);
+        auto scaled = cuda::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}}, kTypedAlpha, kCutoff};
+        scaled.set_special_bonds(1, 1, 1, c12, 1, 1);
+        return scaled;
     };
     const TypedResult on = coul_long(dimer(0, 0, r, true, q, -q), make(1.0));
     const TypedResult off = coul_long(dimer(0, 0, r, true, q, -q), make(0.0));
@@ -244,20 +255,23 @@ TEST(PairLJCutCoulLong, SetTypeCoeffRejectsNegativeEpsilon)
 TEST(PairLJCutCoulLong, SetTailCorrectionAddsTypedTailBeyondEachPairCutoff)
 {
     const double v = 40.0 * 40.0 * 40.0;
-    expect_tail(evaluate_full(far_triplet(),
-                              cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff}.set_tail_correction(true)),
-                triplet_tail_energy() / v, triplet_tail_virial() / v);
+    auto with_tail = cuda::PairLJCutCoulLong{diagonal_rows(), kTypedAlpha, kCutoff};
+    with_tail.set_tail_correction(true);
+    expect_tail(evaluate_full(far_triplet(), std::move(with_tail)), triplet_tail_energy() / v,
+                triplet_tail_virial() / v);
 }
 
 TEST(PairLJCutCoulLong, SetForceSwitchRejectsInvalidRadiusAndTail)
 {
     cuda::PairLJCutCoulLong pair{diagonal_rows(), kTypedAlpha, kCutoff};
     EXPECT_THROW(pair.set_force_switch(-1), std::invalid_argument);
-    EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(pair).set_force_switch(kCut0)), std::invalid_argument);
-    EXPECT_THROW(coul_long(dimer(0, 1, 7), cuda::PairLJCutCoulLong(diagonal_rows(), kTypedAlpha, kCutoff)
-                                               .set_force_switch(1)
-                                               .set_tail_correction(true)),
-                 std::invalid_argument);
+    auto switched = std::move(pair);
+    switched.set_force_switch(kCut0);
+    EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(switched)), std::invalid_argument);
+    auto with_tail = cuda::PairLJCutCoulLong(diagonal_rows(), kTypedAlpha, kCutoff);
+    with_tail.set_force_switch(1);
+    with_tail.set_tail_correction(true);
+    EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(with_tail)), std::invalid_argument);
 }
 
 TEST(PairLJCutCoulLong, SetForceSwitchMatchesCpuAndPreservesUnitWeightBonds)
@@ -265,14 +279,14 @@ TEST(PairLJCutCoulLong, SetForceSwitchMatchesCpuAndPreservesUnitWeightBonds)
     const std::vector<LJTypeCoeff> rows{{0, 0, 1, 2, 3}};
     for (bool bonded : {false, true})
     {
-        const auto c =
-            run_cpu(dimer(0, 0, 2.5, bonded),
-                    cpu::PairLJCutCoulLong(rows, kAlpha, kCut).set_special_bonds(1, 1, 1, 1, 1, 1).set_force_switch(2),
-                    cpu::KSpaceEwald(kAlpha, 1e-6));
-        const auto g = run_cuda(
-            dimer(0, 0, 2.5, bonded),
-            cuda::PairLJCutCoulLong(rows, kAlpha, kCut).set_special_bonds(1, 1, 1, 1, 1, 1).set_force_switch(2),
-            cuda::KSpaceEwald(kAlpha, 1e-6));
+        auto switched = cpu::PairLJCutCoulLong(rows, kAlpha, kCut);
+        switched.set_special_bonds(1, 1, 1, 1, 1, 1);
+        switched.set_force_switch(2);
+        const auto c = run_cpu(dimer(0, 0, 2.5, bonded), std::move(switched), cpu::KSpaceEwald(kAlpha, 1e-6));
+        auto switched2 = cuda::PairLJCutCoulLong(rows, kAlpha, kCut);
+        switched2.set_special_bonds(1, 1, 1, 1, 1, 1);
+        switched2.set_force_switch(2);
+        const auto g = run_cuda(dimer(0, 0, 2.5, bonded), std::move(switched2), cuda::KSpaceEwald(kAlpha, 1e-6));
         expect_pair({g.meta.get(kEnergy), g.span(kAtom_fx)[0], g.span(kAtom_fx)[1], g.meta.get(kStress)[0]},
                     c.meta.get(kEnergy), c.span(kAtom_fx)[1], 2.5);
     }
@@ -292,11 +306,10 @@ TEST(PairLJCutCoulLong, SetForceSwitchPreservesScreenedUnitWeightEnergy)
         void compute(const cuda::LaunchContext&) override {}
     };
     auto energy = [](bool bonded) {
-        const auto f = run_cuda(dimer(0, 0, 4, bonded, 1, -1),
-                                cuda::PairLJCutCoulLong({{0, 0, 1, 1, 3}}, 1.5, kCut)
-                                    .set_special_bonds(1, 1, 1, 1, 1, 1)
-                                    .set_force_switch(2),
-                                ZeroReciprocal{});
+        auto switched = cuda::PairLJCutCoulLong({{0, 0, 1, 1, 3}}, 1.5, kCut);
+        switched.set_special_bonds(1, 1, 1, 1, 1, 1);
+        switched.set_force_switch(2);
+        const auto f = run_cuda(dimer(0, 0, 4, bonded, 1, -1), std::move(switched), ZeroReciprocal{});
         return f.meta.get(kEnergy);
     };
     const double ordinary = energy(false);
@@ -312,14 +325,14 @@ TEST(PairLJCutCoulLong, SetForceSwitchSeparatesTypedChainTiersFromOrdinaryPair)
     // separation also tests both sides of the type-dependent cutoff.
     const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 2, 1, 3}, {0, 1, 4, 0.875, 5}};
     auto chain = [] { return line({0, 1, 0, 1, 1}, {4, 5, 6, 7, 8}, true); };
-    const auto c =
-        run_cpu(chain(),
-                cpu::PairLJCutCoulLong(rows, kAlpha, 3).set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1).set_force_switch(2),
-                cpu::KSpaceEwald(kAlpha, 1e-6));
-    const auto g = run_cuda(
-        chain(),
-        cuda::PairLJCutCoulLong(rows, kAlpha, 3).set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1).set_force_switch(2),
-        cuda::KSpaceEwald(kAlpha, 1e-6));
+    auto switched2 = cpu::PairLJCutCoulLong(rows, kAlpha, 3);
+    switched2.set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1);
+    switched2.set_force_switch(2);
+    const auto c = run_cpu(chain(), std::move(switched2), cpu::KSpaceEwald(kAlpha, 1e-6));
+    auto switched3 = cuda::PairLJCutCoulLong(rows, kAlpha, 3);
+    switched3.set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1);
+    switched3.set_force_switch(2);
+    const auto g = run_cuda(chain(), std::move(switched3), cuda::KSpaceEwald(kAlpha, 1e-6));
     EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy), pair_tolerance(c.meta.get(kEnergy)));
     for (int i = 0; i < 5; ++i)
     {
@@ -333,12 +346,12 @@ TEST(PairLJCutCoulLong, SetForceSwitchSeparatesTypedChainTiersFromOrdinaryPair)
 // The fused LJ + real-space Coulomb style with a tail, under PPPM.
 TEST(PairLJCutCoulLong, LaunchReportsEnergyAndTailInPairTermLikeCpuUnderPppm)
 {
-    const cpu::Frame c =
-        run_cpu(lattice_frame(), cpu::PairLJCutCoulLong(lj_rows(), kAlpha, kCut).set_tail_correction(true),
-                cpu::KSpacePPPM(kAlpha, 0.5, 5));
-    const cpu::Frame g =
-        run_cuda(lattice_frame(), cuda::PairLJCutCoulLong(lj_rows(), kAlpha, kCut).set_tail_correction(true),
-                 cuda::KSpacePPPM(kAlpha, 0.5, 5));
+    auto with_tail = cpu::PairLJCutCoulLong(lj_rows(), kAlpha, kCut);
+    with_tail.set_tail_correction(true);
+    const cpu::Frame c = run_cpu(lattice_frame(), std::move(with_tail), cpu::KSpacePPPM(kAlpha, 0.5, 5));
+    auto with_tail2 = cuda::PairLJCutCoulLong(lj_rows(), kAlpha, kCut);
+    with_tail2.set_tail_correction(true);
+    const cpu::Frame g = run_cuda(lattice_frame(), std::move(with_tail2), cuda::KSpacePPPM(kAlpha, 0.5, 5));
     expect_only_term(g, c, kEnergyPair, kMeshParity);
 }
 #endif

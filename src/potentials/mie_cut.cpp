@@ -56,9 +56,8 @@ MieCutTable::MieCutTable(double epsilon, double sigma, double n, double m, doubl
 
 MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
                          const std::string& mix, bool shift, std::array<double, 3> special)
-    : weights(special)
+    : width(checked_types(coeffs, cutoff, mix, special)), weights(special)
 {
-    width = checked_types(coeffs, cutoff, mix, special);
     entries.resize(width * width);
     const auto geometric = [](double x, double y) {
         if (x == y || x == 0 || y == 0)

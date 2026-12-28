@@ -54,7 +54,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
 #: needs a single GPU). ``energy_shift`` shifts the energy to zero
-#: at the cutoff (default on). Chainable setters (each returns the object):
+#: at the cutoff (default on). Setters:
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides
@@ -69,8 +69,8 @@ LJCut = _cpp.PairLJCut
 #: semantics. ``coeffs`` are :data:`LJTypeCoeff` rows completed as for
 #: :data:`LJCut`; Coulomb uses ``cutoff``, each LJ pair its own cutoff. The
 #: real-space half of an Ewald split: install ``KSpacePME`` at the same
-#: ``alpha``, and a per-atom ``charge`` column. Chainable setters (each
-#: returns the object): ``set_special_bonds(lj12, lj13, lj14, c12, c13,
+#: ``alpha``, and a per-atom ``charge`` column. Setters:
+#: ``set_special_bonds(lj12, lj13, lj14, c12, c13,
 #: c14)``, ``set_special_bonds_amber()`` (the default: LJ 0/0/½, Coulomb
 #: 0/0/⅚), ``set_energy_shift(on)`` (default on), ``set_r4_attraction(rows)`` (scaled by the LJ special weight),
 #: ``set_type_coeff(row)`` (add or override one :data:`LJTypeCoeff` row),

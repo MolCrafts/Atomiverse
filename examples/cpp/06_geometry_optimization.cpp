@@ -30,7 +30,7 @@ using namespace ATV;
 /// the optimizer meaningful work.
 ///
 /// STO-3G basis: 9*5 + 8*1 + 4*5 = 73 basis functions, 94 electrons.
-cpu::Frame make_aspirin()
+static cpu::Frame make_aspirin()
 {
     // 21 atoms: C(6), H(1), O(8)
     cpu::Frame f(21);

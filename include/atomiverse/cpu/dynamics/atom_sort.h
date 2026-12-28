@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/communication/halo.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include <optional>
 #include <utility>
 
 namespace ATV::cpu::md
@@ -39,8 +40,8 @@ struct AtomSortState
     /// @brief Sort at the first reneighbor after this many MD steps. Use 1 to
     ///        sort every rebuild.
     int nfreq = 1000;
-    /// @brief Bin edge [Å]. `≤ 0` → `0.5 * neighbor_cutoff` (automatic).
-    double binsize = 0.0;
+    /// @brief Bin edge [Å]; unset, `0.5 * neighbor_cutoff`.
+    std::optional<double> binsize;
     /// @brief Master enable.
     bool enabled = true;
     /// @brief The loop's current step, stamped from `LaunchContext::step`.
@@ -51,10 +52,7 @@ struct AtomSortState
     /// @brief Resolve binsize (Å) from `binsize` + neighbor cutoff.
     [[nodiscard]] double resolved_binsize(double neighbor_cutoff) const
     {
-        if (binsize > 0.0)
-            return binsize;
-        // With binsize = 0.0, use 0.5 * neighbor cutoff.
-        return 0.5 * neighbor_cutoff;
+        return binsize.value_or(0.5 * neighbor_cutoff);
     }
 
     /// @brief True when this opportunity should run a spatial sort.
@@ -69,9 +67,9 @@ struct AtomSortState
 
     /// @brief Apply cadence and request sorting during initial setup.
     /// @param nfreq_ Sort at the first reneighbor after this many steps.
-    /// @param binsize_ Bin edge [Å]; `≤ 0` → auto from neighbor cutoff.
+    /// @param binsize_ Bin edge [Å]; unset, half the neighbor cutoff.
     /// @param enabled_ Master enable.
-    void configure(int nfreq_, double binsize_ = 0.0, bool enabled_ = true)
+    void configure(int nfreq_, std::optional<double> binsize_ = std::nullopt, bool enabled_ = true)
     {
         nfreq = nfreq_;
         binsize = binsize_;

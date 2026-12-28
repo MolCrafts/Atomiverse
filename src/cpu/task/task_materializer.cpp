@@ -359,9 +359,11 @@ cpu::pw::PW pw_method(const PWParams& p)
 /// @param entry   Typed params + optional explicit phase binding.
 /// @param n_steps Step budget of the owning MDTask — the ramp span
 ///                `[0, n_steps]` handed to the temperature-ramping components.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one branch per component type
 void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64_t n_steps)
 {
     std::visit(
+        // NOLINTNEXTLINE(readability-function-cognitive-complexity): one branch per component type
         [&](const auto& p) {
             using P = std::decay_t<decltype(p)>;
             if (entry.binding)

@@ -287,6 +287,7 @@ struct Result
 /// @param stencil_shift Grid units subtracted from every u = s·K before the
 ///        map: 0 is LAMMPS; order/2 reproduces the one-sided smooth-PME
 ///        stencil, the placement the engines used before the port.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a reference written as one plain sequence of loops
 inline Result solve(const double* cell, const std::vector<double>& frac, const std::vector<double>& q, const int K[3],
                     double g_ewald, int order, double stencil_shift = 0.0)
 {

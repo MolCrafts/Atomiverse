@@ -48,6 +48,7 @@ void StillingerWeber::build(const cpu::BuildContext& ctx)
         arena->reserve(threads, ctx.frame.capacity());
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the triplet rows
 void StillingerWeber::launch(const cpu::LaunchContext& ctx)
 {
     cpu::Frame& f = ctx.frame;

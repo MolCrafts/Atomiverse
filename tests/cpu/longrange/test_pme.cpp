@@ -319,7 +319,8 @@ TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh)
     {
         frame.span(ATV::kAtom_x)[i] = 0.5 * (i % 2);
         frame.span(ATV::kAtom_y)[i] = 0.5 * ((i / 2) % 2);
-        frame.span(ATV::kAtom_z)[i] = 0.5 * static_cast<double>(i / 4);
+        const int layer = i / 4;
+        frame.span(ATV::kAtom_z)[i] = 0.5 * layer;
         frame.span(ATV::kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
         frame.span(ATV::kAtom_mass)[i] = 1.0;
         frame.span(ATV::kAtom_type)[i] = 0;

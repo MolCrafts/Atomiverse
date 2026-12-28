@@ -84,7 +84,9 @@ TEST(Rpmd, RunCountsBothExplicitPeriodicLinks)
     auto other = f;
     other.span(kAtom_image)[0] = 1;
     Rpmd ring(2, 1, .001);
-    ring.set_evaluator(cpu::PairLJCut{1., 1., 2.5}.set_energy_shift(false));
+    auto shifted = cpu::PairLJCut{1., 1., 2.5};
+    shifted.set_energy_shift(false);
+    ring.set_evaluator(std::move(shifted));
     ring.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
     ring.initialize({f, other});
     ring.run(f, 0);

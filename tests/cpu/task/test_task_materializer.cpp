@@ -387,8 +387,10 @@ std::vector<MdCase> md_cases()
                          sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
                          sim.set_integrator(cpu::md::VelocityVerlet{kDt});
                          sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-                         sim.set_evaluator(
-                             cpu::PairLJCut{rows, kCutoff}.set_r4_attraction(r4).set_tail_correction(true));
+                         auto with_tail = cpu::PairLJCut{rows, kCutoff};
+                         with_tail.set_r4_attraction(r4);
+                         with_tail.set_tail_correction(true);
+                         sim.set_evaluator(std::move(with_tail));
                      }});
     verlet_row("PairBuck, PairYukawa, PairWCA", make_lj_frame(),
                {{PairBuckParams{5000.0, 0.35, 20.0, 8.0}, std::nullopt},
@@ -415,10 +417,11 @@ std::vector<MdCase> md_cases()
                 {PairDpdParams{12.0, 0.5, kTinit, 4.5, kDt, 7u}, std::nullopt}},
                [](cpu::md::MD& sim) {
                    sim.set_evaluator(cpu::PairMorse{0.35, 1.4, 3.9, 6.0});
-                   sim.set_evaluator(
-                       cpu::PairBorn{std::vector<cpu::BornTypeCoeff>{{18, 18, 1.0, 0.3, 3.0, 1.0, 0.5}}, 6.0}
-                           .set_energy_shift(false)
-                           .set_tail_correction(true));
+                   auto with_tail2 =
+                       cpu::PairBorn{std::vector<cpu::BornTypeCoeff>{{18, 18, 1.0, 0.3, 3.0, 1.0, 0.5}}, 6.0};
+                   with_tail2.set_energy_shift(false);
+                   with_tail2.set_tail_correction(true);
+                   sim.set_evaluator(std::move(with_tail2));
                    sim.set_evaluator(cpu::PairDpd{12.0, 0.5, kTinit, 4.5, kDt, 7u});
                });
     verlet_row("PairCoulCut", make_charged_lj_frame(), {{PairCoulCutParams{kCutoff}, std::nullopt}},
@@ -437,7 +440,9 @@ std::vector<MdCase> md_cases()
                      bound ? std::optional{MDBinding{md::Phase::force, 0}} : std::nullopt},
                     {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
                    [](cpu::md::MD& sim) {
-                       sim.set_evaluator(cpu::CoulLong{kAlpha, kCutoff}.set_special_bonds(0.25, 0.5, 0.75));
+                       auto scaled = cpu::CoulLong{kAlpha, kCutoff};
+                       scaled.set_special_bonds(0.25, 0.5, 0.75);
+                       sim.set_evaluator(std::move(scaled));
                        sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
                    });
     }
@@ -454,11 +459,12 @@ std::vector<MdCase> md_cases()
              sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
              sim.set_integrator(cpu::md::VelocityVerlet{kDt});
              sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-             sim.set_evaluator(cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff}
-                                   .set_special_bonds(0.0, 0.5, 1.0, 0.0, 0.5, 1.0)
-                                   .set_energy_shift(false)
-                                   .set_tail_correction(true)
-                                   .set_r4_attraction(r4));
+             auto with_r4 = cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff};
+             with_r4.set_special_bonds(0.0, 0.5, 1.0, 0.0, 0.5, 1.0);
+             with_r4.set_energy_shift(false);
+             with_r4.set_tail_correction(true);
+             with_r4.set_r4_attraction(r4);
+             sim.set_evaluator(std::move(with_r4));
              sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
          }});
 #endif

@@ -3,6 +3,7 @@
 
 #include "atomiverse/cuda/potentials/pair.cuh"
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace ATV::cuda
@@ -17,16 +18,12 @@ class PairCoulCut : public Pair
     explicit PairCoulCut(double cutoff);
     /// @brief Override the run's Coulomb constant.
     /// @param k Positive constant [energy length / charge²].
-    /// @return This evaluator.
-    PairCoulCut& set_coulomb_constant(double k) &;
-    PairCoulCut set_coulomb_constant(double k) &&;
+    void set_coulomb_constant(double k);
     /// @brief Scale nearest bond shells before build. Defaults to unity.
     /// @param s12 Dimensionless weight at one bond.
     /// @param s13 Dimensionless weight at two bonds.
     /// @param s14 Dimensionless weight at three bonds.
-    /// @return This evaluator.
-    PairCoulCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairCoulCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
     ~PairCoulCut() override;
     PairCoulCut(PairCoulCut&&) noexcept;
     PairCoulCut& operator=(PairCoulCut&&) noexcept;
@@ -44,7 +41,7 @@ class PairCoulCut : public Pair
   private:
     friend class Backend;
     bool excludes_14() const;
-    double constant_ = 0;
+    std::optional<double> constant_; ///< Unset: the constant of the run's units.
     struct State;
     std::unique_ptr<State> state_;
 };

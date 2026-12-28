@@ -36,6 +36,7 @@ void PairMieCut::build(const BuildContext& ctx)
     special_.build(ctx.frame, table_.weights[0], table_.weights[1], table_.weights[2]);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
 void PairMieCut::compute(const LaunchContext& ctx)
 {
     const auto& f = ctx.frame;

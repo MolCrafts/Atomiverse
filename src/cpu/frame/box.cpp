@@ -223,6 +223,7 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo, const Vec3& hi) cons
     return {lower, upper};
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one search over the neighbouring images, called per pair
 void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcept
 {
     // A short displacement crossing one face often differs by just one

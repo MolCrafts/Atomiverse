@@ -44,7 +44,9 @@ ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cud
     backend::md::MD md;
     md.set_units("lj");
     md.set_neighbor(LincsList{2.5, .3});
-    md.set_evaluator(backend::PairLJCut{1, 1, 2.5}.set_special_bonds(0, 1, 1));
+    auto scaled = backend::PairLJCut{1, 1, 2.5};
+    scaled.set_special_bonds(0, 1, 1);
+    md.set_evaluator(std::move(scaled));
     md.set_integrator(backend::md::VelocityVerlet{dt});
     md.set_observer(std::move(fix));
     s.instrument(md);

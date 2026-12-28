@@ -35,20 +35,11 @@ CoulLong::CoulLong(double alpha, double cutoff) : alpha_(alpha), cutoff_(cutoff)
         throw std::invalid_argument("CoulLong: cutoff must be > 0");
 }
 
-CoulLong& CoulLong::set_special_bonds(double s12, double s13, double s14) &
+void CoulLong::set_special_bonds(double s12, double s13, double s14)
 {
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
-    return *this;
-}
-
-CoulLong CoulLong::set_special_bonds(double s12, double s13, double s14) &&
-{
-    s12_ = s12;
-    s13_ = s13;
-    s14_ = s14;
-    return std::move(*this);
 }
 
 void CoulLong::build(const BuildContext& ctx)
