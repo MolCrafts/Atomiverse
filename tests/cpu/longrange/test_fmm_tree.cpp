@@ -211,7 +211,9 @@ TEST(FmmTree, EnergyBuildsLeavesWithinCapacity)
     for (int i = 0; i < tree.num_nodes(); ++i)
     {
         if (tree.node_is_leaf(i))
+        {
             EXPECT_LE(tree.node_particle_count(i), leaf);
+        }
     }
 }
 

@@ -243,7 +243,8 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
         validate_spin_counts(density_modes, density, bands, ions.vol_bohr);
     validate_blocks(modes, weights, bands, spin ? 2 : 1, mpi);
 }
-void sum_band_terms(FrozenOperatorVirial& t, FrozenOperatorVirial& nl, AccReal& electrons, const Layout& mpi)
+void sum_band_terms([[maybe_unused]] FrozenOperatorVirial& t, [[maybe_unused]] FrozenOperatorVirial& nl,
+                    [[maybe_unused]] AccReal& electrons, [[maybe_unused]] const Layout& mpi)
 {
 #ifdef ATV_HAS_MPI
     if (mpi.size > 1)

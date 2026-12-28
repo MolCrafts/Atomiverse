@@ -161,9 +161,13 @@ TEST(M2L, ApplyThenL2PReachesTenDigitsAtHighOrder)
         const AccReal err = std::abs(approx - exact);
         // Strict decrease until floor; allow equality once under roundoff.
         if (prev_err > 1e-14)
+        {
             EXPECT_LT(err, prev_err) << "p=" << p;
+        }
         if (p >= 10)
+        {
             EXPECT_LT(err, 1e-10) << "p=" << p;
+        }
         prev_err = err;
     }
 }

@@ -108,8 +108,8 @@ GPW follows the exact architecture of the other electronic-structure methods in
 this manual. The concrete method is `cpu::gpw::GpwDft` — a
 `cpu::Driver<gpw::Phase>` loop node (KS build → mix → diagonalize → density →
 check), Frame in / Frame out, the same shape as [`cpu::scf::RHF`](ch02-rhf.md).
-It owns per-element kinds, cutoff and XC as constructor identity, with SCF/grid
-controls as public members;
+It owns per-element kinds, cutoff and XC as constructor identity, with
+checked `set_*` calls for the SCF and grid controls;
 `dft.calc_energy(frame)` writes the total energy to `frame.meta.get(kEnergy)` in eV and
 `dft.calc_forces(frame)` additionally writes `kAtom_fx/fy/fz` in eV/Å.
 
@@ -383,7 +383,7 @@ You will learn:
 2. **The representation** — the `GpwDft` Driver node (Frame in / Frame out),
    mounted directly into outer drivers for Born–Oppenheimer work, with
    `GPWEvaluator` retained for electronic propagators and unmigrated callers.
-3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds + public members), and `calc_energy(frame)`,
+3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds and its setters), and `calc_energy(frame)`,
    walked through for an isolated water molecule.
 4. **The expected result** — comparison with CP2K Quickstep at the recorded
    basis/grid settings and tolerances.

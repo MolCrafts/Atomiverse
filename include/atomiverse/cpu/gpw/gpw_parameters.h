@@ -39,12 +39,13 @@ struct PlusU
 
     PlusU() = default;
     /// @brief Select a correlated shell.
-    /// @param element Correlated species.
-    /// @param l Angular momentum.
-    /// @param u_minus_j_ev Effective interaction [eV].
-    /// @param projector Net requires Γ UKS without OT or smearing.
-    PlusU(molrs::Element element, int l, double u_minus_j_ev, PlusUProjector projector = PlusUProjector::GrossMulliken)
-        : element(element), l(l), u_minus_j_ev(u_minus_j_ev), projector(projector)
+    /// @param species Correlated species.
+    /// @param shell Angular momentum.
+    /// @param interaction_ev Effective interaction U-J [eV].
+    /// @param occupation Net requires Γ UKS without OT or smearing.
+    PlusU(molrs::Element species, int shell, double interaction_ev,
+          PlusUProjector occupation = PlusUProjector::GrossMulliken)
+        : element(species), l(shell), u_minus_j_ev(interaction_ev), projector(occupation)
     {
     }
 };
@@ -60,11 +61,11 @@ struct Kind
     GthPotential pot;       ///< GTH pseudopotential (e.g. GTH-PADE-q1).
 
     /// @brief Bind one element to its basis and pseudopotential.
-    /// @param element Element (Z) the entry applies to.
-    /// @param basis Contracted Gaussian basis for that element.
-    /// @param pot GTH pseudopotential for that element.
-    Kind(molrs::Element element, GaussianBasis basis, GthPotential pot)
-        : element(element), basis(std::move(basis)), pot(std::move(pot))
+    /// @param species Element (Z) the entry applies to.
+    /// @param orbitals Contracted Gaussian basis for that element.
+    /// @param core GTH pseudopotential for that element.
+    Kind(molrs::Element species, GaussianBasis orbitals, GthPotential core)
+        : element(species), basis(std::move(orbitals)), pot(std::move(core))
     {
     }
 };

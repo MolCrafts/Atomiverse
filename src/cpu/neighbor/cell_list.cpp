@@ -798,9 +798,9 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
 
                 const int start = cell_offset_[cj];
                 const int last = cj + run - 1;
-                const int end = cell_offset_[last] + cell_count_[last];
+                const int cell_end = cell_offset_[last] + cell_count_[last];
 
-                for (int idx = start; idx < end; ++idx)
+                for (int idx = start; idx < cell_end; ++idx)
                 {
                     int j = binned_atoms_[idx];
                     if (j == i)

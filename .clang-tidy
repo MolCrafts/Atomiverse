@@ -92,8 +92,11 @@ Checks: >
 HeaderFilterRegex: '/(include/atomiverse|src|tests|benchmarks/perf|python/src/bindings|app|examples)/'
 HeaderFileExtensions: ['', h, hh, hpp, hxx, cuh]
 ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
-ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m)/|lebedev_data'
+# cuda/: a host compiler sees these headers without the device code that uses their types and members.
+ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
 FormatStyle: file
+# The compile commands are those of GCC: its precompiled header and its own warnings mean nothing to clang.
+ExtraArgs: ['-Wno-ignored-gch', '-Wno-unknown-warning-option']
 CheckOptions:
   readability-function-cognitive-complexity.IgnoreMacros: true
   readability-function-cognitive-complexity.Threshold: 50

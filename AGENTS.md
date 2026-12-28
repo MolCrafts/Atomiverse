@@ -83,8 +83,9 @@ registered as tests.
    - Choices that exclude each other are one value (`set_dispersion(D3{...})`),
      never several `bool`s.
    - Plain value types without state (`MonkhorstPack`, `D3`) keep public fields.
-   - Members that are still public are known debt: add none, and convert the
-     class when a change reworks its parameters. Python follows the same shape.
+   - Python follows the same shape: properties are read-only, `set_*` changes them.
+     clang-tidy refuses a public member in a class with state, a commit hook a
+     writable attribute in the bindings.
 
    **No public Config bags, no factories.** Forbidden: `*Config` / nested `::Config`, `obj.param = …` after default
    construction as the parameter story, `make_*` / `build_*` / `create_*` /

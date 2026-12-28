@@ -165,7 +165,7 @@ struct YukawaKernel
     double amplitude, kappa, shift;
 
     YukawaKernel() = default;
-    YukawaKernel(double A, double kappa, double cutoff) : amplitude(A), kappa(kappa)
+    YukawaKernel(double A, double inverse_length, double cutoff) : amplitude(A), kappa(inverse_length)
     {
         if (!(cutoff > 0.0))
             throw std::invalid_argument("PairYukawa: cutoff must be > 0");
@@ -223,7 +223,8 @@ struct MorseKernel
     double depth, alpha, r0, shift;
 
     MorseKernel() = default;
-    MorseKernel(double D, double alpha, double r0, double cutoff) : depth(D), alpha(alpha), r0(r0)
+    MorseKernel(double D, double inverse_width, double minimum, double cutoff)
+        : depth(D), alpha(inverse_width), r0(minimum)
     {
         if (!(cutoff > 0.0))
             throw std::invalid_argument("PairMorse: cutoff must be > 0");

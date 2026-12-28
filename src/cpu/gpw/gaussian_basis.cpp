@@ -10,7 +10,7 @@
 namespace ATV::cpu::gpw
 {
 
-GaussianBasis::GaussianBasis(molrs::Element element, std::string_view name) : element(element), name(name)
+GaussianBasis::GaussianBasis(molrs::Element species, std::string_view label) : element(species), name(label)
 {
     for (const auto* row : basis_data::kGaussianBases)
     {

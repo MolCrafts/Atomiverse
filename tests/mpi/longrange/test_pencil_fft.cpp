@@ -113,7 +113,9 @@ void expect_forward_matches_serial(int active)
     MPI_Allreduce(&mine_n, &all_n, 1, MPI_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
     EXPECT_EQ(all_n, static_cast<long long>(kK0) * kK1 * kN2c);
     if (s.me >= active)
+    {
         EXPECT_EQ(owned, 0u);
+    }
 }
 
 /// Forward then backward returns every rank's brick times K0 K1 K2

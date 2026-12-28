@@ -553,9 +553,13 @@ TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions)
         for (int depth = 1; depth <= 3; ++depth)
         {
             if (row >= depth)
+            {
                 EXPECT_EQ(values(row, slot++), row - depth);
+            }
             if (row + depth < n)
+            {
                 EXPECT_EQ(values(row, slot++), row + depth);
+            }
             EXPECT_EQ(counts(row, depth - 1), slot);
         }
     }

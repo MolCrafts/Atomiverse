@@ -351,7 +351,6 @@ dft.set_convergence(1e-6);
 dft.set_mixing(0.4);
 dft.set_dispersion(ATV::gpw::MBD{.k_mesh = std::array{2, 2, 2}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = false;
 eval.set_compute_stress(true);
 eval.method().set_stress_strain(2e-3);
 cpu::Evaluate driver;
@@ -461,7 +460,6 @@ dft.set_mixing(0.4);
 dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MP 1×1×2, TR-folded
 dft.set_dispersion(ATV::gpw::MBD{.k_mesh = std::array{2, 2, 2}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
-eval.compute_forces = false;
 eval.set_compute_stress(true);
 eval.method().set_stress_strain(2e-3);
 // mounted on cpu::Evaluate as in gpw-mbd-stress; Frame kStress [eV] (σ·Ω)

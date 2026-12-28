@@ -282,11 +282,11 @@ void expect_overlap(const Molecule& reference)
         {
             for (int i = 0; i < block.n_cart; ++i)
             {
-                const int ao = block.ao_start + i;
-                const int np = scaled.shells[ao].n_prim;
+                const int shell = block.ao_start + i;
+                const int np = scaled.shells[shell].n_prim;
                 for (int p = 0; p < np; ++p)
                 {
-                    scaled.shell_storage[ao][np + p] *= 0.4 * (block.l + 1);
+                    scaled.shell_storage[shell][np + p] *= 0.4 * (block.l + 1);
                 }
             }
         }

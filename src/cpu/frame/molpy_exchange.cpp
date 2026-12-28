@@ -494,7 +494,7 @@ void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame, std::s
 try
 {
     const auto columns = validate_exchange_schema(src, {}, FixedAtoms::reject, false, false, nullptr);
-    if (molrs::frame_block_n_rows(src, "atoms") != static_cast<std::size_t>(frame.nlocal()))
+    if (molrs::frame_block_n_rows(src, "atoms") != frame.nlocal())
         throw std::runtime_error("cpu::from_molpy: atom count changed");
     copy_geometry(src, frame, columns, EmptyHost::reject, {}, staging, {}, false);
     // Validate each snapshot independently, without inheriting metadata.
@@ -583,11 +583,11 @@ try
         if (values.size() != count)
             throw std::runtime_error("Supply one int32 atoms.fixed value per atom");
         frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        auto mask = frame.span(ATV::minimizer::kAtomFixed);
+        auto fixed_atoms = frame.span(ATV::minimizer::kAtomFixed);
         for (int i = 0; i < n; ++i)
         {
             ATV::minimizer::internal::require_fixed_value(values[i]);
-            mask[i] = values[i];
+            fixed_atoms[i] = values[i];
         }
     }
 

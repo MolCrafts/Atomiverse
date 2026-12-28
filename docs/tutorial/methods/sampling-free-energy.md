@@ -77,7 +77,7 @@ for the added force; triclinic unwrap (orthorhombic only).
 
 ### Usage
 
-Parameters are constructor arguments / public members (`Fx`, `Fy`, `Fz`,
+Parameters are constructor arguments (`Fx`, `Fy`, `Fz`,
 `type_id`); bias energy accumulates on `kEnergy`, force on `kAtom_f*`. The
 external force is a Component, never a Driver category and never folded into
 `KSpace*`. Single point (Gate A):

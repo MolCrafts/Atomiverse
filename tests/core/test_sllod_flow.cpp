@@ -434,7 +434,9 @@ TEST(SllodFlow, SllodNhcHalfMatchesLammpsNhcTempIntegrate)
             }
         }
         if (m > 1)
+        {
             EXPECT_NE(dot[1], 0.0) << "outer links must move";
+        }
     }
 }
 

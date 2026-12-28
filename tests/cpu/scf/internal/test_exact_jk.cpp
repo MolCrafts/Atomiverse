@@ -992,20 +992,28 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests)
         internal::JKRequest q{&p, mask & 1 ? &j : nullptr, mask & 2 ? &k : nullptr, -.7, 4};
         engine.step(std::span<const internal::JKRequest>(&q, 1));
         if (mask & 1)
+        {
             EXPECT_LT(xt::amax(xt::abs(j - jref))(), 1e-10);
+        }
         if (mask & 2)
+        {
             EXPECT_LT(xt::amax(xt::abs(k + .7 * kref))(), 1e-10);
+        }
         if (!(mask & 1))
         {
             EXPECT_EQ(j.shape(), previous_j.shape());
             if (j.size())
+            {
                 EXPECT_EQ(xt::amax(xt::abs(j - previous_j))(), 0.);
+            }
         }
         if (!(mask & 2))
         {
             EXPECT_EQ(k.shape(), previous_k.shape());
             if (k.size())
+            {
                 EXPECT_EQ(xt::amax(xt::abs(k - previous_k))(), 0.);
+            }
         }
     }
     // Arbitrary channel counts use the dynamic digestion path, including

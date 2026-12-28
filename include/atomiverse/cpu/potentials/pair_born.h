@@ -182,7 +182,6 @@ class PairBorn : public Pair, public CurvatureSource
     void prepare_tail_(const Frame& frame);
     // Single-type path
     double A_ = 0;
-    double rho_ = 0;
     double sigma_ = 0;
     double C_ = 0;
     double D_ = 0;

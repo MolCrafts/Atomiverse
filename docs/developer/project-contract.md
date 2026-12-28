@@ -166,7 +166,8 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 - One `set_*` takes the values that only make sense together, checks them, and
   invalidates what was built from the old ones. Exclusive choices are one value,
   not several `bool`s. Value types without state keep public fields.
-- Classes that do not follow this yet are listed under **Known debt**.
+- `misc-non-private-member-variables-in-classes` of clang-tidy and the hook
+  `read-only-bindings` check this.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.
@@ -795,18 +796,6 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
 
 ## Known debt (do not extend)
 
-- **Writable public parameters** (rule 3). About 160 classes have about 630 of
-  them, some in internal types. A caller can set values that contradict each
-  other, set one and forget the value that should follow, or change one after
-  `build()` without the built state noticing. Convert class by class, on CPU,
-  CUDA and in Python in the same change:
-  - [ ] `MeanFieldMethod` (38) and the methods that inherit from it
-  - [x] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
-        methods
-  - [x] `pw::PW` on both backends, its spectra, DFPT, Wannier and Berry classes
-  - [ ] `scf::D4`, `scf::SelectedCI` (8 to 15 each)
-  - [ ] the remaining classes, one directory at a time
-  - [ ] the method pages that describe public members
 - **CPU/CUDA execution split.** CPU: `cpu::Runtime` (ledger with alive token,
   hand-written initial-force walk, box-revision invalidation, own
   `cpu::Driver::unfix`, MPI-reduced declared-convergence criteria). CUDA:

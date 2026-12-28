@@ -174,7 +174,9 @@ TEST(CiEngine, EnumerateStringsListsAscendingStringsOfFixedPopcount)
     {
         EXPECT_EQ(__builtin_popcountll(s[i]), 2);
         if (i > 0)
-            EXPECT_LT(s[i - 1], s[i]); // ascending integer order
+        {
+            EXPECT_LT(s[i - 1], s[i]);
+        } // ascending integer order
     }
 }
 

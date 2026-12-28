@@ -92,8 +92,8 @@ void check_cache_equivalence(ATV::cpu::xc::XCType xc, bool is_gga, const char* l
     auto frame = make_h2();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G};
     const int N = pack.n_ao_cart();
-    MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, /*n_radial=*/30,
-                       /*n_angular=*/50);
+    MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, /*radial_points=*/30,
+                       /*angular_points=*/50);
 
     auto Pa = make_density(static_cast<std::size_t>(N));
     const auto& Pb = Pa;
@@ -133,8 +133,8 @@ TEST(XCGridBasis, BuildSetsBuiltAndGgaFlags)
     auto frame = make_h2();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G};
     const int N = pack.n_ao_cart();
-    MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, /*n_radial=*/30,
-                       /*n_angular=*/50);
+    MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, /*radial_points=*/30,
+                       /*angular_points=*/50);
 
     XCGridBasis lda;
     lda.build(grid, pack.shells, N, /*is_gga=*/false);
@@ -443,7 +443,9 @@ TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF)
                 EXPECT_NEAR(raw[i], pin.rho[spin * 5 * density_ng + i], 1e-8)
                     << "spin " << spin << " ingredient/grid " << i;
                 if (empty_beta && spin == 1)
+                {
                     EXPECT_EQ(raw[i], 0.0);
+                }
             }
         }
     }

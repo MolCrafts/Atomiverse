@@ -32,13 +32,14 @@ struct EcpPotential
     std::vector<basis_data::EcpChannel> channels; ///< Projector channels (U_l − U_L), then local U_L last.
 
     /// @brief Construct an explicitly supplied potential without a lookup.
-    /// @param element  Chemical element owning the potential.
-    /// @param name     Identifier for the supplied potential.
-    /// @param n_core   Number of core electrons replaced [dimensionless].
-    /// @param channels Complete channel payload, local U_L last (exponents
-    ///                 [Bohr^-2], coefficients [Hartree]).
-    EcpPotential(molrs::Element element, std::string name, int n_core, std::vector<basis_data::EcpChannel> channels)
-        : element(element), name(std::move(name)), n_core(n_core), channels(std::move(channels))
+    /// @param owner          Chemical element owning the potential.
+    /// @param label          Identifier for the supplied potential.
+    /// @param core_electrons Number of core electrons replaced [dimensionless].
+    /// @param projectors     Complete channel payload, local U_L last (exponents
+    ///                       [Bohr^-2], coefficients [Hartree]).
+    EcpPotential(molrs::Element owner, std::string label, int core_electrons,
+                 std::vector<basis_data::EcpChannel> projectors)
+        : element(owner), name(std::move(label)), n_core(core_electrons), channels(std::move(projectors))
     {
     }
 
@@ -49,9 +50,9 @@ struct EcpPotential
     /// Andrae et al., Theor. Chim. Acta 77, 123 (1990). Throws
     /// std::runtime_error naming the supported entries when (element, name)
     /// is not in the table — no fallback.
-    /// @param element Chemical element (e.g. `molrs::Element::I`).
-    /// @param name    Family name (currently "def2-ECP").
-    EcpPotential(molrs::Element element, std::string_view name);
+    /// @param owner  Chemical element (e.g. `molrs::Element::I`).
+    /// @param family Family name (currently "def2-ECP").
+    EcpPotential(molrs::Element owner, std::string_view family);
 
     /// @brief Resolve a supported ECP family name to its Z-indexed table.
     ///

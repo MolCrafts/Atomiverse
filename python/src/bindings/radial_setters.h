@@ -51,7 +51,7 @@ struct SoftRun
 {
     SoftTerms& terms;
     bool success = false;
-    explicit SoftRun(SoftTerms& terms);
+    explicit SoftRun(SoftTerms& mounted);
     ~SoftRun();
     SoftRun(const SoftRun&) = delete;
     SoftRun& operator=(const SoftRun&) = delete;

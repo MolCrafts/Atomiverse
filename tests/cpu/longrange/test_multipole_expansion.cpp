@@ -54,10 +54,14 @@ TEST(MultipoleExpansion, EvaluateConvergesGeometricallyWithOrder)
         const AccReal approx = M.evaluate(eval);
         const AccReal err = std::abs(approx - exact);
         if (p >= 2)
+        {
             EXPECT_LT(err, prev_err) << "p=" << p;
+        }
         // High-p absolute accuracy.
         if (p >= 8)
+        {
             EXPECT_LT(err, 1e-10) << "p=" << p;
+        }
         prev_err = err;
     }
 }

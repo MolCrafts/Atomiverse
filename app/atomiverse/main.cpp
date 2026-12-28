@@ -22,7 +22,6 @@
 
 int main(int argc, char** argv)
 {
-    int exit_code = 0;
     try
     {
         const ATV::app::CliArgs args = ATV::app::parse_cli_args(argc, argv);
@@ -47,6 +46,7 @@ int main(int argc, char** argv)
 #ifdef ATV_HAS_LAUNCHER
             int provided = 0;
             MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
+            int exit_code = 0;
             int rank = 0;
             MPI_Comm_rank(MPI_COMM_WORLD, &rank);
             try

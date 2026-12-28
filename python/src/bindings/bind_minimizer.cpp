@@ -508,8 +508,8 @@ struct BasinHandle
     MinimizeHandle& local;
     cpu::minimizer::BasinHopping search;
 
-    BasinHandle(MinimizeHandle& local, double temperature, double displacement, std::uint64_t seed, BigInt max_iter)
-        : local(local), search(local.driver, temperature, displacement, seed, max_iter)
+    BasinHandle(MinimizeHandle& minimizer, double temperature, double displacement, std::uint64_t seed, BigInt max_iter)
+        : local(minimizer), search(minimizer.driver, temperature, displacement, seed, max_iter)
     {
     }
 

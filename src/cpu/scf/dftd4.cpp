@@ -274,7 +274,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
             {0.0, 0.0},
             {0.0, 0.0},
         };
-        static_assert(std::size(states) == kD4NRef[1]);
+        static_assert(std::ssize(states) == kD4NRef[1]);
         return states[ir - 1];
     }
     case 6: {

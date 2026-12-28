@@ -112,12 +112,12 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
     {
         xt::xtensor<double, 4> cur = eri_;
         const RealMatrix* Cs[4] = {&Co_, &Co_, &Co_, &Cv_}; // l, k, i, a
-        for (auto& C : Cs)
+        for (const RealMatrix* coefficients : Cs)
         {
             const auto sh = cur.shape();
             auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-            xt::xtensor<double, 2> h = xt::linalg::dot(flat, *C);
-            xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], C->shape()[1]});
+            xt::xtensor<double, 2> h = xt::linalg::dot(flat, *coefficients);
+            xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], coefficients->shape()[1]});
             cur = xt::transpose(next, {3, 0, 1, 2});
         }
         vooo_ = cur; // [a, i, k, l]

@@ -91,8 +91,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     ///         `every` below 1 or a negative `delay`.
     explicit NeighborList(double cutoff, std::optional<double> skin = std::nullopt, int every = 1, int delay = 0,
                           bool check = true)
-        : strategy_(cutoff, skin), cutoff_(cutoff), every_(every), delay_(delay), check_(check),
-          skin_explicit_(skin.has_value())
+        : strategy_(cutoff, skin), skin_explicit_(skin.has_value()), cutoff_(cutoff), every_(every), delay_(delay),
+          check_(check)
     {
         if (every < 1 || delay < 0)
             throw std::invalid_argument("NeighborList: `every` must be at least 1 and `delay` at least 0");

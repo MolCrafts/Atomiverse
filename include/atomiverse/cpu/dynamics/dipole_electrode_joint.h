@@ -4,7 +4,7 @@
 /// Alternating BO electrode solve and Thole-damped induced-dipole SCC until
 /// joint residual converges. Component on `cpu::md::MD` at `pre_force` —
 /// **not** a Driver category and **not** inside `KSpace*`. Writes electrode
-/// charges to `kAtom_charge`. Parameters are ctor args / public members (no
+/// charges to `kAtom_charge`. Parameters are ctor args and setters (no
 /// Config bag).
 #pragma once
 

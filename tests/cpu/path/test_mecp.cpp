@@ -80,7 +80,9 @@ TEST_F(MECP, RunReusesIsolatedSurfaceStorage)
     method.set_surface_a([&](cpu::Frame& f) {
         auto vx = f.span(kAtom_vx);
         if (calls++)
+        {
             EXPECT_EQ(buffer, vx.data());
+        }
         buffer = vx.data();
         EXPECT_EQ(vx[0], 7);
         EXPECT_EQ(f.meta.get(kEnergyPair), 0);

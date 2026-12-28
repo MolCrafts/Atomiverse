@@ -319,9 +319,8 @@ class MD : public Driver<ATV::md::Phase>
     /// stage's stale frame tail as owned atoms.
     void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd)
     {
-        using Base = ATV::Driver<ATV::md::Phase, cpu::device_tag>;
         if (!this->backend_)
-            this->backend_ = std::make_unique<Base::BackendT>();
+            this->backend_ = std::make_unique<BackendT>();
         this->backend_->adopt_dd(std::move(dd));
     }
 

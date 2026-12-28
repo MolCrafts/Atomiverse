@@ -105,7 +105,7 @@ void PairBorn::prepare_tail_(const Frame& frame)
 }
 
 PairBorn::PairBorn(double A, double rho, double sigma, double C, double D, double cutoff)
-    : Pair(cutoff), A_(A), rho_(rho), sigma_(sigma), C_(C), D_(D)
+    : Pair(cutoff), A_(A), sigma_(sigma), C_(C), D_(D)
 {
     if (!(cutoff > 0.0))
         throw std::invalid_argument("PairBorn: cutoff must be > 0");

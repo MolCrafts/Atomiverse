@@ -46,7 +46,9 @@ TEST(OrbitalCanonicalization, SemicanonicalizePreservesMetricDensityAndPhysicalP
             EXPECT_NEAR(metric(a, b), a == b ? 1 : 0, 1e-12);
             EXPECT_NEAR(from_orbitals(a, b), W(a, b), 1e-12);
             if (a != b && (a < 2) == (b < 2))
+            {
                 EXPECT_NEAR(mo(a, b), 0, 1e-12);
+            }
         }
     }
     for (int a = 0; a < 4; ++a)

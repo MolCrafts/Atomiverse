@@ -112,9 +112,9 @@ TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces)
         // For sign +1 both scaled products round down. Carry whole ticks
         // before summing or each pair leaves 677 extra ticks in the residual.
         EXPECT_EQ(large.coarse, sign * 4972820296173237672LL);
-        EXPECT_EQ(large.residual, sign * 431 * kResidualScale / 2048);
+        EXPECT_EQ(large.residual, sign * 431LL * kResidualScale / 2048);
         EXPECT_EQ(opposing.coarse, sign * -4972816152159777540LL);
-        EXPECT_EQ(opposing.residual, sign * 15 * kResidualScale / 16);
+        EXPECT_EQ(opposing.residual, sign * 15LL * kResidualScale / 16);
         for (bool reverse : {false, true})
         {
             ForceWords total{};

@@ -86,7 +86,7 @@ TEST(WaveFFT, ApplyLocalMatchesFullTransformForNarrowAndWideSpheres)
 {
     // k ∈ [-2, 1] fits the six-row pruned window of ny = 10; k ∈ [-3, 3]
     // spans seven rows, so bind() falls back to the full transform.
-    for (const auto [k_lo, k_hi] : {std::pair{-2, 1}, std::pair{-3, 3}})
+    for (const auto& [k_lo, k_hi] : {std::pair{-2, 1}, std::pair{-3, 3}})
     {
         SCOPED_TRACE(k_hi);
         PWWorkspace ws;

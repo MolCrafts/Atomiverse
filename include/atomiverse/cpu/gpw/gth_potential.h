@@ -41,16 +41,16 @@ struct GthPotential
     std::vector<GthNonlocalChannel> channels; ///< nonlocal projector channels.
 
     /// @brief Construct an explicitly supplied potential without a lookup.
-    /// @param element  Chemical element owning the potential.
-    /// @param name     Identifier for the supplied potential.
-    /// @param zion     Number of valence electrons.
-    /// @param rloc     Local Gaussian radius [Bohr].
-    /// @param cloc     Local polynomial coefficients.
-    /// @param channels Complete nonlocal-projector payload (possibly empty).
-    GthPotential(molrs::Element element, std::string name, int zion, double rloc, std::vector<double> cloc,
-                 std::vector<GthNonlocalChannel> channels)
-        : element(element), name(std::move(name)), zion(zion), rloc(rloc), cloc(std::move(cloc)),
-          channels(std::move(channels))
+    /// @param species      Chemical element owning the potential.
+    /// @param label        Identifier for the supplied potential.
+    /// @param valence      Number of valence electrons.
+    /// @param local_radius Local Gaussian radius [Bohr].
+    /// @param local        Local polynomial coefficients.
+    /// @param nonlocal     Complete nonlocal-projector payload (possibly empty).
+    GthPotential(molrs::Element species, std::string label, int valence, double local_radius, std::vector<double> local,
+                 std::vector<GthNonlocalChannel> nonlocal)
+        : element(species), name(std::move(label)), zion(valence), rloc(local_radius), cloc(std::move(local)),
+          channels(std::move(nonlocal))
     {
     }
 
@@ -60,9 +60,9 @@ struct GthPotential
     /// Goedecker-Teter-Hutter, PRB 54, 1703 (1996). Throws std::runtime_error
     /// naming the supported entries when (element, name) is not in the table —
     /// no fallback.
-    /// @param element Chemical element (e.g. `molrs::Element::O`).
-    /// @param name    Parameterization name (e.g. "GTH-PBE-q6").
-    GthPotential(molrs::Element element, std::string_view name);
+    /// @param species Chemical element (e.g. `molrs::Element::O`).
+    /// @param label   Parameterization name (e.g. "GTH-PBE-q6").
+    GthPotential(molrs::Element species, std::string_view label);
 };
 
 } // namespace ATV::cpu::gpw

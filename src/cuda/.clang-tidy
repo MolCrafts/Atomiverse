@@ -9,6 +9,7 @@ Checks: >
 # A kernel node takes the address of every argument as void*, those of pointers too.
 # Thrust forms a reference to a null system for every element read or written from the host.
 # The rank and size of a cooperative group are static in CUDA only, not in HIP.
+ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m)/|lebedev_data'
 CheckOptions:
   # blockIdx, threadIdx and the dimensions of the grid are unsigned.
   cppcoreguidelines-narrowing-conversions.IgnoreConversionFromTypes: 'unsigned int'

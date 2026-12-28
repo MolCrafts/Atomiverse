@@ -37,7 +37,7 @@ namespace
 /// @brief Mover that only counts its launches and proposes nothing.
 struct CountingMover : cpu::Mover
 {
-    explicit CountingMover(int& calls) : calls(calls) {}
+    explicit CountingMover(int& counter) : calls(counter) {}
     int& calls;
     [[nodiscard]] std::string name() const override { return "count_draw"; }
     void launch(const cpu::LaunchContext& /*ctx*/) override { ++calls; }

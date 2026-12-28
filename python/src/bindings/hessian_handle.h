@@ -22,6 +22,7 @@ struct HessianHandle
         : driver_(temperature, pressure, multiplicity, symmetry, std::forward<Args>(paths)...)
     {
     }
+    ~HessianHandle() = default;
     HessianHandle(const HessianHandle&) = delete;
     HessianHandle& operator=(const HessianHandle&) = delete;
     ~HessianHandle() = default;

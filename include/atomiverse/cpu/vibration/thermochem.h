@@ -14,10 +14,10 @@
 /// correction `G_tot - E0`, so the component reports U/H/G with the electronic
 /// energy set to zero — `g_thermal` is exactly that correction.
 ///
-/// The rotational symmetry number sigma is **supplied** per molecule as a
-/// member (`symmetry_number`) — point-group / sigma auto-detection is
-/// out of scope for this link. Parameters are constructor arguments /
-/// public members — no nested Config bag.
+/// The rotational symmetry number sigma is **supplied** per molecule
+/// (`symmetry_number`) — point-group / sigma auto-detection is
+/// out of scope for this link. Parameters are constructor arguments
+/// and setters.
 #pragma once
 
 #include <string>

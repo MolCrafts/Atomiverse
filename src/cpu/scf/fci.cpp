@@ -104,7 +104,6 @@ FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals, lon
 CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
                          int nelecas, const internal::ExactJK* cached_jk)
 {
-    using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0 && (!cached_jk || !cached_jk->coulomb_cache_screening_bound()))
     {
         throw std::invalid_argument("casci_energy: ERI is not materialized; "

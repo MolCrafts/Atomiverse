@@ -241,7 +241,9 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource)
         for (int j = 0; j < 3; ++j)
         {
             if (i != j)
+            {
                 EXPECT_NEAR(res.hessian(i, j), 0.0, tol) << "off-diagonal H(" << i << "," << j << ")";
+            }
         }
     }
 }

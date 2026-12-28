@@ -165,9 +165,13 @@ void check_identity_round_trip(Identity which, const char* store)
     for (int i = 0; i < 8; ++i)
     {
         if (want_type)
+        {
             EXPECT_EQ(back.span(ATV::kAtom_type)[i], i % 3) << "row " << i;
+        }
         if (want_z)
+        {
             EXPECT_EQ(back.span(ATV::kAtom_atomic_number)[i], 6 + i % 2) << "row " << i;
+        }
     }
     remove_store(path);
 }

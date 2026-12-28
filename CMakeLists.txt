@@ -1089,6 +1089,14 @@ if(ATV_BUILD_HF OR ATV_BUILD_PW)
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
+    # The generated kernels compute terms that not every spin case reads.
+    set_property(
+        SOURCE src/cpu/xc/wb97m/kernel.cpp
+        APPEND
+        PROPERTY
+            COMPILE_OPTIONS
+                "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-unused-variable;-Wno-unused-but-set-variable>"
+    )
 endif()
 
 if(ATV_BUILD_GPW)
@@ -1740,6 +1748,8 @@ if(ATV_BUILD_PYTHON)
     endif()
     atv_mark_hip_sources(${_ATV_NB_SRCS})
     nanobind_add_module(_atomiverse NB_SUPPRESS_WARNINGS ${_ATV_NB_SRCS})
+    # The library of nanobind is built in this directory and would get the warnings of this project.
+    target_compile_options(nanobind-static PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
     if(ATV_BUILD_HF)
         target_compile_definitions(
             _atomiverse

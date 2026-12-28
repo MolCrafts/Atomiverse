@@ -181,7 +181,6 @@ NB_MODULE(_atomiverse, m)
 #endif
         bool requires_charge = false;
 #ifdef ATV_HAS_POTENTIALS
-        using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
@@ -438,7 +437,8 @@ NB_MODULE(_atomiverse, m)
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
-    ATV::python::bind_endpoint_energies(m, evaluate, "_CpuHarmonicEndpointWork");
+    ATV::python::bind_endpoint_energies<ATV::cpu::internal::HarmonicEndpointWork>(m, evaluate,
+                                                                                  "_CpuHarmonicEndpointWork");
     // Local FEP only. Equal-order operations retain registration order, so
     // both pairs see the same neighbor rows and only B reaches the Frame.
     evaluate

@@ -203,7 +203,9 @@ TEST(CommBrick, BordersMapsEveryImageToItsOwnedRow)
         ASSERT_GE(o, 0);
         ASSERT_LT(o, frame.nlocal()) << "row " << r;
         if (r < frame.nlocal())
+        {
             EXPECT_EQ(o, r);
+        }
         EXPECT_EQ(frame.span(kAtom_tag)[r], frame.span(kAtom_tag)[o]);
         for (const auto axis : {kAtom_x, kAtom_y, kAtom_z})
         {

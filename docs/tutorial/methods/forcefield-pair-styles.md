@@ -3,7 +3,7 @@
 Short-range pair potentials and continuum walls for molten salts, ionic
 crystals and electrode walls, each a Component on `cpu::Evaluate` or
 `cpu::md::MD` (never a Driver category), parameterized by constructor
-arguments and public members (no `*Config` bag, no factory). Energies land on
+arguments and `set_*` calls (no `*Config` bag, no factory). Energies land on
 `kEnergy`, forces on `kAtom_f*`.
 
 - `cpu::PairBorn` — Born–Mayer–Huggins (LAMMPS `pair_style born`),

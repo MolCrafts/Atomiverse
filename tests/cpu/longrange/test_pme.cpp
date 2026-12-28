@@ -256,7 +256,9 @@ TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild)
             << "Voigt " << s;
         // And stress itself must have changed under the scale.
         if (s < 3)
+        {
             EXPECT_NE(s_reused[s], s0[s]);
+        }
     }
     EXPECT_EQ(pme.lifecycle_stats().cell_refreshes, 1u);
     pme.destroy({ctx, frame});
