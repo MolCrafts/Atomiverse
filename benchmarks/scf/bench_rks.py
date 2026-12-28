@@ -6,6 +6,14 @@ from benchmarks.scf.dft import row
 SPEC = Method(
     id="rks",
     rows=[
+        row(
+            "RKS",
+            "WB97M",
+            "energy",
+            ["wb97m_water", "peroxide"],
+            basis="def2-TZVPPD",
+            vv10=True,
+        ),
         row("RKS", "PW92", "energy", ["water", "water_asymmetric"]),
         row("RKS", "PW92", "forces", ["water", "water_asymmetric"]),
         row("RKS", "PW92", "energy", ["water", "water_chain16"], basis="def2-SVP"),

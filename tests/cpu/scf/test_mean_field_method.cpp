@@ -318,6 +318,22 @@ TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement) {
     }
 }
 
+TEST(MeanFieldMethod, RunRejectsVv10ExchangeOverride) {
+    auto frame = make_h2_frame();
+    RKS rks{BasisSet::STO3G, cpu::xc::XCType::WB97M};
+    UKS uks{BasisSet::STO3G, 1, 1, cpu::xc::XCType::WB97M};
+    auto check = [&](auto& method) {
+        EXPECT_LT(method.hybrid_alpha_override, 0.0);
+        method.vv10 = true;
+        for (double alpha : {0.0, 0.1}) {
+            method.hybrid_alpha_override = alpha;
+            EXPECT_THROW(method.run(frame), std::invalid_argument);
+        }
+    };
+    check(rks);
+    check(uks);
+}
+
 TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham) {
     cpu::Frame f = make_h2_frame();
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};

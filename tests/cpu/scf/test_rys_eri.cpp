@@ -701,7 +701,7 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders) {
     }
 }
 
-TEST(RysEri, RysEriBlockMatchesScalarEriForUncachedHighAngularOffsets) {
+TEST(RysEri, RysEriBlockMatchesScalarEriForHighAngularOffsets) {
     const double alpha = 1.2;
     const double coeff = 0.8;
     const native::ShellBlock fa{1, &alpha, &coeff, {0.1, 0.2, -0.3}, 3, 10, 0};
@@ -721,7 +721,8 @@ TEST(RysEri, RysEriBlockMatchesScalarEriForUncachedHighAngularOffsets) {
             block.coeff,  {block.center[0], block.center[1], block.center[2]},
             block.l,      cart};
     };
-    const native::ShellBlock* quartets[][2] = {{&sa, &gb}, {&fa, &fb}};
+    const native::ShellBlock* quartets[][2] = {
+        {&sa, &sa}, {&sa, &fb}, {&sa, &gb}, {&fa, &fb}};
     for (const auto& bra : quartets) {
         const auto& A = *bra[0];
         const auto& B = *bra[1];

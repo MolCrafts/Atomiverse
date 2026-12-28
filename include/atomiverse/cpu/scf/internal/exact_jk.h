@@ -44,11 +44,12 @@ class ExactJK {
     /// zero selects the automatic engine's bounded-memory execution.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
     /// @param threshold Schwarz cutoff for shell pairs and quartets.
+    /// @param reserve_lr_cache Leave half the direct cache for erf exchange.
     /// @throws std::invalid_argument for a negative/nonfinite budget, cutoff or
     ///         omega, or omega > 0 with only dense ERIs available.
     void prepare(const IntegralView& ints, double memory_mb = 4000.0,
-                 bool mpi = false, double omega = 0.0,
-                 double threshold = 1e-13);
+                 bool mpi = false, double omega = 0.0, double threshold = 1e-13,
+                 bool reserve_lr_cache = false);
 
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.

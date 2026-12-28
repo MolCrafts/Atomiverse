@@ -504,6 +504,8 @@ vib::HessianResult Hessian<RKS>::run(Frame& frame,
             return run(native, guess);
         });
     RKS& mf = *mf_;
+    if (mf.vv10)
+        throw std::invalid_argument("VV10 Hessians are unavailable");
     // FD of analytic RKS forces. Full CPKS is not this path.
     return finite_difference_hessian(
         mf, frame, guess, [] {},
@@ -541,6 +543,8 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame,
             return run(native, guess);
         });
     UKS& mf = *mf_;
+    if (mf.vv10)
+        throw std::invalid_argument("VV10 Hessians are unavailable");
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
         mf, frame, guess,

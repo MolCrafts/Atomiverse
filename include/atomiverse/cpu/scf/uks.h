@@ -16,8 +16,13 @@ namespace scf {
 ///        electrons, for open-shell / spin-polarized systems.
 class UKS : public MeanFieldMethod<UKS> {
   public:
-    const int n_alpha;   ///< Alpha (spin-up) electrons.
-    const int n_beta;    ///< Beta (spin-down) electrons.
+    const int n_alpha; ///< Alpha (spin-up) electrons.
+    const int n_beta;  ///< Beta (spin-down) electrons.
+    /// @brief Include self-consistent VV10 in standalone WB97M energies.
+    bool vv10 = false;
+    /// @brief Read the last converged nonlocal contribution.
+    /// @return VV10 energy in Hartree, zero when disabled.
+    double nonlocal_energy() const;
     const xc::XCType xc; ///< Exchange–correlation functional.
 
     /// @brief Construct UKS (Hcore guess, DIIS 6 vectors,
