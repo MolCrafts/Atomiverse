@@ -1,5 +1,6 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -129,13 +130,14 @@ struct RKS::Cycle {
         if (host)
             cudaFreeHost(host);
     }
-    void setup(const int* z, const cpu::scf::native::Atom* atoms) {
+    void setup(const Box& box, const int* z,
+               const cpu::scf::native::Atom* atoms) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
         order.reserve(stream);
         ATV_CUDA_CHECK(device_malloc(&device, sizeof(Result)));
         ATV_CUDA_CHECK(cudaMemsetAsync(device, 0, sizeof(Result), stream));
         integrals.build(ctx, w);
-        integrals.refresh(ctx, w, order, nullptr, &device->error);
+        integrals.refresh(ctx, box, w, order, nullptr, &device->error);
         mixer.build(ctx, w);
         solver.build(ctx, w);
         require_blas(cublasCreate(&blas));
@@ -230,6 +232,10 @@ void RKS::run(cpu::Frame& frame) {
         || conv_tol_grad == 0)
         throw std::invalid_argument(
             "Invalid CUDA RKS size or convergence settings");
+    // The integrals see the molecule whole; the Frame keeps its coordinates.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
     std::vector<int> z(na);
     std::vector<cpu::scf::native::Atom> atoms(na);
     for (int i = 0; i < na; ++i) {
@@ -238,9 +244,9 @@ void RKS::run(cpu::Frame& frame) {
             throw std::invalid_argument("CUDA RKS needs MINAO data for Z="
                                         + std::to_string(z[i]));
         atoms[i] = {z[i],
-                    {frame.span(kAtom_x)[i] * units::kAngstromInBohr,
-                     frame.span(kAtom_y)[i] * units::kAngstromInBohr,
-                     frame.span(kAtom_z)[i] * units::kAngstromInBohr}};
+                    {whole.span(kAtom_x)[i] * units::kAngstromInBohr,
+                     whole.span(kAtom_y)[i] * units::kAngstromInBohr,
+                     whole.span(kAtom_z)[i] * units::kAngstromInBohr}};
     }
     if (!cpu::scf::internal::sto3g_sp_uniform(BasisSet::STO3G, z.data(), na))
         throw std::invalid_argument("CUDA RKS requires STO-3G s/p shells");
@@ -262,7 +268,7 @@ void RKS::run(cpu::Frame& frame) {
         auto stream = static_cast<cudaStream_t>(backend_->context().stream);
         Cycle cycle({stream, backend_->frame(), 0}, shells, electrons / 2, tol,
                     conv_tol_grad < 0 ? sqrt(tol) : conv_tol_grad);
-        cycle.setup(z.data(), atoms.data());
+        cycle.setup(backend_->context().host_box, z.data(), atoms.data());
         cycle_ = &cycle;
         for (int i = 0; i <= max_iter; ++i)
             backend_->execute_phases(plan(), i, 0, plan().slots.size());

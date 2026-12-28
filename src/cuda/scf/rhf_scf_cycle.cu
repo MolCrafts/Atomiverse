@@ -75,11 +75,11 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame,
     built_ = true;
 }
 
-void RhfScfCycle::refresh(void* stream, cuda::Frame& frame, EriPairOrder& order,
-                          const double* positions_bohr) {
+void RhfScfCycle::refresh(void* stream, cuda::Frame& frame, const Box& box,
+                          EriPairOrder& order, const double* positions_bohr) {
     control_->begin();
-    rhf_fock_->refresh({stream, frame, 0}, workspace_, order, positions_bohr,
-                       first_error());
+    rhf_fock_->refresh({stream, frame, 0}, box, workspace_, order,
+                       positions_bohr, first_error());
 }
 
 void RhfScfCycle::begin(void* stream, double gradient_limit) {

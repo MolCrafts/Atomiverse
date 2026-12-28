@@ -50,6 +50,23 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital) {
         }
     }
 }
+TEST(XDM, RunKeepsAMoleculeAcrossTheCellFaceWhole) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = 0.25 - i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    SlaterDeterminant det(
+        RealMatrix{{0.15432897070298 / 0.15432897, 0.}, {0., 0.}},
+        RealVector{0., 0.}, RealVector{1., 0.}, 1);
+    ATV::cuda::scf::XDM model(BasisSet::STO3G, 0.754, 1.102,
+                              {{1, 1, 1, {{0, 0, 1, 0}}}});
+    const double energy = model.run(frame, det);
+    frame.span(kAtom_x)[1] += 32;
+    EXPECT_NEAR(model.run(frame, det), energy, 1e-12 * std::abs(energy));
+}
 TEST(XDM, RunRejectsInvalidMetricAndCoincidentCenters) {
     cpu::Frame frame(2);
     for (int i = 0; i < 2; ++i) {

@@ -9,6 +9,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
@@ -109,19 +110,20 @@ __global__ void scales(System s) {
         s.scale[k] = s.table[s.z[i / 2]].scale[i % 2][s.z[j / 2]][j % 2];
     }
 }
-__global__ void coordinates(System s, Frame f) {
+__global__ void coordinates(System s, Frame f, Box box) {
     int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i >= s.atoms)
         return;
     const auto& a = f.atoms;
-    Vec r;
-    if (s.input) {
+    const auto cell = box.current();
+    // The FP64 input carries the image flags of the Frame it came from.
+    const auto r0 = s.input ? cuda::internal::image_offset(cell, a.image, i)
+                            : cuda::internal::open_position(a, cell, i);
+    Vec r{{r0.x * units::kAngstromInBohr, r0.y * units::kAngstromInBohr,
+           r0.z * units::kAngstromInBohr}};
+    if (s.input)
         for (int k = 0; k < 3; ++k)
-            r.x[k] = s.input[i].x[k] * s.input_to_bohr;
-    } else
-        r = Vec{{load_position(a.x, a.x_corr, i) * units::kAngstromInBohr,
-                 load_position(a.y, a.y_corr, i) * units::kAngstromInBohr,
-                 load_position(a.z, a.z_corr, i) * units::kAngstromInBohr}};
+            r.x[k] += s.input[i].x[k] * s.input_to_bohr;
     if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1])
         || !isfinite(r.x[2]))
         atomicCAS(&s.state->error, 0, -1);
@@ -766,12 +768,13 @@ struct GFN1::Workspace {
         loop.add_criterion(internal::SccResidual{method.scc_tol});
         loop.capture(ctx, method.max_scc);
     }
-    void evaluate(Frame frame, cudaStream_t stream, bool forces,
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces,
                   double kelvin) {
         ATV_CUDA_CHECK(cudaMemsetAsync(s.state, 0, sizeof(State), stream));
         ATV_CUDA_CHECK(
             cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
-        coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame);
+        coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame,
+                                                                      box);
         s.g.update(s.atoms, s.n, stream);
         reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         dispersion<false><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
@@ -821,7 +824,7 @@ void GFN1::upload_geometry(std::span<const Position> positions,
 void GFN1::launch(const LaunchContext& ctx) {
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
                                                 ctx.frame);
-    work_->evaluate(scope.frame(),
+    work_->evaluate(scope.frame(), ctx.runtime.host_box,
                     static_cast<cudaStream_t>(ctx.runtime.stream),
                     ctx.forces_requested, electronic_temperature);
     scope.publish();

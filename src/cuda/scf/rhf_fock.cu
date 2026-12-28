@@ -11,6 +11,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
@@ -64,29 +65,24 @@ __global__ void scale_columns_by_rsqrt_kernel(prec_t* __restrict__ U,
 }
 
 // ── Wave 2: geometry pack without host D2H ─────────────────────────────
-// Frame stores SoA positions in Å. Integral kernels want [natm×3] Bohr and
+// Frame stores SoA positions in Å, wrapped into the cell. The integral
+// kernels want the whole molecule as [natm×3] Bohr and
 // pure-s shell centers (= nuclear positions). One thread per atom.
 // Skills: choose-launch-configuration (1D 256), handle-boundary (a < natm),
 // optimize-global-memory (coalesced SoA loads; stores write 3 consecutive
 // prec_t per atom — small write stride).
 // Pack nuclear positions only; shell centers filled by expand_s_shells_kernel.
-__global__ void pack_atom_pos_bohr_kernel(
-    prec_t* __restrict__ atom_pos, // [natm * 3] Bohr
-    const pos_t* __restrict__ x_A, const pos_t* __restrict__ y_A,
-    const pos_t* __restrict__ z_A, const pos_t* __restrict__ x_corr,
-    const pos_t* __restrict__ y_corr, const pos_t* __restrict__ z_corr,
-    int natm, prec_t a2b) {
+__global__ void
+pack_atom_pos_bohr_kernel(prec_t* __restrict__ atom_pos, // [natm * 3] Bohr
+                          Frame::Atoms atoms, Box box, int natm, prec_t a2b) {
     const int a = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (a >= natm)
         return;
-    // Full-precision coordinate (primary + correction in mixed mode).
-    const prec_t xb = static_cast<prec_t>(load_position(x_A, x_corr, a)) * a2b;
-    const prec_t yb = static_cast<prec_t>(load_position(y_A, y_corr, a)) * a2b;
-    const prec_t zb = static_cast<prec_t>(load_position(z_A, z_corr, a)) * a2b;
+    const auto r = cuda::internal::position_near_first(atoms, box.current(), a);
     const int o = a * 3;
-    atom_pos[o + 0] = xb;
-    atom_pos[o + 1] = yb;
-    atom_pos[o + 2] = zb;
+    atom_pos[o + 0] = static_cast<prec_t>(r.x) * a2b;
+    atom_pos[o + 1] = static_cast<prec_t>(r.y) * a2b;
+    atom_pos[o + 2] = static_cast<prec_t>(r.z) * a2b;
 }
 
 // Wave 3: expand per-atom s-shell table to the full molecule shell list.
@@ -505,9 +501,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
-void RHFFockDevice::refresh(const SolverContext& ctx, SCFWorkspace& ws,
-                            EriPairOrder& order, const double* positions_bohr,
-                            int* first_error) {
+void RHFFockDevice::refresh(const SolverContext& ctx, const Box& box,
+                            SCFWorkspace& ws, EriPairOrder& order,
+                            const double* positions_bohr, int* first_error) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
     auto& scf = ws;
@@ -525,10 +521,8 @@ void RHFFockDevice::refresh(const SolverContext& ctx, SCFWorkspace& ws,
     } else {
         const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
         pack_atom_pos_bohr_kernel<<<cuda::grid_size(natm, block), block, 0,
-                                    stream>>>(
-            scf.d_atom_pos, ctx.frame.atoms.x, ctx.frame.atoms.y,
-            ctx.frame.atoms.z, ctx.frame.atoms.x_corr, ctx.frame.atoms.y_corr,
-            ctx.frame.atoms.z_corr, natm, a2b);
+                                    stream>>>(scf.d_atom_pos, ctx.frame.atoms,
+                                              box, natm, a2b);
     }
     expand_shell_centers_kernel<<<cuda::grid_size(n_shells_, block), block, 0,
                                   stream>>>(

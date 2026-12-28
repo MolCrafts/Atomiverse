@@ -61,6 +61,19 @@ TEST_F(D4, EnergyIncludesTrianglesAcrossScanBlocks) {
     EXPECT_NEAR(gpu.energy(chain), ref, 1e-9 * std::abs(ref));
 }
 
+TEST_F(D4, ForcesKeepAMoleculeAcrossTheCellFaceWhole) {
+    frame.span(kAtom_x)[0] = -0.5;
+    const auto ref = gpu.forces(frame);
+    const double energy = gpu.energy(frame);
+    frame.span(kAtom_x)[0] = 29.5;
+    frame.span(kAtom_image)(0, 0) = -1;
+    EXPECT_NEAR(gpu.energy(frame), energy, 1e-12 * std::abs(energy));
+    const auto got = gpu.forces(frame);
+    for (size_t i = 0; i < ref.size(); ++i)
+        for (int k = 0; k < 3; ++k)
+            EXPECT_NEAR(got[i][k], ref[i][k], 1e-12);
+}
+
 TEST_F(D4, EnergyRejectsMissingReference) {
     frame.span(kAtom_atomic_number)[1] = 95;
     EXPECT_THROW(gpu.energy(frame), std::runtime_error);

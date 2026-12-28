@@ -2,6 +2,7 @@
 #include "esp_samples.h"
 #endif
 #include "../scf/internal/esp_fit.cuh"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/observe/internal/esp_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -323,8 +324,12 @@ scf::internal::Points MKCharges::grid(const cpu::Frame& frame) const {
 }
 std::vector<double> MKCharges::fit(scf::RHF& method,
                                    const cpu::Frame& frame) const {
-    scf::internal::EspGrid probes(frame, *this);
-    return scf::internal::EspFit(frame, probes).molecular(method);
+    // The probes surround the same whole molecule that the HF run solves.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
+    scf::internal::EspGrid probes(whole, *this);
+    return scf::internal::EspFit(whole, probes).molecular(method);
 }
 std::vector<double>
 MKCharges::fit_potential(const std::vector<double>& V,
@@ -341,8 +346,12 @@ scf::internal::Points ChelpgCharges::grid(const cpu::Frame& frame) const {
 }
 std::vector<double> ChelpgCharges::fit(scf::RHF& method,
                                        const cpu::Frame& frame) const {
-    scf::internal::EspGrid probes(frame, *this);
-    return scf::internal::EspFit(frame, probes).molecular(method);
+    // The probes surround the same whole molecule that the HF run solves.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
+    scf::internal::EspGrid probes(whole, *this);
+    return scf::internal::EspFit(whole, probes).molecular(method);
 }
 std::vector<double>
 ChelpgCharges::fit_potential(const std::vector<double>& V,

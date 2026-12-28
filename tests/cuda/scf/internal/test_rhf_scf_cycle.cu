@@ -74,10 +74,10 @@ TEST_F(RhfScfCycle, RefreshMatchesAFreshBuildAtTheNewGeometry) {
     for (bool ragged : {false, true}) {
         SCOPED_TRACE(ragged ? "ragged shells" : "uniform s/p shells");
         auto moved = make(ragged), fresh = make(ragged);
-        moved->refresh(nullptr, frame, order, first);
+        moved->refresh(nullptr, frame, {}, order, first);
         const auto old = integrals(moved->workspace());
-        moved->refresh(nullptr, frame, order, second);
-        fresh->refresh(nullptr, frame, order, second);
+        moved->refresh(nullptr, frame, {}, order, second);
+        fresh->refresh(nullptr, frame, {}, order, second);
         const auto got = integrals(moved->workspace());
         const auto want = integrals(fresh->workspace());
         double change = 0;

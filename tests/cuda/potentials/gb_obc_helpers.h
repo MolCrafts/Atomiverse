@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "cuda/open_space_helpers.h"
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
@@ -71,5 +72,18 @@ void check_obc() {
                 check(a.span(key)[i], b.span(key)[row]);
         }
     }
+}
+
+/// The molecule stands in open space in both modes without periodic images.
+template <class Device>
+void check_obc_across_face() {
+    using Mode = typename Device::Mode;
+    for (auto mode : {Mode::NoCutoff, Mode::CutoffNonPeriodic})
+        check_molecule_across_face([&](ATV::cuda::Evaluate& eval) {
+            const double cutoff = mode == Mode::NoCutoff ? 0 : 6;
+            if (cutoff)
+                eval.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.5});
+            eval.set_evaluator(Device({1.5, 1.2}, {0.85, 0.85}, mode, cutoff));
+        });
 }
 } // namespace atv_test

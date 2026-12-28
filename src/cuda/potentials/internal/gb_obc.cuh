@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include "cluster_tile.cuh"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
@@ -20,6 +21,7 @@ struct Work {
     double *born, *chain, *radii, *channels;
     double3* direct;
     int* error;
+    pos_t* open; ///< x | y | z of a solute in open space, null when periodic.
 };
 struct Tiles {
     const int *index, *rows, *cols;
@@ -47,6 +49,15 @@ static __global__ void gather(Tiles t, Work w, Frame::Atoms atoms,
             slot = {i, types[type], atoms.charge[i]};
     }
     w.slots[s] = slot;
+    if (w.open) {
+        const auto r =
+            i >= 0 ? cuda::internal::open_position(atoms, t.box.current(), i)
+                   : double3{};
+        const int padded = t.clusters * width;
+        w.open[s] = pos_t(r.x);
+        w.open[padded + s] = pos_t(r.y);
+        w.open[2 * padded + s] = pos_t(r.z);
+    }
     if (s == 0 && t.periodic) {
         const auto box = t.box.current();
         for (int d = 0; d < 3; ++d) {
@@ -192,6 +203,7 @@ struct ObcState {
     thrust::device_vector<obc::Slot> slots;
     thrust::device_vector<double> born, chain, radii, channels;
     thrust::device_vector<double3> direct;
+    thrust::device_vector<pos_t> open;
     thrust::device_vector<int> error;
     double k;
 
@@ -227,6 +239,8 @@ struct ObcState {
         born.resize(padded);
         chain.resize(padded);
         direct.resize(padded);
+        if (self.model_.mode != ObcModel::Mode::CutoffPeriodic)
+            open.resize(3 * padded);
         radii.resize(n);
 
         channels.resize(2);
@@ -253,21 +267,27 @@ struct ObcState {
             && (!p || !p->cl_row_ptr || p->num_clusters != clusters))
             throw std::runtime_error(std::string(name)
                                      + ": rebuild the cluster list");
+        // Without periodic images the solute stands in open space.
+        const bool periodic =
+            self.model_.mode == ObcModel::Mode::CutoffPeriodic;
+        pos_t* whole = periodic ? nullptr : open.data().get();
+        const int padded = clusters * width;
         Tiles tiles{p ? p->cl_orig_index : nullptr,
                     p ? p->cl_row_ptr : nullptr,
                     p ? p->cl_col_idx : nullptr,
-                    p ? p->cl_x : f.atoms.x,
-                    p ? p->cl_y : f.atoms.y,
-                    p ? p->cl_z : f.atoms.z,
+                    periodic ? p->cl_x : whole,
+                    periodic ? p->cl_y : whole + padded,
+                    periodic ? p->cl_z : whole + 2 * padded,
                     n,
                     clusters,
                     p ? p->cluster_pair_capacity : 0,
                     self.model_.cutoff,
-                    self.model_.mode == ObcModel::Mode::CutoffPeriodic,
+                    periodic,
                     ctx.runtime.host_box};
-        Work w{slots.data().get(), born.data().get(),     chain.data().get(),
-               radii.data().get(), channels.data().get(), direct.data().get(),
-               error.data().get()};
+        Work w{slots.data().get(),    born.data().get(),
+               chain.data().get(),    radii.data().get(),
+               channels.data().get(), direct.data().get(),
+               error.data().get(),    whole};
         const int blocks = (n + threads - 1) / threads;
         const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         gather<<<blocks, threads, 0, stream>>>(

@@ -1,5 +1,6 @@
 #include "../../cpu/scf/internal/d4_basis.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -486,8 +487,12 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const {
         workspace_ = std::move(next);
     }
     auto& w = *workspace_;
-    auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
-         posz = frame.span(kAtom_z);
+    // The box holds no lattice sum here, so the molecule must be whole.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::images);
+    auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
+         posz = whole.span(kAtom_z);
     for (int i = 0; i < n; ++i) {
         w.host[i] = x[i] * units::kAngstromInBohr;
         w.host[n + i] = y[i] * units::kAngstromInBohr;

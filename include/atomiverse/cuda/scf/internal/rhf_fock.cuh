@@ -3,6 +3,7 @@
 ///
 /// Owned by `the concrete method (cuda::scf::RHF) private cycle` only.
 #pragma once
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <vector>
@@ -64,9 +65,11 @@ class RHFFockDevice {
     /// @brief Recompute the integrals and the orthogonalizer.
     ///
     /// Neither allocates nor waits for the device.
+    /// @param box Cell of the Frame; each atom is taken at its periodic image
+    ///        nearest to atom 0, so a molecule across a face stays whole.
     /// @param positions_bohr Host positions [Bohr]; null reads the Frame.
     /// @param first_error Device word for the first overlap eigensolver error.
-    void refresh(const SolverContext& ctx, SCFWorkspace& ws,
+    void refresh(const SolverContext& ctx, const Box& box, SCFWorkspace& ws,
                  EriPairOrder& order, const double* positions_bohr,
                  int* first_error);
     void step(const SolverContext& ctx, SCFWorkspace& ws);

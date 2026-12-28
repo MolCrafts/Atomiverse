@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
@@ -36,15 +37,15 @@ struct System {
 // D4 also uses PairDistance and the CN constants.
 #include "gfn0_d4.cuh"
 
-__global__ void geometry(System s, Frame f, const int* species) {
+__global__ void geometry(System s, Frame f, Box box, const int* species) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= s.n)
         return;
     const auto& a = f.atoms;
-    s.xyz[i] = load_position(a.x, a.x_corr, i) * units::kAngstromInBohr;
-    s.xyz[s.n + i] = load_position(a.y, a.y_corr, i) * units::kAngstromInBohr;
-    s.xyz[2 * s.n + i] =
-        load_position(a.z, a.z_corr, i) * units::kAngstromInBohr;
+    const auto r = cuda::internal::open_position(a, box.current(), i);
+    s.xyz[i] = r.x * units::kAngstromInBohr;
+    s.xyz[s.n + i] = r.y * units::kAngstromInBohr;
+    s.xyz[2 * s.n + i] = r.z * units::kAngstromInBohr;
     if (species[i] != a.atomic_number[i] || !isfinite(s.xyz[i])
         || !isfinite(s.xyz[s.n + i]) || !isfinite(s.xyz[2 * s.n + i]))
         atomicCAS(s.error, 0, 1);
@@ -218,7 +219,7 @@ struct GFN0::Workspace {
     }
 
     template <bool Grad>
-    void evaluate(Frame frame, cudaStream_t stream) {
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream) {
         int n = s.n, m = s.m, o = s.occupied;
         int blocks = (n + 127) / 128, rows = (n + 3) / 4;
         dim3 orbitals_grid((m + 3) / 4, m);
@@ -233,7 +234,7 @@ struct GFN0::Workspace {
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(s.ad, 0, (n + 1) * sizeof(double), stream));
         }
-        geometry<<<blocks, 128, 0, stream>>>(s, frame, species);
+        geometry<<<blocks, 128, 0, stream>>>(s, frame, box, species);
         pair_setup<<<rows, 128, 0, stream>>>(s, pair);
         d4_setup<<<blocks, 128, 0, stream>>>(s, d4);
         solve(false, stream);
@@ -296,9 +297,9 @@ void GFN0::launch(const LaunchContext& ctx) {
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
                                                 ctx.frame);
     if (ctx.forces_requested)
-        work_->evaluate<true>(scope.frame(), stream);
+        work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream);
     else
-        work_->evaluate<false>(scope.frame(), stream);
+        work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream);
     scope.publish();
 }
 void GFN0::on_retrieve(const BuildContext& ctx) {

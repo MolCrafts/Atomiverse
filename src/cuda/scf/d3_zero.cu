@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/scf/d3_zero.cuh"
@@ -60,9 +61,9 @@ struct Data {
     double *cn, *weight, *derivative, *dedcn, *energy;
 };
 
-__device__ Atom read_atom(Frame::Atoms a, int i) {
-    return {load_position(a.x, a.x_corr, i), load_position(a.y, a.y_corr, i),
-            load_position(a.z, a.z_corr, i), a.atomic_number[i]};
+__device__ Atom read_atom(Frame::Atoms a, const Box& cell, int i) {
+    const auto r = cuda::internal::open_position(a, cell, i);
+    return {r.x, r.y, r.z, a.atomic_number[i]};
 }
 
 template <class Pair>
@@ -71,8 +72,8 @@ __global__ void prepare(Data<Pair> d, Frame::Atoms a, Box box, double search,
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= d.n)
         return;
-    const auto p = read_atom(a, i), origin = read_atom(a, 0);
     const auto cell = box.current();
+    const auto p = read_atom(a, cell, i), origin = read_atom(a, cell, 0);
     // The diameter along each axis is bounded by twice the largest
     // displacement from the first atom, independent of global translation.
     if (p.species < 1 || p.species >= elements || !cell.ortho

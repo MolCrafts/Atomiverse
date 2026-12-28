@@ -6,6 +6,7 @@ import pytest
 
 import atomiverse as av
 from _domains import needs
+from atomiverse._binding import _cpp
 
 BOX = 30.0
 WATER = np.array([[0, 0, 0], [0.7572, 0.586, 0], [-0.7572, 0.586, 0]])
@@ -62,3 +63,75 @@ def test_molecule_across_the_cell_face(term):
     assert abs(results[0][0]) > 1e-6
     assert results[1][0] == pytest.approx(results[0][0], abs=1e-7)
     np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-6)
+
+
+def _run(term, frame, device):
+    """Energy [eV] and forces [eV/Å] of a term mounted on ``Evaluate``."""
+    driver = av.Evaluate(device=device, units="metal")
+    driver.set_evaluator(term)
+    driver.run(frame)
+    atoms = frame["atoms"]
+    return frame.meta["energy"], np.column_stack([atoms["f" + k] for k in "xyz"])
+
+
+def _cuda(name, *flags):
+    """Marks of a row that needs the CUDA class ``name``."""
+    return [*(needs(f) for f in flags),
+            pytest.mark.skipif(not hasattr(_cpp, name), reason="needs ATV_BUILD_CUDA")]
+
+
+def _cuda_gb(name):
+    from atomiverse.potentials import cuda
+
+    return getattr(cuda, name)(RADII, SCALES)
+
+
+def _cuda_rhf(frame):
+    method = av.scf.CudaRHF("STO-3G")
+    forces = method.forces(frame)
+    return frame.meta["energy"], forces
+
+
+def _cuda_rks(frame):
+    av.scf.CudaRKS("STO-3G", "LSDA").run(frame)
+    return frame.meta["energy"], np.zeros((3, 3))  # the method has no forces
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        pytest.param(lambda f: _run(av.GbObc1(RADII, SCALES), f, "cpu"), id="GbObc1-cpu"),
+        pytest.param(lambda f: _run(av.GbObc2(RADII, SCALES), f, "cpu"), id="GbObc2-cpu"),
+        pytest.param(lambda f: _run(av.D3Zero(), f, "cpu"), id="D3Zero-cpu", marks=_HF),
+        pytest.param(lambda f: _run(av.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
+        pytest.param(lambda f: _run(av.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(av.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda",
+                     marks=_cuda("_CudaGbObc1")),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda",
+                     marks=_cuda("_CudaGbObc2")),
+        pytest.param(lambda f: _run(av.GFN1(device="cuda"), f, "cuda"), id="GFN1-cuda",
+                     marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL")),
+        pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
+        pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
+    ],
+)
+@needs("ATV_BUILD_POTENTIALS")
+def test_wrapped_input_with_image_flags(run):
+    """A Frame as an MD run leaves it: atoms in the cell, their images counted."""
+    whole = _water([0.1, BOX / 2, BOX / 2])
+    wrapped = _water([0.1, BOX / 2, BOX / 2])
+    atoms = wrapped["atoms"]
+    x = np.array(atoms["x"])
+    image = np.floor(x / BOX).astype(np.int32)
+    assert image.tolist() == [0, 0, -1]
+    torn = x - BOX * image
+    atoms["x"] = torn
+    atoms["ix"] = image
+    atoms["iy"] = atoms["iz"] = np.zeros(3, dtype=np.int32)
+    energy, forces = run(whole)
+    got, got_forces = run(wrapped)
+    assert abs(energy) > 1e-6
+    assert got == pytest.approx(energy, abs=1e-7)
+    np.testing.assert_allclose(got_forces, forces, atol=1e-6)
+    np.testing.assert_allclose(wrapped["atoms"]["x"], torn, atol=1e-6)

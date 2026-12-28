@@ -110,10 +110,10 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         throw std::runtime_error("UHF: failed to set cuBLAS stream");
 }
 
-void UHFFockDevice::refresh(const SolverContext& ctx, SCFWorkspace& ws,
-                            EriPairOrder& order, const double* positions_bohr,
-                            int* first_error) {
-    integrals_.refresh(ctx, ws, order, positions_bohr, first_error);
+void UHFFockDevice::refresh(const SolverContext& ctx, const Box& box,
+                            SCFWorkspace& ws, EriPairOrder& order,
+                            const double* positions_bohr, int* first_error) {
+    integrals_.refresh(ctx, box, ws, order, positions_bohr, first_error);
 }
 
 void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws,

@@ -107,10 +107,10 @@ void UhfScfCycle::build(void* stream, cuda::Frame& frame) {
     built_ = true;
 }
 
-void UhfScfCycle::refresh(void* stream, cuda::Frame& frame, EriPairOrder& order,
-                          const double* positions_bohr) {
+void UhfScfCycle::refresh(void* stream, cuda::Frame& frame, const Box& box,
+                          EriPairOrder& order, const double* positions_bohr) {
     control_->begin();
-    fock_->refresh({stream, frame, 0}, workspace_, order, positions_bohr,
+    fock_->refresh({stream, frame, 0}, box, workspace_, order, positions_bohr,
                    &control_->status()->failed);
 }
 
