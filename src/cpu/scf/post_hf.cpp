@@ -27,7 +27,6 @@
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
-#include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
@@ -1145,77 +1144,73 @@ EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
                                               int n_states)
     requires std::is_same_v<Method, RHF>
 {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return cvs_eom_ip_ccsd(native, n_core, n_states);
-        });
-    if (n_core < 1 || n_states < 1 || frozen != 0 || !std::isfinite(tol)
-        || tol <= 0 || max_iter < 1)
-        throw std::invalid_argument("CVS-IP requires positive counts and "
-                                    "tolerance and all-electron CCSD");
-    auto& mf = *mf_;
-    if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
-        || !mf.ecp.empty())
-        throw std::invalid_argument(
-            "CVS-IP requires molecular all-electron RHF with exact integrals");
-    const auto prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::cvs_eom_ip_ccsd");
-    mf.materialize_eri_();
-    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), diis);
-    const auto& cycle = *loop_->cycle;
-    const ATV::scf::internal::IpAdcSpace space(cycle.no, cycle.nv, n_core);
-    if (n_states > space.dimension())
-        throw std::invalid_argument("Too many CVS-IP states");
-    const auto ground =
-        walk_amplitudes(frame, Write::Overwrite, prior, max_iter);
-    auto result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2,
-                                     mf.determinant().orbital_energies(
-                                         SlaterDeterminant::Spin::alpha),
-                                     n_core)
-                      .solve(n_states);
-    result.e_corr_ha = cycle.e_corr;
-    result.e_ccsd_ha = ground.e_tot;
-    result.ccsd_iterations = ground.iterations;
-    return result;
+    return charged<EOMIPCCSDResult>(frame, n_states, n_core);
 }
 
 template <typename Method>
 EOMIPCCSDResult CCSD<Method>::eom_ip_ccsd(Frame& frame, int n_states) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return eom_ip_ccsd(native, n_states);
-        });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ip_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "CCSD::eom_ip_ccsd: closed-shell RHF reference only — EOM-IP "
-            "is CCSD.ipccsd (PySCF), not a UHF / ROHF / GHF entry "
-            "(no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CCSD::eom_ip_ccsd");
-    mf.materialize_eri_();
-    return eom_ip_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+    return charged<EOMIPCCSDResult>(frame, n_states, std::nullopt);
 }
 
 template <typename Method>
 EOMEACCSDResult CCSD<Method>::eom_ea_ccsd(Frame& frame, int n_states) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return eom_ea_ccsd(native, n_states);
-        });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ea_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
+    return charged<EOMEACCSDResult>(frame, n_states, std::nullopt);
+}
+
+template <typename Method>
+template <class Result>
+Result CCSD<Method>::charged(Frame& frame, int n_states,
+                             std::optional<int> core) {
+    if constexpr (!std::is_same_v<Method, RHF>) {
         throw std::invalid_argument(
-            "CCSD::eom_ea_ccsd: closed-shell RHF reference only — EOM-EA "
-            "is CCSD.eaccsd (PySCF), not a UHF / ROHF / GHF entry "
-            "(no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CCSD::eom_ea_ccsd");
-    mf.materialize_eri_();
-    return eom_ea_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+            "Charged EOM requires a closed-shell RHF reference");
+    } else {
+        if (core.value_or(1) < 1 || n_states < 1 || frozen != 0
+            || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
+            throw std::invalid_argument("Charged EOM requires positive counts "
+                                        "and tolerance and all-electron CCSD");
+        auto& mf = *mf_;
+        if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
+            || !mf.ecp.empty())
+            throw std::invalid_argument(
+                "Charged EOM requires molecular all-electron RHF with exact "
+                "integrals");
+        if (units::needs_conversion(frame, "electronic"))
+            return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+                return charged<Result>(native, n_states, core);
+            });
+        const auto prior = capture(frame);
+        drive_converged(mf, frame, nullptr, "CCSD charged EOM");
+        mf.materialize_eri_();
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis);
+        const auto& cycle = *loop_->cycle;
+        constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
+        const int pairs = ip ? cycle.no : cycle.nv;
+        const int active = core.value_or(pairs);
+        const ATV::scf::internal::IpAdcSpace space(
+            pairs, ip ? cycle.nv : cycle.no, active);
+        if (n_states > space.dimension())
+            throw std::invalid_argument("Too many charged EOM states");
+        const auto ground =
+            walk_amplitudes(frame, Write::None, prior, max_iter);
+        const auto& eps =
+            mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
+        Result result;
+        if constexpr (ip)
+            result =
+                internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active)
+                    .solve(n_states);
+        else
+            result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps)
+                         .solve(n_states);
+        result.e_corr_ha = cycle.e_corr;
+        result.e_ccsd_ha = ground.e_tot;
+        result.ccsd_iterations = ground.iterations;
+        store_energy(frame, ground.e_tot * units::kHartreeInEv,
+                     Write::Overwrite, prior);
+        return result;
+    }
 }
 
 template <typename Method>

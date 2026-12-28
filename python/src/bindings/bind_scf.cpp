@@ -1687,6 +1687,14 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::EOMEACCSDResult;
+    nb::class_<EOMEACCSDResult>(m, "EOMEACCSDResult")
+        .def_ro("energy_ev", &EOMEACCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMEACCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMEACCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMEACCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMEACCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMEACCSDResult::converged);
     using ATV::cpu::scf::CCSDTResult;
     nb::class_<CCSDTResult>(m, "CCSDTResult",
                             "Restricted CCSD(T) energies in Hartree.")
@@ -1741,6 +1749,26 @@ void bind_scf(nb::module_& m) {
             [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged",
              [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "eom_ea_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.eom_ea_ccsd(work, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return the lowest spatial E(N+1) - E(N) roots in eV and right "
+            "residuals in Hartree. Publish the neutral total in Frame units.")
+        .def(
+            "eom_ip_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.eom_ip_ccsd(work, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return the lowest spatial E(N-1) - E(N) roots in eV and right "
+            "residuals in Hartree. Publish the neutral total in Frame units.")
         .def(
             "cvs_eom_ip_ccsd",
             [](RestrictedCCSD& self, nb::object frame, int core, int states) {

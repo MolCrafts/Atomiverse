@@ -16,6 +16,7 @@
 /// `ROHF`, `RKS`, …) and drives `run` itself. `MeanFieldMethod` keeps SCF
 /// `run` / `forces` only.
 #pragma once
+#include <optional>
 
 #include <memory>
 
@@ -443,14 +444,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     ///         virtuals, a non-converged SCF or CCSD, or n_states out of range.
     EOMEECCSDResult eom_ee_ccsd(Frame& frame, int n_states = 1);
 
-    /// @brief EOM-IP-CCSD ionization potentials. Mirrors
-    ///        `pyscf.cc.ccsd.CCSD.ipccsd` (`eom_gccsd.EOMIP`). Not a member
-    ///        of `RHF`.
-    /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
-    /// @param n_states Number of lowest unique ionization roots (≥ 1).
-    /// @return Ionization ω [eV] plus CCSD energetics [Hartree].
-    /// @throws std::invalid_argument on a non-restricted reference, a
-    ///         non-converged SCF or CCSD, or n_states out of range.
+    /// @brief Restricted all-electron EOM-IP with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the neutral CCSD total.
+    /// @param n_states Lowest real roots, from 1 through o + o²v for o occupied and v virtual orbitals.
+    /// @return E(N−1) − E(N) [eV], neutral energies and right residuals [Ha].
     EOMIPCCSDResult eom_ip_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief All-electron restricted CVS-IP with spatial multiplicities.
@@ -461,14 +458,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
         requires std::is_same_v<Method, RHF>;
 
-    /// @brief EOM-EA-CCSD electron-attachment energies. Mirrors
-    ///        `pyscf.cc.ccsd.CCSD.eaccsd` (`eom_gccsd.EOMEA`). Not a member
-    ///        of `RHF`.
-    /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
-    /// @param n_states Number of lowest unique attachment roots (≥ 1).
-    /// @return Attachment ω [eV] plus CCSD energetics [Hartree].
-    /// @throws std::invalid_argument on a non-restricted reference, a
-    ///         non-converged SCF or CCSD, or n_states out of range.
+    /// @brief Restricted all-electron EOM-EA with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the neutral CCSD total.
+    /// @param n_states Lowest real roots, from 1 through v + ov² for o occupied and v virtual orbitals.
+    /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief EOM-SF-CCSD spin-flip excitations. Mirrors
@@ -499,6 +492,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 
   private:
     enum class Write { None, Overwrite, Accumulate };
+    template <class Result>
+    Result charged(Frame& frame, int n_states, std::optional<int> core);
     struct Loop;
     struct PriorEnergy {
         bool energy = false;

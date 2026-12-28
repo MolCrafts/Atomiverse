@@ -42,7 +42,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
-| EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd` |
+| EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd` CCSD.eom_ip_ccsd and CCSD.eom_ea_ccsd return spatial roots and right residuals. [evidence](../../regressions/scf/eom-cc/charged) |
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [evidence](../../regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
