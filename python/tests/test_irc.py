@@ -80,3 +80,19 @@ def test_mode_scale_and_budget(saddle):
     for bad in (np.nan, np.inf, -np.inf):
         with pytest.raises(ValueError):
             irc.run(saddle, bad, 1)
+
+
+def test_unresolved_kick_preserves_previous_result(saddle):
+    irc = Irc(kick=1e-20, max_steps=1)
+    irc.use_muller_brown()
+    with pytest.raises(RuntimeError, match="displacement below coordinate resolution"):
+        irc.run(saddle)
+
+    saddle["atoms"]["x"] = np.array([0.0])
+    irc.run(saddle, 1, 0)
+    expected = irc.forward_energies, irc.backward_energies
+    with pytest.raises(RuntimeError, match="displacement below coordinate resolution"):
+        irc.run(saddle)
+    assert (irc.forward_energies, irc.backward_energies) == expected
+    assert irc.forward_image(0)["atoms"]["x"][0] == 1e-20
+    assert irc.backward_image(0)["atoms"]["x"][0] == -1e-20

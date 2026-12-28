@@ -378,7 +378,7 @@ void bind_path(nb::module_& m) {
         .def("run", &PythonIrc::run, nb::arg("saddle"), nb::arg("mode_x") = 0.0,
              nb::arg("mode_y") = 1.0,
              "Follow both signs of the normalized planar mode without changing "
-             "saddle.")
+             "saddle. Raises RuntimeError if either kick rounds away.")
         .def_prop_ro(
             "forward_energies",
             [](const PythonIrc& s) {

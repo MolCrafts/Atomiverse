@@ -416,6 +416,8 @@ unchanged. Python exposes only this dimensionless surface.
 
 Use finite positive lengths for `kick` and `step`, a finite positive force
 threshold `f_tol` and an integer `max_steps` from 1 through 2147483646.
+If either kick leaves both coordinates unchanged after rounding, `run` raises
+`RuntimeError` and retains the previous successful result.
 Each branch moves along the unit force by at most `step`. Uphill moves and
 reversed directional forces trigger halving. Within energy roundoff the
 force norm must decrease. Stagnation raises after 64 halvings or when the

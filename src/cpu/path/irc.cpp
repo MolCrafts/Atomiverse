@@ -69,26 +69,31 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
         throw std::invalid_argument("Irc: history too large");
     branch.energies.reserve(count);
     branch.samples.reserve(count * n);
-    f.span(kAtom_x)[0] += kick * mx;
-    f.span(kAtom_y)[0] += kick * my;
     const double missing = std::numeric_limits<double>::quiet_NaN();
     double distance = step, previous_norm = 0;
     int retries = 0;
     for (BigInt s = 0;;) {
-        if (s) {
+        bool moved = false;
+        if (s == 0) {
+            auto& x = f.span(kAtom_x)[0];
+            auto& y = f.span(kAtom_y)[0];
+            const auto x0 = x, y0 = y;
+            x += kick * mx;
+            y += kick * my;
+            moved = x != x0 || y != y0;
+        } else {
             const auto& prev = branch.samples[(s - 1) * n];
             int j = 0;
-            bool moved = false;
             for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
                 auto& coordinate = f.span(key)[0];
                 coordinate = prev[j] + distance * (prev[j + 3] / previous_norm);
                 moved |= coordinate != prev[j];
                 ++j;
             }
-            if (!moved)
-                throw std::runtime_error(
-                    "Irc: displacement below coordinate resolution");
         }
+        if (!moved)
+            throw std::runtime_error(
+                "Irc: displacement below coordinate resolution");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             if (!std::isfinite(f.span(key)[0]))
                 throw std::invalid_argument("Irc: nonfinite coordinate");
