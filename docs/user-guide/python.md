@@ -1865,7 +1865,7 @@ np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 For **FIRE**, use the same dimer and replace the block starting at
 `opt = atv.minimizer.Minimize(...)` with the following lines. The first kick would
 move each atom 0.25 Å. The cap limits the drift to 0.125 Å while retaining
-the full pseudo-velocity for the next move.
+the full pseudo-velocity for the next move. `max_step=None` removes the cap.
 
 ```python
 opt = atv.minimizer.Minimize(device="cuda", units="metal")

@@ -1,5 +1,6 @@
 /// @file cuda/minimize/fire.cu
 /// @brief Bitzek et al., PRL 97, 170201 (2006), with the CPU FIRE cold start.
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"

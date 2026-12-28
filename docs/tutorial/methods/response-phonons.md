@@ -385,8 +385,8 @@ Headers `phonon.h`, `phonon_result.h`, `supercell.h`, `phonon_diagonalizer.h`;
 implementation `src/cpu/vibration/phonon.cpp` (`run()` / expand + FD loop).
 The Frame passed to the shared FD sequence already is the 2×2×2 conventional
 supercell (`diamond_conventional(5.431, 2)`, \(N = 64\)), so `Phonon(1,1,1)`
-takes Γ of that cell. To expand a true unit cell instead, set
-`phonon.na = phonon.nb = phonon.nc = 2` or call
+takes Γ of that cell. To expand a true unit cell instead, construct
+`Phonon(2, 2, 2)` or call
 `cpu::vib::expand_supercell(unit, 2, 2, 2)`.
 
 ### Accuracy
