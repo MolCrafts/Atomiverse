@@ -2,8 +2,10 @@
 # The configuration of Microsoft's CCF (C++ Core Guidelines, bugprone, performance, modernize,
 # readability), adapted to numerical code. pre-push checks the changed lines, master every file:
 # python3 .github/check.py tidy
+# ignored-gch: the compile commands name the precompiled header of GCC, which clang cannot read and skips.
 Checks: >
   clang-diagnostic-*,
+  -clang-diagnostic-ignored-gch,
   clang-analyzer-*,
   -clang-analyzer-optin.performance.Padding,
   -clang-analyzer-optin.core.EnumCastOutOfRange,
@@ -90,7 +92,8 @@ Checks: >
 #   simplify-boolean-expr     turns !(x > 0), which rejects NaN, into x <= 0, which does not
 #   trailing-comma            clang-format owns the layout
 HeaderFilterRegex: '/(include/atomiverse|src/(core|cpu)|tests/(core|cpu)|benchmarks/perf|python/src/bindings|app|examples)/'
-ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m)/|lebedev_data'
+# cuda/: a host compiler sees these headers without the device code that uses their types and members.
+ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
 FormatStyle: file
 CheckOptions:
   readability-function-cognitive-complexity.IgnoreMacros: true

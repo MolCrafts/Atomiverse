@@ -1064,6 +1064,18 @@ if(ATV_BUILD_HF)
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
+    # GCC takes the shape copy inside a one-dimensional xtensor assignment for an overrun.
+    set_property(
+        SOURCE
+            src/cpu/scf/internal/gradient.cpp
+            src/cpu/scf/internal/pcm.cpp
+            src/cpu/scf/internal/soscf.cpp
+            src/cpu/scf/internal/stability.cpp
+            src/cpu/scf/tdhf.cpp
+        APPEND
+        PROPERTY
+            COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-array-bounds;-Wno-stringop-overflow>"
+    )
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_HF)
 endif()
 
@@ -1087,6 +1099,14 @@ if(ATV_BUILD_HF OR ATV_BUILD_PW)
         SOURCE src/cpu/xc/wb97m/kernel.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
+    )
+    # The generated kernels compute terms that not every spin case reads.
+    set_property(
+        SOURCE src/cpu/xc/wb97m/kernel.cpp
+        APPEND
+        PROPERTY
+            COMPILE_OPTIONS
+                "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-unused-variable;-Wno-unused-but-set-variable>"
     )
 endif()
 
@@ -1733,6 +1753,8 @@ if(ATV_BUILD_PYTHON)
     endif()
     atv_mark_hip_sources(${_ATV_NB_SRCS})
     nanobind_add_module(_atomiverse NB_SUPPRESS_WARNINGS ${_ATV_NB_SRCS})
+    # The library of nanobind is built in this directory and would get the warnings of this project.
+    target_compile_options(nanobind-static PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
     if(ATV_BUILD_HF)
         target_compile_definitions(
             _atomiverse
