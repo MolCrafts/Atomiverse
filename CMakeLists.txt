@@ -126,11 +126,7 @@ option(
     "Build Particle-Mesh Ewald (PME) electrostatics (CPU: FFTW3, CUDA: cuFFT)"
     OFF
 )
-option(
-    ATV_BUILD_XC_ORACLE
-    "Build libxc-backed XC oracle (test-only scaffolding; deletable after native parity is locked in)"
-    OFF
-)
+option(ATV_BUILD_XC_ORACLE "Build the libxc comparison of the XC functionals (tests only)" OFF)
 # The local MolCrafts/molpy checkout (sibling ../molpy); CI checks it out at
 # MOLPY_COMMIT from .github/ci.toml.
 set(_atv_molpy_default "${CMAKE_SOURCE_DIR}/../molpy")
