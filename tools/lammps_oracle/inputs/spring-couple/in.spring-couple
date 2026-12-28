@@ -1,0 +1,24 @@
+clear
+units lj
+atom_style atomic
+atom_modify map array
+region cell prism 0 16 0 16 0 16 2 1 -1
+create_box 3 cell
+create_atoms 1 single 2 2 2
+create_atoms 2 single 4 5 3
+create_atoms 3 single 7 6 5
+create_atoms 1 single 9 9 9
+mass 1 1
+mass 2 2
+mass 3 3
+set atom 3 image 0 1 0
+group A id 1 2
+group B id 2 3
+pair_style zero 3
+pair_coeff * *
+fix step all nve
+fix couple A spring couple 2.5 B 0.5 NULL -1 {r0}
+fix_modify couple energy yes
+thermo_style custom step pe f_couple
+thermo_modify norm no
+timestep 0.002

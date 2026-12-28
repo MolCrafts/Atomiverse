@@ -40,6 +40,7 @@
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::kAtomGroupMask
 ::: ATV::cpu::md::FixSmdCvel
+::: ATV::cpu::md::FixSpringCouple
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ

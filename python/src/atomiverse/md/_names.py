@@ -24,6 +24,7 @@ FixPlaneForce = _cpp.FixPlaneForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake
+FixSpringCouple = _cpp.FixSpringCouple
 FixSMD = _cpp.FixSMD
 FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043

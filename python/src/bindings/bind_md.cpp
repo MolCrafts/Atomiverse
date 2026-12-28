@@ -73,6 +73,7 @@
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
+#include "atomiverse/cpu/dynamics/fix_spring_couple.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
@@ -264,6 +265,7 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>
+                      || std::is_same_v<Wall, cpu::md::FixSpringCouple>
                       || std::is_same_v<Wall, cpu::md::FixSmdCvel>) {
             if (!attached_springs_.insert(&wall).second)
                 throw std::invalid_argument(wall.name()
@@ -1832,6 +1834,22 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("accumulated_work", &Pull::accumulated_work,
                      "Signed pulling work since setup [energy].");
     md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"),
+           nb::keep_alive<1, 2>());
+    using Couple = cpu::md::FixSpringCouple;
+    nb::class_<Couple>(
+        m, "FixSpringCouple",
+        "Couple unwrapped centers of mass selected by group_mask bits. "
+        "K is energy/length². Subtract offset from B minus A before "
+        "measuring distance to r0 in run lengths. None disables an axis.")
+        .def(nb::init<double, int, int, std::array<std::optional<double>, 3>,
+                      double>(),
+             nb::arg("K"), nb::arg("group_a"), nb::arg("group_b"),
+             nb::arg("offset"), nb::arg("r0") = 0.)
+        .def_prop_ro("device", [](const Couple&) { return "cpu"; })
+        .def_prop_ro("last_energy", &Couple::last_energy)
+        .def_prop_ro("force", &Couple::force)
+        .def_prop_ro("signed_magnitude", &Couple::signed_magnitude);
+    md.def("set_evaluator", &MdHandle::set_wall<Couple>, nb::arg("spring"),
            nb::keep_alive<1, 2>());
     using Spring = cpu::md::FixSpringSelf;
     nb::class_<Spring>(
