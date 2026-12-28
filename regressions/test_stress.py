@@ -13,7 +13,11 @@ def test_stress_is_the_negative_strain_derivative(method):
     assert abs(virial).max() > 0.001
     np.testing.assert_allclose(virial, virial.T)
     for strain in np.random.default_rng(5).normal(size=(2, 3, 3)):
-        strain = (strain + strain.T) / 2 if method.shear else np.diag(np.diag(strain))
+        strain = {
+            "any": (strain + strain.T) / 2,
+            "axes": np.diag(np.diag(strain)),
+            "volume": np.trace(strain) * np.eye(3),
+        }[method.strain]
         strain /= np.linalg.norm(strain)
         far, near = (
             method(system.strained(k * STEP * strain)).energy - method(system.strained(-k * STEP * strain)).energy

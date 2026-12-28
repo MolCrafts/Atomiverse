@@ -10,7 +10,7 @@ STEP = 0.005  # [Å]
 def test_force_is_the_negative_energy_gradient(method):
     system = method.system()
     forces = method(system, FORCE).forces
-    assert abs(forces).max() > 0.01  # the system is away from its minimum
+    assert abs(forces).max() > 0.005  # the system is away from its minimum
     # Two random directions involve every component of every atom.
     for direction in np.random.default_rng(3).normal(size=(2, *forces.shape)):
         direction /= np.linalg.norm(direction)

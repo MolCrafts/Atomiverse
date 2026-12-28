@@ -49,6 +49,10 @@ class System:
         frame.box = molpy.Box(molpy.core.Cell.matrix(np.asarray(cell).tolist()))
         return frame
 
+    @property
+    def volume(self) -> float:
+        return abs(np.linalg.det(self.cell))
+
     def moved(self, shift) -> System:
         return replace(self, xyz=self.xyz + shift)
 
@@ -136,9 +140,21 @@ def chain() -> System:
     return System(np.full(5, 6), xyz, units="metal", topology=topology)
 
 
+def charged_chain() -> System:
+    return replace(chain(), columns={"charge": np.array([0.3, -0.2, 0.1, -0.4, 0.2])})
+
+
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
+
+
+def polar_water() -> System:
+    return replace(water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])})
+
+
+def water_pair() -> System:
+    return replace(water().doubled([2.6, 1.4, 1.9]), units="metal")
 
 
 def water_box() -> System:
