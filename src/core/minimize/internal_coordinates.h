@@ -96,14 +96,21 @@ class WilsonMatrix {
                 for (int b = 0; b < row.count; ++b) {
                     if (row.atom[b] < row.atom[a])
                         continue;
-                    for (int d = 0; d < 3; ++d) {
-                        size_t i = 3 * row.atom[a] + d;
-                        for (int e = row.atom[a] == row.atom[b] ? d : 0; e < 3;
-                             ++e) {
-                            size_t j = 3 * row.atom[b] + e;
-                            band_[i * width_ + j - i] +=
-                                row.gradient[a][d] * row.gradient[b][e];
-                        }
+                    // Each atom pair contributes a 3x3 outer product. In band
+                    // storage successive Cartesian rows start width_ - 1 apart.
+                    const size_t i = 3 * row.atom[a], j = 3 * row.atom[b];
+                    double* block = band_.data() + i * width_ + (j - i);
+                    const auto& left = row.gradient[a];
+                    const auto& right = row.gradient[b];
+                    const size_t stride = width_ - 1;
+                    if (i == j) {
+                        for (int d = 0; d < 3; ++d)
+                            for (int e = d; e < 3; ++e)
+                                block[d * stride + e] += left[d] * right[e];
+                    } else {
+                        for (int d = 0; d < 3; ++d)
+                            for (int e = 0; e < 3; ++e)
+                                block[d * stride + e] += left[d] * right[e];
                     }
                 }
         size_t missing = n;
